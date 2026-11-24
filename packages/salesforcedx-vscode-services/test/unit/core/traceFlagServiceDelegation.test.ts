@@ -267,6 +267,15 @@ describe('TraceFlagService apex-node delegation', () => {
     ]);
   });
 
+  it('updates only the requested category on an existing DebugLevel, without mutating any TraceFlag', async () => {
+    const api = tooling();
+    await run(api, TraceFlagService.updateDebugLevel(LEVEL_ID, { ApexCode: 'DEBUG' }));
+
+    expect(api.update).toHaveBeenCalledExactlyOnceWith('DebugLevel', { Id: LEVEL_ID, ApexCode: 'DEBUG' });
+    expect(api.create).not.toHaveBeenCalled();
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
   it.each(traceFlagEntities)(
     'recreates an expired $logType flag for $entityId and publishes after deletion and creation',
     async ({ entityId, logType }) => {
@@ -373,6 +382,7 @@ describe('TraceFlagService apex-node delegation', () => {
       [
         { operation: 'createDebugLevel', tag: 'DebugLevelCreateError' },
         { operation: 'deleteDebugLevel', tag: 'DebugLevelDeleteError' },
+        { operation: 'updateDebugLevel', tag: 'TraceFlagUpdateError' },
         { operation: 'createTraceFlag', tag: 'TraceFlagCreateError' },
         { operation: 'updateTraceFlag', tag: 'TraceFlagUpdateError' },
         { operation: 'deleteTraceFlag', tag: 'TraceFlagUpdateError' },
@@ -404,6 +414,7 @@ describe('TraceFlagService apex-node delegation', () => {
         const writes = {
           createDebugLevel: service.createDebugLevel(debugLevel),
           deleteDebugLevel: service.deleteDebugLevel(LEVEL_ID),
+          updateDebugLevel: service.updateDebugLevel(LEVEL_ID, { ApexCode: 'DEBUG' }),
           createTraceFlag: service.createTraceFlag(USER_ID, LEVEL_ID),
           updateTraceFlag: service.updateTraceFlag(FLAG_ID),
           deleteTraceFlag: service.deleteTraceFlag(FLAG_ID),
