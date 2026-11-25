@@ -1142,6 +1142,9 @@ importers:
       jsonpath-plus:
         specifier: 10.4.0
         version: 10.4.0
+      vscode-languageserver-protocol:
+        specifier: 3.17.5
+        version: 3.17.5
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -1164,9 +1167,6 @@ importers:
       salesforcedx-vscode-services:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-services
-      vscode-languageserver-protocol:
-        specifier: 3.17.5
-        version: 3.17.5
 
   packages/salesforcedx-vscode-apex-replay-debugger:
     dependencies:
