@@ -9,6 +9,7 @@ import { expect, type Page } from '@playwright/test';
 import {
   APEX_TRACE_FLAG_STATUS_BAR,
   closeSettingsTab,
+  closeWelcomeTabs,
   CODELENS_ITEM,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
@@ -16,6 +17,7 @@ import {
   find,
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
+  saveScreenshot,
   selectQuickInputOption,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
@@ -25,16 +27,21 @@ import {
   verifyCommandExists
 } from '@salesforce/playwright-vscode-ext';
 
+import { messages } from '../../../src/messages/i18n';
 import packageNls from '../../../package.nls.json';
-import { traceFlagsCrudTest as baseTest } from '../fixtures';
+import { isContainer, traceFlagsCrudTest as baseTest } from '../fixtures';
 import { waitForTraceFlagStatusBar } from '../helpers';
 
 const test = baseTest.extend<{ recording: void }>({
   recording: [
     async ({ page }, use, testInfo) => {
       test.setTimeout(240_000);
-      await test.step('setup minimal org auth', async () => {
-        await setupMinimalOrgAndAuth(page);
+      await test.step('setup org context', async () => {
+        if (isContainer) {
+          await closeWelcomeTabs(page);
+        } else {
+          await setupMinimalOrgAndAuth(page);
+        }
         await closeSettingsTab(page);
         await ensureSecondarySideBarHidden(page);
       });
@@ -64,9 +71,6 @@ const test = baseTest.extend<{ recording: void }>({
         await use();
       } finally {
         await stopRecording();
-        await test.step('cleanup: delete created debug level', async () => {
-          await removeAllDebugLevels(page);
-        });
       }
     },
     { auto: true }
@@ -98,6 +102,15 @@ const openTraceFlagsAndExpectContent = async (page: Page, query: string): Promis
     await findInEditor(page, query);
   }).toPass({ timeout: 30_000 });
 };
+
+// Self-clean the org-global trace flag and debug level this spec creates, even if a step failed.
+// Matters most for container's one shared, persistent workbench, but harmless everywhere else.
+test.afterEach(async ({ page }) => {
+  await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']).catch(
+    () => {}
+  );
+  await removeAllDebugLevels(page).catch(() => {});
+});
 
 test('Trace Flags CRUD: open, create/delete current user trace flag, create/edit/delete debug level', async ({
   page
@@ -143,9 +156,18 @@ test('Trace Flags CRUD: open, create/delete current user trace flag, create/edit
     await quickInput.locator('input.input').fill(debugLevelDeveloperName);
     await page.keyboard.press('Enter');
 
-    await selectQuickInputOption(page, 'Yes (Apex=DEBUG, VF=INFO, DB=INFO)', { optionVisibleTimeout: 10_000 });
+    // Match by accessible name (substring) rather than exact full-row text: a QuickPick option row
+    // can carry a trailing keybinding badge that would break an exact-text match.
+    await selectQuickInputOption(page, messages.trace_flag_create_log_level_use_defaults_yes, {
+      optionVisibleTimeout: 10_000
+    });
 
+    // The debug level lands in the virtual doc under its master label...
     await openTraceFlagsAndExpectContent(page, debugLevelMasterLabel);
+    // ...and carries the preset's Apex=DEBUG level, proving the named "Yes" preset (not some other
+    // pick) actually took effect. ReplayDebuggerLevels uses FINEST, so this is the created level.
+    await openTraceFlagsAndExpectContent(page, '"apexCode": "DEBUG"');
+    await saveScreenshot(page, 'debug-level.created.png');
   });
 
   await test.step('cleanup: delete current-user trace flag', async () => {
