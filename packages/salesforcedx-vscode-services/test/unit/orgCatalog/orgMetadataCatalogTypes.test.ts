@@ -7,9 +7,10 @@
 
 import * as Schema from 'effect/Schema';
 import { URI } from 'vscode-uri';
-import { OrgMetadataCatalogEntrySchema } from '../../../src/orgCatalog/orgMetadataCatalogTypes';
-
-const isCatalogEntry = Schema.is(OrgMetadataCatalogEntrySchema);
+import {
+  OrgMetadataCatalogComponentReferenceSchema,
+  OrgMetadataCatalogEntrySchema
+} from '../../../src/orgCatalog/orgMetadataCatalogTypes';
 
 describe('OrgMetadataCatalogEntrySchema', () => {
   const baseEntry = {
@@ -24,8 +25,19 @@ describe('OrgMetadataCatalogEntrySchema', () => {
 
   it('accepts a component with a conventional type reference', () => {
     expect(
-      isCatalogEntry({
+      Schema.is(OrgMetadataCatalogEntrySchema)({
         ...baseEntry,
+        kind: 'component',
+        reference: { type: 'ApexClass', fullName: 'Example' }
+      })
+    ).toBe(true);
+  });
+
+  it('accepts a component observed through the standard data query API', () => {
+    expect(
+      Schema.is(OrgMetadataCatalogEntrySchema)({
+        ...baseEntry,
+        provenance: 'data-api',
         kind: 'component',
         reference: { type: 'ApexClass', fullName: 'Example' }
       })
@@ -34,11 +46,17 @@ describe('OrgMetadataCatalogEntrySchema', () => {
 
   it('rejects a component without a full name', () => {
     expect(
-      isCatalogEntry({
+      Schema.is(OrgMetadataCatalogEntrySchema)({
         ...baseEntry,
         kind: 'component',
         reference: { type: 'ApexClass' }
       })
     ).toBe(false);
+  });
+});
+
+describe('OrgMetadataCatalogComponentReferenceSchema', () => {
+  it('accepts canonical namespaced component full names', () => {
+    expect(Schema.is(OrgMetadataCatalogComponentReferenceSchema)({ type: 'ApexClass', fullName: 'B__Foo' })).toBe(true);
   });
 });

@@ -8,10 +8,11 @@
 import { RegistryAccess } from '@salesforce/source-deploy-retrieve';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 import { URI } from 'vscode-uri';
 import { MetadataRegistryService } from '../../../src/core/metadataRegistryService';
 import {
-  isOrgMetadataComponentReference,
+  OrgMetadataComponentReference,
   ORG_METADATA_SCHEME,
   orgIdFromOrgMetadataUri,
   documentUris,
@@ -48,16 +49,16 @@ describe('org metadata document references', () => {
       service.documentUri({
         orgId: '00Dxx0000000001',
         xmlName: 'ApexClass',
-        fullName: 'namespace.MyTest'
+        fullName: 'namespace__MyTest'
       })
     );
 
     expect(uri.scheme).toBe(ORG_METADATA_SCHEME);
-    expect(uri.path.endsWith('/namespace.MyTest.cls')).toBe(true);
+    expect(uri.path.endsWith('/namespace__MyTest.cls')).toBe(true);
     expect(run(service => service.parseDocumentUri(uri))).toEqual({
       orgId: '00Dxx0000000001',
       xmlName: 'ApexClass',
-      fullName: 'namespace.MyTest'
+      fullName: 'namespace__MyTest'
     });
   });
 
@@ -67,14 +68,14 @@ describe('org metadata document references', () => {
       service.documentUris([
         { orgId: '00Dxx0000000001', xmlName: 'ApexClass', fullName: 'FirstTest' },
         { orgId: '00Dxx0000000001', xmlName: 'Report', fullName: 'Public Reports/Pipeline' },
-        { orgId: '00Dxx0000000001', xmlName: 'ApexClass', fullName: 'namespace.SecondTest' }
+        { orgId: '00Dxx0000000001', xmlName: 'ApexClass', fullName: 'namespace__SecondTest' }
       ])
     );
 
     expect(uris.map(uri => uri.path)).toEqual([
       '/orgs/00Dxx0000000001/ApexClass/FirstTest.cls',
       '/orgs/00Dxx0000000001/Report/Public Reports/Pipeline.report',
-      '/orgs/00Dxx0000000001/ApexClass/namespace.SecondTest.cls'
+      '/orgs/00Dxx0000000001/ApexClass/namespace__SecondTest.cls'
     ]);
     expect(getRegistryAccess).toHaveBeenCalledTimes(2);
   });
@@ -169,8 +170,8 @@ describe('org metadata document references', () => {
   });
 
   it('recognizes only complete, non-empty component references', () => {
-    expect(isOrgMetadataComponentReference({ xmlName: 'ApexClass', fullName: 'MyTest' })).toBe(true);
-    expect(isOrgMetadataComponentReference({ xmlName: 'ApexClass' })).toBe(false);
-    expect(isOrgMetadataComponentReference({ xmlName: '', fullName: 'MyTest' })).toBe(false);
+    expect(Schema.is(OrgMetadataComponentReference)({ xmlName: 'ApexClass', fullName: 'MyTest' })).toBe(true);
+    expect(Schema.is(OrgMetadataComponentReference)({ xmlName: 'ApexClass' })).toBe(false);
+    expect(Schema.is(OrgMetadataComponentReference)({ xmlName: '', fullName: 'MyTest' })).toBe(false);
   });
 });

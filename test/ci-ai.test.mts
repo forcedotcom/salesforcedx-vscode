@@ -2,6 +2,7 @@
 // @effect-diagnostics effect/strictEffectProvide:off
 import * as NodeContext from '@effect/platform-node/NodeContext';
 import { ConfigProvider, Effect, Either, Layer } from 'effect';
+import * as Option from 'effect/Option';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -62,7 +63,7 @@ test('category judgment uses the first configured model with isolated stdin and 
         process.stdin.on('data', chunk => prompt += chunk);
         process.stdin.on('end', () => {
           fs.writeFileSync(${JSON.stringify(capturePath)}, JSON.stringify({ prompt, cwd: process.cwd(), home: fs.realpathSync(process.env.HOME), env: process.env, config: JSON.parse(fs.readFileSync('opencode.json', 'utf8')) }));
-          process.stdout.write(${JSON.stringify(events('{"categories":["prose"]}'))});
+          process.stdout.write(${JSON.stringify(events('{"covered":true,"categories":["tests-only"]}'))});
         });
       `
         );
@@ -71,7 +72,7 @@ test('category judgment uses the first configured model with isolated stdin and 
     Effect.withConfigProvider(config()),
     Effect.runPromise
   );
-  assert.deepEqual(parseAgentResult(result), ['prose']);
+  assert.deepEqual(parseAgentResult(result), Option.some(['tests-only']));
   const captured = JSON.parse(readFileSync(capturePath, 'utf8'));
   assert.match(captured.prompt, /Diff:\n\+untrusted diff/);
   assert.equal(captured.home, captured.cwd);
@@ -367,13 +368,19 @@ test('workflows keep trusted approval execution and share the OpenCode key and m
   for (const name of ['changelog-body', 'categoryApprove', 'manual-test-plan']) {
     const text = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
     assert.match(text, /OPENCODE_API_KEY: \$\{\{ secrets.OPENCODE_API_KEY \}\}/);
-    assert.match(text, /OPENCODE_MODELS: \$\{\{ vars.OPENCODE_MODELS \}\}/);
+    if (name !== 'categoryApprove') assert.match(text, /OPENCODE_MODELS: \$\{\{ vars.OPENCODE_MODELS \}\}/);
     assert.doesNotMatch(text, /CURSOR|cursor|elif/);
   }
   const workflow = parse(readFileSync(new URL('../.github/workflows/categoryApprove.yml', import.meta.url), 'utf8'));
   const steps = workflow.jobs['category-approve'].steps;
   const install = steps.find((step: { name?: string }) => step.name === 'Install OpenCode CLI');
-  assert.equal(install.if, "steps.preflight.outputs.result == 'true'");
-  assert.match(install.run, /--allow-scripts=@opencode\/cli/);
-  assert.match(steps.at(-1).run, /node "\$RUNNER_TEMP\/trusted-approver\/scripts\/categoryApprove.mts"/);
+  assert.equal(install, undefined);
+  assert.match(
+    steps.find((step: { name?: string }) => step.name === 'Decide and approve').run,
+    /runWithJevServer\.mts/
+  );
+  assert.match(
+    steps.at(-1).run,
+    /node "\$RUNNER_TEMP\/trusted-approver\/scripts\/runWithJevServer.mts" "\$RUNNER_TEMP\/trusted-approver\/scripts\/categoryApprove.mts"/
+  );
 });

@@ -4,6 +4,12 @@ Custom ESLint rules for Salesforce VSCode extensions.
 
 ## Rules
 
+### no-duplicate-error-message-conversion
+
+Reports `isError(value) ? value.message : String(value)` and `value instanceof Error ? value.message : String(value)` for the same identifier or property chain. Like other syntax-only rules, the predicate matches the `isError` identifier. Calls and computed expressions with side effects are excluded.
+
+Recommends `getMessageFromError` from `@salesforce/effect-ext-utils` when the nearest package declares it in dependencies, devDependencies, or peerDependencies; otherwise recommends `getErrorMessage` from `@salesforce/salesforcedx-utils`. The canonical `salesforcedx-utils` helper implementation is exempt. Different formatting (stacks, JSON, custom messages) remains allowed. No autofix: the Effect helper formats non-Error values differently. Enabled as an error for workspace package code in `eslint.config.mjs`; standalone automation can run without built workspace dependencies.
+
 ### prefer-effect-array-ensure
 
 Reports `Array.isArray(value) ? value : [value]` and `!Array.isArray(value) ? [value] : value` when the nearest package declares `effect` in dependencies, devDependencies, or peerDependencies. Matches only the same identifier or property-access chain with identifier or literal keys; calls and other potentially side-effectful expressions are excluded.
@@ -15,6 +21,12 @@ Use `import * as Arr from 'effect/Array'` and `Arr.ensure(value)`. No autofix. S
 Reports direct `_tag` reads on Effect Options, including computed properties and destructuring. Uses TypeScript declarations to distinguish Effect Options from unrelated tagged unions, including unions with the same `Some`/`None` tags. Requires type information.
 
 Use `Option.isNone` or `Option.isSome` for case checks, and `Option.match` when handling both cases. Enabled as an error in `eslint.config.mjs`.
+
+### no-schema-is-wrapper
+
+Reports named bindings such as `const isItem = Schema.is(Item)` and functions whose only operation is returning `Schema.is(Item)(value)` or a fixed `Schema.is(Item)` predicate. Use `Schema.is(Item)(value)` directly, or pass `Schema.is(Item)` directly to a filter or other callback consumer. Functions with additional validation logic and schema factories remain allowed.
+
+Like other AST-only Effect rules, it matches the `Schema` identifier. Enabled as an error in `eslint.config.mjs`. No autofix: removing a wrapper may require updating imports and callers in other modules.
 
 ### no-schema-is-throw-guard
 

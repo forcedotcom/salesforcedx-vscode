@@ -10,6 +10,7 @@ import { commandMustBeInPackageJson } from './commandMustBeInPackageJson';
 import { effectFnCatchMiddlewareLast } from './effectFnCatchMiddlewareLast';
 import { inlineSingleUseYieldBinding } from './inlineSingleUseYieldBinding';
 import { noDirectServicesImports } from './noDirectServicesImports';
+import { noDuplicateErrorMessageConversion } from './noDuplicateErrorMessageConversion';
 import { noDuplicateI18nValues } from './noDuplicateI18nValues';
 import { noDuplicatePlaywrightLocators } from './noDuplicatePlaywrightLocators';
 import { noEffectFnWrapper } from './noEffectFnWrapper';
@@ -27,6 +28,7 @@ import { noPassThroughExports } from './noPassThroughExports';
 import { noRawDuration } from './noRawDuration';
 import { noRuntimeVscodeImport } from './noRuntimeVscodeImport';
 import { noSchemaIsThrowGuard } from './noSchemaIsThrowGuard';
+import { noSchemaIsWrapper } from './noSchemaIsWrapper';
 import { noSelfBarrelImport } from './noSelfBarrelImport';
 import { noStandalonePipeableValue } from './noStandalonePipeableValue';
 import { noSuccessiveAnnotateCurrentSpan } from './noSuccessiveAnnotateCurrentSpan';
@@ -62,6 +64,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
   rules: {
     'command-must-be-in-package-json': commandMustBeInPackageJson,
     'inline-single-use-yield-binding': inlineSingleUseYieldBinding,
+    'no-duplicate-error-message-conversion': noDuplicateErrorMessageConversion,
     'no-duplicate-i18n-values': noDuplicateI18nValues,
     'no-duplicate-playwright-locators': noDuplicatePlaywrightLocators,
     'no-direct-services-imports': noDirectServicesImports,
@@ -85,6 +88,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'no-pass-through-exports': noPassThroughExports,
     'no-raw-duration': noRawDuration,
     'no-schema-is-throw-guard': noSchemaIsThrowGuard,
+    'no-schema-is-wrapper': noSchemaIsWrapper,
     'no-standalone-pipeable-value': noStandalonePipeableValue,
     'no-unused-i18n-messages': noUnusedI18nMessages,
     'prefer-effect-array-ensure': preferEffectArrayEnsure,
