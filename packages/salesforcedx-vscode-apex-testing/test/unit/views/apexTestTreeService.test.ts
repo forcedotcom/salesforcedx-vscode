@@ -5,20 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-// retrieveSuites builds `new TestService(connection)` in-body (connection from
-// ConnectionService.getConnection). Mock the constructor to return a controllable instance (default: no
-// suites). retrieveAllSuites failures are recovered inside retrieveSuites.
-let activeTestService: unknown = { retrieveAllSuites: () => Promise.resolve([]) };
-vi.mock('@salesforce/apex-node', async () => ({
-  ...(await vi.importActual<typeof ApexNode>('@salesforce/apex-node')),
-  TestService: vi.fn().mockImplementation(
-    // Vitest constructor mocks must use a constructable function.
-    // eslint-disable-next-line prefer-arrow/prefer-arrow-functions
-    function () {
-      return activeTestService;
-    }
-  )
-}));
+let activeTestService: Partial<TestService> = { retrieveAllSuites: () => Promise.resolve([]) };
 
 // discoverTests is a module-level Effect; the dedup tests count body runs via clearTree, so a
 // trivially-succeeding discovery keeps the body cheap. The mock returns an Effect (consumed via yield*).
@@ -57,7 +44,8 @@ vi.mock('../../../src/testDiscovery/packageResolution', async () => {
 let mockClassNameToUri = new Map<string, URI>();
 let resolvedCatalogReferences: readonly { type: string; fullName: string }[] = [];
 import type { Mock as VitestMock } from 'vitest';
-import type * as ApexNode from '@salesforce/apex-node';
+import type { TestService } from '@salesforce/apex-node';
+import { TestResultSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
@@ -66,6 +54,7 @@ import * as Layer from 'effect/Layer';
 import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
 import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
@@ -106,6 +95,19 @@ let queryImpl = () =>
 // mutations (mockOrgInfo = {} for the no-org path) take effect. Mirrors watchers/testDiscovery.test.ts.
 const mockServicesApi = {
   services: {
+    ApexTestService: {
+      retrieveAllSuites: () =>
+        getConnectionImpl().pipe(Effect.flatMap(() => Effect.tryPromise(() => activeTestService.retrieveAllSuites!()))),
+      getTestsInSuite: (suiteName: string) =>
+        getConnectionImpl().pipe(
+          Effect.flatMap(() => Effect.tryPromise(() => activeTestService.getTestsInSuite!(suiteName)))
+        ),
+      readTestResult: (uri: URI) =>
+        Effect.flatMap(ExtensionProviderService, provider => provider.getServicesApi).pipe(
+          Effect.flatMap(api => api.services.FsService.readFile(uri)),
+          Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(TestResultSchema)))
+        )
+    },
     SettingsService: Effect.succeed(mockSettingsService),
     ConnectionService: mockConnectionService,
     QueryService: Effect.succeed({ query: () => queryImpl() }),
@@ -452,7 +454,11 @@ describe('ApexTestTreeService', () => {
       };
       const ExtProviderWithFs = Layer.succeed(ExtensionProviderService, {
         getServicesApi: Effect.succeed({
-          services: { FsService: fsService, SettingsService: Effect.succeed(mockSettingsService) }
+          services: {
+            ...mockServicesApi.services,
+            FsService: fsService,
+            SettingsService: Effect.succeed(mockSettingsService)
+          }
         })
       } as unknown as ExtensionProviderService);
       // ExtProviderWithFs both satisfies ApexTestTreeService.Default and stays in the ambient env (the
@@ -878,7 +884,11 @@ describe('ApexTestTreeService', () => {
       };
       const ExtProviderWithFs = Layer.succeed(ExtensionProviderService, {
         getServicesApi: Effect.succeed({
-          services: { FsService: fsService, SettingsService: Effect.succeed(mockSettingsService) }
+          services: {
+            ...mockServicesApi.services,
+            FsService: fsService,
+            SettingsService: Effect.succeed(mockSettingsService)
+          }
         })
       } as unknown as ExtensionProviderService);
       const layerWithFs = Layer.merge(Layer.provide(ApexTestTreeService.Default, ExtProviderWithFs), ExtProviderWithFs);
@@ -921,7 +931,11 @@ describe('ApexTestTreeService', () => {
       };
       const ExtProviderWithFs = Layer.succeed(ExtensionProviderService, {
         getServicesApi: Effect.succeed({
-          services: { FsService: fsService, SettingsService: Effect.succeed(mockSettingsService) }
+          services: {
+            ...mockServicesApi.services,
+            FsService: fsService,
+            SettingsService: Effect.succeed(mockSettingsService)
+          }
         })
       } as unknown as ExtensionProviderService);
       const layerWithFs = Layer.merge(Layer.provide(ApexTestTreeService.Default, ExtProviderWithFs), ExtProviderWithFs);
@@ -959,7 +973,11 @@ describe('ApexTestTreeService', () => {
       };
       const ExtProviderWithFs = Layer.succeed(ExtensionProviderService, {
         getServicesApi: Effect.succeed({
-          services: { FsService: fsService, SettingsService: Effect.succeed(mockSettingsService) }
+          services: {
+            ...mockServicesApi.services,
+            FsService: fsService,
+            SettingsService: Effect.succeed(mockSettingsService)
+          }
         })
       } as unknown as ExtensionProviderService);
       const layerWithFs = Layer.merge(Layer.provide(ApexTestTreeService.Default, ExtProviderWithFs), ExtProviderWithFs);

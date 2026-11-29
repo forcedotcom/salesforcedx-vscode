@@ -6,8 +6,6 @@
  */
 
 import type { ToolingTestClass } from '../testDiscovery/schemas';
-import { TestService } from '@salesforce/apex-node';
-import { TestResultSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Arr from 'effect/Array';
 import * as Chunk from 'effect/Chunk';
@@ -22,6 +20,7 @@ import * as Option from 'effect/Option';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
+import type { TestSuite } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { type URI } from 'vscode-uri';
 import { APEX_TESTING_SECTION, RESULT_MAX_AGE_MS, TEST_ID_PREFIXES } from '../constants';
@@ -123,7 +122,7 @@ export type DiscoveryContext = {
 
 const BATCH_SIZE = 50;
 
-type RetrievedSuites = Awaited<ReturnType<TestService['retrieveAllSuites']>>;
+type RetrievedSuites = readonly TestSuite[];
 
 const STALE = 'stale';
 const isStale = (item: vscode.TestItem): boolean => !!item.tags?.some(t => t.id === STALE);
@@ -369,15 +368,8 @@ export class ApexTestTreeService extends Effect.Service<ApexTestTreeService>()('
       testResultUri: URI
     ) {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const resultText = yield* api.services.FsService.readFile(testResultUri).pipe(
-        Effect.catchTag('FsServiceError', () => Effect.void)
-      );
-      // `void` (from Effect.void) is not narrowed by Predicate.isUndefined, so compare directly
-      if (resultText === undefined) {
-        return new Set<string>();
-      }
       // Recover corrupt or invalid JSON to "no ids" so a bad file never aborts the restore path.
-      const resultContent = yield* Schema.decodeUnknown(Schema.parseJson(TestResultSchema))(resultText).pipe(
+      const resultContent = yield* api.services.ApexTestService.readTestResult(testResultUri).pipe(
         Effect.orElseSucceed(() => undefined)
       );
       return new Set(
@@ -394,18 +386,11 @@ export class ApexTestTreeService extends Effect.Service<ApexTestTreeService>()('
     const retrieveSuites = Effect.fn('ApexTestTreeService.retrieveSuites')(() =>
       ExtensionProviderService.pipe(
         Effect.flatMap(provider => provider.getServicesApi),
-        Effect.flatMap(api =>
-          api.services.ConnectionService.getConnection().pipe(
-            Effect.mapError(e => new DiscoveryError({ message: toUserFriendlyApexTestError(e) }))
-          )
+        Effect.flatMap(api => api.services.ApexTestService.retrieveAllSuites()),
+        Effect.catchTag('ApexOperationError', 'ApexResponseDecodeError', error =>
+          Effect.logError('Error retrieving suites', { error: getMessageFromError(error) }).pipe(Effect.as([]))
         ),
-        Effect.flatMap(connection =>
-          Effect.tryPromise(() => new TestService(connection).retrieveAllSuites()).pipe(
-            Effect.catchTag('UnknownException', e =>
-              Effect.logError('Error retrieving suites', { error: getMessageFromError(e) }).pipe(Effect.as([]))
-            )
-          )
-        )
+        Effect.mapError(error => new DiscoveryError({ message: toUserFriendlyApexTestError(error) }))
       )
     );
 
@@ -1100,14 +1085,9 @@ export class ApexTestTreeService extends Effect.Service<ApexTestTreeService>()('
       }
 
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const connection = yield* api.services.ConnectionService.getConnection().pipe(
+      const classesInSuite = yield* api.services.ApexTestService.getTestsInSuite(suiteName).pipe(
         Effect.mapError(e => new ResolveSuiteChildrenError({ suiteName, message: toUserFriendlyApexTestError(e) }))
       );
-
-      const classesInSuite = yield* Effect.tryPromise({
-        try: () => new TestService(connection).getTestsInSuite(suiteName),
-        catch: e => new ResolveSuiteChildrenError({ suiteName, message: toUserFriendlyApexTestError(e) })
-      });
       const classNames =
         classesInSuite.length === 0
           ? []

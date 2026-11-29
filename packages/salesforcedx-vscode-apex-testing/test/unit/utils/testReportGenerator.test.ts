@@ -22,6 +22,9 @@ vi.mock('../../../src/services/extensionProvider', async () => {
   const { ExtensionProviderService } = await vi.importActual<typeof EffectExtUtils>('@salesforce/effect-ext-utils');
   const vscodeApi = await import('vscode');
   const { URI: VscodeUri } = await import('vscode-uri');
+  const Apex = await import('@salesforce/apex-node/effect');
+  const Stream = await import('effect/Stream');
+  const Chunk = await import('effect/Chunk');
 
   const mockFsWrite = (pathOrUri: unknown, _content: string) =>
     Effect.promise(async () => {
@@ -79,6 +82,24 @@ vi.mock('../../../src/services/extensionProvider', async () => {
 
   const mockServicesApi = {
     services: {
+      ApexTestService: {
+        writeResultFiles: (
+          result: Parameters<typeof Apex.writeResultFiles>[0],
+          outputDir: URI,
+          config: Omit<Parameters<typeof Apex.writeResultFiles>[1], 'dirPath'>,
+          options: Parameters<typeof Apex.writeResultFiles>[2]
+        ) =>
+          Apex.writeResultFiles(result, { ...config, dirPath: outputDir.path }, options).pipe(
+            Effect.provideService(Apex.FileOutput, {
+              createDirectory: () => Effect.void,
+              writeFile: (dir, name, content) =>
+                Stream.runCollect(content).pipe(
+                  Effect.flatMap(chunks => mockFsWrite(`${dir}/${name}`, Chunk.join(chunks, ''))),
+                  Effect.as(`${dir}/${name}`)
+                )
+            })
+          )
+      },
       FsService: MockFsService,
       ChannelService: Effect.succeed(MockChannelServiceInstance),
       // Yielded as an instance (yield* api.services.SettingsService), so wrap in Effect.succeed.
@@ -111,7 +132,8 @@ import type * as EffectModule from 'effect/Effect';
 import type * as ContextModule from 'effect/Context';
 import type * as LayerModule from 'effect/Layer';
 import type * as ManagedRuntimeModule from 'effect/ManagedRuntime';
-import { type TestResult, MarkdownTextFormatTransformer } from '@salesforce/apex-node';
+import { MarkdownTextFormatTransformer } from '@salesforce/apex-node';
+import type { TestResult } from 'salesforcedx-vscode-services';
 import { Global } from '@salesforce/core';
 import * as path from 'node:path';
 import * as vscode from 'vscode';

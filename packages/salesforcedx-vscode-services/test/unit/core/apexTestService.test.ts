@@ -1,0 +1,171 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import { NodeFileOutputLayer } from '@salesforce/apex-node';
+import type { Connection } from '@salesforce/core';
+import * as Chunk from 'effect/Chunk';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Stream from 'effect/Stream';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { URI } from 'vscode-uri';
+import { ApexTestService } from '../../../src/core/apexTestService';
+import { ConnectionService } from '../../../src/core/connectionService';
+import { FsService } from '../../../src/vscode/fsService';
+
+const testRunId = '7073t000061uwZI';
+const classId = '01p3t0000000001';
+const queueId = '7093t0000000001';
+const page = (records: unknown[]) => ({ records, totalSize: records.length, done: true });
+
+const makeService = async () => {
+  let polls = 0;
+  const query = vi.fn(async (soql: string) => {
+    if (soql.startsWith('SELECT Status, ClassesCompleted')) {
+      const status = polls++ === 0 ? 'Processing' : 'Completed';
+      return page([{ Status: status, ClassesCompleted: status === 'Completed' ? 1 : 0, ClassesEnqueued: 1 }]);
+    }
+    if (soql.includes('FROM ApexTestRunResult'))
+      return page([
+        {
+          AsyncApexJobId: testRunId,
+          Status: 'Completed',
+          ClassesCompleted: 1,
+          ClassesEnqueued: 1,
+          MethodsEnqueued: 1,
+          StartTime: '2026-11-28T10:00:00.000Z',
+          EndTime: '2026-11-28T10:00:01.000Z',
+          TestTime: 10,
+          TestSetupTime: null,
+          UserId: '0053t000007OxppAAC'
+        }
+      ]);
+    if (soql.includes('FROM ApexTestQueueItem'))
+      return page([
+        {
+          Id: queueId,
+          Status: 'Processing',
+          ApexClassId: classId,
+          TestRunResultId: testRunId
+        }
+      ]);
+    if (soql.includes('FROM ApexTestResult'))
+      return page([
+        {
+          Id: '07M3t0000000001',
+          QueueItemId: queueId,
+          StackTrace: polls > 1 ? 'Class.ExampleTest.fails: line 3, column 1' : null,
+          Message: polls > 1 ? 'final diagnostic' : null,
+          RunTime: 10,
+          TestTimestamp: '2026-11-28T10:00:00.000Z',
+          AsyncApexJobId: testRunId,
+          MethodName: 'fails',
+          Outcome: 'Fail',
+          ApexLogId: null,
+          IsTestSetup: false,
+          ApexClass: { Id: classId, Name: 'ExampleTest', NamespacePrefix: null }
+        }
+      ]);
+    return page([]);
+  });
+  const update = vi.fn().mockResolvedValue([{ success: true }]);
+  const connection = {
+    tooling: { request: vi.fn().mockResolvedValue(testRunId), _baseUrl: () => '/tooling', query, update },
+    instanceUrl: 'https://example.my.salesforce.com',
+    getAuthInfoFields: () => ({ orgId: '00D3t000001vIruEAE' }),
+    getUsername: () => 'user@example.com',
+    getApiVersion: () => '68.0',
+    retrieveMaxApiVersion: () => Promise.resolve('68.0')
+  } as unknown as Connection;
+  const service = await Effect.runPromise(
+    ApexTestService.pipe(
+      Effect.provide(ApexTestService.DefaultWithoutDependencies),
+      Effect.provideService(ConnectionService, {
+        getConnection: () => Effect.succeed(connection)
+      } as unknown as ConnectionService),
+      Effect.provideService(FsService, { uriToPath: (uri: URI) => Effect.succeed(uri.fsPath) } as unknown as FsService),
+      Effect.provide(NodeFileOutputLayer)
+    )
+  );
+  return { service, update, query };
+};
+
+describe('ApexTestService', () => {
+  it('emits live snapshots followed by authoritative results without aborting a completed run', async () => {
+    const { service, update } = await makeService();
+    const events = await Effect.runPromise(
+      Effect.scoped(
+        service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
+          Effect.flatMap(run => Stream.runCollect(run.stream)),
+          Effect.map(Chunk.toReadonlyArray)
+        )
+      )
+    );
+    expect(events.map(event => event._tag)).toEqual(['Progress', 'Result']);
+    expect(events.map(event => event.snapshot.tests[0].fullName)).toEqual(['ExampleTest.fails', 'ExampleTest.fails']);
+    expect(events[0].snapshot.tests[0].diagnostic).toBeUndefined();
+    expect(events[1].snapshot.tests[0].diagnostic?.exceptionMessage).toContain('final diagnostic');
+    expect(events[1].snapshot.summary.commandTimeInMs).toBeGreaterThanOrEqual(2000);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('interrupts a pending snapshot before starting method or coverage queries and aborts the org run', async () => {
+    const { service, update, query } = await makeService();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const originalQuery = query.getMockImplementation()!;
+    query.mockImplementation(async soql => {
+      if (soql.includes('FROM ApexTestRunResult')) {
+        started.resolve();
+        await release.promise;
+      }
+      return originalQuery(soql);
+    });
+    const fiber = Effect.runFork(
+      Effect.scoped(
+        service
+          .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }, true)
+          .pipe(Effect.flatMap(run => Stream.runDrain(run.stream)))
+      )
+    );
+    await started.promise;
+    await Effect.runPromise(Fiber.interrupt(fiber));
+    release.resolve();
+    await release.promise;
+    expect(
+      query.mock.calls
+        .map(([soql]) => soql)
+        .filter(soql => /FROM (ApexTestResult|FlowTestResult|ApexCodeCoverage)/.test(soql))
+    ).toEqual([]);
+    expect(update).toHaveBeenCalledWith('ApexTestQueueItem', [{ Id: queueId, Status: 'Aborted' }], {
+      allOrNone: false,
+      allowRecursive: true
+    });
+  });
+
+  it('aborts the submitted org run when its owning scope closes before completion', async () => {
+    const { service, update } = await makeService();
+    await Effect.runPromise(Effect.scoped(service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })));
+    expect(update).toHaveBeenCalledWith('ApexTestQueueItem', [{ Id: queueId, Status: 'Aborted' }], {
+      allOrNone: false,
+      allowRecursive: true
+    });
+  });
+
+  it('writes apex-node result files using filesystem paths, not file URI strings', async () => {
+    const { service } = await makeService();
+    const directory = await mkdtemp(join(tmpdir(), 'apex-service-'));
+    try {
+      await Effect.runPromise(service.writeResultFiles({ testRunId }, URI.file(directory), {}));
+      expect(await readFile(join(directory, 'test-run-id.txt'), 'utf8')).toBe(testRunId);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  });
+});

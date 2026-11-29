@@ -20,6 +20,15 @@ import {
 import { flowTestResultData, syncResult } from '../testData';
 
 describe('test result schemas', () => {
+  it('normalizes the Tooling API null setup time without admitting null into the domain type', () => {
+    const result = Schema.decodeUnknownSync(TestResultSchema)({
+      ...syncResult,
+      summary: { ...syncResult.summary, testSetupTimeInMs: null }
+    });
+    expect(result.summary.testSetupTimeInMs).toBeUndefined();
+    expect(Schema.is(TestResultSchema)(result)).toBe(true);
+  });
+
   it.each([
     syncResult,
     { ...flowTestResultData, summary: { ...flowTestResultData.summary, username: 'test@example.com' } }

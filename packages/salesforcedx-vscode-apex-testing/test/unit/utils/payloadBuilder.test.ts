@@ -7,7 +7,10 @@
 
 import type { Mock as VitestMock, Mocked as VitestMocked } from 'vitest';
 import { type AsyncTestConfiguration, type TestService } from '@salesforce/apex-node';
+import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import type { BuildAsyncPayloadOptions } from 'salesforcedx-vscode-services';
+import { ApexTestService } from 'salesforcedx-vscode-services/src/core/apexTestService';
 import type * as vscode from 'vscode';
 import { buildTestPayload as buildTestPayloadEffect } from '../../../src/utils/payloadBuilder';
 
@@ -17,7 +20,31 @@ const buildTestPayload = (
   testsToRun: vscode.TestItem[],
   testNames: string[],
   codeCoverage: boolean
-) => Effect.runPromise(buildTestPayloadEffect(testService, testsToRun, testNames, codeCoverage));
+) =>
+  Effect.runPromise(
+    buildTestPayloadEffect(testsToRun, testNames, codeCoverage).pipe(
+      Effect.provideService(ExtensionProviderService, {
+        getServicesApi: Effect.succeed({
+          services: {
+            ApexTestService
+          }
+        })
+      } as unknown as ExtensionProviderService),
+      Effect.provideService(ApexTestService, {
+        buildAsyncPayload: (options: BuildAsyncPayloadOptions) =>
+          Effect.tryPromise(() =>
+            testService.buildAsyncPayload(
+              options.testLevel,
+              options.tests,
+              options.classNames,
+              options.suiteNames,
+              options.category,
+              options.skipCodeCoverage
+            )
+          ).pipe(Effect.filterOrFail(Boolean, () => new Error('No payload')))
+      } as unknown as ApexTestService)
+    )
+  );
 
 describe('payloadBuilder', () => {
   let mockTestService: VitestMocked<TestService>;

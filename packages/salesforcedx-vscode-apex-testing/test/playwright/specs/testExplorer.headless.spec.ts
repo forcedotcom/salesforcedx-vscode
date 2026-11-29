@@ -12,10 +12,12 @@ import {
   TEST_EXPLORER_TREE_ITEM,
   verifyNoTestRunInProgress,
   clearOutputChannel,
+  clearFilter,
   createAndDeployApexTestClass,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
+  focusAndTypeInFilter,
   resetContainerWorkbench,
   saveScreenshot,
   selectOutputChannel,
@@ -80,11 +82,14 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page })
 
   await test.step('open Test Explorer and refresh tests', async () => {
     const testExplorerPanel = await openTestExplorerAndDiscover(page);
+    // Org-wide discovery can exceed the virtualized tree's viewport.
+    await focusAndTypeInFilter(page, testClassName);
     const testClassItem = testExplorerPanel
       .locator(TEST_EXPLORER_TREE_ITEM)
       .filter({ hasText: new RegExp(testClassName, 'i') });
     await testClassItem.waitFor({ state: 'visible', timeout: 60_000 });
     await saveScreenshot(page, 'step.after-discovery-wait.png');
+    await clearFilter(page);
   });
 
   await test.step('run all tests from Test Explorer', async () => {
@@ -118,6 +123,7 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page })
     const testExplorerPanel = page.locator(TEST_EXPLORER_PANEL);
     await testExplorerPanel.waitFor({ state: 'visible', timeout: 10_000 });
     await saveScreenshot(page, 'step.tree-visible.png');
+    await focusAndTypeInFilter(page, testClassName);
     const testClassItem = testExplorerPanel
       .locator(TEST_EXPLORER_TREE_ITEM)
       .filter({ hasText: new RegExp(testClassName, 'i') })
@@ -197,5 +203,6 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page })
     await saveScreenshot(page, 'step.rerun-last-method.done.png');
   });
 
+  await clearFilter(page);
   await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

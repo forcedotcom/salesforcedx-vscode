@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { AliasService } from './core/alias';
 import { ApexLogService } from './core/apexLogService';
+import { ApexTestService } from './core/apexTestService';
 import { ComponentSetService } from './core/componentSetService';
 import { ConfigService } from './core/configService';
 import { ConnectionService } from './core/connectionService';
@@ -70,6 +71,7 @@ const baseGlobalLayers = Layer.mergeAll(
   FileChangePubSub.Default,
   HostFileWatcher.Default,
   ApexLogService.Default,
+  ApexTestService.Default,
   ComponentSetService.Default,
   LightningComponentService.Default,
   ConfigService.Default,

@@ -4,8 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { formatHuman, type TestResult } from '@salesforce/apex-node';
 import * as Effect from 'effect/Effect';
+import type { TestResult } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { FAIL_RESULT, PASS_RESULT, SKIP_RESULT } from '../constants';
 import { nls } from '../messages';
@@ -54,17 +54,16 @@ export const updateTestRunResults = (params: {
   testsToRun: vscode.TestItem[];
   methodItems: Map<string, vscode.TestItem>;
   classItems: Map<string, vscode.TestItem>;
-  codeCoverage?: boolean;
-  concise?: boolean;
+  humanOutput?: string;
+  provisional?: boolean;
 }): void => {
-  const { result, run, testsToRun, methodItems, classItems, codeCoverage = false, concise = false } = params;
-  const humanOutput = formatHuman(result, codeCoverage, concise);
+  const { result, run, testsToRun, methodItems, classItems, humanOutput, provisional = false } = params;
   if (humanOutput) {
     // Split by lines and add each line separately with \r\n to ensure newlines are preserved
     // This is important for table formatting in VS Code's Test Results panel
     const lines = humanOutput.split('\n');
     lines.forEach(line => run.appendOutput(`${line}\r\n`));
-  } else {
+  } else if (!provisional) {
     // Fall back to the summary if formatting produced no output.
     run.appendOutput(
       `Test execution completed. Tests ran: ${result.summary.testsRan ?? 0}, Passed: ${result.summary.passing ?? 0}, Failed: ${result.summary.failing ?? 0}\r\n`
@@ -99,6 +98,13 @@ export const updateTestRunResults = (params: {
       const outcomeStr = testResult.outcome.toString();
       const runTime = testResult.runTime ?? 0;
 
+      // VS Code cannot downgrade a terminal failure to passed or replace its messages.
+      // Keep provisional failures/skips running until the authoritative result arrives.
+      if (provisional && outcomeStr !== PASS_RESULT) {
+        run.started(testItem);
+        return;
+      }
+
       // Track results per class for aggregation
       if (!classResults.has(apexClassName)) {
         classResults.set(apexClassName, { passed: 0, failed: 0, skipped: 0, duration: 0 });
@@ -109,7 +115,7 @@ export const updateTestRunResults = (params: {
         run.passed(testItem, runTime);
         classResult.passed++;
         classResult.duration += runTime;
-      } else if (outcomeStr === FAIL_RESULT) {
+      } else if (outcomeStr === FAIL_RESULT || outcomeStr === 'CompileFail') {
         // Format the error message with both message and stack trace
         const errorMessage = testResult.message ?? '';
         const stackTrace = testResult.stackTrace ?? '';
@@ -144,6 +150,9 @@ export const updateTestRunResults = (params: {
       );
     }
   });
+
+  // A partial snapshot cannot determine a selected class/suite's aggregate outcome.
+  if (provisional) return;
 
   // Aggregate totals across all classes for parent items (suites, classes)
   const totals = Array.from(classResults.values()).reduce(
