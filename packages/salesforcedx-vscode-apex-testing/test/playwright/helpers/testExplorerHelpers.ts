@@ -20,8 +20,10 @@ import { messages } from '../../../src/messages/i18n';
 // Re-exported from the shared package so existing spec imports from this module keep working.
 
 export const TEST_RESULTS_TAB = 'a.action-label[aria-label="Test Results"]';
+export const TEST_RESULTS_PANEL = '[id="workbench.panel.testResults"]';
 export const TEST_RESULT_MESSAGES_TREE = '[role="tree"][aria-label="Test Result Messages"]';
 export const TEST_RESULT_MESSAGE_CONTENT = '.test-output-peek-message-container';
+export const TEST_PASSED_ICON = '.codicon-testing-passed-icon';
 const LOCAL_NAMESPACE_LABEL = messages.test_explorer_local_namespace_label;
 const UNPACKAGED_METADATA_LABEL = messages.test_explorer_unpackaged_metadata_label;
 
@@ -169,7 +171,8 @@ export const getSuiteChildrenText = async (panel: Locator, suiteName: string): P
  * whose accessible name embeds the display label, so getByRole('treeitem', { name: ... })
  * matches a class or method node by substring.
  */
-export const findTestExplorerItem = (page: Page, name: string): Locator => page.getByRole('treeitem', { name }).first();
+export const findTestExplorerItem = (pageOrPanel: Page | Locator, name: string): Locator =>
+  pageOrPanel.getByRole('treeitem', { name }).first();
 
 /**
  * Hovers a Test Explorer tree row to reveal inline actions, then clicks the named action
