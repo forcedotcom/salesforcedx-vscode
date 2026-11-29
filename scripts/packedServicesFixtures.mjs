@@ -12,14 +12,14 @@ const windowsNpmCli = path.join(path.dirname(process.execPath), 'node_modules/np
 const directWindowsNpm = process.platform === 'win32' && fs.existsSync(windowsNpmCli);
 const npm = directWindowsNpm ? process.execPath : process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const npmArgs = directWindowsNpm ? [windowsNpmCli] : [];
-const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+const pnpm = process.env.npm_execpath ?? (process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm');
 const npmOptions = {
   cwd: root,
   encoding: 'utf8',
   shell: process.platform === 'win32' && !directWindowsNpm,
   timeout: 180000
 };
-const pnpmOptions = { ...npmOptions, shell: process.platform === 'win32' };
+const pnpmOptions = { ...npmOptions, shell: process.platform === 'win32' && !process.env.npm_execpath };
 const execFileAsync = promisify(execFile);
 const workspacePackageVersions = new Map(
   fs

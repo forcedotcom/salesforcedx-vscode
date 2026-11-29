@@ -304,10 +304,10 @@ export const openFilterTextPicker = Effect.fn('OrgBrowser.openFilterTextPicker')
     Effect.gen(function* () {
       const canPrompt = yield* Ref.modify(discoveryPromptOpen, open => [!open, true]);
       if (!canPrompt) return;
-      runtime.runFork(promptFullDiscovery(value).pipe(Effect.ensuring(Ref.set(discoveryPromptOpen, false))));
+      run(promptFullDiscovery(value).pipe(Effect.ensuring(Ref.set(discoveryPromptOpen, false))));
     });
 
-  const applyFilter = (value: string) =>
+  const applyFilter = (value: string, shouldPromptFullDiscovery = false) =>
     Effect.gen(function* () {
       const filter = parseFilterValue(value);
       const invalidStructuredSearch = isInvalidStructuredSearchTerm(value);
@@ -320,7 +320,7 @@ export const openFilterTextPicker = Effect.fn('OrgBrowser.openFilterTextPicker')
       // Release the picker's in-flight guard if an expression becomes invalid.
       // The provider still enforces the session-wide one-time offer.
       if (invalidStructuredSearch) yield* Ref.set(discoveryPromptOpen, false);
-      yield* requestFullDiscovery(value);
+      if (shouldPromptFullDiscovery) yield* requestFullDiscovery(value);
     });
 
   const liveFilterFiber = yield* Effect.forkIn(
@@ -337,7 +337,7 @@ export const openFilterTextPicker = Effect.fn('OrgBrowser.openFilterTextPicker')
     run(
       Effect.gen(function* () {
         yield* Fiber.interrupt(liveFilterFiber);
-        yield* applyFilter(picker.value);
+        yield* applyFilter(picker.value, true);
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => picker.dispose()).pipe(Effect.ensuring(Deferred.succeed(deferred, undefined)))
