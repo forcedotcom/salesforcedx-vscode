@@ -5,10 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { path as platformPath } from '@salesforce/effect-ext-utils/path';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
-import { basename, extname, join, type ParsedPath, parse as parsePath, relative, resolve, sep } from 'node:path';
 import { type FileEvent, FileChangeType } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -16,6 +16,7 @@ import { type BaseWorkspaceContext } from './baseContext';
 import { type LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
 import { isPackageJson, type PackageJson } from './types/packageJson';
 
+const { basename, extname, join, parse: parsePath, relative, resolve, sep } = platformPath;
 const RESOURCES_DIR = 'resources';
 
 export interface SfdxTsConfig {
@@ -208,7 +209,7 @@ export const extractJsonFromImport = <T = unknown>(jsonImport: unknown): T => {
 };
 
 // TODO investigate more why this happens
-const splitPath = (filePath: ParsedPath): string[] => {
+const splitPath = (filePath: ReturnType<typeof platformPath.parse>): string[] => {
   let pathElements = filePath.dir.split(sep);
   // Somehow on windows paths are occassionally using forward slash
   if (sep === '\\' && !filePath.dir.includes('\\')) {

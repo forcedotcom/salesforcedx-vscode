@@ -20,9 +20,9 @@ import * as Option from 'effect/Option';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { normalize } from 'node:path';
 import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder';
 import { ChannelService } from '../vscode/channelService';
+import { path } from '../vscode/paths';
 import { SettingsService } from '../vscode/settingsService';
 import { WorkspaceService } from '../vscode/workspaceService';
 import { ConfigService } from './configService';
@@ -113,7 +113,7 @@ export class SourceTrackingService extends Effect.Service<SourceTrackingService>
       // Source Tracking's local ShadowRepo singleton is keyed only by project
       // path. Release it before constructing tracking for a different org.
       yield* projectService.getSfProject().pipe(
-        Effect.map(project => normalize(project.getPath())),
+        Effect.map(project => path.normalize(project.getPath())),
         Effect.flatMap(projectPath => Effect.sync(() => releaseSourceTrackingShadowRepo(projectPath))),
         Effect.tap(releasedShadowRepo => Effect.annotateCurrentSpan({ currentOrgId, releasedShadowRepo }))
       );

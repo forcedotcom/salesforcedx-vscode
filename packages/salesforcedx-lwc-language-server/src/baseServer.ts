@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { path } from '@salesforce/effect-ext-utils/path';
 import {
   Logger,
   isLWCRootDirectoryCreated,
@@ -19,7 +20,6 @@ import {
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import { basename, dirname, parse } from 'node:path';
 import {
   getLanguageService,
   type LanguageService,
@@ -78,6 +78,7 @@ import {
   initializeTypings
 } from './typingIndexer';
 
+const { basename, dirname, parse } = path;
 const propertyRegex = new RegExp(/\{(?<property>\w+)\.*.*\}/);
 const iteratorRegex = new RegExp(/iterator:(?<name>\w+)/);
 

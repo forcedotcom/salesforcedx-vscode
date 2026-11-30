@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { path } from '@salesforce/effect-ext-utils/path';
 import {
   BaseWorkspaceContext,
   getModulesDirs,
@@ -23,7 +24,6 @@ import {
 import * as Arr from 'effect/Array';
 import { isNotNull } from 'effect/Predicate';
 import * as ejs from 'ejs';
-import * as path from 'node:path';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 
 /**

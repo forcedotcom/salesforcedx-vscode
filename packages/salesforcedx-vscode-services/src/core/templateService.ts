@@ -14,13 +14,13 @@ import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
-// eslint-disable-next-line no-restricted-imports -- memfs polyfill on web; @salesforce/templates expects fs path
-import * as nodeFs from 'node:fs';
-import * as path from 'node:path';
+// memfs polyfill on web; @salesforce/templates must read the same filesystem instance.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as nodeFs from 'node:fs'; // eslint-disable-line no-restricted-imports -- memfs polyfill on web
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
-import { uriToPath } from '../vscode/paths';
+import { path, uriToPath } from '../vscode/paths';
 import { ConfigService } from './configService';
 import { ConnectionService } from './connectionService';
 import { ProjectService } from './projectService';

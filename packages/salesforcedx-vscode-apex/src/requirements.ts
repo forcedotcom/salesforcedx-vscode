@@ -8,13 +8,14 @@
 // From https://github.com/redhat-developer/vscode-java
 // Original version licensed under the Eclipse Public License (EPL)
 
+import * as Command from '@effect/platform/Command';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Effect from 'effect/Effect';
 import { isString } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as cp from 'node:child_process';
+import * as Stream from 'effect/Stream';
 import { homedir } from 'node:os';
-import * as path from 'node:path';
 import { APEX_SETTINGS_SECTION, SET_JAVA_DOC_LINK } from './constants';
 import { nls } from './messages';
 
@@ -161,23 +162,43 @@ export const checkJavaVersion = Effect.fn('requirements.checkJavaVersion')(funct
 
   const cmdFile = path.join(javaHome, 'bin', getPlatformSpecificBinary('java'));
   const commandOptions = ['-XshowSettings:properties', '-version'];
-  const stderr = yield* Effect.async<string, JavaRequirementsError>((resume, signal) => {
-    cp.execFile(cmdFile, commandOptions, { encoding: 'utf8', signal }, (error, _stdout, execStderr) => {
-      resume(
-        error
-          ? Effect.fail(
-              new JavaRequirementsError({
-                message: nls.localize(
-                  'java_version_check_command_failed',
-                  `${cmdFile} ${commandOptions.join(' ')}`,
-                  error.message
-                )
-              })
-            )
-          : Effect.succeed(execStderr)
-      );
-    });
-  });
+  // Drain both pipes concurrently. Closing the scope (including interruption) terminates Java.
+  const stderr = yield* Command.make(cmdFile, ...commandOptions).pipe(
+    Command.start,
+    Effect.flatMap(process =>
+      Effect.all(
+        {
+          stdout: process.stdout.pipe(Stream.runDrain),
+          stderr: process.stderr.pipe(Stream.decodeText(), Stream.mkString),
+          status: process.exitCode
+        },
+        { concurrency: 'unbounded' }
+      )
+    ),
+    Effect.mapError(
+      error =>
+        new JavaRequirementsError({
+          message: nls.localize(
+            'java_version_check_command_failed',
+            `${cmdFile} ${commandOptions.join(' ')}`,
+            error.message
+          )
+        })
+    ),
+    Effect.filterOrFail(
+      ({ status }) => status === 0,
+      ({ status, stderr: output }) =>
+        new JavaRequirementsError({
+          message: nls.localize(
+            'java_version_check_command_failed',
+            `${cmdFile} ${commandOptions.join(' ')}`,
+            `exit ${status}: ${output}`
+          )
+        })
+    ),
+    Effect.map(output => output.stderr),
+    Effect.scoped
+  );
 
   const versionMatch = stderr.match(/java\.version\s*=\s*(\d+)(?:\.(\d+))?/);
   const majorVersion = versionMatch ? Number.parseInt(versionMatch[1], 10) : undefined;

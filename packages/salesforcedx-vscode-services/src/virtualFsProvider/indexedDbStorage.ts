@@ -9,10 +9,10 @@ import * as Effect from 'effect/Effect';
 import * as Encoding from 'effect/Encoding';
 import * as Layer from 'effect/Layer';
 import { Buffer } from 'node:buffer';
-import { dirname } from 'node:path';
 import * as vscode from 'vscode';
 import { CODE_BUILDER_WEB_SECTION, INSTANCE_URL_KEY } from '../constants';
 import { unknownToErrorCause } from '../core/shared';
+import { path as platformPath } from '../vscode/paths';
 import {
   isSerializedDirectoryWithPath,
   isSerializedFileWithPath,
@@ -192,7 +192,7 @@ const writeFileWithOrWithoutDir = Effect.fn('IndexedDBStorageService.writeFileWi
   );
   yield* Effect.try({
     try: () => {
-      fs.mkdirSync(dirname(entry.path), { recursive: true });
+      fs.mkdirSync(platformPath.dirname(entry.path), { recursive: true });
       fs.writeFileSync(entry.path, Buffer.from(data));
     },
     catch: error =>

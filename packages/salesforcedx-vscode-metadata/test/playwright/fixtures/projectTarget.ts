@@ -14,5 +14,5 @@ export type ProjectTarget = {
   /** The same folder on the host, for on-disk asserts. */
   hostDir: string;
   /** Delete a scaffolded project (no-op where the folder is a throwaway temp dir). */
-  removeProject: (projectName: string) => void;
+  removeProject: (projectName: string) => void | Promise<void>;
 };

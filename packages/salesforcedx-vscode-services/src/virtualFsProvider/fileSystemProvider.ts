@@ -18,8 +18,9 @@ import * as Layer from 'effect/Layer';
 import { isError, isNullable, isString, isUndefined } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import { Buffer } from 'node:buffer';
-// eslint-disable-next-line no-restricted-imports
-import type { Dirent } from 'node:fs';
+// Native directory-entry type for the memfs-backed VS Code provider; no runtime import.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import type { Dirent } from 'node:fs'; // eslint-disable-line no-restricted-imports
 import * as vscode from 'vscode';
 import { Utils, type URI } from 'vscode-uri';
 import { MetadataRegistryService } from '../core/metadataRegistryService';

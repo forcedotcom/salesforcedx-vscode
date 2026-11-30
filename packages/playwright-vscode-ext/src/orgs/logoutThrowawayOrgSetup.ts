@@ -6,9 +6,7 @@
  */
 
 import type { OrgAuthResult } from './types';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
+import { fileSystem, path, runFileSystem } from '../utils/platform';
 import { tryUseExistingOrg, getOrgAuthFields, runScratchOrgCreate } from './shared';
 
 /**
@@ -32,25 +30,27 @@ export const createThrowawayOrg = async (alias: string = THROWAWAY_ORG_ALIAS): P
   }
 
   // Create minimal scratch org without any deployment
-  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'logout-throwaway-org-'));
+  const tmpRoot = await fileSystem.makeTempDirectory({ prefix: 'logout-throwaway-org-' }).pipe(runFileSystem);
   const projectDir = path.join(tmpRoot, 'minimal-project');
 
   // Create minimal sfdx project structure. force-app must exist on disk or `sf org create scratch`
   // throws MissingPackageDirectoryError (the path declared in packageDirectories is validated).
-  await fs.mkdir(path.join(projectDir, 'force-app'), { recursive: true });
-  await fs.writeFile(
-    path.join(projectDir, 'sfdx-project.json'),
-    JSON.stringify(
-      {
-        packageDirectories: [{ path: 'force-app', default: true }],
-        namespace: '',
-        sfdcLoginUrl: 'https://login.salesforce.com',
-        sourceApiVersion: '64.0'
-      },
-      null,
-      2
+  await fileSystem.makeDirectory(path.join(projectDir, 'force-app'), { recursive: true }).pipe(runFileSystem);
+  await fileSystem
+    .writeFileString(
+      path.join(projectDir, 'sfdx-project.json'),
+      JSON.stringify(
+        {
+          packageDirectories: [{ path: 'force-app', default: true }],
+          namespace: '',
+          sfdcLoginUrl: 'https://login.salesforce.com',
+          sourceApiVersion: '64.0'
+        },
+        null,
+        2
+      )
     )
-  );
+    .pipe(runFileSystem);
 
   await runScratchOrgCreate(`sf org create scratch -d -w 10 -a ${alias} --edition developer --json`, projectDir);
 

@@ -360,6 +360,7 @@
     "test:manual-test-plan": {
       "command": "node --test scripts/manualTestPlan/test/unit/*.test.mts",
       "dependencies": [
+        "./packages/effect-ext-utils:compile",
         "./packages/effect-octokit:compile",
         "./packages/salesforcedx-utils:compile"
       ],
@@ -584,6 +585,7 @@
     "check:scripts": {
       "command": "tsc --noEmit -p scripts/tsconfig.native.json",
       "dependencies": [
+        "./packages/effect-ext-utils:compile",
         "./packages/opencode-decisions:compile",
         "./packages/salesforcedx-apex:compile",
         "./packages/salesforcedx-vscode-apex-log:compile",
@@ -670,6 +672,7 @@
     "check:effect-diagnostics:scripts": {
       "command": "node scripts/effect-diagnostics.mjs scripts/manualTestPlan",
       "dependencies": [
+        "./packages/effect-ext-utils:compile",
         "./packages/effect-octokit:compile",
         "./packages/salesforcedx-utils:compile"
       ],

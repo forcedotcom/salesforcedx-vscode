@@ -6,12 +6,14 @@
  */
 
 import * as NodeContext from '@effect/platform-node/NodeContext';
+import { path as platformPath } from '@salesforce/effect-ext-utils/path';
 import { GitHub } from '@salesforce/effect-octokit';
 import { ConfigProvider, Effect, Option, Schema } from 'effect';
 import assert from 'node:assert/strict';
+// Native synchronous fixture setup/assertions, not the Effect filesystem under test.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { parse } from 'yaml';
 import { validateWorkflow } from '../../../shared/validateWorkflow.mts';
@@ -33,6 +35,7 @@ import {
 } from '../../videoManifest.mts';
 import { jobArtifact, latestTargetRun, targetLanes, Workflow } from '../../videoTargets.mts';
 
+const { join } = platformPath;
 const repository = 'forcedotcom/salesforcedx-vscode';
 const target = {
   spec: 'packages/salesforcedx-vscode-apex-log/test/playwright/specs/executeAnonymous.headless.spec.ts',

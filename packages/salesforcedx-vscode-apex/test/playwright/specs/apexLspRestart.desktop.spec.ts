@@ -46,7 +46,7 @@ const removeStandardApexLibrary = async (workspaceDir: string, release: string):
         '(scripts/codeBuilderLocalE2E.ts) must publish them so the clean-db entries can delete inside the container.'
     );
   }
-  removePathsInContainer(containerName, [
+  await removePathsInContainer(containerName, [
     path.posix.join(fixtureContainerDir, '.sfdx', 'tools', release, 'StandardApexLibrary')
   ]);
 };

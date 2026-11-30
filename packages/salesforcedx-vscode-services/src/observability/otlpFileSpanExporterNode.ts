@@ -9,12 +9,14 @@ import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
 import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base';
 import { Global } from '@salesforce/core/global';
 import * as DateTime from 'effect/DateTime';
+// Synchronous exporter callbacks/getOtlpFilePath must finish disk writes before returning.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
+import { path } from '../vscode/paths';
 import { serializeSpanOtlp } from './spanUtils';
 
-const SPANS_DIR = join(Global.SF_DIR, 'vscode-spans');
+const SPANS_DIR = path.join(Global.SF_DIR, 'vscode-spans');
 
 // eslint-disable-next-line functional/no-let -- lazily initialized shared path
 let sharedFilePath: string | undefined;
@@ -23,7 +25,7 @@ export const getOtlpFilePath = (): string => {
   if (!sharedFilePath) {
     mkdirSync(SPANS_DIR, { recursive: true });
     const timestamp = DateTime.unsafeNow().pipe(DateTime.formatIso).replaceAll(/[:.]/g, '-');
-    sharedFilePath = join(SPANS_DIR, `${timestamp}.jsonl`);
+    sharedFilePath = path.join(SPANS_DIR, `${timestamp}.jsonl`);
   }
   return sharedFilePath;
 };

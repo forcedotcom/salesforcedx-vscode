@@ -5,14 +5,18 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { FileStat } from '../types/fileSystemTypes';
+import { path as platformPath } from '@salesforce/effect-ext-utils/path';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+// Synchronous fixture discovery and the host filesystem implementation behind VS Code test mocks.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as fs from 'node:fs';
-import { extname, join, resolve, dirname } from 'node:path';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { LspFileSystemAccessor } from '../providers/lspFileSystemAccessor';
 import { normalizePath } from '../utils';
+
+const { extname, join, resolve, dirname } = platformPath;
 
 // Test workspace paths for common package (running from source)
 const COMMON_SFDX_WORKSPACE_ROOT = resolve(__dirname, '..', '..', '..', '..', 'test-workspaces', 'sfdx-workspace');

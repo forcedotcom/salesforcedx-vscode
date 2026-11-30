@@ -19,6 +19,8 @@ import * as Option from 'effect/Option';
 import { isError, isNotNull, isNull, isUndefined } from 'effect/Predicate';
 import * as Sink from 'effect/Sink';
 import * as Stream from 'effect/Stream';
+// Native handle type at the implementation boundary of Effect's CommandExecutor.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { type ChildProcess as NodeChildProcess } from 'node:child_process';
 import type { Readable } from 'node:stream';
 

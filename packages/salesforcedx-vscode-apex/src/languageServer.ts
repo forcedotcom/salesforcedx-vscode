@@ -6,6 +6,7 @@
  */
 
 import { code2ProtocolConverter, ExtensionProviderService, getExtensionScope } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 import * as ExecutionStrategy from 'effect/ExecutionStrategy';
@@ -17,7 +18,6 @@ import * as Runtime from 'effect/Runtime';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import type * as Tracer from 'effect/Tracer';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
   type Executable,

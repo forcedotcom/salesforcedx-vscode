@@ -5,12 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import {
-  buildAllServicesLayer,
-  closeExtensionScope,
-  ExtensionProviderService,
-  getExtensionScope
-} from '@salesforce/effect-ext-utils';
+import { closeExtensionScope, ExtensionProviderService, getExtensionScope } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import ApexLSPStatusBarItem from './apexLspStatusBarItem';
@@ -26,7 +21,7 @@ import {
 import { configureApexLanguage } from './languageUtils/apexLanguageConfiguration';
 import { languageClientManager } from './languageUtils/languageClientManager';
 import { nls } from './messages';
-import { setAllServicesLayer } from './services/extensionProvider';
+import { buildAllServicesLayer, setAllServicesLayer } from './services/extensionProvider';
 import { disposeRuntime, getRuntime } from './services/runtime';
 
 const capabilitySettingsChanged = (event: vscode.ConfigurationChangeEvent): boolean =>

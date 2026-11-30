@@ -6,7 +6,11 @@
  */
 
 import { getInput } from '@actions/core';
+import * as Command from '@effect/platform/Command';
+import * as CommandExecutor from '@effect/platform/CommandExecutor';
+import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -64,7 +68,12 @@ const runAction = async (
   const setOutput = vi.fn();
   const log = vi.fn();
   const actionDir = resolve('.github/actions', action);
-  const execSync = vi.fn(() => Buffer.from(JSON.stringify({ versions: [{ version: '68.8.0' }] })));
+  const startCommand = vi.fn((_command: Command.Command) =>
+    Effect.succeed({
+      stdout: Stream.make(Buffer.from(JSON.stringify({ versions: [{ version: '68.8.0' }] }))),
+      exitCode: Effect.succeed(CommandExecutor.ExitCode(0))
+    })
+  );
   const eventName = options.eventName ?? 'issue_comment';
   const eventAction = options.eventAction ?? 'created';
   const issueFromOptions = options.issue === null ? undefined : (options.issue ?? issue);
@@ -124,7 +133,7 @@ const runAction = async (
             repo: { owner: 'forcedotcom', repo: 'salesforcedx-vscode' }
           }
         };
-      if (id === 'node:child_process') return { execSync };
+      if (id === '@effect/platform/Command') return { ...Command, start: startCommand };
       if (id === './nodeVersions')
         return {
           isAnyVersionValid
@@ -135,7 +144,7 @@ const runAction = async (
   });
   expect(calls.every(call => call.authorization === 'token action-token')).toBe(true);
   expect(JSON.stringify([setFailed.mock.calls, log.mock.calls, setOutput.mock.calls])).not.toContain('action-token');
-  return { calls, setFailed, setOutput, log, execSync };
+  return { calls, setFailed, setOutput, log, startCommand };
 };
 
 afterEach(() => {
@@ -250,7 +259,7 @@ describe('issue actions', () => {
   });
 
   it('validates author-provided versions, reads the latest release, and ignores missing labels', async () => {
-    const { calls, setFailed, execSync } = await runAction('validate-issue', {
+    const { calls, setFailed, startCommand } = await runAction('validate-issue', {
       comments: [{ body: validBody, user: { login: 'author' } }]
     });
     expect(calls.map(call => [call.method, call.path])).toEqual([
@@ -260,7 +269,12 @@ describe('issue actions', () => {
       ['DELETE', `${labelsPath}/missing%20required%20information`]
     ]);
     expect(calls[2].body).toEqual({ labels: ['validated'] });
-    expect(execSync).toHaveBeenCalledWith('pnpm exec vsce show salesforce.salesforcedx-vscode --json');
+    expect(startCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: 'pnpm',
+        args: ['exec', 'vsce', 'show', 'salesforce.salesforcedx-vscode', '--json']
+      })
+    );
     expect(setFailed).not.toHaveBeenCalled();
   });
 

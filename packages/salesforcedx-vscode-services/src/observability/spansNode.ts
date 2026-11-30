@@ -17,7 +17,7 @@ import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Logger from 'effect/Logger';
-import { join } from 'node:path';
+import { path } from '../vscode/paths';
 import { DEFAULT_AI_CONNECTION_STRING } from './appInsights';
 import { AppInsightsRoutingExporter } from './appInsightsRoutingExporter';
 import { ApplicationInsightsNodeExporter } from './applicationInsightsNodeExporter';
@@ -101,7 +101,7 @@ export const NodeSdkLayerFor = ({
                         new FilteredAzureMonitorTraceExporter(
                           {
                             connectionString: effectiveConnectionString,
-                            storageDirectory: join(Global.SF_DIR, 'vscode-extensions-telemetry')
+                            storageDirectory: path.join(Global.SF_DIR, 'vscode-extensions-telemetry')
                           },
                           localIngestionEndpoint
                         ),

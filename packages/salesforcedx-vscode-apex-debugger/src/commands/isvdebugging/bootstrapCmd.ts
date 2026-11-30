@@ -11,6 +11,7 @@ import {
   getMessageFromError
 } from '@salesforce/effect-ext-utils';
 
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Arr from 'effect/Array';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -18,7 +19,6 @@ import { identity } from 'effect/Function';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as String from 'effect/String';
-import * as path from 'node:path';
 import { URL } from 'node:url';
 import sanitize = require('sanitize-filename'); // NOTE: Do not follow the instructions in the Quick Fix to use the default import because that causes an error popup when you use Launch Extensions
 import * as vscode from 'vscode';

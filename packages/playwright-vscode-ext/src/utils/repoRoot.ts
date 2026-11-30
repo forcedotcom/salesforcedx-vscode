@@ -5,19 +5,24 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import * as Effect from 'effect/Effect';
+import { fileSystem, path, runFileSystem } from './platform';
 
 /**
  * Resolves the repository root directory by traversing up from a starting directory
  * until finding a directory that contains both a 'packages/' subdirectory and a root 'package.json'
  */
-export const resolveRepoRoot = (startDir: string): string => {
+export const resolveRepoRoot = async (startDir: string): Promise<string> => {
   let current = path.resolve(startDir);
   while (current !== path.dirname(current)) {
     const packagesDir = path.join(current, 'packages');
     const packageJson = path.join(current, 'package.json');
-    if (fs.existsSync(packagesDir) && fs.existsSync(packageJson)) {
+    if (
+      await Effect.all([fileSystem.exists(packagesDir), fileSystem.exists(packageJson)]).pipe(
+        Effect.map(results => results.every(Boolean)),
+        runFileSystem
+      )
+    ) {
       return current;
     }
     current = path.dirname(current);

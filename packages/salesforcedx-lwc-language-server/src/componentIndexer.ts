@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { path, posixPath } from '@salesforce/effect-ext-utils/path';
 import {
   type WorkspaceType,
   readJsonSync,
@@ -18,7 +19,6 @@ import {
 import { snakeCase, camelCase } from 'change-case';
 import * as DateTime from 'effect/DateTime';
 import { isNotNull } from 'effect/Predicate';
-import * as path from 'node:path';
 import { type Connection, type DocumentUri } from 'vscode-languageserver';
 import { URI, Utils } from 'vscode-uri';
 
@@ -120,8 +120,8 @@ const findFilesWithGlob = async (
 
     // Calculate relative path - if path.posix.relative fails (returns absolute path),
     // manually compute it by removing the base path prefix
-    let relativePath = path.posix.relative(normalizedBasePath, fileUri);
-    const isAbsoluteRelative = path.posix.isAbsolute(relativePath);
+    let relativePath = posixPath.relative(normalizedBasePath, fileUri);
+    const isAbsoluteRelative = posixPath.isAbsolute(relativePath);
     if (isAbsoluteRelative) {
       // path.posix.relative failed (e.g., drive letter mismatch on Windows)
       // Since we've already verified the file is in the workspace via startsWith,

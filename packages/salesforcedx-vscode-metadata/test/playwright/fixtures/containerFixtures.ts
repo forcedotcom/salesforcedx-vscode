@@ -61,7 +61,9 @@ export const projectTargetContainerTest = containerTest.extend<{ projectTarget: 
       );
     }
     const scratchContainerDir = path.posix.join(containerDir, 'scratch');
-    const seededCoderJson = defaultRunner('docker', ['exec', '-u', CONTAINER_USER, containerName, 'cat', CODER_JSON]);
+    const seededCoderJson = await defaultRunner('docker', [
+      'exec', '-u', CONTAINER_USER, containerName, 'cat', CODER_JSON
+    ]);
     await use({
       dialogDir: scratchContainerDir,
       dialogSep: '/',
@@ -69,7 +71,7 @@ export const projectTargetContainerTest = containerTest.extend<{ projectTarget: 
       removeProject: projectName =>
         removePathsInContainer(containerName, [path.posix.join(scratchContainerDir, projectName)])
     });
-    defaultRunner('docker', [
+    await defaultRunner('docker', [
       'exec',
       '-u',
       CONTAINER_USER,

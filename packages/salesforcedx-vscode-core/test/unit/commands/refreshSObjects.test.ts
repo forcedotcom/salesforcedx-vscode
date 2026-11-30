@@ -12,6 +12,7 @@ import * as Option from 'effect/Option';
 import * as Tracer from 'effect/Tracer';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { URI } from 'vscode-uri';
 import { FsService } from 'salesforcedx-vscode-services/src/vscode/fsService';
 import { extractErrorMessage, initSObjectDefinitions } from '../../../src/commands/refreshSObjects';
 
@@ -20,7 +21,10 @@ const fsLayer = Layer.mergeAll(
   Layer.succeed(ExtensionProviderService, {
     getServicesApi: Effect.succeed({ services: { FsService } })
   } as never),
-  Layer.succeed(FsService, FsService.make({ fileOrFolderExists } as never))
+  Layer.succeed(
+    FsService,
+    FsService.make({ fileOrFolderExists, toUri: (filePath: string) => Effect.succeed(URI.file(filePath)) } as never)
+  )
 );
 type RecordedSpan = {
   name: string;
@@ -121,7 +125,7 @@ describe('initSObjectDefinitions', () => {
 
     await runWithRecordingTracer(initSObjectDefinitions('/project', isSettingEnabled));
 
-    expect(fileOrFolderExists).toHaveBeenCalledWith(sobjectFolder);
+    expect(fileOrFolderExists).toHaveBeenCalledWith(URI.file(sobjectFolder));
     expect(vscode.commands.executeCommand).toHaveBeenCalledWith('sf.internal.refreshsobjects', refreshSource);
     const notificationSpan = recordedSpans.find(span => span.name === 'sObjectRefreshNotification');
     expect(notificationSpan).toEqual(expect.objectContaining({ ended: true, result: 'success' }));

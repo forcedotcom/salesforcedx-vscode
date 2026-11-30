@@ -355,30 +355,49 @@ const vsixDir = mkdtempSync(join(tmpdir(), 'cb-e2e-vsix-'));
 // Set once the container is actually started, so a preflight bail-out doesn't emit teardown noise
 // for a container that never launched. Holds the typed handle the toolkit teardown needs.
 let handle: ContainerHandle | undefined;
-const cleanup = (): void => {
+const cleanupFiles = (): void => {
   // Backgrounded children (VSIX build/download, image pull) may still be running if setup failed out
   // from under them; SIGKILL any survivors so a fatal path doesn't orphan a multi-minute child.
   for (const child of activeChildren) {
     child.kill('SIGKILL');
   }
   rmSync(vsixDir, { recursive: true, force: true });
+};
+const cleanup = async (): Promise<void> => {
+  cleanupFiles();
   if (!handle) {
     return;
   }
   if (opts.teardown) {
     log(`Tearing down container ${CONTAINER_NAME}`);
-    teardown(handle);
+    await teardown(handle);
   } else {
     log(`Leaving ${CONTAINER_NAME} up (--no-teardown). Workbench: ${CODE_BUILDER_URL}`);
     console.log(`    Remove it later with: docker rm -f ${CONTAINER_NAME}`);
   }
 };
-process.on('exit', cleanup);
+process.on('exit', cleanupFiles);
 // Node's 'exit' event does NOT fire on a default-disposition signal, so a Ctrl-C (SIGINT) or a
 // `docker`/CI kill (SIGTERM) mid-run would otherwise leave the container up (holding the port and a
-// live org token) and the temp dir on disk. Route both through process.exit so `cleanup` runs.
-process.on('SIGINT', () => process.exit(130));
-process.on('SIGTERM', () => process.exit(143));
+// live org token) and the temp dir on disk. Await container cleanup before exiting.
+process.on('SIGINT', () => {
+  cleanup().then(
+    () => process.exit(130),
+    error => {
+      console.error(error);
+      process.exit(1);
+    }
+  );
+});
+process.on('SIGTERM', () => {
+  cleanup().then(
+    () => process.exit(143),
+    error => {
+      console.error(error);
+      process.exit(1);
+    }
+  );
+});
 
 /* --- preflight -------------------------------------------------------------
  * Assume a teammate's box has none of the required tooling. Check every external
@@ -401,7 +420,7 @@ const sfCmd = (): [string, string[]] => (sfInstalled ? ['sf', []] : ['pnpm', ['d
  * isn't on PATH, so resolveOrgBootEnv works on a box without a global sf install — the same
  * convenience the scratch-org helpers below rely on. Non-`sf` files pass straight through.
  */
-const sfRunner: CommandRunner = (file, args) => {
+const sfRunner = ((file, args) => {
   // Bound like capture() above — resolveOrgBootEnv's `sf org auth show-access-token` is a quick
   // metadata read, so CAPTURE_TIMEOUT_MS is a generous ceiling that still prevents an indefinite hang.
   if (file === 'sf') {
@@ -409,7 +428,7 @@ const sfRunner: CommandRunner = (file, args) => {
     return execFileSync(f, [...prefix, ...args], { encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS });
   }
   return execFileSync(file, args, { encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS });
-};
+}) satisfies CommandRunner;
 
 const problems: string[] = [];
 
@@ -775,7 +794,7 @@ const setUpInfra = async (): Promise<BootEnv> => {
  * a login before the specs run is enumerated without a window reload. No-op when the env var is unset.
  * The boot org stays the default; specs that switch to an extra org save/restore the default themselves.
  */
-const authExtraOrgsIntoContainer = (containerName: string): void => {
+const authExtraOrgsIntoContainer = async (containerName: string): Promise<void> => {
   const aliases = (process.env.CB_EXTRA_ORG_ALIASES ?? '')
     .split(',')
     .map(s => s.trim())
@@ -809,7 +828,7 @@ const authExtraOrgsIntoContainer = (containerName: string): void => {
     // fallback). A resolve failure is a warning, not fatal (that org's specs will then fail loudly).
     let orgEnv: BootEnv;
     try {
-      orgEnv = resolveOrgBootEnv(alias, { runner: sfRunner });
+      orgEnv = await resolveOrgBootEnv(alias, { runner: sfRunner });
     } catch (err) {
       console.warn(
         `    WARNING: could not resolve access token / instance URL for '${alias}' on the host — skipping. ${
@@ -989,11 +1008,11 @@ const main = async (): Promise<number> => {
 
   // Point code-server at the mounted fixture + disable workspace trust (one toolkit exec does both).
   log('Seeding workspace (point code-server at the mounted fixture, disable workspace trust)');
-  seedWorkspace(handle);
+  await seedWorkspace(handle);
 
   // Swap the built VSIXes into the override dirs and capture the manifest the gate checks against.
   log('Swapping in built extensions');
-  const manifest = swap(handle.name, vsixPaths, { publisherPrefix: PUBLISHER_PREFIX });
+  const manifest = await swap(handle.name, vsixPaths, { publisherPrefix: PUBLISHER_PREFIX });
 
   // One restart re-scans the overrides (applies the swap) AND re-runs the image's org auth.
   log('Restarting container (applies swap + re-auths org)');
@@ -1002,7 +1021,7 @@ const main = async (): Promise<number> => {
   // Gate: assert every extension is present exactly once at the expected version AND bytes. A
   // mismatch means the swap did not take, not a spec bug — assertVerified throws loud saying so.
   log('Verifying extension versions (gate)');
-  assertVerified(handle.name, manifest);
+  await assertVerified(handle.name, manifest);
 
   // Auth extra orgs AFTER the restart: the restart re-runs the image's boot org auth, which
   // re-initializes the auth dir and would wipe a login done earlier. The org extension reads the org
@@ -1015,7 +1034,7 @@ const main = async (): Promise<number> => {
   // phase-1 `./specs/container` suite. If you ever add an extra-org spec to a `container-noproject`/
   // `-nofolder`/`-multipackage` suite, re-invoke `authExtraOrgsIntoContainer(handle.name)` after that
   // phase's restart (below) — don't rely on this phase-1 login surviving.
-  authExtraOrgsIntoContainer(handle.name);
+  await authExtraOrgsIntoContainer(handle.name);
 
   /* --- run the specs ------------------------------------------------------- */
   // Run every package's container suite against the one shared container, SEQUENTIALLY: a single
@@ -1147,7 +1166,7 @@ const main = async (): Promise<number> => {
   );
   if (noProjectPackages.length > 0) {
     log(`Re-seeding code-server at the non-project folder (${NOPROJECT_MOUNT_PATH}) + restarting`);
-    seedWorkspace(handle, { fixturePath: NOPROJECT_MOUNT_PATH });
+    await seedWorkspace(handle, { fixturePath: NOPROJECT_MOUNT_PATH });
     // restart() resolves only once the workbench URL answers again, so returning from it is the proof
     // code-server reopened the re-seeded non-project folder cleanly (the workspace-shape re-seed spike).
     await restart(handle);
@@ -1155,7 +1174,7 @@ const main = async (): Promise<number> => {
     // Re-run the verify gate: the restart re-scans the overrides, so confirm the swapped extensions
     // are STILL present at the expected bytes. Without this a lost extension would make the
     // "commands hidden" assertions pass for the wrong reason (no extension = no commands either).
-    assertVerified(handle.name, manifest);
+    await assertVerified(handle.name, manifest);
     failed.push(...runSuites(noProjectPackages, 'test:container:noproject', 'no-project'));
   }
 
@@ -1180,7 +1199,7 @@ const main = async (): Promise<number> => {
     // Re-run the verify gate: the restart re-scans the overrides, so confirm the swapped extensions
     // are STILL present at the expected bytes. Without this a lost extension would make the
     // "commands present" assertions fail for the wrong reason (or a hidden-command regression hide).
-    assertVerified(handle.name, manifest);
+    await assertVerified(handle.name, manifest);
     failed.push(...runSuites(noFolderPackages, 'test:container:nofolder', 'no-folder'));
   }
 
@@ -1197,7 +1216,7 @@ const main = async (): Promise<number> => {
   );
   if (multiPackagePackages.length > 0) {
     log(`Re-seeding code-server at the multi-package project (${MULTIPACKAGE_MOUNT_PATH}) + restarting`);
-    seedWorkspace(handle, { fixturePath: MULTIPACKAGE_MOUNT_PATH });
+    await seedWorkspace(handle, { fixturePath: MULTIPACKAGE_MOUNT_PATH });
     // restart() resolves only once the workbench URL answers again, so returning from it is the proof
     // code-server reopened the re-seeded multi-package project cleanly.
     await restart(handle);
@@ -1205,7 +1224,7 @@ const main = async (): Promise<number> => {
     // Re-run the verify gate: the restart re-scans the overrides, so confirm the swapped extensions
     // are STILL present at the expected bytes. Without this a lost extension would make the picker
     // assertions fail for the wrong reason (no extension = no command = no picker at all).
-    assertVerified(handle.name, manifest);
+    await assertVerified(handle.name, manifest);
     failed.push(...runSuites(multiPackagePackages, 'test:container:multipackage', 'multi-package'));
   }
 
@@ -1227,7 +1246,7 @@ const main = async (): Promise<number> => {
   if (noOrgPackages.length > 0) {
     log('Re-booting the container org-less (no SF_ACCESS_TOKEN/INSTANCE_URL) for the no-org phase');
     // Tear the org-authed container down; a fresh org-less container reuses the same name/port/mounts.
-    teardown(handle);
+    await teardown(handle);
     handle = await runContainer({
       name: CONTAINER_NAME,
       imageRef: image,
@@ -1252,16 +1271,16 @@ const main = async (): Promise<number> => {
     }
     // Open the STANDARD DX project (same shape as phase 1); the only difference is the absent org.
     log('Seeding workspace at the DX fixture (no-org phase)');
-    seedWorkspace(handle);
+    await seedWorkspace(handle);
     // The fresh container carries none of the earlier swap, so re-swap the built VSIXes + re-gate.
     log('Re-swapping in built extensions (fresh no-org container)');
-    const noOrgManifest = swap(handle.name, vsixPaths, { publisherPrefix: PUBLISHER_PREFIX });
+    const noOrgManifest = await swap(handle.name, vsixPaths, { publisherPrefix: PUBLISHER_PREFIX });
     log('Restarting container (applies swap; no org to re-auth)');
     await restart(handle);
     log('Workbench came up after the org-less boot (no-org boot spike: PASS)');
     // Re-run the verify gate: confirm the swapped extensions are present at the expected bytes, so a
     // "command hidden" assertion can't pass for the wrong reason (a missing extension = no command).
-    assertVerified(handle.name, noOrgManifest);
+    await assertVerified(handle.name, noOrgManifest);
     failed.push(...runSuites(noOrgPackages, 'test:container:noorg', 'no-org'));
   }
 
@@ -1285,8 +1304,12 @@ const main = async (): Promise<number> => {
 };
 
 main()
-  .then(rc => process.exit(rc))
-  .catch(err => {
+  .then(async rc => {
+    await cleanup();
+    process.exit(rc);
+  })
+  .catch(async err => {
     console.error(err instanceof Error ? err.message : err);
+    await cleanup();
     process.exit(1);
   });

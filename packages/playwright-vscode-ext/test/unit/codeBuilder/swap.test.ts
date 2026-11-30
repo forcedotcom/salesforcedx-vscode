@@ -57,11 +57,11 @@ describe('swap', () => {
   afterAll(() => cleanup.forEach(d => rmSync(d, { recursive: true, force: true })));
   const CONTAINER = 'cb-test';
 
-  it('wipes BOTH the override dir and runtime symlink by publisher glob, first', () => {
+  it('wipes BOTH the override dir and runtime symlink by publisher glob, first', async () => {
     const vsix = track(makeVsixTree('salesforcedx-vscode-core', '67.4.0', 'code'));
     const { runner, calls } = makeRecordingRunner();
 
-    swap(CONTAINER, [vsix], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
+    await swap(CONTAINER, [vsix], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
 
     const wipe = calls[0]; // must be the very first command
     expect(wipe.slice(0, 4)).toEqual(['docker', 'exec', CONTAINER, 'bash']);
@@ -70,11 +70,11 @@ describe('swap', () => {
     expect(script).toContain(`${RUNTIME_EXT_DIR}/${PREFIX}.*`);
   });
 
-  it("docker cp's the extracted tree contents into a fresh <prefix>.<name>-<version> dir", () => {
+  it("docker cp's the extracted tree contents into a fresh <prefix>.<name>-<version> dir", async () => {
     const vsix = track(makeVsixTree('salesforcedx-vscode-core', '67.4.0', 'code'));
     const { runner, calls } = makeRecordingRunner();
 
-    swap(CONTAINER, [vsix], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
+    await swap(CONTAINER, [vsix], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
 
     const dest = `${OVERRIDES_DIR}/salesforce.salesforcedx-vscode-core-67.4.0`;
     const cp = calls.find(c => c[1] === 'cp');
@@ -86,7 +86,7 @@ describe('swap', () => {
     expect(mk?.at(-1) as string).toContain(`rm -rf ${dest}`);
   });
 
-  it('emits a Manifest whose digests match the installed bytes (swap→verify reconciliation)', () => {
+  it('emits a Manifest whose digests match the installed bytes (swap→verify reconciliation)', async () => {
     const vsixCore = track(makeVsixTree('salesforcedx-vscode-core', '67.4.0', 'core-code'));
     const vsixDecl = track(makeVsixTree('salesforcedx-vscode-themes', '67.4.0')); // declarative (no main)
 
@@ -107,7 +107,11 @@ describe('swap', () => {
       return '';
     };
 
-    const manifest = swap(CONTAINER, [vsixCore, vsixDecl], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
+    const manifest = await swap(CONTAINER, [vsixCore, vsixDecl], {
+      publisherPrefix: PREFIX,
+      runner,
+      extract: fakeExtract
+    });
 
     expect(manifest.entries).toHaveLength(2);
     const core = manifest.entries.find(e => e.id === 'salesforce.salesforcedx-vscode-core');
@@ -143,85 +147,85 @@ describe('swap', () => {
       }
       return '';
     };
-    const result = verifyExtensions(CONTAINER, manifest, { runner: verifyRunner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner: verifyRunner });
     expect(result.ok).toBe(true);
   });
 
-  it('rejects an unsafe publisher prefix before touching the container', () => {
+  it('rejects an unsafe publisher prefix before touching the container', async () => {
     const { runner, calls } = makeRecordingRunner();
-    expect(() => swap(CONTAINER, [], { publisherPrefix: 'sf; rm -rf /', runner, extract: fakeExtract })).toThrow(
-      /unsafe publisher prefix/
-    );
+    await expect(
+      swap(CONTAINER, [], { publisherPrefix: 'sf; rm -rf /', runner, extract: fakeExtract })
+    ).rejects.toThrow(/unsafe publisher prefix/);
     expect(calls).toHaveLength(0);
   });
 
-  it('rejects a dot-only publisher prefix (would let the wipe glob reach the parent dir)', () => {
+  it('rejects a dot-only publisher prefix (would let the wipe glob reach the parent dir)', async () => {
     const { runner } = makeRecordingRunner();
-    expect(() => swap(CONTAINER, [], { publisherPrefix: '..', runner, extract: fakeExtract })).toThrow(
+    await expect(swap(CONTAINER, [], { publisherPrefix: '..', runner, extract: fakeExtract })).rejects.toThrow(
       /unsafe publisher prefix/
     );
-    expect(() => swap(CONTAINER, [], { publisherPrefix: '.', runner, extract: fakeExtract })).toThrow(
+    await expect(swap(CONTAINER, [], { publisherPrefix: '.', runner, extract: fakeExtract })).rejects.toThrow(
       /unsafe publisher prefix/
     );
   });
 
-  it('rejects a package.json name/version with shell metacharacters (no injection into bash -c)', () => {
+  it('rejects a package.json name/version with shell metacharacters (no injection into bash -c)', async () => {
     const evil = track(makeVsixTree('core"; rm -rf /home #', '67.4.0', 'x'));
     const { runner } = makeRecordingRunner();
-    expect(() => swap(CONTAINER, [evil], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).toThrow(
+    await expect(swap(CONTAINER, [evil], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).rejects.toThrow(
       /unsafe package.json name/
     );
 
     const evilVersion = track(makeVsixTree('salesforcedx-vscode-core', '0.0.0; rm -rf /', 'x'));
-    expect(() => swap(CONTAINER, [evilVersion], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).toThrow(
-      /unsafe package.json version/
-    );
+    await expect(
+      swap(CONTAINER, [evilVersion], { publisherPrefix: PREFIX, runner, extract: fakeExtract })
+    ).rejects.toThrow(/unsafe package.json version/);
   });
 
-  it('fails loud when the extension package.json has no name/version (not a silent "undefined" dir)', () => {
+  it('fails loud when the extension package.json has no name/version (not a silent "undefined" dir)', async () => {
     const dir = track(mkdtempSync(join(tmpdir(), 'cb-swap-nover-')));
     mkdirSync(join(dir, 'extension'), { recursive: true });
     writeFileSync(join(dir, 'extension/package.json'), JSON.stringify({ name: 'salesforcedx-vscode-core' })); // no version
     const { runner } = makeRecordingRunner();
-    expect(() => swap(CONTAINER, [dir], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).toThrow(
+    await expect(swap(CONTAINER, [dir], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).rejects.toThrow(
       /missing or non-string package.json version/
     );
   });
 
-  it('fails fast on an empty vsixPaths list — no destructive wipe with nothing to install', () => {
+  it('fails fast on an empty vsixPaths list — no destructive wipe with nothing to install', async () => {
     const { runner, calls } = makeRecordingRunner();
-    expect(() => swap(CONTAINER, [], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).toThrow(
+    await expect(swap(CONTAINER, [], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).rejects.toThrow(
       /at least one vsixPath/
     );
     expect(calls).toHaveLength(0); // the wipe never ran
   });
 
-  it('fails loud naming the source vsixPath when its package.json is malformed JSON', () => {
+  it('fails loud naming the source vsixPath when its package.json is malformed JSON', async () => {
     const dir = track(mkdtempSync(join(tmpdir(), 'cb-swap-badjson-')));
     mkdirSync(join(dir, 'extension'), { recursive: true });
     writeFileSync(join(dir, 'extension/package.json'), '{ not valid json');
     const { runner } = makeRecordingRunner();
-    expect(() => swap(CONTAINER, [dir], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).toThrow(
+    await expect(swap(CONTAINER, [dir], { publisherPrefix: PREFIX, runner, extract: fakeExtract })).rejects.toThrow(
       new RegExp(`invalid package.json in ${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
     );
   });
 
-  it('docker cp source ends in /. (loads a flat override dir, not a nested extension/)', () => {
+  it('docker cp source ends in /. (loads a flat override dir, not a nested extension/)', async () => {
     const vsix = track(makeVsixTree('salesforcedx-vscode-core', '67.4.0', 'x'));
     const { runner, calls } = makeRecordingRunner();
-    swap(CONTAINER, [vsix], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
+    await swap(CONTAINER, [vsix], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
     const cp = calls.find(c => c[1] === 'cp')!;
     // The trailing /. is load-bearing: it copies the extension CONTENTS flat, so package.json lands
     // at the override dir root (what the image scans + what verify recomputes against).
     expect(cp[2].endsWith('/.')).toBe(true);
   });
 
-  it('installs an explicit list as-is (no dir scan, no dedup)', () => {
+  it('installs an explicit list as-is (no dir scan, no dedup)', async () => {
     const a = track(makeVsixTree('salesforcedx-vscode-core', '67.4.0', 'a'));
     const b = track(makeVsixTree('salesforcedx-vscode-apex', '67.4.0', 'b'));
     const { runner, calls } = makeRecordingRunner();
 
-    const manifest = swap(CONTAINER, [a, b], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
+    const manifest = await swap(CONTAINER, [a, b], { publisherPrefix: PREFIX, runner, extract: fakeExtract });
 
     expect(manifest.entries.map(e => e.id).toSorted()).toEqual([
       'salesforce.salesforcedx-vscode-apex',

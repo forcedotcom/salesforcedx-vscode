@@ -52,9 +52,9 @@ describe('withTimeoutRetry', () => {
     }
   });
 
-  it('returns the value on first success, no retry', () => {
+  it('returns the value on first success, no retry', async () => {
     let calls = 0;
-    const out = withTimeoutRetry(() => {
+    const out = await withTimeoutRetry(() => {
       calls++;
       return 'ok';
     });
@@ -62,34 +62,34 @@ describe('withTimeoutRetry', () => {
     expect(calls).toBe(1);
   });
 
-  it('retries ONLY on ETIMEDOUT, up to CB_RUNNER_MAX_ATTEMPTS, then bubbles the timeout', () => {
+  it('retries ONLY on ETIMEDOUT, up to CB_RUNNER_MAX_ATTEMPTS, then bubbles the timeout', async () => {
     process.env.CB_RUNNER_MAX_ATTEMPTS = '3';
     let calls = 0;
-    expect(() =>
+    await expect(
       withTimeoutRetry(() => {
         calls++;
         throw timeoutError();
       })
-    ).toThrow('timed out');
+    ).rejects.toThrow('timed out');
     expect(calls).toBe(3);
   });
 
-  it('does NOT retry a non-timeout failure (real non-zero exit) — throws immediately', () => {
+  it('does NOT retry a non-timeout failure (real non-zero exit) — throws immediately', async () => {
     process.env.CB_RUNNER_MAX_ATTEMPTS = '5';
     let calls = 0;
-    expect(() =>
+    await expect(
       withTimeoutRetry(() => {
         calls++;
         throw new Error('command exited 1');
       })
-    ).toThrow('command exited 1');
+    ).rejects.toThrow('command exited 1');
     expect(calls).toBe(1);
   });
 
-  it('recovers if a later attempt succeeds after a transient timeout', () => {
+  it('recovers if a later attempt succeeds after a transient timeout', async () => {
     process.env.CB_RUNNER_MAX_ATTEMPTS = '3';
     let calls = 0;
-    const out = withTimeoutRetry(() => {
+    const out = await withTimeoutRetry(() => {
       calls++;
       if (calls < 2) {
         throw timeoutError();
@@ -100,10 +100,10 @@ describe('withTimeoutRetry', () => {
     expect(calls).toBe(2);
   });
 
-  it('runs at least once even if CB_RUNNER_MAX_ATTEMPTS is 0/negative (never throws undefined)', () => {
+  it('runs at least once even if CB_RUNNER_MAX_ATTEMPTS is 0/negative (never throws undefined)', async () => {
     process.env.CB_RUNNER_MAX_ATTEMPTS = '0';
     let calls = 0;
-    const out = withTimeoutRetry(() => {
+    const out = await withTimeoutRetry(() => {
       calls++;
       return 'ran';
     });
@@ -127,13 +127,13 @@ describe('defaultRunner', () => {
     restore('CB_RUNNER_MAX_ATTEMPTS', savedAttempts);
   });
 
-  it('returns stdout for a normal command', () => {
-    expect(defaultRunner('echo', ['hello']).trim()).toBe('hello');
+  it('returns stdout for a normal command', async () => {
+    expect((await defaultRunner('echo', ['hello'])).trim()).toBe('hello');
   });
 
-  it('times out a hanging command and bubbles after the retries are exhausted', () => {
+  it('times out a hanging command and bubbles after the retries are exhausted', async () => {
     process.env.CB_RUNNER_TIMEOUT_MS = '150';
     process.env.CB_RUNNER_MAX_ATTEMPTS = '2';
-    expect(() => defaultRunner('sleep', ['5'])).toThrow();
+    await expect(defaultRunner('sleep', ['5'])).rejects.toThrow();
   }, 10_000);
 });

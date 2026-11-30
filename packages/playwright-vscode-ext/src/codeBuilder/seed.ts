@@ -66,7 +66,7 @@ chown codebuilder:codebuilder "$coder" "$settings"
 export type SeedOptions = {
   /** Where the fixture project is mounted in the container. Defaults to FIXTURE_MOUNT_PATH. */
   fixturePath?: string;
-  /** Command runner (injectable for tests). Defaults to real docker via execFileSync. */
+  /** Command runner (injectable for tests). Defaults to real docker via CommandExecutor. */
   runner?: CommandRunner;
 };
 
@@ -75,7 +75,7 @@ export type SeedOptions = {
  * container env var (`docker exec -e FIXTURE_PATH=…`), a single argv token — no shell interpolation,
  * so any path is safe.
  */
-export const seedWorkspace = (handle: ContainerHandle, options: SeedOptions = {}): void => {
+export const seedWorkspace = async (handle: ContainerHandle, options: SeedOptions = {}): Promise<void> => {
   const runner = options.runner ?? defaultRunner;
   const fixturePath = options.fixturePath ?? FIXTURE_MOUNT_PATH;
 
@@ -93,14 +93,14 @@ export const seedWorkspace = (handle: ContainerHandle, options: SeedOptions = {}
   }
 
   try {
-    runner('docker', ['exec', '-e', `FIXTURE_PATH=${fixturePath}`, handle.name, 'bash', '-c', SEED_SCRIPT]);
+    await runner('docker', ['exec', '-e', `FIXTURE_PATH=${fixturePath}`, handle.name, 'bash', '-c', SEED_SCRIPT]);
   } catch (err) {
     // Parity with waitForWorkbench's diagnostics: a bare exec failure (jq missing, chown/mkdir fails)
     // otherwise surfaces downstream as "extensions didn't activate" with no context. Append docker
     // logs (best-effort) so the real cause travels with the thrown error.
     let logs = '';
     try {
-      logs = runner('docker', ['logs', handle.name]);
+      logs = await runner('docker', ['logs', handle.name]);
     } catch {
       /* best-effort */
     }

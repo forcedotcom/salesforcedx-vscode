@@ -5,8 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Command from '@effect/platform/Command';
 import * as FileSystem from '@effect/platform/FileSystem';
 import * as NodeContext from '@effect/platform-node/NodeContext';
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
+import * as NodeStream from '@effect/platform-node/NodeStream';
 import {
   allGitHubChecksSuccessful,
   GitHub,
@@ -17,14 +20,11 @@ import {
   WorkflowRun
 } from '@salesforce/effect-octokit';
 import { Config, Effect, Option, Redacted, Schema } from 'effect';
-import { execFile } from 'node:child_process';
+import * as Stream from 'effect/Stream';
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { collectLane } from './playwrightVideos.mts';
 import { CommandFailed } from './schema.mts';
@@ -39,7 +39,6 @@ import {
 import { jobArtifact, targetLanes, Workflow } from './videoTargets.mts';
 
 const updaterPath = '.github/workflows/manual-test-plan-videos.yml';
-const exec = promisify(execFile);
 export const downloadArtifact = Effect.fn('manualTestPlanVideos.downloadArtifact')(function* (
   repository: string,
   artifactId: number,
@@ -62,24 +61,59 @@ export const downloadArtifact = Effect.fn('manualTestPlanVideos.downloadArtifact
       )
     )
   );
-  return yield* Effect.tryPromise({
-    try: async signal => {
-      if (!(body instanceof NodeReadableStream)) throw new Error('Octokit returned a non-stream artifact response');
-      await pipeline(Readable.fromWeb(body), createWriteStream(path), { signal });
-    },
-    catch: error => new CommandFailed({ command: 'Octokit artifact download', code: 1, message: String(error) })
-  });
-});
+  if (!(body instanceof NodeReadableStream)) {
+    return yield* new CommandFailed({
+      command: 'Octokit artifact download',
+      code: 1,
+      message: 'Octokit returned a non-stream artifact response'
+    });
+  }
+  return yield* NodeStream.fromReadable(
+    () => Readable.fromWeb(body),
+    error => new CommandFailed({ command: 'Octokit artifact download', code: 1, message: String(error) })
+  ).pipe(
+    Stream.run((yield* FileSystem.FileSystem).sink(path)),
+    Effect.mapError(
+      error => new CommandFailed({ command: 'Octokit artifact download', code: 1, message: String(error) })
+    )
+  );
+}, Effect.provide(NodeFileSystem.layer));
 const command = Effect.fn('manualTestPlanVideos.command')(function* (file: string, args: readonly string[]) {
   const token = yield* Config.redacted('IDEE_GH_TOKEN');
-  const result = yield* Effect.tryPromise({
-    try: () =>
-      exec(file, args, { env: { ...process.env, GH_TOKEN: Redacted.value(token) }, maxBuffer: 16 * 1024 * 1024 }),
-    catch: error => new CommandFailed({ command: file, code: 1, message: String(error) })
-  });
+  const proc = yield* Command.make(file, ...args).pipe(
+    Command.env({ ...process.env, GH_TOKEN: Redacted.value(token) }),
+    Command.start,
+    Effect.mapError(error => new CommandFailed({ command: file, code: 1, message: String(error) }))
+  );
+  const readOutput = (output: typeof proc.stdout) =>
+    output.pipe(
+      Stream.mapAccumEffect(0, (size, chunk) => {
+        const nextSize = size + chunk.byteLength;
+        return nextSize > 16 * 1024 * 1024
+          ? new CommandFailed({ command: file, code: 1, message: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' })
+          : Effect.succeed([nextSize, chunk] as const);
+      }),
+      Stream.decodeText(),
+      Stream.mkString
+    );
+  const result = yield* Effect.all(
+    {
+      stdout: readOutput(proc.stdout),
+      stderr: readOutput(proc.stderr),
+      code: proc.exitCode
+    },
+    { concurrency: 'unbounded' }
+  ).pipe(Effect.mapError(error => new CommandFailed({ command: file, code: 1, message: String(error) })));
+  if (result.code !== 0) {
+    return yield* new CommandFailed({
+      command: file,
+      code: 1,
+      message: `${file} exited ${result.code}: ${result.stderr}`
+    });
+  }
   if (result.stderr.trim().length > 0) yield* Effect.logWarning(result.stderr);
   return result.stdout;
-});
+}, Effect.scoped);
 
 const WorkflowDispatchInputs = Schema.Struct({ pull_number: Schema.String });
 export const VideoUpdate = Schema.Struct({ pr: Schema.Number, sha: Schema.String, clear: Schema.Boolean });

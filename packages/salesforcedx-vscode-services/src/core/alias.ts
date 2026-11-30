@@ -9,8 +9,8 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 import * as Schema from 'effect/Schema';
-import { join } from 'node:path';
 import { FsService } from '../vscode/fsService';
+import { path } from '../vscode/paths';
 
 /**
  * yeah, I know.  Totally violating the salesforce/core library.
@@ -30,7 +30,7 @@ export class AliasService extends Effect.Service<AliasService>()('AliasService',
     const fsService = yield* FsService;
 
     const readAliasFile = Effect.fn('AliasService.readAliasFile')(function* () {
-      const aliasPath = join(Global.SFDX_DIR, 'alias.json');
+      const aliasPath = path.join(Global.SFDX_DIR, 'alias.json');
       return yield* fsService.readJSON(aliasPath, AliasFileSchema);
     });
 

@@ -6,7 +6,7 @@
  */
 import { DiagnosticLevel } from '@lwc/errors';
 import templateCompiler from '@lwc/template-compiler';
-import * as path from 'node:path';
+import { path } from '@salesforce/effect-ext-utils/path';
 import { type Diagnostic, DiagnosticSeverity, Range, type TextDocument } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
 import { DIAGNOSTIC_SOURCE } from '../constants';

@@ -9,9 +9,9 @@ import { Global } from '@salesforce/core/global';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-import { join } from 'node:path';
 import { Utils, type URI } from 'vscode-uri';
 import { FileChangePubSub } from '../vscode/fileChangePubSub';
+import { path } from '../vscode/paths';
 import { ConfigService } from './configService';
 import { ConnectionService } from './connectionService';
 import { clearDefaultOrgRef } from './defaultOrgRef';
@@ -27,7 +27,7 @@ const isProjectConfigFile = (uri: URI, configFileName: string): boolean =>
  */
 export const watchConfigFiles = Effect.fn('watchConfigFiles')(function* () {
   const configFileName = Config.getFileName();
-  const globalConfigPath = join(Global.SF_DIR, configFileName);
+  const globalConfigPath = path.join(Global.SF_DIR, configFileName);
 
   const [fileChangePubSub, hostFileWatcher] = yield* Effect.all([FileChangePubSub, HostFileWatcher], {
     concurrency: 'unbounded'

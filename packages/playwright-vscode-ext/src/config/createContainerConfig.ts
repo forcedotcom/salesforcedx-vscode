@@ -8,8 +8,8 @@
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import * as path from 'node:path';
 import { getEnvironmentVariable } from '../utils/environment';
+import { path } from '../utils/platform';
 
 /**
  * Place a results folder under the orchestrator's current phase (CB_PHASE, e.g. `no-org`). Each phase

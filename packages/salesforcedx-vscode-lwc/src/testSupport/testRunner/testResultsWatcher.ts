@@ -6,8 +6,8 @@
  */
 import type { LwcJestTestResults } from '../types';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Effect from 'effect/Effect';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { type URI } from 'vscode-uri';
 import { getRuntime } from '../../services/runtime';

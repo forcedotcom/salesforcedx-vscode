@@ -11,7 +11,7 @@ import * as Effect from 'effect/Effect';
 import { isString } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { join } from 'node:path';
+import { path } from '../vscode/paths';
 import { AliasService } from './alias';
 import { getDefaultOrgRef } from './defaultOrgRef';
 import { HostFileWatcher } from './hostFileWatcher';
@@ -31,7 +31,7 @@ const mergeAliases = (currentAliases: readonly string[] | undefined, freshAliase
 
 /** Watches `~/.sfdx/alias.json` via HostFileWatcher. */
 export const watchAliasFile = Effect.fn('watchAliasFile')(function* () {
-  const aliasFilePath = join(Global.SFDX_DIR, 'alias.json');
+  const aliasFilePath = path.join(Global.SFDX_DIR, 'alias.json');
   const [hostFileWatcher, aliasService, ref] = yield* Effect.all([HostFileWatcher, AliasService, getDefaultOrgRef()], {
     concurrency: 'unbounded'
   });

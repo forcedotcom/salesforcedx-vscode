@@ -54,7 +54,7 @@ if (isContainer) {
   // edits auto-deploy on save and break their local-change assertions. Desktop gets a fresh window.
   test.afterEach(async ({ page }) => {
     await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
-    cleanupContainerApexClasses(createdClasses.splice(0));
+    await cleanupContainerApexClasses(createdClasses.splice(0));
   });
 }
 

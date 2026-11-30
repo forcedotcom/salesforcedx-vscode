@@ -7,8 +7,8 @@
 
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-import * as path from 'node:path';
 import { FileOutput } from '../effect/fileOutput';
+import { path } from './path';
 
 /** Writes a file through the caller-provided output implementation. */
 export const createFile = Effect.fn('Apex.createFile')(function* (filePath: string, fileContent: string) {

@@ -6,9 +6,7 @@
  */
 
 import type { OrgAuthResult } from './types';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
+import { fileSystem, path, runFileSystem } from '../utils/platform';
 import { execAsync, env, tryUseExistingOrg, getOrgAuthFields, requireOrgInCI } from './shared';
 
 export const MINIMAL_ORG_ALIAS = 'minimalTestOrg';
@@ -24,24 +22,26 @@ export const createMinimalOrg = async (): Promise<OrgAuthResult> => {
   requireOrgInCI(MINIMAL_ORG_ALIAS);
 
   // Create minimal scratch org without any deployment
-  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'minimal-org-'));
+  const tmpRoot = await fileSystem.makeTempDirectory({ prefix: 'minimal-org-' }).pipe(runFileSystem);
   const projectDir = path.join(tmpRoot, 'minimal-project');
 
   // Create minimal sfdx project structure
-  await fs.mkdir(path.join(projectDir, 'force-app'), { recursive: true });
-  await fs.writeFile(
-    path.join(projectDir, 'sfdx-project.json'),
-    JSON.stringify(
-      {
-        packageDirectories: [{ path: 'force-app', default: true }],
-        namespace: '',
-        sfdcLoginUrl: 'https://login.salesforce.com',
-        sourceApiVersion: '64.0'
-      },
-      null,
-      2
+  await fileSystem.makeDirectory(path.join(projectDir, 'force-app'), { recursive: true }).pipe(runFileSystem);
+  await fileSystem
+    .writeFileString(
+      path.join(projectDir, 'sfdx-project.json'),
+      JSON.stringify(
+        {
+          packageDirectories: [{ path: 'force-app', default: true }],
+          namespace: '',
+          sfdcLoginUrl: 'https://login.salesforce.com',
+          sourceApiVersion: '64.0'
+        },
+        null,
+        2
+      )
     )
-  );
+    .pipe(runFileSystem);
 
   await execAsync(`sf org create scratch -d -w 10 -a ${MINIMAL_ORG_ALIAS} --edition developer --json`, {
     cwd: projectDir,

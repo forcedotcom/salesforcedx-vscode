@@ -7,29 +7,30 @@
 
 import { AuthInfo } from '@salesforce/core';
 import type * as SalesforceCore from '@salesforce/core';
-import type * as ChildProcess from 'node:child_process';
-import { execAsync, getOrgAuthFields } from '../../../src/orgs/shared';
+import * as Command from '@effect/platform/Command';
+import { ExitCode } from '@effect/platform/CommandExecutor';
+import { getOrgAuthFields } from '../../../src/orgs/shared';
+import { runCommand } from '../../../src/utils/platform';
+import type * as Platform from '../../../src/utils/platform';
 
 vi.mock('@salesforce/core', async () => ({
   ...(await vi.importActual<typeof SalesforceCore>('@salesforce/core')),
   AuthInfo: { create: vi.fn() }
 }));
 
-vi.mock('node:child_process', async () => {
-  const actual = await vi.importActual<typeof ChildProcess>('node:child_process');
-  return {
-    ...actual,
-    exec: Object.assign(vi.fn(), { [Symbol.for('nodejs.util.promisify.custom')]: vi.fn() })
-  };
-});
+vi.mock('../../../src/utils/platform', async importOriginal => ({
+  ...(await importOriginal<typeof Platform>()),
+  runCommand: vi.fn()
+}));
 
 beforeEach(() => {
-  vi.mocked(execAsync).mockImplementation(command =>
+  vi.mocked(runCommand).mockImplementation(command =>
     Promise.resolve({
+      status: ExitCode(0),
       stdout: JSON.stringify(
-        command.includes('show-access-token')
+        Command.flatten(command)[0].command.includes('show-access-token')
           ? { result: { accessToken: 'test-token' } }
-          : command.includes('display user')
+          : Command.flatten(command)[0].command.includes('display user')
             ? { result: { id: '005000000000001', orgId: '00D000000000001' } }
             : {
                 result: {
@@ -82,12 +83,13 @@ it.each([
 );
 
 it('reports a missing access token when the CLI returns a null result', async () => {
-  vi.mocked(execAsync).mockImplementation(command =>
+  vi.mocked(runCommand).mockImplementation(command =>
     Promise.resolve({
+      status: ExitCode(0),
       stdout: JSON.stringify(
-        command.includes('show-access-token')
+        Command.flatten(command)[0].command.includes('show-access-token')
           ? { result: null }
-          : command.includes('display user')
+          : Command.flatten(command)[0].command.includes('display user')
             ? { result: { id: '005000000000001', orgId: '00D000000000001' } }
             : {
                 result: {
@@ -118,7 +120,8 @@ it('reports the CLI user id in session context when AuthInfo has no user id', as
 });
 
 it('rejects a deleted existing org before reading its access token', async () => {
-  vi.mocked(execAsync).mockResolvedValue({
+  vi.mocked(runCommand).mockResolvedValue({
+    status: ExitCode(0),
     stdout: JSON.stringify({
       result: {
         username: 'test@example.com',
@@ -128,8 +131,8 @@ it('rejects a deleted existing org before reading its access token', async () =>
       }
     }),
     stderr: ''
-  } as Awaited<ReturnType<typeof execAsync>>);
+  });
 
   await expect(getOrgAuthFields('testOrg')).rejects.toThrow('Org testOrg is deleted.');
-  expect(execAsync).toHaveBeenCalledOnce();
+  expect(runCommand).toHaveBeenCalledOnce();
 });

@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { path } from '@salesforce/effect-ext-utils/path';
 import {
   BaseWorkspaceContext,
   type Indexer,
@@ -14,7 +15,6 @@ import {
   normalizePath,
   type NormalizedPath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
-import * as path from 'node:path';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 
 /**

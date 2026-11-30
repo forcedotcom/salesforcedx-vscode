@@ -6,19 +6,39 @@
  */
 
 import type { OrgAuthResult, OrgDisplayResult, OrgDisplayUserResult } from './types';
+import * as Command from '@effect/platform/Command';
 import { AuthInfo } from '@salesforce/core';
 import * as Console from 'effect/Console';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import { exec } from 'node:child_process';
-import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
-import * as path from 'node:path';
-import { promisify } from 'node:util';
 import { getEnvironmentVariable } from '../utils/environment';
+import { CommandExecutionError, fileSystem, path, runCommand, runFileSystem } from '../utils/platform';
 
-export const execAsync = promisify(exec);
+/** Shell-command compatibility boundary for existing Playwright setup callers. */
+export const execAsync = async (command: string, options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) => {
+  const shellCommand = Command.make(command).pipe(Command.runInShell(true));
+  const output = await runCommand(
+    shellCommand.pipe(
+      cmd => (options.cwd === undefined ? cmd : Command.workingDirectory(cmd, options.cwd)),
+      Command.env(
+        Object.fromEntries(
+          Object.entries(options.env ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined)
+        )
+      )
+    )
+  );
+  if (output.status !== 0) {
+    throw new CommandExecutionError({
+      message: `Command failed: ${command}\n${output.stderr}`,
+      code: output.status,
+      stdout: output.stdout,
+      stderr: output.stderr
+    });
+  }
+  return { stdout: output.stdout, stderr: output.stderr };
+};
 export const env = { ...process.env, NO_COLOR: '1' };
 const ShowAccessTokenResponse = Schema.Struct({
   result: Schema.Struct({ accessToken: Schema.optional(Schema.String) }).pipe(Schema.NullOr, Schema.optional)
@@ -39,8 +59,14 @@ export const runScratchOrgCreate = async (command: string, cwd: string): Promise
     const body = `command: ${command}\n\n--- stdout ---\n${stdout}\n\n--- stderr ---\n${stderr}`;
     const dir = path.join(os.homedir(), '.sf', 'vscode-spans');
     const file = path.join(dir, `org-create-failure-${DateTime.unsafeNow().pipe(DateTime.toEpochMillis)}.txt`);
-    await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
-    await fs.writeFile(file, body).catch(() => undefined);
+    await fileSystem
+      .makeDirectory(dir, { recursive: true })
+      .pipe(runFileSystem)
+      .catch(() => undefined);
+    await fileSystem
+      .writeFileString(file, body)
+      .pipe(runFileSystem)
+      .catch(() => undefined);
     throw new Error(`Scratch org creation failed (${command}). CLI output:\n${body}`);
   }
 };

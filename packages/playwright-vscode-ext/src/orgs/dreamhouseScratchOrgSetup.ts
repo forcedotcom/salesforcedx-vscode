@@ -6,9 +6,7 @@
  */
 
 import type { OrgAuthResult } from './types';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
+import { fileSystem, path, runFileSystem } from '../utils/platform';
 import { execAsync, env, tryUseExistingOrg, getOrgAuthFields, requireOrgInCI } from './shared';
 
 const DREAMHOUSE_REPO = 'https://github.com/trailheadapps/dreamhouse-lwc';
@@ -24,7 +22,7 @@ export const createDreamhouseOrg = async (): Promise<OrgAuthResult> => {
   requireOrgInCI(DREAMHOUSE_ORG_ALIAS);
 
   // Full flow: clone, create, deploy
-  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'dh-lwc-'));
+  const tmpRoot = await fileSystem.makeTempDirectory({ prefix: 'dh-lwc-' }).pipe(runFileSystem);
   const repoDir = path.join(tmpRoot, 'dreamhouse-lwc');
 
   await execAsync(`git clone --depth=1 ${DREAMHOUSE_REPO} ${repoDir}`);

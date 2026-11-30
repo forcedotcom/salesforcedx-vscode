@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as path from 'node:path';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { BaseWorkspaceContext } from '../baseContext';

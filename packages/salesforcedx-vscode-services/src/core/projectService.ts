@@ -18,9 +18,9 @@ import * as PubSub from 'effect/PubSub';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
-import { normalize } from 'node:path';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
+import { path } from '../vscode/paths';
 import { isUriEqualOrWithin } from '../vscode/uriContainment';
 import { toUri } from '../vscode/uriUtils';
 import { WorkspaceService } from '../vscode/workspaceService';
@@ -140,7 +140,7 @@ const readVsCodeTestWebDiskRootMarker = Effect.promise(async (): Promise<string 
  * @param workspaceDirFsPath the workspace folder fsPath (the directory containing sfdx-project.json)
  */
 export const sfProjectCacheKey = (workspaceDirFsPath: string) =>
-  Effect.map(readVsCodeTestWebDiskRootMarker, markerPath => markerPath ?? normalize(workspaceDirFsPath));
+  Effect.map(readVsCodeTestWebDiskRootMarker, markerPath => markerPath ?? path.normalize(workspaceDirFsPath));
 
 export const canonicalProjectNamespace = (value: unknown): ArtifactNamespace =>
   typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;

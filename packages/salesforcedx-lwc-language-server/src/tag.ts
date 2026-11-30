@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { path } from '@salesforce/effect-ext-utils/path';
 import {
   type ClassMember,
   type AttributeInfo,
@@ -16,7 +17,6 @@ import { camelCase, paramCase } from 'change-case';
 import * as DateTime from 'effect/DateTime';
 import * as Option from 'effect/Option';
 
-import * as path from 'node:path';
 import { Location, Position, Range } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
 import { type Metadata } from './decorators/lwcDecorators';
