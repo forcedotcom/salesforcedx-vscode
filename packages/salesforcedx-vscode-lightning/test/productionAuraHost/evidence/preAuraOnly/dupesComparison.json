@@ -1,0 +1,17 @@
+{
+  "baselineCommit": "9a7d0546e843b6bce0a71a4f5d1d18fdad3ab965",
+  "baselineMethod": "git archive HEAD; same installed jscpd and archived .jscpd.json, threshold 0",
+  "baseline": { "clones": 148, "duplicatedLines": 1775, "percentage": 1.51 },
+  "beforeDeduplication": {
+    "clones": 131,
+    "duplicatedLines": 1578,
+    "percentage": 1.36,
+    "rawFragmentsAbsentFromBaseline": 3
+  },
+  "workingTree": { "clones": 129, "duplicatedLines": 1562, "percentage": 1.34 },
+  "workingTreeFragmentsAbsentFromBaseline": 1,
+  "comparison": "128 fragments match exactly. The remaining compiler.ts extraction-branch clone already exists in HEAD; only x.loc became isNotUndefined(x.loc). bundleRename.ts/Services clone matches the baseline exactly. Shared TypeScript config reads and component provider refresh remove the two new refactor fragments. Rechecked after the attribute-schema follow-up; counts and fragment membership are unchanged.",
+  "newlyIntroducedCloneFragmentsRemaining": 0,
+  "gatePasses": false,
+  "threshold": 0
+}

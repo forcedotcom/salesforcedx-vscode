@@ -2,10 +2,11 @@
   "extends": "../../tsconfig.common.json",
   "compilerOptions": {
     "rootDir": ".",
+    "lib": ["ES2024", "WebWorker"],
     "outDir": "./out",
     "strictNullChecks": true,
+    "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "src/**/*.json", "src/**/*.js", "resources/**/*.js", "typings/*.d.ts", "jest/*.js"],
-  "exclude": ["src/tern/**/*.js", "src/tern/test/**/*", "src/tern/doc/**/*", "src/tern/emacs/**/*", "src/tern/bin/**/*"]
+  "include": ["src/**/*.ts", "src/**/*.json"]
 }

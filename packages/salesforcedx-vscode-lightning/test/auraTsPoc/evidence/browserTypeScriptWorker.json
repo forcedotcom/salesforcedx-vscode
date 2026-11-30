@@ -1,0 +1,7 @@
+{
+  "commit": "661626d0e72f97806550790a98fb87116c9db825",
+  "workerPath": ".vscode-test-web/vscode-web-stable-661626d0e72f97806550790a98fb87116c9db825/extensions/typescript-language-features/dist/browser/typescript/tsserver.web.js",
+  "servedPath": "/static/build/extensions/typescript-language-features/dist/browser/typescript/tsserver.web.js",
+  "version": "6.0.3",
+  "sha256": "632af512d90c5b6f7abca0a4e4c4d6216ce5eee4f4b0b95cd704a48adc9b1a62"
+}

@@ -1,0 +1,11 @@
+{
+  "baselineCommit": "9a7d0546e843b6bce0a71a4f5d1d18fdad3ab965",
+  "baselineMethod": "Integration worker: independently installed archived HEAD, same jscpd/config",
+  "baseline": { "clones": 148, "duplicatedLines": 1775, "percentage": 1.51 },
+  "workingTree": { "clones": 136, "duplicatedLines": 1621, "percentage": 1.39 },
+  "comparison": "Fresh check:dupes rerun after host verification and exact fragment comparison against the integration worker's archived-HEAD report: all 136 current fragments exactly match HEAD; previous expanded-refactor summary preserved in preAuraOnly/dupesComparison.json.",
+  "log": ".wireit/aura-only-dupes.log",
+  "newlyIntroducedCloneFragmentsRemaining": 0,
+  "gatePasses": false,
+  "threshold": 0
+}

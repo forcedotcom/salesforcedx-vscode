@@ -1,0 +1,89 @@
+{
+  "vsix": "packages/salesforcedx-vscode-lightning/salesforcedx-vscode-lightning-68.17.4.vsix",
+  "vsixSha256": "bb4f9b3fa25d8851ca2f239bd971a1eeb4a568e85f2f01857c2e0a3045aea194",
+  "resources": [
+    {
+      "source": "packages/salesforcedx-vscode-lightning/src/resources/typings/aura.d.ts",
+      "entry": "extension/dist/resources/typings/aura.d.ts",
+      "sha256": "d6a70df0eac423105620a5f12e61fdd7816f07fa6c678ebe04c1f3b727b38a7e",
+      "sourceBytesMatch": true,
+      "installedBytesMatch": true
+    },
+    {
+      "source": "packages/salesforcedx-vscode-lightning/src/resources/typings/auraGlobals.d.ts",
+      "entry": "extension/dist/resources/typings/auraGlobals.d.ts",
+      "sha256": "3a24f54a5429d06128f228354ae78b7f98783eee9295fd1917d7f631ed8705cf",
+      "sourceBytesMatch": true,
+      "installedBytesMatch": true
+    }
+  ],
+  "inventory": {
+    "file": "packages/salesforcedx-vscode-lightning/test/auraDeclarations/publicApiInventory.json",
+    "sha256": "26eba26f6d24a6fc3a8f631a337c2fefa674c98398115e29a702476ab3b18d87",
+    "revision": "9a7d0546e843b6bce0a71a4f5d1d18fdad3ab965",
+    "methods": 164,
+    "interfaces": 8,
+    "rootProperties": ["util", "localizationService", "storageService"],
+    "historicalSourceHashes": "All eight freshly recomputed with git show at the inventory revision after the cancellation-identity fix; all equal inventory",
+    "excluded": [
+      {
+        "symbol": "$A.getContext",
+        "reason": "Historical @public but absent from the supported platform $A reference. Returns framework AuraContext, not a component API. Do not expose framework internals merely because Tern traversed them."
+      },
+      {
+        "symbol": "Aura.* implementation services, component definitions, storage adapters and unannotated/private helpers",
+        "reason": "Not the platform component JavaScript API; no blanket framework namespace, any or index signature to suggest otherwise."
+      }
+    ],
+    "historicalSources": [
+      {
+        "source": "packages/salesforcedx-vscode-lightning/src/resources/aura/AuraInstance.js",
+        "sha256": "c845f44d525395b9c294d76703d040f94cbf94efc71f62c0b03600020d81f46c",
+        "matchesInventory": true
+      },
+      {
+        "source": "packages/salesforcedx-vscode-lightning/src/resources/aura/component/Component.js",
+        "sha256": "9dbd8104fabda059e650a8aed40ee6e7b672bed953aa51bd3c2f72ee43408afc",
+        "matchesInventory": true
+      },
+      {
+        "source": "packages/salesforcedx-vscode-lightning/src/resources/aura/controller/Action.js",
+        "sha256": "09f85c2c583a7c12626cf231652b536a3ad7ce7cfb5076753564e85c17be6bd2",
+        "matchesInventory": true
+      },
+      {
+        "source": "packages/salesforcedx-vscode-lightning/src/resources/aura/event/Event.js",
+        "sha256": "ed2b16d6a8b072fa5f91c9ff1944178c8723f6c33416cc454c2c1b0448967716",
+        "matchesInventory": true
+      },
+      {
+        "source": "packages/salesforcedx-vscode-lightning/src/resources/aura/util/Util.js",
+        "sha256": "e800a26aa3cbd5d47a5f53969f7e7d89f3a7ef0c4251ca86a870f3c10eae5d79",
+        "matchesInventory": true
+      },
+      {
+        "source": "packages/salesforcedx-vscode-lightning/src/resources/aura/AuraLocalizationService.js",
+        "sha256": "4c7e556b6a590cad2fedc1b81a320e12885c0944f7b0f058a88313f8a70a169e",
+        "matchesInventory": true
+      },
+      {
+        "source": "packages/salesforcedx-vscode-lightning/src/resources/aura/storage/AuraStorageService.js",
+        "sha256": "26a1fbee24a0a996e01cde6aae3cce79cdee525e0ff2de6407edb1867bbe1c4d",
+        "matchesInventory": true
+      },
+      {
+        "source": "packages/salesforcedx-vscode-lightning/src/resources/aura/storage/AuraStorage.js",
+        "sha256": "ab340d72d88eed15581cf74cc11301f2776c6f19c31b9d8df698e4fc31ad8d92",
+        "matchesInventory": true
+      }
+    ]
+  },
+  "nullableCallbacks": {
+    "methods": ["getToday", "getDateStringBasedOnTimezone"],
+    "parameter": "string | null",
+    "historicalSource": "AuraLocalizationService.js",
+    "callbackNullLine": 984,
+    "delegatesAtLines": [946, 947],
+    "strictContract": "packages/salesforcedx-vscode-lightning/test/auraDeclarations/contracts.ts"
+  }
+}

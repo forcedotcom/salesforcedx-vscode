@@ -1,0 +1,382 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+import * as Command from '@effect/platform/Command';
+import * as FileSystem from '@effect/platform/FileSystem';
+import * as Path from '@effect/platform/Path';
+import * as NodeContext from '@effect/platform-node/NodeContext';
+import { chromium, expect } from '@playwright/test';
+import { runTests } from '@vscode/test-electron';
+import * as Effect from 'effect/Effect';
+import * as Encoding from 'effect/Encoding';
+import { isNotUndefined } from 'effect/Predicate';
+import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
+import { build } from 'esbuild';
+import { messages } from '../../packages/salesforcedx-vscode-lightning/out/src/messages/i18n.js';
+import { commandFailed } from '../commandOutput.mts';
+
+const root = 'packages/salesforcedx-vscode-lightning/test/productionAuraHost';
+const generated = `${root}/generated`;
+const extensionNames = ['lightning', 'services', ...(process.argv.includes('--lwc') ? ['lwc'] : [])];
+const encode = Schema.encode(Schema.parseJson(Schema.Unknown));
+const debugPort = 9337;
+const drivePrompts = Effect.gen(function* () {
+  const browser = yield* Effect.acquireRelease(
+    Effect.tryPromise(() => chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`)).pipe(
+      Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => '1 second')))
+    ),
+    connected => Effect.promise(() => connected.close())
+  );
+  const page = yield* Effect.sync(() =>
+    browser
+      .contexts()[0]
+      ?.pages()
+      .find(candidate => /workbench|localhost/.test(candidate.url()))
+  ).pipe(
+    Effect.filterOrFail(isNotUndefined, () => new HostDriverError({ message: 'No workbench page' })),
+    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second')))
+  );
+  const prompts = [
+    { name: 'ProductionApp', prompt: messages.aura_app_name_prompt, initialValue: '' },
+    { name: 'ProductionComponent', prompt: messages.aura_component_name_prompt, initialValue: '' },
+    { name: 'ProductionEvent', prompt: messages.aura_event_name_prompt, initialValue: '' },
+    { name: 'ProductionInterface', prompt: messages.aura_interface_name_prompt, initialValue: '' },
+    {
+      name: 'RenamedProductionComponent',
+      prompt: messages.aura_component_name_prompt,
+      initialValue: 'ProductionComponent'
+    }
+  ];
+  yield* Effect.forEach(prompts, ({ name, prompt, initialValue }) =>
+    Effect.gen(function* () {
+      // Widget visibility/value transitions can belong to the previous command.
+      // Match the real production prompt and its initial value before typing.
+      const input = page.locator('.quick-input-widget').filter({ hasText: prompt }).locator('input');
+      yield* Effect.tryPromise(() => expect(input).toHaveValue(initialValue, { timeout: 300_000 }));
+      yield* Effect.tryPromise(() => input.fill(name, { timeout: 300_000 }));
+      // fill focuses the real input. Validation can replace its prompt text before
+      // Playwright resolves the filtered locator again; submit the focused control.
+      yield* Effect.tryPromise(() => page.keyboard.press('Enter'));
+      yield* Effect.log('Aura production prompt submitted', name);
+    })
+  );
+});
+class HostDriverError extends Schema.TaggedError<HostDriverError>()('HostDriverError', { message: Schema.String }) {}
+const execute = Effect.fn('productionAuraHost.command')(function* (command: string, args: readonly string[]) {
+  const exitCode = yield* Command.make(command, ...args).pipe(
+    Command.stdout('inherit'),
+    Command.stderr('inherit'),
+    Command.exitCode
+  );
+  if (exitCode !== 0)
+    return yield* commandFailed(command, [...args], Number(exitCode), 'Production host command failed');
+});
+
+const program = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const captureIndex = process.argv.indexOf('--capture');
+  if (captureIndex !== -1) {
+    const log = yield* fs.readFileString(process.argv[captureIndex + 1]);
+    const captured = [...log.matchAll(/AURA_PRODUCTION_(EVIDENCE|OFF|COMMANDS) message="?([A-Za-z0-9+/=]{100,})/g)];
+    if (captured.length === 0) return yield* new HostDriverError({ message: 'No production evidence in supplied log' });
+    yield* fs.makeDirectory(`${root}/evidence`, { recursive: true });
+    yield* Effect.forEach(captured, match =>
+      Effect.gen(function* () {
+        const text = yield* Encoding.decodeBase64String(match[2]);
+        const details = yield* Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ workspaceUri: Schema.String })))(
+          text
+        );
+        const host = details.workspaceUri.startsWith('file:') ? 'desktop' : 'browser';
+        const suffix = match[1] === 'EVIDENCE' ? '' : match[1] === 'OFF' ? 'Off' : 'Commands';
+        yield* fs.writeFileString(`${root}/evidence/${host}${suffix}.json`, text);
+        yield* Effect.log('Captured production evidence', `${host}${suffix}`);
+      })
+    );
+    const artifacts = yield* Effect.forEach(['lightning', 'services', 'lwc'], name =>
+      Effect.gen(function* () {
+        const extensionPath = `${generated}/installed/${name}/extension`;
+        if (!(yield* fs.exists(`${extensionPath}/package.json`))) return [];
+        const packageDetails = yield* fs
+          .readFileString(`${extensionPath}/package.json`)
+          .pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ version: Schema.String })))));
+        const file = `packages/salesforcedx-vscode-${name}/salesforcedx-vscode-${name}-${packageDetails.version}.vsix`;
+        const bytes = yield* fs.readFile(file);
+        const digest = yield* Effect.tryPromise(() =>
+          globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(bytes).buffer)
+        );
+        return [{ file, sha256: Encoding.encodeHex(new Uint8Array(digest)) }];
+      })
+    );
+    const typescriptPackage =
+      '/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/package.json';
+    const desktopTypeScript = yield* fs
+      .exists(typescriptPackage)
+      .pipe(
+        Effect.flatMap(exists =>
+          exists
+            ? fs
+                .readFileString(typescriptPackage)
+                .pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ version: Schema.String })))))
+            : Effect.succeed(undefined)
+        )
+      );
+    const workerFile =
+      '.vscode-test-web/vscode-web-stable-661626d0e72f97806550790a98fb87116c9db825/extensions/typescript-language-features/dist/browser/typescript/tsserver.web.js';
+    const browserTypeScript = yield* fs
+      .exists(workerFile)
+      .pipe(
+        Effect.flatMap(exists =>
+          exists
+            ? fs
+                .readFileString(workerFile)
+                .pipe(Effect.map(text => text.match(/var [\w$]+="\d+\.\d+",[\w$]+="(\d+\.\d+\.\d+[^"]*)"/)?.[1]))
+            : Effect.succeed(undefined)
+        )
+      );
+    yield* fs.writeFileString(
+      `${root}/evidence/hostArtifacts.json`,
+      yield* encode({
+        checkout: path.resolve('.'),
+        vscodeCommit: '661626d0e72f97806550790a98fb87116c9db825',
+        desktopTypeScript,
+        browserTypeScript,
+        artifacts: artifacts.flat()
+      })
+    );
+    return;
+  }
+  const seed = new Map<string, string>();
+  const write = (file: string, text: string) =>
+    fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
+      Effect.andThen(fs.writeFileString(file, text)),
+      Effect.tap(() => Effect.sync(() => seed.set(file, text)))
+    );
+  yield* write(
+    `${generated}/package.json`,
+    yield* encode({
+      name: 'aura-production-host-test',
+      publisher: 'salesforce',
+      version: '0.0.1',
+      engines: { vscode: '^1.129.0' },
+      main: './hostTest.cjs',
+      browser: './hostTest.cjs',
+      capabilities: { virtualWorkspaces: true, untrustedWorkspaces: { supported: true } }
+    })
+  );
+  yield* fs.makeDirectory(`${generated}/installed`, { recursive: true });
+  yield* Effect.forEach(extensionNames, name =>
+    execute('unzip', [
+      '-o',
+      '-q',
+      `packages/salesforcedx-vscode-${name}/salesforcedx-vscode-${name}-68.17.4.vsix`,
+      '-d',
+      `${generated}/installed/${name}`
+    ])
+  );
+  const workspace = `${generated}/workspace`;
+  // Only this harness's generated fixture is recreated; never a caller workspace.
+  yield* fs.remove(workspace, { recursive: true, force: true });
+  yield* write(
+    `${workspace}/sfdx-project.json`,
+    yield* encode({
+      packageDirectories: [{ path: 'force-app', default: true }, { path: 'extra-pkg' }],
+      namespace: '',
+      sourceApiVersion: '64.0'
+    })
+  );
+  yield* write(
+    `${workspace}/.vscode/settings.json`,
+    yield* encode({
+      'typescript.tsserver.log': 'verbose',
+      'js/ts.tsserver.web.projectWideIntellisense.enabled': true,
+      'auraLanguageServer.trace.server': 'verbose',
+      'typescript.tsserver.web.projectWideIntellisense.enabled': true,
+      'typescript.disableAutomaticTypeAcquisition': true,
+      'salesforcedx-vscode-lightning.activationMode': process.argv.includes('--off') ? 'off' : 'autodetect',
+      'auraProductionTest.templates': process.argv.includes('--templates'),
+      'auraProductionTest.commandsOnly': process.argv.includes('--commands-only'),
+      'auraProductionTest.lwc': process.argv.includes('--lwc')
+    })
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/aura/Demo/DemoController.js`,
+    `({
+  run: function(cmp, evt, tools) {
+    $A.util.isEmpty('');
+    const eventAlias = $A.get('e.c:ready');
+    eventAlias.setParams({}).fire();
+    cmp.get('c.save').setParams({});
+    evt.getParam('name');
+    tools.save(cmp);
+    $A.localizationService.formatDate(new Date());
+    const alias = cmp; alias.getGlobalId();
+    const result = this.other(); result.toUpperCase();
+    const contextualResult = this.typedOther(cmp); contextualResult.toUpperCase();
+  },
+  other: function() { return 'ok'; },
+  typedOther: function(cmp) { return cmp.getGlobalId(); },
+  /** @param {string} text */
+  annotated: function(text) { text.toUpperCase(); },
+  standardApis: async function(cmp) {
+    $A.getToken('section.configuration');
+    cmp.getType();
+    cmp.addEventHandler('change', function(changeEvent) { changeEvent.getName(); });
+    const action = cmp.get('c.save');
+    if (action) { action.setParam('recordId', '001'); action.getName().toUpperCase(); }
+    $A.util.getBooleanValue('false');
+    const storage = $A.storageService.initStorage({ name: 'production' });
+    storage.getSize().then(size => size.toFixed());
+    const awaitedSize = await storage.getSize(); awaitedSize.toFixed();
+    const existingStorage = $A.storageService.getStorage('production');
+    if (existingStorage) existingStorage.getName();
+  }
+});\n`
+  );
+  yield* Effect.forEach(['SyncOne', 'SyncTwo', 'SyncThree', 'AsyncTwo', 'AsyncThree'], name =>
+    write(
+      `${workspace}/force-app/main/default/aura/Cold${name}/Cold${name}Controller.js`,
+      `({ action: ${name.startsWith('Async') ? 'async ' : ''}function(${name.endsWith('One') ? 'cmp' : name.endsWith('Two') ? 'cmp, event' : 'cmp, event, helper'}) { cmp.getType(); } });\n`
+    )
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/aura/Readiness/ReadinessController.js`,
+    "({ run: function() { $A.util.isEmpty(''); } });\n"
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/aura/Demo/DemoHelper.js`,
+    '({\n/** Save a component.\n * @param {Aura.Component} component\n * @returns {string}\n */\nsave: function(component) { return component.getGlobalId(); },\nother: function() { return "ok"; },\nviaThis: function() { const helperResult = this.other(); helperResult.toUpperCase(); }\n});\n'
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/aura/Demo/DemoRenderer.js`,
+    '({ render: function(view, helpers) { view.getGlobalId(); helpers.save(view); } });\n'
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/aura/Demo/Demo.cmp`,
+    '<aura:component description="Production documentation">\n<aura:attribute name="message" type="String" description="Message documentation"/>\n<aura:attribute name="nameOnly"/>\n<aura:attribute name="docsOnly" description="Documentation without a type."/>\n{!v.message}\n</aura:component>\n'
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/aura/Query/Query.cmp`,
+    '<aura:component><c:Demo message="hello" docsOnly="ready" nameOnly="ready"/></aura:component>'
+  );
+  yield* write(`${workspace}/extra-pkg/main/default/aura/Existing/Existing.cmp`, '<aura:component/>\n');
+  yield* write(
+    `${workspace}/extra-pkg/main/default/aura/Existing/ExistingController.js`,
+    "({ run: function(local) { local.getGlobalId(); $A.util.isEmpty(''); } });\n"
+  );
+  yield* write(
+    `${workspace}/extra-pkg/main/default/aura/jsconfig.json`,
+    '{"compilerOptions":{"checkJs":false},"include":["**/*.js"]}\n'
+  );
+  yield* write(`${workspace}/unrelated/jsconfig.json`, '{"include":["*.js"]}\n');
+  yield* write(
+    `${workspace}/unrelated/plain.js`,
+    "const ordinary = 'ready'; ordinary.toUpperCase(); $A.util.isEmpty(0);\n"
+  );
+  // Baseline LWC integration only: do not require fixes to legacy name/doc lookup.
+  yield* write(
+    `${workspace}/force-app/main/default/lwc/productioncard/productioncard.js`,
+    "import { LightningElement, api } from 'lwc'; export default class ProductionCard extends LightningElement {\n/** Public record identifier. */\n@api recordid;\n}\n"
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/lwc/productioncard/productioncard.html`,
+    '<template><div>{recordid}</div></template>'
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/lwc/productionConsumer/productionConsumer.js`,
+    "import { LightningElement } from 'lwc'; export default class ProductionConsumer extends LightningElement {}\n"
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/lwc/productionConsumer/productionConsumer.html`,
+    '<template><c-productioncard recordid="hello"></c-productioncard></template>'
+  );
+  yield* Effect.forEach(['productioncard', 'productionConsumer'], name =>
+    write(
+      `${workspace}/force-app/main/default/lwc/${name}/${name}.js-meta.xml`,
+      '<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata"><apiVersion>64.0</apiVersion><isExposed>true</isExposed></LightningComponentBundle>'
+    )
+  );
+  yield* write(
+    `${workspace}/force-app/main/default/aura/LwcQuery/LwcQuery.cmp`,
+    '<aura:component><c:productioncard recordid="hello"/></aura:component>'
+  );
+  const installed = extensionNames.map(name => path.resolve(`${generated}/installed/${name}/extension`));
+  const workspaceFiles = yield* encode(
+    Object.fromEntries(
+      [...seed]
+        .filter(([file]) => file.startsWith(`${workspace}/`))
+        .map(([file, text]) => [file.slice(workspace.length + 1), text])
+    )
+  );
+  yield* Effect.tryPromise(() =>
+    build({
+      entryPoints: [`${root}/hostTest.ts`],
+      outfile: `${generated}/hostTest.cjs`,
+      bundle: true,
+      platform: 'browser',
+      format: 'cjs',
+      external: ['vscode'],
+      define: {
+        AURA_WORKSPACE_FILES: workspaceFiles,
+        AURA_COMMANDS_ONLY: String(process.argv.includes('--commands-only')),
+        AURA_TEMPLATES: String(process.argv.includes('--templates')),
+        AURA_LWC: String(process.argv.includes('--lwc')),
+        AURA_OFF: String(process.argv.includes('--off'))
+      }
+    })
+  );
+  if (process.argv.includes('--desktop')) {
+    const extensions = path.resolve(`${generated}/desktop-extensions`);
+    yield* fs.remove(extensions, { recursive: true, force: true });
+    yield* fs.makeDirectory(extensions, { recursive: true });
+    yield* Effect.forEach(installed, (source, index) =>
+      fs.copy(source, `${extensions}/salesforce.${index}`, { overwrite: true })
+    );
+    const desktop = Effect.tryPromise(() =>
+      runTests({
+        vscodeExecutablePath: '/Applications/Visual Studio Code.app/Contents/MacOS/Code',
+        extensionDevelopmentPath: path.resolve(generated),
+        extensionTestsPath: path.resolve(`${generated}/hostTest.cjs`),
+        extensionTestsEnv: { ELECTRON_RUN_AS_NODE: undefined },
+        launchArgs: [
+          path.resolve(workspace),
+          '--extensions-dir',
+          extensions,
+          '--user-data-dir',
+          `/tmp/aura-prod-${process.pid}`,
+          '--skip-welcome',
+          '--skip-release-notes',
+          '--disable-workspace-trust',
+          `--remote-debugging-port=${debugPort}`
+        ]
+      })
+    );
+    yield* process.argv.includes('--templates')
+      ? Effect.all([desktop, drivePrompts], { concurrency: 'unbounded' })
+      : desktop;
+  }
+  if (process.argv.includes('--web')) {
+    const args = [
+      '--browser=chromium',
+      '--headless',
+      '--coi',
+      '--quality=stable',
+      '--commit=661626d0e72f97806550790a98fb87116c9db825',
+      `--extensionDevelopmentPath=${path.resolve(generated)}`,
+      `--extensionTestsPath=${path.resolve(`${generated}/hostTest.cjs`)}`,
+      ...installed.map(extension => `--extensionPath=${extension}`),
+      '--printServerLog',
+      '--verbose',
+      `--browserOption=--remote-debugging-port=${debugPort}`,
+      ...(process.argv.includes('--web-mount') ? [path.resolve(workspace)] : ['--folder-uri=memfs:/aura-production'])
+    ];
+    const web = execute(path.resolve('node_modules/.bin/vscode-test-web'), args);
+    yield* process.argv.includes('--templates') ? Effect.all([web, drivePrompts], { concurrency: 'unbounded' }) : web;
+  }
+}).pipe(Effect.scoped, Effect.provide(NodeContext.layer));
+
+await Effect.runPromise(program);

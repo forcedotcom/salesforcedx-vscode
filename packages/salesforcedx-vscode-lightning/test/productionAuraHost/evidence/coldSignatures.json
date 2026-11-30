@@ -1,0 +1,327 @@
+{
+  "method": "First explicit semantic provider on each tested document is signature help. Readiness is established on a separate parameterless file without getType. Wrong signatures are not retried. Unit regressions also use six separate fresh tsserver projects and protocol requests.",
+  "implementation": "Injected TypeScript public Program.getTypeChecker().getTypeAtLocation(callee), call-specific and signature-only in the same companion program. Both checker and signature SDK calls execute directly at the synchronous adapter outside Effect; exceptions retain exact identity. Source/private checker internals are not mutated.",
+  "hosts": {
+    "desktop": {
+      "capture": {
+        "file": "desktop.json",
+        "sha256": "84fc9bcdb234634de0c0ef75965bb9d0af3b8671ea713d4062ebb779f56fbd2d",
+        "checks": 90,
+        "passed": 90,
+        "failures": [],
+        "scopedAuraChecks": 86,
+        "scopedAuraPassed": 86,
+        "addedApiChecks": 27,
+        "coldSignatureChecks": 6,
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/workspace",
+        "nodeProcess": "object",
+        "isRemote": false,
+        "captureMethod": "Actual workspace productionEvidence.json copied after exit 0 before fixture recreation"
+      },
+      "probes": [
+        {
+          "name": "AsyncOne",
+          "relative": "force-app/main/default/aura/Demo/DemoController.js",
+          "source": "({\n  run: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:ready');\n    eventAlias.setParams({}).fire();\n    cmp.get('c.save').setParams({});\n    evt.getParam('name');\n    tools.save(cmp);\n    $A.localizationService.formatDate(new Date());\n    const alias = cmp; alias.getGlobalId();\n    const result = this.other(); result.toUpperCase();\n    const contextualResult = this.typedOther(cmp); contextualResult.toUpperCase();\n  },\n  other: function() { return 'ok'; },\n  typedOther: function(cmp) { return cmp.getGlobalId(); },\n  /** @param {string} text */\n  annotated: function(text) { text.toUpperCase(); },\n  standardApis: async function(cmp) {\n    $A.getToken('section.configuration');\n    cmp.getType();\n    cmp.addEventHandler('change', function(changeEvent) { changeEvent.getName(); });\n    const action = cmp.get('c.save');\n    if (action) { action.setParam('recordId', '001'); action.getName().toUpperCase(); }\n    $A.util.getBooleanValue('false');\n    const storage = $A.storageService.initStorage({ name: 'production' });\n    storage.getSize().then(size => size.toFixed());\n    const awaitedSize = await storage.getSize(); awaitedSize.toFixed();\n    const existingStorage = $A.storageService.getStorage('production');\n    if (existingStorage) existingStorage.getName();\n  }\n});\n",
+          "offset": 742,
+          "position": {
+            "line": 19,
+            "character": 16
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "SyncOne",
+          "relative": "force-app/main/default/aura/ColdSyncOne/ColdSyncOneController.js",
+          "source": "({ action: function(cmp) { cmp.getType(); } });\n",
+          "offset": 39,
+          "position": {
+            "line": 0,
+            "character": 39
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "SyncTwo",
+          "relative": "force-app/main/default/aura/ColdSyncTwo/ColdSyncTwoController.js",
+          "source": "({ action: function(cmp, event) { cmp.getType(); } });\n",
+          "offset": 46,
+          "position": {
+            "line": 0,
+            "character": 46
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "SyncThree",
+          "relative": "force-app/main/default/aura/ColdSyncThree/ColdSyncThreeController.js",
+          "source": "({ action: function(cmp, event, helper) { cmp.getType(); } });\n",
+          "offset": 54,
+          "position": {
+            "line": 0,
+            "character": 54
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "AsyncTwo",
+          "relative": "force-app/main/default/aura/ColdAsyncTwo/ColdAsyncTwoController.js",
+          "source": "({ action: async function(cmp, event) { cmp.getType(); } });\n",
+          "offset": 52,
+          "position": {
+            "line": 0,
+            "character": 52
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "AsyncThree",
+          "relative": "force-app/main/default/aura/ColdAsyncThree/ColdAsyncThreeController.js",
+          "source": "({ action: async function(cmp, event, helper) { cmp.getType(); } });\n",
+          "offset": 60,
+          "position": {
+            "line": 0,
+            "character": 60
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        }
+      ]
+    },
+    "browser": {
+      "capture": {
+        "file": "browser.json",
+        "sha256": "9d4f79671abace17b26364dde1f9b45588a5b43f82b2ec9dc40119852ef7f0f6",
+        "checks": 90,
+        "passed": 88,
+        "failures": ["lwcInAura", "lwcBaselineProperty"],
+        "scopedAuraChecks": 86,
+        "scopedAuraPassed": 86,
+        "addedApiChecks": 27,
+        "coldSignatureChecks": 6,
+        "workspaceUri": "memfs:/aura-production",
+        "nodeProcess": "undefined",
+        "crossOriginIsolated": true,
+        "isRemote": false,
+        "captureMethod": "Actual base64 host output decoded by productionAuraHost --capture"
+      },
+      "probes": [
+        {
+          "name": "AsyncOne",
+          "relative": "force-app/main/default/aura/Demo/DemoController.js",
+          "source": "({\n  run: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:ready');\n    eventAlias.setParams({}).fire();\n    cmp.get('c.save').setParams({});\n    evt.getParam('name');\n    tools.save(cmp);\n    $A.localizationService.formatDate(new Date());\n    const alias = cmp; alias.getGlobalId();\n    const result = this.other(); result.toUpperCase();\n    const contextualResult = this.typedOther(cmp); contextualResult.toUpperCase();\n  },\n  other: function() { return 'ok'; },\n  typedOther: function(cmp) { return cmp.getGlobalId(); },\n  /** @param {string} text */\n  annotated: function(text) { text.toUpperCase(); },\n  standardApis: async function(cmp) {\n    $A.getToken('section.configuration');\n    cmp.getType();\n    cmp.addEventHandler('change', function(changeEvent) { changeEvent.getName(); });\n    const action = cmp.get('c.save');\n    if (action) { action.setParam('recordId', '001'); action.getName().toUpperCase(); }\n    $A.util.getBooleanValue('false');\n    const storage = $A.storageService.initStorage({ name: 'production' });\n    storage.getSize().then(size => size.toFixed());\n    const awaitedSize = await storage.getSize(); awaitedSize.toFixed();\n    const existingStorage = $A.storageService.getStorage('production');\n    if (existingStorage) existingStorage.getName();\n  }\n});\n",
+          "offset": 742,
+          "position": {
+            "line": 19,
+            "character": 16
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "SyncOne",
+          "relative": "force-app/main/default/aura/ColdSyncOne/ColdSyncOneController.js",
+          "source": "({ action: function(cmp) { cmp.getType(); } });\n",
+          "offset": 39,
+          "position": {
+            "line": 0,
+            "character": 39
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "SyncTwo",
+          "relative": "force-app/main/default/aura/ColdSyncTwo/ColdSyncTwoController.js",
+          "source": "({ action: function(cmp, event) { cmp.getType(); } });\n",
+          "offset": 46,
+          "position": {
+            "line": 0,
+            "character": 46
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "SyncThree",
+          "relative": "force-app/main/default/aura/ColdSyncThree/ColdSyncThreeController.js",
+          "source": "({ action: function(cmp, event, helper) { cmp.getType(); } });\n",
+          "offset": 54,
+          "position": {
+            "line": 0,
+            "character": 54
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "AsyncTwo",
+          "relative": "force-app/main/default/aura/ColdAsyncTwo/ColdAsyncTwoController.js",
+          "source": "({ action: async function(cmp, event) { cmp.getType(); } });\n",
+          "offset": 52,
+          "position": {
+            "line": 0,
+            "character": 52
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        },
+        {
+          "name": "AsyncThree",
+          "relative": "force-app/main/default/aura/ColdAsyncThree/ColdAsyncThreeController.js",
+          "source": "({ action: async function(cmp, event, helper) { cmp.getType(); } });\n",
+          "offset": 60,
+          "position": {
+            "line": 0,
+            "character": 60
+          },
+          "firstProvider": "signature",
+          "signature": {
+            "activeSignature": 0,
+            "activeParameter": 0,
+            "signatures": [
+              {
+                "label": "getType(): string",
+                "documentation": {},
+                "parameters": []
+              }
+            ]
+          },
+          "sourceUnchanged": true
+        }
+      ]
+    }
+  },
+  "unitTests": {
+    "file": "packages/aura-typescript-plugin/test/unit/coldSignatures.test.ts",
+    "sha256": "9c93a8f0869d4c7c782920ef13e741ac7b75f789d2359b85f1406efbe9f14d97",
+    "tests": 17,
+    "log": ".wireit/aura-cancellation-plugin-tests.log"
+  }
+}

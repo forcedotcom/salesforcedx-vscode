@@ -1,0 +1,20 @@
+{
+  "checkout": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda",
+  "vscodeCommit": "661626d0e72f97806550790a98fb87116c9db825",
+  "desktopTypeScript": { "version": "6.0.3" },
+  "browserTypeScript": "6.0.3",
+  "artifacts": [
+    {
+      "file": "packages/salesforcedx-vscode-lightning/salesforcedx-vscode-lightning-68.17.4.vsix",
+      "sha256": "9b55de664d0e173207018bcfa8905b07408ec1be5d7519a7852bf240c69f5ec4"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-services/salesforcedx-vscode-services-68.17.4.vsix",
+      "sha256": "07c065b76710e8eec03f239495b29e52ebf800171ed86246945691f37083563d"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-lwc/salesforcedx-vscode-lwc-68.17.4.vsix",
+      "sha256": "56990ddd493ac902edcb6d41812e29e77c2fc787550126b2ab5cb4719e3e6569"
+    }
+  ]
+}

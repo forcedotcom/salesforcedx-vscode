@@ -11,6 +11,7 @@ import { hasFileNameCollision } from '@salesforce/salesforcedx-lightning-lsp-com
 import * as Effect from 'effect/Effect';
 import * as Either from 'effect/Either';
 import * as ParseResult from 'effect/ParseResult';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
@@ -43,8 +44,9 @@ export const promptForAuraName = Effect.fn('promptForAuraName')(function* (opts:
           Either.match({
             onLeft: ParseResult.TreeFormatter.formatErrorSync,
             onRight: trimmed => {
-              if (opts.existingNames?.has(trimmed.toLowerCase())) return nls.localize('component_input_dup_error');
-              if (opts.bundleFileNames && hasFileNameCollision(opts.bundleFileNames, trimmed)) {
+              if (opts.existingNames?.has(trimmed.toLowerCase()) === true)
+                return nls.localize('component_input_dup_error');
+              if (isNotUndefined(opts.bundleFileNames) && hasFileNameCollision(opts.bundleFileNames, trimmed)) {
                 return nls.localize('rename_component_input_dup_file_name_error');
               }
               return undefined;

@@ -1,0 +1,41 @@
+{
+  "exploratoryAsyncPositionalController": {
+    "log": ".wireit/aura-added-desktop.log",
+    "exitCode": 1,
+    "failedCheck": "addedComponentTypeSignature",
+    "actual": "Aura.Component.getType(type: string): Promise<Blob>",
+    "expected": "getType(): string",
+    "hoverWasCorrect": true,
+    "disposition": "Fixed: callback-arity-dependent lazy contextual inference, not async-specific. Original actual payload retained as historical regression evidence. Six cold sync/async x 1/2/3-parameter tsserver protocol projects and installed desktop/browser documents now return getType(): string; see coldSignatures.json.",
+    "regressionProbe": "preStandardApis/asyncSignatureProbe.log"
+  },
+  "desktopLogCapture": {
+    "log": ".wireit/aura-added-desktop-final.log",
+    "hostExitCode": 0,
+    "stdoutContainedFullEvidence": false,
+    "disposition": "Reran same final fixture; copied actual workspace productionEvidence.json before next runner recreated workspace. No provider/assertion change."
+  },
+  "historicalBeforeFix": true,
+  "firstColdHostSetup": {
+    "log": ".wireit/aura-cold-desktop.log",
+    "rawCapture": ".wireit/aura-cold-desktop-first.json",
+    "failedCheck": "coldAsyncOneSignature",
+    "actual": "ClipboardItem.getType(type: string): Promise<Blob>",
+    "disposition": "The first explicit request preceded semantic plugin readiness. Final harness establishes readiness on a separate parameterless document, never by hovering or completing a tested document. Incorrect signatures are never retried."
+  },
+  "browserHoverDisplay": {
+    "log": ".wireit/aura-cold-browser-hover-format.log",
+    "rawCapture": ".wireit/aura-cold-browser-before-hover-format.json",
+    "failedChecks": ["addedComponentTypeHover", "addedComponentHandlerHover"],
+    "actualTypeHover": "() => string",
+    "disposition": "Browser supplied correctly typed arrow-function hovers, while assertions accepted only named-method display. Assertions now accept both exact typed representations, retaining complete parameter and return types; no provider or production source changed."
+  },
+  "cancellationIdentityBeforeFix": {
+    "priorArtifacts": "preCancellationIdentity/hostArtifacts.json",
+    "log": ".wireit/aura-cancellation-red.log",
+    "failedCases": 4,
+    "passingControls": 6,
+    "actual": "Aura checker/signature SDK exceptions were wrapped in FiberFailure rather than preserving the original OperationCanceledException/Error object",
+    "disposition": "Fixed by executing both SDK calls directly at the synchronous external adapter, outside Effect. All ten exact-object regressions now pass; see signatureCancellation.json. Cold checker forcing remains present."
+  }
+}

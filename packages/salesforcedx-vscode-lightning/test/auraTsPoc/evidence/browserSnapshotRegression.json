@@ -1,0 +1,194 @@
+[
+  {
+    "log": "generated/browserDebug.log",
+    "events": [
+      {
+        "event": "AURA_PLUGIN_DIAGNOSTIC",
+        "data": {
+          "file": "/vscode-test-web/mount/force-app/main/default/aura/Demo/DemoController.js",
+          "length": 287,
+          "insertions": [
+            {
+              "offset": 5,
+              "text": "\n/**\n * @param {AuraComponent} cmp\n * @param {AuraEvent} evt\n * @param {typeof import('./DemoHelper').default} tools\n */\n"
+            }
+          ],
+          "prefix": "({\n  run: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:re"
+        }
+      },
+      {
+        "event": "AURA_PLUGIN_DIAGNOSTIC",
+        "data": {
+          "file": "/vscode-test-web/mount/force-app/main/default/aura/Demo/DemoController.js",
+          "length": 287,
+          "insertions": [
+            {
+              "offset": 5,
+              "text": "\n/**\n * @param {AuraComponent} cmp\n * @param {AuraEvent} evt\n * @param {typeof import('./DemoHelper').default} tools\n */\n"
+            }
+          ],
+          "prefix": "({\n  run: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:re"
+        }
+      },
+      {
+        "event": "AURA_PLUGIN_DIAGNOSTIC",
+        "data": {
+          "file": "/vscode-test-web/mount/force-app/main/default/aura/Demo/DemoController.js",
+          "position": 50,
+          "forwarded": 171,
+          "count": 16,
+          "entries": [
+            {
+              "name": "isEmpty",
+              "kind": "warning",
+              "kindModifiers": "",
+              "sortText": "18",
+              "isFromUncheckedFile": true,
+              "commitCharacters": []
+            },
+            {
+              "name": "save",
+              "kind": "warning",
+              "kindModifiers": "",
+              "sortText": "18",
+              "isFromUncheckedFile": true,
+              "commitCharacters": []
+            }
+          ],
+          "programFile": "({\n  run: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:ready');\n    eventAlias.setParams({}).fire();\n    cmp.get('c.save').setParams({});\n    evt.getParam('name');\n    tools.save(cmp);\n    $A.localizationService.formatDate(new Date());\n  }\n});\n"
+        }
+      },
+      {
+        "event": "AURA_HOST_CHECKS",
+        "data": {
+          "checks": {
+            "semanticReady": false,
+            "util": false,
+            "eventAlias": false,
+            "localization": false,
+            "hover": false,
+            "signature": false,
+            "hoverRange": false,
+            "definition": false,
+            "completionRange": false,
+            "componentContext": false,
+            "eventContext": false,
+            "helperContext": false,
+            "helperDefinition": false,
+            "unrelatedExcluded": true,
+            "declarationsAbsent": true,
+            "sourceUnchanged": true,
+            "ternAbsent": true
+          },
+          "pluginMode": true,
+          "nodeProcess": "undefined",
+          "typescriptPackage": {
+            "_id": "Either",
+            "_tag": "Right"
+          },
+          "tsPackageUri": {
+            "$mid": 1,
+            "path": "/static/build/extensions/node_modules/typescript/package.json",
+            "scheme": "http",
+            "authority": "localhost:3000"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "log": "generated/browserDebugFixed.log",
+    "events": [
+      {
+        "event": "AURA_PLUGIN_DIAGNOSTIC",
+        "data": {
+          "file": "/vscode-test-web/mount/force-app/main/default/aura/Demo/DemoController.js",
+          "length": 287,
+          "insertions": [
+            {
+              "offset": 5,
+              "text": "\n/**\n * @param {AuraComponent} cmp\n * @param {AuraEvent} evt\n * @param {typeof import('./DemoHelper').default} tools\n */\n"
+            }
+          ],
+          "prefix": "({\n  run: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:re"
+        }
+      },
+      {
+        "event": "AURA_PLUGIN_DIAGNOSTIC",
+        "data": {
+          "file": "/vscode-test-web/mount/force-app/main/default/aura/Demo/DemoController.js",
+          "length": 287,
+          "insertions": [
+            {
+              "offset": 5,
+              "text": "\n/**\n * @param {AuraComponent} cmp\n * @param {AuraEvent} evt\n * @param {typeof import('./DemoHelper').default} tools\n */\n"
+            }
+          ],
+          "prefix": "({\n  run: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:re"
+        }
+      },
+      {
+        "event": "AURA_PLUGIN_DIAGNOSTIC",
+        "data": {
+          "file": "/vscode-test-web/mount/force-app/main/default/aura/Demo/DemoController.js",
+          "position": 50,
+          "forwarded": 171,
+          "count": 26,
+          "entries": [
+            {
+              "name": "isEmpty",
+              "kind": "method",
+              "kindModifiers": "declare",
+              "sortText": "11"
+            },
+            {
+              "name": "save",
+              "kind": "warning",
+              "kindModifiers": "",
+              "sortText": "18",
+              "isFromUncheckedFile": true,
+              "commitCharacters": []
+            }
+          ],
+          "programFile": "({\n  \n/**\n * @param {AuraComponent} cmp\n * @param {AuraEvent} evt\n * @param {typeof import('./DemoHelper').default} tools\n */\nrun: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:ready');\n    eventAlias.setParams({}).fire();\n    cmp.get('c.save').setParams({})"
+        }
+      },
+      {
+        "event": "AURA_HOST_CHECKS",
+        "data": {
+          "checks": {
+            "semanticReady": true,
+            "util": true,
+            "eventAlias": true,
+            "localization": true,
+            "hover": true,
+            "signature": true,
+            "hoverRange": true,
+            "definition": true,
+            "completionRange": true,
+            "componentContext": true,
+            "eventContext": true,
+            "helperContext": true,
+            "helperDefinition": true,
+            "unrelatedExcluded": true,
+            "declarationsAbsent": true,
+            "sourceUnchanged": true,
+            "ternAbsent": true
+          },
+          "pluginMode": true,
+          "nodeProcess": "undefined",
+          "typescriptPackage": {
+            "_id": "Either",
+            "_tag": "Right"
+          },
+          "tsPackageUri": {
+            "$mid": 1,
+            "path": "/static/build/extensions/node_modules/typescript/package.json",
+            "scheme": "http",
+            "authority": "localhost:3000"
+          }
+        }
+      }
+    ]
+  }
+]

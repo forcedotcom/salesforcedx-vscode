@@ -48,20 +48,24 @@ const copyTemplates = copy({
   ]
 });
 
-// Template categories reachable from web-enabled extensions (those with a `browser` entry that call
-// TemplateService.create). Everything else is desktop-only and must not bloat the web copy:
+// Template categories included in the WEB bundle. Existing web creators (extensions with a `browser`
+// entry that call TemplateService.create):
 //   - apexclass / apextrigger: apex-log (web)
 //   - lightningcomponent/lwc:  lwc (web)
 //   - analytics:               metadata `sf.analytics.generate.template` (registered on web)
 //   - visualforcepage / visualforcecomponent: visualforce (web) `sf.visualforce.generate.page`/`.component`
+//   - lightningcomponent/aura + lightningapp/event/interface: lightning's Aura web commands
 // Excluded: project (React scaffolds, ~350+ files; project-generate is desktop-only in metadata),
-// lightningcomponent/aura + lightningapp/event/interface (lightning ext has no `browser`),
 // staticresource (no web creator).
-// Keep this in sync with the web extensions' TemplateService.create call sites.
+// Keep existing web-creator entries in sync with web extensions' TemplateService.create call sites.
 const WEB_TEMPLATE_PREFIXES = [
   'apexclass/',
   'apextrigger/',
   'lightningcomponent/lwc/',
+  'lightningcomponent/aura/',
+  'lightningapp/',
+  'lightningevent/',
+  'lightninginterface/',
   'analytics/',
   'visualforcepage/',
   'visualforcecomponent/'

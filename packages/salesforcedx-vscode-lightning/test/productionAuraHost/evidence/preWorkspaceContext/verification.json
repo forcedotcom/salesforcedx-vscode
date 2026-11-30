@@ -1,0 +1,67 @@
+{
+  "lastVerificationRun": {
+    "date": "2026-11-30",
+    "captureFiles": ["desktop.json", "browser.json", "desktopOff.json", "browserOff.json"],
+    "rawGateLogs": [
+      ".wireit/aura-production-final-desktop.log",
+      ".wireit/aura-production-final-browser.log",
+      ".wireit/aura-production-final-desktop-off.log",
+      ".wireit/aura-production-final-browser-off.log",
+      ".wireit/aura-production-final-playwright.log",
+      ".wireit/aura-production-final-dupes.log"
+    ],
+    "runRecord": "docs/W-25067191-aura-production-results.md"
+  },
+  "packagedHosts": {
+    "desktop": { "passed": 53, "failed": 0 },
+    "browserMemfs": { "passed": 53, "failed": 0 },
+    "desktopOff": { "passed": 3, "failed": 0 },
+    "browserOff": { "passed": 3, "failed": 0 }
+  },
+  "desktopPlaywright": {
+    "passed": 10,
+    "failed": 0,
+    "retries": 0,
+    "workers": 1,
+    "vsixModeRequested": true,
+    "developmentModeFixtures": ["spanRedaction", "workspaceTelemetry"]
+  },
+  "unitTests": {
+    "typescriptPlugin": 52,
+    "markupServer": 13,
+    "lightningExtension": 24,
+    "lwcServer": 135,
+    "repositoryScripts": 188
+  },
+  "quality": {
+    "compile": "passed",
+    "changedFileLint": "passed",
+    "lwcPackageOtherFileWarnings": 15,
+    "effectRulesEnforced": 77,
+    "effectViolations": 0,
+    "effectProjects": [
+      "Lightning source/tests and global/module declaration-contract projects",
+      "Aura markup source/tests/build",
+      "Aura plugin source/tests/build",
+      "native scripts/aura tooling",
+      "changed LWC provider/context/test project"
+    ],
+    "configuredKnip": "passed",
+    "extensionBundles": "passed",
+    "duplicateCode": {
+      "status": "failed",
+      "clones": 135,
+      "percentage": 1.4,
+      "threshold": 0,
+      "baselineCommit": "9a7d0546e843b6bce0a71a4f5d1d18fdad3ab965",
+      "baselineMethod": "git archive HEAD; same installed jscpd and archived .jscpd.json",
+      "baselineClones": 148,
+      "baselinePercentage": 1.51,
+      "workingTreeFragmentsAbsentFromBaseline": 0
+    }
+  },
+  "limitations": [
+    "Pure-browser project discovery and creators verified with Services-owned memfs, not the unsupported vscode-test-web mounted filesystem.",
+    "Stable VSIX runtime verified; prerelease publication not exercised."
+  ]
+}

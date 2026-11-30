@@ -1,0 +1,759 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+import * as Effect from 'effect/Effect';
+import * as Encoding from 'effect/Encoding';
+import * as Layer from 'effect/Layer';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
+import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
+import * as vscode from 'vscode';
+import { type URI, Utils } from 'vscode-uri';
+import type { SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
+
+declare const AURA_WORKSPACE_FILES: unknown;
+declare const AURA_COMMANDS_ONLY: boolean;
+declare const AURA_TEMPLATES: boolean;
+declare const AURA_LWC: boolean;
+declare const AURA_OFF: boolean;
+
+class HostAssertionError extends Schema.TaggedError<HostAssertionError>()('HostAssertionError', {
+  message: Schema.String
+}) {}
+
+const assert = (message: string, condition: boolean) =>
+  Effect.filterOrFail(
+    Effect.succeed(condition),
+    value => value,
+    () => new HostAssertionError({ message })
+  );
+const controller = 'force-app/main/default/aura/Demo/DemoController.js';
+const encode = Schema.encode(Schema.parseJson(Schema.Unknown));
+const request = Effect.fn('productionAuraHost.request')(function* (relative: string, needle: string) {
+  const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders![0].uri, relative);
+  const document = yield* Effect.tryPromise(() => vscode.workspace.openTextDocument(uri));
+  yield* Effect.tryPromise(() => vscode.window.showTextDocument(document));
+  const position = document.positionAt(document.getText().indexOf(needle) + needle.length);
+  const completion = yield* Effect.tryPromise(() =>
+    vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', uri, position)
+  );
+  const hover = yield* Effect.tryPromise(() =>
+    vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', uri, position)
+  );
+  const definition = yield* Effect.tryPromise(() =>
+    vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+      'vscode.executeDefinitionProvider',
+      uri,
+      position
+    )
+  );
+  const signature = yield* Effect.tryPromise(() =>
+    vscode.commands.executeCommand<vscode.SignatureHelp>('vscode.executeSignatureHelpProvider', uri, position)
+  );
+  return {
+    completion: completion?.items
+      .map(item => ({
+        label: typeof item.label === 'string' ? item.label : item.label.label,
+        kind: item.kind,
+        detail: item.detail,
+        range: item.range,
+        documentation: typeof item.documentation === 'string' ? item.documentation : item.documentation?.value
+      }))
+      .filter(item =>
+        [
+          'getToken',
+          'getType',
+          'addEventHandler',
+          'setParam',
+          'getName',
+          'getBooleanValue',
+          'initStorage',
+          'getStorage',
+          'getSize',
+          'toFixed',
+          'isEmpty',
+          'getGlobalId',
+          'getParam',
+          'save',
+          'newer',
+          'other',
+          'run',
+          'fire',
+          'formatDate',
+          'toUpperCase',
+          'c:Demo',
+          'c:productioncard',
+          'recordid',
+          'nameOnly',
+          'docsOnly',
+          'c-demo',
+          'c-productioncard',
+          'aura:application',
+          'aura:attribute'
+        ].includes(item.label)
+      ),
+    hover: hover?.map(item => ({
+      range: item.range,
+      contents: item.contents.map(content => (typeof content === 'string' ? content : content.value))
+    })),
+    definition,
+    signature
+  };
+});
+type Result = Effect.Effect.Success<ReturnType<typeof request>>;
+const definitionTexts = (result: Result) =>
+  Effect.forEach(result.definition ?? [], definition => {
+    const uri = 'targetUri' in definition ? definition.targetUri : definition.uri;
+    const range = 'targetUri' in definition ? definition.targetSelectionRange : definition.range;
+    return Effect.tryPromise(() => vscode.workspace.openTextDocument(uri)).pipe(
+      Effect.map(document => ({ uri: uri.toString(), text: document.getText(range) }))
+    );
+  });
+const typed = (result: Result, label: string, kind = vscode.CompletionItemKind.Method) =>
+  result.completion?.some(item => item.label === label && item.kind === kind) ?? false;
+
+const templates = Effect.fn('productionAuraHost.templates')(function* (folder: URI) {
+  const checks: Record<string, boolean> = {};
+  const read = (relative: string) =>
+    Effect.tryPromise(() => vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, relative))).pipe(
+      Effect.map(bytes => new TextDecoder().decode(bytes))
+    );
+  yield* Effect.forEach(
+    [
+      ['sf.lightning.generate.app', 'ProductionApp', 'app'],
+      ['sf.lightning.generate.aura.component', 'ProductionComponent', 'cmp'],
+      ['sf.lightning.generate.event', 'ProductionEvent', 'evt'],
+      ['sf.lightning.generate.interface', 'ProductionInterface', 'intf']
+    ],
+    ([command, name, suffix]) =>
+      Effect.gen(function* () {
+        yield* Effect.tryPromise(() =>
+          vscode.commands.executeCommand(command, vscode.Uri.joinPath(folder, 'force-app/main/default/aura'))
+        );
+        const content = yield* read(`force-app/main/default/aura/${name}/${name}.${suffix}`).pipe(
+          Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => '500 millis'))),
+          Effect.either
+        );
+        checks[`template${suffix}`] = content._tag === 'Right' && content.right.includes('<aura:');
+      })
+  );
+  yield* Effect.tryPromise(() =>
+    vscode.commands.executeCommand(
+      'sf.lightning.aura.rename',
+      vscode.Uri.joinPath(folder, 'force-app/main/default/aura/ProductionComponent/ProductionComponent.cmp')
+    )
+  );
+  const renamed = yield* read(
+    'force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.cmp'
+  ).pipe(Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => '500 millis'))), Effect.either);
+  checks.bundleRename = renamed._tag === 'Right' && renamed.right.includes('<aura:component');
+  return checks;
+});
+
+const environment = () => ({
+  vscodeVersion: vscode.version,
+  nodeProcess: typeof process,
+  crossOriginIsolated: globalThis.crossOriginIsolated,
+  uiKind: vscode.env.uiKind,
+  isRemote: isNotUndefined(vscode.env.remoteName),
+  workspaceUri: vscode.workspace.workspaceFolders![0].uri.toString(),
+  remoteName: vscode.env.remoteName,
+  extensions: vscode.extensions.all
+    .filter(item => item.isActive)
+    .map(item => ({ id: item.id, uri: item.extensionUri.toString() }))
+});
+
+const liveProjects = Effect.fn('productionAuraHost.liveProjects')(function* (folder: URI) {
+  const projectUri = vscode.Uri.joinPath(folder, 'sfdx-project.json');
+  const originalProject = yield* Effect.tryPromise(() => vscode.workspace.fs.readFile(projectUri));
+  const project = yield* Schema.decodeUnknown(
+    Schema.parseJson(Schema.Record({ key: Schema.String, value: Schema.Unknown }))
+  )(new TextDecoder().decode(originalProject));
+  const packageDirectories = yield* Schema.decodeUnknown(Schema.Array(Schema.Unknown))(project.packageDirectories);
+  const lateFolder = vscode.Uri.joinPath(folder, 'late-pkg/main/default/aura/Late');
+  yield* Effect.tryPromise(() => vscode.workspace.fs.createDirectory(lateFolder));
+  yield* Effect.tryPromise(() =>
+    vscode.workspace.fs.writeFile(
+      vscode.Uri.joinPath(lateFolder, 'Late.cmp'),
+      new TextEncoder().encode('<aura:component/>')
+    )
+  );
+  const lateController = 'late-pkg/main/default/aura/Late/LateController.js';
+  yield* Effect.tryPromise(() =>
+    vscode.workspace.fs.writeFile(
+      vscode.Uri.joinPath(folder, lateController),
+      new TextEncoder().encode('({ run: function(lateComponent) { lateComponent.getGlobalId(); } });\n')
+    )
+  );
+  const updated = yield* encode({ ...project, packageDirectories: [...packageDirectories, { path: 'late-pkg' }] });
+  const added = yield* Effect.acquireUseRelease(
+    Effect.tryPromise(() => vscode.workspace.fs.writeFile(projectUri, new TextEncoder().encode(updated))),
+    () =>
+      request(lateController, 'lateComponent.').pipe(
+        Effect.filterOrFail(
+          result => typed(result, 'getGlobalId'),
+          () => new HostAssertionError({ message: 'late package not configured' })
+        ),
+        Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second'))),
+        Effect.either
+      ),
+    () => Effect.tryPromise(() => vscode.workspace.fs.writeFile(projectUri, originalProject)).pipe(Effect.orDie)
+  );
+  const removed = yield* request(lateController, 'lateComponent.').pipe(
+    Effect.filterOrFail(
+      result => !typed(result, 'getGlobalId'),
+      () => new HostAssertionError({ message: 'removed package still has contextual assistance' })
+    ),
+    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second'))),
+    Effect.either
+  );
+  return { added, removed };
+});
+
+/** Exposes only the host log URI, never language providers or commands. */
+export const activate = (context: vscode.ExtensionContext) => context.logUri;
+
+/** Runs only real production providers; this fixture registers no language providers or commands. */
+export const run = () =>
+  Effect.gen(function* () {
+    const folder = vscode.workspace.workspaceFolders![0].uri;
+    if (folder.scheme === 'memfs') {
+      yield* Effect.tryPromise(() =>
+        vscode.extensions.getExtension('salesforce.salesforcedx-vscode-services')!.activate()
+      );
+      if (AURA_OFF)
+        yield* Effect.tryPromise(() =>
+          vscode.workspace
+            .getConfiguration('salesforcedx-vscode-lightning')
+            .update('activationMode', 'off', vscode.ConfigurationTarget.Workspace)
+        );
+      // Services scaffolds a TypeScript-only sample project. This fixture, like desktop,
+      // owns an SFDX workspace without an ancestor compiler config; the second Aura
+      // package below retains its explicitly supplied existing jsconfig.
+      yield* Effect.tryPromise(() => vscode.workspace.fs.delete(vscode.Uri.joinPath(folder, 'tsconfig.json')));
+      const files = yield* Schema.decodeUnknown(Schema.Record({ key: Schema.String, value: Schema.String }))(
+        AURA_WORKSPACE_FILES
+      );
+      yield* Effect.forEach(Object.entries(files), ([file, text]) =>
+        Effect.tryPromise(() =>
+          vscode.workspace.fs.createDirectory(Utils.dirname(vscode.Uri.joinPath(folder, file)))
+        ).pipe(
+          Effect.andThen(
+            Effect.tryPromise(() =>
+              vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, file), new TextEncoder().encode(text))
+            )
+          )
+        )
+      );
+    }
+    const extension = vscode.extensions.getExtension('salesforce.salesforcedx-vscode-lightning');
+    yield* assert('Packaged Lightning extension installed', isNotUndefined(extension));
+    if (AURA_OFF)
+      yield* Effect.tryPromise(() =>
+        vscode.workspace
+          .getConfiguration('salesforcedx-vscode-lightning')
+          .update('activationMode', 'off', vscode.ConfigurationTarget.Workspace)
+      );
+    yield* Effect.tryPromise(() => extension!.activate());
+    if (AURA_OFF) {
+      const ordinary = yield* request('unrelated/plain.js', 'ordinary.').pipe(
+        Effect.filterOrFail(
+          result => typed(result, 'toUpperCase'),
+          () => new HostAssertionError({ message: 'ordinary JS not ready in off mode' })
+        ),
+        Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => '1 second')))
+      );
+      const component = yield* request(controller, 'cmp.');
+      const config = yield* Effect.tryPromise(() =>
+        vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, 'force-app/main/default/aura/jsconfig.json'))
+      ).pipe(Effect.either);
+      const offChecks = {
+        ordinaryJavaScript: typed(ordinary, 'toUpperCase'),
+        componentDisabled: !typed(component, 'getGlobalId'),
+        configNotCreated: config._tag === 'Left'
+      };
+      const offEvidence = yield* encode({ checks: offChecks, ordinary, component, ...environment() });
+      yield* Effect.tryPromise(() =>
+        vscode.workspace.fs.writeFile(
+          vscode.Uri.joinPath(folder, 'productionOff.json'),
+          new TextEncoder().encode(offEvidence)
+        )
+      );
+      yield* Effect.log('AURA_PRODUCTION_OFF', Encoding.encodeBase64(offEvidence));
+      yield* assert(yield* encode(offChecks), Object.values(offChecks).every(Boolean));
+      return;
+    }
+    if (AURA_COMMANDS_ONLY) {
+      const commandChecks = yield* templates(folder);
+      const commandEvidence = yield* encode({ checks: commandChecks, ...environment() });
+      yield* Effect.tryPromise(() =>
+        vscode.workspace.fs.writeFile(
+          vscode.Uri.joinPath(folder, 'productionCommands.json'),
+          new TextEncoder().encode(commandEvidence)
+        )
+      );
+      yield* Effect.log('AURA_PRODUCTION_COMMANDS', Encoding.encodeBase64(commandEvidence));
+      yield* assert(yield* encode(commandChecks), Object.values(commandChecks).every(Boolean));
+      return;
+    }
+    const read = (relative: string) =>
+      Effect.tryPromise(() => vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, relative))).pipe(
+        Effect.map(bytes => new TextDecoder().decode(bytes))
+      );
+    const original = yield* read(controller);
+    const results: Record<string, Result> = {};
+    const checks: Record<string, boolean> = {};
+    // Wait for the semantic server/plugin on a different document. This action has
+    // no positional parameters or getType call, and never queries a tested file.
+    const ready = yield* request('force-app/main/default/aura/Readiness/ReadinessController.js', '$A.util.').pipe(
+      Effect.filterOrFail(
+        result => typed(result, 'isEmpty'),
+        () => new HostAssertionError({ message: 'typed util not ready' })
+      ),
+      Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => '1 second'))),
+      Effect.either
+    );
+    checks.semanticReady = ready._tag === 'Right';
+    // Signature is the first explicit semantic provider request on each document.
+    // Retry only provider readiness (undefined), never an incorrect signature.
+    const coldSignatures = yield* Effect.forEach(
+      [
+        { name: 'AsyncOne', relative: controller },
+        ...['SyncOne', 'SyncTwo', 'SyncThree', 'AsyncTwo', 'AsyncThree'].map(name => ({
+          name,
+          relative: `force-app/main/default/aura/Cold${name}/Cold${name}Controller.js`
+        }))
+      ],
+      ({ name, relative }) =>
+        Effect.gen(function* () {
+          const uri = vscode.Uri.joinPath(folder, relative);
+          const source = yield* read(relative);
+          const document = yield* Effect.tryPromise(() => vscode.workspace.openTextDocument(uri));
+          yield* Effect.tryPromise(() => vscode.window.showTextDocument(document));
+          const offset = source.indexOf('cmp.getType(') + 'cmp.getType('.length;
+          const position = document.positionAt(offset);
+          const signature = yield* Effect.tryPromise(() =>
+            vscode.commands.executeCommand<vscode.SignatureHelp>(
+              'vscode.executeSignatureHelpProvider',
+              uri,
+              position,
+              '('
+            )
+          ).pipe(
+            Effect.filterOrFail(
+              isNotUndefined,
+              () => new HostAssertionError({ message: `${name} signature provider not ready` })
+            ),
+            Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => '1 second')))
+          );
+          const selected = signature.signatures[signature.activeSignature];
+          const sourceUnchanged = (yield* read(relative)) === source && document.getText() === source;
+          checks[`cold${name}Signature`] =
+            selected?.label === 'getType(): string' &&
+            selected.parameters.length === 0 &&
+            signature.activeParameter === 0 &&
+            !(yield* encode(signature)).includes('ClipboardItem') &&
+            sourceUnchanged;
+          return { name, relative, source, offset, position, firstProvider: 'signature', signature, sourceUnchanged };
+        })
+    );
+    const controllerDocument = yield* Effect.tryPromise(() =>
+      vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, controller))
+    );
+    yield* Effect.forEach(
+      [
+        ['util', '$A.util.', 'isEmpty'],
+        ['component', 'cmp.', 'getGlobalId'],
+        ['event', 'evt.', 'getParam'],
+        ['alias', 'alias.', 'getGlobalId'],
+        ['eventAlias', 'eventAlias.', 'fire'],
+        ['localization', '$A.localizationService.', 'formatDate']
+      ],
+      ([name, needle, label]) =>
+        request(controller, needle).pipe(
+          Effect.tap(result =>
+            Effect.sync(() => {
+              results[name] = result;
+              checks[name] = typed(result, label);
+            })
+          )
+        )
+    );
+    yield* Effect.forEach(
+      [
+        {
+          name: 'addedToken',
+          prefix: '$A.getTok',
+          call: '$A.getToken(',
+          label: 'getToken',
+          signature: /getToken\(token: string\): unknown/
+        },
+        {
+          name: 'addedComponentType',
+          prefix: 'cmp.getTy',
+          call: 'cmp.getType(',
+          label: 'getType',
+          signature: /getType\(\): string/,
+          hover: /(?:getType\(\): string|\(\) => string)/
+        },
+        {
+          name: 'addedComponentHandler',
+          prefix: 'cmp.addEventHan',
+          call: 'cmp.addEventHandler(',
+          label: 'addEventHandler',
+          signature: /addEventHandler\(event: string, handler: (?:Aura\.)?EventHandler,/,
+          hover:
+            /(?:addEventHandler)?\(event: string, handler: (?:Aura\.)?EventHandler, phase\?: (?:Aura\.)?EventPhase, includeFacets\?: boolean\)(?:: void| => void)/
+        },
+        {
+          name: 'addedActionParam',
+          prefix: 'action.setPar',
+          call: 'action.setParam(',
+          label: 'setParam',
+          signature: /setParam\(name: string, value: unknown\): void/
+        },
+        {
+          name: 'addedActionName',
+          prefix: 'action.getNa',
+          call: 'action.getName(',
+          label: 'getName',
+          signature: /getName\(\): string/
+        },
+        {
+          name: 'addedBooleanValue',
+          prefix: '$A.util.getBooleanVal',
+          call: '$A.util.getBooleanValue(',
+          label: 'getBooleanValue',
+          signature: /getBooleanValue\(value: unknown\): boolean/
+        },
+        {
+          name: 'addedInitStorage',
+          prefix: '$A.storageService.initStor',
+          call: '$A.storageService.initStorage(',
+          label: 'initStorage',
+          signature: /initStorage\(config: \{[\s\S]*name: string;[\s\S]*\}\): (?:Aura\.)?Storage/
+        },
+        {
+          name: 'addedGetStorage',
+          prefix: '$A.storageService.getStor',
+          call: '$A.storageService.getStorage(',
+          label: 'getStorage',
+          signature: /getStorage\(name: string\): (?:Aura\.)?Storage \| undefined/
+        }
+      ],
+      item =>
+        Effect.gen(function* () {
+          const result = yield* request(controller, item.prefix);
+          results[item.name] = result;
+          checks[`${item.name}Completion`] = typed(result, item.label);
+          const hoverSignature = item.hover ?? item.signature;
+          checks[`${item.name}Hover`] =
+            result.hover?.some(hover => hover.contents.some(content => hoverSignature.test(content))) ?? false;
+          const signature = yield* request(controller, item.call);
+          results[`${item.name}Signature`] = signature;
+          checks[`${item.name}Signature`] =
+            signature.signature?.signatures.some(value => item.signature.test(value.label)) ?? false;
+        })
+    );
+    results.addedStoragePromise = yield* request(controller, 'size.toFi');
+    checks.addedStoragePromise =
+      typed(results.addedStoragePromise, 'toFixed') &&
+      (yield* encode(results.addedStoragePromise.hover)).includes('Number.toFixed');
+    results.addedStorageAwait = yield* request(controller, 'awaitedSize.toFi');
+    checks.addedStorageAwait =
+      typed(results.addedStorageAwait, 'toFixed') &&
+      (yield* encode(results.addedStorageAwait.hover)).includes('Number.toFixed');
+    results.addedStorageInstance = yield* request(controller, 'existingStorage.getNa');
+    checks.addedStorageInstance =
+      typed(results.addedStorageInstance, 'getName') &&
+      (yield* encode(results.addedStorageInstance.hover)).includes('getName(): string');
+    results.helper = yield* request(controller, 'tools.');
+    checks.helper = typed(results.helper, 'save', vscode.CompletionItemKind.Field);
+    results.helperDefinition = yield* request(controller, 'tools.sa');
+    checks.helperDefinition = (yield* definitionTexts(results.helperDefinition)).some(
+      definition => definition.uri.endsWith('/DemoHelper.js') && definition.text === 'save'
+    );
+    results.thisMembers = yield* request(controller, 'this.');
+    checks.thisMembers = ['other', 'run'].every(name =>
+      results.thisMembers.completion?.some(item => item.label === name)
+    );
+    results.thisReturn = yield* request(controller, 'result.');
+    checks.thisReturn = typed(results.thisReturn, 'toUpperCase');
+    results.thisContextualReturn = yield* request(controller, 'contextualResult.');
+    checks.thisContextualReturn = typed(results.thisContextualReturn, 'toUpperCase');
+    results.thisDefinition = yield* request(controller, 'this.oth');
+    checks.thisDefinition = (yield* definitionTexts(results.thisDefinition)).some(
+      definition => definition.uri.endsWith('/DemoController.js') && definition.text === 'other'
+    );
+    results.helperThisReturn = yield* request(controller.replace('Controller.js', 'Helper.js'), 'helperResult.');
+    checks.helperThisReturn = typed(results.helperThisReturn, 'toUpperCase');
+    checks.helperDocumentation = (yield* encode(results.helperDefinition.hover)).includes('Save a component.');
+    results.helperSignature = yield* request(controller, 'tools.save(');
+    checks.helperSignature =
+      results.helperSignature.signature?.signatures.some(
+        signature => signature.label.includes(': string') && signature.parameters.length === 1
+      ) ?? false;
+    results.hover = yield* request(controller, 'formatDa');
+    checks.declarationDefinition = (yield* encode(results.hover.definition)).includes('aura.d.ts');
+    checks.hover = (yield* encode(results.hover.hover)).includes('formatDate');
+    checks.hoverRange =
+      results.hover.hover?.every(
+        hover => isNotUndefined(hover.range) && controllerDocument.getText(hover.range) === 'formatDate'
+      ) ?? false;
+    checks.completionRange =
+      results.util.completion?.some(item => {
+        if (item.label !== 'isEmpty' || isUndefined(item.range)) return false;
+        return controllerDocument.getText('replacing' in item.range ? item.range.replacing : item.range) === 'isEmpty';
+      }) ?? false;
+    results.signature = yield* request(controller, 'formatDate(');
+    checks.signature = results.signature.signature?.signatures[0]?.parameters.length === 3;
+    results.renderer = yield* request('force-app/main/default/aura/Demo/DemoRenderer.js', 'view.');
+    checks.renderer = typed(results.renderer, 'getGlobalId');
+    results.rendererHelper = yield* request('force-app/main/default/aura/Demo/DemoRenderer.js', 'helpers.');
+    checks.rendererHelper = typed(results.rendererHelper, 'save', vscode.CompletionItemKind.Field);
+    results.explicitJsdoc = yield* request(controller, 'text.');
+    checks.explicitJsdoc = typed(results.explicitJsdoc, 'toUpperCase') && !typed(results.explicitJsdoc, 'getGlobalId');
+    results.unrelated = yield* request('unrelated/plain.js', '$A.util.');
+    checks.unrelated = !typed(results.unrelated, 'isEmpty');
+    const helperUri = vscode.Uri.joinPath(folder, controller.replace('Controller.js', 'Helper.js'));
+    const helperDocument = yield* Effect.tryPromise(() => vscode.workspace.openTextDocument(helperUri));
+    const helperText = helperDocument.getText();
+    const helperPosition = helperDocument.positionAt(helperText.indexOf('save') + 2);
+    const references = yield* Effect.tryPromise(() =>
+      vscode.commands.executeCommand<vscode.Location[]>('vscode.executeReferenceProvider', helperUri, helperPosition)
+    );
+    const rename = yield* Effect.tryPromise(() =>
+      vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+        'vscode.executeDocumentRenameProvider',
+        helperUri,
+        helperPosition,
+        'renamedSave'
+      )
+    );
+    const mappedEdits = yield* Effect.forEach(rename?.entries() ?? [], ([uri, edits]) =>
+      Effect.tryPromise(() => vscode.workspace.openTextDocument(uri)).pipe(
+        Effect.map(document => ({
+          uri: uri.toString(),
+          edits: edits.map(edit => ({
+            range: edit.range,
+            newText: edit.newText,
+            original: document.getText(edit.range)
+          }))
+        }))
+      )
+    );
+    checks.renameSafe =
+      mappedEdits.some(entry => entry.uri.endsWith('Controller.js')) &&
+      mappedEdits.some(entry => entry.uri.endsWith('Helper.js')) &&
+      mappedEdits.every(entry => entry.edits.every(edit => edit.original === 'save' && edit.newText === 'renamedSave'));
+    checks.references =
+      (references?.length ?? 0) > 0 && references!.every(reference => !reference.uri.path.includes('__aura'));
+    const referenceTexts = yield* Effect.forEach(references ?? [], reference =>
+      Effect.tryPromise(() => vscode.workspace.openTextDocument(reference.uri)).pipe(
+        Effect.map(document => document.getText(reference.range))
+      )
+    );
+    checks.referenceRanges = referenceTexts.length > 0 && referenceTexts.every(text => text === 'save');
+    const replaceHelper = (text: string) =>
+      Effect.tryPromise(() => {
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(
+          helperUri,
+          new vscode.Range(helperDocument.positionAt(0), helperDocument.positionAt(helperDocument.getText().length)),
+          text
+        );
+        return vscode.workspace.applyEdit(edit);
+      });
+    const unsaved = yield* Effect.acquireUseRelease(
+      replaceHelper("({ newer: function() { return 'updated'; } });\n"),
+      () =>
+        request(controller, 'tools.').pipe(
+          Effect.filterOrFail(
+            result => typed(result, 'newer', vscode.CompletionItemKind.Field),
+            () => new HostAssertionError({ message: 'unsaved helper did not refresh' })
+          ),
+          Effect.retry(Schedule.recurs(15).pipe(Schedule.addDelay(() => '1 second'))),
+          Effect.either
+        ),
+      () => replaceHelper(helperText).pipe(Effect.orDie)
+    );
+    checks.unsavedHelper = unsaved._tag === 'Right' && !typed(unsaved.right, 'save', vscode.CompletionItemKind.Field);
+    const markup = 'force-app/main/default/aura/Demo/Demo.cmp';
+    const markupReady = yield* request(markup, '<aura:').pipe(
+      Effect.filterOrFail(
+        result => (result.completion?.length ?? 0) > 0,
+        () => new HostAssertionError({ message: 'markup completion not ready' })
+      ),
+      Effect.retry(Schedule.recurs(20).pipe(Schedule.addDelay(() => '1 second'))),
+      Effect.either
+    );
+    checks.markupCompletion =
+      markupReady._tag === 'Right' &&
+      (markupReady.right.completion?.some(item => item.label === 'aura:application') ?? false);
+    results.markupHover = yield* request('force-app/main/default/aura/Query/Query.cmp', '<aura:component><c:De');
+    results.markupDefinition = yield* request(markup, '{!v.mess');
+    checks.markupHover = (results.markupHover.hover?.length ?? 0) > 0;
+    checks.markupDefinition = (yield* definitionTexts(results.markupDefinition)).some(
+      definition => definition.uri.endsWith('/Demo.cmp') && definition.text === 'message'
+    );
+    const auraHovers = results.markupHover.hover?.flatMap(hover => hover.contents) ?? [];
+    checks.auraTypedAttributeMarkdown = auraHovers.some(text =>
+      text.includes('* **message**: *String* Message documentation')
+    );
+    checks.auraOptionalAttributeMarkdown = auraHovers.some(
+      text =>
+        text.includes('* **nameOnly**') &&
+        text.includes('* **docsOnly**') &&
+        !text.includes('Documentation without a type.') &&
+        !text.includes('undefined') &&
+        !text.includes(': **')
+    );
+    results.auraDocumentationWithoutType = yield* request('force-app/main/default/aura/Query/Query.cmp', 'docsOn');
+    checks.auraDocumentationWithoutType =
+      results.auraDocumentationWithoutType.hover?.some(hover =>
+        hover.contents.some(
+          text =>
+            text.includes('Documentation without a type.') && !text.includes('undefined') && !text.includes('**: **')
+        )
+      ) ?? false;
+    results.auraNameOnlyAttribute = yield* request('force-app/main/default/aura/Query/Query.cmp', 'nameOn');
+    checks.auraNameOnlyAttribute =
+      results.auraNameOnlyAttribute.completion?.some(item => item.label === 'nameOnly') ?? false;
+    results.standardAttributeMetadata = yield* request(markup, '<aura:attribute na');
+    checks.standardAttributeMetadata =
+      results.standardAttributeMetadata.hover?.some(hover =>
+        hover.contents.some(text => text.includes('String') && text.includes('Required. The name of the attribute.'))
+      ) ?? false;
+    if (AURA_LWC) {
+      yield* Effect.tryPromise(() => vscode.extensions.getExtension('salesforce.salesforcedx-vscode-lwc')!.activate());
+      const lwcMarkup = 'force-app/main/default/aura/LwcQuery/LwcQuery.cmp';
+      const lwcTag = yield* request(lwcMarkup, '<aura:component><c:').pipe(
+        Effect.filterOrFail(
+          result => result.completion?.some(item => item.label === 'c:productioncard') ?? false,
+          () => new HostAssertionError({ message: 'LWC-in-Aura tag not indexed' })
+        ),
+        Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => '1 second'))),
+        Effect.either
+      );
+      checks.lwcInAura = lwcTag._tag === 'Right';
+      results.lwcBaselineProperty = yield* request(lwcMarkup, '<aura:component><c:productioncard record');
+      checks.lwcBaselineProperty =
+        results.lwcBaselineProperty.completion?.some(item => item.label === 'recordid') ?? false;
+      results.lwcNoReverse = yield* request(
+        'force-app/main/default/lwc/productionConsumer/productionConsumer.html',
+        '<template><c-'
+      );
+      checks.lwcTemplateReady =
+        results.lwcNoReverse.completion?.some(item => item.label === 'c-productioncard') ?? false;
+      checks.lwcNoReverse = !results.lwcNoReverse.completion?.some(item => item.label === 'c-demo');
+      // Capture baseline documentation without making LWC lookup/doc improvements an Aura acceptance criterion.
+      results.lwcBaselineAttributeHover = yield* request(
+        'force-app/main/default/lwc/productionConsumer/productionConsumer.html',
+        'recordi'
+      );
+    }
+    checks.noCompanionLeaks = !(yield* encode({ results, mappedEdits, references })).includes('__aura');
+    checks.sourceUnchanged = (yield* read(controller)) === original;
+    checks.helperSourceUnchanged = (yield* read(controller.replace('Controller.js', 'Helper.js'))) === helperText;
+    const generatedConfig = yield* read('force-app/main/default/aura/jsconfig.json').pipe(Effect.either);
+    checks.generatedConfig = generatedConfig._tag === 'Right' && generatedConfig.right.includes('auraGlobals.d.ts');
+    checks.existingConfigPreserved =
+      (yield* read('extra-pkg/main/default/aura/jsconfig.json')) ===
+      '{"compilerOptions":{"checkJs":false},"include":["**/*.js"]}\n';
+    const existingProject = yield* request('extra-pkg/main/default/aura/Existing/ExistingController.js', 'local.').pipe(
+      Effect.filterOrFail(
+        result => typed(result, 'getGlobalId'),
+        () => new HostAssertionError({ message: 'existing configured package not ready' })
+      ),
+      Effect.retry(Schedule.recurs(15).pipe(Schedule.addDelay(() => '1 second'))),
+      Effect.either
+    );
+    checks.existingProjectContext = existingProject._tag === 'Right';
+    const live = yield* liveProjects(folder);
+    checks.liveProjectSetup = live.added._tag === 'Right';
+    checks.liveProjectCleanup = live.removed._tag === 'Right';
+    checks.liveProjectStillActive = typed(yield* request(controller, 'cmp.'), 'getGlobalId');
+    checks.localExtensionHost = isUndefined(vscode.env.remoteName);
+    checks.browserIsolation =
+      vscode.env.uiKind !== vscode.UIKind.Web || (globalThis.crossOriginIsolated && typeof process === 'undefined');
+    if (AURA_TEMPLATES) {
+      yield* Effect.log(
+        'AURA_PRODUCTION_PROVIDERS',
+        Encoding.encodeBase64(yield* encode({ checks, ...environment() }))
+      );
+      Object.assign(checks, yield* templates(folder));
+    }
+    const servicesApi = yield* Effect.tryPromise(() =>
+      vscode.extensions.getExtension<SalesforceVSCodeServicesApi>('salesforce.salesforcedx-vscode-services')!.activate()
+    );
+    const servicesContext = yield* Layer.build(servicesApi.services.prebuiltServicesLayer);
+    const discovery = yield* Effect.forEach(
+      [
+        '**/{aura/*,components/*/*}/*.{cmp,app,intf,evt,design,auradoc,tokens}',
+        '**/aura/*/*.{cmp,app,intf,evt,design,auradoc,tokens}',
+        '**/*.cmp'
+      ],
+      pattern =>
+        servicesApi.services.FsService.findFiles(
+          new vscode.RelativePattern(vscode.Uri.joinPath(folder, 'force-app'), pattern)
+        ).pipe(
+          Effect.provide(servicesContext),
+          Effect.map(files => ({ pattern, files: files.map(file => file.toString()) })),
+          Effect.either
+        )
+    );
+    const evidence = {
+      generatedConfig,
+      discovery,
+      scope: 'Aura-only; baseline LWC contribution observed, no LWC name/documentation fixes required',
+      checks,
+      results,
+      coldSignatures,
+      mappedEdits,
+      references,
+      unsaved,
+      markupReady,
+      existingProject,
+      live,
+      ...environment(),
+      lightningUri: extension?.extensionUri.toString()
+    };
+    const logUri = yield* Effect.tryPromise(() =>
+      vscode.extensions.getExtension<ReturnType<typeof activate>>('salesforce.aura-production-host-test')!.activate()
+    );
+    const logRoots = yield* Effect.forEach(['vscode.typescript-language-features', 'output_logging'], name =>
+      Effect.tryPromise(() => vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(logUri, '..', name))).pipe(
+        Effect.either
+      )
+    );
+    const typescriptLog = yield* Effect.tryPromise(() =>
+      vscode.workspace.fs.readFile(
+        vscode.Uri.joinPath(logUri, '..', 'vscode.typescript-language-features', 'TypeScript.log')
+      )
+    ).pipe(
+      Effect.map(bytes =>
+        new TextDecoder()
+          .decode(bytes)
+          .split('\n')
+          .filter(line =>
+            /Using tsserver|Version|Loading global|Plugin|Error|Exception|syntax|semantic|projectWide|Starting TS Server/i.test(
+              line
+            )
+          )
+          .slice(0, 100)
+      ),
+      Effect.either
+    );
+    const serialized = yield* encode({ ...evidence, logRoots, typescriptLog });
+    yield* Effect.tryPromise(() =>
+      vscode.workspace.fs.writeFile(
+        vscode.Uri.joinPath(folder, 'productionEvidence.json'),
+        new TextEncoder().encode(serialized)
+      )
+    );
+    yield* Effect.log('AURA_PRODUCTION_EVIDENCE', Encoding.encodeBase64(serialized));
+    yield* assert(yield* encode(checks), Object.values(checks).every(Boolean));
+  }).pipe(Effect.scoped, Effect.runPromise);

@@ -1,0 +1,268 @@
+{
+  "capturedAt": "2026-11-30T21:33:06.761Z",
+  "checkout": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda",
+  "scope": "Aura-only: declaration-complete, cold callback signatures and exact synchronous TypeScript SDK exception identity corrected; combined browser run retains only the two proven unchanged-LWC failures",
+  "hosts": {
+    "desktop": {
+      "file": "desktop.json",
+      "sha256": "84fc9bcdb234634de0c0ef75965bb9d0af3b8671ea713d4062ebb779f56fbd2d",
+      "checks": 90,
+      "passed": 90,
+      "failures": [],
+      "scopedAuraChecks": 86,
+      "scopedAuraPassed": 86,
+      "addedApiChecks": 27,
+      "coldSignatureChecks": 6,
+      "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/workspace",
+      "nodeProcess": "object",
+      "isRemote": false,
+      "captureMethod": "Actual workspace productionEvidence.json copied after exit 0 before fixture recreation"
+    },
+    "browser": {
+      "file": "browser.json",
+      "sha256": "9d4f79671abace17b26364dde1f9b45588a5b43f82b2ec9dc40119852ef7f0f6",
+      "checks": 90,
+      "passed": 88,
+      "failures": ["lwcInAura", "lwcBaselineProperty"],
+      "scopedAuraChecks": 86,
+      "scopedAuraPassed": 86,
+      "addedApiChecks": 27,
+      "coldSignatureChecks": 6,
+      "workspaceUri": "memfs:/aura-production",
+      "nodeProcess": "undefined",
+      "crossOriginIsolated": true,
+      "isRemote": false,
+      "captureMethod": "Actual base64 host output decoded by productionAuraHost --capture"
+    },
+    "desktopOff": {
+      "file": "desktopOff.json",
+      "sha256": "ea3eec377e925c258c79527aeedc13966bdba82e57cf75a5e8d04dffaede8d3a",
+      "checks": 3,
+      "passed": 3,
+      "failures": [],
+      "scopedAuraChecks": 3,
+      "scopedAuraPassed": 3,
+      "addedApiChecks": 0,
+      "coldSignatureChecks": 0,
+      "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/workspace",
+      "nodeProcess": "object",
+      "isRemote": false,
+      "captureMethod": "Actual base64 host output decoded by productionAuraHost --capture"
+    },
+    "browserOff": {
+      "file": "browserOff.json",
+      "sha256": "57f7981c5a3cedacafba6e44dd06c08c4c6551cae99f62513f13f81ab7d3421a",
+      "checks": 3,
+      "passed": 3,
+      "failures": [],
+      "scopedAuraChecks": 3,
+      "scopedAuraPassed": 3,
+      "addedApiChecks": 0,
+      "coldSignatureChecks": 0,
+      "workspaceUri": "memfs:/aura-production",
+      "nodeProcess": "undefined",
+      "crossOriginIsolated": true,
+      "isRemote": false,
+      "captureMethod": "Actual base64 host output decoded by productionAuraHost --capture"
+    }
+  },
+  "artifacts": {
+    "checkout": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda",
+    "vscodeCommit": "661626d0e72f97806550790a98fb87116c9db825",
+    "desktopTypeScript": {
+      "version": "6.0.3"
+    },
+    "browserTypeScript": "6.0.3",
+    "artifacts": [
+      {
+        "file": "packages/salesforcedx-vscode-lightning/salesforcedx-vscode-lightning-68.17.4.vsix",
+        "sha256": "bb4f9b3fa25d8851ca2f239bd971a1eeb4a568e85f2f01857c2e0a3045aea194"
+      },
+      {
+        "file": "packages/salesforcedx-vscode-services/salesforcedx-vscode-services-68.17.4.vsix",
+        "sha256": "8c2c70bd3b4c6965259c796cdc7f2f0694570db2618e8473803bb20a5401cbeb"
+      },
+      {
+        "file": "packages/salesforcedx-vscode-lwc/salesforcedx-vscode-lwc-68.17.4.vsix",
+        "sha256": "4b840457c781388519904797a6da8d30de39f36a28fd4be777366229080d65af"
+      }
+    ]
+  },
+  "sourceLinks": {
+    "sourceArtifactLinks": {
+      "file": "sourceArtifactLinks.json",
+      "sha256": "b4c7bd66f5a555570f7c295f6f1a97674b9ef8f91b97a07e6e57167b014d74d0"
+    },
+    "declarationArtifacts": {
+      "file": "declarationArtifacts.json",
+      "sha256": "88887ad96ee5cb1cfa6c9d7d6fe3e2b14193f960d73b121dcb17c32306d9b16a"
+    },
+    "addedApiProviders": {
+      "file": "addedApiProviders.json",
+      "sha256": "852ea88b1ad482b07394ea588295d56945a2486b33e8196eeae73cb697c3d0d5"
+    },
+    "attributeProviders": {
+      "file": "attributeProviders.json",
+      "sha256": "3c4f98ef0784550bc3c88cd825f88b3b4fac60bdde6368a040ea7dcc2810fc20"
+    },
+    "addedApiProbeFailures": {
+      "file": "addedApiProbeFailures.json",
+      "sha256": "5e6fd71c812e61549bd3bc1ccf212585cc7c35a5dd9a0f86b2378a21773b5f11"
+    },
+    "scopeAudit": {
+      "file": "scopeAudit.json",
+      "sha256": "7b129588a87782b821d35c19b186cc5cb42ec64af889048daf8b7e6869900876"
+    },
+    "dupesComparison": {
+      "file": "dupesComparison.json",
+      "sha256": "d88ca85a6347809a82984ef0d38b9651c0c89e8f8f13f9e7f9b83f46e792be74"
+    },
+    "lwcOriginalComparison": {
+      "file": "lwcOriginalComparison.json",
+      "sha256": "989d8c61639359b3d2f684bec035e03764e13674c75262f62a4d987d768e6496"
+    },
+    "lwcBrowserBaseline": {
+      "file": "lwcBrowserBaseline.json",
+      "sha256": "b3df9aaceb417a82c5f0a7fdefdbac99547326d19a5f7b47fa07e2020c42614a"
+    },
+    "coldSignatures": {
+      "file": "coldSignatures.json",
+      "sha256": "fa4639a07814443a48e7a1e7ac5ea6ec8c1589a88e835fe0be70049c21f9879b"
+    },
+    "signatureCancellation": {
+      "file": "signatureCancellation.json",
+      "sha256": "3b92d756e03738d02e1c09832e26414db65a8f7c5670ac5ed59da877ae0a4013"
+    }
+  },
+  "sourceFiles": [
+    {
+      "file": "scripts/aura/productionAuraHost.mts",
+      "sha256": "56ed0fa65404705bf8e045e770e8107d230e9c30e6d8df51b83095ee9ceaf98b"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-lightning/test/productionAuraHost/hostTest.ts",
+      "sha256": "7f93f40800586ac242ceedeb98b849eb6abb69f40d4d4dfd847678b3e6e30569"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-lightning/src/resources/typings/aura.d.ts",
+      "sha256": "d6a70df0eac423105620a5f12e61fdd7816f07fa6c678ebe04c1f3b727b38a7e"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-lightning/src/resources/typings/auraGlobals.d.ts",
+      "sha256": "3a24f54a5429d06128f228354ae78b7f98783eee9295fd1917d7f631ed8705cf"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-lightning/test/auraDeclarations/contracts.ts",
+      "sha256": "e6b65311cf10e901efc81c8405f1a293a63f7fac248d00a6fa4a1c96b33b0c74"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-lightning/test/auraDeclarations/publicApiInventory.json",
+      "sha256": "26eba26f6d24a6fc3a8f631a337c2fefa674c98398115e29a702476ab3b18d87"
+    },
+    {
+      "file": "packages/aura-typescript-plugin/test/unit/productionDeclarations.test.ts",
+      "sha256": "34bdede64b61f001ab9a6455eedf1f92b30f593130b678cd4cc817b53f3269fd"
+    },
+    {
+      "file": "packages/aura-typescript-plugin/src/languageService.ts",
+      "sha256": "8ddbdcaacb42a23bf99cca57386c606fdc93aa6b5879196f58563cdb30de115f"
+    },
+    {
+      "file": "packages/aura-typescript-plugin/test/unit/coldSignatures.test.ts",
+      "sha256": "9c93a8f0869d4c7c782920ef13e741ac7b75f789d2359b85f1406efbe9f14d97"
+    },
+    {
+      "file": "packages/aura-typescript-plugin/test/unit/signatureCancellation.test.ts",
+      "sha256": "92b72dbe256824a2702ab6af6cfe6cfbc2614a85d646717ed5a32f2d88ba0d5f"
+    }
+  ],
+  "logs": [
+    ".wireit/aura-cancellation-desktop-final.log",
+    ".wireit/aura-cancellation-browser-final.log",
+    ".wireit/aura-cancellation-desktop-off.log",
+    ".wireit/aura-cancellation-browser-off.log"
+  ],
+  "playwright": {
+    "passed": 10,
+    "failed": 0,
+    "skipped": 0,
+    "exitCode": 0,
+    "duration": "2.9m",
+    "vsixMode": true,
+    "workers": 1,
+    "retries": 0,
+    "log": ".wireit/aura-cancellation-playwright.log",
+    "serviceLog": ".wireit/aura-cancellation-span-server.log",
+    "serviceStopped": true
+  },
+  "sourceGates": {
+    "packageTests": 537,
+    "scriptTests": 188,
+    "skipped": 0,
+    "testLogs": [
+      ".wireit/aura-cancellation-common-tests.log",
+      ".wireit/aura-cancellation-lwc-tests.log",
+      ".wireit/aura-cancellation-aura-tests.log",
+      ".wireit/aura-cancellation-plugin-tests.log",
+      ".wireit/aura-cancellation-lightning-tests.log",
+      ".wireit/aura-cancellation-lwc-extension-tests.log",
+      ".wireit/aura-cancellation-script-tests.log"
+    ],
+    "rootGateLogs": [
+      ".wireit/aura-cancellation-compile.log",
+      ".wireit/aura-cancellation-root-lint.log",
+      ".wireit/aura-cancellation-root-effect.log",
+      ".wireit/aura-cancellation-knip.log",
+      ".wireit/aura-cancellation-check-scripts.log"
+    ],
+    "directAll77Logs": [
+      ".wireit/aura-cancellation-contract-effect.log",
+      ".wireit/aura-cancellation-module-effect.log",
+      ".wireit/aura-cancellation-test-effect.log",
+      ".wireit/aura-cancellation-tool-effect.log",
+      ".wireit/aura-cancellation-plugin-test-effect.log",
+      ".wireit/aura-cancellation-plugin-source-effect.log"
+    ],
+    "strictContracts": ["test/auraDeclarations/tsconfig.json", "test/auraDeclarations/module/tsconfig.json"],
+    "legacyCommonLwcTestTypechecks": "Previously reproduced identical failures on independently installed archived HEAD; untouched",
+    "duplicationGate": "Fails unchanged 0% threshold: current 136/1.38%, HEAD 148/1.51%; zero new fragments",
+    "packageTestCounts": {
+      "common": 145,
+      "lwcServer": 133,
+      "auraServer": 28,
+      "auraPlugin": 79,
+      "lightning": 34,
+      "lwcExtension": 118
+    },
+    "scriptTestAttempts": [
+      {
+        "log": ".wireit/aura-cold-script-tests-concurrent.log",
+        "passed": 187,
+        "failed": 1,
+        "reason": "Native-script help test exceeded unchanged 5000ms timeout while host/Playwright suites ran concurrently"
+      },
+      {
+        "log": ".wireit/aura-cold-script-tests.log",
+        "passed": 188,
+        "failed": 0,
+        "duration": "18.47s",
+        "method": "Complete uncached suite after host/Playwright processes finished; no timeout/test/rule changes"
+      },
+      {
+        "log": ".wireit/aura-cancellation-script-tests.log",
+        "passed": 188,
+        "failed": 0,
+        "method": "Complete uncached suite after installed-host runs; no timeout/test/rule changes"
+      }
+    ]
+  },
+  "historicalEvidence": [
+    "preStandardApis",
+    "preAuraOnly",
+    "preAttributeSchema",
+    "preWorkspaceContext",
+    "preColdSignatureInference",
+    "preCancellationIdentity"
+  ],
+  "knownLimitations": ["Two browser LWC-in-Aura failures proven on pristine original and current LWC without Lightning"]
+}

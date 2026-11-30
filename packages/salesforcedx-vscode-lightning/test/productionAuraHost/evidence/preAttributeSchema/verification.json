@@ -1,0 +1,150 @@
+{
+  "lastVerificationRun": {
+    "date": "2026-11-30",
+    "status": "passed",
+    "captureFiles": ["desktop.json", "browser.json", "desktopOff.json", "browserOff.json"],
+    "rawGateLogs": [
+      ".wireit/aura-context-final-compile.log",
+      ".wireit/aura-context-final-lint.log",
+      ".wireit/aura-context-final-effect.log",
+      ".wireit/aura-context-final-knip.log",
+      ".wireit/aura-context-final-unit.log",
+      ".wireit/aura-review-extension-tests.log",
+      ".wireit/aura-review-tests.log",
+      ".wireit/aura-review-packages.log",
+      ".wireit/aura-context-final-playwright.log",
+      ".wireit/aura-context-final-desktop.log",
+      ".wireit/aura-context-final-browser.log",
+      ".wireit/aura-context-final-desktop-off.log",
+      ".wireit/aura-context-final-browser-off.log",
+      ".wireit/aura-context-final-dupes.log",
+      ".wireit/aura-context-final-all77-nine-projects.log",
+      ".wireit/aura-context-final-host-tool-effect.log",
+      ".wireit/aura-context-final-bundle.log",
+      ".wireit/aura-context-final-check-scripts.log",
+      ".wireit/aura-context-final-lint-scripts.log",
+      ".wireit/aura-context-final-unit-uncached.log"
+    ],
+    "runRecord": "docs/W-25067191-aura-production-results.md"
+  },
+  "packagedHosts": {
+    "desktop": {
+      "passed": 53,
+      "failed": 0,
+      "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/workspace",
+      "nodeProcess": "object"
+    },
+    "browserMemfs": {
+      "passed": 53,
+      "failed": 0,
+      "workspaceUri": "memfs:/aura-production",
+      "nodeProcess": "undefined",
+      "crossOriginIsolated": true
+    },
+    "desktopOff": {
+      "passed": 3,
+      "failed": 0,
+      "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/workspace",
+      "nodeProcess": "object"
+    },
+    "browserOff": {
+      "passed": 3,
+      "failed": 0,
+      "workspaceUri": "memfs:/aura-production",
+      "nodeProcess": "undefined",
+      "crossOriginIsolated": true
+    }
+  },
+  "desktopPlaywright": {
+    "passed": 10,
+    "failed": 0,
+    "retries": 0,
+    "workers": 1,
+    "vsixModeRequested": true,
+    "developmentModeFixtures": ["spanRedaction", "workspaceTelemetry"]
+  },
+  "unitTests": {
+    "common": 168,
+    "lwcServer": 154,
+    "markupServer": 13,
+    "lightningExtension": 24,
+    "lwcExtension": 118,
+    "total": 477,
+    "files": 49,
+    "skipped": 0
+  },
+  "quality": {
+    "compile": "passed",
+    "changedFileLint": "passed (root lint)",
+    "effectRulesEnforced": 77,
+    "effectViolations": 0,
+    "effectProjects": [
+      "common source/tests/scripts",
+      "LWC source/tests/scripts",
+      "Aura source/tests/scripts",
+      "Lightning source/tests/global and module contracts",
+      "Aura plugin source/tests/scripts",
+      "native scripts/aura tooling"
+    ],
+    "configuredKnip": "passed",
+    "extensionBundles": "passed",
+    "duplicateCode": {
+      "status": "failed",
+      "clones": 129,
+      "percentage": 1.34,
+      "threshold": 0,
+      "baselineCommit": "9a7d0546e843b6bce0a71a4f5d1d18fdad3ab965",
+      "baselineMethod": "raw archived HEAD; same jscpd/configuration",
+      "baselineClones": 148,
+      "baselinePercentage": 1.51,
+      "workingTreeFragmentsAbsentFromBaseline": 1,
+      "predicateOnlyChangedBaselineFragments": 1,
+      "newlyIntroducedCloneFragmentsRemaining": 0
+    },
+    "explicitEffectProjects": 9,
+    "noTernArchiveEntries": true,
+    "noTernBundleMapInputs": true
+  },
+  "limitations": [
+    "Pure-browser project discovery and creators verified with Services-owned memfs, not the unsupported vscode-test-web mounted filesystem.",
+    "Stable VSIX runtime verified; prerelease publication not exercised.",
+    "Windows/UNC, first-bundle, and injected filesystem-error cases use accessor/protocol unit fixtures rather than an actual Windows desktop or added production-host assertions."
+  ],
+  "sourceArtifactLinks": {
+    "file": "sourceArtifactLinks.json",
+    "verifiedPackagedBundles": 120,
+    "currentSourceLinks": 462,
+    "installedBundleByteMatches": 120
+  },
+  "artifacts": [
+    {
+      "file": "packages/salesforcedx-vscode-lightning/salesforcedx-vscode-lightning-68.17.4.vsix",
+      "sha256": "872028465832f687672ec30b0c6d67180ad70ef1081572066f4b17aa1e2a8618"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-services/salesforcedx-vscode-services-68.17.4.vsix",
+      "sha256": "07c065b76710e8eec03f239495b29e52ebf800171ed86246945691f37083563d"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-lwc/salesforcedx-vscode-lwc-68.17.4.vsix",
+      "sha256": "bfcf415e2dfdc03000b09f0668c938b79054439727abf5f8977ea40e2ed46923"
+    }
+  ],
+  "failedAttempts": [
+    {
+      "log": ".wireit/aura-context-post-review-desktop-driver-failure.log",
+      "status": "failed, not counted",
+      "cause": "Filtered-locator Enter submission timed out after prompt text changed. Driver now submits the filled focused input with page.keyboard.press; all four final captures completed afterward."
+    }
+  ],
+  "harnessFiles": [
+    {
+      "file": "scripts/aura/productionAuraHost.mts",
+      "sha256": "613a1c2e3524d1d11508da345633b493e9fc239aad2c17fd6980b5ce491f1f1f"
+    },
+    {
+      "file": "packages/salesforcedx-vscode-lightning/test/productionAuraHost/hostTest.ts",
+      "sha256": "47252ea143ec28f2912aa5c010b560470f61ac1966bfc5c5e6d7d9e4530dde7e"
+    }
+  ]
+}

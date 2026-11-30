@@ -447,15 +447,20 @@ describe('converted automation', () => {
     expect(fs.readFileSync(file('CHANGELOG.md'), 'utf8')).toBe(once);
   });
 
-  it('copies Aura build assets without copying unrelated files', () => {
-    write('src/tern-server/server.json', '{}');
-    write('src/tern-server/ignore.ts', '');
-    write('src/resources/resource.json', '{}');
-    ['lib', 'defs', 'plugin'].forEach(name => write(`src/tern/${name}/asset.js`, name));
+  it('copies only Aura markup metadata and removes stale Tern build assets', () => {
+    write('src/resources/aura-standard.json', '{"standard":true}');
+    write('src/resources/transformed-aura-system.json', '{"system":true}');
+    write('src/resources/unrelated.json', '{}');
+    write('out/src/tern-server/server.json', '{}');
+    write('out/src/tern/lib/asset.js', 'stale');
     expect(run('packages/salesforcedx-aura-language-server/scripts/build.mts').status).toBe(0);
-    expect(fs.readdirSync(file('out/src/tern-server'))).toEqual(['server.json']);
-    expect(fs.readFileSync(file('out/src/resources/resource.json'), 'utf8')).toBe('{}');
-    expect(fs.readFileSync(file('out/src/tern/lib/asset.js'), 'utf8')).toBe('lib');
+    expect(fs.readdirSync(file('out/src/resources')).toSorted()).toEqual([
+      'aura-standard.json',
+      'transformed-aura-system.json'
+    ]);
+    expect(fs.readFileSync(file('out/src/resources/aura-standard.json'), 'utf8')).toBe('{"standard":true}');
+    expect(fs.existsSync(file('out/src/tern'))).toBe(false);
+    expect(fs.existsSync(file('out/src/tern-server'))).toBe(false);
   });
 
   it('converts LWC metadata and copies the generated resource', () => {

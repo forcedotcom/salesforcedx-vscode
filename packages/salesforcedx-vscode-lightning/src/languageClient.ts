@@ -1,0 +1,38 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import { code2ProtocolConverter } from '@salesforce/effect-ext-utils';
+import type { WorkspaceType } from '@salesforce/salesforcedx-lightning-lsp-common';
+import * as Effect from 'effect/Effect';
+import { workspace } from 'vscode';
+import type { LanguageClientOptions } from 'vscode-languageclient';
+import { URI, Utils } from 'vscode-uri';
+
+declare const AURA_BROWSER: boolean;
+
+export const createLanguageClient = Effect.fn('aura:createLanguageClient')(function* (
+  extensionUri: URI,
+  workspaceType: WorkspaceType
+) {
+  const clientOptions: LanguageClientOptions = {
+    documentSelector: [
+      ...new Set(['file', ...(workspace.workspaceFolders?.map(folder => folder.uri.scheme) ?? [])])
+    ].map(scheme => ({ language: 'html', scheme, pattern: '**/*.{cmp,app,intf,evt,design,auradoc,tokens}' })),
+    initializationOptions: { workspaceType },
+    uriConverters: { code2Protocol: code2ProtocolConverter, protocol2Code: URI.parse }
+  };
+  if (AURA_BROWSER) {
+    const browser = yield* Effect.tryPromise(() => import('./languageClientBrowser.js'));
+    return yield* browser.createBrowserClient(
+      Utils.joinPath(extensionUri, 'dist/web/auraServer.js').toString(),
+      clientOptions
+    );
+  } else {
+    const node = yield* Effect.tryPromise(() => import('./languageClientNode.js'));
+    return yield* node.createNodeClient(Utils.joinPath(extensionUri, 'dist/auraServer.js').fsPath, clientOptions);
+  }
+});

@@ -1,0 +1,39 @@
+{
+  "implementation": "The synchronous TypeScript adapter directly invokes getProgram/getTypeChecker/getTypeAtLocation/getSignatureHelpItems outside Effect execution, just like original(). Effect still owns companion state, configuration and scope; no catch, fallback-on-error, exception replacement, or cancellation-token replacement was added.",
+  "source": {
+    "file": "packages/aura-typescript-plugin/src/languageService.ts",
+    "sha256": "8ddbdcaacb42a23bf99cca57386c606fdc93aa6b5879196f58563cdb30de115f"
+  },
+  "contract": "Object.is(thrown, injectedSdkException), not message/name equality. Checks OperationCanceledException and ordinary SDK Error objects.",
+  "paths": [
+    "Aura signature plugin on",
+    "Aura signature plugin off",
+    "unrelated original signature fallback plugin on",
+    "unrelated original signature fallback plugin off",
+    "Aura callee getTypeAtLocation plugin on"
+  ],
+  "beforeFix": {
+    "log": ".wireit/aura-cancellation-red.log",
+    "passed": 6,
+    "failed": 4,
+    "actual": "FiberFailure wrapped SDK exceptions in the Aura signature/checker paths; off and unrelated fallback controls preserved identity"
+  },
+  "afterFix": {
+    "log": ".wireit/aura-cancellation-plugin-tests.log",
+    "tests": 10,
+    "passed": 10,
+    "failed": 0,
+    "exactObjectIdentity": true,
+    "file": "packages/aura-typescript-plugin/test/unit/signatureCancellation.test.ts",
+    "sha256": "92b72dbe256824a2702ab6af6cfe6cfbc2614a85d646717ed5a32f2d88ba0d5f"
+  },
+  "coldInferenceRegressions": {
+    "passed": 17,
+    "file": "coldSignatures.json"
+  },
+  "unchangedDiagnosticsCancellationRegression": {
+    "passed": true,
+    "file": "packages/aura-typescript-plugin/test/unit/differential.test.ts",
+    "log": ".wireit/aura-cancellation-plugin-tests.log"
+  }
+}

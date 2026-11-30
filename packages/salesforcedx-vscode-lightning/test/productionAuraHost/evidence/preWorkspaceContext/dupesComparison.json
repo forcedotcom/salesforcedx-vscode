@@ -1,0 +1,10 @@
+{
+  "baselineCommit": "9a7d0546e843b6bce0a71a4f5d1d18fdad3ab965",
+  "baselineMethod": "git archive HEAD; same installed jscpd and archived .jscpd.json, threshold 0",
+  "baseline": { "clones": 148, "duplicatedLines": 1775, "percentage": 1.51 },
+  "workingTree": { "clones": 135, "duplicatedLines": 1633, "percentage": 1.4 },
+  "workingTreeFragmentsAbsentFromBaseline": 0,
+  "comparison": "Exact duplicate.fragment membership; all 135 working-tree fragments exist in the archived HEAD report",
+  "gatePasses": false,
+  "threshold": 0
+}

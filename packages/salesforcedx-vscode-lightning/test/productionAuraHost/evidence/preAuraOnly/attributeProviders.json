@@ -1,0 +1,261 @@
+{
+  "artifactManifest": "hostArtifacts.json",
+  "providers": [
+    {
+      "host": "desktop",
+      "captureFile": "desktop.json",
+      "captureSha256": "a3b51af9090ee7b5d147021097e1bb889a766072907258e61c51a365583b7179",
+      "checks": {
+        "auraTypedAttributeMarkdown": true,
+        "auraOptionalAttributeMarkdown": true,
+        "auraDocumentationWithoutType": true,
+        "auraNameOnlyAttribute": true,
+        "standardAttributeMetadata": true,
+        "lwcAuraAttributeDescription": true,
+        "lwcTemplateAttributeDescription": true,
+        "markupDefinition": true
+      },
+      "auraTagHover": [
+        {
+          "range": [
+            {
+              "line": 0,
+              "character": 17
+            },
+            {
+              "line": 0,
+              "character": 23
+            }
+          ],
+          "contents": [
+            "Production documentation\n\n\n\n### Attributes\n\n* **message**: *String* Message documentation\n\n* **nameOnly**\n\n* **docsOnly**"
+          ]
+        }
+      ],
+      "auraDefinition": [
+        {
+          "uri": {
+            "$mid": 1,
+            "external": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/workspace/force-app/main/default/aura/Demo/Demo.cmp",
+            "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/workspace/force-app/main/default/aura/Demo/Demo.cmp",
+            "scheme": "file"
+          },
+          "range": [
+            {
+              "line": 1,
+              "character": 22
+            },
+            {
+              "line": 1,
+              "character": 29
+            }
+          ]
+        }
+      ],
+      "nameOnlyCompletion": {
+        "label": "nameOnly",
+        "kind": 11,
+        "range": [
+          {
+            "line": 0,
+            "character": 57
+          },
+          {
+            "line": 0,
+            "character": 65
+          }
+        ]
+      },
+      "documentationWithoutTypeHover": [
+        {
+          "range": [
+            {
+              "line": 0,
+              "character": 40
+            },
+            {
+              "line": 0,
+              "character": 48
+            }
+          ],
+          "contents": ["Documentation without a type."]
+        }
+      ],
+      "standardAttributeHover": [
+        {
+          "range": [
+            {
+              "line": 1,
+              "character": 16
+            },
+            {
+              "line": 1,
+              "character": 20
+            }
+          ],
+          "contents": [
+            "*String* Required. The name of the attribute. For example, if you set <aura:attribute name='isTrue' type='Boolean' /> on a component called aura:newCmp, you can set this attribute when you instantiate the component; for example,<aura:newCmp isTrue='false' />."
+          ]
+        }
+      ],
+      "lwcAuraAttributeCompletion": {
+        "label": "recordId",
+        "kind": 11,
+        "range": [
+          {
+            "line": 0,
+            "character": 34
+          },
+          {
+            "line": 0,
+            "character": 42
+          }
+        ],
+        "documentation": "* Public record identifier. "
+      },
+      "lwcHtmlAttributeHover": [
+        {
+          "range": [
+            {
+              "line": 0,
+              "character": 29
+            },
+            {
+              "line": 0,
+              "character": 38
+            }
+          ],
+          "contents": ["* Public record identifier. "]
+        }
+      ]
+    },
+    {
+      "host": "browser",
+      "captureFile": "browser.json",
+      "captureSha256": "d787f95eca21938e90738617b98744603d69031eceba698d6e646a67dd7ea72a",
+      "checks": {
+        "auraTypedAttributeMarkdown": true,
+        "auraOptionalAttributeMarkdown": true,
+        "auraDocumentationWithoutType": true,
+        "auraNameOnlyAttribute": true,
+        "standardAttributeMetadata": true,
+        "lwcAuraAttributeDescription": true,
+        "lwcTemplateAttributeDescription": true,
+        "markupDefinition": true
+      },
+      "auraTagHover": [
+        {
+          "range": [
+            {
+              "line": 0,
+              "character": 17
+            },
+            {
+              "line": 0,
+              "character": 23
+            }
+          ],
+          "contents": [
+            "Production documentation\n\n\n\n### Attributes\n\n* **message**: *String* Message documentation\n\n* **nameOnly**\n\n* **docsOnly**"
+          ]
+        }
+      ],
+      "auraDefinition": [
+        {
+          "uri": {
+            "$mid": 1,
+            "external": "memfs:/aura-production/force-app/main/default/aura/Demo/Demo.cmp",
+            "path": "/aura-production/force-app/main/default/aura/Demo/Demo.cmp",
+            "scheme": "memfs"
+          },
+          "range": [
+            {
+              "line": 1,
+              "character": 22
+            },
+            {
+              "line": 1,
+              "character": 29
+            }
+          ]
+        }
+      ],
+      "nameOnlyCompletion": {
+        "label": "nameOnly",
+        "kind": 11,
+        "range": [
+          {
+            "line": 0,
+            "character": 57
+          },
+          {
+            "line": 0,
+            "character": 65
+          }
+        ]
+      },
+      "documentationWithoutTypeHover": [
+        {
+          "range": [
+            {
+              "line": 0,
+              "character": 40
+            },
+            {
+              "line": 0,
+              "character": 48
+            }
+          ],
+          "contents": ["Documentation without a type."]
+        }
+      ],
+      "standardAttributeHover": [
+        {
+          "range": [
+            {
+              "line": 1,
+              "character": 16
+            },
+            {
+              "line": 1,
+              "character": 20
+            }
+          ],
+          "contents": [
+            "*String* Required. The name of the attribute. For example, if you set <aura:attribute name='isTrue' type='Boolean' /> on a component called aura:newCmp, you can set this attribute when you instantiate the component; for example,<aura:newCmp isTrue='false' />."
+          ]
+        }
+      ],
+      "lwcAuraAttributeCompletion": {
+        "label": "recordId",
+        "kind": 11,
+        "range": [
+          {
+            "line": 0,
+            "character": 34
+          },
+          {
+            "line": 0,
+            "character": 42
+          }
+        ],
+        "documentation": "* Public record identifier. "
+      },
+      "lwcHtmlAttributeHover": [
+        {
+          "range": [
+            {
+              "line": 0,
+              "character": 29
+            },
+            {
+              "line": 0,
+              "character": 38
+            }
+          ],
+          "contents": ["* Public record identifier. "]
+        }
+      ]
+    }
+  ]
+}

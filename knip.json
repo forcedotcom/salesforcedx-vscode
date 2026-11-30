@@ -2,8 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": [
     ".opencode/plugins/**",
-    "packages/salesforcedx-aura-language-server/src/tern/**",
-    "packages/salesforcedx-aura-language-server/src/tern-server/**",
     "packages/*/**/__tests__/fixtures/**",
     "packages/salesforcedx-vscode-apex/test/unit/testUtils/recordingTracer.ts",
     ".github/actions/*/lib/**",
@@ -22,7 +20,7 @@
       "entry": ["src/index.ts", "src/soql-builder-ui/index.ts", "src/soql-builder-ui/modules/querybuilder/app/app.ts"]
     },
     "packages/salesforcedx-aura-language-server": {
-      "entry": ["src/index.ts", "src/server.ts"]
+      "entry": ["src/index.ts", "src/server.ts", "src/browser.ts"]
     },
     "packages/salesforcedx-lightning-lsp-common": {
       "entry": [

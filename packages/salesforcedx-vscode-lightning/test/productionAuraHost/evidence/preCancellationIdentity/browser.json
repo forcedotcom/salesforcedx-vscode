@@ -1,0 +1,3322 @@
+{
+  "generatedConfig": {
+    "_id": "Either",
+    "_tag": "Right",
+    "right": "{\"compilerOptions\":{\"allowJs\":true,\"checkJs\":true,\"noEmit\":true},\"include\":[\"**/*.js\",\"../../../../.sfdx/typings/aura/auraGlobals.d.ts\"]}\n"
+  },
+  "discovery": [
+    {
+      "_id": "Either",
+      "_tag": "Right",
+      "right": {
+        "pattern": "**/{aura/*,components/*/*}/*.{cmp,app,intf,evt,design,auradoc,tokens}",
+        "files": [
+          "memfs:/aura-production/force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.design",
+          "memfs:/aura-production/force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.auradoc",
+          "memfs:/aura-production/force-app/main/default/aura/Query/Query.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/ProductionInterface/ProductionInterface.intf",
+          "memfs:/aura-production/force-app/main/default/aura/ProductionEvent/ProductionEvent.evt",
+          "memfs:/aura-production/force-app/main/default/aura/ProductionApp/ProductionApp.app",
+          "memfs:/aura-production/force-app/main/default/aura/ProductionApp/ProductionApp.auradoc",
+          "memfs:/aura-production/force-app/main/default/aura/LwcQuery/LwcQuery.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/Demo/Demo.cmp"
+        ]
+      }
+    },
+    {
+      "_id": "Either",
+      "_tag": "Right",
+      "right": {
+        "pattern": "**/aura/*/*.{cmp,app,intf,evt,design,auradoc,tokens}",
+        "files": [
+          "memfs:/aura-production/force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.design",
+          "memfs:/aura-production/force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.auradoc",
+          "memfs:/aura-production/force-app/main/default/aura/Query/Query.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/ProductionInterface/ProductionInterface.intf",
+          "memfs:/aura-production/force-app/main/default/aura/ProductionEvent/ProductionEvent.evt",
+          "memfs:/aura-production/force-app/main/default/aura/ProductionApp/ProductionApp.app",
+          "memfs:/aura-production/force-app/main/default/aura/ProductionApp/ProductionApp.auradoc",
+          "memfs:/aura-production/force-app/main/default/aura/LwcQuery/LwcQuery.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/Demo/Demo.cmp"
+        ]
+      }
+    },
+    {
+      "_id": "Either",
+      "_tag": "Right",
+      "right": {
+        "pattern": "**/*.cmp",
+        "files": [
+          "memfs:/aura-production/force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/Query/Query.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/LwcQuery/LwcQuery.cmp",
+          "memfs:/aura-production/force-app/main/default/aura/Demo/Demo.cmp"
+        ]
+      }
+    }
+  ],
+  "scope": "Aura-only; baseline LWC contribution observed, no LWC name/documentation fixes required",
+  "checks": {
+    "semanticReady": true,
+    "coldAsyncOneSignature": true,
+    "coldSyncOneSignature": true,
+    "coldSyncTwoSignature": true,
+    "coldSyncThreeSignature": true,
+    "coldAsyncTwoSignature": true,
+    "coldAsyncThreeSignature": true,
+    "util": true,
+    "component": true,
+    "event": true,
+    "alias": true,
+    "eventAlias": true,
+    "localization": true,
+    "addedTokenCompletion": true,
+    "addedTokenHover": true,
+    "addedTokenSignature": true,
+    "addedComponentTypeCompletion": true,
+    "addedComponentTypeHover": true,
+    "addedComponentTypeSignature": true,
+    "addedComponentHandlerCompletion": true,
+    "addedComponentHandlerHover": true,
+    "addedComponentHandlerSignature": true,
+    "addedActionParamCompletion": true,
+    "addedActionParamHover": true,
+    "addedActionParamSignature": true,
+    "addedActionNameCompletion": true,
+    "addedActionNameHover": true,
+    "addedActionNameSignature": true,
+    "addedBooleanValueCompletion": true,
+    "addedBooleanValueHover": true,
+    "addedBooleanValueSignature": true,
+    "addedInitStorageCompletion": true,
+    "addedInitStorageHover": true,
+    "addedInitStorageSignature": true,
+    "addedGetStorageCompletion": true,
+    "addedGetStorageHover": true,
+    "addedGetStorageSignature": true,
+    "addedStoragePromise": true,
+    "addedStorageAwait": true,
+    "addedStorageInstance": true,
+    "helper": true,
+    "helperDefinition": true,
+    "thisMembers": true,
+    "thisReturn": true,
+    "thisContextualReturn": true,
+    "thisDefinition": true,
+    "helperThisReturn": true,
+    "helperDocumentation": true,
+    "helperSignature": true,
+    "declarationDefinition": true,
+    "hover": true,
+    "hoverRange": true,
+    "completionRange": true,
+    "signature": true,
+    "renderer": true,
+    "rendererHelper": true,
+    "explicitJsdoc": true,
+    "unrelated": true,
+    "renameSafe": true,
+    "references": true,
+    "referenceRanges": true,
+    "unsavedHelper": true,
+    "markupCompletion": true,
+    "markupHover": true,
+    "markupDefinition": true,
+    "auraTypedAttributeMarkdown": true,
+    "auraOptionalAttributeMarkdown": true,
+    "auraDocumentationWithoutType": true,
+    "auraNameOnlyAttribute": true,
+    "standardAttributeMetadata": true,
+    "lwcInAura": false,
+    "lwcBaselineProperty": false,
+    "lwcTemplateReady": true,
+    "lwcNoReverse": true,
+    "noCompanionLeaks": true,
+    "sourceUnchanged": true,
+    "helperSourceUnchanged": true,
+    "generatedConfig": true,
+    "existingConfigPreserved": true,
+    "existingProjectContext": true,
+    "liveProjectSetup": true,
+    "liveProjectCleanup": true,
+    "liveProjectStillActive": true,
+    "localExtensionHost": true,
+    "browserIsolation": true,
+    "templateapp": true,
+    "templatecmp": true,
+    "templateevt": true,
+    "templateintf": true,
+    "bundleRename": true
+  },
+  "results": {
+    "util": {
+      "completion": [
+        {
+          "label": "getBooleanValue",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 2, "character": 12 },
+              { "line": 2, "character": 12 }
+            ],
+            "replacing": [
+              { "line": 2, "character": 12 },
+              { "line": 2, "character": 19 }
+            ]
+          }
+        },
+        {
+          "label": "isEmpty",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 2, "character": 12 },
+              { "line": 2, "character": 12 }
+            ],
+            "replacing": [
+              { "line": 2, "character": 12 },
+              { "line": 2, "character": 19 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 2, "character": 12 },
+            { "line": 2, "character": 19 }
+          ],
+          "contents": ["\n```typescript\n(method) Aura.Util.isEmpty(value: unknown): boolean\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 147, "character": 4 },
+            { "line": 147, "character": 37 }
+          ],
+          "targetSelectionRange": [
+            { "line": 147, "character": 4 },
+            { "line": 147, "character": 11 }
+          ],
+          "originSelectionRange": [
+            { "line": 2, "character": 12 },
+            { "line": 2, "character": 19 }
+          ]
+        }
+      ]
+    },
+    "component": {
+      "completion": [
+        {
+          "label": "addEventHandler",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 5, "character": 8 },
+              { "line": 5, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 5, "character": 8 },
+              { "line": 5, "character": 11 }
+            ]
+          }
+        },
+        {
+          "label": "getGlobalId",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 5, "character": 8 },
+              { "line": 5, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 5, "character": 8 },
+              { "line": 5, "character": 11 }
+            ]
+          }
+        },
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 5, "character": 8 },
+              { "line": 5, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 5, "character": 8 },
+              { "line": 5, "character": 11 }
+            ]
+          }
+        },
+        {
+          "label": "getType",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 5, "character": 8 },
+              { "line": 5, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 5, "character": 8 },
+              { "line": 5, "character": 11 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.Component.get(key: `c.${string}`): Aura.Action | undefined (+1 overload)\n```\n",
+            "Controller action expressions; availability depends on the component definition."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 44, "character": 4 },
+            { "line": 44, "character": 48 }
+          ],
+          "targetSelectionRange": [
+            { "line": 44, "character": 4 },
+            { "line": 44, "character": 7 }
+          ],
+          "originSelectionRange": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      ]
+    },
+    "event": {
+      "completion": [
+        {
+          "label": "fire",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 16 }
+            ]
+          }
+        },
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 16 }
+            ]
+          }
+        },
+        {
+          "label": "getParam",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 16 }
+            ]
+          }
+        },
+        {
+          "label": "getType",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 16 }
+            ]
+          }
+        },
+        {
+          "label": "setParam",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 6, "character": 8 },
+              { "line": 6, "character": 16 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 6, "character": 8 },
+            { "line": 6, "character": 16 }
+          ],
+          "contents": ["\n```typescript\n(method) Aura.Event.getParam(name: string): unknown\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 89, "character": 4 },
+            { "line": 89, "character": 36 }
+          ],
+          "targetSelectionRange": [
+            { "line": 89, "character": 4 },
+            { "line": 89, "character": 12 }
+          ],
+          "originSelectionRange": [
+            { "line": 6, "character": 8 },
+            { "line": 6, "character": 16 }
+          ]
+        }
+      ]
+    },
+    "alias": {
+      "completion": [
+        {
+          "label": "addEventHandler",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 9, "character": 29 },
+              { "line": 9, "character": 29 }
+            ],
+            "replacing": [
+              { "line": 9, "character": 29 },
+              { "line": 9, "character": 40 }
+            ]
+          }
+        },
+        {
+          "label": "getGlobalId",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 9, "character": 29 },
+              { "line": 9, "character": 29 }
+            ],
+            "replacing": [
+              { "line": 9, "character": 29 },
+              { "line": 9, "character": 40 }
+            ]
+          }
+        },
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 9, "character": 29 },
+              { "line": 9, "character": 29 }
+            ],
+            "replacing": [
+              { "line": 9, "character": 29 },
+              { "line": 9, "character": 40 }
+            ]
+          }
+        },
+        {
+          "label": "getType",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 9, "character": 29 },
+              { "line": 9, "character": 29 }
+            ],
+            "replacing": [
+              { "line": 9, "character": 29 },
+              { "line": 9, "character": 40 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 9, "character": 29 },
+            { "line": 9, "character": 40 }
+          ],
+          "contents": ["\n```typescript\n(method) Aura.Component.getGlobalId(): string\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 51, "character": 4 },
+            { "line": 51, "character": 26 }
+          ],
+          "targetSelectionRange": [
+            { "line": 51, "character": 4 },
+            { "line": 51, "character": 15 }
+          ],
+          "originSelectionRange": [
+            { "line": 9, "character": 29 },
+            { "line": 9, "character": 40 }
+          ]
+        }
+      ]
+    },
+    "eventAlias": {
+      "completion": [
+        {
+          "label": "fire",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ],
+            "replacing": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ]
+          }
+        },
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ],
+            "replacing": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ]
+          }
+        },
+        {
+          "label": "getParam",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ],
+            "replacing": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ]
+          }
+        },
+        {
+          "label": "getType",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ],
+            "replacing": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ]
+          }
+        },
+        {
+          "label": "setParam",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ],
+            "replacing": [
+              { "line": 4, "character": 14 },
+              { "line": 4, "character": 15 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 4, "character": 15 },
+            { "line": 4, "character": 24 }
+          ],
+          "contents": ["\n```typescript\n(method) Aura.Event.setParams(params: Aura.Parameters): Aura.Event\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 92, "character": 4 },
+            { "line": 92, "character": 40 }
+          ],
+          "targetSelectionRange": [
+            { "line": 92, "character": 4 },
+            { "line": 92, "character": 13 }
+          ],
+          "originSelectionRange": [
+            { "line": 4, "character": 15 },
+            { "line": 4, "character": 24 }
+          ]
+        }
+      ]
+    },
+    "localization": {
+      "completion": [
+        {
+          "label": "formatDate",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 8, "character": 27 },
+              { "line": 8, "character": 27 }
+            ],
+            "replacing": [
+              { "line": 8, "character": 27 },
+              { "line": 8, "character": 37 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 8, "character": 27 },
+            { "line": 8, "character": 37 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.LocalizationService.formatDate(value: Aura.DateTime, format?: string | null, locale?: string | null): string\n```\n",
+            ""
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 175, "character": 4 },
+            { "line": 175, "character": 88 }
+          ],
+          "targetSelectionRange": [
+            { "line": 175, "character": 4 },
+            { "line": 175, "character": 14 }
+          ],
+          "originSelectionRange": [
+            { "line": 8, "character": 27 },
+            { "line": 8, "character": 37 }
+          ]
+        }
+      ]
+    },
+    "addedToken": {
+      "completion": [
+        {
+          "label": "getToken",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 18, "character": 7 },
+              { "line": 18, "character": 13 }
+            ],
+            "replacing": [
+              { "line": 18, "character": 7 },
+              { "line": 18, "character": 15 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 18, "character": 7 },
+              { "line": 18, "character": 13 }
+            ],
+            "replacing": [
+              { "line": 18, "character": 7 },
+              { "line": 18, "character": 15 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 18, "character": 7 },
+            { "line": 18, "character": 15 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.Aura.getToken(token: string): unknown\n```\n",
+            "Application configuration token; its schema belongs to the application's tokens file."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 263, "character": 4 },
+            { "line": 263, "character": 37 }
+          ],
+          "targetSelectionRange": [
+            { "line": 263, "character": 4 },
+            { "line": 263, "character": 12 }
+          ],
+          "originSelectionRange": [
+            { "line": 18, "character": 7 },
+            { "line": 18, "character": 15 }
+          ]
+        }
+      ]
+    },
+    "addedTokenSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 18, "character": 16 },
+              { "line": 18, "character": 16 }
+            ],
+            "replacing": [
+              { "line": 18, "character": 16 },
+              { "line": 18, "character": 16 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 18, "character": 16 },
+              { "line": 18, "character": 16 }
+            ],
+            "replacing": [
+              { "line": 18, "character": 16 },
+              { "line": 18, "character": 16 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "getToken(token: string): unknown",
+            "documentation": {},
+            "parameters": [{ "label": [9, 22], "documentation": {} }]
+          }
+        ]
+      }
+    },
+    "addedComponentType": {
+      "completion": [
+        {
+          "label": "addEventHandler",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 19, "character": 8 },
+              { "line": 19, "character": 13 }
+            ],
+            "replacing": [
+              { "line": 19, "character": 8 },
+              { "line": 19, "character": 15 }
+            ]
+          }
+        },
+        {
+          "label": "getGlobalId",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 19, "character": 8 },
+              { "line": 19, "character": 13 }
+            ],
+            "replacing": [
+              { "line": 19, "character": 8 },
+              { "line": 19, "character": 15 }
+            ]
+          }
+        },
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 19, "character": 8 },
+              { "line": 19, "character": 13 }
+            ],
+            "replacing": [
+              { "line": 19, "character": 8 },
+              { "line": 19, "character": 15 }
+            ]
+          }
+        },
+        {
+          "label": "getType",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 19, "character": 8 },
+              { "line": 19, "character": 13 }
+            ],
+            "replacing": [
+              { "line": 19, "character": 8 },
+              { "line": 19, "character": 15 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 19, "character": 8 },
+            { "line": 19, "character": 15 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.Component.getType(): string\n```\n",
+            "Canonical component type, for example ui:button."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 55, "character": 4 },
+            { "line": 55, "character": 22 }
+          ],
+          "targetSelectionRange": [
+            { "line": 55, "character": 4 },
+            { "line": 55, "character": 11 }
+          ],
+          "originSelectionRange": [
+            { "line": 19, "character": 8 },
+            { "line": 19, "character": 15 }
+          ]
+        }
+      ]
+    },
+    "addedComponentTypeSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 19, "character": 16 },
+              { "line": 19, "character": 16 }
+            ],
+            "replacing": [
+              { "line": 19, "character": 16 },
+              { "line": 19, "character": 16 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 19, "character": 16 },
+              { "line": 19, "character": 16 }
+            ],
+            "replacing": [
+              { "line": 19, "character": 16 },
+              { "line": 19, "character": 16 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [{ "label": "getType(): string", "documentation": {}, "parameters": [] }]
+      }
+    },
+    "addedComponentHandler": {
+      "completion": [
+        {
+          "label": "addEventHandler",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 20, "character": 8 },
+              { "line": 20, "character": 19 }
+            ],
+            "replacing": [
+              { "line": 20, "character": 8 },
+              { "line": 20, "character": 23 }
+            ]
+          }
+        },
+        {
+          "label": "getGlobalId",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 20, "character": 8 },
+              { "line": 20, "character": 19 }
+            ],
+            "replacing": [
+              { "line": 20, "character": 8 },
+              { "line": 20, "character": 23 }
+            ]
+          }
+        },
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 20, "character": 8 },
+              { "line": 20, "character": 19 }
+            ],
+            "replacing": [
+              { "line": 20, "character": 8 },
+              { "line": 20, "character": 23 }
+            ]
+          }
+        },
+        {
+          "label": "getType",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 20, "character": 8 },
+              { "line": 20, "character": 19 }
+            ],
+            "replacing": [
+              { "line": 20, "character": 8 },
+              { "line": 20, "character": 23 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 20, "character": 8 },
+            { "line": 20, "character": 23 }
+          ],
+          "contents": [
+            "\n```typescript\n(event: string, handler: Aura.EventHandler, phase?: Aura.EventPhase, includeFacets?: boolean) => void\n```\n",
+            "Registers a controller reference or an anonymous event handler; defaults to bubble."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 57, "character": 4 },
+            { "line": 57, "character": 109 }
+          ],
+          "targetSelectionRange": [
+            { "line": 57, "character": 4 },
+            { "line": 57, "character": 19 }
+          ],
+          "originSelectionRange": [
+            { "line": 20, "character": 8 },
+            { "line": 20, "character": 23 }
+          ]
+        }
+      ]
+    },
+    "addedComponentHandlerSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 20, "character": 24 },
+              { "line": 20, "character": 24 }
+            ],
+            "replacing": [
+              { "line": 20, "character": 24 },
+              { "line": 20, "character": 24 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 20, "character": 24 },
+              { "line": 20, "character": 24 }
+            ],
+            "replacing": [
+              { "line": 20, "character": 24 },
+              { "line": 20, "character": 24 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "addEventHandler(event: string, handler: Aura.EventHandler, phase?: Aura.EventPhase, includeFacets?: boolean): void",
+            "documentation": {},
+            "parameters": [
+              { "label": [16, 29], "documentation": {} },
+              { "label": [31, 57], "documentation": {} },
+              { "label": [59, 82], "documentation": {} },
+              { "label": [84, 107], "documentation": {} }
+            ]
+          }
+        ]
+      }
+    },
+    "addedActionParam": {
+      "completion": [
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 25 },
+              { "line": 22, "character": 31 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 25 },
+              { "line": 22, "character": 33 }
+            ]
+          }
+        },
+        {
+          "label": "getParam",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 25 },
+              { "line": 22, "character": 31 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 25 },
+              { "line": 22, "character": 33 }
+            ]
+          }
+        },
+        {
+          "label": "setParam",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 25 },
+              { "line": 22, "character": 31 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 25 },
+              { "line": 22, "character": 33 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 22, "character": 25 },
+            { "line": 22, "character": 33 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.Action.setParam(name: string, value: unknown): void\n```\n",
+            "Sets one declared action parameter; like setParams, does not return the action."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 116, "character": 4 },
+            { "line": 116, "character": 49 }
+          ],
+          "targetSelectionRange": [
+            { "line": 116, "character": 4 },
+            { "line": 116, "character": 12 }
+          ],
+          "originSelectionRange": [
+            { "line": 22, "character": 25 },
+            { "line": 22, "character": 33 }
+          ]
+        }
+      ]
+    },
+    "addedActionParamSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 34 },
+              { "line": 22, "character": 34 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 34 },
+              { "line": 22, "character": 34 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 34 },
+              { "line": 22, "character": 34 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 34 },
+              { "line": 22, "character": 34 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "setParam(name: string, value: unknown): void",
+            "documentation": {},
+            "parameters": [
+              { "label": [9, 21], "documentation": {} },
+              { "label": [23, 37], "documentation": {} }
+            ]
+          }
+        ]
+      }
+    },
+    "addedActionName": {
+      "completion": [
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 61 },
+              { "line": 22, "character": 66 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 61 },
+              { "line": 22, "character": 68 }
+            ]
+          }
+        },
+        {
+          "label": "getParam",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 61 },
+              { "line": 22, "character": 66 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 61 },
+              { "line": 22, "character": 68 }
+            ]
+          }
+        },
+        {
+          "label": "setParam",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 61 },
+              { "line": 22, "character": 66 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 61 },
+              { "line": 22, "character": 68 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 22, "character": 61 },
+            { "line": 22, "character": 68 }
+          ],
+          "contents": ["\n```typescript\n(method) Aura.Action.getName(): string\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 114, "character": 4 },
+            { "line": 114, "character": 22 }
+          ],
+          "targetSelectionRange": [
+            { "line": 114, "character": 4 },
+            { "line": 114, "character": 11 }
+          ],
+          "originSelectionRange": [
+            { "line": 22, "character": 61 },
+            { "line": 22, "character": 68 }
+          ]
+        }
+      ]
+    },
+    "addedActionNameSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 69 },
+              { "line": 22, "character": 69 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 69 },
+              { "line": 22, "character": 69 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 22, "character": 69 },
+              { "line": 22, "character": 69 }
+            ],
+            "replacing": [
+              { "line": 22, "character": 69 },
+              { "line": 22, "character": 69 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [{ "label": "getName(): string", "documentation": {}, "parameters": [] }]
+      }
+    },
+    "addedBooleanValue": {
+      "completion": [
+        {
+          "label": "getBooleanValue",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 23, "character": 12 },
+              { "line": 23, "character": 25 }
+            ],
+            "replacing": [
+              { "line": 23, "character": 12 },
+              { "line": 23, "character": 27 }
+            ]
+          }
+        },
+        {
+          "label": "isEmpty",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 23, "character": 12 },
+              { "line": 23, "character": 25 }
+            ],
+            "replacing": [
+              { "line": 23, "character": 12 },
+              { "line": 23, "character": 27 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 23, "character": 12 },
+            { "line": 23, "character": 27 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.Util.getBooleanValue(value: unknown): boolean\n```\n",
+            "Aura coercion also treats the strings \"false\" and \"f\" as false."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 140, "character": 4 },
+            { "line": 140, "character": 45 }
+          ],
+          "targetSelectionRange": [
+            { "line": 140, "character": 4 },
+            { "line": 140, "character": 19 }
+          ],
+          "originSelectionRange": [
+            { "line": 23, "character": 12 },
+            { "line": 23, "character": 27 }
+          ]
+        }
+      ]
+    },
+    "addedBooleanValueSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 23, "character": 28 },
+              { "line": 23, "character": 28 }
+            ],
+            "replacing": [
+              { "line": 23, "character": 28 },
+              { "line": 23, "character": 28 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 23, "character": 28 },
+              { "line": 23, "character": 28 }
+            ],
+            "replacing": [
+              { "line": 23, "character": 28 },
+              { "line": 23, "character": 28 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "getBooleanValue(value: unknown): boolean",
+            "documentation": {},
+            "parameters": [{ "label": [16, 30], "documentation": {} }]
+          }
+        ]
+      }
+    },
+    "addedInitStorage": {
+      "completion": [
+        {
+          "label": "getStorage",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 24, "character": 38 },
+              { "line": 24, "character": 46 }
+            ],
+            "replacing": [
+              { "line": 24, "character": 38 },
+              { "line": 24, "character": 49 }
+            ]
+          }
+        },
+        {
+          "label": "initStorage",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 24, "character": 38 },
+              { "line": 24, "character": 46 }
+            ],
+            "replacing": [
+              { "line": 24, "character": 38 },
+              { "line": 24, "character": 49 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 24, "character": 38 },
+            { "line": 24, "character": 49 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.StorageService.initStorage(config: {\n    name: string;\n    persistent?: boolean;\n    secure?: boolean;\n    maxSize?: number;\n    expiration?: number;\n    debugLogging?: boolean;\n    clearOnInit?: boolean;\n    version?: string;\n    autoRefreshInterval?: number;\n}): Aura.Storage\n```\n",
+            ""
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 248, "character": 4 },
+            { "line": 258, "character": 16 }
+          ],
+          "targetSelectionRange": [
+            { "line": 248, "character": 4 },
+            { "line": 248, "character": 15 }
+          ],
+          "originSelectionRange": [
+            { "line": 24, "character": 38 },
+            { "line": 24, "character": 49 }
+          ]
+        }
+      ]
+    },
+    "addedInitStorageSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 24, "character": 50 },
+              { "line": 24, "character": 50 }
+            ],
+            "replacing": [
+              { "line": 24, "character": 50 },
+              { "line": 24, "character": 50 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 24, "character": 50 },
+              { "line": 24, "character": 50 }
+            ],
+            "replacing": [
+              { "line": 24, "character": 50 },
+              { "line": 24, "character": 50 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "initStorage(config: { name: string; persistent?: boolean; secure?: boolean; maxSize?: number; expiration?: number; debugLogging?: boolean; clearOnInit?: boolean; version?: string; autoRefreshInterval?: number; }): Aura.Storage",
+            "documentation": {},
+            "parameters": [{ "label": [12, 211], "documentation": {} }]
+          }
+        ]
+      }
+    },
+    "addedGetStorage": {
+      "completion": [
+        {
+          "label": "getStorage",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 27, "character": 46 },
+              { "line": 27, "character": 53 }
+            ],
+            "replacing": [
+              { "line": 27, "character": 46 },
+              { "line": 27, "character": 56 }
+            ]
+          }
+        },
+        {
+          "label": "initStorage",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 27, "character": 46 },
+              { "line": 27, "character": 53 }
+            ],
+            "replacing": [
+              { "line": 27, "character": 46 },
+              { "line": 27, "character": 56 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 27, "character": 46 },
+            { "line": 27, "character": 56 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.StorageService.getStorage(name: string): Aura.Storage | undefined\n```\n",
+            ""
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 246, "character": 4 },
+            { "line": 246, "character": 50 }
+          ],
+          "targetSelectionRange": [
+            { "line": 246, "character": 4 },
+            { "line": 246, "character": 14 }
+          ],
+          "originSelectionRange": [
+            { "line": 27, "character": 46 },
+            { "line": 27, "character": 56 }
+          ]
+        }
+      ]
+    },
+    "addedGetStorageSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 27, "character": 57 },
+              { "line": 27, "character": 57 }
+            ],
+            "replacing": [
+              { "line": 27, "character": 57 },
+              { "line": 27, "character": 57 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 27, "character": 57 },
+              { "line": 27, "character": 57 }
+            ],
+            "replacing": [
+              { "line": 27, "character": 57 },
+              { "line": 27, "character": 57 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "getStorage(name: string): Aura.Storage | undefined",
+            "documentation": {},
+            "parameters": [{ "label": [11, 23], "documentation": {} }]
+          }
+        ]
+      }
+    },
+    "addedStoragePromise": {
+      "completion": [
+        {
+          "label": "toFixed",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 25, "character": 40 },
+              { "line": 25, "character": 44 }
+            ],
+            "replacing": [
+              { "line": 25, "character": 40 },
+              { "line": 25, "character": 47 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 25, "character": 40 },
+            { "line": 25, "character": 47 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Number.toFixed(fractionDigits?: number): string\n```\n",
+            "Returns a string representing a number in fixed-point notation.\n\n*@param* `fractionDigits` — Number of digits after the decimal point. Must be in the range 0 - 20, inclusive."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "path": "/static/build/extensions/typescript-language-features/dist/browser/typescript/lib.es5.d.ts",
+            "scheme": "http",
+            "authority": "localhost:3000"
+          },
+          "targetRange": [
+            { "line": 567, "character": 4 },
+            { "line": 567, "character": 45 }
+          ],
+          "targetSelectionRange": [
+            { "line": 567, "character": 4 },
+            { "line": 567, "character": 11 }
+          ],
+          "originSelectionRange": [
+            { "line": 25, "character": 40 },
+            { "line": 25, "character": 47 }
+          ]
+        }
+      ],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "then(onfulfilled?: ((value: number) => string | PromiseLike<string>) | null | undefined, onrejected?: ((reason: any) => PromiseLike<never>) | null | undefined): Promise<string>",
+            "documentation": {},
+            "parameters": [
+              { "label": [5, 87], "documentation": {} },
+              { "label": [89, 158], "documentation": {} }
+            ]
+          }
+        ]
+      }
+    },
+    "addedStorageAwait": {
+      "completion": [
+        {
+          "label": "toFixed",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 26, "character": 61 },
+              { "line": 26, "character": 65 }
+            ],
+            "replacing": [
+              { "line": 26, "character": 61 },
+              { "line": 26, "character": 68 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 26, "character": 61 },
+            { "line": 26, "character": 68 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Number.toFixed(fractionDigits?: number): string\n```\n",
+            "Returns a string representing a number in fixed-point notation.\n\n*@param* `fractionDigits` — Number of digits after the decimal point. Must be in the range 0 - 20, inclusive."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "path": "/static/build/extensions/typescript-language-features/dist/browser/typescript/lib.es5.d.ts",
+            "scheme": "http",
+            "authority": "localhost:3000"
+          },
+          "targetRange": [
+            { "line": 567, "character": 4 },
+            { "line": 567, "character": 45 }
+          ],
+          "targetSelectionRange": [
+            { "line": 567, "character": 4 },
+            { "line": 567, "character": 11 }
+          ],
+          "originSelectionRange": [
+            { "line": 26, "character": 61 },
+            { "line": 26, "character": 68 }
+          ]
+        }
+      ]
+    },
+    "addedStorageInstance": {
+      "completion": [
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 28, "character": 41 },
+              { "line": 28, "character": 46 }
+            ],
+            "replacing": [
+              { "line": 28, "character": 41 },
+              { "line": 28, "character": 48 }
+            ]
+          }
+        },
+        {
+          "label": "getSize",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 28, "character": 41 },
+              { "line": 28, "character": 46 }
+            ],
+            "replacing": [
+              { "line": 28, "character": 41 },
+              { "line": 28, "character": 48 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 28, "character": 41 },
+            { "line": 28, "character": 48 }
+          ],
+          "contents": ["\n```typescript\n(method) Aura.Storage.getName(): string\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 226, "character": 4 },
+            { "line": 226, "character": 22 }
+          ],
+          "targetSelectionRange": [
+            { "line": 226, "character": 4 },
+            { "line": 226, "character": 11 }
+          ],
+          "originSelectionRange": [
+            { "line": 28, "character": 41 },
+            { "line": 28, "character": 48 }
+          ]
+        }
+      ]
+    },
+    "helper": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 10 }
+            ],
+            "replacing": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 14 }
+            ]
+          }
+        },
+        {
+          "label": "save",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 10 }
+            ],
+            "replacing": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 14 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 7, "character": 10 },
+            { "line": 7, "character": 14 }
+          ],
+          "contents": [
+            "\n```typescript\n(property) save: (component: Aura.Component) => string\n```\n",
+            "Save a component.\n\n*@param* `component`  \n\n"
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "path": "/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+            "scheme": "memfs"
+          },
+          "targetRange": [
+            { "line": 5, "character": 6 },
+            { "line": 5, "character": 61 }
+          ],
+          "targetSelectionRange": [
+            { "line": 5, "character": 0 },
+            { "line": 5, "character": 4 }
+          ],
+          "originSelectionRange": [
+            { "line": 7, "character": 10 },
+            { "line": 7, "character": 14 }
+          ]
+        }
+      ]
+    },
+    "helperDefinition": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 12 }
+            ],
+            "replacing": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 14 }
+            ]
+          }
+        },
+        {
+          "label": "save",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 12 }
+            ],
+            "replacing": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 14 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 7, "character": 10 },
+            { "line": 7, "character": 14 }
+          ],
+          "contents": [
+            "\n```typescript\n(property) save: (component: Aura.Component) => string\n```\n",
+            "Save a component.\n\n*@param* `component`  \n\n"
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "external": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+            "path": "/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+            "scheme": "memfs"
+          },
+          "targetRange": [
+            { "line": 5, "character": 6 },
+            { "line": 5, "character": 61 }
+          ],
+          "targetSelectionRange": [
+            { "line": 5, "character": 0 },
+            { "line": 5, "character": 4 }
+          ],
+          "originSelectionRange": [
+            { "line": 7, "character": 10 },
+            { "line": 7, "character": 14 }
+          ]
+        }
+      ]
+    },
+    "thisMembers": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 10, "character": 24 },
+              { "line": 10, "character": 24 }
+            ],
+            "replacing": [
+              { "line": 10, "character": 24 },
+              { "line": 10, "character": 29 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 10, "character": 24 },
+              { "line": 10, "character": 24 }
+            ],
+            "replacing": [
+              { "line": 10, "character": 24 },
+              { "line": 10, "character": 29 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 10, "character": 24 },
+            { "line": 10, "character": 29 }
+          ],
+          "contents": ["\n```typescript\n(property) other: () => string\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "fsPath": "/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "external": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "path": "/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "scheme": "memfs"
+          },
+          "targetRange": [
+            { "line": 13, "character": 9 },
+            { "line": 13, "character": 36 }
+          ],
+          "targetSelectionRange": [
+            { "line": 13, "character": 2 },
+            { "line": 13, "character": 7 }
+          ],
+          "originSelectionRange": [
+            { "line": 10, "character": 24 },
+            { "line": 10, "character": 29 }
+          ]
+        }
+      ]
+    },
+    "thisReturn": {
+      "completion": [
+        {
+          "label": "toUpperCase",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 10, "character": 40 },
+              { "line": 10, "character": 40 }
+            ],
+            "replacing": [
+              { "line": 10, "character": 40 },
+              { "line": 10, "character": 51 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 10, "character": 40 },
+            { "line": 10, "character": 51 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) String.toUpperCase(): string\n```\n",
+            "Converts all the alphabetic characters in a string to uppercase."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "path": "/static/build/extensions/typescript-language-features/dist/browser/typescript/lib.es5.d.ts",
+            "scheme": "http",
+            "authority": "localhost:3000"
+          },
+          "targetRange": [
+            { "line": 505, "character": 4 },
+            { "line": 505, "character": 26 }
+          ],
+          "targetSelectionRange": [
+            { "line": 505, "character": 4 },
+            { "line": 505, "character": 15 }
+          ],
+          "originSelectionRange": [
+            { "line": 10, "character": 40 },
+            { "line": 10, "character": 51 }
+          ]
+        }
+      ]
+    },
+    "thisContextualReturn": {
+      "completion": [
+        {
+          "label": "toUpperCase",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 11, "character": 68 },
+              { "line": 11, "character": 68 }
+            ],
+            "replacing": [
+              { "line": 11, "character": 68 },
+              { "line": 11, "character": 79 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 11, "character": 68 },
+            { "line": 11, "character": 79 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) String.toUpperCase(): string\n```\n",
+            "Converts all the alphabetic characters in a string to uppercase."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "path": "/static/build/extensions/typescript-language-features/dist/browser/typescript/lib.es5.d.ts",
+            "scheme": "http",
+            "authority": "localhost:3000"
+          },
+          "targetRange": [
+            { "line": 505, "character": 4 },
+            { "line": 505, "character": 26 }
+          ],
+          "targetSelectionRange": [
+            { "line": 505, "character": 4 },
+            { "line": 505, "character": 15 }
+          ],
+          "originSelectionRange": [
+            { "line": 11, "character": 68 },
+            { "line": 11, "character": 79 }
+          ]
+        }
+      ]
+    },
+    "thisDefinition": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 10, "character": 24 },
+              { "line": 10, "character": 27 }
+            ],
+            "replacing": [
+              { "line": 10, "character": 24 },
+              { "line": 10, "character": 29 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 10, "character": 24 },
+              { "line": 10, "character": 27 }
+            ],
+            "replacing": [
+              { "line": 10, "character": 24 },
+              { "line": 10, "character": 29 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 10, "character": 24 },
+            { "line": 10, "character": 29 }
+          ],
+          "contents": ["\n```typescript\n(property) other: () => string\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "fsPath": "/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "external": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "path": "/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "scheme": "memfs"
+          },
+          "targetRange": [
+            { "line": 13, "character": 9 },
+            { "line": 13, "character": 36 }
+          ],
+          "targetSelectionRange": [
+            { "line": 13, "character": 2 },
+            { "line": 13, "character": 7 }
+          ],
+          "originSelectionRange": [
+            { "line": 10, "character": 24 },
+            { "line": 10, "character": 29 }
+          ]
+        }
+      ]
+    },
+    "helperThisReturn": {
+      "completion": [
+        {
+          "label": "toUpperCase",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 7, "character": 70 },
+              { "line": 7, "character": 70 }
+            ],
+            "replacing": [
+              { "line": 7, "character": 70 },
+              { "line": 7, "character": 81 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 7, "character": 70 },
+            { "line": 7, "character": 81 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) String.toUpperCase(): string\n```\n",
+            "Converts all the alphabetic characters in a string to uppercase."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "path": "/static/build/extensions/typescript-language-features/dist/browser/typescript/lib.es5.d.ts",
+            "scheme": "http",
+            "authority": "localhost:3000"
+          },
+          "targetRange": [
+            { "line": 505, "character": 4 },
+            { "line": 505, "character": 26 }
+          ],
+          "targetSelectionRange": [
+            { "line": 505, "character": 4 },
+            { "line": 505, "character": 15 }
+          ],
+          "originSelectionRange": [
+            { "line": 7, "character": 70 },
+            { "line": 7, "character": 81 }
+          ]
+        }
+      ]
+    },
+    "helperSignature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 7, "character": 15 },
+              { "line": 7, "character": 15 }
+            ],
+            "replacing": [
+              { "line": 7, "character": 15 },
+              { "line": 7, "character": 18 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 7, "character": 15 },
+              { "line": 7, "character": 15 }
+            ],
+            "replacing": [
+              { "line": 7, "character": 15 },
+              { "line": 7, "character": 18 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 7, "character": 15 },
+            { "line": 7, "character": 18 }
+          ],
+          "contents": ["\n```typescript\n(parameter) cmp: Aura.Component\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "fsPath": "/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "external": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "path": "/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+            "scheme": "memfs"
+          },
+          "targetRange": [
+            { "line": 1, "character": 16 },
+            { "line": 1, "character": 19 }
+          ],
+          "originSelectionRange": [
+            { "line": 7, "character": 15 },
+            { "line": 7, "character": 18 }
+          ]
+        }
+      ],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "save(component: Aura.Component): string",
+            "documentation": {},
+            "parameters": [{ "label": [5, 30], "documentation": {} }]
+          }
+        ]
+      }
+    },
+    "hover": {
+      "completion": [
+        {
+          "label": "formatDate",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 8, "character": 27 },
+              { "line": 8, "character": 35 }
+            ],
+            "replacing": [
+              { "line": 8, "character": 27 },
+              { "line": 8, "character": 37 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 8, "character": 27 },
+            { "line": 8, "character": 37 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) Aura.LocalizationService.formatDate(value: Aura.DateTime, format?: string | null, locale?: string | null): string\n```\n",
+            ""
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 175, "character": 4 },
+            { "line": 175, "character": 88 }
+          ],
+          "targetSelectionRange": [
+            { "line": 175, "character": 4 },
+            { "line": 175, "character": 14 }
+          ],
+          "originSelectionRange": [
+            { "line": 8, "character": 27 },
+            { "line": 8, "character": 37 }
+          ]
+        }
+      ]
+    },
+    "signature": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 8, "character": 38 },
+              { "line": 8, "character": 38 }
+            ],
+            "replacing": [
+              { "line": 8, "character": 38 },
+              { "line": 8, "character": 41 }
+            ]
+          }
+        },
+        {
+          "label": "run",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 8, "character": 38 },
+              { "line": 8, "character": 38 }
+            ],
+            "replacing": [
+              { "line": 8, "character": 38 },
+              { "line": 8, "character": 41 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 8, "character": 42 },
+            { "line": 8, "character": 46 }
+          ],
+          "contents": ["\n```typescript\nvar Date: DateConstructor\nnew () => Date (+4 overloads)\n```\n", ""]
+        }
+      ],
+      "definition": [],
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [
+          {
+            "label": "formatDate(value: Aura.DateTime, format?: string | null, locale?: string | null): string",
+            "documentation": {},
+            "parameters": [
+              { "label": [11, 31], "documentation": {} },
+              { "label": [33, 55], "documentation": {} },
+              { "label": [57, 79], "documentation": {} }
+            ]
+          }
+        ]
+      }
+    },
+    "renderer": {
+      "completion": [
+        {
+          "label": "addEventHandler",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 42 },
+              { "line": 0, "character": 42 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 42 },
+              { "line": 0, "character": 53 }
+            ]
+          }
+        },
+        {
+          "label": "getGlobalId",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 42 },
+              { "line": 0, "character": 42 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 42 },
+              { "line": 0, "character": 53 }
+            ]
+          }
+        },
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 42 },
+              { "line": 0, "character": 42 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 42 },
+              { "line": 0, "character": 53 }
+            ]
+          }
+        },
+        {
+          "label": "getType",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 42 },
+              { "line": 0, "character": 42 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 42 },
+              { "line": 0, "character": 53 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 0, "character": 42 },
+            { "line": 0, "character": 53 }
+          ],
+          "contents": ["\n```typescript\n(method) Aura.Component.getGlobalId(): string\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 51, "character": 4 },
+            { "line": 51, "character": 26 }
+          ],
+          "targetSelectionRange": [
+            { "line": 51, "character": 4 },
+            { "line": 51, "character": 15 }
+          ],
+          "originSelectionRange": [
+            { "line": 0, "character": 42 },
+            { "line": 0, "character": 53 }
+          ]
+        }
+      ]
+    },
+    "rendererHelper": {
+      "completion": [
+        {
+          "label": "other",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 65 },
+              { "line": 0, "character": 65 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 65 },
+              { "line": 0, "character": 69 }
+            ]
+          }
+        },
+        {
+          "label": "save",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 65 },
+              { "line": 0, "character": 65 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 65 },
+              { "line": 0, "character": 69 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 0, "character": 65 },
+            { "line": 0, "character": 69 }
+          ],
+          "contents": [
+            "\n```typescript\n(property) save: (component: Aura.Component) => string\n```\n",
+            "Save a component.\n\n*@param* `component`  \n\n"
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "fsPath": "/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+            "external": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+            "path": "/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+            "scheme": "memfs"
+          },
+          "targetRange": [
+            { "line": 5, "character": 6 },
+            { "line": 5, "character": 61 }
+          ],
+          "targetSelectionRange": [
+            { "line": 5, "character": 0 },
+            { "line": 5, "character": 4 }
+          ],
+          "originSelectionRange": [
+            { "line": 0, "character": 65 },
+            { "line": 0, "character": 69 }
+          ]
+        }
+      ]
+    },
+    "explicitJsdoc": {
+      "completion": [
+        {
+          "label": "toUpperCase",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 16, "character": 35 },
+              { "line": 16, "character": 35 }
+            ],
+            "replacing": [
+              { "line": 16, "character": 35 },
+              { "line": 16, "character": 46 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 16, "character": 35 },
+            { "line": 16, "character": 46 }
+          ],
+          "contents": [
+            "\n```typescript\n(method) String.toUpperCase(): string\n```\n",
+            "Converts all the alphabetic characters in a string to uppercase."
+          ]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": {
+            "$mid": 1,
+            "path": "/static/build/extensions/typescript-language-features/dist/browser/typescript/lib.es5.d.ts",
+            "scheme": "http",
+            "authority": "localhost:3000"
+          },
+          "targetRange": [
+            { "line": 505, "character": 4 },
+            { "line": 505, "character": 26 }
+          ],
+          "targetSelectionRange": [
+            { "line": 505, "character": 4 },
+            { "line": 505, "character": 15 }
+          ],
+          "originSelectionRange": [
+            { "line": 16, "character": 35 },
+            { "line": 16, "character": 46 }
+          ]
+        }
+      ]
+    },
+    "unrelated": {
+      "completion": [
+        {
+          "label": "toUpperCase",
+          "kind": 0,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 58 },
+              { "line": 0, "character": 58 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 58 },
+              { "line": 0, "character": 65 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 0, "character": 58 },
+            { "line": 0, "character": 65 }
+          ],
+          "contents": ["\n```typescript\nany\n```\n", ""]
+        }
+      ],
+      "definition": []
+    },
+    "markupHover": {
+      "completion": [
+        {
+          "label": "aura:application",
+          "kind": 9,
+          "range": [
+            { "line": 0, "character": 17 },
+            { "line": 0, "character": 23 }
+          ],
+          "documentation": "An app is a special top-level component whose markup is in a .app file. The markup looks similar to HTML and can contain components as well as a set of supported HTML tags. The .app file is a standalone entry point for the app and enables you to define the overall application layout, style sheets, and global JavaScript includes. It starts with the top-level <aura:application> tag, which contains optional system attributes. These system attributes tell the framework how to configure the app.\n\n[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/aura:application)\n\n### Attributes\n\n* **abstract**: *Boolean* Set to true if the component is abstract. The default is false.\n\n* **access**: *String* Indicates whether the app can be extended by another app outside of a namespace. Possible values are internal (default), public, and global.\n\n* **description**: *String* A brief description of the app.\n\n* **extends**: *Component* The app to be extended, if applicable. For example, extends='namespace:yourApp'.\n\n* **extensible**: *Boolean* Indicates whether the app is extensible by another app. Defaults to false.\n\n* **implements**: *String* A comma-separated list of interfaces that the app implements.\n\n* **locationChangeEvent**: *Event* The framework monitors the location of the current window for changes. If the # value in a URL changes, the framework fires an application event. The locationChangeEvent defines this event. The default value is aura:locationChange. The locationChange event has a single attribute called token, which is set with everything after the # value in the URL.\n\n* **preload**: *String*\n\n* **render**: *String* Renders the component using client-side or server-side renderers. If not provided, the framework determines any dependencies and whether the application should be rendered client-side or server-side. Valid options are client or server. The default is auto. For example, specify render='client' if you want to inspect the application on the client-side during testing.\n\n* **support**: *String* The support level for the component. Valid options are PROTO, DEPRECATED, BETA, or GA.\n\n* **template**: *Component* The name of the template used to bootstrap the loading of the framework and the app. The default value is aura:template. You can customize the template by creating your own component that extends the default template. For example: <aura:component extends='aura:template' ... >\n\n* **whitespace**: *String* Preserves or removes unnecessary whitespace in the component markup. Valid options are preserve or optimize. The default is optimize."
+        },
+        {
+          "label": "aura:attribute",
+          "kind": 9,
+          "range": [
+            { "line": 0, "character": 17 },
+            { "line": 0, "character": 23 }
+          ],
+          "documentation": "aura:attribute describes an attribute available on an app, interface, component, or event.\n\n[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/aura:attribute)\n\n### Attributes\n\n* **access**: *String* Indicates whether the attribute can be used outside of its own namespace. Possible values are internal (default), private, public, and global.\n\n* **default**: *String* The default value for the attribute, which can be overwritten as needed. When setting a default value, expressions using the $Label, $Locale, and $Browser global value providers are supported. Alternatively, to set a dynamic default, use an init event. See <a href='http://aura-oss-dev.herokuapp.com/en-us/main/aura-oss/js_cb_init_handler.htm'>Invoking Actions on Component Initialization</a>\n\n* **description**: *String* A summary of the attribute and its usage.\n\n* **name**: *String* Required. The name of the attribute. For example, if you set <aura:attribute name='isTrue' type='Boolean' /> on a component called aura:newCmp, you can set this attribute when you instantiate the component; for example,<aura:newCmp isTrue='false' />.\n\n* **required**: *Boolean* Determines if the attribute is required. The default is false.\n\n* **type**: *String* Required. The type of the attribute. For a list of basic types supported, see <a href='http://aura-oss-dev.herokuapp.com/en-us/main/aura-oss/ref_attr_types_basic.htm'>Basic Types</a>"
+        },
+        {
+          "label": "c:Demo",
+          "kind": 9,
+          "range": [
+            { "line": 0, "character": 17 },
+            { "line": 0, "character": 23 }
+          ],
+          "documentation": "Production documentation\n\n### Attributes\n\n* **message**: *String* Message documentation\n\n* **nameOnly**\n\n* **docsOnly**"
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 0, "character": 17 },
+            { "line": 0, "character": 23 }
+          ],
+          "contents": [
+            "Production documentation\n\n### Attributes\n\n* **message**: *String* Message documentation\n\n* **nameOnly**\n\n* **docsOnly**"
+          ]
+        }
+      ],
+      "definition": []
+    },
+    "markupDefinition": {
+      "completion": [
+        {
+          "label": "docsOnly",
+          "kind": 0,
+          "range": {
+            "inserting": [
+              { "line": 4, "character": 4 },
+              { "line": 4, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 4, "character": 4 },
+              { "line": 4, "character": 11 }
+            ]
+          }
+        },
+        {
+          "label": "nameOnly",
+          "kind": 0,
+          "range": {
+            "inserting": [
+              { "line": 4, "character": 4 },
+              { "line": 4, "character": 8 }
+            ],
+            "replacing": [
+              { "line": 4, "character": 4 },
+              { "line": 4, "character": 11 }
+            ]
+          }
+        }
+      ],
+      "hover": [],
+      "definition": [
+        {
+          "uri": {
+            "$mid": 1,
+            "external": "memfs:/aura-production/force-app/main/default/aura/Demo/Demo.cmp",
+            "path": "/aura-production/force-app/main/default/aura/Demo/Demo.cmp",
+            "scheme": "memfs"
+          },
+          "range": [
+            { "line": 1, "character": 22 },
+            { "line": 1, "character": 29 }
+          ]
+        }
+      ]
+    },
+    "auraDocumentationWithoutType": {
+      "completion": [
+        {
+          "label": "docsOnly",
+          "kind": 11,
+          "range": [
+            { "line": 0, "character": 40 },
+            { "line": 0, "character": 48 }
+          ],
+          "documentation": "Documentation without a type."
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 0, "character": 40 },
+            { "line": 0, "character": 48 }
+          ],
+          "contents": ["Documentation without a type."]
+        }
+      ],
+      "definition": []
+    },
+    "auraNameOnlyAttribute": {
+      "completion": [
+        {
+          "label": "nameOnly",
+          "kind": 11,
+          "range": [
+            { "line": 0, "character": 57 },
+            { "line": 0, "character": 65 }
+          ]
+        }
+      ],
+      "hover": [],
+      "definition": []
+    },
+    "standardAttributeMetadata": {
+      "completion": [],
+      "hover": [
+        {
+          "range": [
+            { "line": 1, "character": 16 },
+            { "line": 1, "character": 20 }
+          ],
+          "contents": [
+            "*String* Required. The name of the attribute. For example, if you set <aura:attribute name='isTrue' type='Boolean' /> on a component called aura:newCmp, you can set this attribute when you instantiate the component; for example,<aura:newCmp isTrue='false' />."
+          ]
+        }
+      ],
+      "definition": []
+    },
+    "lwcBaselineProperty": {
+      "completion": [],
+      "hover": [],
+      "definition": [
+        {
+          "uri": {
+            "$mid": 1,
+            "path": "/aura-production/force-app/main/default/lwc/productioncard/productioncard.js",
+            "scheme": "file"
+          },
+          "range": [
+            { "line": 2, "character": 0 },
+            { "line": 2, "character": 14 }
+          ]
+        }
+      ]
+    },
+    "lwcNoReverse": {
+      "completion": [
+        {
+          "label": "c-productioncard",
+          "kind": 9,
+          "range": [
+            { "line": 0, "character": 11 },
+            { "line": 0, "character": 27 }
+          ],
+          "documentation": "### Attributes\n- **recordid**"
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 0, "character": 11 },
+            { "line": 0, "character": 27 }
+          ],
+          "contents": ["### Attributes\n- **recordid**"]
+        }
+      ],
+      "definition": [
+        {
+          "uri": {
+            "$mid": 1,
+            "external": "memfs:/aura-production/force-app/main/default/lwc/productioncard/productioncard.html",
+            "path": "/aura-production/force-app/main/default/lwc/productioncard/productioncard.html",
+            "scheme": "memfs"
+          },
+          "range": [
+            { "line": 0, "character": 0 },
+            { "line": 0, "character": 0 }
+          ]
+        },
+        {
+          "uri": {
+            "$mid": 1,
+            "external": "memfs:/aura-production/force-app/main/default/lwc/productioncard/productioncard.js",
+            "path": "/aura-production/force-app/main/default/lwc/productioncard/productioncard.js",
+            "scheme": "memfs"
+          },
+          "range": [
+            { "line": 0, "character": 45 },
+            { "line": 3, "character": 1 }
+          ]
+        }
+      ]
+    },
+    "lwcBaselineAttributeHover": {
+      "completion": [
+        {
+          "label": "recordid",
+          "kind": 11,
+          "range": [
+            { "line": 0, "character": 28 },
+            { "line": 0, "character": 36 }
+          ]
+        }
+      ],
+      "hover": [],
+      "definition": [
+        {
+          "uri": {
+            "$mid": 1,
+            "path": "/aura-production/force-app/main/default/lwc/productioncard/productioncard.js",
+            "scheme": "file"
+          },
+          "range": [
+            { "line": 2, "character": 0 },
+            { "line": 2, "character": 14 }
+          ]
+        }
+      ]
+    }
+  },
+  "coldSignatures": [
+    {
+      "name": "AsyncOne",
+      "relative": "force-app/main/default/aura/Demo/DemoController.js",
+      "source": "({\n  run: function(cmp, evt, tools) {\n    $A.util.isEmpty('');\n    const eventAlias = $A.get('e.c:ready');\n    eventAlias.setParams({}).fire();\n    cmp.get('c.save').setParams({});\n    evt.getParam('name');\n    tools.save(cmp);\n    $A.localizationService.formatDate(new Date());\n    const alias = cmp; alias.getGlobalId();\n    const result = this.other(); result.toUpperCase();\n    const contextualResult = this.typedOther(cmp); contextualResult.toUpperCase();\n  },\n  other: function() { return 'ok'; },\n  typedOther: function(cmp) { return cmp.getGlobalId(); },\n  /** @param {string} text */\n  annotated: function(text) { text.toUpperCase(); },\n  standardApis: async function(cmp) {\n    $A.getToken('section.configuration');\n    cmp.getType();\n    cmp.addEventHandler('change', function(changeEvent) { changeEvent.getName(); });\n    const action = cmp.get('c.save');\n    if (action) { action.setParam('recordId', '001'); action.getName().toUpperCase(); }\n    $A.util.getBooleanValue('false');\n    const storage = $A.storageService.initStorage({ name: 'production' });\n    storage.getSize().then(size => size.toFixed());\n    const awaitedSize = await storage.getSize(); awaitedSize.toFixed();\n    const existingStorage = $A.storageService.getStorage('production');\n    if (existingStorage) existingStorage.getName();\n  }\n});\n",
+      "offset": 742,
+      "position": { "line": 19, "character": 16 },
+      "firstProvider": "signature",
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [{ "label": "getType(): string", "documentation": {}, "parameters": [] }]
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "name": "SyncOne",
+      "relative": "force-app/main/default/aura/ColdSyncOne/ColdSyncOneController.js",
+      "source": "({ action: function(cmp) { cmp.getType(); } });\n",
+      "offset": 39,
+      "position": { "line": 0, "character": 39 },
+      "firstProvider": "signature",
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [{ "label": "getType(): string", "documentation": {}, "parameters": [] }]
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "name": "SyncTwo",
+      "relative": "force-app/main/default/aura/ColdSyncTwo/ColdSyncTwoController.js",
+      "source": "({ action: function(cmp, event) { cmp.getType(); } });\n",
+      "offset": 46,
+      "position": { "line": 0, "character": 46 },
+      "firstProvider": "signature",
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [{ "label": "getType(): string", "documentation": {}, "parameters": [] }]
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "name": "SyncThree",
+      "relative": "force-app/main/default/aura/ColdSyncThree/ColdSyncThreeController.js",
+      "source": "({ action: function(cmp, event, helper) { cmp.getType(); } });\n",
+      "offset": 54,
+      "position": { "line": 0, "character": 54 },
+      "firstProvider": "signature",
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [{ "label": "getType(): string", "documentation": {}, "parameters": [] }]
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "name": "AsyncTwo",
+      "relative": "force-app/main/default/aura/ColdAsyncTwo/ColdAsyncTwoController.js",
+      "source": "({ action: async function(cmp, event) { cmp.getType(); } });\n",
+      "offset": 52,
+      "position": { "line": 0, "character": 52 },
+      "firstProvider": "signature",
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [{ "label": "getType(): string", "documentation": {}, "parameters": [] }]
+      },
+      "sourceUnchanged": true
+    },
+    {
+      "name": "AsyncThree",
+      "relative": "force-app/main/default/aura/ColdAsyncThree/ColdAsyncThreeController.js",
+      "source": "({ action: async function(cmp, event, helper) { cmp.getType(); } });\n",
+      "offset": 60,
+      "position": { "line": 0, "character": 60 },
+      "firstProvider": "signature",
+      "signature": {
+        "activeSignature": 0,
+        "activeParameter": 0,
+        "signatures": [{ "label": "getType(): string", "documentation": {}, "parameters": [] }]
+      },
+      "sourceUnchanged": true
+    }
+  ],
+  "mappedEdits": [
+    {
+      "uri": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+      "edits": [
+        {
+          "range": [
+            { "line": 5, "character": 0 },
+            { "line": 5, "character": 4 }
+          ],
+          "newText": "renamedSave",
+          "original": "save"
+        }
+      ]
+    },
+    {
+      "uri": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+      "edits": [
+        {
+          "range": [
+            { "line": 7, "character": 10 },
+            { "line": 7, "character": 14 }
+          ],
+          "newText": "renamedSave",
+          "original": "save"
+        }
+      ]
+    },
+    {
+      "uri": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoRenderer.js",
+      "edits": [
+        {
+          "range": [
+            { "line": 0, "character": 65 },
+            { "line": 0, "character": 69 }
+          ],
+          "newText": "renamedSave",
+          "original": "save"
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "uri": {
+        "$mid": 1,
+        "fsPath": "/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+        "external": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+        "path": "/aura-production/force-app/main/default/aura/Demo/DemoController.js",
+        "scheme": "memfs"
+      },
+      "range": [
+        { "line": 7, "character": 10 },
+        { "line": 7, "character": 14 }
+      ]
+    },
+    {
+      "uri": {
+        "$mid": 1,
+        "fsPath": "/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+        "external": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+        "path": "/aura-production/force-app/main/default/aura/Demo/DemoHelper.js",
+        "scheme": "memfs"
+      },
+      "range": [
+        { "line": 5, "character": 0 },
+        { "line": 5, "character": 4 }
+      ]
+    },
+    {
+      "uri": {
+        "$mid": 1,
+        "fsPath": "/aura-production/force-app/main/default/aura/Demo/DemoRenderer.js",
+        "external": "memfs:/aura-production/force-app/main/default/aura/Demo/DemoRenderer.js",
+        "path": "/aura-production/force-app/main/default/aura/Demo/DemoRenderer.js",
+        "scheme": "memfs"
+      },
+      "range": [
+        { "line": 0, "character": 65 },
+        { "line": 0, "character": 69 }
+      ]
+    }
+  ],
+  "unsaved": {
+    "_id": "Either",
+    "_tag": "Right",
+    "right": {
+      "completion": [
+        {
+          "label": "newer",
+          "kind": 4,
+          "range": {
+            "inserting": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 10 }
+            ],
+            "replacing": [
+              { "line": 7, "character": 10 },
+              { "line": 7, "character": 14 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 7, "character": 10 },
+            { "line": 7, "character": 14 }
+          ],
+          "contents": ["\n```typescript\nany\n```\n", ""]
+        }
+      ],
+      "definition": []
+    }
+  },
+  "markupReady": {
+    "_id": "Either",
+    "_tag": "Right",
+    "right": {
+      "completion": [
+        {
+          "label": "aura:application",
+          "kind": 9,
+          "range": [
+            { "line": 0, "character": 1 },
+            { "line": 0, "character": 15 }
+          ],
+          "documentation": "An app is a special top-level component whose markup is in a .app file. The markup looks similar to HTML and can contain components as well as a set of supported HTML tags. The .app file is a standalone entry point for the app and enables you to define the overall application layout, style sheets, and global JavaScript includes. It starts with the top-level <aura:application> tag, which contains optional system attributes. These system attributes tell the framework how to configure the app.\n\n[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/aura:application)\n\n### Attributes\n\n* **abstract**: *Boolean* Set to true if the component is abstract. The default is false.\n\n* **access**: *String* Indicates whether the app can be extended by another app outside of a namespace. Possible values are internal (default), public, and global.\n\n* **description**: *String* A brief description of the app.\n\n* **extends**: *Component* The app to be extended, if applicable. For example, extends='namespace:yourApp'.\n\n* **extensible**: *Boolean* Indicates whether the app is extensible by another app. Defaults to false.\n\n* **implements**: *String* A comma-separated list of interfaces that the app implements.\n\n* **locationChangeEvent**: *Event* The framework monitors the location of the current window for changes. If the # value in a URL changes, the framework fires an application event. The locationChangeEvent defines this event. The default value is aura:locationChange. The locationChange event has a single attribute called token, which is set with everything after the # value in the URL.\n\n* **preload**: *String*\n\n* **render**: *String* Renders the component using client-side or server-side renderers. If not provided, the framework determines any dependencies and whether the application should be rendered client-side or server-side. Valid options are client or server. The default is auto. For example, specify render='client' if you want to inspect the application on the client-side during testing.\n\n* **support**: *String* The support level for the component. Valid options are PROTO, DEPRECATED, BETA, or GA.\n\n* **template**: *Component* The name of the template used to bootstrap the loading of the framework and the app. The default value is aura:template. You can customize the template by creating your own component that extends the default template. For example: <aura:component extends='aura:template' ... >\n\n* **whitespace**: *String* Preserves or removes unnecessary whitespace in the component markup. Valid options are preserve or optimize. The default is optimize."
+        },
+        {
+          "label": "aura:attribute",
+          "kind": 9,
+          "range": [
+            { "line": 0, "character": 1 },
+            { "line": 0, "character": 15 }
+          ],
+          "documentation": "aura:attribute describes an attribute available on an app, interface, component, or event.\n\n[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/aura:attribute)\n\n### Attributes\n\n* **access**: *String* Indicates whether the attribute can be used outside of its own namespace. Possible values are internal (default), private, public, and global.\n\n* **default**: *String* The default value for the attribute, which can be overwritten as needed. When setting a default value, expressions using the $Label, $Locale, and $Browser global value providers are supported. Alternatively, to set a dynamic default, use an init event. See <a href='http://aura-oss-dev.herokuapp.com/en-us/main/aura-oss/js_cb_init_handler.htm'>Invoking Actions on Component Initialization</a>\n\n* **description**: *String* A summary of the attribute and its usage.\n\n* **name**: *String* Required. The name of the attribute. For example, if you set <aura:attribute name='isTrue' type='Boolean' /> on a component called aura:newCmp, you can set this attribute when you instantiate the component; for example,<aura:newCmp isTrue='false' />.\n\n* **required**: *Boolean* Determines if the attribute is required. The default is false.\n\n* **type**: *String* Required. The type of the attribute. For a list of basic types supported, see <a href='http://aura-oss-dev.herokuapp.com/en-us/main/aura-oss/ref_attr_types_basic.htm'>Basic Types</a>"
+        },
+        {
+          "label": "c:Demo",
+          "kind": 9,
+          "range": [
+            { "line": 0, "character": 1 },
+            { "line": 0, "character": 15 }
+          ],
+          "documentation": "Production documentation\n\n### Attributes\n\n* **message**: *String* Message documentation\n\n* **nameOnly**\n\n* **docsOnly**"
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 0, "character": 1 },
+            { "line": 0, "character": 15 }
+          ],
+          "contents": [
+            "A component is represented by the aura:component tag, which has the following optional attributes.\n\n[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/aura:component)\n\n### Attributes\n\n* **abstract**: *Boolean* Set to true if the component is abstract. The default is false.\n\n* **access**: *String* Indicates whether the component can be used outside of its own namespace. Possible values are internal (default), public, and global.\n\n* **controller**: *String* The server-side controller class for the component.\n\n* **description**: *String* A description of the component.\n\n* **extends**: *Component* The component to be extended, if applicable. For example, extends='ui:input'.\n\n* **extensible**: *Boolean* Set to true if the component can be extended. The default is false.\n\n* **implements**: *String* A comma-separated list of interfaces that the component implements.\n\n* **support**: *String* The support level for the component. Valid options are PROTO, DEPRECATED, BETA, or GA.\n\n* **whitespace**: *String* Preserves or removes unnecessary whitespace in the component markup. Valid options are preserve or optimize. The default is optimize."
+          ]
+        }
+      ],
+      "definition": []
+    }
+  },
+  "existingProject": {
+    "_id": "Either",
+    "_tag": "Right",
+    "right": {
+      "completion": [
+        {
+          "label": "addEventHandler",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 32 },
+              { "line": 0, "character": 32 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 32 },
+              { "line": 0, "character": 43 }
+            ]
+          }
+        },
+        {
+          "label": "getGlobalId",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 32 },
+              { "line": 0, "character": 32 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 32 },
+              { "line": 0, "character": 43 }
+            ]
+          }
+        },
+        {
+          "label": "getName",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 32 },
+              { "line": 0, "character": 32 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 32 },
+              { "line": 0, "character": 43 }
+            ]
+          }
+        },
+        {
+          "label": "getType",
+          "kind": 1,
+          "range": {
+            "inserting": [
+              { "line": 0, "character": 32 },
+              { "line": 0, "character": 32 }
+            ],
+            "replacing": [
+              { "line": 0, "character": 32 },
+              { "line": 0, "character": 43 }
+            ]
+          }
+        }
+      ],
+      "hover": [
+        {
+          "range": [
+            { "line": 0, "character": 32 },
+            { "line": 0, "character": 43 }
+          ],
+          "contents": ["\n```typescript\n(method) Aura.Component.getGlobalId(): string\n```\n", ""]
+        }
+      ],
+      "definition": [
+        {
+          "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+          "targetRange": [
+            { "line": 51, "character": 4 },
+            { "line": 51, "character": 26 }
+          ],
+          "targetSelectionRange": [
+            { "line": 51, "character": 4 },
+            { "line": 51, "character": 15 }
+          ],
+          "originSelectionRange": [
+            { "line": 0, "character": 32 },
+            { "line": 0, "character": 43 }
+          ]
+        }
+      ]
+    }
+  },
+  "live": {
+    "added": {
+      "_id": "Either",
+      "_tag": "Right",
+      "right": {
+        "completion": [
+          {
+            "label": "addEventHandler",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 48 }
+              ],
+              "replacing": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 59 }
+              ]
+            }
+          },
+          {
+            "label": "getGlobalId",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 48 }
+              ],
+              "replacing": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 59 }
+              ]
+            }
+          },
+          {
+            "label": "getName",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 48 }
+              ],
+              "replacing": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 59 }
+              ]
+            }
+          },
+          {
+            "label": "getType",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 48 }
+              ],
+              "replacing": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 59 }
+              ]
+            }
+          }
+        ],
+        "hover": [
+          {
+            "range": [
+              { "line": 0, "character": 48 },
+              { "line": 0, "character": 59 }
+            ],
+            "contents": ["\n```typescript\n(method) Aura.Component.getGlobalId(): string\n```\n", ""]
+          },
+          {
+            "range": [
+              { "line": 0, "character": 48 },
+              { "line": 0, "character": 59 }
+            ],
+            "contents": ["Loading... 🔍"]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": { "$mid": 1, "path": "/aura-production/.sfdx/typings/aura/aura.d.ts", "scheme": "memfs" },
+            "targetRange": [
+              { "line": 51, "character": 4 },
+              { "line": 51, "character": 26 }
+            ],
+            "targetSelectionRange": [
+              { "line": 51, "character": 4 },
+              { "line": 51, "character": 15 }
+            ],
+            "originSelectionRange": [
+              { "line": 0, "character": 48 },
+              { "line": 0, "character": 59 }
+            ]
+          }
+        ]
+      }
+    },
+    "removed": {
+      "_id": "Either",
+      "_tag": "Right",
+      "right": {
+        "completion": [
+          {
+            "label": "run",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 48 }
+              ],
+              "replacing": [
+                { "line": 0, "character": 48 },
+                { "line": 0, "character": 59 }
+              ]
+            }
+          }
+        ],
+        "hover": [
+          {
+            "range": [
+              { "line": 0, "character": 48 },
+              { "line": 0, "character": 59 }
+            ],
+            "contents": ["\n```typescript\nany\n```\n", ""]
+          }
+        ],
+        "definition": []
+      }
+    }
+  },
+  "vscodeVersion": "1.148.0",
+  "nodeProcess": "undefined",
+  "crossOriginIsolated": true,
+  "uiKind": 2,
+  "isRemote": false,
+  "workspaceUri": "memfs:/aura-production",
+  "extensions": [
+    {
+      "id": "vscode.configuration-editing",
+      "uri": "http://localhost:3000/static/build/extensions/configuration-editing"
+    },
+    { "id": "vscode.emmet", "uri": "http://localhost:3000/static/build/extensions/emmet" },
+    { "id": "vscode.git-base", "uri": "http://localhost:3000/static/build/extensions/git-base" },
+    {
+      "id": "vscode.github-authentication",
+      "uri": "http://localhost:3000/static/build/extensions/github-authentication"
+    },
+    {
+      "id": "vscode.html-language-features",
+      "uri": "http://localhost:3000/static/build/extensions/html-language-features"
+    },
+    {
+      "id": "vscode.json-language-features",
+      "uri": "http://localhost:3000/static/build/extensions/json-language-features"
+    },
+    { "id": "vscode.merge-conflict", "uri": "http://localhost:3000/static/build/extensions/merge-conflict" },
+    {
+      "id": "vscode.typescript-language-features",
+      "uri": "http://localhost:3000/static/build/extensions/typescript-language-features"
+    },
+    { "id": "salesforce.salesforcedx-vscode-lightning", "uri": "http://localhost:3000/static/extensions/0" },
+    { "id": "salesforce.salesforcedx-vscode-services", "uri": "http://localhost:3000/static/extensions/1" },
+    { "id": "salesforce.salesforcedx-vscode-lwc", "uri": "http://localhost:3000/static/extensions/2" }
+  ],
+  "lightningUri": "http://localhost:3000/static/extensions/0",
+  "logRoots": [
+    { "_id": "Either", "_tag": "Right", "right": [["TypeScript.log", 1]] },
+    {
+      "_id": "Either",
+      "_tag": "Left",
+      "left": {
+        "_tag": "UnknownException",
+        "error": { "code": "FileNotFound", "name": "EntryNotFound (FileSystemError)" },
+        "message": "An unknown error occurred in Effect.tryPromise",
+        "cause": { "code": "FileNotFound", "name": "EntryNotFound (FileSystemError)" }
+      }
+    }
+  ],
+  "typescriptLog": {
+    "_id": "Either",
+    "_tag": "Right",
+    "right": [
+      "2026-11-30 15:16:41.463 [info] Starting TS Server",
+      "2026-11-30 15:16:41.463 [info] Using tsserver from: http://localhost:3000/static/build/extensions/typescript-language-features/dist/browser/typescript/tsserver.web.js",
+      "2026-11-30 15:16:41.463 [info] <syntax> Logging to output",
+      "2026-11-30 15:16:41.463 [info] <syntax> Forking...",
+      "2026-11-30 15:16:41.463 [info] <syntax> Starting...",
+      "2026-11-30 15:16:41.463 [info] <semantic> Logging to output",
+      "2026-11-30 15:16:41.463 [info] <semantic> Forking...",
+      "2026-11-30 15:16:41.463 [info] <semantic> Starting..."
+    ]
+  }
+}

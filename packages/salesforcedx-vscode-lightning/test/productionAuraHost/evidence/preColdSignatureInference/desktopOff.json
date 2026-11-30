@@ -1,0 +1,407 @@
+{
+  "checks": { "ordinaryJavaScript": true, "componentDisabled": true, "configNotCreated": true },
+  "ordinary": {
+    "completion": [
+      {
+        "label": "toUpperCase",
+        "kind": 1,
+        "range": {
+          "inserting": [
+            { "line": 0, "character": 35 },
+            { "line": 0, "character": 35 }
+          ],
+          "replacing": [
+            { "line": 0, "character": 35 },
+            { "line": 0, "character": 46 }
+          ]
+        }
+      },
+      {
+        "label": "isEmpty",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 0, "character": 35 },
+            { "line": 0, "character": 35 }
+          ],
+          "replacing": [
+            { "line": 0, "character": 35 },
+            { "line": 0, "character": 46 }
+          ]
+        }
+      }
+    ],
+    "hover": [
+      {
+        "range": [
+          { "line": 0, "character": 35 },
+          { "line": 0, "character": 46 }
+        ],
+        "contents": [
+          "\n```typescript\n(method) String.toUpperCase(): string\n```\n",
+          "Converts all the alphabetic characters in a string to uppercase."
+        ]
+      }
+    ],
+    "definition": [
+      {
+        "targetUri": {
+          "$mid": 1,
+          "path": "/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/lib/lib.es5.d.ts",
+          "scheme": "file"
+        },
+        "targetRange": [
+          { "line": 505, "character": 4 },
+          { "line": 505, "character": 26 }
+        ],
+        "targetSelectionRange": [
+          { "line": 505, "character": 4 },
+          { "line": 505, "character": 15 }
+        ],
+        "originSelectionRange": [
+          { "line": 0, "character": 35 },
+          { "line": 0, "character": 46 }
+        ]
+      }
+    ]
+  },
+  "component": {
+    "completion": [
+      {
+        "label": "addEventHandler",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "fire",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "formatDate",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "getBooleanValue",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "getGlobalId",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "getName",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "getParam",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "getSize",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "getStorage",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "getToken",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "getType",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "initStorage",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "isEmpty",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "other",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "run",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "save",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "setParam",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "toFixed",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      },
+      {
+        "label": "toUpperCase",
+        "kind": 0,
+        "range": {
+          "inserting": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 8 }
+          ],
+          "replacing": [
+            { "line": 5, "character": 8 },
+            { "line": 5, "character": 11 }
+          ]
+        }
+      }
+    ],
+    "hover": [
+      {
+        "range": [
+          { "line": 5, "character": 8 },
+          { "line": 5, "character": 11 }
+        ],
+        "contents": ["\n```typescript\nany\n```\n", ""]
+      }
+    ],
+    "definition": []
+  },
+  "vscodeVersion": "1.148.0",
+  "nodeProcess": "object",
+  "uiKind": 1,
+  "isRemote": false,
+  "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/workspace",
+  "extensions": [
+    {
+      "id": "TypeScriptTeam.jsts-chat-features",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/TypeScriptTeam.jsts-chat-features"
+    },
+    {
+      "id": "vscode.configuration-editing",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/configuration-editing"
+    },
+    {
+      "id": "vscode.debug-auto-launch",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/debug-auto-launch"
+    },
+    {
+      "id": "vscode.emmet",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/emmet"
+    },
+    {
+      "id": "vscode.git",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/git"
+    },
+    {
+      "id": "vscode.git-base",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/git-base"
+    },
+    {
+      "id": "vscode.github",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/github"
+    },
+    {
+      "id": "vscode.github-authentication",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/github-authentication"
+    },
+    {
+      "id": "vscode.json-language-features",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/json-language-features"
+    },
+    {
+      "id": "vscode.merge-conflict",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/merge-conflict"
+    },
+    {
+      "id": "vscode.typescript-language-features",
+      "uri": "file:///Applications/Visual%20Studio%20Code.app/Contents/Resources/app/extensions/typescript-language-features"
+    },
+    {
+      "id": "salesforce.salesforcedx-vscode-lightning",
+      "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/desktop-extensions/salesforce.0"
+    },
+    {
+      "id": "salesforce.salesforcedx-vscode-services",
+      "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/witty-panda/packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/desktop-extensions/salesforce.1"
+    }
+  ]
+}

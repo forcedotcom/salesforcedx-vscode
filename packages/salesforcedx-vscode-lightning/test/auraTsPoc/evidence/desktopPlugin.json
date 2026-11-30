@@ -1,0 +1,2167 @@
+[
+  {
+    "event": "AURA_TS_LOG_ROOT",
+    "data": {
+      "tsLogRoot": {
+        "$mid": 1,
+        "fsPath": "/var/folders/r4/pj95jr_j41707b_yfx_pfwf80000gn/T/aura-poc-88320/logs/20261129T210421/window1/exthost/vscode.typescript-language-features",
+        "path": "/var/folders/r4/pj95jr_j41707b_yfx_pfwf80000gn/T/aura-poc-88320/logs/20261129T210421/window1/exthost/vscode.typescript-language-features",
+        "scheme": "file"
+      },
+      "tsLogEntries": {
+        "_id": "Either",
+        "_tag": "Right",
+        "right": [
+          ["TypeScript.log", 1],
+          ["tsserver-log-OjG4DG", 2],
+          ["tsserver-log-qMYkie", 2]
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_TS_LOG",
+    "data": {
+      "name": "TypeScript.log",
+      "lines": [
+        "2026-11-29 21:04:24.101 [info] Starting TS Server",
+        "2026-11-29 21:04:24.101 [info] Using tsserver from: /Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/lib/tsserver.js",
+        "            \"name\": \"DOMException\","
+      ]
+    }
+  },
+  {
+    "event": "AURA_TS_LOG",
+    "data": {
+      "name": "tsserver-log-OjG4DG",
+      "lines": [
+        "Info 0    [21:04:24.318] Starting TS Server",
+        "Info 1    [21:04:24.318] Version: 6.0.3",
+        "Info 3    [21:04:24.318] Platform: darwin NodeVersion: v24.22.1 CaseSensitive: false",
+        "Info 14   [21:04:24.327] Loading global plugin @salesforce/aura-ts-poc",
+        "Info 15   [21:04:24.328] Enabling plugin @salesforce/aura-ts-poc from candidate paths: /Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/,/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/lib/typescript.js/../../..",
+        "Info 17   [21:04:24.348] aura-ts-poc loaded TypeScript 6.0.3",
+        "Info 18   [21:04:24.349] timestamp=2026-11-30T03:04:24.348Z level=INFO fiber=#0 message=\"aura-ts-poc loaded TypeScript 6.0.3\"",
+        "Info 19   [21:04:24.349] Plugin validation succeeded",
+        "Info 22   [21:04:24.650] Finishing updateGraphWorker: Project: /dev/null/inferredProject1* projectStateVersion: 1 projectProgramVersion: 0 structureChanged: true structureIsReused:: Not Elapsed: 300.10508400000003ms",
+        "Info 53   [21:04:26.017] Finishing updateGraphWorker: Project: /dev/null/inferredProject1* projectStateVersion: 2 projectProgramVersion: 1 structureChanged: true structureIsReused:: Not Elapsed: 3.9425830000000133ms"
+      ]
+    }
+  },
+  {
+    "event": "AURA_HOST_CHECKS",
+    "data": {
+      "checks": {
+        "semanticReady": true,
+        "util": true,
+        "eventAlias": true,
+        "localization": true,
+        "hover": true,
+        "signature": true,
+        "hoverRange": true,
+        "definition": true,
+        "completionRange": true,
+        "componentContext": true,
+        "eventContext": true,
+        "helperContext": true,
+        "helperDefinition": true,
+        "unrelatedExcluded": true,
+        "declarationsAbsent": true,
+        "declarationsRestored": true,
+        "sourceUnchanged": true,
+        "ternAbsent": true
+      },
+      "pluginMode": true,
+      "nodeProcess": "object",
+      "typescriptPackage": {
+        "version": "6.0.3"
+      },
+      "tsPackageUri": {
+        "$mid": 1,
+        "fsPath": "/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/package.json",
+        "path": "/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/package.json",
+        "scheme": "file"
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "util",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "isEmpty",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 12
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 19
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 8,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 2,
+                "character": 12
+              },
+              {
+                "line": 2,
+                "character": 19
+              }
+            ],
+            "contents": ["\n```typescript\n(method) isEmpty(value: unknown): boolean\n```\n", ""]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/.sfdx/typings/aura/aura.d.ts",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 43,
+                "character": 4
+              },
+              {
+                "line": 43,
+                "character": 37
+              }
+            ],
+            "targetSelectionRange": [
+              {
+                "line": 43,
+                "character": 4
+              },
+              {
+                "line": 43,
+                "character": 11
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 2,
+                "character": 12
+              },
+              {
+                "line": 2,
+                "character": 19
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "eventAlias",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "fire",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                {
+                  "line": 4,
+                  "character": 15
+                },
+                {
+                  "line": 4,
+                  "character": 15
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 4,
+                  "character": 15
+                },
+                {
+                  "line": 4,
+                  "character": 24
+                }
+              ]
+            }
+          },
+          {
+            "label": "getParam",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                {
+                  "line": 4,
+                  "character": 15
+                },
+                {
+                  "line": 4,
+                  "character": 15
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 4,
+                  "character": 15
+                },
+                {
+                  "line": 4,
+                  "character": 24
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 5,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 4,
+                "character": 15
+              },
+              {
+                "line": 4,
+                "character": 24
+              }
+            ],
+            "contents": [
+              "\n```typescript\n(method) AuraEvent.setParams(params: Record<string, unknown>): AuraEvent\n```\n",
+              ""
+            ]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/.sfdx/typings/aura/aura.d.ts",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 14,
+                "character": 2
+              },
+              {
+                "line": 14,
+                "character": 51
+              }
+            ],
+            "targetSelectionRange": [
+              {
+                "line": 14,
+                "character": 2
+              },
+              {
+                "line": 14,
+                "character": 11
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 4,
+                "character": 15
+              },
+              {
+                "line": 4,
+                "character": 24
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "component",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "getGlobalId",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                {
+                  "line": 5,
+                  "character": 8
+                },
+                {
+                  "line": 5,
+                  "character": 8
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 5,
+                  "character": 8
+                },
+                {
+                  "line": 5,
+                  "character": 11
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 6,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 5,
+                "character": 8
+              },
+              {
+                "line": 5,
+                "character": 11
+              }
+            ],
+            "contents": [
+              "\n```typescript\n(method) AuraComponent.get(key: `c.${string}`): AuraAction (+1 overload)\n```\n",
+              "POC modeled c.* action lookup; not a general expression resolver."
+            ]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/.sfdx/typings/aura/aura.d.ts",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 3,
+                "character": 2
+              },
+              {
+                "line": 3,
+                "character": 38
+              }
+            ],
+            "targetSelectionRange": [
+              {
+                "line": 3,
+                "character": 2
+              },
+              {
+                "line": 3,
+                "character": 5
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 5,
+                "character": 8
+              },
+              {
+                "line": 5,
+                "character": 11
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "event",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "fire",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                {
+                  "line": 6,
+                  "character": 8
+                },
+                {
+                  "line": 6,
+                  "character": 8
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 6,
+                  "character": 8
+                },
+                {
+                  "line": 6,
+                  "character": 16
+                }
+              ]
+            }
+          },
+          {
+            "label": "getParam",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                {
+                  "line": 6,
+                  "character": 8
+                },
+                {
+                  "line": 6,
+                  "character": 8
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 6,
+                  "character": 8
+                },
+                {
+                  "line": 6,
+                  "character": 16
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 5,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 6,
+                "character": 8
+              },
+              {
+                "line": 6,
+                "character": 16
+              }
+            ],
+            "contents": ["\n```typescript\n(method) AuraEvent.getParam(name: string): unknown\n```\n", ""]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/.sfdx/typings/aura/aura.d.ts",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 12,
+                "character": 2
+              },
+              {
+                "line": 12,
+                "character": 34
+              }
+            ],
+            "targetSelectionRange": [
+              {
+                "line": 12,
+                "character": 2
+              },
+              {
+                "line": 12,
+                "character": 10
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 6,
+                "character": 8
+              },
+              {
+                "line": 6,
+                "character": 16
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "helper",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "save",
+            "kind": 4,
+            "range": {
+              "inserting": [
+                {
+                  "line": 7,
+                  "character": 10
+                },
+                {
+                  "line": 7,
+                  "character": 10
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 7,
+                  "character": 10
+                },
+                {
+                  "line": 7,
+                  "character": 14
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 1,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 7,
+                "character": 10
+              },
+              {
+                "line": 7,
+                "character": 14
+              }
+            ],
+            "contents": ["\n```typescript\n(property) save: (component: any) => any\n```\n", ""]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoHelper.js",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 0,
+                "character": 9
+              },
+              {
+                "line": 0,
+                "character": 64
+              }
+            ],
+            "targetSelectionRange": [
+              {
+                "line": 0,
+                "character": 3
+              },
+              {
+                "line": 0,
+                "character": 7
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 7,
+                "character": 10
+              },
+              {
+                "line": 7,
+                "character": 14
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "localization",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "formatDate",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                {
+                  "line": 8,
+                  "character": 27
+                },
+                {
+                  "line": 8,
+                  "character": 27
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 8,
+                  "character": 27
+                },
+                {
+                  "line": 8,
+                  "character": 37
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 6,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 8,
+                "character": 27
+              },
+              {
+                "line": 8,
+                "character": 37
+              }
+            ],
+            "contents": [
+              "\n```typescript\n(method) formatDate(value: Date | string | number, format?: string, locale?: string): string\n```\n",
+              ""
+            ]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/.sfdx/typings/aura/aura.d.ts",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 47,
+                "character": 4
+              },
+              {
+                "line": 47,
+                "character": 88
+              }
+            ],
+            "targetSelectionRange": [
+              {
+                "line": 47,
+                "character": 4
+              },
+              {
+                "line": 47,
+                "character": 14
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 8,
+                "character": 27
+              },
+              {
+                "line": 8,
+                "character": 37
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "hover",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "formatDate",
+            "kind": 1,
+            "range": {
+              "inserting": [
+                {
+                  "line": 8,
+                  "character": 27
+                },
+                {
+                  "line": 8,
+                  "character": 35
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 8,
+                  "character": 27
+                },
+                {
+                  "line": 8,
+                  "character": 37
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 6,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 8,
+                "character": 27
+              },
+              {
+                "line": 8,
+                "character": 37
+              }
+            ],
+            "contents": [
+              "\n```typescript\n(method) formatDate(value: Date | string | number, format?: string, locale?: string): string\n```\n",
+              ""
+            ]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/.sfdx/typings/aura/aura.d.ts",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 47,
+                "character": 4
+              },
+              {
+                "line": 47,
+                "character": 88
+              }
+            ],
+            "targetSelectionRange": [
+              {
+                "line": 47,
+                "character": 4
+              },
+              {
+                "line": 47,
+                "character": 14
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 8,
+                "character": 27
+              },
+              {
+                "line": 8,
+                "character": 37
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "signature",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [],
+        "completionCount": 1048,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 8,
+                "character": 42
+              },
+              {
+                "line": 8,
+                "character": 46
+              }
+            ],
+            "contents": ["\n```typescript\nvar Date: DateConstructor\nnew () => Date (+4 overloads)\n```\n", ""]
+          }
+        ],
+        "definition": [],
+        "signature": {
+          "activeSignature": 0,
+          "activeParameter": 0,
+          "signatures": [
+            {
+              "label": "formatDate(value: Date | string | number, format?: string, locale?: string): string",
+              "documentation": {},
+              "parameters": [
+                {
+                  "label": [11, 40],
+                  "documentation": {}
+                },
+                {
+                  "label": [42, 57],
+                  "documentation": {}
+                },
+                {
+                  "label": [59, 74],
+                  "documentation": {}
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "helperDefinition",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "save",
+            "kind": 4,
+            "range": {
+              "inserting": [
+                {
+                  "line": 7,
+                  "character": 10
+                },
+                {
+                  "line": 7,
+                  "character": 12
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 7,
+                  "character": 10
+                },
+                {
+                  "line": 7,
+                  "character": 14
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 1,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 7,
+                "character": 10
+              },
+              {
+                "line": 7,
+                "character": 14
+              }
+            ],
+            "contents": ["\n```typescript\n(property) save: (component: any) => any\n```\n", ""]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoHelper.js",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 0,
+                "character": 9
+              },
+              {
+                "line": 0,
+                "character": 64
+              }
+            ],
+            "targetSelectionRange": [
+              {
+                "line": 0,
+                "character": 3
+              },
+              {
+                "line": 0,
+                "character": 7
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 7,
+                "character": 10
+              },
+              {
+                "line": 7,
+                "character": 14
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "componentHover",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "fire",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 18
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 19
+                }
+              ]
+            }
+          },
+          {
+            "label": "formatDate",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 18
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 19
+                }
+              ]
+            }
+          },
+          {
+            "label": "getParam",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 18
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 19
+                }
+              ]
+            }
+          },
+          {
+            "label": "isEmpty",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 18
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 19
+                }
+              ]
+            }
+          },
+          {
+            "label": "save",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 18
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 16
+                },
+                {
+                  "line": 1,
+                  "character": 19
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 22,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 1,
+                "character": 16
+              },
+              {
+                "line": 1,
+                "character": 19
+              }
+            ],
+            "contents": ["\n```typescript\n(parameter) cmp: AuraComponent\n```\n", "\n\n*@param* `cmp`"]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "fsPath": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "external": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 3,
+                "character": 9
+              },
+              {
+                "line": 3,
+                "character": 12
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 1,
+                "character": 16
+              },
+              {
+                "line": 1,
+                "character": 19
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "eventHover",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "fire",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 23
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 24
+                }
+              ]
+            }
+          },
+          {
+            "label": "formatDate",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 23
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 24
+                }
+              ]
+            }
+          },
+          {
+            "label": "getParam",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 23
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 24
+                }
+              ]
+            }
+          },
+          {
+            "label": "isEmpty",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 23
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 24
+                }
+              ]
+            }
+          },
+          {
+            "label": "save",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 23
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 21
+                },
+                {
+                  "line": 1,
+                  "character": 24
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 22,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 1,
+                "character": 21
+              },
+              {
+                "line": 1,
+                "character": 24
+              }
+            ],
+            "contents": ["\n```typescript\n(parameter) evt: AuraEvent\n```\n", "\n\n*@param* `evt`"]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "fsPath": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "external": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 3,
+                "character": 14
+              },
+              {
+                "line": 3,
+                "character": 17
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 1,
+                "character": 21
+              },
+              {
+                "line": 1,
+                "character": 24
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_RESULT",
+    "data": {
+      "name": "helperHover",
+      "value": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "fire",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 29
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 31
+                }
+              ]
+            }
+          },
+          {
+            "label": "formatDate",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 29
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 31
+                }
+              ]
+            }
+          },
+          {
+            "label": "getParam",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 29
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 31
+                }
+              ]
+            }
+          },
+          {
+            "label": "isEmpty",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 29
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 31
+                }
+              ]
+            }
+          },
+          {
+            "label": "save",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 29
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 1,
+                  "character": 26
+                },
+                {
+                  "line": 1,
+                  "character": 31
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 22,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 1,
+                "character": 26
+              },
+              {
+                "line": 1,
+                "character": 31
+              }
+            ],
+            "contents": [
+              "\n```typescript\n(parameter) tools: {\n    save: (component: any) => any;\n}\n```\n",
+              "\n\n*@param* `tools`"
+            ]
+          }
+        ],
+        "definition": [
+          {
+            "targetUri": {
+              "$mid": 1,
+              "fsPath": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "external": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+              "scheme": "file"
+            },
+            "targetRange": [
+              {
+                "line": 3,
+                "character": 19
+              },
+              {
+                "line": 3,
+                "character": 24
+              }
+            ],
+            "originSelectionRange": [
+              {
+                "line": 1,
+                "character": 26
+              },
+              {
+                "line": 1,
+                "character": 31
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "AURA_HOST_NEGATIVES",
+    "data": {
+      "unrelated": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/unrelated/plain.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "fire",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 0,
+                  "character": 8
+                },
+                {
+                  "line": 0,
+                  "character": 8
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 0,
+                  "character": 8
+                },
+                {
+                  "line": 0,
+                  "character": 15
+                }
+              ]
+            }
+          },
+          {
+            "label": "formatDate",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 0,
+                  "character": 8
+                },
+                {
+                  "line": 0,
+                  "character": 8
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 0,
+                  "character": 8
+                },
+                {
+                  "line": 0,
+                  "character": 15
+                }
+              ]
+            }
+          },
+          {
+            "label": "getParam",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 0,
+                  "character": 8
+                },
+                {
+                  "line": 0,
+                  "character": 8
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 0,
+                  "character": 8
+                },
+                {
+                  "line": 0,
+                  "character": 15
+                }
+              ]
+            }
+          },
+          {
+            "label": "save",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 0,
+                  "character": 8
+                },
+                {
+                  "line": 0,
+                  "character": 8
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 0,
+                  "character": 8
+                },
+                {
+                  "line": 0,
+                  "character": 15
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 22,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 0,
+                "character": 8
+              },
+              {
+                "line": 0,
+                "character": 15
+              }
+            ],
+            "contents": ["\n```typescript\nany\n```\n", ""]
+          }
+        ],
+        "definition": []
+      },
+      "absent": {
+        "vscodeVersion": "1.148.0",
+        "uiKind": 1,
+        "extensionKind": 1,
+        "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+        "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+        "activeExtensions": [
+          "TypeScriptTeam.jsts-chat-features",
+          "vscode.debug-auto-launch",
+          "vscode.emmet",
+          "vscode.git",
+          "vscode.git-base",
+          "vscode.github",
+          "vscode.github-authentication",
+          "vscode.merge-conflict",
+          "vscode.typescript-language-features",
+          "salesforce.aura-ts-poc-probe"
+        ],
+        "contributedPlugins": [
+          {
+            "name": "@salesforce/aura-ts-poc"
+          }
+        ],
+        "completion": [
+          {
+            "label": "fire",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 12
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 19
+                }
+              ]
+            }
+          },
+          {
+            "label": "formatDate",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 12
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 19
+                }
+              ]
+            }
+          },
+          {
+            "label": "getParam",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 12
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 19
+                }
+              ]
+            }
+          },
+          {
+            "label": "save",
+            "kind": 0,
+            "range": {
+              "inserting": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 12
+                }
+              ],
+              "replacing": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 19
+                }
+              ]
+            }
+          }
+        ],
+        "completionCount": 22,
+        "hover": [
+          {
+            "range": [
+              {
+                "line": 2,
+                "character": 12
+              },
+              {
+                "line": 2,
+                "character": 19
+              }
+            ],
+            "contents": ["\n```typescript\nany\n```\n", ""]
+          }
+        ],
+        "definition": []
+      },
+      "restored": {
+        "_id": "Either",
+        "_tag": "Right",
+        "right": {
+          "vscodeVersion": "1.148.0",
+          "uiKind": 1,
+          "extensionKind": 1,
+          "uri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/force-app/main/default/aura/Demo/DemoController.js",
+          "workspaceUri": "file:///Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace",
+          "activeExtensions": [
+            "TypeScriptTeam.jsts-chat-features",
+            "vscode.debug-auto-launch",
+            "vscode.emmet",
+            "vscode.git",
+            "vscode.git-base",
+            "vscode.github",
+            "vscode.github-authentication",
+            "vscode.merge-conflict",
+            "vscode.typescript-language-features",
+            "salesforce.aura-ts-poc-probe"
+          ],
+          "contributedPlugins": [
+            {
+              "name": "@salesforce/aura-ts-poc"
+            }
+          ],
+          "completion": [
+            {
+              "label": "isEmpty",
+              "kind": 1,
+              "range": {
+                "inserting": [
+                  {
+                    "line": 2,
+                    "character": 12
+                  },
+                  {
+                    "line": 2,
+                    "character": 12
+                  }
+                ],
+                "replacing": [
+                  {
+                    "line": 2,
+                    "character": 12
+                  },
+                  {
+                    "line": 2,
+                    "character": 19
+                  }
+                ]
+              }
+            }
+          ],
+          "completionCount": 8,
+          "hover": [
+            {
+              "range": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 19
+                }
+              ],
+              "contents": ["\n```typescript\n(method) isEmpty(value: unknown): boolean\n```\n", ""]
+            }
+          ],
+          "definition": [
+            {
+              "targetUri": {
+                "$mid": 1,
+                "path": "/Users/shane.mclaughlin/.local/share/opencode/worktree/f4a634/aura-ts-poc-w25067191/packages/salesforcedx-vscode-lightning/test/auraTsPoc/generated/workspace/.sfdx/typings/aura/aura.d.ts",
+                "scheme": "file"
+              },
+              "targetRange": [
+                {
+                  "line": 43,
+                  "character": 4
+                },
+                {
+                  "line": 43,
+                  "character": 37
+                }
+              ],
+              "targetSelectionRange": [
+                {
+                  "line": 43,
+                  "character": 4
+                },
+                {
+                  "line": 43,
+                  "character": 11
+                }
+              ],
+              "originSelectionRange": [
+                {
+                  "line": 2,
+                  "character": 12
+                },
+                {
+                  "line": 2,
+                  "character": 19
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+]
