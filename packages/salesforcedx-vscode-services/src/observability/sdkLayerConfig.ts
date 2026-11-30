@@ -6,6 +6,7 @@
  */
 import type { SdkLayerConfig } from '@salesforce/vscode-services/v2';
 import * as Config from 'effect/Config';
+import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Effect from 'effect/Effect';
 import type * as vscode from 'vscode';
 import { type ExtensionContext, ExtensionMode } from 'vscode';
@@ -50,7 +51,11 @@ const isLoopbackHttpEndpoint = (endpoint: string | undefined): endpoint is strin
  * Node-only: the web exporter targets a hard-coded connection string and cannot be diverted.
  */
 const resolveLocalIngestionEndpoint = (isDevOrTest: boolean): string | undefined => {
-  const configured = Config.String('SF_OTEL_INGESTION_ENDPOINT').pipe(Config.withDefault(''), Effect.runSync);
+  const configured = Config.String('SF_OTEL_INGESTION_ENDPOINT').pipe(
+    Config.withDefault(''),
+    Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv()),
+    Effect.runSync
+  );
   return isDevOrTest ? (isLoopbackHttpEndpoint(configured) ? configured : DEFAULT_LOCAL_INGESTION_ENDPOINT) : undefined;
 };
 
@@ -69,7 +74,11 @@ export const getSdkLayerConfigFromPackageJSON = (
   isDevOrTest = false
 ): SdkLayerConfig => {
   const o11yEndpoint = isDevOrTest
-    ? Config.String('O11Y_ENDPOINT').pipe(Config.withDefault(''), Effect.runSync)
+    ? Config.String('O11Y_ENDPOINT').pipe(
+        Config.withDefault(''),
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv()),
+        Effect.runSync
+      )
     : undefined;
   return {
     extensionName: packageJSON.name,
