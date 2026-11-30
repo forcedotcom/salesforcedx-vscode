@@ -33,8 +33,13 @@ async function check() {
     if (typeof definition.label !== 'string' || definition.label.trim() === '') {
       throw new Error(`Group ${group} must have a label.`);
     }
-    const { extensions: members } = definition;
-    if (!Array.isArray(members) || members.length === 0) throw new Error(`Group ${group} must have extension names.`);
+    const { extensions: members, includeRequiredOnly = false } = definition;
+    if (!Array.isArray(members) || (members.length === 0 && !includeRequiredOnly)) {
+      throw new Error(`Group ${group} must have extension names.`);
+    }
+    if (typeof includeRequiredOnly !== 'boolean') {
+      throw new Error(`Group ${group} includeRequiredOnly must be a boolean.`);
+    }
     const seen = new Set();
     for (const name of members) {
       if (!available.has(name)) throw new Error(`Group ${group} references a missing extension: ${name}`);
@@ -66,6 +71,9 @@ async function check() {
         throw new Error(`Task ${label} uses an unknown extension group: ${group}`);
       }
       selectors.push(group);
+    }
+    if (task.args?.some(arg => typeof arg === 'string' && arg.endsWith('/selectSoqlLitMigrationExtensions.mjs'))) {
+      selectors.push('soql-lit-migration-host');
     }
     for (const child of childResults) {
       built ||= child.built;

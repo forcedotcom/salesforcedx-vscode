@@ -36,6 +36,10 @@ app.labels = {
       : messages.label_no_default_org_without_org_extension,
   noResults: messages.label_no_results_found,
   query: messages.label_soql_query,
+  queryPlan: messages.action_get_query_plan,
+  queryPlanRunning: messages.label_getting_plan,
+  runQuery: messages.action_run_query,
+  runQueryRunning: messages.label_running,
   selectAllFields: messages.action_select_all_fields
 };
 app.lifecycle = new SoqlBuilderApplication(app, serviceLayer);
