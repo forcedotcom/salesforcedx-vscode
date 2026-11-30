@@ -80,7 +80,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
         apexClass: {
           id: record.ApexClass.Id,
           name: record.ApexClass.Name,
-          namespacePrefix: record.ApexClass.NamespacePrefix,
+          ...(record.ApexClass.NamespacePrefix ? { namespacePrefix: record.ApexClass.NamespacePrefix } : {}),
           fullName: fullClassName
         },
         runTime: record.RunTime ?? 0,
@@ -103,7 +103,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
         outcome: record.Result,
         apexClass: {
           name: record.FlowDefinition.DeveloperName,
-          namespacePrefix: record.FlowDefinition.NamespacePrefix,
+          ...(record.FlowDefinition.NamespacePrefix ? { namespacePrefix: record.FlowDefinition.NamespacePrefix } : {}),
           fullName: fullClassName
         },
         runTime: 0,
@@ -160,7 +160,7 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
       passRate: calculatePercentage(passing, tests.length),
       failRate: calculatePercentage(failing, tests.length),
       skipRate: calculatePercentage(skipped, tests.length),
-      testStartTime: formatStartTime(summary.StartTime ?? undefined, 'ISO'),
+      testStartTime: formatStartTime(summary.StartTime, 'ISO'),
       testSetupTimeInMs: summary.TestSetupTime,
       testExecutionTimeInMs: summary.TestTime,
       testTotalTimeInMs: summary.TestTime,

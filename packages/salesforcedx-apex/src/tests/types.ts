@@ -433,7 +433,7 @@ export const TestResultSummarySchema = Schema.Struct({
   testStartTime: Schema.String,
   testExecutionTimeInMs: Schema.Number,
   testTotalTimeInMs: Schema.Number,
-  testSetupTimeInMs: Schema.optionalWith(Schema.Number, { nullable: true }),
+  testSetupTimeInMs: Schema.optional(Schema.Number),
   commandTimeInMs: Schema.Number,
   hostname: Schema.String,
   username: Schema.optional(Schema.NonEmptyString),

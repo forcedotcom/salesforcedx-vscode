@@ -241,23 +241,22 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
             execution.stream.pipe(
               Stream.tap(event =>
                 Effect.gen(function* () {
-                  if (event._tag === 'Progress') {
+                  if (isTagged('Progress')(event)) {
                     yield* Ref.update(previousClassesCompleted, previous =>
                       reportTestProgress(progress, event, previous)
                     );
                   }
                   // Clear stale descriptions before VS Code snapshots them in run.passed().
                   yield* ApexTestTreeService.clearStaleTags([
-                    ...(event._tag === 'Result' ? testsToRun : []),
+                    ...(isTagged('Result')(event) ? testsToRun : []),
                     ...event.snapshot.tests.map(test => methodItems.get(test.fullName)).filter(isNotUndefined)
                   ]);
-                  const humanOutput =
-                    event._tag === 'Result'
-                      ? yield* testService.formatHumanReport(event.snapshot, {
-                          detailedCoverage: codeCoverage,
-                          concise
-                        })
-                      : undefined;
+                  const humanOutput = isTagged('Result')(event)
+                    ? yield* testService.formatHumanReport(event.snapshot, {
+                        detailedCoverage: codeCoverage,
+                        concise
+                      })
+                    : undefined;
                   yield* Effect.sync(() =>
                     updateTestRunResults({
                       result: event.snapshot,
@@ -265,7 +264,7 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
                       testsToRun,
                       methodItems,
                       classItems,
-                      provisional: event._tag === 'Progress',
+                      provisional: isTagged('Progress')(event),
                       humanOutput
                     })
                   );

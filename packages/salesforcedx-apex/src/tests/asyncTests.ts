@@ -461,7 +461,7 @@ export class AsyncTests {
         failRate: calculatePercentage(globalTests.failed, testResults.length),
         skipRate: calculatePercentage(globalTests.skipped, testResults.length),
         testStartTime: formatStartTime(testRunSummary.StartTime, 'ISO'),
-        testSetupTimeInMs: testRunSummary.TestSetupTime,
+        testSetupTimeInMs: testRunSummary.TestSetupTime ?? undefined,
         testExecutionTimeInMs: testRunSummary.TestTime ?? 0,
         testTotalTimeInMs: testRunSummary.TestTime ?? 0,
         commandTimeInMs: getCurrentTime() - commandStartTime,

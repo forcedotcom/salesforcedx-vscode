@@ -10,7 +10,6 @@ import {
   buildAsyncPayload,
   buildSuite,
   ApexOperationError,
-  ApexTestSuiteId,
   AsyncTestOptionsSchema,
   formatHumanReport,
   FileOutput,
@@ -24,6 +23,7 @@ import {
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import { isTagged } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { type URI } from 'vscode-uri';
@@ -64,10 +64,7 @@ export class ApexTestService extends Effect.Service<ApexTestService>()('ApexTest
                         message: `Test suite not found: ${suiteName}`
                       })
                     ),
-                  onSome: id =>
-                    Schema.decodeUnknown(ApexTestSuiteId)(id).pipe(
-                      Effect.flatMap(suiteId => getTestsInSuite(connection, suiteId))
-                    )
+                  onSome: id => getTestsInSuite(connection, id)
                 })
               )
             )
@@ -88,7 +85,7 @@ export class ApexTestService extends Effect.Service<ApexTestService>()('ApexTest
           ...run,
           stream: run.stream.pipe(
             Stream.mapEffect(event =>
-              readAsyncTestResults(connection, run.id, startTime, event._tag === 'Result' && codeCoverage).pipe(
+              readAsyncTestResults(connection, run.id, startTime, isTagged('Result')(event) && codeCoverage).pipe(
                 Effect.map(snapshot => ({ ...event, snapshot }))
               )
             )

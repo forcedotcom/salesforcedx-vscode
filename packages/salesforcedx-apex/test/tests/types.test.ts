@@ -5,8 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Either from 'effect/Either';
 import * as Schema from 'effect/Schema';
 import { TestResultSchema as EffectTestResultSchema } from '../../src/effect';
+import { AsyncTestRunSummarySchema } from '../../src/effect/schema/wire/asyncTests';
 import { transformTestResult } from '../../src/effect/testResults';
 import {
   ApexTestSetupDataSchema,
@@ -20,13 +22,27 @@ import {
 import { flowTestResultData, syncResult } from '../testData';
 
 describe('test result schemas', () => {
-  it('normalizes the Tooling API null setup time without admitting null into the domain type', () => {
-    const result = Schema.decodeUnknownSync(TestResultSchema)({
-      ...syncResult,
-      summary: { ...syncResult.summary, testSetupTimeInMs: null }
+  it('normalizes setup time at the Tooling API boundary before building results', () => {
+    const summary = Schema.decodeUnknownSync(AsyncTestRunSummarySchema)({
+      Status: 'Completed',
+      TestSetupTime: null
     });
-    expect(result.summary.testSetupTimeInMs).toBeUndefined();
-    expect(Schema.is(TestResultSchema)(result)).toBe(true);
+    expect(summary.TestSetupTime).toBeUndefined();
+    expect(
+      Schema.decodeUnknownSync(TestResultSchema)({
+        ...syncResult,
+        summary: { ...syncResult.summary, testSetupTimeInMs: summary.TestSetupTime }
+      }).summary.testSetupTimeInMs
+    ).toBeUndefined();
+  });
+
+  it('rejects null setup time in result input', () => {
+    expect(
+      Schema.decodeUnknownEither(TestResultSchema)({
+        ...syncResult,
+        summary: { ...syncResult.summary, testSetupTimeInMs: null }
+      }).pipe(Either.isLeft)
+    ).toBe(true);
   });
 
   it.each([

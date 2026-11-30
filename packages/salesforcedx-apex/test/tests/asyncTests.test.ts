@@ -294,6 +294,7 @@ describe('Run Apex tests asynchronously', () => {
           Status: 'Completed',
           StartTime: testStartTime,
           TestTime: null,
+          TestSetupTime: null,
           UserId: '005xx000000abcDAAU',
           QueueItemId: '7092M000000Vt94QAC',
           StackTrace: null,
@@ -322,6 +323,7 @@ describe('Run Apex tests asynchronously', () => {
     );
 
     expect(testResultData).toEqual(skippedTestData);
+    expect(testResultData.summary.testSetupTimeInMs).toBeUndefined();
   });
 
   it('should return formatted test results', async () => {

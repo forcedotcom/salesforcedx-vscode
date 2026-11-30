@@ -10,6 +10,7 @@ import type { Connection } from '@salesforce/core';
 import * as Chunk from 'effect/Chunk';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ const classId = '01p3t0000000001';
 const queueId = '7093t0000000001';
 const page = (records: unknown[]) => ({ records, totalSize: records.length, done: true });
 
-const makeService = async () => {
+const makeService = async (namespacePrefix: string | null = null, flow = false) => {
   let polls = 0;
   const query = vi.fn(async (soql: string) => {
     if (soql.startsWith('SELECT Status, ClassesCompleted')) {
@@ -51,8 +52,20 @@ const makeService = async () => {
         {
           Id: queueId,
           Status: 'Processing',
-          ApexClassId: classId,
+          ApexClassId: flow ? null : classId,
           TestRunResultId: testRunId
+        }
+      ]);
+    if (soql.includes('FROM FlowTestResult'))
+      return page([
+        {
+          Id: '2hU3t0000000001',
+          ApexTestQueueItemId: queueId,
+          Result: 'Pass',
+          TestStartDateTime: '2026-11-28T10:00:00.000Z',
+          TestEndDateTime: '2026-11-28T10:00:01.000Z',
+          FlowTest: { DeveloperName: 'passes' },
+          FlowDefinition: { DeveloperName: 'ExampleFlow', NamespacePrefix: namespacePrefix }
         }
       ]);
     if (soql.includes('FROM ApexTestResult'))
@@ -69,7 +82,7 @@ const makeService = async () => {
           Outcome: 'Fail',
           ApexLogId: null,
           IsTestSetup: false,
-          ApexClass: { Id: classId, Name: 'ExampleTest', NamespacePrefix: null }
+          ApexClass: { Id: classId, Name: 'ExampleTest', NamespacePrefix: namespacePrefix }
         }
       ]);
     return page([]);
@@ -97,8 +110,8 @@ const makeService = async () => {
 };
 
 describe('ApexTestService', () => {
-  it('emits live snapshots followed by authoritative results without aborting a completed run', async () => {
-    const { service, update } = await makeService();
+  it.each([null, ''])('normalizes namespace %j and setup time in streamed results', async namespacePrefix => {
+    const { service, update } = await makeService(namespacePrefix);
     const events = await Effect.runPromise(
       Effect.scoped(
         service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
@@ -112,7 +125,25 @@ describe('ApexTestService', () => {
     expect(events[0].snapshot.tests[0].diagnostic).toBeUndefined();
     expect(events[1].snapshot.tests[0].diagnostic?.exceptionMessage).toContain('final diagnostic');
     expect(events[1].snapshot.summary.commandTimeInMs).toBeGreaterThanOrEqual(2000);
+    expect(events.map(event => event.snapshot.summary.testSetupTimeInMs)).toEqual([undefined, undefined]);
+    expect(events.every(event => !('namespacePrefix' in event.snapshot.tests[0].apexClass))).toBe(true);
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('omits an empty Flow namespace from streamed results', async () => {
+    const { service } = await makeService('', true);
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
+          Effect.flatMap(run => Stream.runLast(run.stream)),
+          Effect.map(Option.map(event => event.snapshot))
+        )
+      )
+    );
+    expect(Option.getOrUndefined(result)?.tests[0].apexClass).toEqual({
+      name: 'ExampleFlow',
+      fullName: 'ExampleFlow'
+    });
   });
 
   it('interrupts a pending snapshot before starting method or coverage queries and aborts the org run', async () => {

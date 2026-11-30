@@ -10,6 +10,7 @@ import * as Effect from 'effect/Effect';
 import { isError, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
+import * as Str from 'effect/String';
 import type { BuildAsyncPayloadOptions, AsyncTestOptions, TestResult } from 'salesforcedx-vscode-services';
 import { type Progress, TestRunRequest } from 'vscode';
 import { type URI } from 'vscode-uri';
@@ -75,11 +76,13 @@ const appendTestOutput = Effect.fn('runApexTests.appendTestOutput')(function* (
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const svc = yield* api.services.ChannelService;
-  const output = yield* api.services.ApexTestService.formatHumanReport(result, {
+  yield* api.services.ApexTestService.formatHumanReport(result, {
     detailedCoverage: codeCoverage,
     concise
-  });
-  yield* Stream.fromIterable(output.split(/\r?\n/)).pipe(
+  }).pipe(
+    Effect.map(Str.split(/\r?\n/)),
+    Effect.map(Stream.fromIterable),
+    Stream.unwrap,
     Stream.tap(line => Effect.log(line)),
     Stream.tap(line => svc.appendToChannel(line)),
     Stream.runDrain
