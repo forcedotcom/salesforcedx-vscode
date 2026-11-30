@@ -112,10 +112,7 @@ const saveQueryResultsViaMemfsPrompts = Effect.fn('queryDataFileService.saveQuer
         value: defaultStem,
         validateInput: (v: string) => validateExportResultsFileNameInput(v, dataProvider.fileExtension)
       })
-    ).pipe(
-      Effect.flatMap(raw => promptService.considerUndefinedAsCancellation(raw)),
-      Effect.map(String.trim)
-    );
+    ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 
     const fileNameBase = normalizeExportResultsFileBaseName(rawName, dataProvider.fileExtension);
 

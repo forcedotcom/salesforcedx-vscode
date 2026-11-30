@@ -32,10 +32,7 @@ const promptForFileName = Effect.fn('soqlFileCreate.promptForFileName')(function
       validateInput: (value: string) =>
         Schema.decodeUnknownEither(SoqlFileNameSchema)(value).pipe(parseErrorToValidationMessage)
     })
-  ).pipe(
-    Effect.flatMap(raw => promptService.considerUndefinedAsCancellation(raw)),
-    Effect.map(String.trim)
-  );
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 });
 
 const createAndOpenFile = Effect.fn('soqlFileCreate.createAndOpenFile')(function* (
