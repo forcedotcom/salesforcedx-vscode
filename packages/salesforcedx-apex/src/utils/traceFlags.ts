@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { type Connection } from '@salesforce/core';
+import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { queryRecords } from '../effect/records';
 import { IdRecordSchema } from '../effect/schema/wire/records';
@@ -38,14 +39,16 @@ export class TraceFlags {
       }
 
       const expirationDate = this.calculateExpirationDate(
-        traceFlag.ExpirationDate ? new Date(traceFlag.ExpirationDate) : new Date()
+        (traceFlag.ExpirationDate ? DateTime.makeUnsafe(traceFlag.ExpirationDate) : DateTime.nowUnsafe()).pipe(
+          DateTime.toDateUtc
+        )
       );
       return await this.updateTraceFlag(traceFlag.Id, expirationDate);
     } else {
       const debugLevelId = await this.getDebugLevelId(debugLevelName ?? '');
 
       // create a trace flag
-      const expirationDate = this.calculateExpirationDate(new Date());
+      const expirationDate = this.calculateExpirationDate(DateTime.nowUnsafe().pipe(DateTime.toDateUtc));
       if (!(await this.createTraceFlag(userId ?? '', debugLevelId ?? '', expirationDate))) {
         return false;
       }
@@ -115,7 +118,7 @@ export class TraceFlags {
   private async updateTraceFlag(id: string, expirationDate: Date): Promise<boolean> {
     const traceFlag = {
       Id: id,
-      StartDate: Date.now(),
+      StartDate: DateTime.nowUnsafe().pipe(DateTime.toEpochMillis),
       ExpirationDate: expirationDate.toUTCString()
     };
     const result = (await this.connection.tooling.update('TraceFlag', traceFlag)) as DataRecordResult;
@@ -132,7 +135,7 @@ export class TraceFlags {
       tracedentityid: userId,
       logtype: LOG_TYPE,
       debuglevelid: debugLevelId,
-      StartDate: Date.now(),
+      StartDate: DateTime.nowUnsafe().pipe(DateTime.toEpochMillis),
       ExpirationDate: expirationDate.toUTCString()
     };
 
@@ -141,13 +144,16 @@ export class TraceFlags {
   }
 
   private isValidDateLength(expirationDate: Date): boolean {
-    const currDate = Date.now();
+    const currDate = DateTime.nowUnsafe().pipe(DateTime.toEpochMillis);
     return expirationDate.getTime() - currDate > LOG_TIMER_LENGTH_MINUTES * MILLISECONDS_PER_MINUTE;
   }
 
   private calculateExpirationDate(expirationDate: Date): Date {
     if (!this.isValidDateLength(expirationDate)) {
-      expirationDate = new Date(Date.now() + LOG_TIMER_LENGTH_MINUTES * MILLISECONDS_PER_MINUTE);
+      expirationDate = DateTime.nowUnsafe().pipe(
+        DateTime.add({ minutes: LOG_TIMER_LENGTH_MINUTES }),
+        DateTime.toDateUtc
+      );
     }
     return expirationDate;
   }

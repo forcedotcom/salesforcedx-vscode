@@ -22,7 +22,7 @@ export class ExecuteService {
     // Unwrap typed failures outside the Effect runtime so CLI errors do not acquire a FiberFailure prefix.
     if (Result.isFailure(execution)) {
       return Match.value(execution.failure).pipe(
-        Match.when({ _tag: 'ApexCompileError' }, error => ({
+        Match.tag('ApexCompileError', error => ({
           compiled: false,
           success: false,
           ...(error.logBody === undefined ? {} : { logs: error.logBody }),
@@ -30,11 +30,11 @@ export class ExecuteService {
             {
               ...(error.line === undefined ? {} : { lineNumber: error.line }),
               ...(error.column === undefined ? {} : { columnNumber: error.column }),
-              compileProblem: error.compileProblem ?? ''
+              ...(error.compileProblem ? { compileProblem: error.compileProblem } : {})
             }
           ]
         })),
-        Match.when({ _tag: 'ApexRuntimeError' }, error => ({
+        Match.tag('ApexRuntimeError', error => ({
           compiled: true,
           success: false,
           ...(error.logBody === undefined ? {} : { logs: error.logBody }),
@@ -42,8 +42,8 @@ export class ExecuteService {
             {
               ...(error.line === undefined ? {} : { lineNumber: error.line }),
               ...(error.column === undefined ? {} : { columnNumber: error.column }),
-              exceptionMessage: error.exceptionMessage ?? '',
-              exceptionStackTrace: error.exceptionStackTrace ?? ''
+              ...(error.exceptionMessage ? { exceptionMessage: error.exceptionMessage } : {}),
+              ...(error.exceptionStackTrace ? { exceptionStackTrace: error.exceptionStackTrace } : {})
             }
           ]
         })),

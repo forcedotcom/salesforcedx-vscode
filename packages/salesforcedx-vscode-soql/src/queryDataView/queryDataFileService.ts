@@ -9,6 +9,7 @@ import type { JsonObject } from '../json';
 import type { QueryResult } from '../types';
 import type { DataProvider } from './dataProviders/iDataProvider';
 import { getServicesApi } from '@salesforce/effect-ext-utils';
+import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
@@ -48,7 +49,7 @@ const getExportFileStemFromDocument = (document: vscode.TextDocument, fileExtens
   if (stem.length > 0) {
     return stem;
   }
-  const timestamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
+  const timestamp = DateTime.nowUnsafe().pipe(DateTime.formatIso).replaceAll(/[:.]/g, '-');
   return `soql-query-results-${timestamp}`;
 };
 

@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as DateTime from 'effect/DateTime';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
@@ -36,7 +37,7 @@ export const TraceFlagItemStruct = Schema.Struct({
 });
 /** Preserve wire null/blank start dates and JavaScript Date parsing/encoding from the V3 decoder. */
 export const TraceFlagItemSchema = ToolingTraceFlagRecordSchema.pipe(
-  Schema.decodeTo(Schema.toType(TraceFlagItemStruct), {
+  Schema.decodeTo(TraceFlagItemStruct, {
     decode: SchemaGetter.transform(record => ({
       id: record.Id,
       debugLevelId: record.DebugLevelId,
@@ -44,19 +45,19 @@ export const TraceFlagItemSchema = ToolingTraceFlagRecordSchema.pipe(
       tracedEntityId: record.TracedEntityId,
       tracedEntityName: record.TracedEntityName,
       logType: record.LogType,
-      startDate: record.StartDate?.trim() ? new Date(record.StartDate) : undefined,
-      expirationDate: new Date(record.ExpirationDate),
-      isActive: new Date(record.ExpirationDate).getTime() > Date.now()
+      startDate: record.StartDate?.trim() ? record.StartDate : undefined,
+      expirationDate: record.ExpirationDate,
+      isActive: Date.parse(record.ExpirationDate) > DateTime.nowUnsafe().pipe(DateTime.toEpochMillis)
     })),
     encode: SchemaGetter.transform(item => ({
       Id: item.id,
       LogType: item.logType,
-      ExpirationDate: item.expirationDate.toISOString(),
+      ExpirationDate: item.expirationDate,
       DebugLevelId: item.debugLevelId,
       DebugLevel: item.debugLevelName ? { DeveloperName: item.debugLevelName } : undefined,
       TracedEntityId: item.tracedEntityId,
       TracedEntityName: item.tracedEntityName,
-      StartDate: item.startDate?.toISOString()
+      StartDate: item.startDate
     }))
   })
 );

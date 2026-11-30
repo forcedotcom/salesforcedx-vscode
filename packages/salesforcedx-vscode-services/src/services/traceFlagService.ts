@@ -27,6 +27,7 @@ import {
 import * as Arr from 'effect/Array';
 import * as Cache from 'effect/Cache';
 import * as Clock from 'effect/Clock';
+import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -47,7 +48,8 @@ import { ServiceOperations, ServiceOperationsLayer } from './serviceOperations.j
 const REPLAY_DEBUGGER_LEVELS = 'ReplayDebuggerLevels';
 const IdRow = Schema.Struct({ Id: SalesforceId });
 const IdName = Schema.Struct({ Id: Schema.String, Name: Schema.String });
-const expirationFrom = (now: number, duration: Duration.Input) => new Date(now + Duration.toMillis(duration));
+const expirationFrom = (now: number, duration: Duration.Input) =>
+  DateTime.makeUnsafe(now + Duration.toMillis(duration)).pipe(DateTime.toDateUtc);
 const idList = (ids: readonly string[]) => ids.map(id => `'${id}'`).join(',');
 const decodeOrFail =
   <A, I>(schema: Schema.Codec<A, I>, label: string) =>
@@ -227,7 +229,7 @@ export const TraceFlagServiceLayer = Layer.effect(
             TracedEntityId: userId,
             LogType: logType,
             DebugLevelId: debugLevelId,
-            StartDate: new Date(now).toISOString(),
+            StartDate: DateTime.makeUnsafe(now).pipe(DateTime.formatIso),
             ExpirationDate: expirationFrom(now, duration).toISOString()
           }),
         cause =>
@@ -266,7 +268,7 @@ export const TraceFlagServiceLayer = Layer.effect(
         () =>
           connection.tooling.update('TraceFlag', {
             Id: id,
-            StartDate: new Date(now).toISOString(),
+            StartDate: DateTime.makeUnsafe(now).pipe(DateTime.formatIso),
             ...(options?.expirationDate ? { ExpirationDate: options.expirationDate.toISOString() } : {})
           }),
         cause =>

@@ -6,9 +6,11 @@
  */
 
 import type { TraceFlagItem } from '@salesforce/vscode-services/v2';
+import * as DateTime from 'effect/DateTime';
 
 /**
  * Live active check. Unlike the schema's `isActive` boolean (baked at decode time),
  * this re-evaluates against the current clock so callers clear stale state at expiry.
  */
-export const isTraceFlagActive = (item: TraceFlagItem): boolean => item.expirationDate.getTime() > Date.now();
+export const isTraceFlagActive = (item: TraceFlagItem): boolean =>
+  item.expirationDate.getTime() > DateTime.nowUnsafe().pipe(DateTime.toEpochMillis);

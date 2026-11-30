@@ -10,6 +10,7 @@ import { redactValue } from '@salesforce/playwright-vscode-ext';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { downloadAndUnzipVSCode, SilentReporter } from '@vscode/test-electron';
 import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
@@ -509,10 +510,11 @@ const makeSessionService = Effect.gen(function* () {
           )
         )
       );
+      const consoleClock = yield* Clock.Clock;
       const recordConsole = (message: ConsoleMessage) => {
         const entry = Schema.decodeUnknownSync(DrivableVscodeRendererConsoleEntry)(
           redactValue({
-            capturedAt: new Date().toISOString(),
+            capturedAt: DateTime.makeUnsafe(consoleClock.currentTimeMillisUnsafe()).pipe(DateTime.formatIso),
             type: message.type(),
             text: message.text(),
             location: message.location()

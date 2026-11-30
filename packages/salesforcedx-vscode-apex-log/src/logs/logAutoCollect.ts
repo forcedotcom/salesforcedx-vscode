@@ -7,6 +7,7 @@
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Arr from 'effect/Array';
+import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
@@ -22,13 +23,13 @@ import { KnownLogIdsRef, LogCollectorStateRef, CurrentTraceFlags } from '../serv
 import { isTraceFlagActive } from '../traceFlags/traceFlagActive';
 import { getExecAnonLogIds, saveLog } from './logStorage';
 
-const toDate = (d: Date | string): Date => (isDate(d) ? d : new Date(d));
+const toDate = (d: Date | string): Date => (isDate(d) ? d : DateTime.makeUnsafe(d).pipe(DateTime.toDateUtc));
 
 const isAfterTraceFlagStart =
   (startDateByUser: Map<string, Date>) =>
   (log: { LogUserId?: string; StartTime?: Date | string }): boolean => {
     const uid = log.LogUserId;
-    const st = isUndefined(log.StartTime) ? undefined : isDate(log.StartTime) ? log.StartTime : new Date(log.StartTime);
+    const st = isUndefined(log.StartTime) ? undefined : toDate(log.StartTime);
     if (!uid || !st) return true;
     const userStart = startDateByUser.get(uid);
     return isUndefined(userStart) || st >= userStart;

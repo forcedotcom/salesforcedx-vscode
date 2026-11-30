@@ -1,5 +1,34 @@
 # Schema Patterns
 
+## Reuse before defining
+
+Inventory record schemas, field schemas, entity ID validators/brands, and status literals in the owning package before adding schemas. Prefer `RecordSchema.pick(...)`, `.omit(...)`, or `RecordSchema.fields.Field` when meaning and boundary match; derive types from schemas.
+
+Example: `packages/salesforcedx-apex/src/schemas/salesforceId.ts` already defines `UserId` (15/18 alphanumeric characters, `005` prefix, brand). A summary's `UserId: Schema.String` drops validation and branding; reuse `UserId`. Reuse `AsyncTestRunStatusSchema` for that API status, not a copied literal list. Different status vocabularies remain separate contracts.
+
+Projections preserve field transforms/defaults. Reusing a wire projection for a result can accidentally accept null or supply API defaults. Reuse domain-safe fields, or use `Schema.typeSchema(WireSchema)` when its entire decoded shape is the intended result contract. Do not couple unrelated contracts merely because today's shapes match.
+
+## Wire vs domain schemas
+
+- **Wire schema**: accepts API representation; normalize API nulls/defaults during decode.
+- **Domain/result schema**: validates internal/output representation; accepts null input only for a documented compatibility requirement. Optional fields may use `undefined`; use `Option` when domain absence needs explicit handling. Preserve existing interop contracts.
+- Review both `Schema.Type` and `Schema.Encoded`, not only the decoded type.
+
+Effect 3 example (check installed `effect/Schema` when upgrading):
+
+```typescript
+import * as Schema from 'effect/Schema';
+
+const WireTiming = Schema.Struct({
+  testSetupTimeInMs: Schema.optionalWith(Schema.Number, { nullable: true })
+});
+const ResultTiming = Schema.Struct({
+  testSetupTimeInMs: Schema.optional(Schema.Number)
+});
+```
+
+`WireTiming` accepts missing, `undefined`, `null`, or numeric encoded fields. Decoding a present `null` omits the field; reading it yields `undefined`, and the decoded field type is `number | undefined`. That is **not** equivalent to `ResultTiming`: its encoded field rejects null. Keep nullable normalization at the API boundary, not on a result schema just because both decode to the same type. `Schema.typeSchema(WireTiming)` also rejects null, but deliberately retains the full decoded wire shape.
+
 ## Branded Types for IDs
 
 **Always brand entity IDs** to prevent accidentally passing the wrong ID type.
@@ -205,10 +234,7 @@ export const UserPreferences = Schema.Struct({
     // Optional with default decoded value
     language: Schema.withDecodingDefaultTypeKey(Effect.succeed("en" as const))(Schema.String),
 
-    // Optional with null support (for database compatibility)
-    bio: Schema.NullOr(Schema.String),
-
-    // Optional but must be present if set (no undefined)
+    // Optional; explicit undefined rejected
     timezone: Schema.optionalKey(Schema.String),
 })
 ```

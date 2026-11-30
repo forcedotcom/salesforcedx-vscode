@@ -7,6 +7,7 @@
 
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { isTagged } from 'effect/Predicate';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 
@@ -42,7 +43,7 @@ export const waitForLanguageClientReady = Effect.fn('ApexReplayDebugger.waitForL
     Effect.retry({
       schedule: Schedule.fixed(Duration.millis(100)),
       times: 30,
-      while: error => error._tag === 'LanguageClientNotReadyError'
+      while: isTagged('LanguageClientNotReadyError')
     }),
     Effect.catchTag('LanguageClientNotReadyError', () => Effect.succeed(false))
   );

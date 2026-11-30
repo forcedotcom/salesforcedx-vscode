@@ -42,7 +42,7 @@ npx effect-language-service diagnostics --project tsconfig.json
 | Config            | `Config.*` with validation                               | `process.env` directly (except build-time vars like `ESBUILD_*`) |
 | Time values       | `Duration.seconds(30)`, `Duration.millis(5000)`; use `Duration.Input` for time parameters | Raw numeric milliseconds in Duration positions                   |
 | Options           | `Option.match` with both cases                           | `Option.getOrThrow`                                              |
-| Nullability       | `Option<T>` in domain types                              | `null`/`undefined`                                               |
+| Nullability       | Normalize API nulls in wire schemas; domain absence: `Option<T>` or existing optional-field contract. See `references/schema-patterns.md#wire-vs-domain-schemas` | Nullable input on domain/result schemas without documented compatibility need |
 | Atoms             | `Atom.make` outside components                           | Creating atoms inside render                                     |
 | Atom State        | `Atom.keepAlive` for global state                        | Forgetting keepAlive for persistent state                        |
 | Atom Updates      | `useAtomSet` in React components                         | `Atom.update` imperatively from React                            |
@@ -178,6 +178,8 @@ To **continue past failures** instead of short-circuiting on the first, don't ha
 See `references/error-patterns.md` for the accumulation/interruption nuance, error remapping, and retry patterns.
 
 ## Schema & Branded Types Pattern
+
+Before adding a schema, inventory existing record/field schemas, entity IDs, and status literals. Reuse matching contracts; derive projections with `pick`/`omit`/`.fields` only when semantics match. Wire normalization/defaults are not domain/output contracts. See `references/schema-patterns.md`.
 
 **Brand all entity IDs** for type safety across service boundaries.
 
@@ -409,6 +411,8 @@ The DON'T column above names each forbidden pattern. `references/anti-patterns.m
 has the complete list — each with rationale and the correct alternative.
 
 ## Emptiness Guards: match the declared type
+
+Missing yielded value immediately fails → compose `Effect.filterOrFail` with the producing Effect, using `Predicate.isNotUndefined` for `T | undefined`. Successful skips remain early returns. Examples: `references/composition-style.md#missing-value-failures-vs-successful-skips`.
 
 `== null` / `!= null` are banned in effect packages (`noNullCompare` in `eslint.config.mjs`).
 Pick the `effect/Predicate` guard by what the declared type actually admits — one guard per

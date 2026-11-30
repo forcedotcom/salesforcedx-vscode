@@ -6,6 +6,7 @@
  */
 
 import { Logger } from '@salesforce/core';
+import * as DateTime from 'effect/DateTime';
 import * as Order from 'effect/Order';
 import { Readable, type ReadableOptions } from 'node:stream';
 import { type TestResult, type ApexTestResultData } from '../tests/apiTypes';
@@ -65,7 +66,7 @@ export class MarkdownTextFormatTransformer extends Readable {
     this.performanceThresholdMs = options?.performanceThresholdMs ?? 5000;
     this.coverageThresholdPercent = options?.coverageThresholdPercent ?? 75;
     this.codeCoverage = options?.codeCoverage ?? false;
-    this.timestamp = options?.timestamp ?? new Date();
+    this.timestamp = options?.timestamp ?? DateTime.nowUnsafe().pipe(DateTime.toDateUtc);
   }
 
   private pushToBuffer(chunk: string): void {

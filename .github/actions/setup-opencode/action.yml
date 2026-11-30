@@ -7,3 +7,5 @@ runs:
       run: |
         npm install --global --prefix "$RUNNER_TEMP/opencode" --allow-scripts=@opencode/cli @opencode/cli@2.3.0
         echo "$RUNNER_TEMP/opencode/bin" >> "$GITHUB_PATH"
+    - shell: bash
+      run: opencode --version
