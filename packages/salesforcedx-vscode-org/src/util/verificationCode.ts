@@ -14,7 +14,7 @@ export const generateVerificationCode = (token: string): string =>
   crypto.createHash('sha256').update(token).digest('hex').slice(0, 4);
 
 export const showVerificationCodeIfNeeded = async (): Promise<void> => {
-  const codeBuilderState = Config.string('CODE_BUILDER_STATE').pipe(Config.withDefault(''), Effect.runSync);
+  const codeBuilderState = Config.string('CODE_BUILDER_STATE').pipe(Config.withDefault(undefined), Effect.runSync);
   if (codeBuilderState) {
     const code = generateVerificationCode(codeBuilderState);
     const message = nls.localize('org_login_web_verification_code_message', code);

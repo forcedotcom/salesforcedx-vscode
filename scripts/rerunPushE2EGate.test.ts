@@ -143,6 +143,12 @@ type GateCase = {
 };
 
 const cases: readonly GateCase[] = [
+  ...Object.keys(baseEnv).map(key => ({
+    name: `missing ${key} skips`,
+    env: Object.fromEntries(Object.entries(baseEnv).filter(([name]) => name !== key)),
+    decision: 'skip' as const,
+    ghInvoked: false
+  })),
   {
     name: 'push failure reruns',
     env: baseEnv,

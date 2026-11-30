@@ -46,7 +46,7 @@ import { isApexLspTelemetryAllowed } from './telemetry/apexLspTelemetryAllowlist
 const JDWP_DEBUG_PORT = 0;
 const APEX_LANGUAGE_SERVER_MAIN = 'apex.jorje.lsp.ApexLanguageServerLauncher';
 const SUSPEND_LANGUAGE_SERVER_STARTUP =
-  Config.string('SUSPEND_LANGUAGE_SERVER_STARTUP').pipe(Config.withDefault(''), Effect.runSync) === 'true';
+  Config.string('SUSPEND_LANGUAGE_SERVER_STARTUP').pipe(Config.withDefault(undefined), Effect.runSync) === 'true';
 const LANGUAGE_SERVER_LOG_LEVEL = Config.string('LANGUAGE_SERVER_LOG_LEVEL').pipe(
   Config.withDefault('ERROR'),
   Effect.runSync

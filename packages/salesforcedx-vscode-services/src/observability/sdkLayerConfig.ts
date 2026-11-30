@@ -71,7 +71,7 @@ const isLoopbackHttpEndpoint = (endpoint: string | undefined): endpoint is strin
  * Node-only: the web exporter targets a hard-coded connection string and cannot be diverted.
  */
 const resolveLocalIngestionEndpoint = (isDevOrTest: boolean): string | undefined => {
-  const configured = Config.string('SF_OTEL_INGESTION_ENDPOINT').pipe(Config.withDefault(''), Effect.runSync);
+  const configured = Config.string('SF_OTEL_INGESTION_ENDPOINT').pipe(Config.withDefault(undefined), Effect.runSync);
   return isDevOrTest ? (isLoopbackHttpEndpoint(configured) ? configured : DEFAULT_LOCAL_INGESTION_ENDPOINT) : undefined;
 };
 
@@ -90,7 +90,7 @@ export const getSdkLayerConfigFromPackageJSON = (
   isDevOrTest = false
 ): SdkLayerConfig => {
   const o11yEndpoint = isDevOrTest
-    ? Config.string('O11Y_ENDPOINT').pipe(Config.withDefault(''), Effect.runSync)
+    ? Config.string('O11Y_ENDPOINT').pipe(Config.withDefault(undefined), Effect.runSync)
     : undefined;
   return {
     extensionName: packageJSON.name,

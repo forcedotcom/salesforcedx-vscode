@@ -17,7 +17,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 
-const reachedTimeout = (job: WorkflowRunJob, workflowName: string) => {
+const reachedTimeout = (job: WorkflowRunJob, workflowName: string | undefined) => {
   if (job.conclusion !== 'cancelled' || !job.started_at || !job.completed_at) return false;
   // LWC run-tests, including "<job> (<matrix>)" names, is 90 minutes. Other push-suite jobs are 60.
   const timeout =
@@ -33,7 +33,7 @@ const skip = (reason: string) => Console.log(`skip: ${reason}`).pipe(Effect.as(0
 const findTimeoutJob = Effect.fn('rerunPushE2EGate.findTimeoutJob')(function* (
   repository: string,
   runId: string,
-  workflowName: string
+  workflowName: string | undefined
 ) {
   return yield* GitHub.pipe(
     Effect.flatMap(github => github.workflowRunJobs(repository, runId)),
@@ -45,21 +45,23 @@ const findTimeoutJob = Effect.fn('rerunPushE2EGate.findTimeoutJob')(function* (
 // Gate misses exit 0. A failed gh run rerun preserves its nonzero exit status.
 const rerunPushE2EGate = Effect.fn('rerunPushE2EGate')(function* () {
   const env = yield* Config.all({
-    event: Config.string('EVENT').pipe(Config.withDefault('')),
-    actor: Config.string('ACTOR').pipe(Config.withDefault('')),
-    conclusion: Config.string('CONCLUSION').pipe(Config.withDefault('')),
-    workflowName: Config.string('WORKFLOW_NAME').pipe(Config.withDefault('')),
-    runAttempt: Config.string('RUN_ATTEMPT').pipe(Config.withDefault('')),
-    runId: Config.string('RUN_ID').pipe(Config.withDefault('')),
-    repo: Config.string('REPO').pipe(Config.withDefault('')),
-    decideOnly: Config.string('RERUN_PUSH_E2E_DECIDE_ONLY').pipe(Config.withDefault(''))
+    event: Config.string('EVENT').pipe(Config.withDefault(undefined)),
+    actor: Config.string('ACTOR').pipe(Config.withDefault(undefined)),
+    conclusion: Config.string('CONCLUSION').pipe(Config.withDefault(undefined)),
+    workflowName: Config.string('WORKFLOW_NAME').pipe(Config.withDefault(undefined)),
+    runAttempt: Config.string('RUN_ATTEMPT').pipe(Config.withDefault(undefined)),
+    runId: Config.string('RUN_ID').pipe(Config.withDefault(undefined)),
+    repo: Config.string('REPO').pipe(Config.withDefault(undefined)),
+    decideOnly: Config.string('RERUN_PUSH_E2E_DECIDE_ONLY').pipe(Config.withDefault(undefined))
   });
 
+  const { actor, runId } = env;
   if (env.event !== 'push') return yield* skip(`event=${env.event}`);
+  if (!actor) return yield* skip('missing actor');
 
-  if (env.actor !== 'svc-idee-bot' && env.actor !== 'dependabot[bot]') {
+  if (actor !== 'svc-idee-bot' && actor !== 'dependabot[bot]') {
     const state = yield* GitHub.pipe(
-      Effect.flatMap(github => github.teamMembership('forcedotcom', 'ide-foundations', env.actor)),
+      Effect.flatMap(github => github.teamMembership('forcedotcom', 'ide-foundations', actor)),
       Effect.provide(GitHub.Default),
       // The shell gate skipped on every failed membership read, not just 404s.
       Effect.catchTags({
@@ -70,14 +72,15 @@ const rerunPushE2EGate = Effect.fn('rerunPushE2EGate')(function* () {
     if (state !== 'active') return yield* skip(`membership=${state}`);
   }
 
-  if (!['failure', 'timed_out', 'cancelled'].includes(env.conclusion)) {
+  if (!env.conclusion || !['failure', 'timed_out', 'cancelled'].includes(env.conclusion)) {
     return yield* skip(`conclusion=${env.conclusion}`);
   }
-  if (!/^[0-9]+$/.test(env.runAttempt)) return yield* skip('bad run_attempt');
+  if (!env.runAttempt || !/^[0-9]+$/.test(env.runAttempt)) return yield* skip('bad run_attempt');
   if (Number(env.runAttempt) >= 4) return yield* skip(`run_attempt=${env.runAttempt}`);
+  if (!env.repo || !runId) return yield* skip('missing repo or run_id');
 
   const selected =
-    env.conclusion === 'cancelled' ? yield* findTimeoutJob(env.repo, env.runId, env.workflowName) : Option.none();
+    env.conclusion === 'cancelled' ? yield* findTimeoutJob(env.repo, runId, env.workflowName) : Option.none();
   if (env.conclusion === 'cancelled' && Option.isNone(selected)) return yield* skip('concurrency cancel');
 
   if (env.decideOnly === '1') return yield* Console.log('rerun').pipe(Effect.as(0));
@@ -88,7 +91,7 @@ const rerunPushE2EGate = Effect.fn('rerunPushE2EGate')(function* () {
     'run',
     'rerun',
     ...Option.match(selected, {
-      onNone: () => [env.runId, '--failed'],
+      onNone: () => [runId, '--failed'],
       onSome: job => ['--job', String(job.id)]
     }),
     '--repo',

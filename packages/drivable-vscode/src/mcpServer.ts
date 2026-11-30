@@ -268,7 +268,7 @@ const serverProgram = Effect.fn('McpServer.serverProgram')(function* () {
   yield* Deferred.await(stopped);
 });
 
-if (Config.string('DRIVABLE_VSCODE_MCP_MAIN').pipe(Config.withDefault(''), Effect.runSync) === '1') {
+if (Config.string('DRIVABLE_VSCODE_MCP_MAIN').pipe(Config.withDefault(undefined), Effect.runSync) === '1') {
   serverProgram()
     .pipe(Effect.scoped, Effect.runPromise)
     .catch(error => {
