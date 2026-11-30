@@ -445,7 +445,7 @@ export class AsyncTests {
         failRate: calculatePercentage(globalTests.failed, testResults.length),
         skipRate: calculatePercentage(globalTests.skipped, testResults.length),
         testStartTime: formatStartTime(testRunSummary.StartTime, 'ISO'),
-        testSetupTimeInMs: testRunSummary.TestSetupTime,
+        testSetupTimeInMs: testRunSummary.TestSetupTime ?? undefined,
         testExecutionTimeInMs: testRunSummary.TestTime ?? 0,
         testTotalTimeInMs: testRunSummary.TestTime ?? 0,
         commandTimeInMs: getCurrentTime() - commandStartTime,
@@ -453,7 +453,7 @@ export class AsyncTests {
         orgId: this.connection.getAuthInfoFields().orgId ?? '',
         username: this.connection.getUsername() ?? '',
         testRunId: asyncRunResult.runId,
-        userId: testRunSummary.UserId
+        userId: testRunSummary.UserId ?? undefined
       },
       tests: testResults
     };
@@ -565,7 +565,7 @@ export class AsyncTests {
           ...(item.StackTrace ? { stackTrace: item.StackTrace } : {}),
           ...(item.Message ? { message: item.Message } : {}),
           ...(result.category !== 'Flow' && item.AsyncApexJobId ? { asyncApexJobId: item.AsyncApexJobId } : {}),
-          methodName: item.MethodName,
+          methodName: item.MethodName ?? undefined,
           outcome: item.Outcome,
           ...(result.category !== 'Flow' && item.ApexLogId !== undefined
             ? { apexLogId: item.ApexLogId }
@@ -581,7 +581,7 @@ export class AsyncTests {
           },
           runTime: item.RunTime ?? 0,
           ...(item.TestTimestamp ? { testTimestamp: item.TestTimestamp } : {}), // TODO: convert timestamp
-          fullName: `${item.ApexClass.FullName}.${item.MethodName}`,
+          fullName: item.MethodName ? `${item.ApexClass.FullName}.${item.MethodName}` : item.ApexClass.FullName,
           ...(diagnostic ? { diagnostic } : {}),
           category: result.category
         });

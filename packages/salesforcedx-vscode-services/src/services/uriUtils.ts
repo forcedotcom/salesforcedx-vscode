@@ -12,6 +12,8 @@ export const toUri = (filePath: string | URI): URI => {
   if (!isString(filePath)) return filePath;
   if (/^[a-z][\w+.-]*:/i.test(filePath) && !/^[a-z]:/i.test(filePath)) return URI.parse(filePath);
   if (filePath.startsWith('\\\\')) return URI.file(`/${filePath.slice(2).replaceAll('\\', '/')}`);
+  // Build-time define must remain visible to esbuild for dead-code elimination.
+  // @effect-diagnostics-next-line effect/processEnv:off
   if (process.env.ESBUILD_PLATFORM === 'web') return URI.parse(`memfs:${filePath}`);
   const uri = URI.file(filePath);
   return /^\/[A-Z]:[/\\]/.test(uri.path)

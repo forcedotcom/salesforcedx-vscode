@@ -15,6 +15,7 @@ import * as Config from 'effect/Config';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import type * as PlatformError from 'effect/PlatformError';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
@@ -43,7 +44,24 @@ const commandFailed = (identifier: string | number, stdout = '', stderr = '') =>
 const platformToExecFailure = (error: PlatformError.PlatformError) =>
   execError({
     errorType: 'spawn_error',
-    message: commandFailed(error.reason._tag)
+    message: commandFailed(
+      error.reason.pipe(
+        Match.value,
+        Match.tag('BadArgument', () => 'BadArgument'),
+        Match.tag('AlreadyExists', () => 'AlreadyExists'),
+        Match.tag('BadResource', () => 'BadResource'),
+        Match.tag('Busy', () => 'Busy'),
+        Match.tag('InvalidData', () => 'InvalidData'),
+        Match.tag('NotFound', () => 'NotFound'),
+        Match.tag('PermissionDenied', () => 'PermissionDenied'),
+        Match.tag('TimedOut', () => 'TimedOut'),
+        Match.tag('UnexpectedEof', () => 'UnexpectedEof'),
+        Match.tag('Unknown', () => 'Unknown'),
+        Match.tag('WouldBlock', () => 'WouldBlock'),
+        Match.tag('WriteZero', () => 'WriteZero'),
+        Match.orElse(reason => reason.message)
+      )
+    )
   });
 const collectUtf8 = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
   stream.pipe(
@@ -200,6 +218,8 @@ export const TerminalServiceWebLayer = Layer.effect(
 
 // The web define removes this import and all native process code from browser bundles.
 export const terminalPlatformLayer =
+  // Build-time define must remain visible to esbuild for dead-code elimination.
+  // @effect-diagnostics-next-line effect/processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? TerminalServiceWebLayer
     : Layer.unwrap(

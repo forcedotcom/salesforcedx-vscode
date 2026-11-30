@@ -5,9 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { Logger, LoggerLevel } from '@salesforce/core';
+import * as Config from 'effect/Config';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as Option from 'effect/Option';
 import * as Schedule from 'effect/Schedule';
 import * as v8 from 'node:v8';
 
@@ -42,7 +44,11 @@ export class HeapMonitor implements Disposable {
     this.isMonitoring = false;
     // Check for SF_HEAP_MONITOR_INTERVAL environment variable
     this.interval = INTERVAL_DEFAULT; // default value
-    const envInterval = process.env.SF_HEAP_MONITOR_INTERVAL;
+    const envInterval = Config.String('SF_HEAP_MONITOR_INTERVAL').pipe(
+      Config.option,
+      Effect.map(Option.getOrUndefined),
+      Effect.runSync
+    );
     if (envInterval && Number.isInteger(Number(envInterval))) {
       this.interval = Number(envInterval);
     }

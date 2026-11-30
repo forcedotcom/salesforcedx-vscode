@@ -67,8 +67,10 @@ export const publicApiSchemaHash = schema =>
     .digest('hex');
 
 // Effect V4 validation tightens Salesforce IDs and coverage counts from the develop contract.
+// Develop's streamed testing contract adds Holding/Preparing, optional method names for
+// class-level failures, and optional ApexTestRunResult references on queue items.
 assert.equal(
   publicApiSchemaHash(JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'))),
-  '7578776b1a4c4e33f2b6a3b9c3c0328660bb2256a7df4f6f0cffe2b9f8a7c380',
+  '1753e2dbcae66cdd1764c0436193726de7ff8d1bf361a2245f1b88d674a182d0',
   'Apex public JSON validation changed from the reviewed Effect V4 + Apex log contract'
 );

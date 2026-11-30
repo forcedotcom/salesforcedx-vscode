@@ -6,27 +6,11 @@
  */
 
 import type { Mock as VitestMock } from 'vitest';
-import type { TestResult } from '@salesforce/apex-node';
+import type { TestResult } from '@salesforce/vscode-services/v2';
 import type * as vscode from 'vscode';
-import type * as ApexNode from '@salesforce/apex-node';
 import { URI } from 'vscode-uri';
 import { FAIL_RESULT, PASS_RESULT, SKIP_RESULT } from '../../../src/constants';
 import { parseStackTrace, updateTestRunResults } from '../../../src/utils/testResultProcessor';
-
-// Mock HumanReporter before imports
-const mockFormat = vi.fn().mockReturnValue('Mocked HumanReporter Output\nTest Results\n');
-
-vi.mock('@salesforce/apex-node', async () => {
-  const actual = (await vi.importActual<typeof ApexNode>('@salesforce/apex-node')) as any;
-  // Create a mock class that returns an object with format method
-  class MockHumanReporter {
-    public format = mockFormat;
-  }
-  return {
-    ...actual,
-    HumanReporter: MockHumanReporter
-  };
-});
 
 describe('testResultProcessor', () => {
   const createMockTestItem = (id: string, label: string, uri?: URI, children?: vscode.TestItem[]): vscode.TestItem => {
@@ -166,6 +150,102 @@ describe('testResultProcessor', () => {
   });
 
   describe('updateTestRunResults', () => {
+    it('reports unnamed failures on the class and preserves their diagnostics during aggregation', () => {
+      const run = createMockTestRun();
+      const classItem = createMockTestItem('class:example.MyClass', 'MyClass');
+      const result = {
+        tests: [
+          {
+            apexClass: { name: 'MyClass', namespacePrefix: 'example', fullName: 'example.MyClass' },
+            fullName: 'example.MyClass',
+            outcome: 'CompileFail',
+            runTime: 10,
+            message: 'Class-level failure'
+          }
+        ],
+        summary: {}
+      } as TestResult;
+      const params = {
+        result,
+        run,
+        testsToRun: [classItem],
+        methodItems: new Map<string, vscode.TestItem>(),
+        classItems: new Map([['example.MyClass', classItem]])
+      };
+      updateTestRunResults({ ...params, provisional: true });
+      expect(run.started).toHaveBeenCalledExactlyOnceWith(classItem);
+      expect(run.failed).not.toHaveBeenCalled();
+      updateTestRunResults(params);
+      expect(run.failed).toHaveBeenLastCalledWith(
+        classItem,
+        [expect.objectContaining({ message: 'Class-level failure' })],
+        10
+      );
+      expect(run.passed).not.toHaveBeenCalled();
+    });
+
+    it('keeps provisional failures running and applies final diagnostics once', () => {
+      const run = createMockTestRun();
+      const method = createMockTestItem('method:MyClass.testMethod', 'testMethod');
+      const result = {
+        tests: [
+          {
+            apexClass: { name: 'MyClass', fullName: 'MyClass' },
+            methodName: 'testMethod',
+            outcome: 'Fail',
+            runTime: 10,
+            message: 'final diagnostic'
+          }
+        ],
+        summary: {}
+      } as TestResult;
+      const params = {
+        result,
+        run,
+        testsToRun: [method],
+        methodItems: new Map([['MyClass.testMethod', method]]),
+        classItems: new Map<string, vscode.TestItem>()
+      };
+      updateTestRunResults({ ...params, provisional: true });
+      updateTestRunResults(params);
+      expect(run.started).toHaveBeenCalledExactlyOnceWith(method);
+      expect(run.failed).toHaveBeenCalledExactlyOnceWith(
+        method,
+        expect.objectContaining({ message: 'final diagnostic' }),
+        10
+      );
+    });
+
+    it('reconciles a provisional failure with an authoritative pass', () => {
+      const run = createMockTestRun();
+      const method = createMockTestItem('method:MyClass.testMethod', 'testMethod');
+      const result = {
+        tests: [
+          {
+            apexClass: { name: 'MyClass', fullName: 'MyClass' },
+            methodName: 'testMethod',
+            outcome: 'Fail',
+            runTime: 10
+          }
+        ],
+        summary: {}
+      } as TestResult;
+      const params = {
+        run,
+        testsToRun: [method],
+        methodItems: new Map([['MyClass.testMethod', method]]),
+        classItems: new Map<string, vscode.TestItem>()
+      };
+      updateTestRunResults({ ...params, result, provisional: true });
+      updateTestRunResults({
+        ...params,
+        result: { ...result, tests: result.tests.map(test => ({ ...test, outcome: 'Pass' })) }
+      });
+      expect(run.started).toHaveBeenCalledExactlyOnceWith(method);
+      expect(run.failed).not.toHaveBeenCalled();
+      expect(run.passed).toHaveBeenCalledExactlyOnceWith(method, 10);
+    });
+
     it('should update passed test results', () => {
       const run = createMockTestRun();
       const methodItem = createMockTestItem('method:MyClass.testMethod', 'testMethod');
@@ -191,9 +271,7 @@ describe('testResultProcessor', () => {
         run,
         testsToRun: [],
         methodItems,
-        classItems,
-        codeCoverage: false,
-        concise: false
+        classItems
       });
 
       expect(run.passed).toHaveBeenCalledWith(methodItem, 100);
@@ -229,9 +307,7 @@ describe('testResultProcessor', () => {
         run,
         testsToRun: [],
         methodItems,
-        classItems,
-        codeCoverage: false,
-        concise: false
+        classItems
       });
 
       expect(run.failed).toHaveBeenCalled();
@@ -274,9 +350,7 @@ describe('testResultProcessor', () => {
         run,
         testsToRun: [],
         methodItems,
-        classItems,
-        codeCoverage: false,
-        concise: false
+        classItems
       });
 
       expect(run.failed).toHaveBeenCalled();
@@ -309,7 +383,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 1, passing: 0, failing: 0 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems });
 
       expect(run.skipped).toHaveBeenCalledWith(methodItem);
       expect(run.passed).not.toHaveBeenCalled();
@@ -341,9 +415,7 @@ describe('testResultProcessor', () => {
         run,
         testsToRun: [],
         methodItems,
-        classItems,
-        codeCoverage: false,
-        concise: false
+        classItems
       });
 
       expect(run.passed).toHaveBeenCalledWith(methodItem, 100);
@@ -369,7 +441,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 1, passing: 1, failing: 0 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [methodItem], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [methodItem], methodItems, classItems });
 
       expect(run.passed).toHaveBeenCalledWith(methodItem, 100);
     });
@@ -398,9 +470,7 @@ describe('testResultProcessor', () => {
         run,
         testsToRun: [],
         methodItems,
-        classItems,
-        codeCoverage: false,
-        concise: false
+        classItems
       });
 
       // Unmatched result: no test item to update, so the run records nothing (previously a console.debug).
@@ -415,21 +485,25 @@ describe('testResultProcessor', () => {
 
       const classItems = new Map();
 
-      // Ensure mockFormat returns the expected output for this test
-      mockFormat.mockReturnValueOnce('Mocked HumanReporter Output\nTest Results\n');
-
       const result: TestResult = {
         tests: [],
         summary: { testsRan: 0, passing: 0, failing: 0 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({
+        result,
+        run,
+        testsToRun: [],
+        methodItems,
+        classItems,
+        humanOutput: 'Human-formatted output\nTest Results\n'
+      });
 
       // The output is split by lines and each line is added separately with \r\n
       // So we need to check if any call contains the HumanReporter output
       const outputCalls = (run.appendOutput as VitestMock).mock.calls;
       const allOutput = outputCalls.map(call => call[0]).join('');
-      expect(allOutput).toContain('Mocked HumanReporter Output');
+      expect(allOutput).toBe('Human-formatted output\r\nTest Results\r\n\r\n');
     });
 
     it('should handle empty HumanReporter output', () => {
@@ -439,38 +513,14 @@ describe('testResultProcessor', () => {
 
       const classItems = new Map();
 
-      // Mock HumanReporter to return empty string for this test
-      mockFormat.mockReturnValueOnce('');
-
       const result: TestResult = {
         tests: [],
         summary: { testsRan: 0, passing: 0, failing: 0 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems, humanOutput: '' });
 
       expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining('Test execution completed. Tests ran: 0'));
-    });
-
-    it('should handle code coverage parameter', () => {
-      const run = createMockTestRun();
-
-      const methodItems = new Map();
-
-      const classItems = new Map();
-
-      const result: TestResult = {
-        tests: [],
-        summary: { testsRan: 0, passing: 0, failing: 0 }
-      } as unknown as TestResult;
-
-      // Reset mock to track calls
-      mockFormat.mockClear();
-
-      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems, codeCoverage: true });
-
-      // Verify format was called with correct parameters (codeCoverage = true)
-      expect(mockFormat).toHaveBeenCalledWith(result, true, false);
     });
 
     it('should handle multiple test results', () => {
@@ -505,7 +555,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 2, passing: 1, failing: 1 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems });
 
       expect(run.passed).toHaveBeenCalledWith(method1, 100);
       expect(run.failed).toHaveBeenCalled();
@@ -533,7 +583,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 1, passing: 0, failing: 1 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems });
 
       const failedCall = (run.failed as VitestMock).mock.calls[0];
 
@@ -575,7 +625,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 2, passing: 2, failing: 0 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [classItem], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [classItem], methodItems, classItems });
 
       // Methods should be updated
       expect(run.passed).toHaveBeenCalledWith(method1, 100);
@@ -620,7 +670,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 2, passing: 2, failing: 0 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [suiteItem], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [suiteItem], methodItems, classItems });
 
       // Methods should be updated (found recursively)
       expect(run.passed).toHaveBeenCalledWith(method1, 100);
@@ -666,7 +716,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 2, passing: 1, failing: 1 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [suiteItem], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [suiteItem], methodItems, classItems });
 
       // Methods should be updated
       expect(run.passed).toHaveBeenCalledWith(method1, 100);
@@ -711,7 +761,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 2, passing: 2, failing: 0 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [classItem], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [classItem], methodItems, classItems });
 
       // Methods should be found and updated (via recursive collection)
       expect(run.passed).toHaveBeenCalledWith(method1, 100);
@@ -743,7 +793,7 @@ describe('testResultProcessor', () => {
         summary: { testsRan: 1, passing: 1, failing: 0 }
       } as unknown as TestResult;
 
-      updateTestRunResults({ result, run, testsToRun: [suiteItem], methodItems, classItems, codeCoverage: false });
+      updateTestRunResults({ result, run, testsToRun: [suiteItem], methodItems, classItems });
 
       // Method should be updated (found recursively)
       expect(run.passed).toHaveBeenCalledWith(method1, 100);
@@ -804,8 +854,7 @@ describe('testResultProcessor', () => {
         run,
         testsToRun: [passingSuite, failingSuite],
         methodItems,
-        classItems,
-        codeCoverage: false
+        classItems
       });
 
       // Methods should be updated correctly

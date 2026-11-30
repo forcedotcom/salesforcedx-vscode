@@ -26,6 +26,7 @@ import type {
   HostExit,
   HostReason
 } from '@salesforce/vscode-services-v3-compat/host';
+import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -49,8 +50,8 @@ const reasonsFromExit = (exit: Exit.Exit<void, never>): readonly HostReason<neve
   Exit.isSuccess(exit)
     ? []
     : exit.cause.reasons.map(reason => {
-        if (reason._tag === 'Die') return { _tag: 'Die', defect: reason.defect } as const;
-        if (reason._tag === 'Interrupt') return { _tag: 'Interrupt', fiberId: reason.fiberId } as const;
+        if (Cause.isDieReason(reason)) return { _tag: 'Die', defect: reason.defect } as const;
+        if (Cause.isInterruptReason(reason)) return { _tag: 'Interrupt', fiberId: reason.fiberId } as const;
         return { _tag: 'Fail', error: reason.error } as const;
       });
 

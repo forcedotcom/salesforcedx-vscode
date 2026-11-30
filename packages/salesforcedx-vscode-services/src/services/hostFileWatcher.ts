@@ -70,12 +70,16 @@ export const HostFileWatcherLayer = Layer.effect(
                   onSome: ready => {
                     if (Exit.isSuccess(exit)) return Deferred.succeed(ready, undefined);
                     const watchError = exit.cause.reasons.find(
-                      reason => reason._tag === 'Fail' && reason.error._tag === 'HostFileWatchError'
+                      reason => Cause.isFailReason(reason) && isTagged('HostFileWatchError')(reason.error)
                     );
-                    if (watchError?._tag === 'Fail' && watchError.error._tag === 'HostFileWatchError')
+                    if (
+                      watchError &&
+                      Cause.isFailReason(watchError) &&
+                      isTagged('HostFileWatchError')(watchError.error)
+                    )
                       return Deferred.fail(ready, watchError.error);
                     return exit.cause.reasons.some(
-                      reason => reason._tag === 'Fail' && reason.error._tag === 'HostFileNotFoundError'
+                      reason => Cause.isFailReason(reason) && isTagged('HostFileNotFoundError')(reason.error)
                     )
                       ? Deferred.succeed(ready, undefined)
                       : Deferred.done(ready, exit);

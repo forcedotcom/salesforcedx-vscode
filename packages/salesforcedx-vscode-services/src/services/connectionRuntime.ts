@@ -18,6 +18,7 @@ import {
   TargetOrgRef
 } from '@salesforce/vscode-services/v2';
 import type { ConnectionRuntimeHost, HostExit, HostReason } from '@salesforce/vscode-services-v3-compat/host';
+import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -43,8 +44,8 @@ const encodeReason = <E, D>(
   reason: Exit.Failure<never, E>['cause']['reasons'][number],
   encode: (error: E) => D
 ): HostReason<D> => {
-  if (reason._tag === 'Die') return { _tag: 'Die', defect: reason.defect };
-  if (reason._tag === 'Interrupt') return { _tag: 'Interrupt', fiberId: reason.fiberId };
+  if (Cause.isDieReason(reason)) return { _tag: 'Die', defect: reason.defect };
+  if (Cause.isInterruptReason(reason)) return { _tag: 'Interrupt', fiberId: reason.fiberId };
   // eslint-disable-next-line functional/no-try-statements -- Synchronous foreign codec exceptions cross as their original defect values.
   try {
     return { _tag: 'Fail', error: encode(reason.error) };

@@ -5,9 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
-import { type ApexDiagnostic, type ApexTestResultData, type TestResult } from '@salesforce/apex-node';
 import { type NamedPackageDir } from '@salesforce/core';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { ApexDiagnostic, ApexTestResultData, TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
@@ -47,15 +47,7 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
   const { promptService, channelService, executionName, appendEnded } = yield* getRunCommandContext();
 
   const { codeCoverage, concise, payload, outputDir } = yield* resolveRunInputs(
-    (testService, cc) =>
-      testService.buildAsyncPayload(
-        'RunSpecifiedTests',
-        tests.join(),
-        undefined,
-        undefined,
-        undefined,
-        !cc // the setting enables code coverage, so we need to pass false to disable it
-      ),
+    cc => ({ testLevel: 'RunSpecifiedTests', tests: tests.join(), skipCodeCoverage: !cc }),
     getTempFolder()
   );
 

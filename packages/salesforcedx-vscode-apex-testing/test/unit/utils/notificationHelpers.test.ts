@@ -5,14 +5,13 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { TestResult } from '@salesforce/apex-node';
+import { NotificationModeService, type TestResult } from '@salesforce/vscode-services/v2';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import type { Mock as VitestMock } from 'vitest';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
-import { NotificationModeService } from '@salesforce/vscode-services/v2';
 import { messages } from '../../../src/messages/i18n';
 import { showRunOutcomeNotification } from '../../../src/utils/notificationHelpers';
 

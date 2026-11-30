@@ -12,6 +12,7 @@ import { SimpleLogRecordProcessor } from '@opentelemetry/sdk-logs';
 import { ConsoleSpanExporter, type ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { Global } from '@salesforce/core/global';
 import type { SdkLayerConfig } from '@salesforce/vscode-services/v2';
+import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
@@ -182,7 +183,7 @@ export const NodeSdkLayerFor = ({
       getLocalTracesEnabled()
         ? OtlpLogger.layer({
             // OTLPTraceExporter reads OTEL_EXPORTER_OTLP_ENDPOINT internally; OtlpLogger does not, so we resolve it here
-            url: `${process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? 'http://localhost:4318'}/v1/logs`,
+            url: `${Config.String('OTEL_EXPORTER_OTLP_ENDPOINT').pipe(Config.withDefault('http://localhost:4318'), Effect.runSync)}/v1/logs`,
             resource: { serviceName: extensionName, serviceVersion: extensionVersion }
           }).pipe(
             Layer.provide(FetchHttpClient.layer),

@@ -13,6 +13,7 @@ type CommandNotificationKey =
 export type SuccessOnlyCommandKey =
   | 'SFDX: Remove Trace Flag for Current User'
   | 'SFDX: Remove Trace Flag'
+  | 'SFDX: Edit Debug Level Categories'
   | 'SFDX: Remove Debug Level';
 
 export type ProgressAndSuccessCommandKey = Exclude<CommandNotificationKey, SuccessOnlyCommandKey>;

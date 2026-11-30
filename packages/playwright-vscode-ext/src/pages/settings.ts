@@ -14,6 +14,7 @@ import {
   INSTANCE_URL_KEY,
   SESSION_CONTEXT_KEY
 } from '../constants';
+import { getEnvironmentVariable } from '../utils/environment';
 import { focusMonacoInput } from '../utils/focusMonacoInput';
 import {
   waitForVSCodeWorkbench,
@@ -190,7 +191,7 @@ export const upsertSettings = async (
   if (scalarSettings.length === 0) return;
 
   await openSettingsUI(page);
-  const debugAria = process.env.E2E_ARIA_DEBUG === '1';
+  const debugAria = getEnvironmentVariable('E2E_ARIA_DEBUG') === '1';
 
   for (const [id, value] of scalarSettings) {
     if (typeof value !== 'string') continue;

@@ -67,6 +67,10 @@ export class TraceFlagService extends Context.Service<
       payload: CreateDebugLevelPayload
     ) => Effect.Effect<string, ConnectionError | DebugLevelCreateError>;
     readonly deleteDebugLevel: (id: string) => Effect.Effect<void, ConnectionError | DebugLevelDeleteError>;
+    readonly updateDebugLevel: (
+      id: string,
+      payload: Partial<CreateDebugLevelPayload>
+    ) => Effect.Effect<void, ConnectionError | TraceFlagUpdateError>;
     readonly getUserId: () => Effect.Effect<string, UserIdNotFoundError>;
     readonly traceFlagsChanged: PubSub.PubSub<TraceFlagItem[]>;
   }

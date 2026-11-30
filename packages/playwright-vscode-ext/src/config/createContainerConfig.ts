@@ -7,6 +7,7 @@
 
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 import * as path from 'node:path';
+import { getEnvironmentVariable } from '../utils/environment';
 
 /**
  * Place a results folder under the orchestrator's current phase (CB_PHASE, e.g. `no-org`). Each phase
@@ -15,8 +16,10 @@ import * as path from 'node:path';
  * so Playwright's defaults apply. Resolved against the cwd (the package root under `npm run -w`)
  * because Playwright resolves relative paths against the config's directory instead.
  */
-const phaseFolder = (folder: string): string | undefined =>
-  process.env.CB_PHASE ? path.resolve(folder, process.env.CB_PHASE) : undefined;
+const phaseFolder = (folder: string): string | undefined => {
+  const phase = getEnvironmentVariable('CB_PHASE');
+  return phase ? path.resolve(folder, phase) : undefined;
+};
 
 /**
  * Build the `grep` value from CB_GREP. A malformed regex would otherwise throw at config load and break
@@ -41,7 +44,7 @@ const parseMaxFailures = (value: string | undefined): number => {
     const parsed = Number(value);
     if (Number.isFinite(parsed)) return parsed;
   }
-  return process.env.CI ? 3 : 0;
+  return getEnvironmentVariable('CI') ? 3 : 0;
 };
 
 type ContainerConfigOptions = {
@@ -78,12 +81,12 @@ export const createContainerConfig = (options: ContainerConfigOptions) =>
     // orchestrator forwards it through `npm run … -w <pkg>` → wireit, which does NOT shell-quote
     // forwarded args — a value with spaces or a `|` alternation (e.g. two spec titles) would be split
     // and mis-parsed. An env var travels intact through spawnSync's `env`, so any title regex works.
-    grep: parseGrep(process.env.CB_GREP),
+    grep: parseGrep(getEnvironmentVariable('CB_GREP')),
     fullyParallel: options.fullyParallel ?? false,
-    forbidOnly: !!process.env.CI,
+    forbidOnly: !!getEnvironmentVariable('CI'),
     workers: options.workers ?? 1,
     outputDir: phaseFolder('test-results'),
-    reporter: process.env.CI
+    reporter: getEnvironmentVariable('CI')
       ? [
           ['html', { open: 'never', outputFolder: phaseFolder('playwright-report') }],
           ['line'],
@@ -92,10 +95,10 @@ export const createContainerConfig = (options: ContainerConfigOptions) =>
       : [['html', { open: 'never', outputFolder: phaseFolder('playwright-report') }], ['list']],
     use: {
       viewport: { width: 1920, height: 1080 },
-      baseURL: process.env.CODE_BUILDER_URL ?? 'http://localhost:8123',
-      trace: { mode: process.env.CI ? 'on' : 'on-first-retry', screenshots: false },
+      baseURL: getEnvironmentVariable('CODE_BUILDER_URL') ?? 'http://localhost:8123',
+      trace: { mode: getEnvironmentVariable('CI') ? 'on' : 'on-first-retry', screenshots: false },
       screenshot: 'off',
-      video: process.env.CI ? 'on' : 'retain-on-failure',
+      video: getEnvironmentVariable('CI') ? 'on' : 'retain-on-failure',
       actionTimeout: 15_000,
       navigationTimeout: 30_000,
       permissions: ['clipboard-read', 'clipboard-write'],
@@ -108,18 +111,18 @@ export const createContainerConfig = (options: ContainerConfigOptions) =>
         ]
       }
     },
-    timeout: process.env.DEBUG_MODE ? 0 : (options.timeout ?? 360 * 1000),
+    timeout: getEnvironmentVariable('DEBUG_MODE') ? 0 : (options.timeout ?? 360 * 1000),
     // Cap failures in CI so a broadly-broken run stops fast — EXCEPT when CB_MAX_FAILURES is set
     // (0 = no cap), which the sharded per-package workflow uses to get a true pass/fail count for the
     // whole package instead of aborting at the 3rd failure and marking the rest "did not run".
-    maxFailures: parseMaxFailures(process.env.CB_MAX_FAILURES),
+    maxFailures: parseMaxFailures(getEnvironmentVariable('CB_MAX_FAILURES')),
     projects: [
       {
         name: 'chromium',
         use: { ...devices['Desktop Chrome'] },
         // Unlike web mode, retries are CI-only: a local flake against the shared container is more
         // likely a real timing bug worth seeing immediately than a transient network hiccup.
-        retries: process.env.E2E_NO_RETRIES ? 0 : process.env.CI ? 2 : 0,
+        retries: getEnvironmentVariable('E2E_NO_RETRIES') ? 0 : getEnvironmentVariable('CI') ? 2 : 0,
         snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/chromium/{arg}{ext}',
         ...(options.testMatch === undefined ? {} : { testMatch: options.testMatch })
       }

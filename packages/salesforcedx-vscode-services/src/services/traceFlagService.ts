@@ -348,6 +348,20 @@ export const TraceFlagServiceLayer = Layer.effect(
         );
         yield* refreshFlags();
       }, operations.run),
+      updateDebugLevel: Effect.fn('TraceFlagService.updateDebugLevel')(function* (
+        id: string,
+        payload: Partial<CreateDebugLevelPayload>
+      ) {
+        const connection = yield* connections.getConnection();
+        yield* toolingWrite(
+          () => connection.tooling.update('DebugLevel', { Id: id, ...payload }),
+          cause =>
+            new TraceFlagUpdateError({
+              message: `Failed to update debug level: ${unknownToErrorCause(cause).cause.message}`,
+              cause
+            })
+        );
+      }, operations.run),
       ensureTraceFlag: Effect.fn('TraceFlagService.ensureTraceFlag')(function* (
         userId: string,
         duration: Duration.Input = Duration.minutes(30),

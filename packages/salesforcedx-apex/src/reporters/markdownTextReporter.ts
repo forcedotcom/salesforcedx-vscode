@@ -102,8 +102,8 @@ export const getTestNameInfo = (test: ApexTestResultData) => {
   const className = test.apexClass?.name ?? 'Unknown';
   const namespacePrefix = test.apexClass?.namespacePrefix;
   const fullClassName = namespacePrefix ? `${namespacePrefix}.${className}` : className;
-  const methodName = test.methodName ?? 'Unknown';
-  const testName = `${fullClassName}.${methodName}`;
+  const methodName = test.methodName;
+  const testName = methodName ? `${fullClassName}.${methodName}` : fullClassName;
   return { className, namespacePrefix, fullClassName, methodName, testName };
 };
 

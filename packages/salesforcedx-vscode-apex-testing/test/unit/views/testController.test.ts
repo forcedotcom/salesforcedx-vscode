@@ -90,6 +90,7 @@ vi.mock('../../../src/services/extensionProvider', async () => {
   const mockServicesApi = {
     v2: {
       services: {
+        ApexTestService: V2.ApexTestService,
         ConnectionService: V2.ConnectionService,
         FsService: V2.FsService,
         ChannelService: V2.ChannelService,
@@ -108,7 +109,37 @@ vi.mock('../../../src/services/extensionProvider', async () => {
     getServicesApi: EffectLib.succeed(mockServicesApi)
   } as never);
   let mockTargetOrgRef: any;
+  const Stream = await import('effect/Stream');
+  const SchemaLib = await import('effect/Schema');
+  const Apex = await import('@salesforce/apex-node/effect');
   const serviceValuesLayer = Layer.mergeAll(
+    Layer.succeed(V2.ApexTestService, {
+      writeResultFiles: () => EffectLib.void,
+      retrieveAllSuites: () => EffectLib.tryPromise(() => mockTestServiceMethods.retrieveAllSuites()),
+      getTestsInSuite: (name: string) => EffectLib.tryPromise(() => mockTestServiceMethods.getTestsInSuite(name)),
+      buildAsyncPayload: (options: V2.BuildAsyncPayloadOptions) =>
+        EffectLib.tryPromise(() =>
+          mockTestServiceMethods.buildAsyncPayload(
+            options.testLevel,
+            options.tests,
+            options.classNames,
+            options.suiteNames,
+            options.category,
+            options.skipCodeCoverage
+          )
+        ),
+      runTestAsynchronous: (payload: V2.AsyncTestOptions, coverage: boolean) =>
+        EffectLib.succeed({
+          stream: Stream.fromEffect(
+            EffectLib.tryPromise(() => mockTestServiceMethods.runTestAsynchronous(payload, coverage))
+          ).pipe(Stream.map(snapshot => ({ _tag: 'Result', snapshot })))
+        }),
+      formatHumanReport: () => EffectLib.succeed('Formatted test report'),
+      readTestResult: (uri: URI) =>
+        mockReadFile().pipe(
+          EffectLib.flatMap(SchemaLib.decodeUnknownEffect(SchemaLib.fromJsonString(Apex.TestResultSchema)))
+        )
+    } as never),
     Layer.succeed(V2.ConnectionService, MockConnectionService as never),
     Layer.succeed(V2.FsService, mockFsService as never),
     Layer.succeed(V2.ChannelService, mockChannelService as never),
@@ -331,6 +362,10 @@ const mockTestItem = {
 } as unknown as vscode.TestItem;
 
 const mockTestRun = {
+  token: {
+    isCancellationRequested: false,
+    onCancellationRequested: () => ({ dispose: vi.fn() })
+  },
   started: vi.fn(),
   passed: vi.fn(),
   failed: vi.fn(),
@@ -482,7 +517,7 @@ describe('ApexTestController', () => {
   describe('run profile handlers (workspace-first vs all-org)', () => {
     const cancellationToken = {
       isCancellationRequested: false,
-      onCancellationRequested: { dispose: vi.fn() }
+      onCancellationRequested: () => ({ dispose: vi.fn() })
     } as unknown as vscode.CancellationToken;
 
     let getTestResultsFolderSpy: VitestMockInstance<typeof pathHelpers.getTestResultsFolder>;

@@ -43,7 +43,7 @@ function* formatJUnitPropertyChunkIterable(testResult: TestResult): Generator<st
 
 function* formatJUnitTestCaseChunkIterable(tests: ApexTestResultData[]): Generator<string, void> {
   for (const test of tests) {
-    yield `${tab}${tab}<testcase name="${escapeXml(test.methodName)}" classname="${escapeXml(test.apexClass.fullName)}" time="${msToSecond(test.runTime)}">\n`;
+    yield `${tab}${tab}<testcase name="${escapeXml(test.methodName ?? test.apexClass.fullName)}" classname="${escapeXml(test.apexClass.fullName)}" time="${msToSecond(test.runTime)}">\n`;
     if (test.outcome === 'Fail' || test.outcome === 'CompileFail') {
       yield `${tab}${tab}${tab}<failure message="${escapeXml(test.message ?? '')}">`;
       if (test.stackTrace) yield xmlCdata(test.stackTrace);

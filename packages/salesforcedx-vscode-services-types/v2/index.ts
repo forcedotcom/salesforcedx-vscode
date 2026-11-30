@@ -81,6 +81,17 @@ export {
   UserIdNotFoundError
 } from './traceFlagErrors.js';
 export { ApexLogService, ApexLogListItem, ApexLogBodyFetchError, type ListLogsOptions } from './apexLogService.js';
+export { ApexTestService } from './apexTestService.js';
+export type {
+  AsyncTestOptions,
+  AsyncTestProgress,
+  BuildAsyncPayloadOptions,
+  TestResult,
+  TestSuite,
+  OutputFormat,
+  TestSortOrder
+} from '@salesforce/apex-node/effect';
+export type { ApexDiagnostic, ApexTestResultData } from '@salesforce/apex-node';
 export {
   ExecuteAnonymousService,
   ExecuteAnonymousError,

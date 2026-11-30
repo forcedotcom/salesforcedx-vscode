@@ -145,9 +145,11 @@
         "Id": { "$ref": "#/$defs/ApexTestQueueItemId" },
         "Status": { "$ref": "#/$defs/ApexTestQueueItemStatus" },
         "ApexClassId": { "anyOf": [{ "$ref": "#/$defs/ApexClassId" }, { "type": "null" }] },
-        "TestRunResultId": { "$ref": "#/$defs/AsyncApexJobId" }
+        "TestRunResultId": {
+          "anyOf": [{ "type": "string", "pattern": "^(?:[A-Za-z0-9]{15}|[A-Za-z0-9]{18})$" }, { "type": "null" }]
+        }
       },
-      "required": ["Id", "Status", "ApexClassId", "TestRunResultId"],
+      "required": ["Id", "Status", "ApexClassId"],
       "additionalProperties": false
     },
     "ApexTestQueueItem": {
@@ -278,7 +280,7 @@
         "stackTrace": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "message": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "asyncApexJobId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
-        "methodName": { "type": "string" },
+        "methodName": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "outcome": { "$ref": "#/$defs/ApexTestResultOutcome" },
         "apexLogId": { "anyOf": [{ "$ref": "#/$defs/ApexLogId" }, { "type": "null" }, { "type": "null" }] },
         "apexClass": {
@@ -303,7 +305,7 @@
         "diagnostic": { "anyOf": [{ "$ref": "#/$defs/ApexDiagnostic" }, { "type": "null" }] },
         "category": { "anyOf": [{ "type": "string", "enum": ["Apex", "Flow"] }, { "type": "null" }] }
       },
-      "required": ["methodName", "outcome", "apexClass", "runTime", "fullName"],
+      "required": ["outcome", "apexClass", "runTime", "fullName"],
       "additionalProperties": false
     },
     "ApexTestResultDataRaw": {
@@ -316,7 +318,7 @@
         "stackTrace": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "message": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "asyncApexJobId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
-        "methodName": { "type": "string" },
+        "methodName": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "outcome": { "$ref": "#/$defs/ApexTestResultOutcome" },
         "apexLogId": { "anyOf": [{ "$ref": "#/$defs/ApexLogId" }, { "type": "null" }, { "type": "null" }] },
         "apexClass": {
@@ -342,7 +344,7 @@
         "category": { "anyOf": [{ "type": "string", "enum": ["Apex", "Flow"] }, { "type": "null" }] },
         "isTestSetup": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] }
       },
-      "required": ["methodName", "outcome", "apexClass", "runTime", "fullName"],
+      "required": ["outcome", "apexClass", "runTime", "fullName"],
       "additionalProperties": false
     },
     "ApexTestRunResultStatus": {
@@ -595,7 +597,17 @@
         "_tag": { "type": "string", "enum": ["Progress"] },
         "status": {
           "type": "string",
-          "enum": ["Queued", "Processing", "Aborted", "Failed", "Completed", "Passed", "Skipped"]
+          "enum": [
+            "Holding",
+            "Queued",
+            "Preparing",
+            "Processing",
+            "Aborted",
+            "Failed",
+            "Completed",
+            "Passed",
+            "Skipped"
+          ]
         },
         "classesCompleted": {
           "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
@@ -617,7 +629,17 @@
           "properties": {
             "status": {
               "type": "string",
-              "enum": ["Queued", "Processing", "Aborted", "Failed", "Completed", "Passed", "Skipped"]
+              "enum": [
+                "Holding",
+                "Queued",
+                "Preparing",
+                "Processing",
+                "Aborted",
+                "Failed",
+                "Completed",
+                "Passed",
+                "Skipped"
+              ]
             },
             "classesCompleted": {
               "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]

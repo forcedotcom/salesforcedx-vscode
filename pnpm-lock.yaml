@@ -1221,9 +1221,6 @@ importers:
 
   packages/salesforcedx-vscode-apex-testing:
     dependencies:
-      '@salesforce/apex-node':
-        specifier: workspace:*
-        version: link:../salesforcedx-apex
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
@@ -1243,6 +1240,9 @@ importers:
         specifier: ^3.1.0
         version: 3.2.0
     devDependencies:
+      '@salesforce/apex-node':
+        specifier: workspace:*
+        version: link:../salesforcedx-apex
       '@salesforce/core':
         specifier: ^9.6.0
         version: 9.6.0
@@ -1633,6 +1633,9 @@ importers:
       '@opentelemetry/sdk-trace-web':
         specifier: 2.8.0
         version: 2.8.0(@opentelemetry/api@1.9.1)
+      '@salesforce/apex-node':
+        specifier: '*'
+        version: link:../salesforcedx-apex
       '@salesforce/core':
         specifier: ^9.6.0
         version: 9.6.0

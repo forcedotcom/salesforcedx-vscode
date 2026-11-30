@@ -14,6 +14,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import { getEnvironmentVariable } from '../utils/environment';
 
 export const execAsync = promisify(exec);
 export const env = { ...process.env, NO_COLOR: '1' };
@@ -129,7 +130,7 @@ export const tryUseExistingOrg = async (orgAlias: string): Promise<OrgAuthResult
 
 /** Check if running in CI, throw error if org not found */
 export const requireOrgInCI = (orgAlias: string): void => {
-  if (process.env.CI) {
+  if (getEnvironmentVariable('CI')) {
     throw new Error(`Scratch org with alias ${orgAlias} not found.`);
   }
   console.warn(`Scratch org with alias ${orgAlias} not found. Will create a new one.`);

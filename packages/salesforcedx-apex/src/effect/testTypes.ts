@@ -27,7 +27,7 @@ export const TestLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInO
 /** Test implementation category. */
 export const TestCategorySchema = Schema.Literals(['Apex', 'Flow']);
 
-const ResultFormatSchema = Schema.Literals(['junit', 'tap', 'json', 'human', 'markdown', 'text']).annotate({
+export const ResultFormatSchema = Schema.Literals(['junit', 'tap', 'json', 'human', 'markdown', 'text']).annotate({
   identifier: 'ResultFormat'
 });
 
@@ -71,7 +71,7 @@ const ApexTestResultDataFields = {
   /** AsyncApexJob for async Apex runs; absent for synchronous and Flow tests. */
   asyncApexJobId: Schema.optional(TestRunIdString),
   /** The name of the test method. */
-  methodName: Schema.String,
+  methodName: Schema.optional(Schema.String),
   /** The result of the test. */
   outcome: ApexTestResultOutcomeSchema,
   /** Apex log ID, or null when debug logging is disabled; absent for Flow tests. */
@@ -167,3 +167,36 @@ export const TestResultRawSchema = Schema.Struct({
   tests: Schema.Array(ApexTestResultDataRawSchema).pipe(Schema.mutable),
   codecoverage: Schema.Array(CodeCoverageResultSchema).pipe(Schema.mutable, Schema.optional)
 }).annotate({ identifier: 'TestResultRaw' });
+
+export const FlowTestResultRecordSchema = Schema.Struct({
+  Id: FlowTestResultIdString,
+  // This projection is queried with ApexTestQueueItemId IN (...), excluding null references.
+  ApexTestQueueItemId: ApexTestQueueItemIdString,
+  Result: Schema.Literals(['Pass', 'Fail', 'Error', 'Skip']).pipe(Schema.NullOr, Schema.optional),
+  FlowTest: Schema.Struct({ DeveloperName: Schema.String }),
+  FlowDefinition: Schema.Struct({
+    DeveloperName: Schema.String,
+    NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
+  }),
+  TestStartDateTime: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  TestEndDateTime: Schema.String.pipe(Schema.NullOr, Schema.optional)
+}).annotate({ identifier: 'FlowTestResultRecord' });
+
+export const ApexTestResultQueryRecordSchema = Schema.Struct({
+  Id: ApexTestResultIdString,
+  QueueItemId: ApexTestQueueItemIdString,
+  StackTrace: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  Message: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  RunTime: Schema.NullOr(Schema.Int).annotate({ description: 'Test method execution time in milliseconds.' }),
+  TestTimestamp: Schema.optional(Schema.String),
+  AsyncApexJobId: TestRunIdString.pipe(Schema.NullOr, Schema.optional),
+  MethodName: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  Outcome: ApexTestResultOutcomeSchema,
+  ApexLogId: Schema.NullOr(ApexLogIdString),
+  IsTestSetup: Schema.optional(Schema.Boolean),
+  ApexClass: Schema.Struct({
+    Id: Schema.optional(ApexClassIdString),
+    Name: Schema.String,
+    NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
+  })
+}).annotate({ identifier: 'ApexTestResultQueryRecord' });

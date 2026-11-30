@@ -114,7 +114,7 @@ export class JUnitFormatTransformer extends Readable {
     const testCases = this.testResult.tests;
 
     for (const testCase of testCases) {
-      const methodName = JUnitFormatTransformer.xmlEscape(testCase.methodName);
+      const methodName = JUnitFormatTransformer.xmlEscape(testCase.methodName ?? testCase.apexClass.fullName);
       this.pushToBuffer(
         `${tab}${tab}<testcase name="${methodName}" classname="${
           testCase.apexClass.fullName

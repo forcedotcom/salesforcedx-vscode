@@ -28,7 +28,6 @@
     "Other"
   ],
   "dependencies": {
-    "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
@@ -37,6 +36,7 @@
     "@salesforce/vscode-services": "*"
   },
   "devDependencies": {
+    "@salesforce/apex-node": "workspace:*",
     "@salesforce/core": "^9.6.0",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "@salesforce/source-deploy-retrieve": "^13.14.1",

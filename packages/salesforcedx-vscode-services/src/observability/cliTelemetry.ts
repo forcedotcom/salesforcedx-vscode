@@ -45,7 +45,10 @@ const fetchCliIdFromCli = () => {
   );
 };
 
-const cliIdEffect = process.env.ESBUILD_PLATFORM === 'web' ? Effect.succeed(Option.none<CliId>()) : fetchCliIdFromCli();
+const cliIdEffect =
+  // Esbuild removes the Node-only CLI invocation from the web bundle.
+  // @effect-diagnostics-next-line effect/processEnv:off
+  process.env.ESBUILD_PLATFORM === 'web' ? Effect.succeed(Option.none<CliId>()) : fetchCliIdFromCli();
 
 // memo wrapper built once at module scope; the inner sf telemetry effect runs at most once per session and is shared across all getCliId() calls
 const cachedCliId = cliIdEffect.pipe(Effect.cached, Effect.runSync);

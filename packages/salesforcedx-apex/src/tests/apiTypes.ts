@@ -338,7 +338,7 @@ export type ApexTestQueueItemRecord = {
   /**
    * The ID of the associated ApexTestRunResult object
    */
-  TestRunResultId: string;
+  TestRunResultId?: string;
 };
 
 export type ApexTestQueueItem = {
@@ -368,7 +368,7 @@ export type ApexTestResultData = {
   /**
    * The name of the test method.
    */
-  methodName: string;
+  methodName?: string;
   /**
    * The result of the test
    */

@@ -1218,6 +1218,13 @@ export default [
     }
   },
   {
+    // Declaration generation uses the repository's shared TypeScript build dependency.
+    files: ['packages/salesforcedx-vscode-services-types/scripts/generateEntry.mts'],
+    rules: {
+      'import/no-extraneous-dependencies': ['error', { packageDir: import.meta.dirname, devDependencies: true }]
+    }
+  },
+  {
     files: ['packages/salesforcedx-apex/src/effect/**/*.ts'],
     rules: {
       // The nested package.json selects ESM; dependencies belong to the owning Apex package.

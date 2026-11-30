@@ -12,11 +12,11 @@ import * as Ref from 'effect/Ref';
 
 /** Retain mixed cleanup Causes in order; only pure shutdown interruption is ignored. */
 export const finalizerFailureCause = <E>(cause: Cause.Cause<E>): Cause.Cause<never> =>
-  cause.reasons.every(reason => reason._tag === 'Interrupt')
+  cause.reasons.every(Cause.isInterruptReason)
     ? Cause.empty
     : Cause.fromReasons(
         cause.reasons.map(reason =>
-          reason._tag === 'Fail'
+          Cause.isFailReason(reason)
             ? Cause.makeDieReason(reason.error).annotate(Context.makeUnsafe(reason.annotations))
             : reason
         )

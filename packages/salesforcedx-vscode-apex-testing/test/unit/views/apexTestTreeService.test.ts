@@ -5,20 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-// retrieveSuites builds `new TestService(connection)` in-body (connection from
-// ConnectionService.getConnection). Mock the constructor to return a controllable instance (default: no
-// suites). retrieveAllSuites failures are recovered inside retrieveSuites.
-let activeTestService: unknown = { retrieveAllSuites: () => Promise.resolve([]) };
-vi.mock('@salesforce/apex-node', async () => ({
-  ...(await vi.importActual<typeof ApexNode>('@salesforce/apex-node')),
-  TestService: vi.fn().mockImplementation(
-    // Vitest constructor mocks must use a constructable function.
-    // eslint-disable-next-line prefer-arrow/prefer-arrow-functions
-    function () {
-      return activeTestService;
-    }
-  )
-}));
+let activeTestService: Partial<TestService> = { retrieveAllSuites: () => Promise.resolve([]) };
 
 // discoverTests is a module-level Effect; the dedup tests count body runs via clearTree, so a
 // trivially-succeeding discovery keeps the body cheap. The mock returns an Effect (consumed via yield*).
@@ -55,12 +42,14 @@ let mockOrgInfo: typeof DefaultOrgInfoSchema.Type = {
 let mockClassNameToUri = new Map<string, URI>();
 let resolvedCatalogReferences: readonly { type: string; fullName: string }[] = [];
 import type { Mock as VitestMock } from 'vitest';
-import type * as ApexNode from '@salesforce/apex-node';
+import type { TestService } from '@salesforce/apex-node';
+import { TestResultSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Stream from 'effect/Stream';
+import * as Schema from 'effect/Schema';
 import * as Layer from 'effect/Layer';
 import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
@@ -70,6 +59,7 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import {
+  ApexTestService,
   ConnectionService,
   type DefaultOrgInfoSchema,
   FsService,
@@ -116,6 +106,7 @@ let queryImpl: () => Effect.Effect<unknown, unknown> = () => Effect.succeed({ to
 const mockServicesApi = {
   v2: {
     services: {
+      ApexTestService,
       SettingsService,
       ConnectionService,
       QueryService,
@@ -136,6 +127,14 @@ const defaultFsService = {
 } as unknown as FsService['Service'];
 const serviceLayers = (fsService: FsService['Service'] = defaultFsService) =>
   Layer.mergeAll(
+    Layer.succeed(ApexTestService, {
+      retrieveAllSuites: () => Effect.tryPromise(() => activeTestService.retrieveAllSuites!()),
+      getTestsInSuite: (name: string) => Effect.tryPromise(() => activeTestService.getTestsInSuite!(name)),
+      readTestResult: (uri: URI) =>
+        fsService
+          .readFile(uri)
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TestResultSchema))))
+    } as unknown as ApexTestService['Service']),
     Layer.succeed(SettingsService, mockSettingsService as unknown as SettingsService['Service']),
     Layer.succeed(ConnectionService, mockConnectionService as unknown as ConnectionService['Service']),
     Layer.succeed(QueryService, {

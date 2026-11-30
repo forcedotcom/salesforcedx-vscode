@@ -19,9 +19,12 @@ vi.mock('../../../src/services/extensionProvider', async () => {
   const Layer = await vi.importActual<typeof LayerModule>('effect/Layer');
   const ManagedRuntime = await vi.importActual<typeof ManagedRuntimeModule>('effect/ManagedRuntime');
   const { ExtensionProviderService } = await vi.importActual<typeof EffectExtUtils>('@salesforce/effect-ext-utils');
-  const { FsService, ChannelService, SettingsService } = await import('@salesforce/vscode-services/v2');
+  const { ApexTestService, FsService, ChannelService, SettingsService } =
+    await import('@salesforce/vscode-services/v2');
   const vscodeApi = await import('vscode');
   const { URI: VscodeUri } = await import('vscode-uri');
+  const Apex = await import('@salesforce/apex-node/effect');
+  const Stream = await import('effect/Stream');
 
   const mockFsWrite = (pathOrUri: unknown, _content: string) =>
     Effect.promise(async () => {
@@ -73,10 +76,23 @@ vi.mock('../../../src/services/extensionProvider', async () => {
 
   const mockServicesApi = {
     v2: {
-      services: { FsService, ChannelService, SettingsService }
+      services: { ApexTestService, FsService, ChannelService, SettingsService }
     }
   };
   const MockAllServicesLayer = Layer.mergeAll(
+    Layer.succeed(ApexTestService, {
+      writeResultFiles: (result, outputDir, config, options) =>
+        Apex.writeResultFiles(result, { ...config, dirPath: outputDir.path }, options).pipe(
+          Effect.provideService(Apex.FileOutput, {
+            createDirectory: () => Effect.void,
+            writeFile: (dir, name, content) =>
+              Stream.runCollect(content).pipe(
+                Effect.flatMap(chunks => mockFsWrite(`${dir}/${name}`, chunks.join(''))),
+                Effect.as(`${dir}/${name}`)
+              )
+          })
+        )
+    } as typeof ApexTestService.Service),
     Layer.succeed(ExtensionProviderService, {
       getServicesApi: Effect.succeed(mockServicesApi)
     } as never),
@@ -97,7 +113,8 @@ import type * as EffectExtUtils from '@salesforce/effect-ext-utils';
 import type * as EffectModule from 'effect/Effect';
 import type * as LayerModule from 'effect/Layer';
 import type * as ManagedRuntimeModule from 'effect/ManagedRuntime';
-import { type TestResult, MarkdownTextFormatTransformer } from '@salesforce/apex-node';
+import { MarkdownTextFormatTransformer } from '@salesforce/apex-node';
+import type { TestResult } from '@salesforce/vscode-services/v2';
 import { Global } from '@salesforce/core';
 import * as path from 'node:path';
 import * as vscode from 'vscode';

@@ -55,8 +55,11 @@ describe('@salesforce/apex-node public API', () => {
       'HumanReporter',
       'JUnitReporter',
       'LogService',
+      'ResultFormatSchema',
       'TapReporter',
-      'TestService'
+      'TestLevelSchema',
+      'TestService',
+      'readAsyncTestResults'
     ]);
   });
 
@@ -108,6 +111,7 @@ describe('@salesforce/apex-node public API', () => {
       'IstanbulReports',
       'ListLogsOptionsSchema',
       'LogStreamEventSchema',
+      'NodeFileOutputLayer',
       'PartialResultFilesError',
       'PerClassCoverageSchema',
       'QueryPageSchema',
@@ -144,6 +148,7 @@ describe('@salesforce/apex-node public API', () => {
       'getTestsInSuite',
       'listLogs',
       'retrieveAllSuites',
+      'retrieveSuiteId',
       'runTestAsynchronous',
       'runTestSynchronous',
       'streamLogs',

@@ -74,7 +74,9 @@ export const ServiceOperationsLayer = Layer.effect(
                   Cause.combine(
                     waiting.cause,
                     Cause.fromReasons(
-                      Exit.isFailure(stopped) ? stopped.cause.reasons.filter(reason => reason._tag !== 'Interrupt') : []
+                      Exit.isFailure(stopped)
+                        ? stopped.cause.reasons.filter(reason => !Cause.isInterruptReason(reason))
+                        : []
                     )
                   )
                 );

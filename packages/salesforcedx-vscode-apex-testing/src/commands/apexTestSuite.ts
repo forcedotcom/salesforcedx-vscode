@@ -6,7 +6,6 @@
  */
 
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
-import { TestService } from '@salesforce/apex-node';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
@@ -232,7 +231,7 @@ const gatherEditOptions = Effect.fn('apexTestSuite.gatherEditOptions')(function*
   return { suitename, toAdd, toRemove };
 });
 
-/** Build (or extend) a suite via the apex-node TestService, with cancellable progress + completion sentinel. */
+/** Build (or extend) a suite through services, with cancellable progress + completion sentinel. */
 const buildSuite = Effect.fn('apexTestSuite.buildSuite')(function* (
   options: ApexTestSuiteOptions,
   executionNameKey: MessageKey,
@@ -248,10 +247,10 @@ const buildSuite = Effect.fn('apexTestSuite.buildSuite')(function* (
   yield* Effect.all({
     promptService: api.v2.services.PromptService,
     progressLocation: notificationMode.getProgressLocation(command),
-    connection: api.v2.services.ConnectionService.use(service => service.getConnection())
+    apexTests: api.v2.services.ApexTestService
   }).pipe(
-    Effect.flatMap(({ promptService, progressLocation, connection }) =>
-      Effect.promise(() => new TestService(connection).buildSuite(options.suitename, options.tests)).pipe(
+    Effect.flatMap(({ promptService, progressLocation, apexTests }) =>
+      apexTests.buildSuite(options.suitename, options.tests).pipe(
         Effect.tapError(() => appendEnded),
         Effect.tap(() => appendEnded),
         promptService.withCancellableProgress(executionName, progressLocation)
@@ -291,7 +290,7 @@ const applyEdits = Effect.fn('apexTestSuite.applyEdits')(function* (
       Effect.all(
         [
           toAdd.length > 0
-            ? Effect.promise(() => new TestService(connection).buildSuite(suitename, toAdd))
+            ? api.v2.services.ApexTestService.use(service => service.buildSuite(suitename, toAdd))
             : Effect.void,
           toRemove.length > 0
             ? Effect.flatMap(

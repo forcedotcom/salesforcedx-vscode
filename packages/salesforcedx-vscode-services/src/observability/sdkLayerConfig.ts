@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { SdkLayerConfig } from '@salesforce/vscode-services/v2';
+import * as Config from 'effect/Config';
+import * as Effect from 'effect/Effect';
 import type * as vscode from 'vscode';
 import { type ExtensionContext, ExtensionMode } from 'vscode';
 import { DEFAULT_AI_CONNECTION_STRING } from './appInsights';
@@ -48,7 +50,7 @@ const isLoopbackHttpEndpoint = (endpoint: string | undefined): endpoint is strin
  * Node-only: the web exporter targets a hard-coded connection string and cannot be diverted.
  */
 const resolveLocalIngestionEndpoint = (isDevOrTest: boolean): string | undefined => {
-  const configured = process.env.SF_OTEL_INGESTION_ENDPOINT;
+  const configured = Config.String('SF_OTEL_INGESTION_ENDPOINT').pipe(Config.withDefault(''), Effect.runSync);
   return isDevOrTest ? (isLoopbackHttpEndpoint(configured) ? configured : DEFAULT_LOCAL_INGESTION_ENDPOINT) : undefined;
 };
 
@@ -65,18 +67,20 @@ type ExtensionPackageJSON = {
 export const getSdkLayerConfigFromPackageJSON = (
   packageJSON: ExtensionPackageJSON,
   isDevOrTest = false
-): SdkLayerConfig => ({
-  extensionName: packageJSON.name,
-  extensionVersion: packageJSON.version,
-  o11yEndpoint:
-    isDevOrTest && isLoopbackHttpEndpoint(process.env.O11Y_ENDPOINT)
-      ? process.env.O11Y_ENDPOINT
-      : packageJSON?.o11yUploadEndpoint,
-  productFeatureId: packageJSON?.productFeatureId,
-  enableCustomEventsFromSpans: packageJSON?.enableCustomEventsFromSpans,
-  connectionString: resolveConnectionString(packageJSON, DEFAULT_AI_CONNECTION_STRING),
-  localIngestionEndpoint: resolveLocalIngestionEndpoint(isDevOrTest)
-});
+): SdkLayerConfig => {
+  const o11yEndpoint = isDevOrTest
+    ? Config.String('O11Y_ENDPOINT').pipe(Config.withDefault(''), Effect.runSync)
+    : undefined;
+  return {
+    extensionName: packageJSON.name,
+    extensionVersion: packageJSON.version,
+    o11yEndpoint: isLoopbackHttpEndpoint(o11yEndpoint) ? o11yEndpoint : packageJSON?.o11yUploadEndpoint,
+    productFeatureId: packageJSON?.productFeatureId,
+    enableCustomEventsFromSpans: packageJSON?.enableCustomEventsFromSpans,
+    connectionString: resolveConnectionString(packageJSON, DEFAULT_AI_CONNECTION_STRING),
+    localIngestionEndpoint: resolveLocalIngestionEndpoint(isDevOrTest)
+  };
+};
 
 export const getSdkLayerConfigFromContext = (context: ExtensionContext): SdkLayerConfig =>
   getSdkLayerConfigFromPackageJSON(

@@ -4,7 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { type AsyncTestConfiguration, type AsyncTestArrayConfiguration, type TestService } from '@salesforce/apex-node';
+import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { AsyncTestOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import { isTruthy } from 'effect/Predicate';
 import type * as vscode from 'vscode';
@@ -13,36 +14,23 @@ import { PayloadBuildError, SuiteNameUnresolvedError } from './apexTestExecution
 import { extractSuiteName, getTestName, isMethod, isSuite } from './testItemUtils';
 
 type PayloadBuildResult = {
-  payload: AsyncTestConfiguration | AsyncTestArrayConfiguration;
+  payload: AsyncTestOptions;
   hasSuite: boolean;
   hasClass: boolean;
 };
 
-const buildPayload = (
-  testService: TestService,
-  options: { methods?: string; className?: string; suiteName?: string },
-  skipCodeCoverage: boolean
-) =>
-  testService.buildAsyncPayload(
-    'RunSpecifiedTests',
-    options.methods,
-    options.className,
-    options.suiteName,
-    undefined,
-    skipCodeCoverage
-  );
-
 /**
  * Builds a test execution payload based on the tests to run.
- * Delegates to TestService.buildAsyncPayload which correctly handles namespaces.
+ * Delegates namespace handling to the services API.
  * Fails with SuiteNameUnresolvedError (no resolvable suite name) or PayloadBuildError (no payload produced).
  */
 export const buildTestPayload = Effect.fn('buildTestPayload')(function* (
-  testService: TestService,
   testsToRun: vscode.TestItem[],
   testNames: string[],
   codeCoverage: boolean
 ) {
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const testService = yield* api.v2.services.ApexTestService;
   const skipCodeCoverage = !codeCoverage;
 
   const suites = testsToRun.filter(item => isSuite(item.id));
@@ -51,12 +39,17 @@ export const buildTestPayload = Effect.fn('buildTestPayload')(function* (
   const payloadBuildError = () =>
     new PayloadBuildError({ message: nls.localize('apex_test_payload_build_failed_message') });
 
-  // tryPromise routes an SDK rejection into the typed channel; a resolved-but-empty payload also fails.
+  // Map payload errors to the execution service's localized error.
   const build = (options: { methods?: string; className?: string; suiteName?: string }) =>
-    Effect.tryPromise({
-      try: () => buildPayload(testService, options, skipCodeCoverage),
-      catch: payloadBuildError
-    }).pipe(Effect.filterOrFail(payload => !!payload, payloadBuildError));
+    testService
+      .buildAsyncPayload({
+        testLevel: 'RunSpecifiedTests',
+        tests: options.methods,
+        classNames: options.className,
+        suiteNames: options.suiteName,
+        skipCodeCoverage
+      })
+      .pipe(Effect.mapError(payloadBuildError));
 
   if (allSuites) {
     return yield* Effect.succeed(suites.map(item => extractSuiteName(item.id)).filter(isTruthy)).pipe(

@@ -7,9 +7,10 @@
 
 import type { ToolingTestClass } from '../testDiscovery/schemas';
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
-import { type AsyncTestConfiguration, TestService } from '@salesforce/apex-node';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { BuildAsyncPayloadOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { and, not } from 'effect/Predicate';
 import { window } from 'vscode';
@@ -40,17 +41,17 @@ const selectTests = Effect.fn('apexTestRun.selectTests')(function* () {
   const buildItems = Effect.fn('apexTestRun.selectTests.buildItems')(function* () {
     const suiteAndClassItems = yield* Effect.all(
       {
-        suiteItems: Effect.gen(function* () {
-          const connection = yield* api.v2.services.ConnectionService.use(service => service.getConnection());
-          const suites = yield* Effect.promise(() => new TestService(connection).retrieveAllSuites());
-          return suites.map(
-            (suite): ApexTestQuickPickItem => ({
-              label: suite.TestSuiteName,
-              description: suite.id,
-              type: 'Suite' as const
-            })
-          );
-        }),
+        suiteItems: api.v2.services.ApexTestService.use(service => service.retrieveAllSuites()).pipe(
+          Effect.map(suites =>
+            suites.map(
+              (suite): ApexTestQuickPickItem => ({
+                label: suite.TestSuiteName,
+                description: suite.id,
+                type: 'Suite' as const
+              })
+            )
+          )
+        ),
         classItems: discoverTests().pipe(
           Effect.map(discoveryResult =>
             discoveryResult.classes.filter(isRunnableTestClass).map(
@@ -103,7 +104,7 @@ export const apexTestRun = Effect.fn('apexTestRun')(function* () {
 /** Shared helper: build the payload for a selected quick-pick item, run it with cancellable progress +
  * completion sentinel, and notify success/failure with a single combined toast (success message + an
  * "Open Report" action when report generation succeeded). Returns the TestResult, or undefined when the
- * run produced no usable result (e.g. timeout / no summary). User cancellation fails the fiber with
+ * stream produced no terminal result. User cancellation fails the fiber with
  * UserCancellationError rather than resolving to undefined.
  * Used by the run-tests command palette and the suite-run command. */
 export const runSelectedTests = Effect.fn('runSelectedTests')(function* (selection: ApexTestQuickPickItem) {
@@ -112,8 +113,7 @@ export const runSelectedTests = Effect.fn('runSelectedTests')(function* (selecti
   const { promptService, channelService, executionName, appendEnded } = yield* getRunCommandContext();
 
   if (selection.type === 'Suite') {
-    const connection = yield* api.v2.services.ConnectionService.use(service => service.getConnection());
-    const members = yield* Effect.tryPromise(() => new TestService(connection).getTestsInSuite(selection.label));
+    const members = yield* api.v2.services.ApexTestService.use(service => service.getTestsInSuite(selection.label));
     if (members.length === 0) {
       void window.showErrorMessage(nls.localize('apex_test_suite_empty_message_notification', selection.label));
       return yield* new api.v2.services.UserCancellationError({ message: 'User cancelled' });
@@ -121,7 +121,7 @@ export const runSelectedTests = Effect.fn('runSelectedTests')(function* (selecti
   }
 
   const { codeCoverage, concise, payload, outputDir } = yield* resolveRunInputs(
-    (testService, cc) => buildTestPayload(testService, selection, cc),
+    cc => buildTestPayload(selection, cc),
     getTestResultsFolder()
   );
 
@@ -157,29 +157,16 @@ export const runSelectedTests = Effect.fn('runSelectedTests')(function* (selecti
   );
 });
 
-const buildTestPayload = async (
-  testService: TestService,
-  data: ApexTestQuickPickItem,
-  codeCoverage: boolean
-): Promise<AsyncTestConfiguration> => {
-  const testLevel = 'RunSpecifiedTests';
-  switch (data.type) {
-    case 'Class':
-      return await testService.buildAsyncPayload(
-        testLevel,
-        undefined,
-        data.fullClassName,
-        undefined,
-        undefined,
-        !codeCoverage // the setting enables code coverage, so we need to pass false to disable it
-      );
-    case 'Suite':
-      return await testService.buildAsyncPayload(testLevel, undefined, undefined, data.label, undefined, !codeCoverage);
-    case 'AllLocal':
-      return { testLevel: 'RunLocalTests' };
-    case 'All':
-      return { testLevel: 'RunAllTestsInOrg' };
-    default:
-      return { testLevel: 'RunAllTestsInOrg' };
-  }
-};
+const buildTestPayload = (data: ApexTestQuickPickItem, codeCoverage: boolean): BuildAsyncPayloadOptions => ({
+  ...Match.value(data).pipe(
+    Match.when({ type: 'Class' }, item => ({
+      testLevel: 'RunSpecifiedTests' as const,
+      classNames: item.fullClassName
+    })),
+    Match.when({ type: 'Suite' }, item => ({ testLevel: 'RunSpecifiedTests' as const, suiteNames: item.label })),
+    Match.when({ type: 'AllLocal' }, () => ({ testLevel: 'RunLocalTests' as const })),
+    Match.when({ type: 'All' }, () => ({ testLevel: 'RunAllTestsInOrg' as const })),
+    Match.exhaustive
+  ),
+  skipCodeCoverage: !codeCoverage
+});

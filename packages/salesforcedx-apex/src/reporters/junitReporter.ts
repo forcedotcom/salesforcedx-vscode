@@ -81,7 +81,7 @@ export class JUnitReporter {
     let junitTests = '';
 
     for (const testCase of tests) {
-      const methodName = this.xmlEscape(testCase.methodName);
+      const methodName = this.xmlEscape(testCase.methodName ?? testCase.apexClass.fullName);
       junitTests += `${tab}${tab}<testcase name="${methodName}" classname="${
         testCase.apexClass.fullName
       }" time="${msToSecond(testCase.runTime)}">\n`;

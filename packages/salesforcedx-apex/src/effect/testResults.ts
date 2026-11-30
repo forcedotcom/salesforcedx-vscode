@@ -33,7 +33,7 @@ export const transformTestResult = (rawResult: TestResultRaw): TestResult => {
       ...(isNotNull(test.stackTrace) && isNotUndefined(test.stackTrace) ? { stackTrace: test.stackTrace } : {}),
       ...(isNotNull(test.message) && isNotUndefined(test.message) ? { message: test.message } : {}),
       ...(isNotUndefined(test.asyncApexJobId) ? { asyncApexJobId: test.asyncApexJobId } : {}),
-      methodName: test.methodName,
+      methodName: test.methodName ?? test.apexClass.fullName,
       ...(isNotNull(test.apexLogId) && isNotUndefined(test.apexLogId) ? { apexLogId: test.apexLogId } : {}),
       apexClass: {
         ...(isNotUndefined(test.apexClass.id) ? { id: test.apexClass.id } : {}),

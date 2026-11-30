@@ -35,7 +35,7 @@ const hasActiveTraceFlagEffect = Effect.fn('ApexLog.hasActiveTraceFlag')(functio
   return Option.isSome(existing) && isTraceFlagActive(existing.value);
 });
 
-const provideTraceFlagsCodeLens = Effect.fn('ApexLog.CodeLensProvider.provideTraceFlagsCodeLens')(function* (
+export const provideTraceFlagsCodeLens = Effect.fn('ApexLog.CodeLensProvider.provideTraceFlagsCodeLens')(function* (
   document: TextDocument,
   _token: CancellationToken
 ) {
@@ -124,11 +124,17 @@ const provideTraceFlagsCodeLens = Effect.fn('ApexLog.CodeLensProvider.provideTra
             })
           ];
         })();
-  const deleteDebugLevelLenses = (parsed?.debugLevels ?? []).flatMap(item => {
+  const debugLevelLenses = (parsed?.debugLevels ?? []).flatMap(item => {
     const idx = text.indexOf(`"id": "${item.id}"`);
     if (idx < 0) return [];
     const pos = document.positionAt(idx);
     return [
+      new CodeLens(new Range(pos.line, 0, pos.line, 0), {
+        command: 'sf.apex.traceFlags.editDebugLevel',
+        title: nls.localize('trace_flag_codelens_edit_levels'),
+        tooltip: nls.localize('trace_flag_edit_debug_level_shared', item.developerName),
+        arguments: [item.id]
+      }),
       new CodeLens(new Range(pos.line, 0, pos.line, 0), {
         command: 'sf.apex.traceFlags.deleteDebugLevelForId',
         title: nls.localize('trace_flag_tooltip_stop') ?? 'Remove',
@@ -157,7 +163,7 @@ const provideTraceFlagsCodeLens = Effect.fn('ApexLog.CodeLensProvider.provideTra
     ...orphanedLenses,
     ...createLenses,
     ...userDebugLenses,
-    ...deleteDebugLevelLenses,
+    ...debugLevelLenses,
     ...createDebugLevelLenses
   ];
 });

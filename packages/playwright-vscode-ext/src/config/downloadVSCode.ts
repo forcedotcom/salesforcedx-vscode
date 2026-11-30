@@ -7,6 +7,7 @@
 
 import { downloadAndUnzipVSCode } from '@vscode/test-electron';
 import * as path from 'node:path';
+import { getEnvironmentVariable } from '../utils/environment';
 import { resolveRepoRoot } from '../utils/repoRoot';
 
 /**
@@ -16,6 +17,6 @@ import { resolveRepoRoot } from '../utils/repoRoot';
 export default async (): Promise<void> => {
   const repoRoot = resolveRepoRoot(__dirname);
   const cachePath = path.join(repoRoot, '.vscode-test');
-  const version = process.env.PLAYWRIGHT_VSCODE_VERSION ?? undefined;
+  const version = getEnvironmentVariable('PLAYWRIGHT_VSCODE_VERSION');
   await downloadAndUnzipVSCode({ version, cachePath });
 };

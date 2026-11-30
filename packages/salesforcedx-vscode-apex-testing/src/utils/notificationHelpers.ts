@@ -4,10 +4,16 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
 
 import type { ProgressAndSuccessCommandKey } from './notificationMode';
-import type { OutputFormat, TestResult } from '@salesforce/apex-node';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { TestResult, OutputFormat } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as vscode from 'vscode';

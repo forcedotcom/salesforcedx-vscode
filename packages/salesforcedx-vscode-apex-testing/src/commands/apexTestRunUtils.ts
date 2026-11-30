@@ -4,59 +4,30 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import {
-  type ApexTestProgressValue,
-  type AsyncTestConfiguration,
-  HumanReporter,
-  type TestResult,
-  TestService
-} from '@salesforce/apex-node';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 
+import type { BuildAsyncPayloadOptions, AsyncTestOptions, TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import { isError } from 'effect/Predicate';
+import { isError, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
-import { CancellationTokenSource, type Progress } from 'vscode';
+import * as Str from 'effect/String';
+import { type Progress, TestRunRequest } from 'vscode';
 import { type URI } from 'vscode-uri';
 import { APEX_TESTING_SECTION } from '../constants';
 import { nls } from '../messages';
 import { writeAndOpenTestReport } from '../utils/testReportGenerator';
 import { writeTestResultJsonFile } from '../utils/testUtils';
+import { ApexTestExecutionService } from '../views/apexTestExecutionService';
+import { getTestController } from '../views/testController';
 
 type ApexTestRunOptions = {
-  payload: AsyncTestConfiguration;
+  payload: AsyncTestOptions;
   outputDir: URI;
   codeCoverage: boolean;
   concise: boolean;
   telemetryTrigger: 'quickPick' | 'codeAction' | 'testView';
   progress?: Progress<{ increment?: number; message?: string }>;
-};
-
-const reportTestProgress = (
-  progress: Progress<{ increment?: number; message?: string }> | undefined,
-  value: ApexTestProgressValue,
-  previousClassesCompleted: number
-): number => {
-  if (!progress || value.type === 'TestQueueProgress') {
-    return previousClassesCompleted;
-  }
-
-  if (value.type === 'PollingClientProgress') {
-    const completed = Math.max(previousClassesCompleted, value.classesCompleted);
-    if (value.classesEnqueued > 0) {
-      progress.report({
-        increment: ((completed - previousClassesCompleted) / value.classesEnqueued) * 100,
-        message: nls.localize('apex_test_run_progress_message', value.message, value.classesEnqueued)
-      });
-    }
-    return completed;
-  }
-
-  progress.report({
-    message: value.message
-  });
-  return previousClassesCompleted;
 };
 
 /**
@@ -75,11 +46,11 @@ export const getRunCommandContext = Effect.fn('getRunCommandContext')(function* 
 
 /**
  * Shared prelude for the quick-pick + code-action run commands: read the codeCoverage/concise settings,
- * then resolve the payload (built from a fresh TestService on the cached connection) and outputDir
+ * then resolve the payload through ApexTestService and outputDir
  * concurrently. `buildPayload`/`outputDir` are the only bits that differ between the two callers.
  */
 export const resolveRunInputs = <E, R>(
-  buildPayload: (testService: TestService, codeCoverage: boolean) => Promise<AsyncTestConfiguration>,
+  buildPayload: (codeCoverage: boolean) => BuildAsyncPayloadOptions,
   outputDir: Effect.Effect<URI, E, R>
 ) =>
   Effect.gen(function* () {
@@ -89,9 +60,7 @@ export const resolveRunInputs = <E, R>(
     const concise = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false);
     const resolved = yield* Effect.all(
       {
-        payload: api.v2.services.ConnectionService.use(service => service.getConnection()).pipe(
-          Effect.flatMap(connection => Effect.promise(() => buildPayload(new TestService(connection), codeCoverage)))
-        ),
+        payload: api.v2.services.ApexTestService.use(service => service.buildAsyncPayload(buildPayload(codeCoverage))),
         outputDir
       },
       { concurrency: 'unbounded' }
@@ -107,11 +76,15 @@ const appendTestOutput = Effect.fn('runApexTests.appendTestOutput')(function* (
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const svc = yield* api.v2.services.ChannelService;
-  yield* Stream.fromIterable(
-    new HumanReporter().format(result, codeCoverage, concise)?.split(/\r?\n/) ?? [
-      `Test execution completed. Tests ran: ${result.summary.testsRan ?? 0}, Passed: ${result.summary.passing ?? 0}, Failed: ${result.summary.failing ?? 0}`
-    ]
+  yield* api.v2.services.ApexTestService.use(service =>
+    service.formatHumanReport(result, {
+      detailedCoverage: codeCoverage,
+      concise
+    })
   ).pipe(
+    Effect.map(Str.split(/\r?\n/)),
+    Effect.map(Stream.fromIterable),
+    Stream.unwrap,
     Stream.tap(line => Effect.log(line)),
     Stream.tap(line => svc.appendToChannel(line)),
     Stream.runDrain
@@ -135,52 +108,33 @@ const rejectionMessages = (error: unknown): readonly string[] =>
 
 /** Runs Apex tests and writes results. Returns the completed (or soft-failed) test result plus the
  * generated report's location/format for callers to wire into a success toast's "Open Report" action.
- * `result` is undefined when the run produced no usable result (timeout / no summary); `reportUri` is
+ * `result` is undefined when the stream produced no terminal result; `reportUri` is
  * undefined when report generation failed (channel gets a warning line, but the run itself still
  * succeeds — no toast interruption). */
 export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTestRunOptions) {
   yield* Effect.annotateCurrentSpan('trigger', options.telemetryTrigger);
 
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const connection = yield* api.v2.services.ConnectionService.use(service => service.getConnection());
-  const testService = new TestService(connection);
-
-  // Bridge the fiber's interruption (e.g. user clicks Cancel on the progress notification) to a
-  // vscode CancellationToken so apex-node stops polling the org server-side, not just the UI.
-  // The interrupt itself raises UserCancellationError via promptService.withProgress;
-  // apex-node never throws on cancel (it returns null once the token is set), so there is no
-  // cancellation result to catch here.
-  const tokenSource = new CancellationTokenSource();
-  const progressState = { previousClassesCompleted: 0 };
-
-  // TODO: fix in apex-node W-18453221
-  const result = yield* Effect.tryPromise({
-    try: () =>
-      testService.runTestAsynchronous(
-        options.payload,
-        options.codeCoverage,
-        false,
-        {
-          report: value => {
-            progressState.previousClassesCompleted = reportTestProgress(
-              options.progress,
-              value,
-              progressState.previousClassesCompleted
-            );
-          }
-        },
-        tokenSource.token
-      ),
-    catch: error => new ApexTestRunError({ message: rejectionMessages(error).join(': '), cause: error })
-  }).pipe(
-    Effect.onInterrupt(() => Effect.sync(() => tokenSource.cancel())),
-    Effect.ensuring(Effect.sync(() => tokenSource.dispose()))
+  // The scoped apex-node run aborts server-side when the progress fiber is interrupted.
+  const result = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const run = yield* Effect.acquireRelease(
+        Effect.sync(() => getTestController().getController().createTestRun(new TestRunRequest())),
+        testRun => Effect.sync(() => testRun.end())
+      );
+      return yield* ApexTestExecutionService.use(service => service.streamTestRun({ ...options, run, testsToRun: [] }));
+    })
+  ).pipe(
+    Effect.mapError(error => new ApexTestRunError({ message: rejectionMessages(error).join(': '), cause: error }))
   );
 
-  // runTestAsynchronous can return TestRunIdResult on timeout; we need full TestResult to continue
-  if (!result || !('summary' in result)) {
+  // Only a terminal event supplies the authoritative result.
+  if (isUndefined(result)) {
     return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const };
   }
+
+  // This stream already populated Test Explorer; its result-file watcher must not create another run.
+  yield* ApexTestExecutionService.use(service => service.claimResultFile(result, options.outputDir));
 
   // Non-fatal: a write failure logs and the run continues (report generation still happens below).
   yield* writeTestResultJsonFile(result, options.outputDir, options.codeCoverage).pipe(

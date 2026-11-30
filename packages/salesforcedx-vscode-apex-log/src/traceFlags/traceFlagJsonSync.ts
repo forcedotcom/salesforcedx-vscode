@@ -220,7 +220,7 @@ export const pickTraceFlag = Effect.fn('ApexLog.pickTraceFlag')(function* (activ
   );
 });
 
-type LogCategoryLevel = 'NONE' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'FINE' | 'FINER' | 'FINEST';
+type LogCategoryLevel = DebugLevelItem['apexCode'];
 
 type DebugLevelCategory = {
   key: keyof Pick<
@@ -240,7 +240,7 @@ type DebugLevelCategory = {
   default: LogCategoryLevel;
 };
 
-const LOG_LEVELS: LogCategoryLevel[] = ['NONE', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'FINE', 'FINER', 'FINEST'];
+export const LOG_LEVELS: LogCategoryLevel[] = ['NONE', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'FINE', 'FINER', 'FINEST'];
 
 export const sanitizeDeveloperName = (s: string): string =>
   s.replaceAll(/\W+/g, '_').replaceAll(/^_|_$/g, '').toUpperCase() || 'DebugLevel';

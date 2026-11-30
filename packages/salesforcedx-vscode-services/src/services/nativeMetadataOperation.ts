@@ -77,8 +77,7 @@ export const performNativeMetadataOperation = Effect.fn('performNativeMetadataOp
       Effect.try({ try: () => startNativeMetadataOperation(start, options, failure), catch: failure }),
       native => Effect.promise(() => native.completed).pipe(Effect.flatMap(use)),
       (native, useExit) => {
-        const interrupted =
-          Exit.isFailure(useExit) && useExit.cause.reasons.some(reason => reason._tag === 'Interrupt');
+        const interrupted = Exit.isFailure(useExit) && useExit.cause.reasons.some(Cause.isInterruptReason);
         if (native.isSettled() && !interrupted) return Effect.void;
         return Effect.sync(() => {
           if (!native.isSettled()) native.requestCancel();
@@ -94,9 +93,9 @@ export const performNativeMetadataOperation = Effect.fn('performNativeMetadataOp
                 ).reasons.filter(
                   reason =>
                     !propagated.some(previous =>
-                      reason._tag === 'Fail'
-                        ? previous._tag === 'Fail' && Object.is(previous.error, reason.error)
-                        : reason._tag === 'Die' && previous._tag === 'Die' && previous.defect === reason.defect
+                      Cause.isFailReason(reason)
+                        ? Cause.isFailReason(previous) && Object.is(previous.error, reason.error)
+                        : Cause.isDieReason(reason) && Cause.isDieReason(previous) && previous.defect === reason.defect
                     )
                 )
               )

@@ -33,7 +33,9 @@ export const runInterruptibleWorker = <A, E, R, StopError>(
         : winner.value.exit;
       if (Exit.isSuccess(winner) && winner.value._tag === 'Work') return yield* outcome;
       if (Exit.isSuccess(workerExit)) return yield* outcome;
-      const cleanupCause = Cause.fromReasons(workerExit.cause.reasons.filter(reason => reason._tag !== 'Interrupt'));
+      const cleanupCause = Cause.fromReasons(
+        workerExit.cause.reasons.filter(reason => !Cause.isInterruptReason(reason))
+      );
       if (cleanupCause.reasons.length === 0) return yield* outcome;
       // V4 finalizer combination elects typed failures as defects when cleanup fails.
       // Combine explicitly after joining, preserving both the stop error and cleanup reasons.

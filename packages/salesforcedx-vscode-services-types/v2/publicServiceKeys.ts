@@ -7,6 +7,7 @@
 import { ActiveMetadataOperationRef } from './activeMetadataOperationRef.js';
 import { AliasService } from './aliasService.js';
 import { ApexLogService } from './apexLogService.js';
+import { ApexTestService } from './apexTestService.js';
 import { ChannelService } from './channelService.js';
 import { ComponentSetService } from './componentSetService.js';
 import { ConfigService } from './configService.js';
@@ -44,6 +45,7 @@ export const publicServiceKeys = {
   ActiveMetadataOperationRef,
   AliasService,
   ApexLogService,
+  ApexTestService,
   ChannelService,
   ComponentSetService,
   ConfigService,

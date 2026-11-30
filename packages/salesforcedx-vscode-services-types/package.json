@@ -131,6 +131,7 @@
     }
   },
   "dependencies": {
+    "@salesforce/apex-node": "*",
     "@effect/opentelemetry": "^4.1.4",
     "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.43",
     "@jsforce/jsforce-node": "^3.13.1",

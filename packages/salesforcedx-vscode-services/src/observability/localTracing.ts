@@ -4,6 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as Config from 'effect/Config';
+import * as Effect from 'effect/Effect';
 import type * as LogLevel from 'effect/LogLevel';
 import * as vscode from 'vscode';
 import { SALESFORCE_DX_SECTION } from '../constants';
@@ -25,8 +27,8 @@ export const getFileTracesEnabled = (): boolean =>
 
 /** Resolve the minimum Effect log level from the VS Code setting, falling back to SF_LOG_LEVEL env var. */
 export const getLogLevel = (): LogLevel.LogLevel => {
-  const sfLogLevel = process.env.SF_LOG_LEVEL;
-  const fallback = sfLogLevel === 'fatal' ? 'error' : (sfLogLevel ?? 'error');
+  const sfLogLevel = Config.String('SF_LOG_LEVEL').pipe(Config.withDefault('error'), Effect.runSync);
+  const fallback = sfLogLevel === 'fatal' ? 'error' : sfLogLevel;
   const raw = getOptionalStringConfiguration(SALESFORCE_DX_SECTION)('logLevel') ?? fallback;
   return mapSfLogLevel(raw);
 };

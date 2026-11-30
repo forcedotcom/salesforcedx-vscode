@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Layer from 'effect/Layer';
+import { ApexTestServiceLayer } from '../core/apexTestService.js';
 import { ApexLogServiceLayer } from './apexLogService.js';
 import { ChannelServiceLayer } from './channelService.js';
 import { connectionWatcherLayers } from './connectionLayers.js';
@@ -82,6 +83,7 @@ const metadataOperations = Layer.mergeAll(
 export const catalogProviderLayers = Layer.mergeAll(
   OrgMetadataDocumentProviderLayer,
   ApexLogServiceLayer,
+  ApexTestServiceLayer,
   EditorServiceLayer,
   ExecuteAnonymousServiceLayer,
   ExtensionsServiceLayer,

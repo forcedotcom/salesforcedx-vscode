@@ -80,6 +80,7 @@ import {
   TestSuiteSchema,
   TestSuiteMembershipSchema,
   TestRunId,
+  SalesforceId,
   ExecuteAnonymousOptionsSchema,
   ExecuteAnonymousOutcomeSchema,
   type BuildSyncPayloadOptions
@@ -196,7 +197,7 @@ const ApexTestQueueItemRecordSchema = Schema.Struct({
   Id: ApexTestQueueItemId,
   Status: ApexTestQueueItemStatusSchema,
   ApexClassId: Schema.NullOr(ApexClassId),
-  TestRunResultId: TestRunId
+  TestRunResultId: Schema.optional(SalesforceId)
 }).annotate({ identifier: 'ApexTestQueueItemRecord' });
 
 const ApexTestQueueItemSchema = Schema.Struct({

@@ -40,7 +40,7 @@ const formatJUnitTestCases = (tests: TestResult['tests']): string =>
         test.outcome === 'Fail' || test.outcome === 'CompileFail'
           ? `${tab}${tab}${tab}<failure message="${escapeXml(test.message ?? '')}">${test.stackTrace ? xmlCdata(test.stackTrace) : ''}</failure>\n`
           : '';
-      return `${tab}${tab}<testcase name="${escapeXml(test.methodName)}" classname="${escapeXml(String(test.apexClass.fullName))}" time="${msToSecond(test.runTime)}">\n${failure}${tab}${tab}</testcase>\n`;
+      return `${tab}${tab}<testcase name="${escapeXml(test.methodName ?? test.apexClass.fullName)}" classname="${escapeXml(String(test.apexClass.fullName))}" time="${msToSecond(test.runTime)}">\n${failure}${tab}${tab}</testcase>\n`;
     })
     .join('');
 

@@ -6,9 +6,8 @@
  */
 
 import type { ToolingTestClass } from '../testDiscovery/schemas';
-import { TestService } from '@salesforce/apex-node';
-import { TestResultSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
+import type { TestSuite } from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
@@ -124,7 +123,7 @@ export type DiscoveryContext = {
 
 const BATCH_SIZE = 50;
 
-type RetrievedSuites = Awaited<ReturnType<TestService['retrieveAllSuites']>>;
+type RetrievedSuites = readonly TestSuite[];
 
 const STALE = 'stale';
 const isStale = (item: vscode.TestItem): boolean => !!item.tags?.some(t => t.id === STALE);
@@ -365,20 +364,13 @@ const makeApexTestTreeService = Effect.gen(function* () {
     testResultUri: URI
   ) {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
-    const resultText = yield* api.v2.services.FsService.use(service => service.readFile(testResultUri)).pipe(
-      Effect.catchTag('FsServiceError', () => Effect.void)
-    );
-    // `void` (from Effect.void) is not narrowed by Predicate.isUndefined, so compare directly
-    if (resultText === undefined) {
-      return new Set<string>();
-    }
     // Recover a corrupt/truncated file to "no ids" (matches the doc + legacy try/catch) so a bad file
     // never becomes an uncaught defect that aborts the restore path.
-    const resultContent = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TestResultSchema))(resultText).pipe(
-      Effect.orElseSucceed(() => undefined)
-    );
+    const resultContent = yield* api.v2.services.ApexTestService.use(service =>
+      service.readTestResult(testResultUri)
+    ).pipe(Effect.catch(() => Effect.void));
     return new Set(
-      (resultContent?.tests ?? []).flatMap(test =>
+      (resultContent === undefined ? [] : resultContent.tests).flatMap(test =>
         test.apexClass?.fullName && test.methodName ? [`${test.apexClass.fullName}.${test.methodName}`] : []
       )
     );
@@ -391,12 +383,7 @@ const makeApexTestTreeService = Effect.gen(function* () {
   const retrieveSuites = Effect.fn('ApexTestTreeService.retrieveSuites')(() =>
     ExtensionProviderService.use(provider => provider.getServicesApi).pipe(
       Effect.flatMap(api =>
-        api.v2.services.ConnectionService.use(service => service.getConnection()).pipe(
-          Effect.mapError(e => new DiscoveryError({ message: toUserFriendlyApexTestError(e) }))
-        )
-      ),
-      Effect.flatMap(connection =>
-        Effect.tryPromise(() => new TestService(connection).retrieveAllSuites()).pipe(
+        api.v2.services.ApexTestService.use(service => service.retrieveAllSuites()).pipe(
           Effect.catch(e =>
             Effect.logError('Error retrieving suites', { error: getMessageFromError(e) }).pipe(Effect.as([]))
           )
@@ -1080,14 +1067,9 @@ const makeApexTestTreeService = Effect.gen(function* () {
     }
 
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
-    const connection = yield* api.v2.services.ConnectionService.use(service => service.getConnection()).pipe(
-      Effect.mapError(e => new ResolveSuiteChildrenError({ suiteName, message: toUserFriendlyApexTestError(e) }))
-    );
-
-    const classesInSuite = yield* Effect.tryPromise({
-      try: () => new TestService(connection).getTestsInSuite(suiteName),
-      catch: e => new ResolveSuiteChildrenError({ suiteName, message: toUserFriendlyApexTestError(e) })
-    });
+    const classesInSuite = yield* api.v2.services.ApexTestService.use(service =>
+      service.getTestsInSuite(suiteName)
+    ).pipe(Effect.mapError(e => new ResolveSuiteChildrenError({ suiteName, message: toUserFriendlyApexTestError(e) })));
     const classNames =
       classesInSuite.length === 0
         ? []

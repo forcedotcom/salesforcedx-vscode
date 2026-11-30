@@ -18,6 +18,8 @@ import { WebSdkLayerFor } from './spansWeb';
  */
 export const SdkLayerFor: V2SdkLayerFor = (input: SdkLayerConfig | vscode.ExtensionContext) => {
   const config = isExtensionContext(input) ? getSdkLayerConfigFromContext(input) : input;
+  // Esbuild removes the other platform's SDK and its dependencies.
+  // @effect-diagnostics-next-line effect/processEnv:off
   return process.env.ESBUILD_PLATFORM === 'web' ? WebSdkLayerFor(config) : NodeSdkLayerFor(config);
 };
 

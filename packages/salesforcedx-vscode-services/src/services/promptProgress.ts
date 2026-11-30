@@ -62,7 +62,7 @@ const closeProgress = <A, E>(native: ReturnType<typeof startProgress>, useExit: 
         exit.cause.reasons.filter(
           reason =>
             !propagated.some(
-              previous => reason._tag === 'Die' && previous._tag === 'Die' && previous.defect === reason.defect
+              previous => Cause.isDieReason(reason) && Cause.isDieReason(previous) && previous.defect === reason.defect
             )
         )
       );

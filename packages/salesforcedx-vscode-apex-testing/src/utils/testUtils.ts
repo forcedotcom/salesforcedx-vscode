@@ -5,12 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { type TestResult } from '@salesforce/apex-node';
-import { FileOutput, writeResultFiles } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import { type URI, Utils } from 'vscode-uri';
-import { fileOutputFromFsService } from '../services/fsServiceFileOutput';
 
 /** Reads test-run-id.txt using FsService (works in both desktop and web) */
 export const readTestRunIdFile = Effect.fn('testUtils.readTestRunIdFile')(
@@ -30,10 +28,10 @@ export const writeTestResultJsonFile = Effect.fn('testUtils.writeTestResultJsonF
   codeCoverage: boolean
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fsService = yield* api.v2.services.FsService;
-  yield* writeResultFiles(
+  yield* (yield* api.v2.services.ApexTestService).writeResultFiles(
     result,
-    { dirPath: outputDir.toString(), resultFormats: ['json'] },
+    outputDir,
+    { resultFormats: ['json'] },
     { codeCoverage, includeSetup: true }
-  ).pipe(Effect.provideService(FileOutput, fileOutputFromFsService(fsService)));
+  );
 });
