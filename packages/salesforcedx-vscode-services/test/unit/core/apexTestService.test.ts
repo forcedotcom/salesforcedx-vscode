@@ -166,10 +166,9 @@ describe('ApexTestService', () => {
     const { service } = await makeService('example', false, 'Pass', null);
     const events = await Effect.runPromise(
       Effect.scoped(
-        service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
-          Effect.flatMap(run => Stream.runCollect(run.stream)),
-          Effect.map(items => items)
-        )
+        service
+          .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })
+          .pipe(Effect.flatMap(run => Stream.runCollect(run.stream)))
       )
     );
     expect(events).toHaveLength(2);

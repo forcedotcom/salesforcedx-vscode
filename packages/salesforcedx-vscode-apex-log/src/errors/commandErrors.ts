@@ -13,7 +13,7 @@ export class LogGetNoLogsError extends Schema.TaggedError<LogGetNoLogsError>()('
 
 export class OpenLogsFolderError extends Schema.TaggedError<OpenLogsFolderError>()('OpenLogsFolderError', {
   message: Schema.String,
-  cause: Schema.optional(Schema.instanceOf(Error))
+  cause: Schema.optional(Schema.Unknown)
 }) {}
 
 export class ExecAnonCompileError extends Schema.TaggedError<ExecAnonCompileError>()('ExecAnonCompileError', {

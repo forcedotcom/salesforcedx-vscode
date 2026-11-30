@@ -9,14 +9,13 @@ import type { SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/
 import * as Context from 'effect/Context';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
-import { isError } from 'effect/Predicate';
 import * as vscode from 'vscode';
 
 // Import from the npm package (symlinked in workspace) - wireit ensures it's compiled first
 export type { SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/v2';
 
 export class ServicesExtensionNotFoundError extends Data.TaggedError('ServicesExtensionNotFoundError') {}
-export class InvalidServicesApiError extends Data.TaggedError('InvalidServicesApiError')<{ cause?: Error }> {}
+export class InvalidServicesApiError extends Data.TaggedError('InvalidServicesApiError')<{ cause?: unknown }> {}
 
 type ExtensionProviderServiceShape = {
   /** Get the SalesforceVSCodeServicesApiV2, activating if needed */
@@ -42,7 +41,7 @@ export const getServicesApi = Effect.sync(() =>
       ? Effect.sync(() => ext.exports)
       : Effect.tryPromise({
           try: () => ext.activate(),
-          catch: e => new InvalidServicesApiError(isError(e) ? { cause: e } : { cause: new Error(String(e)) })
+          catch: cause => new InvalidServicesApiError({ cause })
         })
   )
 );

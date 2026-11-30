@@ -80,7 +80,7 @@ export class LogService {
 
   @elapsedTime()
   public async getLogRecords(numberOfLogs?: number): Promise<LogRecord[]> {
-    return [...(await runLogOperation(getEffectLogRecords(this.connection, numberOfLogs)))];
+    return runLogOperation(getEffectLogRecords(this.connection, numberOfLogs));
   }
 
   @elapsedTime()

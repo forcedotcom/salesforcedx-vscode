@@ -86,7 +86,7 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
         }).pipe(
           Effect.flatMap(page =>
             Schema.decodeUnknownEffect(Schema.Struct({ records: Schema.Array(SessionRow) }))(page).pipe(
-              Effect.map(decoded => [...decoded.records]),
+              Effect.map(decoded => decoded.records),
               Effect.mapError(queryError)
             )
           )
@@ -100,7 +100,6 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
             )
             .pipe(
               Effect.flatMap(({ records }) => Stream.runCollect(records)),
-              Effect.map(records => [...records]),
               Effect.mapError(queryError)
             )
         );
@@ -112,7 +111,7 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
     Effect.flatMap(({ progressLocation, promptService }) =>
       sessionRecords.pipe(
         // LIMIT 1 → Array.head is None (nothing to stop) or Some(the session to detach).
-        Effect.flatMap(records =>
+        Effect.flatMap((records: readonly (typeof SessionRow.Type)[]) =>
           Option.match(Array.head(records), {
             onNone: () => Effect.succeed(false as const),
             onSome: ({ Id }) =>

@@ -43,7 +43,7 @@ describe('getServicesApi', () => {
     expect(activate).toHaveBeenCalledTimes(isActive ? 0 : 1);
   });
 
-  it.each([new Error('activation failed'), 'activation failed'])(
+  it.each([new Error('activation failed'), 'activation failed', { code: 'ACTIVATION_FAILED' }, undefined])(
     'preserves the generic activation error and cause for %s',
     async cause => {
       vi.mocked(vscode.extensions.getExtension).mockReturnValue({
@@ -54,10 +54,7 @@ describe('getServicesApi', () => {
       const error = await Effect.runPromise(Effect.flip(getServicesApi));
 
       expect(error).toBeInstanceOf(InvalidServicesApiError);
-      expect(error).toMatchObject({
-        cause: cause instanceof Error ? cause : new Error(String(cause))
-      });
-      if (error instanceof InvalidServicesApiError && cause instanceof Error) {
+      if (error instanceof InvalidServicesApiError) {
         expect(error.cause).toBe(cause);
       }
     }

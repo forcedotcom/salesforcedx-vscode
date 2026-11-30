@@ -29,7 +29,7 @@ const OverlayRow = S.declare<ApexExecutionOverlayResultCommandSuccess>(
 );
 
 /** Tooling query for a chunk of heap-dump ids, mapped to a HeapDumpResult per id (missing id → error). */
-const runOverlayQuery = Effect.fn('heapDumpOverlayFetch.runOverlayQuery')(function* (ids: string[]) {
+const runOverlayQuery = Effect.fn('heapDumpOverlayFetch.runOverlayQuery')(function* (ids: readonly string[]) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const queryResult = yield* api.v2.services.QueryService.use(service =>
     service.query(
@@ -66,7 +66,7 @@ export const fetchHeapDumpOverlayResults = Effect.fn('heapDumpOverlayFetch.fetch
     Arr.dedupe,
     Stream.fromIterable,
     Stream.grouped(MAX_QUERY_IDS),
-    Stream.mapEffect(chunk => runOverlayQuery([...chunk]), { concurrency: QUERY_CONCURRENCY }),
+    Stream.mapEffect(chunk => runOverlayQuery(chunk), { concurrency: QUERY_CONCURRENCY }),
     Stream.flattenIterable,
     Stream.runCollect
   );
