@@ -58,11 +58,11 @@ import {
   MINIMAL_ORG_ALIAS,
   NON_TRACKING_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOrgInPicker,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  startVideoRecording,
   validateNoCriticalErrors,
   waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
@@ -91,7 +91,7 @@ test.beforeEach(async ({ page }) => {
   await resetContainerWorkbench(page);
 });
 
-test('core (Code Builder): WorkspaceContext default-org tracks a real picker switch', async ({ page }) => {
+test('core (Code Builder): WorkspaceContext default-org tracks a real picker switch', async ({ page }, testInfo) => {
   // Generous budget for slow container startup + two cold `sf org display` shell-outs; no org creation.
   test.setTimeout(180_000);
   const consoleErrors = setupConsoleMonitoring(page);
@@ -114,7 +114,6 @@ test('core (Code Builder): WorkspaceContext default-org tracks a real picker swi
     // The containerTest fixture already awaited workbench readiness before handing over `page`.
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'workspaceContextOrgSwitch.container.01-ready.png');
   });
 
   await test.step('baseline: status bar shows the boot org as the default', async () => {
@@ -123,51 +122,56 @@ test('core (Code Builder): WorkspaceContext default-org tracks a real picker swi
     await expectOrgPickerStatusBar(page, bootOrgLabel, { timeout: 60_000 });
   });
 
-  await test.step('baseline: default-org command resolves WorkspaceContext to the boot org', async () => {
-    // orgDisplayDefaultCommand reads TargetOrgRef and shells `sf org display --target-org <boot> --json`,
-    // so the boot org's username in the rendered table is the pre-switch snapshot of WorkspaceContext.
-    await executeCommandWithCommandPalette(page, DISPLAY_DEFAULT_ORG_COMMAND);
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, ORG_OUTPUT_CHANNEL, 30_000);
-    await waitForOutputChannelText(page, { expectedText: bootOrgLabel, timeout: 60_000 });
-    await saveScreenshot(page, 'workspaceContextOrgSwitch.container.02-baseline-boot.png');
-  });
-
-  let switchedToExtra = false;
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'org-switch', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
-    await test.step('switch the default org to nonTrackingTestOrg via the status-bar picker', async () => {
-      await clickOrgPickerStatusBar(page, bootOrgLabel);
-      await selectOrgInPicker(page, NON_TRACKING_ORG_ALIAS);
-      switchedToExtra = true;
-      // The TargetOrgRef watcher refreshes the status bar after the config write — no reload needed.
-      await expectOrgPickerStatusBar(page, NON_TRACKING_ORG_ALIAS);
-      await saveScreenshot(page, 'workspaceContextOrgSwitch.container.03-switched-to-extra.png');
-    });
-
-    await test.step('WorkspaceContext now resolves the switched org for the default-org command', async () => {
-      // Same command, no reload: it must now render the SWITCHED org's table. Its username appears in
-      // the channel only after the switch — the container-observable proof the transition completed and
-      // WorkspaceContext-backed commands consume the new default.
+    await test.step('baseline: default-org command resolves WorkspaceContext to the boot org', async () => {
+      // orgDisplayDefaultCommand reads TargetOrgRef and shells `sf org display --target-org <boot> --json`,
+      // so the boot org's username in the rendered table is the pre-switch snapshot of WorkspaceContext.
       await executeCommandWithCommandPalette(page, DISPLAY_DEFAULT_ORG_COMMAND);
       await ensureOutputPanelOpen(page);
       await selectOutputChannel(page, ORG_OUTPUT_CHANNEL, 30_000);
-      await waitForOutputChannelText(page, { expectedText: extraOrgUsernameValue, timeout: 60_000 });
-      await saveScreenshot(page, 'workspaceContextOrgSwitch.container.04-switched-context.png');
+      await waitForOutputChannelText(page, { expectedText: bootOrgLabel, timeout: 60_000 });
     });
-  } finally {
-    // REQUIRED save/restore: never leave nonTrackingTestOrg as the default, or later container specs
-    // run against the wrong org. Restore through the SAME picker UI. Defensive Escape closes any picker
-    // left open by a failed assertion above.
-    await page.keyboard.press('Escape').catch(() => {});
-    if (switchedToExtra) {
-      await test.step('restore the default org back to the boot org', async () => {
-        await clickOrgPickerStatusBar(page, NON_TRACKING_ORG_ALIAS);
-        await selectOrgInPicker(page, bootOrgLabel);
-        await expectOrgPickerStatusBar(page, bootOrgLabel);
-        await saveScreenshot(page, 'workspaceContextOrgSwitch.container.05-restored-boot.png');
-      });
-    }
-  }
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    let switchedToExtra = false;
+    try {
+      await test.step('switch the default org to nonTrackingTestOrg via the status-bar picker', async () => {
+        await clickOrgPickerStatusBar(page, bootOrgLabel);
+        await selectOrgInPicker(page, NON_TRACKING_ORG_ALIAS);
+        switchedToExtra = true;
+        // The TargetOrgRef watcher refreshes the status bar after the config write — no reload needed.
+        await expectOrgPickerStatusBar(page, NON_TRACKING_ORG_ALIAS);
+      });
+
+      await test.step('WorkspaceContext now resolves the switched org for the default-org command', async () => {
+        // Same command, no reload: it must now render the SWITCHED org's table. Its username appears in
+        // the channel only after the switch — the container-observable proof the transition completed and
+        // WorkspaceContext-backed commands consume the new default.
+        await executeCommandWithCommandPalette(page, DISPLAY_DEFAULT_ORG_COMMAND);
+        await ensureOutputPanelOpen(page);
+        await selectOutputChannel(page, ORG_OUTPUT_CHANNEL, 30_000);
+        await waitForOutputChannelText(page, { expectedText: extraOrgUsernameValue, timeout: 60_000 });
+      });
+    } finally {
+      // REQUIRED save/restore: never leave nonTrackingTestOrg as the default, or later container specs
+      // run against the wrong org. Restore through the SAME picker UI. Defensive Escape closes any picker
+      // left open by a failed assertion above.
+      await page.keyboard.press('Escape').catch(() => {});
+      if (switchedToExtra) {
+        await test.step('restore the default org back to the boot org', async () => {
+          await clickOrgPickerStatusBar(page, NON_TRACKING_ORG_ALIAS);
+          await selectOrgInPicker(page, bootOrgLabel);
+          await expectOrgPickerStatusBar(page, bootOrgLabel);
+        });
+      }
+    }
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });

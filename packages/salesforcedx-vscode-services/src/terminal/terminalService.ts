@@ -20,6 +20,7 @@ import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Rec from 'effect/Record';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
+import * as String from 'effect/String';
 import { isNonEmpty, trim } from 'effect/String';
 import { SFDX_CORE_SECTION } from '../constants';
 import { ConfigService } from '../core/configService';
@@ -239,7 +240,9 @@ export class TerminalService extends Effect.Service<TerminalService>()('Terminal
             'terminal.stderr.bytes': failure.stderrBytes
           })
         ),
-        Effect.map(({ stdout }) => parse(stdout.trim()))
+        Effect.map(({ stdout }) => stdout),
+        Effect.map(String.trim),
+        Effect.map(parse)
       );
     });
     return { simpleExec };

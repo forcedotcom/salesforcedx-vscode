@@ -17,6 +17,7 @@ import {
   expectOrgPickerStatusBar,
   MINIMAL_ORG_ALIAS,
   selectOrgInPicker,
+  startVideoRecording,
   waitForVSCodeWorkbench
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../fixtureExtensions/workspaceContext/package.nls.json';
@@ -48,44 +49,53 @@ const getOrgIdentity = async (): Promise<typeof OrgIdentity.Type> => {
   return result.result;
 };
 
-test('WorkspaceContext tracks real default-org picker switches', async ({ page, workspaceDir }) => {
+test('WorkspaceContext tracks real default-org picker switches', async ({ page, workspaceDir }, testInfo) => {
   test.setTimeout(120_000);
   const { username, id: orgId } = await getOrgIdentity();
+  await waitForVSCodeWorkbench(page);
+  await closeWelcomeTabs(page);
+  await ensureSecondarySideBarHidden(page);
+  await expectOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS, { timeout: 60_000 });
 
-  await test.step('capture the activation snapshot without an event', async () => {
-    await waitForVSCodeWorkbench(page);
-    await closeWelcomeTabs(page);
-    await ensureSecondarySideBarHidden(page);
-    await expectOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS, { timeout: 60_000 });
-    await expect
-      .poll(() => readState(workspaceDir))
-      .toMatchObject({
-        eventCount: 0,
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'org-switch', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('capture the activation snapshot without an event', async () => {
+      await expect
+        .poll(() => readState(workspaceDir))
+        .toMatchObject({
+          eventCount: 0,
+          getters: { username, alias: MINIMAL_ORG_ALIAS, orgId }
+        });
+    });
+
+    await test.step('configure the username and capture one synchronous event', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.workspace_context_set_username_test_text);
+      await expectOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS);
+      await expect
+        .poll(() => readState(workspaceDir))
+        .toMatchObject({
+          eventCount: 1,
+          event: { username },
+          getters: { username, orgId }
+        });
+    });
+
+    await test.step('switch back to alias and capture exactly one more event', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.workspace_context_select_org_test_text);
+      await selectOrgInPicker(page, MINIMAL_ORG_ALIAS);
+      await expectOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS);
+      await expect.poll(() => readState(workspaceDir), { timeout: 60_000 }).toMatchObject({ transitionComplete: true });
+      expect(await readState(workspaceDir)).toMatchObject({
+        eventCount: 2,
+        event: { username, alias: MINIMAL_ORG_ALIAS },
         getters: { username, alias: MINIMAL_ORG_ALIAS, orgId }
       });
-  });
-
-  await test.step('configure the username and capture one synchronous event', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.workspace_context_set_username_test_text);
-    await expectOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS);
-    await expect
-      .poll(() => readState(workspaceDir))
-      .toMatchObject({
-        eventCount: 1,
-        event: { username },
-        getters: { username, orgId }
-      });
-  });
-
-  await test.step('switch back to alias and capture exactly one more event', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.workspace_context_select_org_test_text);
-    await selectOrgInPicker(page, MINIMAL_ORG_ALIAS);
-    await expectOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS);
-    await expect.poll(() => readState(workspaceDir), { timeout: 60_000 }).toMatchObject({ transitionComplete: true });
-    expect(await readState(workspaceDir)).toMatchObject({
-      eventCount: 2,
-      event: { username, alias: MINIMAL_ORG_ALIAS },
-      getters: { username, alias: MINIMAL_ORG_ALIAS, orgId }
     });
-  });
+  } finally {
+    await stopRecording();
+  }
 });

@@ -307,6 +307,9 @@ describe('Extension', () => {
     const services = api.services.prebuiltServicesDependencies;
     Context.get(services, ConfigService);
     Context.get(services, ConnectionService);
+    expect(
+      await Effect.runPromise(api.services.ApexTestService.pipe(Effect.provide(api.services.prebuiltServicesLayer)))
+    ).toBe(Context.get(services, api.services.ApexTestService));
     const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     Effect.runSync(
       Effect.logInfo('api layer 00D000000000000!api-layer-secret').pipe(

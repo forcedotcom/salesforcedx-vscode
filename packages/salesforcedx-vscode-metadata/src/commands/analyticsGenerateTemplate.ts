@@ -7,6 +7,7 @@
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -22,10 +23,7 @@ const promptForTemplateName = Effect.fn('promptForAnalyticsTemplateName')(functi
     vscode.window.showInputBox({
       prompt: nls.localize('analytics_template_name_text')
     })
-  ).pipe(
-    Effect.map(value => value?.trim()),
-    Effect.flatMap(promptService.considerUndefinedAsCancellation)
-  );
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 });
 
 export const analyticsGenerateTemplate = Effect.fn('analyticsGenerateTemplate')(function* (outputDirParam?: URI) {

@@ -5,8 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Either from 'effect/Either';
 import * as Schema from 'effect/Schema';
 import { TestResultSchema as EffectTestResultSchema } from '../../src/effect';
+import { AsyncTestRunSummarySchema } from '../../src/effect/schema/wire/asyncTests';
 import { transformTestResult } from '../../src/effect/testResults';
 import {
   ApexTestSetupDataSchema,
@@ -20,6 +22,30 @@ import {
 import { flowTestResultData, syncResult } from '../testData';
 
 describe('test result schemas', () => {
+  it('normalizes setup time at the Tooling API boundary before building results', () => {
+    const summary = Schema.decodeUnknownSync(AsyncTestRunSummarySchema)({
+      Status: 'Completed',
+      StartTime: '2026-11-28T10:00:00.000Z',
+      TestSetupTime: null
+    });
+    expect(summary.TestSetupTime).toBeUndefined();
+    expect(
+      Schema.decodeUnknownSync(TestResultSchema)({
+        ...syncResult,
+        summary: { ...syncResult.summary, testSetupTimeInMs: summary.TestSetupTime }
+      }).summary.testSetupTimeInMs
+    ).toBeUndefined();
+  });
+
+  it('rejects null setup time in result input', () => {
+    expect(
+      Schema.decodeUnknownEither(TestResultSchema)({
+        ...syncResult,
+        summary: { ...syncResult.summary, testSetupTimeInMs: null }
+      }).pipe(Either.isLeft)
+    ).toBe(true);
+  });
+
   it.each([
     syncResult,
     { ...flowTestResultData, summary: { ...flowTestResultData.summary, username: 'test@example.com' } }

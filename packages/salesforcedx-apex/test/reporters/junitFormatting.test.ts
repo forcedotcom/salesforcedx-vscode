@@ -14,6 +14,26 @@ const expectSnapshot = (output: string): void => {
 };
 
 describe('JUnit Formatting Tests', () => {
+  it('uses the class name for results without a method name and preserves the failure', () => {
+    const result = getTestData().testResults;
+    const test = result.tests[0];
+    const output = formatJUnit({
+      ...result,
+      tests: [
+        {
+          ...test,
+          methodName: undefined,
+          fullName: test.apexClass.fullName,
+          outcome: 'Fail',
+          message: 'Class-level failure'
+        }
+      ]
+    });
+    expect(output).toContain(`<testcase name="${test.apexClass.fullName}"`);
+    expect(output).toContain('Class-level failure');
+    expect(output).not.toContain('undefined');
+  });
+
   it('should format test results with failures', () => {
     expectSnapshot(formatJUnit(testResults));
   });

@@ -10,7 +10,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-export const desktopTest = createDesktopTest({
+const desktopTestOptions = {
   fixturesDir: __dirname,
   orgAlias: MINIMAL_ORG_ALIAS,
   additionalExtensionDirs: ['salesforcedx-vscode-metadata'],
@@ -20,7 +20,10 @@ export const desktopTest = createDesktopTest({
     'git.terminalAuthentication': false,
     'git.autofetch': false
   }
-});
+};
+
+export const desktopTest = createDesktopTest(desktopTestOptions);
+export const traceFlagsCrudDesktopTest = createDesktopTest({ ...desktopTestOptions, recordVideo: false });
 
 export const noOrgDesktopTest = createDesktopTest({
   fixturesDir: __dirname,

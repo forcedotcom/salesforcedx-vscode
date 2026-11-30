@@ -33,7 +33,16 @@ export type {
   OrgMetadataCatalogFindQuery,
   OrgMetadataCatalogFindResult,
   SObject,
-  SObjectField
+  SObjectField,
+  TestResult,
+  ApexDiagnostic,
+  ApexTestResultData,
+  OutputFormat,
+  TestSortOrder,
+  TestSuite,
+  BuildAsyncPayloadOptions,
+  AsyncTestProgress,
+  AsyncTestOptions
 } from 'salesforcedx-vscode-services';
 export { ICONS, type IconId } from './icons';
 `;

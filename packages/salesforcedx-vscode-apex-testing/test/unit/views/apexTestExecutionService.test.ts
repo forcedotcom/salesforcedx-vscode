@@ -12,25 +12,24 @@ vi.mock('../../../src/services/extensionProvider', () => ({
   setAllServicesLayer: vi.fn()
 }));
 
-// The execution service now builds `new TestService(connection)` in-body (connection from
-// ConnectionService.getConnection). Mock the constructor to return a controllable instance per test.
-let activeTestService: unknown;
-vi.mock('@salesforce/apex-node', async () => ({
-  ...(await vi.importActual<typeof ApexNode>('@salesforce/apex-node')),
-  TestService: vi.fn().mockImplementation(
-    // Vitest constructor mocks must use a constructable function.
-    // eslint-disable-next-line prefer-arrow/prefer-arrow-functions
-    function () {
-      return activeTestService;
-    }
-  )
+const mockCreateTestRun = vi.fn();
+vi.mock('../../../src/views/testController', () => ({
+  getTestController: () => ({ getController: () => ({ createTestRun: mockCreateTestRun }) })
 }));
 
-// Keep result processing + report generation out of scope; assert orchestration only.
+let activeTestService: ReturnType<typeof makeTestService>;
+
 const mockUpdateTestRunResults = vi.fn();
-vi.mock('../../../src/utils/testResultProcessor', () => ({
-  updateTestRunResults: (...a: unknown[]) => mockUpdateTestRunResults(...a)
-}));
+vi.mock('../../../src/utils/testResultProcessor', async () => {
+  const actual = await vi.importActual<typeof TestResultProcessor>('../../../src/utils/testResultProcessor');
+  return {
+    ...actual,
+    updateTestRunResults: (...args: Parameters<typeof actual.updateTestRunResults>) => {
+      mockUpdateTestRunResults(...args);
+      return actual.updateTestRunResults(...args);
+    }
+  };
+});
 vi.mock('../../../src/utils/testReportGenerator', async () => {
   const EffectLib = await vi.importActual<typeof Effect>('effect/Effect');
   return { writeAndOpenTestReport: () => EffectLib.void };
@@ -60,20 +59,24 @@ vi.mock('../../../src/utils/testUtils', async () => {
 });
 
 import type { Mock as VitestMock } from 'vitest';
-import type * as ApexNode from '@salesforce/apex-node';
 import type * as VscodeUri from 'vscode-uri';
 import type * as TestUtils from '../../../src/utils/testUtils';
-import { type TestResult, type TestService } from '@salesforce/apex-node';
+import type * as TestResultProcessor from '../../../src/utils/testResultProcessor';
 import { TestResultSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import type { TestResult } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { ApexTestRunCacheService } from '../../../src/testRunCache/apexTestRunCacheService';
+import { runApexTests } from '../../../src/commands/apexTestRunUtils';
 import { ApexTestExecutionService, type ExecutionContext } from '../../../src/views/apexTestExecutionService';
 import { ApexTestTreeService } from '../../../src/views/apexTestTreeService';
 
@@ -122,6 +125,15 @@ const settingsValues: Record<string, unknown> = {
 };
 const mockApi = {
   services: {
+    ApexTestService: Object.assign(
+      Effect.suspend(() => Effect.succeed(activeTestService)),
+      {
+        getTestsInSuite: () => Effect.succeed([]),
+        readTestResult: (uri: URI) =>
+          readFile(uri).pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(TestResultSchema)))),
+        formatHumanReport: () => Effect.succeed('')
+      }
+    ),
     ChannelService: Effect.succeed({ appendToChannel }),
     NotificationModeService: Effect.succeed({ showSuccessNotification, showErrorWithActions }),
     FsService: MockFsService,
@@ -177,7 +189,8 @@ const fakeItem = (id: string, label: string, opts: FakeItemOpts = {}): vscode.Te
     tags: opts.tags ?? [],
     children: {
       size: kids.length,
-      forEach: (cb: (i: vscode.TestItem) => void) => kids.forEach(cb)
+      forEach: (cb: (i: vscode.TestItem) => void) => kids.forEach(cb),
+      [Symbol.iterator]: () => kids.map(child => [child.id, child] as const)[Symbol.iterator]()
     } as unknown as vscode.TestItemCollection
   } as unknown as vscode.TestItem;
 };
@@ -191,6 +204,10 @@ const fakeRun = () => {
       started: (t: vscode.TestItem) => started.push(t),
       errored: (t: vscode.TestItem, m: vscode.TestMessage) => errored.push({ test: t, message: m }),
       appendOutput: vi.fn(),
+      passed: vi.fn(),
+      failed: vi.fn(),
+      skipped: vi.fn(),
+      token: cancellationToken,
       end
     } as unknown as vscode.TestRun,
     started,
@@ -199,20 +216,30 @@ const fakeRun = () => {
   };
 };
 
-const cancellationToken = { isCancellationRequested: false } as vscode.CancellationToken;
+const cancellationToken = {
+  isCancellationRequested: false,
+  onCancellationRequested: () => ({ dispose: vi.fn() })
+} as vscode.CancellationToken;
 
 const makeTestService = (
   overrides: Partial<{
     buildAsyncPayload: VitestMock;
     runTestAsynchronous: VitestMock;
   }> = {}
-): TestService =>
-  ({
-    buildAsyncPayload:
-      overrides.buildAsyncPayload ??
-      vi.fn().mockResolvedValue({ testLevel: 'RunSpecifiedTests', skipCodeCoverage: true }),
-    runTestAsynchronous: overrides.runTestAsynchronous ?? vi.fn().mockResolvedValue(makeTestResult({ testsRan: 1 }))
-  }) as unknown as TestService;
+) => ({
+  buildAsyncPayload:
+    overrides.buildAsyncPayload ??
+    vi.fn().mockReturnValue(Effect.succeed({ testLevel: 'RunSpecifiedTests', skipCodeCoverage: true })),
+  runTestAsynchronous:
+    overrides.runTestAsynchronous ?? vi.fn().mockReturnValue(completedRun(makeTestResult({ testsRan: 1 }))),
+  formatHumanReport: vi.fn(() => Effect.succeed('Formatted test report'))
+});
+
+const completedRun = (snapshot: TestResult) =>
+  Effect.succeed({
+    stream: Stream.make({ _tag: 'Result' as const, snapshot }),
+    cancel: () => Effect.void
+  });
 
 const makeCtx = (overrides: Partial<ExecutionContext> = {}): ExecutionContext => ({
   controller: {
@@ -224,21 +251,111 @@ const makeCtx = (overrides: Partial<ExecutionContext> = {}): ExecutionContext =>
   ...overrides
 });
 
-/** Install the TestService instance that the in-body `new TestService(conn)` will return. */
-const setTestService = (svc: TestService) => {
+const setTestService = (svc: ReturnType<typeof makeTestService>) => {
   activeTestService = svc;
 };
 
 describe('ApexTestExecutionService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Default TestService for the in-body `new TestService(conn)`; individual tests override via setTestService.
+    // Direct services API fixture; individual tests supply Effects and controlled streams.
     activeTestService = makeTestService();
     appendToChannel.mockImplementation(() => Effect.void);
     readFile.mockImplementation(() => Effect.succeed(JSON.stringify(makeTestResult())));
   });
 
   describe('executeTests', () => {
+    it('keeps provisional failures running, then publishes one authoritative failure and source location', async () => {
+      const method = fakeItem('method:MyClass.testA', 'testA');
+      const classItem = { ...fakeItem('class:MyClass', 'MyClass'), uri: URI.file('/project/MyClass.cls') };
+      const { run, started } = fakeRun();
+      const snapshot = Schema.decodeUnknownSync(TestResultSchema)({
+        ...makeTestResult({ testsRan: 1, failing: 1, outcome: 'Failed' }),
+        tests: [
+          {
+            apexClass: { name: 'MyClass', fullName: 'MyClass' },
+            methodName: 'testA',
+            fullName: 'MyClass.testA',
+            outcome: 'Fail',
+            runTime: 10
+          }
+        ]
+      });
+      const finalSnapshot = Schema.decodeUnknownSync(TestResultSchema)({
+        ...snapshot,
+        tests: [
+          {
+            ...snapshot.tests[0],
+            message: 'authoritative failure',
+            stackTrace: 'Class.MyClass.testA: line 7, column 1'
+          }
+        ]
+      });
+      await runEff(
+        Effect.gen(function* () {
+          const progressApplied = yield* Deferred.make<void>();
+          const finish = yield* Deferred.make<void>();
+          setTestService(
+            makeTestService({
+              runTestAsynchronous: vi.fn().mockReturnValue(
+                Effect.succeed({
+                  stream: Stream.make({
+                    _tag: 'Progress' as const,
+                    status: 'Processing',
+                    classesCompleted: 1,
+                    classesEnqueued: 2,
+                    snapshot
+                  }).pipe(
+                    Stream.concat(
+                      Stream.fromEffect(
+                        Deferred.succeed(progressApplied, undefined).pipe(
+                          Effect.andThen(Deferred.await(finish)),
+                          Effect.as({ _tag: 'Result' as const, snapshot: finalSnapshot })
+                        )
+                      )
+                    )
+                  )
+                })
+              )
+            })
+          );
+          (yield* ApexTestTreeService.getMethodItems()).set('MyClass.testA', method);
+          (yield* ApexTestTreeService.getClassItems()).set('MyClass', classItem);
+          const fiber = yield* ApexTestExecutionService.executeTests({
+            testNames: ['MyClass.testA'],
+            outputDir: URI.file('/tmp'),
+            codeCoverage: true,
+            token: cancellationToken,
+            run,
+            testsToRun: [method],
+            runAllTestsInOrg: false
+          }).pipe(Effect.fork);
+          yield* Deferred.await(progressApplied);
+          expect(started).toEqual([method]);
+          expect(run.failed).not.toHaveBeenCalled();
+          expect(mockUpdateTestRunResults).toHaveBeenCalledWith(expect.objectContaining({ provisional: true }));
+          yield* Deferred.succeed(finish, undefined);
+          yield* Fiber.join(fiber);
+        })
+      );
+      expect(run.failed).toHaveBeenCalledExactlyOnceWith(
+        method,
+        expect.objectContaining({
+          message: 'authoritative failure\n\nClass.MyClass.testA: line 7, column 1',
+          location: expect.objectContaining({
+            uri: classItem.uri,
+            range: expect.objectContaining({ start: expect.objectContaining({ line: 6 }) })
+          })
+        }),
+        10
+      );
+      expect(activeTestService.formatHumanReport).toHaveBeenCalledWith(finalSnapshot, {
+        detailedCoverage: true,
+        concise: false
+      });
+      expect(run.appendOutput).toHaveBeenCalledWith('Formatted test report\r\n');
+    });
+
     it('emits the run-path sentinel once when tests ran', async () => {
       const method = fakeItem('method:MyClass.testA', 'testA');
       const { run } = fakeRun();
@@ -267,8 +384,8 @@ describe('ApexTestExecutionService', () => {
         makeTestService({
           runTestAsynchronous: vi
             .fn()
-            .mockResolvedValue(
-              makeTestResult({ outcome, testsRan, failing, passing, failRate: failing ? '100%' : '0%' })
+            .mockReturnValue(
+              completedRun(makeTestResult({ outcome, testsRan, failing, passing, failRate: failing ? '100%' : '0%' }))
             )
         })
       );
@@ -302,7 +419,7 @@ describe('ApexTestExecutionService', () => {
 
     it('uses the RunAllTestsInOrg payload (no buildAsyncPayload) when runAllTestsInOrg', async () => {
       const buildAsyncPayload = vi.fn();
-      const runTestAsynchronous = vi.fn().mockResolvedValue(makeTestResult({ testsRan: 1 }));
+      const runTestAsynchronous = vi.fn().mockReturnValue(completedRun(makeTestResult({ testsRan: 1 })));
       setTestService(makeTestService({ buildAsyncPayload, runTestAsynchronous }));
       const { run } = fakeRun();
       await runEff(
@@ -325,7 +442,7 @@ describe('ApexTestExecutionService', () => {
       const method = fakeItem('method:MyClass.testA', 'testA');
       const { run } = fakeRun();
       const testRunId = '7073t000061uwZI';
-      const runTestAsynchronous = vi.fn().mockResolvedValue(makeTestResult({ testsRan: 1, testRunId }));
+      const runTestAsynchronous = vi.fn().mockReturnValue(completedRun(makeTestResult({ testsRan: 1, testRunId })));
       setTestService(makeTestService({ runTestAsynchronous }));
       const ctx = makeCtx();
       // executeTests writes the Ref; a subsequent onResultFileCreate for the same file must skip re-apply.
@@ -374,11 +491,13 @@ describe('ApexTestExecutionService', () => {
       expect(method.tags?.some(t => t.id === 'stale')).toBe(false);
     });
 
-    it('fails with PayloadBuildError when no payload is produced', async () => {
+    it('surfaces payload construction failures as PayloadBuildError', async () => {
       const class1 = fakeItem('class:A', 'A');
       const suite1 = fakeItem('suite:S', 'S');
       const { run } = fakeRun();
-      setTestService(makeTestService({ buildAsyncPayload: vi.fn().mockResolvedValue(undefined) }));
+      setTestService(
+        makeTestService({ buildAsyncPayload: vi.fn().mockReturnValue(Effect.fail(new Error('No payload'))) })
+      );
       // Mixed suite+class with no methods -> buildTestPayload reaches the no-payload branch.
       const exit = await runExit(
         ApexTestExecutionService.executeTests({
@@ -397,6 +516,60 @@ describe('ApexTestExecutionService', () => {
         expect(JSON.stringify(exit.cause)).toContain('PayloadBuildError');
       }
     });
+  });
+
+  it('cancels a command-created TestRun, closes the submitted run scope, and ends without a completion notification', async () => {
+    const { run, end } = fakeRun();
+    const listeners = new Set<Parameters<vscode.CancellationToken['onCancellationRequested']>[0]>();
+    const dispose = vi.fn();
+    const token: vscode.CancellationToken = {
+      isCancellationRequested: false,
+      onCancellationRequested: listener => {
+        listeners.add(listener);
+        return {
+          dispose: () => {
+            listeners.delete(listener);
+            dispose();
+          }
+        };
+      }
+    };
+    mockCreateTestRun.mockReturnValue({ ...run, token });
+    const abortServerRun = vi.fn();
+    await runEff(
+      Effect.gen(function* () {
+        const submitted = yield* Deferred.make<void>();
+        setTestService(
+          makeTestService({
+            runTestAsynchronous: vi
+              .fn()
+              .mockReturnValue(
+                Effect.acquireRelease(Effect.void, () => Effect.sync(abortServerRun)).pipe(
+                  Effect.andThen(Deferred.succeed(submitted, undefined)),
+                  Effect.as({ stream: Stream.never })
+                )
+              )
+          })
+        );
+        const fiber = yield* runApexTests({
+          payload: { testLevel: 'RunAllTestsInOrg' },
+          outputDir: URI.file('/tmp'),
+          codeCoverage: false,
+          concise: false,
+          telemetryTrigger: 'quickPick'
+        }).pipe(Effect.fork);
+        yield* Deferred.await(submitted);
+        yield* Effect.sync(() => listeners.forEach(listener => listener(undefined)));
+        expect(Exit.isInterrupted(yield* Fiber.await(fiber))).toBe(true);
+      })
+    );
+    expect(abortServerRun).toHaveBeenCalledOnce();
+    expect(end).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(listeners.size).toBe(0);
+    expect(showSuccessNotification).not.toHaveBeenCalled();
+    expect(showErrorWithActions).not.toHaveBeenCalled();
+    expect(mockWriteTestResultJsonFile).not.toHaveBeenCalled();
   });
 
   describe('debugTests', () => {
@@ -490,7 +663,7 @@ describe('ApexTestExecutionService', () => {
     it('surfaces a run failure on every test via run.errored (run still ends)', async () => {
       const method = fakeItem('method:MyClass.testA', 'testA');
       const { run, errored, end } = fakeRun();
-      const runTestAsynchronous = vi.fn().mockRejectedValue(new Error('async run boom'));
+      const runTestAsynchronous = vi.fn().mockReturnValue(Effect.fail(new Error('async run boom')));
       setTestService(makeTestService({ runTestAsynchronous }));
       const ctx = makeCtx({
         controller: {
@@ -507,59 +680,6 @@ describe('ApexTestExecutionService', () => {
           'workspace-first'
         )
       );
-      expect(errored.map(e => e.test)).toContain(method);
-      expect(end).toHaveBeenCalled();
-    });
-
-    it('rejects an apex-node result that does not match TestResultSchema', async () => {
-      const method = fakeItem('method:MyClass.testA', 'testA');
-      const { run, errored, end } = fakeRun();
-      const runTestAsynchronous = vi.fn().mockResolvedValue({ tests: [], summary: { testsRan: 1 } });
-      setTestService(makeTestService({ runTestAsynchronous }));
-      const ctx = makeCtx({
-        controller: {
-          items: { forEach: vi.fn() } as unknown as vscode.TestItemCollection,
-          createTestRun: vi.fn(() => run)
-        } as unknown as vscode.TestController
-      });
-
-      await runEff(
-        ApexTestExecutionService.runTests(
-          ctx,
-          { include: [method] } as unknown as vscode.TestRunRequest,
-          cancellationToken,
-          false,
-          'workspace-first'
-        )
-      );
-
-      expect(errored.map(e => e.test)).toContain(method);
-      expect(end).toHaveBeenCalled();
-    });
-
-    it('surfaces an invalid TestResult from apex-node via run.errored', async () => {
-      const method = fakeItem('method:MyClass.testA', 'testA');
-      const { run, errored, end } = fakeRun();
-      setTestService(
-        makeTestService({ runTestAsynchronous: vi.fn().mockResolvedValue({ tests: [], summary: { testsRan: 1 } }) })
-      );
-      const ctx = makeCtx({
-        controller: {
-          items: { forEach: vi.fn() } as unknown as vscode.TestItemCollection,
-          createTestRun: vi.fn(() => run)
-        } as unknown as vscode.TestController
-      });
-
-      await runEff(
-        ApexTestExecutionService.runTests(
-          ctx,
-          { include: [method] } as unknown as vscode.TestRunRequest,
-          cancellationToken,
-          false,
-          'workspace-first'
-        )
-      );
-
       expect(errored.map(e => e.test)).toContain(method);
       expect(end).toHaveBeenCalled();
     });

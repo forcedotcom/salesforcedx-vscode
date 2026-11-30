@@ -19,8 +19,8 @@ import {
 import { test } from '../fixtures';
 
 // Single cross-platform source of truth for Visualforce LSP completion on `.page`.
-// Runs on desktop (playwright.config.desktop.ts globs specs/) AND web (playwright.config.web.ts) —
-// the `../fixtures` index resolves `test` to the desktop or web fixture by VSCODE_DESKTOP.
+// Runs on container, desktop, and web — the `../fixtures` index selects the fixture using
+// VSCODE_CONTAINER and VSCODE_DESKTOP.
 
 /**
  * Seed an empty `.page` in `force-app` via the Explorer "New File..." action (uses `workspace.fs`:
@@ -75,21 +75,22 @@ test.describe('Visualforce LSP', () => {
       await waitForVideoFrame();
     });
 
-    await test.step('accept the completion and save', async () => {
+    await test.step('accept the completion and assert the inserted tag lands in the editor buffer', async () => {
       const pageMessageRow = suggestions.filter({ hasText: /apex:pageMessage/i }).first();
       await pageMessageRow.click();
+
+      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${name}.page"]`);
+      await expect(editor.locator('.view-lines')).toContainText('apex:pageMessage', { timeout: 10_000 });
+    });
+
+    await test.step('save the completed .page file', async () => {
       const tab = page.locator(TAB).filter({ hasText: `${name}.page` });
-      await expect(tab, 'Completion should leave the file unsaved').toHaveClass(/\bdirty\b/);
+      // Code Builder auto-save may already have saved the completion; no dirty state is required.
       await saveFile(page);
       await expect(page.locator(QUICK_INPUT_WIDGET), 'Save command picker should close').not.toBeVisible();
       await expect(tab, 'Save should clear the file tab dirty indicator').not.toHaveClass(/\bdirty\b/, {
         timeout: 10_000
       });
-    });
-
-    await test.step('assert the inserted tag lands in the editor buffer', async () => {
-      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${name}.page"]`);
-      await expect(editor.locator('.view-lines')).toContainText('apex:pageMessage', { timeout: 10_000 });
     });
   });
 

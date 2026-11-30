@@ -6,7 +6,6 @@
  */
 
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
-import { TestService } from '@salesforce/apex-node';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Arr from 'effect/Array';
 import * as Chunk from 'effect/Chunk';
@@ -211,7 +210,7 @@ const gatherEditOptions = Effect.fn('apexTestSuite.gatherEditOptions')(function*
   return { suitename, toAdd, toRemove };
 });
 
-/** Build (or extend) a suite via the apex-node TestService, with cancellable progress + completion sentinel. */
+/** Build (or extend) a suite through services, with cancellable progress + completion sentinel. */
 const buildSuite = Effect.fn('apexTestSuite.buildSuite')(function* (
   options: ApexTestSuiteOptions,
   executionNameKey: MessageKey,
@@ -224,12 +223,9 @@ const buildSuite = Effect.fn('apexTestSuite.buildSuite')(function* (
   // e2e specs gate completion on the `Ended SFDX: …` channel sentinel
   const appendEnded = channelService.appendToChannel(`Ended ${executionName}`);
 
-  yield* Effect.all({
-    promptService: api.services.PromptService,
-    connection: api.services.ConnectionService.getConnection()
-  }).pipe(
-    Effect.flatMap(({ promptService, connection }) =>
-      Effect.promise(() => new TestService(connection).buildSuite(options.suitename, options.tests)).pipe(
+  yield* api.services.PromptService.pipe(
+    Effect.flatMap(promptService =>
+      api.services.ApexTestService.buildSuite(options.suitename, options.tests).pipe(
         Effect.tapBoth({ onSuccess: () => appendEnded, onFailure: () => appendEnded }),
         promptService.withProgress({ command, title: executionName, cancellable: true })
       )
@@ -263,7 +259,7 @@ const applyEdits = Effect.fn('apexTestSuite.applyEdits')(function* (
   const promptService = yield* api.services.PromptService;
   yield* Effect.all(
     [
-      toAdd.length > 0 ? Effect.promise(() => new TestService(connection).buildSuite(suitename, toAdd)) : Effect.void,
+      toAdd.length > 0 ? api.services.ApexTestService.buildSuite(suitename, toAdd) : Effect.void,
       toRemove.length > 0
         ? Effect.flatMap(
             Effect.tryPromise(() =>

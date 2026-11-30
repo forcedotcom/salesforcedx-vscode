@@ -6,11 +6,11 @@
  */
 
 import type { ProgressAndSuccessCommandKey } from './notificationMode';
-import type { OutputFormat, TestResult } from '@salesforce/apex-node';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Runtime from 'effect/Runtime';
+import type { OutputFormat, TestResult } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';

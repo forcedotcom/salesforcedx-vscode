@@ -177,7 +177,7 @@ const ApexTestQueueItemRecordSchema = Schema.Struct({
   Id: Schema.String,
   Status: ApexTestQueueItemStatusSchema,
   ApexClassId: Schema.NullOr(Schema.String),
-  TestRunResultId: Schema.String
+  TestRunResultId: Schema.optional(Schema.String)
 }).annotations({ identifier: 'ApexTestQueueItemRecord' });
 
 const ApexTestQueueItemSchema = Schema.Struct({

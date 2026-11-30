@@ -11,10 +11,10 @@ import {
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  startVideoRecording,
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForOutputChannelText,
@@ -27,7 +27,7 @@ import { messages } from '../../../src/messages/i18n';
 
 const CORE_CHANNEL = 'Salesforce CLI';
 
-test('Config List: lists config variables in output channel', async ({ page }) => {
+test('Config List: lists config variables in output channel', async ({ page }, testInfo) => {
   test.setTimeout(60_000);
 
   const consoleErrors = setupConsoleMonitoring(page);
@@ -44,32 +44,39 @@ test('Config List: lists config variables in output channel', async ({ page }) =
     } else {
       await waitForWorkspaceReady(page);
     }
-    await saveScreenshot(page, 'configList.01-ready.png');
   });
 
-  await test.step('verify command exists and run it', async () => {
-    await verifyCommandExists(page, packageNls.config_list_text, 30_000);
-    await executeCommandWithCommandPalette(page, packageNls.config_list_text);
-  });
-
-  await test.step('verify output channel shows config table', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, CORE_CHANNEL, isContainer ? 30_000 : 10_000);
-    if (!isContainer) {
-      // desktopTest fixture writes target-org to .sf/config.json before VS Code launches. The
-      // container's org comes from the CLI default (SF_ACCESS_TOKEN auth at container start), not a
-      // workspace .sf/config.json, so it only asserts the config table header below.
-      await waitForOutputChannelText(page, { expectedText: 'target-org', timeout: 5000 });
-    }
-    // First CLI shell-out in a cold container pays sf startup + telemetry init, so the channel can
-    // stay empty for several seconds after the command fires — match the CLI-command budget other
-    // shell-out specs use (30s) rather than the 5s that fits an already-warm desktop CLI.
-    await waitForOutputChannelText(page, {
-      expectedText: messages.config_list_column_location,
-      timeout: isContainer ? 30_000 : 5000
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'config-list', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('verify command exists and run it', async () => {
+      await verifyCommandExists(page, packageNls.config_list_text, 30_000);
+      await executeCommandWithCommandPalette(page, packageNls.config_list_text);
     });
-    await saveScreenshot(page, 'configList.02-output-verified.png');
-  });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await test.step('verify output channel shows config table', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, CORE_CHANNEL, isContainer ? 30_000 : 10_000);
+      if (!isContainer) {
+        // desktopTest fixture writes target-org to .sf/config.json before VS Code launches. The
+        // container's org comes from the CLI default (SF_ACCESS_TOKEN auth at container start), not a
+        // workspace .sf/config.json, so it only asserts the config table header below.
+        await waitForOutputChannelText(page, { expectedText: 'target-org', timeout: 5000 });
+      }
+      // First CLI shell-out in a cold container pays sf startup + telemetry init, so the channel can
+      // stay empty for several seconds after the command fires — match the CLI-command budget other
+      // shell-out specs use (30s) rather than the 5s that fits an already-warm desktop CLI.
+      await waitForOutputChannelText(page, {
+        expectedText: messages.config_list_column_location,
+        timeout: isContainer ? 30_000 : 5000
+      });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });

@@ -163,7 +163,7 @@ const collectVideos = Effect.fn('playwrightVideos.collectVideos')(function* (
 ) {
   const selectedWithPaths = successfulTests(tests).flatMap(({ test, final }) =>
     (final.attachments ?? []).flatMap(attachment =>
-      attachment.name === 'video' && attachment.contentType === 'video/webm' && attachment.path !== undefined
+      attachment.contentType === 'video/webm' && attachment.path !== undefined
         ? [{ test, final, path: attachment.path }]
         : []
     )

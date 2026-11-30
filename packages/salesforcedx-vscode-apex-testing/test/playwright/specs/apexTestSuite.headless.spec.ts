@@ -63,6 +63,8 @@ const selectSuiteInQuickPick = async (
 
 /** Select a test class in a quick pick (type to filter, click row to select, then Enter). */
 const selectTestClassInQuickPick = async (page: Page, testClassName: string): Promise<void> => {
+  // Suite selection and class selection reuse the widget; only the multi-select picker has OK.
+  await page.locator(QUICK_INPUT_WIDGET).getByRole('button', { name: 'OK', exact: true }).waitFor({ state: 'visible' });
   // Multi-select (canPickMany) picker: toggle the matching row checkbox, then confirm
   await selectQuickInputOptionByTyping(page, testClassName, { optionTimeout: 5000, multiSelect: true });
 

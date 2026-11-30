@@ -294,6 +294,7 @@ describe('Run Apex tests asynchronously', () => {
           Status: 'Completed',
           StartTime: testStartTime,
           TestTime: null,
+          TestSetupTime: null,
           UserId: '005xx000000abcDAAU',
           QueueItemId: '7092M000000Vt94QAC',
           StackTrace: null,
@@ -322,6 +323,48 @@ describe('Run Apex tests asynchronously', () => {
     );
 
     expect(testResultData).toEqual(skippedTestData);
+    expect(testResultData.summary.testSetupTimeInMs).toBeUndefined();
+  });
+
+  it('preserves an Apex failure without a method name', async () => {
+    const asyncTestSrv = new AsyncTests(mockConnection);
+    $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+      done: true,
+      totalSize: 1,
+      records: [
+        {
+          Id: '07Mxx00000F2Xx6UAF',
+          AsyncApexJobId: testRunId,
+          Status: 'Completed',
+          StartTime: testStartTime,
+          TestTime: 10,
+          UserId: '005xx000000abcDAAU',
+          QueueItemId: '7092M000000Vt94QAC',
+          MethodName: null,
+          Outcome: 'Fail',
+          Message: 'Class-level failure',
+          ApexLogId: null,
+          ApexClass: { Name: 'ExampleTest', NamespacePrefix: 'example' },
+          RunTime: 10
+        }
+      ]
+    });
+    const runResult = await asyncTestSrv.checkRunStatus(testRunId);
+    const result = await asyncTestSrv.formatAsyncResults(
+      { queueItem: pollResponse, runId: testRunId },
+      apexUtils.getCurrentTime(),
+      false,
+      runResult.testRunSummary
+    );
+    expect(result.tests).toEqual([
+      expect.objectContaining({
+        fullName: 'example.ExampleTest',
+        methodName: undefined,
+        outcome: 'Fail',
+        message: 'Class-level failure'
+      })
+    ]);
+    expect(result.summary.failing).toBe(1);
   });
 
   it('should return formatted test results', async () => {
@@ -1035,6 +1078,7 @@ describe('Run Apex tests asynchronously', () => {
           {
             AsyncApexJobId: testRunId,
             Status: 'Queued',
+            ClassesEnqueued: 1,
             StartTime: testStartTime,
             TestTime: null,
             UserId: '005xx000000abcDAAU'
@@ -1064,6 +1108,7 @@ describe('Run Apex tests asynchronously', () => {
           {
             AsyncApexJobId: testRunId,
             Status: 'Aborted',
+            ClassesEnqueued: 1,
             StartTime: testStartTime,
             TestTime: null,
             UserId: '005xx000000abcDAAU'
@@ -1122,6 +1167,7 @@ describe('Run Apex tests asynchronously', () => {
           {
             AsyncApexJobId: testRunId,
             Status: 'Queued',
+            ClassesEnqueued: 1,
             StartTime: testStartTime,
             TestTime: null,
             UserId: '005xx000000abcDAAU'
@@ -1153,6 +1199,7 @@ describe('Run Apex tests asynchronously', () => {
             {
               AsyncApexJobId: testRunId,
               Status: 'Queued',
+              ClassesEnqueued: 1,
               StartTime: testStartTime,
               TestTime: null,
               UserId: '005xx000000abcDAAU'
@@ -1182,7 +1229,7 @@ describe('Run Apex tests asynchronously', () => {
               Status: 'Completed',
               Id: '709000000000001',
               ApexClassId: '01p000000000001',
-              TestRunResultId: 'xxx'
+              TestRunResultId: '05m000000000001AAA'
             }
           ]
         });
@@ -1220,7 +1267,7 @@ describe('Run Apex tests asynchronously', () => {
               Status: 'Completed',
               Id: '709000000000001',
               ApexClassId: '01p000000000001',
-              TestRunResultId: 'xxx'
+              TestRunResultId: '05m000000000001AAA'
             }
           ]
         });
@@ -1258,7 +1305,7 @@ describe('Run Apex tests asynchronously', () => {
               Status: 'Completed',
               Id: '709000000000001',
               ApexClassId: '01p000000000001',
-              TestRunResultId: 'xxx'
+              TestRunResultId: '05m000000000001AAA'
             }
           ]
         });
@@ -1372,6 +1419,7 @@ describe('Run Apex tests asynchronously', () => {
           {
             AsyncApexJobId: testRunId,
             Status: 'Queued',
+            ClassesEnqueued: 1,
             StartTime: testStartTime,
             TestTime: null,
             UserId: '005xx000000abcDAAU'
@@ -1441,6 +1489,7 @@ describe('Run Apex tests asynchronously', () => {
           {
             AsyncApexJobId: testRunId,
             Status: 'Queued',
+            ClassesEnqueued: 1,
             StartTime: testStartTime,
             TestTime: null,
             UserId: '005xx000000abcDAAU'
