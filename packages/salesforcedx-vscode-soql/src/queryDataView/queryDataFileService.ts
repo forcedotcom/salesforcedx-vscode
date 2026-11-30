@@ -11,6 +11,7 @@ import type { DataProvider } from './dataProviders/iDataProvider';
 import { getServicesApi } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { getDocumentName } from '../commonUtils';
@@ -113,10 +114,7 @@ const saveQueryResultsViaMemfsPrompts = Effect.fn('queryDataFileService.saveQuer
         value: defaultStem,
         validateInput: (v: string) => validateExportResultsFileNameInput(v, dataProvider.fileExtension)
       })
-    ).pipe(
-      Effect.map(n => n?.trim()),
-      Effect.flatMap(raw => promptService.considerUndefinedAsCancellation(raw))
-    );
+    ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 
     const fileNameBase = normalizeExportResultsFileBaseName(rawName, dataProvider.fileExtension);
 

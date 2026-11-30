@@ -8,6 +8,7 @@
 import { ExtensionProviderService, LetterStartNameSchema } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { BUILDER_VIEW_TYPE, EDITOR_VIEW_TYPE, OPEN_WITH_COMMAND } from '../constants';
@@ -26,10 +27,7 @@ const promptForFileName = Effect.fn('soqlFileCreate.promptForFileName')(function
         return undefined;
       }
     })
-  ).pipe(
-    Effect.map(n => n?.trim()),
-    Effect.flatMap(raw => promptService.considerUndefinedAsCancellation(raw))
-  );
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 });
 
 const createAndOpenFile = Effect.fn('soqlFileCreate.createAndOpenFile')(function* (

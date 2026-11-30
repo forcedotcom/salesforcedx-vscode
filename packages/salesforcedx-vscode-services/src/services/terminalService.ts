@@ -22,6 +22,7 @@ import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as ChildProcess from 'effect/process/ChildProcess';
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner';
 import * as Stream from 'effect/Stream';
+import * as String from 'effect/String';
 import { runInterruptibleWorker } from './interruptibleWorker.js';
 import { ServiceOperations, ServiceOperationsLayer } from './serviceOperations.js';
 
@@ -196,7 +197,9 @@ export const TerminalServiceLayer = Layer.effect(
               'terminal.stderr.bytes': failure.stderrBytes
             })
           ),
-          Effect.map(({ stdout }) => parse(stdout.trim()))
+          Effect.map(({ stdout }) => stdout),
+          Effect.map(String.trim),
+          Effect.map(parse)
         );
       }, operations.run)
     });

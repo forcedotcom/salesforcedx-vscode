@@ -11,6 +11,7 @@ import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -134,8 +135,8 @@ const promptForProjectName = Effect.fn('projectGenerate.promptForProjectName')(f
           vscode.window.showInputBox({
             prompt: nls.localize('parameter_gatherer_enter_project_name')
           })
-        ).pipe(Effect.map(value => value?.trim()))
-  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation));
+        )
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 });
 
 const promptForParentFolder = Effect.fn('projectGenerate.promptForParentFolder')(function* (

@@ -10,6 +10,7 @@ import { ExtensionProviderService, LetterStartNameSchema } from '@salesforce/eff
 import { hasFileNameCollision } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
 
@@ -42,8 +43,5 @@ export const promptForAuraName = Effect.fn('promptForAuraName')(function* (opts:
         return undefined;
       }
     })
-  ).pipe(
-    Effect.map(raw => raw?.trim()),
-    Effect.flatMap(promptService.considerUndefinedAsCancellation)
-  );
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 });
