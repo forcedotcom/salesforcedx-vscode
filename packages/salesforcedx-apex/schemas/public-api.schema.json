@@ -596,7 +596,7 @@
     },
     "ApexTestRunResultStatus": {
       "type": "string",
-      "enum": ["Queued", "Processing", "Aborted", "Passed", "Failed", "Completed", "Skipped"]
+      "enum": ["Queued", "Processing", "Aborted", "Failed", "Completed", "Passed", "Skipped"]
     },
     "ApexTestSetupData": {
       "type": "object",

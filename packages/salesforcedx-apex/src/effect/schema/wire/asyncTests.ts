@@ -6,7 +6,7 @@
  */
 
 import * as Schema from 'effect/Schema';
-import { ApexClassId, ApexTestQueueItemId } from '../../../schemas/salesforceId';
+import { ApexClassId, ApexTestQueueItemId, UserId } from '../../../schemas/salesforceId';
 import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../salesforceId';
 
 const testLevelSchema = Schema.Literal('RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests');
@@ -20,6 +20,15 @@ export const AsyncTestRunStatusSchema = Schema.Literal(
   'Passed',
   'Skipped'
 );
+
+/** ApexTestRunResult fields queried to summarize an asynchronous test run. */
+export const AsyncTestRunSummarySchema = Schema.Struct({
+  Status: AsyncTestRunStatusSchema,
+  StartTime: Schema.optionalWith(Schema.String, { nullable: true }),
+  TestTime: Schema.optionalWith(Schema.Number, { nullable: true, default: () => 0 }),
+  TestSetupTime: Schema.optionalWith(Schema.Number, { nullable: true }),
+  UserId: Schema.optional(UserId)
+}).annotations({ identifier: 'AsyncTestRunSummary' });
 
 /** Asynchronous request options; decoded ID lists are encoded as comma-separated strings for the API. */
 export const AsyncTestOptionsSchema = Schema.Struct({

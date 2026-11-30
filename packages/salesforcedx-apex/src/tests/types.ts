@@ -6,10 +6,10 @@
  */
 
 import type { SyncTestConfigurationSchema, TestItemSchema } from '../effect/schema/testPayloads';
-import type { ApexTestQueueItemStatusSchema } from '../effect/schema/wire/asyncTests';
 import * as Schema from 'effect/Schema';
 import { CodeCoverageResultSchema, PerClassCoverageSchema } from '../effect/coverageSchemas';
 import { ApexDiagnosticSchema } from '../effect/diagnostics';
+import { type ApexTestQueueItemStatusSchema, AsyncTestRunStatusSchema } from '../effect/schema/wire/asyncTests';
 import {
   ApexLogIdString,
   ApexClassIdString,
@@ -279,15 +279,9 @@ export type ApexTestResult = {
   records: ApexTestResultRecord[];
 };
 
-export const ApexTestRunResultStatusSchema = Schema.Literal(
-  'Queued',
-  'Processing',
-  'Aborted',
-  'Passed',
-  'Failed',
-  'Completed',
-  'Skipped'
-).pipe(Schema.annotations({ identifier: 'ApexTestRunResultStatus' }));
+export const ApexTestRunResultStatusSchema = AsyncTestRunStatusSchema.pipe(
+  Schema.annotations({ identifier: 'ApexTestRunResultStatus' })
+);
 export type ApexTestRunResultStatus = Schema.Schema.Type<typeof ApexTestRunResultStatusSchema>;
 
 export type ApexTestRunResult = {

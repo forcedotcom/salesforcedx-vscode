@@ -39,16 +39,17 @@ const selectTests = Effect.fn('apexTestRun.selectTests')(function* () {
   const buildItems = Effect.fn('apexTestRun.selectTests.buildItems')(function* () {
     const suiteAndClassItems = yield* Effect.all(
       {
-        suiteItems: Effect.gen(function* () {
-          const suites = yield* api.services.ApexTestService.retrieveAllSuites();
-          return suites.map(
-            (suite): ApexTestQuickPickItem => ({
-              label: suite.TestSuiteName,
-              description: suite.id,
-              type: 'Suite' as const
-            })
-          );
-        }),
+        suiteItems: api.services.ApexTestService.retrieveAllSuites().pipe(
+          Effect.map(suites =>
+            suites.map(
+              (suite): ApexTestQuickPickItem => ({
+                label: suite.TestSuiteName,
+                description: suite.id,
+                type: 'Suite' as const
+              })
+            )
+          )
+        ),
         classItems: discoverTests().pipe(
           Effect.map(discoveryResult =>
             discoveryResult.classes.filter(isRunnableTestClass).map(

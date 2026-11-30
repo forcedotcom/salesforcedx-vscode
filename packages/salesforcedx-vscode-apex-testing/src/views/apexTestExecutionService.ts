@@ -9,7 +9,7 @@ import { ExtensionProviderService, getMessageFromError } from '@salesforce/effec
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
-import { isNotUndefined } from 'effect/Predicate';
+import { isNotUndefined, isTagged, isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
 import type { AsyncTestOptions, AsyncTestProgress } from 'salesforcedx-vscode-services';
@@ -271,7 +271,7 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
                   );
                 })
               ),
-              Stream.filter(event => event._tag === 'Result'),
+              Stream.filter(isTagged('Result')),
               Stream.runLast,
               Effect.map(Option.map(event => event.snapshot)),
               Effect.map(Option.getOrUndefined)
@@ -310,7 +310,7 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
         Effect.mapError(e => new TestExecutionError({ message: toUserFriendlyApexTestError(e) }))
       );
 
-      if (token.isCancellationRequested || result === undefined) {
+      if (token.isCancellationRequested || isUndefined(result)) {
         return;
       }
 

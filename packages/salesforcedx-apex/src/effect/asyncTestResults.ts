@@ -10,7 +10,7 @@ import type { Connection } from '@salesforce/core';
 import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
-import { isNotNull, isNull, isUndefined } from 'effect/Predicate';
+import { isNotNull, isNull, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants';
 import {
@@ -25,18 +25,10 @@ import { getDiagnostic } from './diagnostics';
 import { causeMessage } from './errors';
 import { queryRecords } from './records';
 import { ApexOperationError } from './schema/errors';
-import { ApexTestQueueItemRecordSchema, AsyncTestRunStatusSchema } from './schema/wire/asyncTests';
+import { ApexTestQueueItemRecordSchema, AsyncTestRunSummarySchema } from './schema/wire/asyncTests';
 import { calculatePercentage, transformTestResult } from './testResults';
 
 const operation = 'readAsyncTestResults';
-const summarySchema = Schema.Struct({
-  Status: AsyncTestRunStatusSchema,
-  StartTime: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  TestTime: Schema.optionalWith(Schema.Number, { nullable: true, default: () => 0 }),
-  TestSetupTime: Schema.optionalWith(Schema.Number, { nullable: true }),
-  UserId: Schema.optional(Schema.String)
-});
-
 const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
   connection: Connection,
   records: readonly (typeof ApexTestQueueItemRecordSchema.Type)[],
@@ -134,16 +126,19 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     try: () => connection.retrieveMaxApiVersion(),
     catch: cause => new ApexOperationError({ operation, message: causeMessage(cause) })
   }).pipe(Effect.map(version => parseFloat(version) >= 61));
-  const [summary] = yield* queryRecords({
+  const summary = yield* queryRecords({
     connection,
     operation,
     soql: `SELECT Status, StartTime, TestTime, ${supportsSetup ? 'TestSetupTime, ' : ''}UserId FROM ApexTestRunResult WHERE AsyncApexJobId = '${testRunId}'`,
-    recordSchema: summarySchema,
+    recordSchema: AsyncTestRunSummarySchema,
     tooling: true
-  });
-  if (isUndefined(summary)) {
-    return yield* new ApexOperationError({ operation, message: `No test run summary found for ${testRunId}` });
-  }
+  }).pipe(
+    Effect.map(([summary]) => summary),
+    Effect.filterOrFail(
+      isNotUndefined,
+      () => new ApexOperationError({ operation, message: `No test run summary found for ${testRunId}` })
+    )
+  );
   const tests = yield* queryRecords({
     connection,
     operation,

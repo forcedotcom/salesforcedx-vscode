@@ -7,7 +7,7 @@
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 
 import * as Effect from 'effect/Effect';
-import { isError } from 'effect/Predicate';
+import { isError, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import type { BuildAsyncPayloadOptions, AsyncTestOptions, TestResult } from 'salesforcedx-vscode-services';
@@ -124,7 +124,7 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
   );
 
   // Only a terminal event supplies the authoritative result.
-  if (result === undefined) {
+  if (isUndefined(result)) {
     return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const };
   }
 
