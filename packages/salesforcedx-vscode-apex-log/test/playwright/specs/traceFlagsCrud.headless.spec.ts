@@ -192,9 +192,9 @@ test('Trace Flags CRUD: open, create/delete current user trace flag, create/edit
     const quickInput = page.locator(QUICK_INPUT_WIDGET);
     await expect(quickInput).toContainText('changes affect every trace flag using this DebugLevel');
     await expect(quickInput).toContainText(debugLevelDeveloperName);
-    await selectQuickInputOption(page, 'Database');
+    await quickInput.getByRole('option', { name: /^Database\b/ }).click();
     await expect(quickInput).toContainText('(current)');
-    await selectQuickInputOption(page, 'ERROR');
+    await quickInput.getByRole('option', { name: 'ERROR', exact: true }).click();
     await expect(async () => {
       await findInEditor(page, debugLevelMasterLabel);
       const visibleJson = (await page.locator(EDITOR_WITH_URI).first().locator('.view-line').allTextContents())
