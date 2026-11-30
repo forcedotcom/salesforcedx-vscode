@@ -14,8 +14,7 @@ import {
   upsertScratchOrgAuthFieldsToSettings,
   verifyCommandExists,
   ensureOutputPanelOpen,
-  selectOutputChannel,
-  saveScreenshot
+  selectOutputChannel
 } from '@salesforce/playwright-vscode-ext';
 import { OUTPUT_CHANNEL } from './constants';
 
@@ -34,5 +33,4 @@ export const setupWorkbenchSettingsAndOutputChannel = async (page: Page): Promis
   // Open output panel and select Salesforce CLI channel
   await ensureOutputPanelOpen(page);
   await selectOutputChannel(page, OUTPUT_CHANNEL, 120_000);
-  await saveScreenshot(page, 'setup.complete.png');
 };
