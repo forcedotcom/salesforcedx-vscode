@@ -4,13 +4,24 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
 
+import {
+  TargetOrgRef,
+  DefaultOrgInfoSchema,
+  TraceFlagItemStruct,
+  TraceFlagService
+} from '@salesforce/vscode-services/v2';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import * as Option from 'effect/Option';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { TraceFlagItemStruct } from 'salesforcedx-vscode-services/src/core/schemas/traceFlagSchemas';
-import { TraceFlagService } from 'salesforcedx-vscode-services/src/core/traceFlagService';
 import * as vscode from 'vscode';
 import { provideTraceFlagsCodeLens } from '../../../src/traceFlags/traceFlagsCodeLensProvider';
 import { debugLevel } from './debugLevelFixture';
@@ -45,20 +56,26 @@ const lensesFor = (active: boolean) => {
     positionAt: (offset: number) => new vscode.Position(text.slice(0, offset).split('\n').length - 1, 0)
   } as vscode.TextDocument;
   return Effect.gen(function* () {
-    const ref = yield* SubscriptionRef.make({ userId: '005000000000001' });
+    const ref = yield* SubscriptionRef.make(
+      Schema.decodeUnknownSync(DefaultOrgInfoSchema)({ userId: '005000000000001' })
+    );
     return yield* provideTraceFlagsCodeLens(document, {} as vscode.CancellationToken).pipe(
+      Effect.provideService(TargetOrgRef, ref),
       Effect.provideService(ExtensionProviderService, {
         getServicesApi: Effect.succeed({
-          services: {
-            TraceFlagItemStruct,
-            TargetOrgRef: () => Effect.succeed(ref),
-            TraceFlagService
+          v2: {
+            services: {
+              TraceFlagItemStruct,
+              TargetOrgRef,
+              DefaultOrgInfoSchema,
+              TraceFlagService
+            }
           }
         })
-      } as unknown as ExtensionProviderService),
+      } as unknown as ExtensionProviderService['Service']),
       Effect.provideService(TraceFlagService, {
         getTraceFlagForUser: () => Effect.succeed(Option.none())
-      } as unknown as TraceFlagService)
+      } as unknown as TraceFlagService['Service'])
     );
   })
     .pipe(Effect.runPromise)
