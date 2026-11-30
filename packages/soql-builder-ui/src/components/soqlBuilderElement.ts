@@ -10,8 +10,8 @@ import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { createInitialSoqlBuilderState, type SoqlBuilderState } from '../domain.js';
-import { soqlBuilderElementStyles } from './soqlBuilderElement.styles.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
+import { soqlBuilderElementStyles } from './soqlBuilderElement.styles.js';
 
 export { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 
