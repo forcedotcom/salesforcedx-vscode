@@ -36,6 +36,7 @@ import {
   CMD_RUN_ALL_TESTS,
   CMD_TOGGLE_MAXIMIZED_PANEL,
   TEST_RESULTS_TAB,
+  TEST_RESULT_MESSAGES_TREE,
   clickTreeItemAction,
   findTestExplorerItem,
   openTestExplorerAndDiscover
@@ -53,6 +54,9 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page })
   test.setTimeout(TEST_SETUP_TIMEOUT + TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
+  const methodResult = page
+    .locator(TEST_RESULT_MESSAGES_TREE)
+    .getByRole('treeitem', { name: 'shouldDiscoverThisTest', exact: true });
 
   let testClassName: string;
 
@@ -104,7 +108,8 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page })
     await saveScreenshot(page, 'step.test-results-tab.png');
     await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
     await saveScreenshot(page, 'step.panel-maximized.png');
-    await expect(page.getByText(testClassName).first()).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+    await expect(methodResult).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+    await expect(methodResult).toContainText(testClassName);
     await saveScreenshot(page, 'step.results-visible.png');
     // Test Results panel renders "Pass Rate" / "Tests Ran" once the run completes.
     // (Tree items have aria-label "(Passed)" but no visible "passed" text.)
@@ -143,7 +148,8 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page })
 
     // Test Results panel re-renders Pass Rate after the new run completes.
     await expect(page.getByText(/Pass Rate/i)).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
-    await expect(page.getByText(testClassName).first()).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+    await expect(methodResult).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+    await expect(methodResult).toContainText(testClassName);
 
     // Explorer run path must emit the completion sentinel to the Apex Testing channel.
     await ensureOutputPanelOpen(page);
@@ -155,13 +161,10 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page })
   });
 
   await test.step('run a single test method via Test Explorer tree-item action', async () => {
-    // Expand the class row to reveal its test methods.
+    // Running a class can already expand it; ArrowRight never collapses an expanded row.
     const classRow = findTestExplorerItem(page, testClassName);
-    const twistie = classRow.locator('.monaco-tl-twistie');
-    await expect(twistie).toBeVisible({ timeout: 10_000 });
-    // On the container's browser-served workbench the twistie glyph is a zero-size pseudo-element and
-    // the row intercepts pointer events at its coordinates.
-    await twistie.click({ force: isContainer });
+    await classRow.click();
+    await classRow.press('ArrowRight');
     const methodRow = findTestExplorerItem(page, 'shouldDiscoverThisTest');
     await methodRow.waitFor({ state: 'visible', timeout: 15_000 });
 
