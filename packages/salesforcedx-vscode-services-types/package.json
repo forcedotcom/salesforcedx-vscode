@@ -93,6 +93,9 @@
     },
     "compile:v2": {
       "command": "tsc -p v2/tsconfig.json --pretty && shx cp v2/package.json out/v2/package.json",
+      "dependencies": [
+        "../salesforcedx-apex:compile"
+      ],
       "files": [
         "v2/**/*.{ts,cts,json}",
         "../../tsconfig.common.json",
