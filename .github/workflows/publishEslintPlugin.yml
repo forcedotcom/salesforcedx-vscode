@@ -104,7 +104,8 @@ jobs:
     with:
       githubTag: ${{ needs.create-release.outputs.tag }}
       packageManager: pnpm
-      packageManagerVersion: 12.8.2
+      # Override the reusable workflow's default; read packageManager from the tagged checkout.
+      packageManagerVersion: ''
       cacheDependencyPath: pnpm-lock.yaml
       nodeVersion: ${{ vars.NODE_VERSION || 'lts/*' }}
       packagePath: ./packages/eslint-local-rules
