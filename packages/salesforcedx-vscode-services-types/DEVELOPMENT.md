@@ -131,27 +131,27 @@ npm pack --dry-run
 
 ### Automated Publishing
 
-The package is automatically published to npm when a GitHub release is created via the `.github/workflows/publishNpmTypes.yml` workflow.
+The package is automatically published by the Services extension publication flows via the `.github/workflows/publishNpmTypes.yml` workflow. A GitHub release alone does not publish declarations.
 
 **Workflow Steps:**
 
-1. **Version Validation**: Compares release tag (e.g., `v64.4.0`) with `package.json` version
+1. **Version Validation**: Confirms the immutable release tag represents the Services VSIX version
 2. **Pre-publish**: Runs `prepublishOnly` script which:
    - Syncs dependencies and version from parent package
    - Generates source entry point
    - Compiles all TypeScript declarations
-3. **Publish**: Publishes package to npm with public access
+3. **Publish**: Publishes stable declarations to npm `latest`, or Marketplace prerelease declarations to npm `prerelease`
 
 **Requirements:**
 
 - `NPM_TOKEN` secret must be configured in repository settings
-- Release tag must match the version in parent `salesforcedx-vscode-services/package.json`
-- Package version will be auto-synced from parent during publish
+- The release caller supplies the version of the Services VSIX it just published
+- The package version is synced from the parent package locally, or from the release version during Marketplace prerelease publication
 
 **Triggering:**
 
-- Automatic: When a GitHub release is published (not pre-release)
-- Manual: Via workflow_dispatch button in GitHub Actions UI
+- Automatic: After successful stable or Marketplace prerelease Services VSIX publication
+- Manual: Via workflow_dispatch with the immutable release tag, published Services version, and channel
 
 ### Validation Script
 

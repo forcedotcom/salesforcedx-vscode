@@ -23,6 +23,11 @@ on:
         required: false
         default: false
         type: boolean
+      prerelease:
+        description: 'Publish to the Marketplace prerelease channel and npm prerelease dist-tag'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   prepare-release-metadata:
@@ -188,6 +193,37 @@ jobs:
         with:
           release-tag: ${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}
           dry-run: ${{ inputs.dry-run == true }}
+
+  verify-services-vsix:
+    needs: [publish, prepare-release-metadata]
+    if: always() && needs.publish.result == 'success' && inputs.dry-run != true
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.services-vsix.outputs.published }}
+    steps:
+      - id: services-vsix
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}
+          RELEASE_VERSION: ${{ needs.prepare-release-metadata.outputs.CBW_RELEASE_VERSION }}
+        run: |
+          VSIX="salesforcedx-vscode-services-$RELEASE_VERSION.vsix"
+          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fx "$VSIX"; then
+            echo 'published=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Services VSIX $VSIX is not part of $RELEASE_TAG; skipping types publication."
+            echo 'published=false' >> "$GITHUB_OUTPUT"
+          fi
+
+  publish-services-types:
+    needs: [publish, prepare-release-metadata, verify-services-vsix]
+    if: always() && needs.publish.result == 'success' && needs.verify-services-vsix.outputs.published == 'true'
+    uses: ./.github/workflows/publishNpmTypes.yml
+    with:
+      githubTag: ${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}
+      packageVersion: ${{ needs.prepare-release-metadata.outputs.CBW_RELEASE_VERSION }}
+      prerelease: ${{ inputs.prerelease == true }}
 
   ctcCloseSuccess:
     needs: [ctc-open, publish]

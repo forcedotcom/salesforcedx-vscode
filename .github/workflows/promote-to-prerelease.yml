@@ -179,6 +179,8 @@ jobs:
     # that happens whenever gate-check/compute-changelog-range failed upstream.
     if: always() && needs.gate-check.result == 'success' && (needs.changelog-body.result == 'success' || needs.changelog-body.result == 'skipped') && inputs.dry-run != true
     runs-on: ubuntu-latest
+    outputs:
+      prerelease-version: ${{ steps.version.outputs.version }}
     env:
       GH_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
       NIGHTLY_TAG: ${{ needs.find-nightly.outputs.nightly-tag }}
@@ -305,6 +307,37 @@ jobs:
       node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
       dry-run: ${{ inputs.dry-run || false }}
     secrets: inherit
+
+  publish-services-types:
+    needs: [find-nightly, write-changelog, promote, verify-services-prerelease-vsix]
+    if: always() && needs.promote.result == 'success' && needs.verify-services-prerelease-vsix.outputs.published == 'true'
+    uses: ./.github/workflows/publishNpmTypes.yml
+    with:
+      githubTag: ${{ needs.find-nightly.outputs.nightly-tag }}
+      packageVersion: ${{ needs.write-changelog.outputs.prerelease-version }}
+      prerelease: true
+
+  verify-services-prerelease-vsix:
+    needs: [find-nightly, write-changelog, promote]
+    if: always() && needs.promote.result == 'success' && (needs.write-changelog.result == 'success' || needs.write-changelog.result == 'skipped') && inputs.dry-run != true
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.services-vsix.outputs.published }}
+    steps:
+      - id: services-vsix
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.find-nightly.outputs.nightly-tag }}
+          RELEASE_VERSION: ${{ needs.write-changelog.outputs.prerelease-version }}
+        run: |
+          VSIX="salesforcedx-vscode-services-$RELEASE_VERSION.vsix"
+          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fx "$VSIX"; then
+            echo 'published=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Services VSIX $VSIX is not part of $RELEASE_TAG; skipping types publication."
+            echo 'published=false' >> "$GITHUB_OUTPUT"
+          fi
 
   # Step 4b: Dispatch publishOpenVSXTrusted.yml for this exact nightly. vscode-promote-prerelease.yml
   # no longer publishes Open VSX at all (PAT-based ovsx leg removed there -- see its header comment),

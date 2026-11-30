@@ -1,27 +1,87 @@
-name: Publish Types Package to npm (shared)
+name: Publish Services Types to npm
 
 on:
-  release:
-    types: [released]
+  workflow_call:
+    inputs:
+      githubTag:
+        description: Immutable Services release tag to build from
+        required: true
+        type: string
+      packageVersion:
+        description: Services extension version represented by the published VSIX
+        required: true
+        type: string
+      prerelease:
+        description: Publish to the prerelease dist-tag without advancing latest
+        required: true
+        type: boolean
   workflow_dispatch:
     inputs:
       githubTag:
         description: release tag to publish (e.g., v65.2.0)
         required: true
         type: string
+      packageVersion:
+        description: Services extension version represented by the published VSIX (e.g., 65.2.0)
+        required: true
+        type: string
+      prerelease:
+        description: Publish to the prerelease dist-tag without advancing latest
+        required: true
+        default: false
+        type: boolean
 
 jobs:
   publish:
+    name: Build and publish Services types
+    runs-on: ubuntu-latest
     permissions:
       id-token: write
       contents: read
-    uses: salesforcecli/github-workflows/.github/workflows/npmPublish.yml@main
-    with:
-      githubTag: ${{ github.event.release.tag_name || inputs.githubTag }}
-      packageManager: pnpm
-      packageManagerVersion: 12.8.2
-      cacheDependencyPath: pnpm-lock.yaml
-      nodeVersion: ${{ vars.NODE_VERSION || 'lts/*' }}
-      packagePath: ./packages/salesforcedx-vscode-services-types
-      prerelease: false
-      trustedPublishing: true
+    env:
+      PACKAGE_NAME: '@salesforce/vscode-services'
+      GITHUB_TAG: ${{ inputs.githubTag }}
+      PACKAGE_VERSION: ${{ inputs.packageVersion }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.githubTag }}
+
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
+
+      - name: Validate release contract
+        run: |
+          if ! [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::Invalid package version: $PACKAGE_VERSION"
+            exit 1
+          fi
+          if [[ "$GITHUB_TAG" != "v$PACKAGE_VERSION" && "$GITHUB_TAG" != "v$PACKAGE_VERSION-nightly."* ]]; then
+            echo "::error::Release tag $GITHUB_TAG does not represent package version $PACKAGE_VERSION"
+            exit 1
+          fi
+
+      - name: Reject an existing npm version
+        run: |
+          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+            echo "::error::$PACKAGE_NAME@$PACKAGE_VERSION already exists and cannot be republished"
+            exit 1
+          fi
+
+      - name: Compile and package declarations
+        env:
+          TYPES_PACKAGE_VERSION: ${{ inputs.packageVersion }}
+        run: |
+          pnpm --filter salesforcedx-vscode-services compile
+          pnpm --filter @salesforce/vscode-services compile
+          pnpm --dir packages/salesforcedx-vscode-services-types pack --pack-destination "$RUNNER_TEMP"
+
+      - name: Publish declarations
+        working-directory: packages/salesforcedx-vscode-services-types
+        env:
+          NPM_CONFIG_PROVENANCE: 'true'
+        run: |
+          DIST_TAG=$([ "$PRERELEASE" = 'true' ] && echo prerelease || echo latest)
+          npm publish --access public --tag "$DIST_TAG"

@@ -12,6 +12,18 @@ This package provides TypeScript type definitions for consuming the Salesforce V
 npm install --save-dev @salesforce/vscode-services
 ```
 
+### Marketplace prerelease declarations
+
+To compile against the current Salesforce Services Marketplace prerelease, install the matching
+declarations from the `prerelease` dist-tag:
+
+```bash
+npm install --save-dev @salesforce/vscode-services@prerelease
+```
+
+The prerelease dist-tag never advances `latest`. Return to stable declarations by installing the
+package without a dist-tag.
+
 ## Usage
 
 Import the type definitions in your VS Code extension to get type safety when consuming the Salesforce Services API:

@@ -59,8 +59,9 @@ if (parentPkg.engines?.vscode) {
   typesPkg.dependencies['@types/vscode'] = `^${vscodeVersion}`;
 }
 
-// Sync version number
-typesPkg.version = parentPkg.version;
+// CI supplies the version of the Services VSIX being published. This can differ from the
+// checked-out manifest when a Marketplace prerelease is assembled from a nightly source ref.
+typesPkg.version = process.env.TYPES_PACKAGE_VERSION || parentPkg.version;
 
 const temporaryTypesPkgPath = `${typesPkgPath}.${process.pid}.tmp`;
 fs.writeFileSync(temporaryTypesPkgPath, `${JSON.stringify(typesPkg, null, 2)}\n`, 'utf8');
