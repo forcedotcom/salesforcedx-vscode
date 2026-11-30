@@ -8,6 +8,7 @@
 import { NodeFileOutputLayer, readAsyncTestResults } from '@salesforce/apex-node';
 import {
   buildAsyncPayload,
+  buildSyncPayload,
   buildSuite,
   ApexOperationError,
   AsyncTestOptionsSchema,
@@ -17,6 +18,7 @@ import {
   retrieveAllSuites,
   retrieveSuiteId,
   runTestAsynchronous,
+  runTestSynchronous,
   TestResultSchema,
   writeResultFiles
 } from '@salesforce/apex-node/effect';
@@ -47,6 +49,16 @@ export class ApexTestService extends Effect.Service<ApexTestService>()('ApexTest
             Effect.flatMap(connection => buildAsyncPayload(connection, options)),
             Effect.flatMap(Schema.decodeUnknown(AsyncTestOptionsSchema))
           )
+      ),
+      buildSyncPayload: Effect.fn('ApexTestService.buildSyncPayload')(
+        (options: Parameters<typeof buildSyncPayload>[1]) =>
+          connectionService.getConnection().pipe(Effect.flatMap(connection => buildSyncPayload(connection, options)))
+      ),
+      runTestSynchronous: Effect.fn('ApexTestService.runTestSynchronous')(
+        (options: Parameters<typeof runTestSynchronous>[1], codeCoverage = false) =>
+          connectionService
+            .getConnection()
+            .pipe(Effect.flatMap(connection => runTestSynchronous(connection, options, codeCoverage)))
       ),
       retrieveAllSuites: Effect.fn('ApexTestService.retrieveAllSuites')(() =>
         connectionService.getConnection().pipe(Effect.flatMap(retrieveAllSuites))

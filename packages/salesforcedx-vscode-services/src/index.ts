@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { Tracer as OtelTracer, type Resource } from '@effect/opentelemetry';
+import { ApexLogId } from '@salesforce/apex-node';
 import { TemplateType } from '@salesforce/templates';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
@@ -136,6 +137,7 @@ export type SalesforceVSCodeServicesApi = {
     prebuiltServicesDependencies: Context.Context<PrebuiltServicesDependencies>;
     /** Shared service instances plus redacting-logger FiberRef. Not the OTEL tracer. */
     prebuiltServicesLayer: Layer.Layer<PrebuiltServicesDependencies>;
+    ApexLogId: typeof ApexLogId;
     ApexLogService: typeof ApexLogService;
     ApexTestService: typeof ApexTestService;
     AliasService: typeof AliasService;
@@ -573,6 +575,7 @@ export const activate = async (context: vscode.ExtensionContext): Promise<Salesf
       services: {
         prebuiltServicesDependencies: builtContext,
         prebuiltServicesLayer,
+        ApexLogId,
         ApexLogService,
         ApexTestService,
         AliasService,

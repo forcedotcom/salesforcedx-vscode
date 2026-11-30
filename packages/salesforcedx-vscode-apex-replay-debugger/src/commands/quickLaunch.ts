@@ -5,7 +5,6 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { LogService, type TestResult, TestService } from '@salesforce/apex-node';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { Context } from 'effect';
 import * as Arr from 'effect/Array';
@@ -13,9 +12,10 @@ import * as Cause from 'effect/Cause';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Schema from 'effect/Schema';
 import type { NotificationModeService } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
-import { Utils } from 'vscode-uri';
+import { type URI, Utils } from 'vscode-uri';
 import { checkpointService, sfCreateCheckpointsCommand } from '../breakpoints/checkpointService';
 import { DEBUGGER_TYPE } from '../debuggerConstants';
 import { nls } from '../messages';
@@ -73,27 +73,24 @@ export const toDebugTargets = (classNames: readonly string[], methodNames: reado
 type ReplayLog = { label: string; logPath: string };
 
 const runSyncTests = Effect.fn('ApexReplayDebugger.runSyncTests')(function* (
-  testService: TestService,
   { className, methodNames }: DebugTarget,
   retrieveCodeCoverage: boolean,
-  dirPath: string
+  outputDir: URI
 ) {
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
   // Comma-separated methods of one class build a single-class payload
   const tests = methodNames?.map(methodName => `${className}.${methodName}`).join(',');
-  const payload = yield* Effect.promise(() =>
-    testService.buildSyncPayload(
-      'RunSpecifiedTests',
-      tests,
-      tests ? undefined : className,
-      undefined,
-      !retrieveCodeCoverage // the setting enables code coverage, so we need to pass false to disable it
-    )
-  );
-  // W-18453221
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  const result: TestResult = (yield* Effect.promise(() => testService.runTestSynchronous(payload, true))) as TestResult;
-  yield* Effect.promise(() =>
-    testService.writeResultFiles(result, { dirPath, resultFormats: ['json'] }, retrieveCodeCoverage)
+  const result = yield* api.services.ApexTestService.buildSyncPayload({
+    testLevel: 'RunSpecifiedTests',
+    tests,
+    classNames: tests ? undefined : className,
+    skipCodeCoverage: !retrieveCodeCoverage
+  }).pipe(Effect.flatMap(payload => api.services.ApexTestService.runTestSynchronous(payload, true)));
+  yield* api.services.ApexTestService.writeResultFiles(
+    result,
+    outputDir,
+    { resultFormats: ['json'] },
+    { codeCoverage: retrieveCodeCoverage }
   );
   return { label: className, result };
 });
@@ -199,23 +196,18 @@ const debugTests = Effect.fn('ApexReplayDebugger.debugTests')(function* (targets
   // without one
   const { isEmpty } = yield* api.services.WorkspaceService.getWorkspaceInfo();
   if (isEmpty) return false;
-  const connection = yield* api.services.ConnectionService.getConnection();
-
   if (!(yield* ensureTraceFlagsForCurrentUser())) return false;
 
   if (checkpointService.hasOneOrMoreActiveCheckpoints()) {
     if (!(yield* sfCreateCheckpointsCommand())) return false;
   }
 
-  const testService = new TestService(connection);
   const retrieveCodeCoverage = yield* retrieveTestCodeCoverage();
-  const dirPath = (yield* api.services.ProjectService.getApexTestResultsFolder()).fsPath;
+  const outputDir = yield* api.services.ProjectService.getApexTestResultsFolder();
   // A synchronous run takes a single class, so a multi-class selection runs one target at a time
-  const syncRuns = yield* Effect.forEach(
-    targets,
-    target => runSyncTests(testService, target, retrieveCodeCoverage, dirPath),
-    { concurrency: 1 }
-  );
+  const syncRuns = yield* Effect.forEach(targets, target => runSyncTests(target, retrieveCodeCoverage, outputDir), {
+    concurrency: 1
+  });
 
   const runsWithResults = syncRuns.filter(({ result }) => result.tests.length > 0);
   if (runsWithResults.length === 0) {
@@ -232,12 +224,14 @@ const debugTests = Effect.fn('ApexReplayDebugger.debugTests')(function* (targets
     return false;
   }
 
-  const logService = new LogService(connection);
   const debugLogsFolder = yield* api.services.ProjectService.getDebugLogsFolder();
+  yield* api.services.FsService.createDirectory(debugLogsFolder);
   const replayLogs: ReplayLog[] = yield* Effect.forEach(
     runsWithLogs,
     ({ label, logId }) =>
-      Effect.promise(() => logService.getLogs({ logId, outputDir: debugLogsFolder.fsPath })).pipe(
+      Schema.decodeUnknown(api.services.ApexLogId)(logId).pipe(
+        Effect.flatMap(api.services.ApexLogService.getLogBody),
+        Effect.flatMap(body => api.services.FsService.writeFile(Utils.joinPath(debugLogsFolder, `${logId}.log`), body)),
         Effect.as({ label, logPath: Utils.joinPath(debugLogsFolder, `${logId}.log`).fsPath })
       ),
     { concurrency: 'unbounded' }

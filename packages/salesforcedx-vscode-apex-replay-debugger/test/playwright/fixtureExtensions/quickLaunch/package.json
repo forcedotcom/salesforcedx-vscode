@@ -1,0 +1,13 @@
+{
+  "name": "salesforcedx-vscode-replay-quick-launch-playwright",
+  "displayName": "Replay Quick Launch Playwright",
+  "publisher": "salesforce",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.cjs"
+}

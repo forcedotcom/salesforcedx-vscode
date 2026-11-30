@@ -20,7 +20,7 @@ import {
   TestResultSchema
 } from '../tests/types';
 import { formatStartTime } from '../utils/dateUtil';
-import { getAggregateCodeCoverage, getOrgWideCoverage, getPerClassCodeCoverage } from './codeCoverage';
+import { addCodeCoverage } from './codeCoverage';
 import { getDiagnostic } from './diagnostics';
 import { causeMessage } from './errors';
 import { queryRecords } from './records';
@@ -173,26 +173,8 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     },
     tests
   });
-  if (codeCoverage) {
-    const perClass = yield* getPerClassCodeCoverage(
-      connection,
-      new Set(result.tests.flatMap(test => (test.apexClass.id ? [test.apexClass.id] : [])))
-    );
-    const coveredIds = new Set<string>();
-    result.tests.forEach(test => {
-      if (test.methodName === undefined) return;
-      const coverage = perClass.get(`${test.apexClass.id}-${test.methodName}`);
-      if (coverage) {
-        test.perClassCoverage = coverage;
-        coverage.forEach(item => coveredIds.add(item.apexClassOrTriggerId));
-      }
-    });
-    const aggregate = yield* getAggregateCodeCoverage(connection, coveredIds);
-    result.codecoverage = aggregate.codeCoverageResults;
-    result.summary.totalLines = aggregate.totalLines;
-    result.summary.coveredLines = aggregate.coveredLines;
-    result.summary.testRunCoverage = calculatePercentage(aggregate.coveredLines, aggregate.totalLines);
-    result.summary.orgWideCoverage = yield* getOrgWideCoverage(connection);
-  }
-  return yield* Schema.decodeUnknown(TestResultSchema)(transformTestResult(result));
+  return yield* (codeCoverage ? addCodeCoverage(connection, result) : Effect.succeed(result)).pipe(
+    Effect.map(transformTestResult),
+    Effect.flatMap(Schema.decodeUnknown(TestResultSchema))
+  );
 });
