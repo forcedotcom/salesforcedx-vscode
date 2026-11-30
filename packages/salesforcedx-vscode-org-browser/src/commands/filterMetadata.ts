@@ -226,6 +226,8 @@ export const openFilterTextPicker = Effect.fn('OrgBrowser.openFilterTextPicker')
   const discoveryPromptOpen = yield* Ref.make(false);
 
   const picker = vscode.window.createQuickPick<vscode.QuickPickItem>();
+  // Keep the live filter open across transient workbench focus changes; Enter/Escape still close it.
+  picker.ignoreFocusOut = true;
   picker.placeholder = nls.localize('filter_text_placeholder');
   picker.matchOnDescription = false;
   picker.value = previousTypeFilter
