@@ -104,8 +104,10 @@ const makeService = async (
       Effect.provide(ApexTestServiceLayer),
       Effect.provideService(ConnectionService, {
         getConnection: () => Effect.succeed(connection)
-      } as unknown as ConnectionService),
-      Effect.provideService(FsService, { uriToPath: (uri: URI) => Effect.succeed(uri.fsPath) } as unknown as FsService),
+      } as unknown as ConnectionService['Service']),
+      Effect.provideService(FsService, {
+        uriToPath: (uri: URI) => Effect.succeed(uri.fsPath)
+      } as unknown as FsService['Service']),
       Effect.provide(NodeFileOutputLayer)
     )
   );
