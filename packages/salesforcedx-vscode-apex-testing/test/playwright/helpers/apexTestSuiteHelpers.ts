@@ -7,6 +7,7 @@
 
 import type { Page } from '@playwright/test';
 import {
+  activeQuickInputTextField,
   EDITOR_WITH_URI,
   executeCommandWithCommandPalette,
   executeExplorerContextMenuCommand,
@@ -18,11 +19,11 @@ import {
 
 import packageNls from '../../../package.nls.json';
 
-/** Run Create Apex Test Suite via command palette: type suite name, select one class, confirm. */
+/** Run Create Apex Test Suite via command palette: type suite name, select classes, confirm. */
 export const createApexTestSuiteViaPalette = async (
   page: Page,
   testSuiteName: string,
-  testClassName: string
+  testClassName: string | readonly string[]
 ): Promise<void> => {
   await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_create_text);
   const quickInput = page.locator(QUICK_INPUT_WIDGET);
@@ -32,11 +33,15 @@ export const createApexTestSuiteViaPalette = async (
   await page.keyboard.type(testSuiteName);
   await page.keyboard.press('Enter');
 
-  // Wait for next prompt (select test classes)
-  await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
+  // The name input and class picker reuse the same widget. Wait for the picker's
+  // listbox so the filter is not typed into the outgoing name input and lost.
+  await quickInput.getByRole('listbox').waitFor({ state: 'visible', timeout: 30_000 });
 
   // Multi-select picker: toggle the matching row checkbox, then confirm
-  await selectQuickInputOptionByTyping(page, testClassName, { optionTimeout: 5000, multiSelect: true });
+  for (const className of typeof testClassName === 'string' ? [testClassName] : testClassName) {
+    await activeQuickInputTextField(page).fill('');
+    await selectQuickInputOptionByTyping(page, className, { optionTimeout: 5000, multiSelect: true });
+  }
 
   // Press Enter to confirm selection
   await page.keyboard.press('Enter');

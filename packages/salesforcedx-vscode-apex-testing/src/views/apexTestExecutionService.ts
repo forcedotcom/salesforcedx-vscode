@@ -5,20 +5,19 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
-import { TestService } from '@salesforce/apex-node';
-import { TestResultSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
+import { isNotUndefined, isTagged, isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
-import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import type { AsyncTestOptions, AsyncTestProgress } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { APEX_TESTING_SECTION } from '../constants';
 import { nls } from '../messages';
 import { messages } from '../messages/i18n';
-import { fileOutputFromFsService } from '../services/fsServiceFileOutput';
 import { ApexTestRunCacheService } from '../testRunCache/apexTestRunCacheService';
 import { toUserFriendlyApexTestError } from '../utils/apexTestErrorMapper';
 import { DebugDispatchError, TestExecutionError, TestTempFolderError } from '../utils/apexTestExecutionErrors';
@@ -46,7 +45,7 @@ export type ApexTestRunScope = 'workspace-first' | 'all-org' | 'stale-workspace'
 
 /** Per-invocation runtime data (params, not service deps). Tree maps + suiteToClasses come from
  * ApexTestTreeService accessors; suite resolution delegates to ApexTestTreeService.resolveSuiteChildren.
- * Connection and FsService come from the shared API; TestService gets a FileOutput adapter over that FsService. */
+ * Apex execution and file output come from the shared services API. */
 export type ExecutionContext = {
   controller: vscode.TestController;
   orgOnlyTag: vscode.TestTag | undefined;
@@ -62,6 +61,31 @@ type ExecuteTestsParams = {
   run: vscode.TestRun;
   testsToRun: vscode.TestItem[];
   runAllTestsInOrg: boolean;
+};
+
+type StreamTestRunParams = {
+  payload: AsyncTestOptions;
+  codeCoverage: boolean;
+  concise?: boolean;
+  run: vscode.TestRun;
+  testsToRun: vscode.TestItem[];
+  token?: vscode.CancellationToken;
+  progress?: vscode.Progress<{ increment?: number; message?: string }>;
+};
+
+const reportTestProgress = (
+  progress: StreamTestRunParams['progress'],
+  value: AsyncTestProgress,
+  previousClassesCompleted: number
+): number => {
+  const completed = Math.max(previousClassesCompleted, value.classesCompleted);
+  if (value.classesEnqueued > 0) {
+    progress?.report({
+      increment: ((completed - previousClassesCompleted) / value.classesEnqueued) * 100,
+      message: nls.localize('apex_test_run_progress_message', value.status, value.classesEnqueued)
+    });
+  }
+  return completed;
 };
 
 /** Params for runTestPipeline (debug-or-execute branch for the resolved tests). */
@@ -88,9 +112,19 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
   accessors: true,
   dependencies: [],
   effect: Effect.gen(function* () {
-    // Replaces the shell's `lastProcessedResultFile: URI | null`. executeTests writes via Ref.set;
-    // onResultFileCreate reads via Ref.get + Option.match to dedupe the watcher against the run's own write.
+    // Streamed Test Explorer and command runs claim their file before writing; the watcher
+    // reads this Ref to avoid creating a second run for those same results.
     const lastProcessedResultFile = yield* Ref.make(Option.none<URI>());
+
+    const claimResultFile = Effect.fn('ApexTestExecutionService.claimResultFile')(function* (
+      result: Parameters<typeof updateTestRunResults>[0]['result'],
+      outputDir: URI
+    ) {
+      yield* Ref.set(
+        lastProcessedResultFile,
+        Option.some(Utils.joinPath(outputDir, `test-result-${result.summary.testRunId ?? 'default'}.json`))
+      );
+    });
 
     // ChannelService / FsService are yielded lazily inside the methods (not in this service-constructor
     // body) so ApexTestExecutionService.Default carries no build-time requirement — the runtime layer
@@ -100,11 +134,8 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
     /** Read and validate a persisted TestResult JSON file at its boundary. */
     const readTestResult = Effect.fn('ApexTestExecutionService.readTestResult')(function* (testResultUri: URI) {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const resultText = yield* api.services.FsService.readFile(testResultUri).pipe(
+      return yield* api.services.ApexTestService.readTestResult(testResultUri).pipe(
         Effect.mapError(e => new TestExecutionError({ message: getMessageFromError(e) }))
-      );
-      return yield* Schema.decodeUnknown(Schema.parseJson(TestResultSchema))(resultText).pipe(
-        Effect.mapError(error => new TestExecutionError({ message: getMessageFromError(error) }))
       );
     });
 
@@ -136,6 +167,10 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
         settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false),
         settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false)
       ]);
+      const humanOutput = yield* api.services.ApexTestService.formatHumanReport(resultContent, {
+        detailedCoverage: codeCoverage,
+        concise
+      });
       const run = yield* Effect.sync(() => ctx.controller.createTestRun(new vscode.TestRunRequest()));
       yield* Effect.sync(() =>
         updateTestRunResults({
@@ -144,16 +179,14 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
           testsToRun: [],
           methodItems,
           classItems,
-          codeCoverage,
-          concise
+          humanOutput
         })
       ).pipe(Effect.ensuring(Effect.sync(() => run.end())));
     });
 
     /**
-     * Watcher entrypoint: when a result file is created, process it once. Dedupes against executeTests's own
-     * write (which records lastProcessedResultFile) so the watcher does not build a second, detached TestRun
-     * for the same results.
+     * Watcher entrypoint for external result files. Streamed runs claim their own writes so this
+     * does not build a second, detached TestRun for the same results.
      */
     const onResultFileCreate = Effect.fn('ApexTestExecutionService.onResultFileCreate')(function* (
       ctx: ExecutionContext,
@@ -177,6 +210,77 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
       yield* updateTestResults(ctx, testResultUri);
     });
 
+    /** Shared live Test Explorer updates for commands and run profiles. Cancellation closes the server-run scope. */
+    const streamTestRun = Effect.fn('ApexTestExecutionService.streamTestRun')(function* ({
+      payload,
+      codeCoverage,
+      concise = false,
+      run,
+      testsToRun,
+      token,
+      progress
+    }: StreamTestRunParams) {
+      const api = yield* (yield* ExtensionProviderService).getServicesApi;
+      const testService = yield* api.services.ApexTestService;
+      const [methodItems, classItems] = yield* Effect.all([
+        ApexTestTreeService.getMethodItems(),
+        ApexTestTreeService.getClassItems()
+      ]);
+      const previousClassesCompleted = yield* Ref.make(0);
+      const cancelled = Effect.async<never>(resume => {
+        const tokens = token ? [run.token, token] : [run.token];
+        const subscriptions = tokens.map(cancellationToken =>
+          cancellationToken.onCancellationRequested(() => resume(Effect.interrupt))
+        );
+        if (tokens.some(cancellationToken => cancellationToken.isCancellationRequested)) resume(Effect.interrupt);
+        return Effect.sync(() => subscriptions.forEach(subscription => subscription.dispose()));
+      });
+      return yield* Effect.scoped(
+        testService.runTestAsynchronous(payload, codeCoverage).pipe(
+          Effect.flatMap(execution =>
+            execution.stream.pipe(
+              Stream.tap(event =>
+                Effect.gen(function* () {
+                  if (isTagged('Progress')(event)) {
+                    yield* Ref.update(previousClassesCompleted, previous =>
+                      reportTestProgress(progress, event, previous)
+                    );
+                  }
+                  // Clear stale descriptions before VS Code snapshots them in run.passed().
+                  yield* ApexTestTreeService.clearStaleTags([
+                    ...(isTagged('Result')(event) ? testsToRun : []),
+                    ...event.snapshot.tests.map(test => methodItems.get(test.fullName)).filter(isNotUndefined)
+                  ]);
+                  const humanOutput = isTagged('Result')(event)
+                    ? yield* testService.formatHumanReport(event.snapshot, {
+                        detailedCoverage: codeCoverage,
+                        concise
+                      })
+                    : undefined;
+                  yield* Effect.sync(() =>
+                    updateTestRunResults({
+                      result: event.snapshot,
+                      run,
+                      testsToRun,
+                      methodItems,
+                      classItems,
+                      provisional: isTagged('Progress')(event),
+                      humanOutput
+                    })
+                  );
+                })
+              ),
+              Stream.filter(isTagged('Result')),
+              Stream.runLast,
+              Effect.map(Option.map(event => event.snapshot)),
+              Effect.map(Option.getOrUndefined)
+            )
+          ),
+          Effect.raceFirst(cancelled)
+        )
+      );
+    });
+
     /**
      * Run the selected tests asynchronously, write + claim the result file (so the watcher skips it), open
      * the report, clear stale tags, and push results into the live TestRun. Emits the `Ended …` channel
@@ -191,45 +295,21 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
       testsToRun,
       runAllTestsInOrg
     }: ExecuteTestsParams) {
+      if (token.isCancellationRequested) return;
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const connection = yield* api.services.ConnectionService.getConnection().pipe(
-        Effect.mapError(e => new TestExecutionError({ message: toUserFriendlyApexTestError(e) }))
-      );
-      const fsService = process.env.ESBUILD_PLATFORM === 'web' ? yield* api.services.FsService : undefined;
-      const testService =
-        fsService === undefined
-          ? new TestService(connection)
-          : new TestService(connection, fileOutputFromFsService(fsService));
       const { payload, hasSuite, hasClass } = runAllTestsInOrg
         ? {
             payload: { testLevel: 'RunAllTestsInOrg' as const, skipCodeCoverage: !codeCoverage },
             hasSuite: false,
             hasClass: false
           }
-        : yield* buildTestPayload(testService, testsToRun, testNames, codeCoverage);
+        : yield* buildTestPayload(testsToRun, testNames, codeCoverage);
 
-      const rawResult = yield* Effect.tryPromise({
-        try: () =>
-          testService.runTestAsynchronous(
-            payload,
-            codeCoverage,
-            false,
-            {
-              report: value => {
-                if (value.type === 'StreamingClientProgress' || value.type === 'FormatTestResultProgress') {
-                  run.appendOutput(`${value.message}\n`);
-                }
-              }
-            },
-            token
-          ),
-        catch: e => new TestExecutionError({ message: toUserFriendlyApexTestError(e) })
-      });
-      const result = yield* Schema.decodeUnknown(TestResultSchema)(rawResult).pipe(
-        Effect.mapError(error => new TestExecutionError({ message: getMessageFromError(error) }))
+      const result = yield* streamTestRun({ payload, codeCoverage, run, testsToRun, token }).pipe(
+        Effect.mapError(e => new TestExecutionError({ message: toUserFriendlyApexTestError(e) }))
       );
 
-      if (token.isCancellationRequested) {
+      if (token.isCancellationRequested || isUndefined(result)) {
         return;
       }
 
@@ -237,13 +317,12 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
       // does not build a second, detached TestRun for these same results (which would evict the shared
       // Run-All group to "older results"; see W-… history in the shell). Non-fatal: a write failure logs
       // and the run continues (report + result push still happen), matching the legacy console.error path.
+      yield* claimResultFile(result, outputDir);
       yield* writeTestResultJsonFile(result, outputDir, codeCoverage).pipe(
         Effect.catchTag('FileOutputError', 'PartialResultFilesError', error =>
           Effect.logError('Failed to write JSON test result file', { error })
         )
       );
-      const writtenResultFilename = `test-result-${result.summary?.testRunId ?? 'default'}.json`;
-      yield* Ref.set(lastProcessedResultFile, Option.some(Utils.joinPath(outputDir, writtenResultFilename)));
 
       // Generate and open the report (non-fatal: log + continue on failure).
       const reportSettings = yield* api.services.SettingsService;
@@ -265,18 +344,6 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
         Effect.catchAllCause(cause =>
           Effect.logError('Failed to generate test report', { cause }).pipe(Effect.as(undefined))
         )
-      );
-
-      // Clear stale indicators and apply active tags BEFORE updating results: VS Code snapshots
-      // item.description when run.passed() is called.
-      yield* ApexTestTreeService.clearStaleTags(testsToRun);
-
-      const [methodItems, classItems] = yield* Effect.all([
-        ApexTestTreeService.getMethodItems(),
-        ApexTestTreeService.getClassItems()
-      ]);
-      yield* Effect.sync(() =>
-        updateTestRunResults({ result, run, testsToRun, methodItems, classItems, codeCoverage })
       );
 
       const totalCount = result.summary.testsRan ?? 0;
@@ -567,6 +634,8 @@ export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionSe
 
     return {
       lastProcessedResultFile,
+      claimResultFile,
+      streamTestRun,
       updateTestResults,
       onResultFileCreate,
       executeTests,

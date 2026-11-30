@@ -48,7 +48,8 @@ describe('@salesforce/apex-node public API', () => {
       'UserId',
       'formatHuman',
       'formatJUnit',
-      'formatTap'
+      'formatTap',
+      'readAsyncTestResults'
     ]);
   });
 
@@ -157,6 +158,7 @@ describe('@salesforce/apex-node public API', () => {
       'getTraceFlags',
       'listLogs',
       'retrieveAllSuites',
+      'retrieveSuiteId',
       'runTestAsynchronous',
       'runTestSynchronous',
       'streamLogs',

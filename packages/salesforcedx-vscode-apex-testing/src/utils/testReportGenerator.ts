@@ -4,16 +4,14 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { type TestResult, type OutputFormat, type TestSortOrder } from '@salesforce/apex-node';
-import { FileOutput, writeResultFiles } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import type { TestResult, OutputFormat, TestSortOrder } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { APEX_TESTING_SECTION } from '../constants';
 import { nls } from '../messages';
-import { fileOutputFromFsService } from '../services/fsServiceFileOutput';
 
 /** Generates report URI using the library's format: test-result-{testRunId}.{ext} */
 const generateReportUri = (outputDir: URI, testRunId: string | undefined, extension: string): URI => {
@@ -47,7 +45,6 @@ export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(functi
 ) {
   yield* Effect.annotateCurrentSpan({ outputFormat: format });
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fsService = yield* api.services.FsService;
   const channelSvc = yield* api.services.ChannelService;
   const settings = yield* api.services.SettingsService;
   const performanceThresholdMs = yield* settings.getValueOrElse(
@@ -61,9 +58,10 @@ export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(functi
     75
   );
 
-  yield* writeResultFiles(
+  yield* api.services.ApexTestService.writeResultFiles(
     result,
-    { dirPath: outputDir.toString(), resultFormats: [format] },
+    outputDir,
+    { resultFormats: [format] },
     {
       format,
       sortOrder,
@@ -74,10 +72,7 @@ export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(functi
       lineEnding: '\n',
       writeTestRunId: false
     }
-  ).pipe(
-    Effect.provideService(FileOutput, fileOutputFromFsService(fsService)),
-    Effect.tapError(error => channelSvc.appendToChannel(`Failed to write test report: ${String(error)}`))
-  );
+  ).pipe(Effect.tapError(error => channelSvc.appendToChannel(`Failed to write test report: ${String(error)}`)));
 
   // Generate filename using library's format: test-result-{testRunId}.{ext}
   const extension = format === 'markdown' ? '.md' : '.txt';

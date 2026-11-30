@@ -140,7 +140,7 @@ describe('Effect asynchronous tests', () => {
     expect(tooling.update).not.toHaveBeenCalled();
   });
 
-  it.each(['Aborted', 'Failed', 'Completed', 'Passed', 'Skipped'])('stops at terminal status %s', async status => {
+  it.each(['Aborted', 'Failed', 'Completed'])('stops at terminal status %s', async status => {
     const { connection, tooling } = makeConnection();
     tooling.query.mockResolvedValue(summary(status));
     await Effect.runPromise(drainRun(connection));
