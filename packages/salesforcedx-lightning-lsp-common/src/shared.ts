@@ -6,6 +6,8 @@
  */
 
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import * as path from 'node:path';
 import { isPackageJson } from './types/packageJson';
 
@@ -76,7 +78,9 @@ export const detectWorkspaceHelper = async (root: string, fs: WorkspaceFileSyste
         return 'STANDARD';
       }
     } catch (e) {
-      console.error(`Error encountered while trying to detect workspace type: ${getMessageFromError(e)}`);
+      Console.error(`Error encountered while trying to detect workspace type: ${getMessageFromError(e)}`).pipe(
+        Effect.runSync
+      );
     }
   }
 

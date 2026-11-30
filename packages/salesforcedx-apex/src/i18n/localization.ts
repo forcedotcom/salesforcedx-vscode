@@ -5,6 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
+
 const MISSING_LABEL_MSG = '!!! MISSING LABEL !!!';
 // tslint:disable: no-any
 interface LocalizationProvider {
@@ -50,7 +53,7 @@ export class Message implements LocalizationProvider {
     }
 
     if (!possibleLabel) {
-      console.warn(`Missing label for key: ${label}`);
+      Console.warn(`Missing label for key: ${label}`).pipe(Effect.runSync);
       possibleLabel = `${MISSING_LABEL_MSG} ${label}`;
 
       if (Array.isArray(args) && args.length > 0) {
@@ -65,7 +68,9 @@ export class Message implements LocalizationProvider {
       const expectedNumArgs = possibleLabel.split('%s').length - 1;
       if (args.length !== expectedNumArgs) {
         // just log it, we might want to hide some in some languges on purpose
-        console.log(`Arguments do not match for label '${label}', got ${args.length} but want ${expectedNumArgs}`);
+        Console.log(`Arguments do not match for label '${label}', got ${args.length} but want ${expectedNumArgs}`).pipe(
+          Effect.runSync
+        );
       }
 
       return formatLocalizedMessage(possibleLabel, args);

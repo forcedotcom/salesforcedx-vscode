@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import { SF_CONFIG_DISABLE_TELEMETRY } from '../constants';
 import { ConfigAggregatorProvider } from './configAggregatorProvider';
 
@@ -19,7 +21,7 @@ export const isCLITelemetryAllowed = async (): Promise<boolean> => {
     const configAggregator = await ConfigAggregatorProvider.getInstance().getConfigAggregator();
     return configAggregator.getPropertyValue(SF_CONFIG_DISABLE_TELEMETRY) !== 'true';
   } catch (e) {
-    console.log(`Error checking cli settings: ${e}`);
+    Console.log(`Error checking cli settings: ${e}`).pipe(Effect.runSync);
   }
   return true;
 };

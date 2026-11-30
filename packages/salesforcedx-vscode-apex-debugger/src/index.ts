@@ -26,6 +26,7 @@ import {
   type VscodeDebuggerMessage
 } from '@salesforce/salesforcedx-apex-debugger';
 import type { DebugProtocol } from '@vscode/debugprotocol';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import { DebugConfigurationProvider } from './adapter/debugConfigurationProvider';
@@ -241,7 +242,7 @@ const registerDebugHandlers = (): vscode.Disposable => {
 export const activate = async (extensionContext: vscode.ExtensionContext): Promise<void> => {
   setAllServicesLayer(buildAllServicesLayer(extensionContext, nls.localize('channel_name')));
   await getRuntime().runPromise(activateEffect(extensionContext));
-  console.log('Apex Debugger Extension Activated');
+  Console.log('Apex Debugger Extension Activated').pipe(Effect.runSync);
 };
 
 export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-debugger')(function* (

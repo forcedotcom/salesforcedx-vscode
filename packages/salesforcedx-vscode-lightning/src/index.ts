@@ -22,6 +22,7 @@ import {
 } from '@salesforce/salesforcedx-lightning-lsp-common/applyEditHandler';
 import { detectWorkspaceType } from '@salesforce/salesforcedx-lightning-lsp-common/detectWorkspaceTypeVscode';
 import { registerWorkspaceReadFileHandler } from '@salesforce/salesforcedx-lightning-lsp-common/workspaceReadFileHandler';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isNone } from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -230,6 +231,6 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
 });
 
 export const deactivate = async (): Promise<void> => {
-  console.log('Aura Components Extension Deactivated');
+  Console.log('Aura Components Extension Deactivated').pipe(Effect.runSync);
   await getRuntime().runPromise(closeExtensionScope());
 };

@@ -7,6 +7,8 @@
 // @ts-nocheck as this is a third party library
 import { extractJsonFromImport, normalizePath } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { type LspFileSystemAccessor } from '@salesforce/salesforcedx-lightning-lsp-common/providers/lspFileSystemAccessor';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import LineColumnFinder from 'line-column';
 import * as path from 'node:path';
 import * as util from 'node:util';
@@ -107,14 +109,14 @@ const loadPlugins = async (): Promise<{ aura: true; modules: true; doc_comment: 
   try {
     require(modulesPluginPath);
   } catch (error) {
-    console.error(`Failed to load modules plugin from ${modulesPluginPath}:`, error);
+    Console.error(`Failed to load modules plugin from ${modulesPluginPath}:`, error).pipe(Effect.runSync);
     throw error;
   }
 
   try {
     require(docCommentPluginPath);
   } catch (error) {
-    console.error(`Failed to load doc_comment plugin from ${docCommentPluginPath}:`, error);
+    Console.error(`Failed to load doc_comment plugin from ${docCommentPluginPath}:`, error).pipe(Effect.runSync);
     throw error;
   }
 

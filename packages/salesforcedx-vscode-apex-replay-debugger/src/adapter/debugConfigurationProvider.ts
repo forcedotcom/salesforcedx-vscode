@@ -8,6 +8,7 @@
 import { CallableSchema, ExtensionProviderService, getExtensionExports } from '@salesforce/effect-ext-utils';
 import { extractAnonApexSource, type HeapDumpResult } from '@salesforce/salesforcedx-apex-replay-debugger';
 import { errorToString } from '@salesforce/salesforcedx-utils';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { isString, isUndefined } from 'effect/Predicate';
@@ -158,7 +159,7 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
           delete config.logFile;
           return contents;
         } catch (error) {
-          console.error('Failed to read log file:', error);
+          Console.error('Failed to read log file:', error).pipe(Effect.runSync);
           // errorToString keeps the single-line message; interpolating the runPromise rejection would
           // paste Effect's multi-line pretty-printed cause (with stack) into the modal dialog.
           throw new Error(`Failed to read log file: ${errorToString(error)}`);
