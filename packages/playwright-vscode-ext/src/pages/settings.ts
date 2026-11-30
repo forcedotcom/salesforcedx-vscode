@@ -6,6 +6,8 @@
  */
 import type { OrgAuthResult } from '../orgs/types';
 import { type Locator, type Page, expect } from '@playwright/test';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import {
   ACCESS_TOKEN_KEY,
@@ -199,7 +201,7 @@ export const upsertSettings = async (
     if (debugAria) {
       try {
         const aria = await page.locator('body').ariaSnapshot();
-        console.log(`[ARIA before ${id}]\n${aria}`);
+        Console.log(`[ARIA before ${id}]\n${aria}`).pipe(Effect.runSync);
       } catch {}
     }
 
@@ -225,16 +227,20 @@ export const upsertSettings = async (
     const row = page.locator(dataIdSelector).last();
 
     if (debugAria) {
-      console.log(`[upsertSettings] using deterministic locator for ${id}: selector="${dataIdSelector}"`);
+      Console.log(`[upsertSettings] using deterministic locator for ${id}: selector="${dataIdSelector}"`).pipe(
+        Effect.runSync
+      );
       // Capture HTML to debug selector issues - look for settings results
       try {
         const settingsBody = page.locator('.settings-body, .settings-tree-container, [class*="settings"]').first();
         const html = await settingsBody.innerHTML();
-        console.log(`[upsertSettings] Settings results HTML:\n${html.slice(0, 12_000)}`);
+        Console.log(`[upsertSettings] Settings results HTML:\n${html.slice(0, 12_000)}`).pipe(Effect.runSync);
         // Also try to find any element with data-id containing our search term
         const allDataIds = await page.locator('[data-id]').all();
         const dataIds = await Promise.all(allDataIds.map(el => el.getAttribute('data-id')));
-        console.log(`[upsertSettings] All data-id attributes found: ${dataIds.filter(Boolean).join(', ')}`);
+        Console.log(`[upsertSettings] All data-id attributes found: ${dataIds.filter(Boolean).join(', ')}`).pipe(
+          Effect.runSync
+        );
       } catch {}
     }
 
@@ -244,7 +250,7 @@ export const upsertSettings = async (
     if (debugAria) {
       try {
         const rowHtml = await row.innerHTML();
-        console.log(`[HTML setting row ${id}]\n${rowHtml.slice(0, 4000)}`);
+        Console.log(`[HTML setting row ${id}]\n${rowHtml.slice(0, 4000)}`).pipe(Effect.runSync);
       } catch {}
     }
 
@@ -311,7 +317,7 @@ export const upsertSettings = async (
     if (debugAria) {
       try {
         const ariaAfter = await page.locator('body').ariaSnapshot();
-        console.log(`[ARIA after ${id}]\n${ariaAfter}`);
+        Console.log(`[ARIA after ${id}]\n${ariaAfter}`).pipe(Effect.runSync);
       } catch {}
     }
   }

@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { type Indexer } from '@salesforce/salesforcedx-lightning-lsp-common';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import { type parse as parseJestTestType } from 'jest-editor-support';
 import parseJestTest from 'jest-editor-support/build/parsers';
 import * as vscode from 'vscode';
@@ -49,7 +51,7 @@ class LwcTestIndexer implements Indexer, vscode.Disposable {
     // Finding test files will only happen when going into test explorer
     // Parsing test files will happen when expanding on the test group nodes,
     // or open a test file, or on watched files change
-    this.configureAndIndex().catch(error => console.error(error));
+    this.configureAndIndex().catch(error => Console.error(error).pipe(Effect.runSync));
   }
 
   public dispose() {
@@ -171,7 +173,7 @@ class LwcTestIndexer implements Indexer, vscode.Disposable {
       testFileInfo.testCasesInfo = testCasesInfo;
       return testCasesInfo;
     } catch (error) {
-      console.error(error);
+      Console.error(error).pipe(Effect.runSync);
       testFileInfo.testCasesInfo = [];
       return [];
     }

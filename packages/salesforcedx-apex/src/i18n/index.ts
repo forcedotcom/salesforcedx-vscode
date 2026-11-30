@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import { messages } from './i18n';
 import { Localization, Message } from './localization';
 
@@ -12,7 +14,7 @@ function loadMessageBundle(): Message {
   try {
     return new Message(messages);
   } catch (e) {
-    console.error('Cannot find messages in i18n module');
+    Console.error('Cannot find messages in i18n module').pipe(Effect.runSync);
     throw e;
   }
 }
