@@ -85,15 +85,18 @@ export const updateTestRunResults = (params: {
   ]);
 
   // Track results per class for proper aggregation
-  const classResults = new Map<string, { passed: number; failed: number; skipped: number; duration: number }>();
+  const classResults = new Map<
+    string,
+    { passed: number; failed: number; skipped: number; duration: number; messages: vscode.TestMessage[] }
+  >();
 
   // Update results from TestResult
   result.tests.forEach(testResult => {
     const { name, namespacePrefix } = testResult.apexClass;
     const apexClassName = namespacePrefix ? `${namespacePrefix}.${name}` : name;
-    const fullTestName = `${apexClassName}.${testResult.methodName}`;
+    const fullTestName = testResult.methodName ? `${apexClassName}.${testResult.methodName}` : apexClassName;
 
-    const testItem = testMap.get(fullTestName);
+    const testItem = testResult.methodName === undefined ? classItems.get(apexClassName) : testMap.get(fullTestName);
     if (testItem) {
       const outcomeStr = testResult.outcome.toString();
       const runTime = testResult.runTime ?? 0;
@@ -107,7 +110,7 @@ export const updateTestRunResults = (params: {
 
       // Track results per class for aggregation
       if (!classResults.has(apexClassName)) {
-        classResults.set(apexClassName, { passed: 0, failed: 0, skipped: 0, duration: 0 });
+        classResults.set(apexClassName, { passed: 0, failed: 0, skipped: 0, duration: 0, messages: [] });
       }
       const classResult = classResults.get(apexClassName)!;
 
@@ -136,6 +139,7 @@ export const updateTestRunResults = (params: {
         }
 
         run.failed(testItem, message, runTime);
+        if (testResult.methodName === undefined) classResult.messages.push(message);
         classResult.failed++;
         classResult.duration += runTime;
       } else if (outcomeStr === SKIP_RESULT) {
@@ -176,7 +180,9 @@ export const updateTestRunResults = (params: {
         if (classResult.failed > 0) {
           run.failed(
             classItem,
-            new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(classResult.failed))),
+            classResult.messages.length > 0
+              ? classResult.messages
+              : new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(classResult.failed))),
             classResult.duration
           );
         } else if (classResult.passed > 0) {
@@ -233,14 +239,16 @@ export const updateTestRunResults = (params: {
       updateClassItemsUnderSuite(test);
     } else if (isClass(test.id)) {
       // For classes, update based on aggregate results for that class
-      const className = test.label;
+      const className = getTestName(test);
       const classResult = classResults.get(className);
 
       if (classResult) {
         if (classResult.failed > 0) {
           run.failed(
             test,
-            new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(classResult.failed))),
+            classResult.messages.length > 0
+              ? classResult.messages
+              : new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(classResult.failed))),
             classResult.duration
           );
         } else if (classResult.passed > 0) {

@@ -449,7 +449,7 @@
     },
     "ApexTestQueueItemRecord": {
       "type": "object",
-      "required": ["Id", "Status", "ApexClassId", "TestRunResultId"],
+      "required": ["Id", "Status", "ApexClassId"],
       "properties": {
         "Id": { "type": "string" },
         "Status": { "$ref": "#/$defs/ApexTestQueueItemStatus" },
@@ -464,7 +464,7 @@
     },
     "ApexTestResultData": {
       "type": "object",
-      "required": ["methodName", "outcome", "apexClass", "runTime", "fullName"],
+      "required": ["outcome", "apexClass", "runTime", "fullName"],
       "properties": {
         "id": { "anyOf": [{ "$ref": "#/$defs/ApexTestResultId" }, { "$ref": "#/$defs/FlowTestResultId" }] },
         "queueItemId": { "$ref": "#/$defs/ApexTestQueueItemId" },
@@ -563,7 +563,7 @@
     },
     "ApexTestResultDataRaw": {
       "type": "object",
-      "required": ["methodName", "outcome", "apexClass", "runTime", "fullName"],
+      "required": ["outcome", "apexClass", "runTime", "fullName"],
       "properties": {
         "id": { "anyOf": [{ "$ref": "#/$defs/ApexTestResultId" }, { "$ref": "#/$defs/FlowTestResultId" }] },
         "queueItemId": { "$ref": "#/$defs/ApexTestQueueItemId" },
@@ -596,11 +596,11 @@
     },
     "ApexTestRunResultStatus": {
       "type": "string",
-      "enum": ["Queued", "Processing", "Aborted", "Failed", "Completed", "Passed", "Skipped"]
+      "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Failed", "Completed", "Passed", "Skipped"]
     },
     "ApexTestSetupData": {
       "type": "object",
-      "required": ["methodName", "apexClass", "testSetupTime", "fullName"],
+      "required": ["apexClass", "testSetupTime", "fullName"],
       "properties": {
         "id": { "anyOf": [{ "$ref": "#/$defs/ApexTestResultId" }, { "$ref": "#/$defs/FlowTestResultId" }] },
         "stackTrace": { "$ref": "#/$defs/NonEmptyString" },
@@ -783,7 +783,7 @@
         "_tag": { "type": "string", "enum": ["Progress"] },
         "status": {
           "type": "string",
-          "enum": ["Queued", "Processing", "Aborted", "Failed", "Completed", "Passed", "Skipped"]
+          "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Failed", "Completed"]
         },
         "classesCompleted": { "type": "number" },
         "classesEnqueued": { "type": "number" }
@@ -808,7 +808,7 @@
           "properties": {
             "status": {
               "type": "string",
-              "enum": ["Queued", "Processing", "Aborted", "Failed", "Completed", "Passed", "Skipped"]
+              "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Failed", "Completed"]
             },
             "classesCompleted": { "type": "number" },
             "classesEnqueued": { "type": "number" }

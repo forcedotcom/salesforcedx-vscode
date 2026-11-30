@@ -25,7 +25,12 @@ const classId = '01p3t0000000001';
 const queueId = '7093t0000000001';
 const page = (records: unknown[]) => ({ records, totalSize: records.length, done: true });
 
-const makeService = async (namespacePrefix: string | null = null, flow = false) => {
+const makeService = async (
+  namespacePrefix: string | null = null,
+  flow = false,
+  flowResult: string | null = 'Pass',
+  methodName: string | null = 'fails'
+) => {
   let polls = 0;
   const query = vi.fn(async (soql: string) => {
     if (soql.startsWith('SELECT Status, ClassesCompleted')) {
@@ -61,7 +66,7 @@ const makeService = async (namespacePrefix: string | null = null, flow = false) 
         {
           Id: '2hU3t0000000001',
           ApexTestQueueItemId: queueId,
-          Result: 'Pass',
+          Result: flowResult,
           TestStartDateTime: '2026-11-28T10:00:00.000Z',
           TestEndDateTime: '2026-11-28T10:00:01.000Z',
           FlowTest: { DeveloperName: 'passes' },
@@ -78,7 +83,7 @@ const makeService = async (namespacePrefix: string | null = null, flow = false) 
           RunTime: 10,
           TestTimestamp: '2026-11-28T10:00:00.000Z',
           AsyncApexJobId: testRunId,
-          MethodName: 'fails',
+          MethodName: methodName,
           Outcome: 'Fail',
           ApexLogId: null,
           IsTestSetup: false,
@@ -130,8 +135,8 @@ describe('ApexTestService', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('omits an empty Flow namespace from streamed results', async () => {
-    const { service } = await makeService('', true);
+  it.each(['Pass', 'Error'])('normalizes Flow outcome %j and empty namespace', async outcome => {
+    const { service } = await makeService('', true, outcome);
     const result = await Effect.runPromise(
       Effect.scoped(
         service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
@@ -140,10 +145,47 @@ describe('ApexTestService', () => {
         )
       )
     );
-    expect(Option.getOrUndefined(result)?.tests[0].apexClass).toEqual({
-      name: 'ExampleFlow',
-      fullName: 'ExampleFlow'
-    });
+    const tests = Option.getOrUndefined(result)?.tests;
+    expect(tests?.[0].apexClass).toEqual({ name: 'ExampleFlow', fullName: 'ExampleFlow' });
+    expect(tests?.[0].outcome).toBe(outcome === 'Error' ? 'Fail' : 'Pass');
+  });
+
+  it('does not silently omit Flow results with no outcome', async () => {
+    const { service } = await makeService('', true, null);
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          service
+            .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })
+            .pipe(Effect.flatMap(run => Stream.runDrain(run.stream)))
+        )
+      )
+    ).rejects.toThrow();
+  });
+
+  it('preserves unnamed Apex failures in progress and final results', async () => {
+    const { service } = await makeService('example', false, 'Pass', null);
+    const events = await Effect.runPromise(
+      Effect.scoped(
+        service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
+          Effect.flatMap(run => Stream.runCollect(run.stream)),
+          Effect.map(Chunk.toReadonlyArray)
+        )
+      )
+    );
+    expect(events).toHaveLength(2);
+    expect(events.map(event => event.snapshot.tests)).toEqual([
+      [expect.objectContaining({ fullName: 'example.ExampleTest', outcome: 'Fail', methodName: undefined })],
+      [
+        expect.objectContaining({
+          fullName: 'example.ExampleTest',
+          outcome: 'Fail',
+          methodName: undefined,
+          message: 'final diagnostic'
+        })
+      ]
+    ]);
+    expect(events[1].snapshot.summary.failing).toBe(1);
   });
 
   it('interrupts a pending snapshot before starting method or coverage queries and aborts the org run', async () => {

@@ -150,6 +150,40 @@ describe('testResultProcessor', () => {
   });
 
   describe('updateTestRunResults', () => {
+    it('reports unnamed failures on the class and preserves their diagnostics during aggregation', () => {
+      const run = createMockTestRun();
+      const classItem = createMockTestItem('class:example.MyClass', 'MyClass');
+      const result = {
+        tests: [
+          {
+            apexClass: { name: 'MyClass', namespacePrefix: 'example', fullName: 'example.MyClass' },
+            fullName: 'example.MyClass',
+            outcome: 'CompileFail',
+            runTime: 10,
+            message: 'Class-level failure'
+          }
+        ],
+        summary: {}
+      } as TestResult;
+      const params = {
+        result,
+        run,
+        testsToRun: [classItem],
+        methodItems: new Map<string, vscode.TestItem>(),
+        classItems: new Map([['example.MyClass', classItem]])
+      };
+      updateTestRunResults({ ...params, provisional: true });
+      expect(run.started).toHaveBeenCalledExactlyOnceWith(classItem);
+      expect(run.failed).not.toHaveBeenCalled();
+      updateTestRunResults(params);
+      expect(run.failed).toHaveBeenLastCalledWith(
+        classItem,
+        [expect.objectContaining({ message: 'Class-level failure' })],
+        10
+      );
+      expect(run.passed).not.toHaveBeenCalled();
+    });
+
     it('keeps provisional failures running and applies final diagnostics once', () => {
       const run = createMockTestRun();
       const method = createMockTestItem('method:MyClass.testMethod', 'testMethod');

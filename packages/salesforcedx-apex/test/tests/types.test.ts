@@ -25,6 +25,7 @@ describe('test result schemas', () => {
   it('normalizes setup time at the Tooling API boundary before building results', () => {
     const summary = Schema.decodeUnknownSync(AsyncTestRunSummarySchema)({
       Status: 'Completed',
+      StartTime: '2026-11-28T10:00:00.000Z',
       TestSetupTime: null
     });
     expect(summary.TestSetupTime).toBeUndefined();

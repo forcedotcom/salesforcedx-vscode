@@ -85,7 +85,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
         },
         runTime: record.RunTime ?? 0,
         testTimestamp: record.TestTimestamp,
-        fullName: `${fullClassName}.${record.MethodName}`,
+        fullName: record.MethodName ? `${fullClassName}.${record.MethodName}` : fullClassName,
         ...(record.Message || record.StackTrace
           ? { diagnostic: getDiagnostic({ message: record.Message, stackTrace: record.StackTrace }) }
           : {}),
@@ -100,7 +100,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
         id: record.Id,
         queueItemId: record.ApexTestQueueItemId,
         methodName: record.FlowTest.DeveloperName,
-        outcome: record.Result,
+        outcome: record.Result === 'Error' ? 'Fail' : record.Result,
         apexClass: {
           name: record.FlowDefinition.DeveloperName,
           ...(record.FlowDefinition.NamespacePrefix ? { namespacePrefix: record.FlowDefinition.NamespacePrefix } : {}),
@@ -162,8 +162,8 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
       skipRate: calculatePercentage(skipped, tests.length),
       testStartTime: formatStartTime(summary.StartTime, 'ISO'),
       testSetupTimeInMs: summary.TestSetupTime,
-      testExecutionTimeInMs: summary.TestTime,
-      testTotalTimeInMs: summary.TestTime,
+      testExecutionTimeInMs: summary.TestTime ?? 0,
+      testTotalTimeInMs: summary.TestTime ?? 0,
       commandTimeInMs: (yield* Clock.currentTimeMillis) - startTime,
       hostname: connection.instanceUrl,
       orgId: connection.getAuthInfoFields().orgId,
@@ -180,6 +180,7 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     );
     const coveredIds = new Set<string>();
     result.tests.forEach(test => {
+      if (test.methodName === undefined) return;
       const coverage = perClass.get(`${test.apexClass.id}-${test.methodName}`);
       if (coverage) {
         test.perClassCoverage = coverage;

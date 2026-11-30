@@ -38,6 +38,7 @@ import { QUERY_RECORD_LIMIT } from './constants';
 import { formatTestErrors } from './diagnosticUtil';
 import {
   ApexTestResultQueryRecordSchema,
+  ApexTestResultOutcomeSchema,
   FlowTestResultRecordSchema,
   type ApexTestProgressReporter,
   type ApexTestQueueItem,
@@ -469,7 +470,7 @@ export class AsyncTests {
         orgId: this.connection.getAuthInfoFields().orgId ?? '',
         username: this.connection.getUsername() ?? '',
         testRunId: asyncRunResult.runId,
-        userId: testRunSummary.UserId
+        userId: testRunSummary.UserId ?? undefined
       },
       tests: testResults
     };
@@ -504,7 +505,9 @@ export class AsyncTests {
       Message: '', // Default value
       AsyncApexJobId: record.ApexTestQueueItemId, // Assuming this maps from ApexTestQueueItem
       MethodName: record.FlowTest.DeveloperName,
-      Outcome: record.Result,
+      Outcome: Schema.decodeUnknownSync(ApexTestResultOutcomeSchema)(
+        record.Result === 'Error' ? 'Fail' : record.Result
+      ),
       ApexLogId: '', // Default value
       IsTestSetup: false,
       ApexClass: {
@@ -611,7 +614,7 @@ export class AsyncTests {
           },
           runTime: item.RunTime ?? 0,
           ...(item.TestTimestamp ? { testTimestamp: item.TestTimestamp } : {}), // TODO: convert timestamp
-          fullName: `${item.ApexClass.FullName}.${item.MethodName}`,
+          fullName: item.MethodName ? `${item.ApexClass.FullName}.${item.MethodName}` : item.ApexClass.FullName,
           ...(diagnostic ? { diagnostic } : {}),
           category: result.category
         });
