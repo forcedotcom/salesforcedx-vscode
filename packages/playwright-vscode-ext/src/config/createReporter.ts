@@ -6,10 +6,11 @@
  */
 
 import type { ReporterDescription } from '@playwright/test';
+import { getEnvironmentVariable } from '../utils/environment';
 
 /** Shared CI/local reporter policy for the web and desktop config factories */
 export const createReporter = (junitOutputFile: string): ReporterDescription[] =>
-  process.env.CI
+  getEnvironmentVariable('CI')
     ? [
         ['html', { open: 'never' }],
         // `line` must stay: html + github both report printsToStdio() false, and when no reporter prints to stdio
@@ -20,6 +21,6 @@ export const createReporter = (junitOutputFile: string): ReporterDescription[] =
         ['junit', { outputFile: junitOutputFile }],
         // gated on GITHUB_ACTIONS, not CI: output is raw `::error`/`::notice` workflow commands, noise in a local
         // `CI=true` run.
-        ...(process.env.GITHUB_ACTIONS ? [['github'] as ReporterDescription] : [])
+        ...(getEnvironmentVariable('GITHUB_ACTIONS') ? [['github'] as ReporterDescription] : [])
       ]
     : [['html', { open: 'never' }], ['list']];

@@ -159,6 +159,8 @@ const IndexedDBStorageServicesNoop: Layer.Layer<IndexedDBStorageService, never> 
 
 // Expose a single, memoized layer instance to ensure one shared IndexedDB connection only if web.  Otherwise, use a dummy layer.
 export const IndexedDBStorageServiceShared =
+  // Esbuild removes IndexedDB initialization from the desktop bundle.
+  // @effect-diagnostics-next-line effect/processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? IndexedDBStorageService.Default.pipe(Layer.memoize, Layer.unwrapEffect)
     : IndexedDBStorageServicesNoop;

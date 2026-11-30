@@ -37,6 +37,8 @@ const isDevOrTestMode = (): boolean =>
   getExtensionMode() === ExtensionMode.Development || getExtensionMode() === ExtensionMode.Test;
 
 const isLocalDivertMode = (): boolean =>
+  // Esbuild defines both constants, including the web-only local telemetry switch.
+  // @effect-diagnostics-next-line effect/processEnv:off
   process.env.ESBUILD_PLATFORM === 'web' ? process.env.ESBUILD_WEB_LOCAL === '1' : isDevOrTestMode();
 
 const isTelemetryExtensionConfigurationEnabled = (): boolean => {
@@ -49,6 +51,8 @@ const isTelemetryExtensionConfigurationEnabled = (): boolean => {
   const enabled =
     workspace.getConfiguration('telemetry').get<string>('telemetryLevel', 'all') !== 'off' &&
     // on the web, no core extension is ever installed so we can't consult the config
+    // Esbuild supplies the target platform, not runtime environment configuration.
+    // @effect-diagnostics-next-line effect/processEnv:off
     (process.env.ESBUILD_PLATFORM === 'web' ||
       workspace.getConfiguration(SFDX_CORE_SECTION).get<boolean>('telemetry.enabled', false));
 

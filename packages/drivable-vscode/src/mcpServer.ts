@@ -19,6 +19,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { redactValue } from '@salesforce/playwright-vscode-ext';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import * as Config from 'effect/Config';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -267,7 +268,7 @@ const serverProgram = Effect.fn('McpServer.serverProgram')(function* () {
   yield* Deferred.await(stopped);
 });
 
-if (process.env.DRIVABLE_VSCODE_MCP_MAIN === '1') {
+if (Config.string('DRIVABLE_VSCODE_MCP_MAIN').pipe(Config.withDefault(''), Effect.runSync) === '1') {
   serverProgram()
     .pipe(Effect.scoped, Effect.runPromise)
     .catch(error => {

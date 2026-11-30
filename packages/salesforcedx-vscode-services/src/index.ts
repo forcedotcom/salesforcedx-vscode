@@ -499,8 +499,12 @@ export const activate = async (context: vscode.ExtensionContext): Promise<Salesf
   setExtensionContext(context);
   const extensionScope = Effect.runSync(getExtensionScope());
   const activateWithScope = async (): Promise<SalesforceVSCodeServicesApi> => {
+    // Esbuild removes web-only initialization from the desktop bundle.
+    // @effect-diagnostics-next-line effect/processEnv:off
     if (process.env.ESBUILD_PLATFORM === 'web') {
       // load auth from local environment.  development only.
+      // Esbuild embeds development auth config; this is not a runtime env var.
+      // @effect-diagnostics-next-line effect/processEnv:off
       if (process.env.ESBUILD_WEB_CONFIG) {
         await Effect.runPromise(runWebAuthEffect());
       }

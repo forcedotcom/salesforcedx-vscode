@@ -7,6 +7,7 @@
 
 import { open, type GalleryExtension } from '@vscode/test-web';
 import * as path from 'node:path';
+import { getEnvironmentVariable } from '../utils/environment';
 import { resolveRepoRoot } from '../utils/repoRoot';
 
 type HeadlessServerOptions = {
@@ -78,8 +79,8 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
     await open({
       browserType: 'none',
       quality: 'stable',
-      commit: process.env.PLAYWRIGHT_WEB_VSCODE_COMMIT,
-      port: Number(process.env.PORT) || 3001,
+      commit: getEnvironmentVariable('PLAYWRIGHT_WEB_VSCODE_COMMIT'),
+      port: Number(getEnvironmentVariable('PORT')) || 3001,
       printServerLog: true,
       verbose: true,
       ...(extensionDevelopmentPath !== undefined ? { extensionDevelopmentPath } : {}),
@@ -92,7 +93,7 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
         '--disable-web-security',
         '--disable-features=VizDisplayCompositor',
         '--disable-features=IsolateOrigins,site-per-process',
-        ...(process.env.CI
+        ...(getEnvironmentVariable('CI')
           ? [
               '--no-sandbox',
               '--disable-dev-shm-usage',

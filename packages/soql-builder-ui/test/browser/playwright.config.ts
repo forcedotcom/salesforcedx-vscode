@@ -6,18 +6,22 @@
  */
 
 import { defineConfig, devices } from '@playwright/test';
+import * as Config from 'effect/Config';
+import * as Effect from 'effect/Effect';
+
+const isCI = Config.string('CI').pipe(Config.withDefault(''), Config.map(Boolean), Effect.runSync);
 
 export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
   fullyParallel: false,
-  forbidOnly: !!process.env.CI,
+  forbidOnly: isCI,
   workers: 1,
   reporter: 'line',
   outputDir: '../../test-results/browser',
   use: {
     ...devices['Desktop Chrome'],
     headless: true,
-    trace: process.env.CI ? 'on' : 'retain-on-failure'
+    trace: isCI ? 'on' : 'retain-on-failure'
   }
 });
