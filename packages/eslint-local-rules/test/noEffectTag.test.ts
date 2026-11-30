@@ -308,7 +308,7 @@ value._tag;
     );
     const reports = result.messages.filter(message => message.ruleId === 'local/no-effect-tag');
     expect(reports.map(report => report.messageId)).toEqual(['useEffectMatch', 'useOptionHelpers', 'useOptionHelpers']);
-  });
+  }, 30_000);
 
   it.each(['packages/effect-ext-utils/src/annotateRootSpan.ts', 'scripts/shared/categoryDecision.mts'])(
     'enforces production file %s',

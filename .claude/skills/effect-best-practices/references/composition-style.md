@@ -151,7 +151,26 @@ await Match.value(single.id).pipe(
 `Match.orElse(() => Effect.void)` = idiomatic no-op branch (replaces trailing
 `: Effect.void` of a ternary).
 
-### Keep prerequisite guards as early returns — don't fold into Match
+### Missing-value failures vs successful skips
+
+When a missing yielded value immediately fails, attach `Effect.filterOrFail` to the producing Effect. Use `Predicate.isNotUndefined` for `T | undefined`; no single-use yielded binding or separate error guard. Existing producing failures pass through unchanged.
+
+```typescript
+import * as Effect from 'effect/Effect';
+import * as Predicate from 'effect/Predicate';
+
+// fetchSummary: Effect<Summary | undefined, ApiError>
+return yield* fetchSummary.pipe(
+  Effect.filterOrFail(Predicate.isNotUndefined, () => new SummaryNotFoundError({ message: 'Summary missing' })),
+  Effect.flatMap(buildResult)
+);
+```
+
+Not `const summary = yield* fetchSummary; if (Predicate.isUndefined(summary)) return yield* new SummaryNotFoundError(...)`.
+
+An expected successful skip is different: `if (isDebug) return;` or `if (Predicate.isUndefined(optionalInput)) return;` remains a success-path guard. Do not turn cancellation/no-op contracts into failures just to use `filterOrFail`.
+
+### Keep successful prerequisite guards as early returns — don't fold into Match
 
 Bail conditions (`if (isDebug || !single) return;`) aren't dispatch dimensions.
 2 reasons to leave as guard clauses above the matcher:
@@ -323,7 +342,8 @@ getServicesApi.pipe(
 | Return the run's value | `return yield* effect.pipe(...)`; `local/inline-single-use-yield-binding` for a single-use yielded value; `returnEffectInGen` for a raw `return effect` (missing `yield*`) | — |
 | 3+ way effect dispatch | `Match.value().pipe(Match.when, Match.orElse)`; enforced by `local/no-nested-effect-ternary` (typed `Effect` only; a 2-branch Effect ternary and non-Effect nested ternaries stay allowed) | nested ternary |
 | No-op Match branch | `Match.orElse(() => Effect.void)` | — |
-| Prerequisite bail (`isDebug`, missing input) | early-return guard clause above the matcher | fold into `Match.when({...})` |
+| Successful prerequisite skip (`isDebug`, optional input absent) | early-return guard clause above the matcher | fold into `Match.when({...})` or fail |
+| Missing yielded value must fail | producing Effect `.pipe(Effect.filterOrFail(Predicate.isNotUndefined, errorFactory), ...)` | yielded binding followed by an immediate error guard |
 | Linear `Effect.fn` body (data in, one path out) | single point-free `pipe`, constructors/array ops as steps, `Effect.map` for post-collect | — |
 | `Effect.gen` body is only `yield* X` | `X` itself — or `Effect.asVoid(X)` when the `yield*` isn't `return`ed and `X` isn't void; config-enforced by `unnecessaryEffectGen`, which matches `Effect.gen` only (an `Effect.fn` wrapper keeps its span) | `Effect.gen` wrapper around one `yield*` |
 | Throwing step inside a point-free pipe (parse, FFI) | lift with `Effect.try`/`Effect.tryPromise` | bare `JSON.parse(...)`/throwing call as a pipe step |
