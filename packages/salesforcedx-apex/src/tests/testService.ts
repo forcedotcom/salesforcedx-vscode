@@ -7,6 +7,7 @@
 import { type Connection } from '@salesforce/core';
 import { type Duration } from '@salesforce/kit';
 import * as Arr from 'effect/Array';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Either from 'effect/Either';
 import * as FiberRef from 'effect/FiberRef';
@@ -44,7 +45,7 @@ const runTestServiceOperation = async <A, E extends Error>(operation: Effect.Eff
   Either.getOrThrowWith(await operation.pipe(Effect.either, Effect.runPromise), formatTestErrors);
 
 // Preserve the class API's plain console messages while Effect consumers select their own logger.
-const suiteConsoleLogger = Logger.make(({ message }) => console.log(...Arr.ensure(message)));
+const suiteConsoleLogger = Logger.make(({ message }) => Console.log(...Arr.ensure(message)).pipe(Effect.runSync));
 
 export class TestService {
   private readonly connection: Connection;

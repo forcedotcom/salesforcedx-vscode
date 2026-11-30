@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
+import * as Console from 'effect/Console';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
@@ -286,7 +287,7 @@ class LwcTestController {
         run.end();
       }
     } catch (error) {
-      console.error('LWC applyIndexerResults failed:', error);
+      Console.error('LWC applyIndexerResults failed:', error).pipe(Effect.runSync);
     }
   };
 
@@ -321,7 +322,7 @@ class LwcTestController {
         }
       }
     } catch (error) {
-      console.error('LWC test discovery failed:', error);
+      Console.error('LWC test discovery failed:', error).pipe(Effect.runSync);
     }
   };
 
@@ -670,7 +671,7 @@ class LwcTestController {
       if (sourceItem) {
         run.errored(sourceItem, new vscode.TestMessage(message));
       } else {
-        console.error('LWC test run failed:', error);
+        Console.error('LWC test run failed:', error).pipe(Effect.runSync);
       }
     }
   };
@@ -902,7 +903,7 @@ const readJestResults = async (filePath: string): Promise<LwcJestTestResults | u
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     return JSON.parse(text) as LwcJestTestResults;
   } catch (error) {
-    console.debug('Failed to read LWC test results JSON:', error);
+    Console.debug('Failed to read LWC test results JSON:', error).pipe(Effect.runSync);
     return undefined;
   }
 };
