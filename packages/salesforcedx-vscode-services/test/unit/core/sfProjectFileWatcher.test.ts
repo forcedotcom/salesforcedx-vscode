@@ -13,6 +13,7 @@ import * as Layer from 'effect/Layer';
 import * as PubSub from 'effect/PubSub';
 import * as Stream from 'effect/Stream';
 import { normalize } from 'node:path';
+import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import * as projectService from '../../../src/core/projectService';
 import { watchSfProjectFile } from '../../../src/core/sfProjectFileWatcher';
@@ -36,7 +37,11 @@ const makeWorkspaceServiceLayer = (fsPath: string) =>
     getWorkspaceInfoOrThrow: () => Effect.succeed({ fsPath, uri: URI.file(fsPath), isEmpty: false } as never)
   } as unknown as WorkspaceService);
 
-const runWatcherTest = (publishUri: string, workspaceFsPath = WORKSPACE_DIR) => {
+const runWatcherTest = (
+  publishUri: string,
+  workspaceFsPath = WORKSPACE_DIR,
+  type: FileChangeEvent['type'] = 'change'
+) => {
   const ordering: string[] = [];
   const invalidateSpy = vi
     .spyOn(projectService, 'invalidateSfProjectCache')
@@ -50,7 +55,9 @@ const runWatcherTest = (publishUri: string, workspaceFsPath = WORKSPACE_DIR) => 
         makeWorkspaceServiceLayer(workspaceFsPath)
       );
 
-      const fiber = yield* Effect.provide(Effect.scoped(watchSfProjectFile()), layer).pipe(Effect.fork);
+      const projectLayer = projectService.ProjectService.DefaultWithoutDependencies.pipe(Layer.provideMerge(layer));
+
+      const fiber = yield* Effect.provide(Effect.scoped(watchSfProjectFile()), projectLayer).pipe(Effect.fork);
       const notificationFiber = yield* projectService.projectConfigChanges.pipe(
         Stream.runForEach(() => Effect.sync(() => ordering.push('publish'))),
         Effect.fork
@@ -59,7 +66,7 @@ const runWatcherTest = (publishUri: string, workspaceFsPath = WORKSPACE_DIR) => 
       // Yield to allow the forked fiber to subscribe before we publish
       yield* Effect.sleep(Duration.millis(0));
 
-      yield* PubSub.publish(fileChangePubSub, { type: 'change' as const, uri: URI.file(publishUri) });
+      yield* PubSub.publish(fileChangePubSub, { type, uri: URI.file(publishUri) });
       yield* Effect.sleep(Duration.millis(200));
 
       yield* Fiber.interrupt(fiber);
@@ -88,6 +95,20 @@ describe('watchSfProjectFile', () => {
   it('publishes the project config event after invalidating the cache', async () => {
     const { ordering } = await runWatcherTest(PROJECT_FILE_PATH);
     expect(ordering).toEqual(['invalidate', 'publish']);
+  });
+
+  it('updates project command visibility when the root manifest changes', async () => {
+    vi.spyOn(SfProject, 'resolve').mockRejectedValue(new Error('not a project'));
+    await runWatcherTest(PROJECT_FILE_PATH);
+
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('setContext', 'sf:project_opened', false);
+  });
+
+  it('shows project commands when sfdx-project.json is added to the open folder', async () => {
+    vi.spyOn(SfProject, 'resolve').mockResolvedValue({} as SfProject);
+    await runWatcherTest(PROJECT_FILE_PATH, WORKSPACE_DIR, 'create');
+
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('setContext', 'sf:project_opened', true);
   });
 
   it('does not invalidate when a non-project file changes', async () => {

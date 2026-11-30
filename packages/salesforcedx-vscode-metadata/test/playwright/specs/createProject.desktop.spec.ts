@@ -48,9 +48,7 @@ test.afterEach(({ projectTarget }) => {
     const networkErrors = setupNetworkMonitoring(page);
 
     await test.step('open a non-project workspace', async () => {
-      // Salesforce Services requires a workspace folder. The fixture has no
-      // sfdx-project.json, so project-generation commands remain eligible while
-      // their shared dependency can activate normally.
+      // The fixture has no sfdx-project.json; invoking Create Project activates Services as a dependency.
       // The containerTest fixture already awaited workbench readiness before handing over `page`.
       if (!isContainer) {
         await waitForVSCodeWorkbench(page);
@@ -121,6 +119,10 @@ test.afterEach(({ projectTarget }) => {
 
       await fs.access(path.join(projectDir, 'force-app'));
       await saveScreenshot(page, 'createProject.06-verified.png');
+    });
+
+    await test.step('verify the opened project initializes without a reload', async () => {
+      await verifyCommandExists(page, packageNls.project_info_text, 60_000);
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);

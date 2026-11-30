@@ -161,6 +161,15 @@ export class OrgMetadataCatalogStore extends Effect.Service<OrgMetadataCatalogSt
     const save = Effect.fn('OrgMetadataCatalogStore.save')(function* (snapshot: OrgMetadataCatalogSnapshot) {
       return yield* saveSemaphore.withPermits(1)(
         Effect.gen(function* () {
+          // Consumers may activate Services outside a Salesforce project, with a global target org.
+          // Check at write time so adding/removing the manifest takes effect without a reload.
+          const workspace = yield* workspaceService.getWorkspaceInfo();
+          if (
+            workspace.isEmpty ||
+            !(yield* fsService.fileOrFolderExists(Utils.joinPath(workspace.uri, 'sfdx-project.json')))
+          ) {
+            return;
+          }
           const snapshotUri = yield* getSnapshotUri(snapshot.orgId);
           const stagingUri = URI.parse(`${snapshotUri.toString()}.__staging__`);
           const encoded = yield* Schema.encode(OrgMetadataCatalogSnapshotSchema)(snapshot);

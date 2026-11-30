@@ -7,7 +7,7 @@
 
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import { URI } from 'vscode-uri';
+import { URI, Utils } from 'vscode-uri';
 import {
   isOrgMetadataCatalogUri,
   OrgMetadataCatalogStore,
@@ -37,8 +37,10 @@ const snapshot = (orgId: string, generation = 1): OrgMetadataCatalogSnapshot => 
   metadataListings: []
 });
 
-const makeHarness = () => {
-  const files = new Map<string, string>();
+const makeHarness = (hasProject = true) => {
+  const files = new Map<string, string>(
+    hasProject ? [[Utils.joinPath(workspaceUri, 'sfdx-project.json').toString(), '{}']] : []
+  );
   const writes: string[] = [];
   const renames: Array<readonly [string, string, { readonly overwrite?: boolean } | undefined]> = [];
   const fsService = new FsService({
@@ -63,6 +65,7 @@ const makeHarness = () => {
     }
   } as unknown as FsService);
   const workspaceService = new WorkspaceService({
+    getWorkspaceInfo: () => Effect.succeed({ uri: workspaceUri, isEmpty: false }),
     getWorkspaceInfoOrThrow: () =>
       Effect.succeed({
         uri: workspaceUri,
@@ -114,8 +117,8 @@ describe('OrgMetadataCatalogStore', () => {
     const [uri, loaded] = await run(
       Effect.gen(function* () {
         const store = yield* OrgMetadataCatalogStore;
-        const savedUri = yield* store.save(stored);
-        return [savedUri, yield* store.load(stored.orgId)] as const;
+        yield* store.save(stored);
+        return [yield* store.getSnapshotUri(stored.orgId), yield* store.load(stored.orgId)] as const;
       })
     );
 
@@ -125,6 +128,27 @@ describe('OrgMetadataCatalogStore', () => {
     expect(renames).toEqual([[`${uri.toString()}.__staging__`, uri.toString(), { overwrite: true }]]);
     expect(files.get(uri.toString())).toContain('\n  "version": 2,\n');
     expect(files.get(uri.toString())).toContain('\n      "xmlName": "ApexClass",\n');
+  });
+
+  it('does not write catalog state in a non-SFDX workspace and starts persisting when its project is added', async () => {
+    const { files, renames, run, writes } = makeHarness(false);
+    const stored = snapshot('00D-global-target-org');
+
+    await run(
+      Effect.gen(function* () {
+        const store = yield* OrgMetadataCatalogStore;
+        yield* store.save(stored);
+        expect(writes).toEqual([]);
+        expect(renames).toEqual([]);
+        expect(files.size).toBe(0);
+
+        files.set(Utils.joinPath(workspaceUri, 'sfdx-project.json').toString(), '{}');
+        yield* store.save(stored);
+      })
+    );
+
+    expect(writes).toHaveLength(1);
+    expect(renames).toHaveLength(1);
   });
 
   it('rejects a snapshot stored beneath a different org partition', async () => {
