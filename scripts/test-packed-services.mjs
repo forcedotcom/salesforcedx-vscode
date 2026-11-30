@@ -38,19 +38,25 @@ try {
     const publishedDirectory = path.join(root, 'packages', protocol.directory);
     const artifact = packServicesPackage(publishedDirectory, directory, 'services.tgz');
     assert.equal(artifact.name, protocol.name);
-    return { ...protocol, ...artifact };
+    const apex = packServicesPackage(path.join(root, 'packages/salesforcedx-apex'), directory, 'apex.tgz');
+    const utils = packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), directory, 'utils.tgz');
+    const i18n = packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), directory, 'i18n.tgz');
+    return { ...protocol, ...artifact, apex, utils, i18n };
   });
 
   const mixed = path.join(temp, 'packedMixed');
   fs.mkdirSync(mixed);
   fs.copyFileSync(artifacts[0].archive, path.join(mixed, 'packedLegacy.tgz'));
+  const mixedApex = packServicesPackage(path.join(root, 'packages/salesforcedx-apex'), mixed, 'apex.tgz');
+  const mixedUtils = packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), mixed, 'utils.tgz');
+  const mixedI18n = packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), mixed, 'i18n.tgz');
   await installAndCompileFixtures([
     ...artifacts.map(artifact => ({
       fixture: artifact.fixture,
       directory: artifact.directory,
-      packedPackages: [artifact]
+      packedPackages: [artifact, artifact.apex, artifact.utils, artifact.i18n]
     })),
-    { fixture: 'packedMixed', directory: mixed, packedPackages: [artifacts[0]] }
+    { fixture: 'packedMixed', directory: mixed, packedPackages: [artifacts[0], mixedApex, mixedUtils, mixedI18n] }
   ]);
 
   for (const artifact of artifacts) {

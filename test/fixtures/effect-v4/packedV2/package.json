@@ -7,6 +7,9 @@
     "@salesforce/vscode-services": "file:./services.tgz",
     "@types/node": "24.19.2",
     "effect": "^4.1.4",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "@salesforce/apex-node": "file:./apex.tgz",
+    "@salesforce/salesforcedx-utils": "file:./utils.tgz",
+    "@salesforce/vscode-i18n": "file:./i18n.tgz"
   }
 }
