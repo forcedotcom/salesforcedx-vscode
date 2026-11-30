@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as Either from 'effect/Either';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { TestResultSchema as EffectTestResultSchema } from '../../src/effect';
 import { AsyncTestRunSummarySchema } from '../../src/effect/schema/wire/asyncTests';
@@ -39,10 +39,10 @@ describe('test result schemas', () => {
 
   it('rejects null setup time in result input', () => {
     expect(
-      Schema.decodeUnknownEither(TestResultSchema)({
+      Schema.decodeUnknownResult(TestResultSchema)({
         ...syncResult,
         summary: { ...syncResult.summary, testSetupTimeInMs: null }
-      }).pipe(Either.isLeft)
+      }).pipe(Result.isFailure)
     ).toBe(true);
   });
 

@@ -597,17 +597,7 @@
         "_tag": { "type": "string", "enum": ["Progress"] },
         "status": {
           "type": "string",
-          "enum": [
-            "Holding",
-            "Queued",
-            "Preparing",
-            "Processing",
-            "Aborted",
-            "Failed",
-            "Completed",
-            "Passed",
-            "Skipped"
-          ]
+          "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Failed", "Completed"]
         },
         "classesCompleted": {
           "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
@@ -629,17 +619,7 @@
           "properties": {
             "status": {
               "type": "string",
-              "enum": [
-                "Holding",
-                "Queued",
-                "Preparing",
-                "Processing",
-                "Aborted",
-                "Failed",
-                "Completed",
-                "Passed",
-                "Skipped"
-              ]
+              "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Failed", "Completed"]
             },
             "classesCompleted": {
               "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]

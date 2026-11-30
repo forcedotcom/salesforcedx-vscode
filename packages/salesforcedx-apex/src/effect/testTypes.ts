@@ -18,6 +18,7 @@ import {
   TestRunIdString,
   UserIdString
 } from './schema/salesforceId.js';
+import { optionalToolingField } from './schema/toolingFields.js';
 
 /** Specifies which Apex tests run. */
 export const TestLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests']).annotate({
@@ -172,14 +173,14 @@ export const FlowTestResultRecordSchema = Schema.Struct({
   Id: FlowTestResultIdString,
   // This projection is queried with ApexTestQueueItemId IN (...), excluding null references.
   ApexTestQueueItemId: ApexTestQueueItemIdString,
-  Result: Schema.Literals(['Pass', 'Fail', 'Error', 'Skip']).pipe(Schema.NullOr, Schema.optional),
+  Result: optionalToolingField(Schema.Literals(['Pass', 'Fail', 'Error', 'Skip'])),
   FlowTest: Schema.Struct({ DeveloperName: Schema.String }),
   FlowDefinition: Schema.Struct({
     DeveloperName: Schema.String,
     NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
   }),
-  TestStartDateTime: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  TestEndDateTime: Schema.String.pipe(Schema.NullOr, Schema.optional)
+  TestStartDateTime: optionalToolingField(Schema.String),
+  TestEndDateTime: optionalToolingField(Schema.String)
 }).annotate({ identifier: 'FlowTestResultRecord' });
 
 export const ApexTestResultQueryRecordSchema = Schema.Struct({
@@ -189,8 +190,8 @@ export const ApexTestResultQueryRecordSchema = Schema.Struct({
   Message: Schema.String.pipe(Schema.NullOr, Schema.optional),
   RunTime: Schema.NullOr(Schema.Int).annotate({ description: 'Test method execution time in milliseconds.' }),
   TestTimestamp: Schema.optional(Schema.String),
-  AsyncApexJobId: TestRunIdString.pipe(Schema.NullOr, Schema.optional),
-  MethodName: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  AsyncApexJobId: optionalToolingField(TestRunIdString),
+  MethodName: optionalToolingField(Schema.String),
   Outcome: ApexTestResultOutcomeSchema,
   ApexLogId: Schema.NullOr(ApexLogIdString),
   IsTestSetup: Schema.optional(Schema.Boolean),
