@@ -12,6 +12,7 @@ import * as Effect from 'effect/Effect';
 import * as Either from 'effect/Either';
 import * as ParseResult from 'effect/ParseResult';
 import * as Schema from 'effect/Schema';
+import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
 
@@ -52,8 +53,5 @@ export const promptForAuraName = Effect.fn('promptForAuraName')(function* (opts:
           })
         )
     })
-  ).pipe(
-    Effect.map(raw => raw?.trim()),
-    Effect.flatMap(promptService.considerUndefinedAsCancellation)
-  );
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 });
