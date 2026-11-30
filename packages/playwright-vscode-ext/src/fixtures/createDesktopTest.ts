@@ -10,6 +10,7 @@ import type { WorkerFixtures, TestFixtures } from './desktopFixtureTypes';
 import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { downloadAndUnzipVSCode, resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
+import * as Console from 'effect/Console';
 import * as Data from 'effect/Data';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -372,7 +373,9 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
       // Best-effort kill of one app instance so a relaunch (or teardown) does not leak processes.
       const killApp = async (app: ElectronApplication): Promise<void> => {
         const proc = app.process?.();
-        console.log(`[teardown] pid=${proc?.pid} platform=${process.platform} CI=${getEnvironmentVariable('CI')}`);
+        Console.log(`[teardown] pid=${proc?.pid} platform=${process.platform} CI=${getEnvironmentVariable('CI')}`).pipe(
+          Effect.runSync
+        );
 
         if (process.platform !== 'win32' && getEnvironmentVariable('CI')) {
           // macOS/Linux CI: electronApp.close() hangs via CDP, leaving a dangling Promise
@@ -383,7 +386,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
             // Wait for Node.js to register the exit (pipes closed → 'close' event → 'exit' event)
             await awaitProcExit(proc, { event: 'close', timeoutMs: 10_000 });
           }
-          console.log(`[teardown] exitCode=${proc?.exitCode} killed=${proc?.killed}`);
+          Console.log(`[teardown] exitCode=${proc?.exitCode} killed=${proc?.killed}`).pipe(Effect.runSync);
         } else {
           try {
             await Effect.promise(() => app.close()).pipe(
@@ -430,7 +433,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
             retryDelay: process.platform === 'win32' ? 300 : 200
           });
         } catch {}
-        console.log('[teardown] done');
+        Console.log('[teardown] done').pipe(Effect.runSync);
       }
     },
 
@@ -451,11 +454,11 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
             ) {
               return;
             }
-            console.log(`[Electron Console Error] ${msg.text()}`);
+            Console.log(`[Electron Console Error] ${msg.text()}`).pipe(Effect.runSync);
             // Also log the location if available
             const { url, lineNumber } = msg.location() ?? {};
             if (url) {
-              console.log(`  at ${url}:${lineNumber}`);
+              Console.log(`  at ${url}:${lineNumber}`).pipe(Effect.runSync);
             }
           });
 
@@ -469,7 +472,9 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
             if (!(isWindowsDesktop() && error instanceof WindowsDesktopLaunchInstabilityError)) {
               throw error;
             }
-            console.log(`[page] win32 launch instability — relaunching electron app: ${error.message}`);
+            Console.log(`[page] win32 launch instability — relaunching electron app: ${error.message}`).pipe(
+              Effect.runSync
+            );
             const relaunched = await electronApp.relaunch();
             return await setupPage(relaunched);
           }
@@ -487,8 +492,8 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
     }
 
     if (getEnvironmentVariable('DEBUG_MODE') && testInfo.status !== 'passed') {
-      console.log('\n🔍 DEBUG_MODE: Test failed - pausing to keep VS Code window open.');
-      console.log('Press Resume in Playwright Inspector or close VS Code window to continue.');
+      Console.log('\n🔍 DEBUG_MODE: Test failed - pausing to keep VS Code window open.').pipe(Effect.runSync);
+      Console.log('Press Resume in Playwright Inspector or close VS Code window to continue.').pipe(Effect.runSync);
       await page.pause();
     }
 

@@ -7,6 +7,7 @@
 import type { CancellationToken } from '../types/cancellationToken';
 import type { Command } from '../types/command';
 import type { CommandExecution } from '../types/commandExecution';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Either from 'effect/Either';
 import { type ChildProcess } from 'node:child_process';
@@ -79,7 +80,7 @@ export class CliCommandExecution implements CommandExecution {
           try {
             await this.killExecution();
           } catch (e) {
-            console.log(e);
+            Console.log(e).pipe(Effect.runSync);
           }
         }
       });
