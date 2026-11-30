@@ -7,6 +7,7 @@
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isString } from 'effect/Predicate';
 import { toEntries } from 'effect/Record';
@@ -159,7 +160,7 @@ export class MetadataDocumentationService {
       this.initialized = true;
     } catch (error) {
       if (Runtime.isFiberFailure(error) && Cause.isInterruptedOnly(error[Runtime.FiberFailureCauseId])) throw error;
-      console.error('Failed to initialize metadata documentation service:', error);
+      Console.error('Failed to initialize metadata documentation service:', error).pipe(Effect.runSync);
     }
   }
 
@@ -300,7 +301,7 @@ export class MetadataDocumentationService {
         });
       }
     } catch (error) {
-      console.warn('Error extracting fields from complex type:', error);
+      Console.warn('Error extracting fields from complex type:', error).pipe(Effect.runSync);
     }
 
     return fields;

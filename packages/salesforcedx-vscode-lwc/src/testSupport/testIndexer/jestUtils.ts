@@ -4,6 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import type { IParseResults, ItBlock, ParsedNode } from 'jest-editor-support';
 import { escapeStrForRegex } from 'jest-regex-util';
 import { stripVTControlCharacters } from 'node:util';
@@ -62,7 +64,7 @@ export const populateAncestorTitles = (parsedResult: IExtendedParseResults) => {
     parsedResult.itBlocksWithAncestorTitles = itBlocksWithAncestorTitles;
     return parsedResult;
   } catch (error) {
-    console.error(error);
+    Console.error(error).pipe(Effect.runSync);
   }
 };
 

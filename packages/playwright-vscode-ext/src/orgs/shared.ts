@@ -7,7 +7,9 @@
 
 import type { OrgAuthResult, OrgDisplayResult, OrgDisplayUserResult } from './types';
 import { AuthInfo } from '@salesforce/core';
+import * as Console from 'effect/Console';
 import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { exec } from 'node:child_process';
 import * as fs from 'node:fs/promises';
@@ -133,5 +135,5 @@ export const requireOrgInCI = (orgAlias: string): void => {
   if (getEnvironmentVariable('CI')) {
     throw new Error(`Scratch org with alias ${orgAlias} not found.`);
   }
-  console.warn(`Scratch org with alias ${orgAlias} not found. Will create a new one.`);
+  Console.warn(`Scratch org with alias ${orgAlias} not found. Will create a new one.`).pipe(Effect.runSync);
 };

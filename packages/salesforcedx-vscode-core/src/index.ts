@@ -10,6 +10,7 @@ import {
   ExtensionProviderService,
   getServicesApi
 } from '@salesforce/effect-ext-utils';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isError, isString } from 'effect/Predicate';
 import * as os from 'node:os';
@@ -130,7 +131,7 @@ const initializeProject = Effect.fn('initializeProject')(function* () {
 });
 
 export const deactivate = async (): Promise<void> => {
-  console.log('SF CLI Extension Deactivated');
+  Console.log('SF CLI Extension Deactivated').pipe(Effect.runSync);
 
   WorkspaceContext.disposeInstance();
   await getRuntime().runPromise(

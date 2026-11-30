@@ -6,11 +6,13 @@
  */
 
 import type { TelemetryServiceInterface } from '@salesforce/vscode-service-provider';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import { TelemetryService } from './telemetryService';
 
 const getTelemetryServiceForKey = (key: string | undefined): Promise<TelemetryServiceInterface> => {
-  console.log(`key: ${key}`);
+  Console.log(`key: ${key}`).pipe(Effect.runSync);
   return Promise.resolve(TelemetryService.getInstance(key));
 };
 
