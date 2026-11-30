@@ -165,9 +165,6 @@ settings:
 overrides:
   '@azure/monitor-opentelemetry-exporter': 1.0.0-beta.47
   protobufjs: 7.6.5
-  '@salesforce/vscode-services>effect-v3': npm:effect@3.22.4
-  effect@^3.22.4: 3.22.4
-  '@effect/platform-node@4.1.4>@effect/platform-node-shared': 4.1.4
   '@jsforce/jsforce-node': 3.13.1
   '@vscode/test-web>playwright': ^1.64.1
   '@vscode/test-web>@playwright/browser-chromium': ^1.64.1
@@ -1655,7 +1652,7 @@ importers:
         specifier: ^4.1.4
         version: 4.1.4
       effect-v3:
-        specifier: npm:effect@3.22.4
+        specifier: npm:effect@^3.22.4
         version: effect@3.22.4
       jsforce:
         specifier: ^3.13.1
@@ -1698,7 +1695,7 @@ importers:
         specifier: ^1.129.0
         version: 1.146.0
       effect:
-        specifier: 3.22.4
+        specifier: ^3.22.4
         version: 3.22.4
       jsforce:
         specifier: ^3.10.26
@@ -2492,7 +2489,7 @@ packages:
       '@opentelemetry/sdk-trace-node': ^2.0.0
       '@opentelemetry/sdk-trace-web': ^2.0.0
       '@opentelemetry/semantic-conventions': ^1.33.0
-      effect: 3.22.4
+      effect: ^3.22.0
 
   '@effect/opentelemetry@4.1.4':
     resolution: {integrity: sha512-VJnookNrIWk0ZHl51DYMTRHXZrogR13kSSOJzcDxGhyUNDHvgWg217OY4R6bOrtdgM3mrPQiLRGNZ0a7bGyAJg==}
@@ -2542,7 +2539,7 @@ packages:
   '@effect/platform@0.97.3':
     resolution: {integrity: sha512-1TCJP7jAYDE8kXMSMdc2Xlpt+JjGkgLkTGOT4fjDf3HiyXj6l2ouAghJnfebBYvocF5fNH30bWq0uX4n8parnA==}
     peerDependencies:
-      effect: 3.22.4
+      effect: ^3.22.4
 
   '@emnapi/core@1.11.2':
     resolution: {integrity: sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA==}
