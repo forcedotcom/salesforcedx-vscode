@@ -4,10 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import { readAsyncTestResults } from '@salesforce/apex-node';
 import {
-  NodeFileOutputLayer,
+  readAsyncTestResults,
   buildAsyncPayload,
   buildSuite,
   ApexOperationError,
@@ -21,6 +19,14 @@ import {
   TestResultSchema,
   writeResultFiles
 } from '@salesforce/apex-node/effect';
+import { NodeFileOutputLayer } from '@salesforce/apex-node/effect/node';
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
 import { ApexTestService, FsService, ConnectionService } from '@salesforce/vscode-services/v2';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';

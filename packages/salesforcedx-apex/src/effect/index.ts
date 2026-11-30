@@ -10,7 +10,6 @@ export type { ExecuteAnonymousOptions, ExecuteAnonymousOutcome } from './execute
 export { ApexDiagnosticSchema, getDiagnostic } from './diagnostics.js';
 export { formatSyncResults, runTestSynchronous } from './syncTests.js';
 export { transformTestResult } from './testResults.js';
-export { NodeFileOutputLayer } from './nodeFileOutputLayer.js';
 export {
   ApexTestResultDataSchema,
   ApexTestResultDataRawSchema,
@@ -112,3 +111,5 @@ export type { CoverageReportOptions } from './coverageReports.js';
 export type { CoverageSource } from '../reporters/coverageMap.js';
 export { DefaultReportOptions, DefaultWatermarks } from '../reporters/coverageOptions.js';
 export type { CoverageReporterOptions, CoverageReportFormats } from '../reporters/coverageOptions.js';
+
+export { readAsyncTestResults } from './asyncTestResults.js';

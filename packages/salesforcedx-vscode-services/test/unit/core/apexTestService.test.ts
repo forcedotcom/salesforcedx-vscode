@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { NodeFileOutputLayer } from '@salesforce/apex-node/effect';
+import { NodeFileOutputLayer } from '@salesforce/apex-node/effect/node';
 import { ApexTestService, ConnectionService, FsService } from '@salesforce/vscode-services/v2';
 import { ApexTestServiceLayer } from '../../../src/core/apexTestService';
 import type { Connection } from '@salesforce/core';

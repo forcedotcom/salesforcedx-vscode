@@ -6,7 +6,6 @@
  */
 import type { ConnectionError } from './connectionService.js';
 import type { FsServiceError } from './errors.js';
-import type { readAsyncTestResults } from '@salesforce/apex-node';
 import type * as Apex from '@salesforce/apex-node/effect';
 import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
@@ -18,7 +17,7 @@ type Connected<F> = F extends (connection: never, ...args: infer A) => Effect.Ef
   ? (...args: A) => Effect.Effect<S, E | ConnectionError, R>
   : never;
 type Run = Effect.Success<ReturnType<typeof Apex.runTestAsynchronous>>;
-type Snapshot = Effect.Success<ReturnType<typeof readAsyncTestResults>>;
+type Snapshot = Effect.Success<ReturnType<typeof Apex.readAsyncTestResults>>;
 type RunEvent = Stream.Success<Run['stream']>;
 
 export class ApexTestService extends Context.Service<
@@ -45,7 +44,7 @@ export class ApexTestService extends Context.Service<
       Omit<Run, 'stream'> & {
         readonly stream: Stream.Stream<
           RunEvent & { readonly snapshot: Snapshot },
-          Stream.Error<Run['stream']> | Effect.Error<ReturnType<typeof readAsyncTestResults>>,
+          Stream.Error<Run['stream']> | Effect.Error<ReturnType<typeof Apex.readAsyncTestResults>>,
           Stream.Services<Run['stream']>
         >;
       },

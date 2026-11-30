@@ -27,7 +27,7 @@ export const TestLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInO
 /** Test implementation category. */
 export const TestCategorySchema = Schema.Literals(['Apex', 'Flow']);
 
-export const ResultFormatSchema = Schema.Literals(['junit', 'tap', 'json', 'human', 'markdown', 'text']).annotate({
+const ResultFormatSchema = Schema.Literals(['junit', 'tap', 'json', 'human', 'markdown', 'text']).annotate({
   identifier: 'ResultFormat'
 });
 
