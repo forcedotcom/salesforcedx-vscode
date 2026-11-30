@@ -81,13 +81,7 @@ const fetchTraceFlagsContent = Effect.fn('ApexLog.fetchTraceFlagsContent')(funct
         ),
       traceFlagService
         .getDebugLevels()
-        .pipe(
-          Effect.catchAll(e =>
-            channelService
-              .appendToChannel(`Debug levels fetch failed: ${String(e)}`)
-              .pipe(Effect.andThen(Effect.succeed<DebugLevelItem[]>([])))
-          )
-        )
+        .pipe(Effect.tapError(e => channelService.appendToChannel(`Debug levels fetch failed: ${String(e)}`)))
     ],
     { concurrency: 'unbounded' }
   );

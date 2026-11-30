@@ -19,6 +19,8 @@
   "apexLog.command.traceFlagsChangeDebugLevel": "SFDX: Change Trace Flag Debug Level",
   "apexLog.command.traceFlagsCreateLogLevel": "SFDX: Create Debug Level",
   "apexLog.command.traceFlagsDeleteDebugLevelForId": "SFDX: Remove Debug Level",
+  "edit_debug_level_text": "SFDX: Edit Debug Level Categories",
+  "notifications_edit_debug_level_description": "Notification style for Edit Debug Level Categories.",
   "extension_level_notifications_description": "Notification style for all Apex Log commands. Overrides the global salesforcedx-vscode-services.notifications setting. Individual commands can be further overridden in salesforcedx-vscode-apex-log.commandLevelNotifications.",
   "command_level_notifications_description": "Notification style for each Apex Log command. Overrides the global salesforcedx-vscode-services.notifications and extension-level salesforcedx-vscode-apex-log.extensionLevelNotifications settings.",
   "notifications.progressToastSuccessToast.description": "Show progress and success as toast notifications.",

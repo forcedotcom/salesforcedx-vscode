@@ -139,6 +139,31 @@ test('matches the requested spec and video bytes, not archive filenames', async 
   assert.equal(video.title, 'Execute Anonymous');
 });
 
+test('collects custom recordings by content type rather than attachment name', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'playwright-videos-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const tests = [
+    {
+      testId: 'test-flow',
+      title: 'Trace Flags CRUD',
+      projectName: 'chromium',
+      outcome: 'expected',
+      results: [
+        {
+          ...result(),
+          attachments: [
+            { name: 'flow', contentType: 'video/webm', path: ATTACHMENT },
+            { name: 'video', contentType: 'text/plain', path: 'not-a-video.txt' }
+          ]
+        }
+      ]
+    }
+  ];
+  const videos = await run([savePair(directory, 'flow', reportBytes({ tests }))], directory);
+  assert.equal(videos.length, 1);
+  assert.deepEqual(readFileSync(videos[0].path), CONTENT);
+});
+
 test('uses only the final successful attempt', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'playwright-videos-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
