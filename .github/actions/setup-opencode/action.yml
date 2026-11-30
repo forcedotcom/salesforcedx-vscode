@@ -6,4 +6,7 @@ runs:
     - shell: bash
       run: |
         npm install --global --allow-scripts=@opencode/cli @opencode/cli@2.3.0
-        opencode --version
+        # pnpm-managed Node's npm global bin directory is not on PATH.
+        echo "$(npm prefix --global)/bin" >> "$GITHUB_PATH"
+    - shell: bash
+      run: opencode --version
