@@ -6,6 +6,7 @@
  */
 
 import { code2ProtocolConverter, ExtensionProviderService, getExtensionScope } from '@salesforce/effect-ext-utils';
+import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 import * as ExecutionStrategy from 'effect/ExecutionStrategy';
 import * as Exit from 'effect/Exit';
@@ -44,8 +45,12 @@ import { isApexLspTelemetryAllowed } from './telemetry/apexLspTelemetryAllowlist
 
 const JDWP_DEBUG_PORT = 0;
 const APEX_LANGUAGE_SERVER_MAIN = 'apex.jorje.lsp.ApexLanguageServerLauncher';
-const SUSPEND_LANGUAGE_SERVER_STARTUP = process.env.SUSPEND_LANGUAGE_SERVER_STARTUP === 'true';
-const LANGUAGE_SERVER_LOG_LEVEL = process.env.LANGUAGE_SERVER_LOG_LEVEL ?? 'ERROR';
+const SUSPEND_LANGUAGE_SERVER_STARTUP =
+  Config.string('SUSPEND_LANGUAGE_SERVER_STARTUP').pipe(Config.withDefault(''), Effect.runSync) === 'true';
+const LANGUAGE_SERVER_LOG_LEVEL = Config.string('LANGUAGE_SERVER_LOG_LEVEL').pipe(
+  Config.withDefault('ERROR'),
+  Effect.runSync
+);
 
 // eslint-disable-next-line no-var
 declare var v8debug: object | undefined;

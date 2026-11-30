@@ -47,6 +47,8 @@ import { WorkspaceService } from './vscode/workspaceService';
 
 // web `define` folds this `import()` (LWC testSupport / visualforce javascriptMode).
 const terminalServiceLayer =
+  // Config would prevent esbuild from removing the Node-only dynamic import.
+  // @effect-diagnostics-next-line effect/processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? TerminalServiceWebLive
     : Layer.unwrapEffect(

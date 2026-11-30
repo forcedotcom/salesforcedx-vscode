@@ -7,6 +7,7 @@
 
 import { expect, type Page } from '@playwright/test';
 import * as DateTime from 'effect/DateTime';
+import { getEnvironmentVariable } from './environment';
 import {
   QUICK_INPUT_LIST_ROW,
   QUICK_INPUT_WIDGET,
@@ -432,19 +433,19 @@ export const typingSpeed = 50; // ms
 export const escapeRegExp = (s: string): string => s.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Returns true if running on desktop (Electron), regardless of platform */
-export const isDesktop = (): boolean => process.env.VSCODE_DESKTOP === '1';
+export const isDesktop = (): boolean => getEnvironmentVariable('VSCODE_DESKTOP') === '1';
 
 /**
  * Returns true if running against the Code Builder container (code-server serving the desktop build). It
  * is not `isDesktop()`, but it runs the desktop extension build, so it needs desktop-style explicit deploys.
  */
-export const isContainer = (): boolean => process.env.VSCODE_CONTAINER === '1';
+export const isContainer = (): boolean => getEnvironmentVariable('VSCODE_CONTAINER') === '1';
 
 /** Returns true if running on macOS desktop (Electron) */
-export const isMacDesktop = (): boolean => process.env.VSCODE_DESKTOP === '1' && process.platform === 'darwin';
+export const isMacDesktop = (): boolean => isDesktop() && process.platform === 'darwin';
 
 /** Returns true if running on Windows desktop (Electron) */
-export const isWindowsDesktop = (): boolean => process.env.VSCODE_DESKTOP === '1' && process.platform === 'win32';
+export const isWindowsDesktop = (): boolean => isDesktop() && process.platform === 'win32';
 
 /**
  * DISABLED

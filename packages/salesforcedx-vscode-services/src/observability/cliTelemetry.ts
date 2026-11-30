@@ -49,6 +49,8 @@ const fetchCliIdFromCli = () => {
 };
 
 const cliIdEffect =
+  // Esbuild removes the Node-only CLI invocation from the web bundle.
+  // @effect-diagnostics-next-line effect/processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? Effect.succeed(Option.none<CliId>())
     : fetchCliIdFromCli().pipe(Effect.map(Option.fromNullable));

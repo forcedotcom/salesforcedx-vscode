@@ -19,6 +19,8 @@ import { TELEMETRY_GLOBAL_USER_ID, TELEMETRY_GLOBAL_WEB_USER_ID, UNAUTHENTICATED
 const newRandomCliId = () => Schema.decode(CliId)(globalThis.crypto.randomUUID()).pipe(Effect.orDie);
 
 const resolveCliIdFromCli = () =>
+  // Esbuild removes the Node-only CLI path from the web bundle.
+  // @effect-diagnostics-next-line effect/processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? newRandomCliId()
     : getCliId().pipe(Effect.flatMap(Option.match({ onSome: Effect.succeed, onNone: newRandomCliId })));

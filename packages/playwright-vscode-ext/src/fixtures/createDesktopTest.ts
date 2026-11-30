@@ -19,6 +19,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { getEnvironmentVariable } from '../utils/environment';
 import { filterErrors, isWindowsDesktop } from '../utils/helpers';
 import { resolveRepoRoot } from '../utils/repoRoot';
 import { createEmptyTestWorkspace, createTestWorkspace } from './desktopWorkspace';
@@ -197,7 +198,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
     recordVideo = true
   } = options;
 
-  const useVsix = options.useVsix ?? process.env.E2E_FROM_VSIX === '1';
+  const useVsix = options.useVsix ?? getEnvironmentVariable('E2E_FROM_VSIX') === '1';
 
   // Current package name = the packages/<dir> that owns this fixture file.
   // fixturesDir is e.g. <repoRoot>/packages/salesforcedx-vscode-org-browser/test/playwright/fixtures
@@ -209,7 +210,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
       async ({}, use): Promise<void> => {
         const repoRoot = resolveRepoRoot(fixturesDir);
         const cachePath = path.join(repoRoot, '.vscode-test');
-        const version = process.env.PLAYWRIGHT_VSCODE_VERSION ?? undefined;
+        const version = getEnvironmentVariable('PLAYWRIGHT_VSCODE_VERSION');
         const executablePath = await downloadAndUnzipVSCode({ version, cachePath });
         await use(executablePath);
       },
@@ -371,9 +372,9 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
       // Best-effort kill of one app instance so a relaunch (or teardown) does not leak processes.
       const killApp = async (app: ElectronApplication): Promise<void> => {
         const proc = app.process?.();
-        console.log(`[teardown] pid=${proc?.pid} platform=${process.platform} CI=${process.env.CI}`);
+        console.log(`[teardown] pid=${proc?.pid} platform=${process.platform} CI=${getEnvironmentVariable('CI')}`);
 
-        if (process.platform !== 'win32' && process.env.CI) {
+        if (process.platform !== 'win32' && getEnvironmentVariable('CI')) {
           // macOS/Linux CI: electronApp.close() hangs via CDP, leaving a dangling Promise
           // that Playwright's worker teardown waits on (60s timeout). Kill the entire
           // process group and destroy stdio pipes so the ChildProcess 'exit' event fires.
@@ -485,7 +486,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
       return;
     }
 
-    if (process.env.DEBUG_MODE && testInfo.status !== 'passed') {
+    if (getEnvironmentVariable('DEBUG_MODE') && testInfo.status !== 'passed') {
       console.log('\n🔍 DEBUG_MODE: Test failed - pausing to keep VS Code window open.');
       console.log('Press Resume in Playwright Inspector or close VS Code window to continue.');
       await page.pause();

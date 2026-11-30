@@ -51,7 +51,10 @@ export const dedupeStatus = (status: StatusOutputRow[]): StatusOutputRow[] => {
 export const calculateBackground = (counts: SourceTrackingCounts): vscode.ThemeColor | undefined => {
   if (counts.conflicts > 0) {
     return new vscode.ThemeColor('statusBarItem.errorBackground');
-  } else if (counts.local > 0 && process.env.ESBUILD_PLATFORM === 'web') {
+  }
+  // Esbuild supplies the target platform, not runtime environment configuration.
+  // @effect-diagnostics-next-line effect/processEnv:off
+  if (counts.local > 0 && process.env.ESBUILD_PLATFORM === 'web') {
     return new vscode.ThemeColor('statusBarItem.warningBackground');
   }
   return undefined;

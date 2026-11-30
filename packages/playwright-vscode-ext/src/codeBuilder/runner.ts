@@ -12,10 +12,11 @@
  * arg arrays — never a shell string — so no argument is shell-interpreted (#7718 idiom).
  *
  * Plain function, not an Effect service: a team not on Effect can still use every utility. This repo
- * may wrap it as a layer, but the seam itself imposes no Effect dependency.
+ * may wrap it as a layer, but callers still use a synchronous function.
  */
 
 import { execFileSync } from 'node:child_process';
+import { getEnvironmentVariable } from '../utils/environment';
 
 /** Runs a command with an argv array and returns stdout as a string. Throws on non-zero exit. */
 export type CommandRunner = (file: string, args: readonly string[]) => string;
@@ -30,7 +31,7 @@ const DEFAULT_MAX_ATTEMPTS = 5;
 
 /** Per-attempt timeout (ms) for a shelled command. Env-overridable via CB_RUNNER_TIMEOUT_MS. */
 export const runnerTimeoutMs = (): number => {
-  const raw = process.env.CB_RUNNER_TIMEOUT_MS;
+  const raw = getEnvironmentVariable('CB_RUNNER_TIMEOUT_MS');
   if (raw === undefined) {
     return DEFAULT_TIMEOUT_MS;
   }
@@ -54,7 +55,7 @@ const isTimeout = (err: unknown): boolean =>
 export const withTimeoutRetry = <T>(attempt: () => T): T => {
   // Always run at least once, even if the env var is 0/negative/garbage — otherwise the loop would
   // be skipped and we'd fall through to `throw lastError` with nothing set.
-  const maxAttempts = Math.max(1, Number(process.env.CB_RUNNER_MAX_ATTEMPTS) || DEFAULT_MAX_ATTEMPTS);
+  const maxAttempts = Math.max(1, Number(getEnvironmentVariable('CB_RUNNER_MAX_ATTEMPTS')) || DEFAULT_MAX_ATTEMPTS);
   let lastError: unknown;
   for (let i = 1; i <= maxAttempts; i++) {
     try {
