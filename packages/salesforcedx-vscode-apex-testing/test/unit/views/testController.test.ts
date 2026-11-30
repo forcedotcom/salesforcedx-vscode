@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { BuildAsyncPayloadOptions, AsyncTestOptions } from '@salesforce/vscode-services/v2';
 import type * as PackageResolutionModule from '../../../src/testDiscovery/packageResolution';
 
 vi.mock('../../../src/services/extensionProvider', async () => {
@@ -117,7 +118,7 @@ vi.mock('../../../src/services/extensionProvider', async () => {
       writeResultFiles: () => EffectLib.void,
       retrieveAllSuites: () => EffectLib.tryPromise(() => mockTestServiceMethods.retrieveAllSuites()),
       getTestsInSuite: (name: string) => EffectLib.tryPromise(() => mockTestServiceMethods.getTestsInSuite(name)),
-      buildAsyncPayload: (options: V2.BuildAsyncPayloadOptions) =>
+      buildAsyncPayload: (options: BuildAsyncPayloadOptions) =>
         EffectLib.tryPromise(() =>
           mockTestServiceMethods.buildAsyncPayload(
             options.testLevel,
@@ -128,7 +129,7 @@ vi.mock('../../../src/services/extensionProvider', async () => {
             options.skipCodeCoverage
           )
         ),
-      runTestAsynchronous: (payload: V2.AsyncTestOptions, coverage: boolean) =>
+      runTestAsynchronous: (payload: AsyncTestOptions, coverage: boolean) =>
         EffectLib.succeed({
           stream: Stream.fromEffect(
             EffectLib.tryPromise(() => mockTestServiceMethods.runTestAsynchronous(payload, coverage))

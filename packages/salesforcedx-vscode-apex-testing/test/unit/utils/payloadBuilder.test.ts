@@ -30,7 +30,7 @@ const buildTestPayload = (
             }
           }
         })
-      } as unknown as ExtensionProviderService),
+      } as unknown as ExtensionProviderService['Service']),
       Effect.provideService(ApexTestService, {
         buildAsyncPayload: (options: BuildAsyncPayloadOptions) =>
           Effect.tryPromise(() =>
@@ -43,7 +43,7 @@ const buildTestPayload = (
               options.skipCodeCoverage
             )
           ).pipe(Effect.filterOrFail(Boolean, () => new Error('No payload')))
-      } as unknown as ApexTestService)
+      } as unknown as ApexTestService['Service'])
     )
   );
 

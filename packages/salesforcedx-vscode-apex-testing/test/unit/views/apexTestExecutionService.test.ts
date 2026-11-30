@@ -75,6 +75,7 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import {
+  type TestResult,
   ApexTestService,
   ChannelService,
   ConnectionService,
@@ -156,7 +157,8 @@ const ServiceValuesLayer = Layer.mergeAll(
       activeTestService.buildAsyncPayload(...args),
     runTestAsynchronous: (...args: Parameters<typeof activeTestService.runTestAsynchronous>) =>
       activeTestService.runTestAsynchronous(...args),
-    formatHumanReport: (...args: unknown[]) => activeTestService.formatHumanReport(...args),
+    formatHumanReport: (...args: Parameters<ApexTestService['Service']['formatHumanReport']>) =>
+      activeTestService.formatHumanReport(...args),
     readTestResult: (uri: URI) =>
       readFile(uri).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TestResultSchema))))
   } as unknown as ApexTestService['Service']),
@@ -270,7 +272,9 @@ const makeTestService = (
     vi.fn().mockReturnValue(Effect.succeed({ testLevel: 'RunSpecifiedTests', skipCodeCoverage: true })),
   runTestAsynchronous:
     overrides.runTestAsynchronous ?? vi.fn().mockReturnValue(completedRun(makeTestResult({ testsRan: 1 }))),
-  formatHumanReport: vi.fn(() => Effect.succeed('Formatted test report'))
+  formatHumanReport: vi.fn((..._args: Parameters<ApexTestService['Service']['formatHumanReport']>) =>
+    Effect.succeed('Formatted test report')
+  )
 });
 
 const completedRun = (snapshot: TestResult) =>
