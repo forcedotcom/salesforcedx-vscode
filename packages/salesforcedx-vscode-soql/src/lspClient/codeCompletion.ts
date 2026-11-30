@@ -11,6 +11,7 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { SoqlItemContext } from '@salesforce/soql-language-server';
 import type { SObject, SObjectField } from '@salesforce/vscode-services/v2';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isString } from 'effect/Predicate';
 import { type CompletionItem, CompletionItemKind, SnippetString } from 'vscode';
@@ -67,7 +68,7 @@ const expandPlaceholders = async (items: ProtocolCompletionItem[]): Promise<Prot
       if (handler) {
         expandedItems.splice(index, 1, ...(await handler(item?.data?.soqlContext ?? {})));
       } else {
-        console.error(`Unknown SOQL LSP completion command ${commandName}!`);
+        Console.error(`Unknown SOQL LSP completion command ${commandName}!`).pipe(Effect.runSync);
       }
     }
   }
@@ -191,7 +192,7 @@ const expandFunctions: {
 
 const safeRetrieveSObject = async (sobjectName?: string): Promise<SObject | undefined> => {
   if (!sobjectName) {
-    console.error('Missing `sobjectName` from SOQL completion context!');
+    Console.error('Missing `sobjectName` from SOQL completion context!').pipe(Effect.runSync);
     return undefined;
   }
   return getSoqlRuntime().runPromise(

@@ -6,6 +6,7 @@
  */
 
 import { closeExtensionScope, ExtensionProviderService, getExtensionScope } from '@salesforce/effect-ext-utils';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Scope from 'effect/Scope';
 import type * as vscode from 'vscode';
@@ -46,7 +47,7 @@ const initializeStatusBarItems = Effect.gen(function* () {
 });
 
 export const activate = (extensionContext: vscode.ExtensionContext): Promise<void> => {
-  console.log('Salesforce Org Management extension activated');
+  Console.log('Salesforce Org Management extension activated').pipe(Effect.runSync);
 
   const extensionScope = Effect.runSync(getExtensionScope());
   setAllServicesLayer(buildAllServicesLayer(extensionContext));
@@ -77,5 +78,5 @@ const activation = Effect.fn('activation:salesforcedx-vscode-org')(function* () 
 export const deactivate = async (): Promise<void> => {
   Effect.runSync(closeExtensionScope());
   await disposeOrgRuntime();
-  console.log('Salesforce Org Management extension deactivated');
+  Console.log('Salesforce Org Management extension deactivated').pipe(Effect.runSync);
 };

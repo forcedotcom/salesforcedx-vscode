@@ -7,6 +7,8 @@
 
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import * as Arr from 'effect/Array';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import { isError, isObject, isString, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as path from 'node:path';
@@ -311,7 +313,7 @@ export abstract class BaseWorkspaceContext {
     if (this.type === 'SFDX') {
       void this.initSfdxProjectConfigCache().catch(() => {
         // Config load failed (e.g. workspace/readFile unhandled or file missing); continue without config
-        console.error('Failed to load SFDX project config, continuing without it');
+        Console.error('Failed to load SFDX project config, continuing without it').pipe(Effect.runSync);
       });
     }
   }
@@ -513,9 +515,11 @@ export abstract class BaseWorkspaceContext {
 
         await this.fileSystemAccessor.updateFileContent(jsconfigPath, jsconfigContent);
       } catch (error) {
-        console.error(`writeSfdxJsconfig: Error reading/writing jsconfig: ${getMessageFromError(error)}`);
+        Console.error(`writeSfdxJsconfig: Error reading/writing jsconfig: ${getMessageFromError(error)}`).pipe(
+          Effect.runSync
+        );
         if (isError(error)) {
-          console.error(`Stack: ${error.stack}`);
+          Console.error(`Stack: ${error.stack}`).pipe(Effect.runSync);
         }
         throw error;
       }
@@ -564,7 +568,7 @@ export abstract class BaseWorkspaceContext {
           const jsconfigContent = JSON.stringify(config, null, JSON_INDENT);
           await this.fileSystemAccessor.updateFileContent(jsconfigPath, jsconfigContent);
         } catch (error) {
-          console.error('writeCoreJsconfig: Error reading/writing jsconfig:', error);
+          Console.error('writeCoreJsconfig: Error reading/writing jsconfig:', error).pipe(Effect.runSync);
           throw error;
         }
       }
