@@ -9,6 +9,7 @@ import { createDesktopTest, MINIMAL_ORG_ALIAS } from '@salesforce/playwright-vsc
 
 const desktopTestOptions = {
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
   // some of the necessary configs are over there
   additionalExtensionDirs: ['salesforcedx-vscode-org', 'salesforcedx-vscode-metadata', 'salesforcedx-vscode-apex-log'],

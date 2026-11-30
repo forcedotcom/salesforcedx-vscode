@@ -8,6 +8,7 @@ import { createDesktopTest, createMinimalOrg, MINIMAL_ORG_ALIAS } from '@salesfo
 
 export const workspaceContextDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
   beforeLaunch: createMinimalOrg,
   additionalExtensionDirs: ['salesforcedx-vscode-org', 'salesforcedx-vscode-metadata', 'salesforcedx-vscode-apex-log'],
