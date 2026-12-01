@@ -84,7 +84,7 @@ const program = Effect.gen(function* () {
     const log = yield* fs.readFileString(process.argv[captureIndex + 1]);
     const captured = [...log.matchAll(/AURA_PRODUCTION_(EVIDENCE|OFF|COMMANDS) message="?([A-Za-z0-9+/=]{100,})/g)];
     if (captured.length === 0) return yield* new HostDriverError({ message: 'No production evidence in supplied log' });
-    yield* fs.makeDirectory(`${root}/evidence`, { recursive: true });
+    yield* fs.makeDirectory(`${generated}/evidence`, { recursive: true });
     yield* Effect.forEach(captured, match =>
       Effect.gen(function* () {
         const text = yield* Encoding.decodeBase64String(match[2]);
@@ -93,7 +93,7 @@ const program = Effect.gen(function* () {
         );
         const host = details.workspaceUri.startsWith('file:') ? 'desktop' : 'browser';
         const suffix = match[1] === 'EVIDENCE' ? '' : match[1] === 'OFF' ? 'Off' : 'Commands';
-        yield* fs.writeFileString(`${root}/evidence/${host}${suffix}.json`, text);
+        yield* fs.writeFileString(`${generated}/evidence/${host}${suffix}.json`, text);
         yield* Effect.log('Captured production evidence', `${host}${suffix}`);
       })
     );
@@ -139,7 +139,7 @@ const program = Effect.gen(function* () {
         )
       );
     yield* fs.writeFileString(
-      `${root}/evidence/hostArtifacts.json`,
+      `${generated}/evidence/hostArtifacts.json`,
       yield* encode({
         checkout: path.resolve('.'),
         vscodeCommit: '661626d0e72f97806550790a98fb87116c9db825',

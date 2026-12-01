@@ -6,5 +6,5 @@
     "composite": false
   },
   "include": ["**/*.ts"],
-  "exclude": ["auraTsPoc", "auraDeclarations", "productionAuraHost/generated"]
+  "exclude": ["auraDeclarations", "productionAuraHost/generated"]
 }

@@ -65,8 +65,6 @@ export default [
       '**/.wireit/**',
       '.opencode/**',
       'packages/salesforcedx-vscode-lightning/src/resources/**',
-      // Historical research evidence, not production source or tests.
-      'packages/salesforcedx-vscode-lightning/test/auraTsPoc/**',
       'packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/**',
       'test-assets/**',
       'packages/salesforcedx-vscode-soql/test/ui-test/resources/.mocharc-debug.ts',
