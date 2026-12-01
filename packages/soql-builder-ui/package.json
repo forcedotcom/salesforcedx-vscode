@@ -44,6 +44,10 @@
         "default": "./out/src/sObjectSchema.cjs"
       }
     },
+    "./wherePresentation": {
+      "types": "./out/src/wherePresentation.d.ts",
+      "default": "./out/src/wherePresentation.js"
+    },
     "./service": {
       "types": "./out/src/effect/soqlBuilderService.d.ts",
       "default": "./out/src/effect/soqlBuilderService.js"
@@ -229,6 +233,7 @@
     }
   },
   "dependencies": {
+    "@salesforce/soql-model": "*",
     "@vscode-elements/elements": "^2.5.1",
     "effect": "^4.1.4",
     "lit": "3.3.3"

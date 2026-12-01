@@ -142,6 +142,11 @@ export const SoqlBuilderActionSchema = Schema.Union([
     condition: SoqlWhereConditionSchema,
     andOr: Schema.optional(Schema.Literals(['AND', 'OR']))
   }),
+  Schema.TaggedStruct('WhereDraftDiagnostic', {
+    index: Schema.NonNegativeInt,
+    stage: Schema.Literal('input-received', 'validation-incomplete', 'validation-invalid', 'validation-valid'),
+    valueLength: Schema.NonNegativeInt
+  }),
   Schema.TaggedStruct('WhereConditionRemoved', {
     index: NonNegativeInt
   }),

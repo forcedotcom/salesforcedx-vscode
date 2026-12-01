@@ -418,6 +418,61 @@ describe('VscodeSoqlBuilderService', () => {
     expect(lastQueryMessage?.payload).not.toContain('LIMIT');
   });
 
+  it('publishes a valid ID WHERE condition through the existing host query message', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'WhereConditionUpserted',
+        condition: {
+          condition: {
+            compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
+            field: { fieldName: 'Id' },
+            operator: '='
+          },
+          index: 0
+        }
+      })
+    );
+
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      "WHERE Id = '001Ec00002zNPbHIAW'"
+    );
+  });
+
+  it('defaults a second WHERE condition to AND when no conjunction is explicitly selected', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+    const firstCondition = {
+      condition: {
+        compareValue: { type: 'STRING' as const, value: "'001Ec00002zNPbHIAW'" },
+        field: { fieldName: 'Id' },
+        operator: '=' as const
+      },
+      index: 0
+    };
+    const secondCondition = {
+      condition: {
+        compareValue: { type: 'STRING' as const, value: "'A%'" },
+        field: { fieldName: 'Name' },
+        operator: 'LIKE' as const
+      },
+      index: 1
+    };
+
+    const state = await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({ _tag: 'WhereConditionUpserted', condition: firstCondition });
+        yield* service.dispatch({ _tag: 'WhereConditionUpserted', condition: secondCondition });
+        return yield* service.initialState;
+      })
+    );
+
+    expect(state.query.where.andOr).toBe('AND');
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      "WHERE Id = '001Ec00002zNPbHIAW' AND Name LIKE 'A%'"
+    );
+  });
+
   it('ignores metadata responses for an object that is no longer selected', async () => {
     const harness = makeMessageHarness();
 
@@ -441,6 +496,22 @@ describe('VscodeSoqlBuilderService', () => {
     );
 
     expect(state.metadata.selectedObjectName).toBe('Contact');
+    expect(state.isFieldsLoading).toBe(false);
+  });
+
+  it('accepts canonical metadata for a case-insensitive parsed object name', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM account' });
+
+    const state = await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        harness.emit({ type: MessageType.SOBJECT_METADATA_RESPONSE, payload: accountMetadata });
+        yield* Effect.sleep(Duration.millis(10));
+        return yield* service.initialState;
+      })
+    );
+
+    expect(state.query.sObject).toBe('account');
+    expect(state.metadata.selectedObjectName).toBe('Account');
     expect(state.isFieldsLoading).toBe(false);
   });
 

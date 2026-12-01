@@ -61,6 +61,9 @@ test('renders Fields loading, empty, recoverable-error, restored, and external-u
     });
     await expect(fieldsSelect(page)).toHaveJSProperty('value', ['Id', 'Name']);
 
+    await emitState(page, { query: { fields: ['id', 'name'], sObject: 'Account' } });
+    await expect(fieldsSelect(page)).toHaveJSProperty('value', ['id', 'name']);
+
     await emitState(page, { query: { fields: ['COUNT()'], sObject: 'Account' } });
     await expect(fieldsSelect(page)).toHaveJSProperty('value', []);
     await expect(countCheckbox(page)).toHaveJSProperty('checked', true);

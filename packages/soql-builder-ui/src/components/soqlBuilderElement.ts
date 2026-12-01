@@ -17,11 +17,15 @@ export { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 
 export type SoqlBuilderLabels = {
   readonly allRows: string;
+  readonly add: string;
+  readonly and: string;
   readonly canSetDefaultOrg: boolean;
   readonly clearAllFields: string;
   readonly count: string;
   readonly editQueryAnyway: string;
   readonly fields: string;
+  readonly field: string;
+  readonly filter: string;
   readonly from: string;
   readonly inputs: string;
   readonly invalidLimit: string;
@@ -30,11 +34,14 @@ export type SoqlBuilderLabels = {
   readonly loading: string;
   readonly noDefaultOrg: string;
   readonly noResults: string;
+  readonly operator: string;
+  readonly or: string;
   readonly query: string;
   readonly queryPlan: string;
   readonly queryPlanRunning: string;
   readonly runQuery: string;
   readonly runQueryRunning: string;
+  readonly remove: string;
   readonly selectAllFields: string;
   readonly setDefaultOrg: string;
   readonly syntaxErrorEditInfo: string;
@@ -42,6 +49,7 @@ export type SoqlBuilderLabels = {
   readonly unsupportedQueryEditInfo: string;
   readonly unsupportedQueryRunInfo: string;
   readonly unsupportedQueryTitle: string;
+  readonly value: string;
 };
 
 export type SoqlBuilderLifecycle = {
@@ -159,6 +167,24 @@ export class SoqlBuilderElement extends LitElement {
                         }}
                         .selectedFieldNames=${state.query.fields}
                       ></soql-builder-fields>
+                    </div>
+                    <div class="control where-control">
+                      <soql-builder-where
+                        .andOr=${state.query.where.andOr}
+                        .conditions=${state.query.where.conditions}
+                        .fields=${state.metadata.fields}
+                        .isLoading=${state.isFieldsLoading}
+                        .labels=${{
+                          add: this.labels.add,
+                          and: this.labels.and,
+                          field: this.labels.field,
+                          filter: this.labels.filter,
+                          operator: this.labels.operator,
+                          or: this.labels.or,
+                          remove: this.labels.remove,
+                          value: this.labels.value
+                        }}
+                      ></soql-builder-where>
                     </div>
                     <div class="control">
                       <soql-builder-limit
