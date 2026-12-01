@@ -17,6 +17,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   expectProblemsCountAtLeast,
+  hidePanel,
   NOTIFICATION_LIST_ITEM,
   resetContainerWorkbench,
   saveScreenshot,
@@ -186,17 +187,20 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await saveScreenshot(page, 'compile-error.notification.png');
   });
 
-  await test.step('fix code, re-execute, verify diagnostics cleared', async () => {
+  await test.step('fix code, re-execute, and open the log automatically', async () => {
     await expectProblemsCountAtLeast(page, 1, { timeout: 30_000 });
     await clearExecutionSignals(page);
+    await hidePanel(page);
     await editor.click();
     await selectAll(page);
     await page.keyboard.press('Delete');
     await page.keyboard.type("System.debug('fixed');");
-    await clickCodeLens(page, 'Execute', { timeout: 30_000 });
+    await expect(editor.locator('.codelens-decoration .codicon-sf-apex')).toBeVisible({ timeout: 30_000 });
+    await clickCodeLens(page, 'Execute and Open Log', { timeout: 30_000 });
+    await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(TAB).filter({ hasText: /anonymous\.apex/ })).toBeVisible();
     await expect(successNotification).toBeVisible({ timeout: 120_000 });
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, APEX_LOG_CHANNEL);
+    await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
     await waitForOutputChannelText(page, { expectedText: 'Execute anonymous succeeded', timeout: 60_000 });
     await waitForOutputChannelText(page, { expectedText: 'fixed', timeout: 10_000 });
     await saveScreenshot(page, 'fix-re-execute.success.png');

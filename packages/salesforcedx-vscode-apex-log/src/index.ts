@@ -99,6 +99,7 @@ const activation = Effect.fn('activation')(function* (context: vscode.ExtensionC
       ),
       registerCommand('sf.create.anonymous.apex.script', createAnonymousApexScriptCommand),
       registerCommand('sf.anon.apex.execute.document', () => executeAnonymousCommand(false)),
+      registerCommand('sf.anon.apex.execute.document.openLog', () => executeAnonymousCommand(false, 'open')),
       registerCommand('sf.anon.apex.execute.selection', () => executeAnonymousCommand(true)),
 
       Effect.forkIn(createTraceFlagStatusBar(), scope).pipe(Effect.asVoid),

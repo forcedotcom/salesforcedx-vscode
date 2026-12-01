@@ -6,5 +6,9 @@
   "tree": {
     "id": "sf-org-tree",
     "description": "Tree icon for default dev hub"
+  },
+  "utility-apex": {
+    "id": "sf-apex",
+    "description": "Apex icon"
   }
 }

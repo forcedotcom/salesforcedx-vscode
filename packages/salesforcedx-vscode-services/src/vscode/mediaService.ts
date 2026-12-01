@@ -13,10 +13,11 @@ import { nls } from '../messages';
  * Well-known icon IDs for VS Code UI strings.
  * Use in VS Code UI: `${ICONS.SF_DEFAULT_ORG} label`
  *
- * Custom icons (sf-org-leaf, sf-org-tree) are contributed by this extension.
+ * Custom icons (sf-apex, sf-org-leaf, sf-org-tree) are contributed by this extension.
  * Others are built-in codicons.
  */
 export const ICONS = {
+  SF_APEX: '$(sf-apex)',
   /** Leaf icon for default scratch org */
   SF_DEFAULT_ORG: '$(sf-org-leaf)',
   /** Tree icon for default dev hub */
@@ -33,6 +34,7 @@ export const ICONS = {
 export type IconId = (typeof ICONS)[keyof typeof ICONS];
 
 const ICON_DESCRIPTION_KEYS: Record<IconId, MessageKey> = {
+  [ICONS.SF_APEX]: 'icon_sf_apex',
   [ICONS.SF_DEFAULT_ORG]: 'icon_sf_default_org',
   [ICONS.SF_DEFAULT_HUB]: 'icon_sf_default_hub',
   [ICONS.ORG_TYPE_DEVHUB]: 'icon_org_type_devhub',
