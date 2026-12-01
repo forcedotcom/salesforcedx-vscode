@@ -281,8 +281,8 @@ export const openFileByName = async (page: Page, fileName: string): Promise<void
   // Wait for results to be stable (no new results appearing)
   await activeQuickInputWidget(page).waitFor({ state: 'visible', timeout: 1000 });
 
-  // Find the result that matches the filename
-  const fileNamePattern = new RegExp(`^${escapeRegExp(fileName)}(?:\\s|$)`);
+  // Root files have no folder description, so their group can follow the filename directly.
+  const fileNamePattern = new RegExp(`^${escapeRegExp(fileName)}(?:\\s|, [^,/\\\\]*$|$)`);
   const results = activeQuickInputWidget(page).getByRole('option', { name: fileNamePattern });
 
   await expect.poll(async () => results.count(), { timeout: 10_000 }).toBeGreaterThan(0);

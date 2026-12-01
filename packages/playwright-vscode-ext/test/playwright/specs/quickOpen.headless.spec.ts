@@ -58,3 +58,37 @@ test('Quick Open selects source rather than diff history across result re-render
     'Source tab is active'
   ).toHaveAttribute('aria-selected', 'true');
 });
+
+test('Quick Open opens a workspace-root file whose name is followed directly by its result group', async ({ page }) => {
+  test.skip(isDesktop(), 'Browser DOM harness exercises the web Quick Open shortcut, not the desktop command palette');
+  // Observed in VS Code 1.148.0: no folder description at the workspace root. The group is part of
+  // aria-label, while textContent concatenates the filename and separator without whitespace.
+  await page.setContent(`
+    <div class="monaco-workbench" style="height: 30px">Workbench</div>
+    <div class="quick-input-widget">
+      <input class="input" />
+      <div class="quick-input-list" role="listbox">
+        <div class="monaco-list-row" role="option" aria-label="sfdx-project.json, file results"><span>sfdx-project.json</span><span>file results</span></div>
+      </div>
+    </div>
+    <div class="monaco-editor" data-uri="file:///sfdx-project.json">Source</div>
+    <button role="tab" aria-selected="false">sfdx-project.json</button>
+    <output aria-label="Clicked result"></output>
+  `);
+  await page.getByRole('option').evaluate(option => {
+    option.addEventListener('click', () => {
+      document.querySelector('output')!.textContent = option.getAttribute('aria-label');
+      document.querySelector('[role="tab"]')!.setAttribute('aria-selected', 'true');
+    });
+  });
+
+  await openFileByName(page, 'sfdx-project.json');
+
+  await expect(page.getByLabel('Clicked result'), 'Root-file result was clicked').toHaveText(
+    'sfdx-project.json, file results'
+  );
+  await expect(
+    page.getByRole('tab', { name: 'sfdx-project.json', exact: true }),
+    'Root-file tab is active'
+  ).toHaveAttribute('aria-selected', 'true');
+});
