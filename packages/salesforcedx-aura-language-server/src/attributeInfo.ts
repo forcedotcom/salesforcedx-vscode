@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { identity } from 'effect/Function';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
@@ -24,8 +25,8 @@ export const AttributeInfoSchema = Schema.Struct({
 export type AttributeInfo = Schema.Schema.Type<typeof AttributeInfoSchema>;
 
 const optionalAttributeTextSchema = Schema.optionalToOptional(Schema.NullishOr(Schema.String), Schema.NonEmptyString, {
-  decode: Option.flatMap(value => Option.fromNullable(value).pipe(Option.filter(text => text.length > 0))),
-  encode: value => value
+  decode: Option.filter(Schema.is(Schema.NonEmptyString)),
+  encode: identity
 });
 
 const AttributeInfoInputSchema = Schema.Struct({
