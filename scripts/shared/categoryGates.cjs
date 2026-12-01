@@ -14,6 +14,9 @@ const failed = new Set(['failure', 'cancelled', 'timed_out', 'error', 'action_re
 
 const skip = reason => ({ _tag: 'Skip', reason });
 
+// Snyk's informational commit statuses stay visible in GitHub, but do not gate automation.
+const isSnykStatusContext = context => /^(?:security|license)\/snyk(?: \([^)]*\))?$/i.test(context ?? '');
+
 const deniedFile = files =>
   files.map(file => file.filename).find(filename => DENYLIST.some(pattern => pattern.test(filename)));
 
@@ -47,13 +50,11 @@ const preClassifyDecision = input => {
     review =>
       review.user?.login === input.botLogin && review.state === 'APPROVED' && review.commit_id === input.pull.headRefOid
   );
-  const checkFailed = [...input.statuses, ...input.checkRuns].some(check =>
-    failed.has((check.conclusion ?? check.state ?? 'pending').toLowerCase())
-  );
+  const checks = [...input.statuses.filter(status => !isSnykStatusContext(status.context)), ...input.checkRuns];
+  const checkFailed = checks.some(check => failed.has((check.conclusion ?? check.state ?? 'pending').toLowerCase()));
   if (checkFailed && approved) return { _tag: 'Dismiss', reason: 'a check failed after approval' };
   if (checkFailed) return skip('a check failed');
   if (approved) return skip('bot already approved this head');
-  const checks = [...input.statuses, ...input.checkRuns];
   if (checks.some(check => check.conclusion == null && check.state !== 'success')) {
     return skip('CI is still pending');
   }
@@ -74,6 +75,7 @@ module.exports = {
   BASE_BRANCH,
   BOT_LOGIN,
   REQUIRED_CHECKS,
+  isSnykStatusContext,
   deniedFile,
   preClassifyPull,
   preClassifyFiles,
