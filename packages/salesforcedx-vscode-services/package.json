@@ -51,7 +51,7 @@
     "@salesforce/templates": "^66.21.3",
     "@salesforce/vscode-i18n": "workspace:*",
     "@vscode/extension-telemetry": "^1.0.0",
-    "cross-spawn": "7.0.6",
+    "cross-spawn": "7.1.0",
     "effect": "^3.22.4",
     "jsforce": "^3.13.1",
     "o11y_schema": "^264.89.0",
