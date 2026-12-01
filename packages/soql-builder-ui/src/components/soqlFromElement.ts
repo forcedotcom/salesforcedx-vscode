@@ -10,6 +10,7 @@ import { VscodeSingleSelect } from '@vscode-elements/elements/dist/vscode-single
 import '@vscode-elements/elements/dist/vscode-option/index.js';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
+import { query } from 'lit/decorators/query.js';
 import { state } from 'lit/decorators/state.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
@@ -50,6 +51,9 @@ export class SoqlFromElement extends LitElement {
   @property({ attribute: false })
   public accessor selectedObjectName: string | undefined;
 
+  @query('vscode-single-select')
+  private accessor select: VscodeSingleSelect | null = null;
+
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
     // Keep the form-associated VSCode select in the builder form's tree. A nested shadow root would prevent
     // ElementInternals from discovering that outer form.
@@ -57,7 +61,7 @@ export class SoqlFromElement extends LitElement {
   }
 
   protected override firstUpdated(): void {
-    const select = this.querySelector('vscode-single-select');
+    const select = this.select;
     if (!select) return;
 
     // Lit's lifecycle is synchronous, but the nested custom element creates its combobox in its own update.
@@ -65,13 +69,25 @@ export class SoqlFromElement extends LitElement {
   }
 
   protected override updated(): void {
-    this.syncComboboxAriaState();
+    const select = this.select;
+    if (!select) return;
+
+    // Option slot changes clear vscode-single-select's pending value when restored metadata arrives. Reapply the
+    // controlled value after its option controller has processed the new options.
+    void select.updateComplete.then(() => {
+      select.value = this.selectedObjectName ?? '';
+      this.syncComboboxAriaState();
+    });
   }
 
   protected override render() {
+    const objects =
+      this.selectedObjectName !== undefined && !this.objects.some(object => object.name === this.selectedObjectName)
+        ? [{ label: this.selectedObjectName, name: this.selectedObjectName, queryable: true }, ...this.objects]
+        : this.objects;
     const hasNoResults =
       !this.isLoading &&
-      (this.objects.length === 0 || !this.objects.some(object => matchesFromFilter(object.label, this.filterValue)));
+      (objects.length === 0 || !objects.some(object => matchesFromFilter(object.label, this.filterValue)));
     const status = this.isLoading ? this.labels.loading : hasNoResults ? this.labels.noResults : nothing;
 
     return html`
@@ -96,7 +112,7 @@ export class SoqlFromElement extends LitElement {
           @input=${this.handleFilterInput}
         >
           ${repeat(
-            this.objects,
+            objects,
             object => object.name,
             object => html`<vscode-option value=${object.name}>${object.label}</vscode-option>`
           )}
@@ -120,7 +136,7 @@ export class SoqlFromElement extends LitElement {
 
   private syncComboboxAriaState(): void {
     // The accessible combobox is the input inside vscode-single-select, not the custom-element host.
-    const combobox = this.querySelector('vscode-single-select')?.shadowRoot?.querySelector('.combobox-input');
+    const combobox = this.select?.shadowRoot?.querySelector('.combobox-input');
     if (!(combobox instanceof HTMLInputElement)) return;
 
     combobox.setAttribute('aria-busy', this.isLoading ? 'true' : 'false');

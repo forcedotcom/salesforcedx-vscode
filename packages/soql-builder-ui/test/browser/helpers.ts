@@ -84,6 +84,15 @@ export const setTextfieldValue = async (
   );
 };
 
+/** Focuses the native textfield input so the caller can use real keyboard input. */
+export const focusTextfieldInput = (control: Locator): Promise<void> =>
+  control.evaluate(node => {
+    if (!('wrappedElement' in node) || !(node.wrappedElement instanceof HTMLInputElement)) {
+      throw new Error('Expected a VSCode textfield with an accessible wrapped input');
+    }
+    node.wrappedElement.focus();
+  });
+
 export const setCheckboxChecked = async (control: Locator, checked: boolean): Promise<void> => {
   await control.evaluate((node, nextChecked) => {
     if (!('checked' in node)) throw new Error('Expected a VSCode Elements checkbox with a public checked property');

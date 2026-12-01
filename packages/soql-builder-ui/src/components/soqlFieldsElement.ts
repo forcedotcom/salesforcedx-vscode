@@ -30,7 +30,10 @@ type SoqlFieldsLabels = {
 
 const normalize = (value: string): string => value.trim().toLocaleLowerCase();
 
-const matchesFieldsFilter = (field: SoqlBuilderState['metadata']['fields'][number], filterValue: string): boolean => {
+const matchesFieldsFilter = (
+  field: Pick<SoqlBuilderState['metadata']['fields'][number], 'label' | 'name'>,
+  filterValue: string
+): boolean => {
   const pattern = normalize(filterValue);
   if (!pattern) return true;
 
@@ -85,14 +88,21 @@ export class SoqlFieldsElement extends LitElement {
   }
 
   protected override render() {
-    const controlsDisabled = this.disabled || this.isLoading;
+    const controlsDisabled = this.disabled;
     const ordinarySelections = this.selectedFieldNames.filter(
       fieldName => normalize(fieldName) !== normalize(SELECT_COUNT)
     );
+    const fields = [
+      ...this.fields,
+      ...ordinarySelections
+        // VSCode Elements matches option values exactly. Keep a parsed field's spelling as a temporary option until
+        // the user explicitly chooses the canonical metadata spelling, rather than rewriting SOQL casing on hydrate.
+        .filter(fieldName => !this.fields.some(field => field.name === fieldName))
+        .map(name => ({ name, label: name }))
+    ];
     const countSelected = this.selectedFieldNames.some(fieldName => normalize(fieldName) === normalize(SELECT_COUNT));
     const hasNoResults =
-      !controlsDisabled &&
-      (this.fields.length === 0 || !this.fields.some(field => matchesFieldsFilter(field, this.filterValue)));
+      !controlsDisabled && (fields.length === 0 || !fields.some(field => matchesFieldsFilter(field, this.filterValue)));
     const status = this.isLoading ? this.labels.loading : hasNoResults ? this.labels.noResults : nothing;
 
     return html`
@@ -117,7 +127,7 @@ export class SoqlFieldsElement extends LitElement {
           @input=${this.handleFilterInput}
         >
           ${repeat(
-            this.fields,
+            fields,
             field => field.name,
             field =>
               html`<vscode-option value=${field.name}

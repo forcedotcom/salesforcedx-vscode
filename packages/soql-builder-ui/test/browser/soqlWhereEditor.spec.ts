@@ -1,0 +1,249 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import { expect, test } from '@playwright/test';
+import { builder, emitState, focusTextfieldInput, makeField, mountBuilder, selectValue } from './helpers.js';
+
+const whereEditor = (page: Parameters<typeof builder>[0]) => builder(page).locator('soql-builder-where');
+
+test('adds, publishes, and removes WHERE rows with predictable focus', async ({ page }) => {
+  await mountBuilder(page, { metadata: { fields: [makeField('Name', 'Account Name')] } });
+
+  const editor = whereEditor(page);
+  const add = editor.getByRole('button', { name: 'Add' });
+  await expect(editor.locator('.where-row')).toHaveCount(0);
+  await expect(editor.getByRole('button', { name: 'AND' })).toHaveCount(0);
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect(add).toHaveAttribute('disabled', '');
+  await selectValue(editor.locator('vscode-single-select').first(), 'Name');
+  await selectValue(editor.locator('vscode-single-select').nth(1), 'LIKE_CONTAINS');
+  const value = editor.locator('vscode-textfield');
+  await focusTextfieldInput(value);
+  await page.keyboard.type('Acme');
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+      )
+    )
+    .toEqual([
+      {
+        _tag: 'WhereConditionUpserted',
+        condition: {
+          condition: {
+            compareValue: { type: 'STRING', value: "'%Acme%'" },
+            field: { fieldName: 'Name' },
+            operator: 'LIKE'
+          },
+          index: 0
+        }
+      }
+    ]);
+  await expect(add).toBeEnabled();
+
+  await add.click();
+  await expect(editor.locator('.where-row')).toHaveCount(2);
+  await editor.getByRole('button', { name: 'Remove 1' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({ _tag: 'WhereConditionRemoved', index: 0 });
+  await expect(editor.getByRole('button', { name: 'Remove 2' })).toBeFocused();
+});
+
+test('restores model conditions and updates a complete multi-condition conjunction', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },
+    query: {
+      where: {
+        andOr: 'OR',
+        conditions: [
+          {
+            condition: {
+              compareValue: { type: 'STRING', value: "'Acme'" },
+              field: { fieldName: 'Name' },
+              operator: '='
+            },
+            index: 0
+          },
+          {
+            condition: {
+              compareValue: { type: 'STRING', value: "'Technology'" },
+              field: { fieldName: 'Industry' },
+              operator: '='
+            },
+            index: 1
+          }
+        ]
+      }
+    }
+  });
+
+  const editor = whereEditor(page);
+  await expect(editor.locator('vscode-textfield').first()).toHaveJSProperty('value', 'Acme');
+  await editor.getByRole('button', { name: 'AND' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([{ _tag: 'WhereConjunctionChanged', andOr: 'AND' }]);
+});
+
+test('renders parsed field and WHERE selections before org metadata arrives', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [], objects: [] },
+    query: {
+      fields: ['Id', 'Name'],
+      sObject: 'Account',
+      where: {
+        conditions: [
+          {
+            condition: {
+              compareValue: { type: 'STRING', value: "'Acme'" },
+              field: { fieldName: 'Name' },
+              operator: '='
+            },
+            index: 0
+          }
+        ]
+      }
+    }
+  });
+
+  await expect(builder(page).locator('vscode-multi-select[name="fields"]')).toHaveJSProperty('value', ['Id', 'Name']);
+  await expect(whereEditor(page).locator('vscode-single-select').first()).toHaveJSProperty('value', 'Name');
+  await expect(whereEditor(page).locator('vscode-textfield')).toHaveJSProperty('value', 'Acme');
+
+  await emitState(page, { metadata: { fields: [makeField('Name', 'Account Name')] } });
+  await expect(whereEditor(page).locator('vscode-single-select').first()).toHaveJSProperty('value', 'Name');
+});
+
+test('does not publish an invalid condition and exposes its validation message', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [{ ...makeField('IsActive', 'Active'), nillable: false, type: 'boolean' }] }
+  });
+
+  const editor = whereEditor(page);
+  await editor.getByRole('button', { name: 'Add' }).click();
+  await selectValue(editor.locator('vscode-single-select').first(), 'IsActive');
+  const value = editor.locator('vscode-textfield');
+  await focusTextfieldInput(value);
+  await page.keyboard.type('maybe');
+
+  await expect(editor.getByRole('alert')).toContainText('TRUE or FALSE');
+  await expect(
+    page.evaluate(async () =>
+      (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+    )
+  ).resolves.toEqual([]);
+});
+
+test('publishes a raw 18-character ID entered through the native text field', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [{ ...makeField('Id', 'Account ID'), nillable: false, type: 'id' }] },
+    query: { fields: ['Id'], sObject: 'Account' }
+  });
+
+  const editor = whereEditor(page);
+  await editor.getByRole('button', { name: 'Add' }).click();
+  await selectValue(editor.locator('vscode-single-select').first(), 'Id');
+  const value = editor.locator('vscode-textfield');
+  await focusTextfieldInput(value);
+  await page.keyboard.type('001Ec00002zNPbHIAW');
+
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+      )
+    )
+    .toEqual([
+      {
+        _tag: 'WhereConditionUpserted',
+        condition: {
+          condition: {
+            compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
+            field: { fieldName: 'Id' },
+            operator: '='
+          },
+          index: 0
+        }
+      }
+    ]);
+});
+
+test('publishes an 18-character ID when entered with a leading SOQL quote', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [{ ...makeField('Id', 'Account ID'), nillable: false, type: 'id' }] },
+    query: { fields: ['Id'], sObject: 'Account' }
+  });
+
+  const editor = whereEditor(page);
+  await editor.getByRole('button', { name: 'Add' }).click();
+  await selectValue(editor.locator('vscode-single-select').first(), 'Id');
+  const value = editor.locator('vscode-textfield');
+  await focusTextfieldInput(value);
+  await page.keyboard.type("'001Ec00002zNPbHIAW");
+
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+      )
+    )
+    .toEqual([
+      {
+        _tag: 'WhereConditionUpserted',
+        condition: {
+          condition: {
+            compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
+            field: { fieldName: 'Id' },
+            operator: '='
+          },
+          index: 0
+        }
+      }
+    ]);
+});
+
+test('publishes an 18-character ID from the native text field paste/input sequence', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [{ ...makeField('Id', 'Account ID'), nillable: false, type: 'id' }] },
+    query: { fields: ['Id'], sObject: 'Account' }
+  });
+
+  const editor = whereEditor(page);
+  await editor.getByRole('button', { name: 'Add' }).click();
+  await selectValue(editor.locator('vscode-single-select').first(), 'Id');
+  await editor.locator('vscode-textfield').evaluate(control => {
+    if (!('wrappedElement' in control) || !(control.wrappedElement instanceof HTMLInputElement)) {
+      throw new Error('Expected a VSCode textfield with an accessible wrapped input');
+    }
+    const input = control.wrappedElement;
+    input.value = '001Ec00002zNPbHIAW';
+    input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, composed: true }));
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+  });
+
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+      )
+    )
+    .toEqual([
+      {
+        _tag: 'WhereConditionUpserted',
+        condition: {
+          condition: {
+            compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
+            field: { fieldName: 'Id' },
+            operator: '='
+          },
+          index: 0
+        }
+      }
+    ]);
+});

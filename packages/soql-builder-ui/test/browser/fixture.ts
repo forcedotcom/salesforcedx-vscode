@@ -165,10 +165,14 @@ window.soqlBuilderHarness = {
     element = document.createElement('soql-builder-app');
     element.labels = {
       allRows: 'Include deleted/archived records',
+      add: 'Add',
+      and: 'AND',
       canSetDefaultOrg: true,
       clearAllFields: 'Clear All',
       count: 'COUNT()',
       fields: 'Fields',
+      field: 'Field',
+      filter: 'Filter',
       from: 'From',
       inputs: 'Query inputs',
       invalidLimit: 'Enter a whole number greater than or equal to 0.',
@@ -177,11 +181,14 @@ window.soqlBuilderHarness = {
       loading: 'Loading...',
       noDefaultOrg: 'No default org',
       noResults: 'No results found.',
+      operator: 'Operator',
+      or: 'OR',
       query: 'Query preview',
       queryPlan: 'Get Query Plan',
       queryPlanRunning: 'Getting Plan...',
       runQuery: 'Run Query',
       runQueryRunning: 'Running...',
+      remove: 'Remove',
       setDefaultOrg: 'Set a Default Org',
       syntaxErrorEditInfo: 'Edit Query Anyway can rewrite invalid syntax.',
       syntaxErrorTitle: "Your query contains syntax errors that SOQL Builder can't parse.",
@@ -189,6 +196,7 @@ window.soqlBuilderHarness = {
       unsupportedQueryEditInfo: 'Edit Query Anyway can rewrite unsupported syntax.',
       unsupportedQueryRunInfo: 'Run Query can run unsupported syntax as is.',
       unsupportedQueryTitle: "Your query contains statements that SOQL Builder doesn't currently support.",
+      value: 'Value',
       editQueryAnyway: 'Edit Query Anyway'
     };
     application = new SoqlBuilderApplication(element, fake.layer);
