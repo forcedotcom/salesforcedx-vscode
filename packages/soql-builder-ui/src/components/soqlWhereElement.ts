@@ -5,13 +5,13 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { SoqlBuilderState, SoqlWhereCondition } from '../domain.js';
+import type { SoqlBuilderState, SoqlWhereCondition, SoqlWhereLeaf, SoqlWhereNode } from '../domain.js';
 import type { UiOperatorValue } from '@salesforce/soql-model';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
-import { html, LitElement, nothing } from 'lit';
+import { html, LitElement, nothing, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { queryAll } from 'lit/decorators/query-all.js';
 import { state } from 'lit/decorators/state.js';
@@ -49,6 +49,9 @@ const blankDraft = (index: number): Draft => ({ fieldName: '', index, operator: 
 const hasStringValue = (value: unknown): value is { readonly value: string } =>
   typeof value === 'object' && value !== null && 'value' in value && typeof value.value === 'string';
 
+const isWhereLeaf = (node: SoqlWhereNode): node is SoqlWhereLeaf =>
+  node.kind === 'fieldCompare' || node.kind === 'includes' || node.kind === 'inList';
+
 const draftForCondition = ({ condition, index }: SoqlWhereCondition): Draft => ({
   fieldName: condition.field.fieldName,
   index,
@@ -59,6 +62,9 @@ const draftForCondition = ({ condition, index }: SoqlWhereCondition): Draft => (
 export class SoqlWhereElement extends LitElement {
   @property({ attribute: false })
   public accessor conditions: readonly SoqlWhereCondition[] = [];
+
+  @property({ attribute: false })
+  public accessor root: SoqlWhereNode | undefined;
 
   @property({ attribute: false })
   public accessor fields: SoqlBuilderState['metadata']['fields'] = [];
@@ -116,6 +122,7 @@ export class SoqlWhereElement extends LitElement {
   }
 
   protected override render() {
+    if (this.root) return this.renderTreeEditor(this.root);
     const last = this.drafts.at(-1);
     const canAdd = last === undefined || this.validate(last)._tag === 'Valid';
     return html`
@@ -149,6 +156,103 @@ export class SoqlWhereElement extends LitElement {
         >
       </fieldset>
     `;
+  }
+
+  private renderTreeEditor(root: SoqlWhereNode) {
+    return html`
+      <fieldset class="where-editor" ?disabled=${this.isLoading} aria-label=${this.labels.filter}>
+        <legend>${this.labels.filter}</legend>
+        ${this.renderWhereNode(root, [])}
+      </fieldset>
+    `;
+  }
+
+  private renderWhereNode(node: SoqlWhereNode, path: readonly ('left' | 'right' | 'condition')[]): TemplateResult {
+    if (node.kind === 'andOr') {
+      return html`<section class="where-group" data-path=${path.join('.')}>
+        ${this.renderWhereNode(node.left, [...path, 'left'])}
+        <div class="where-conjunction" role="group" aria-label=${this.labels.filter}>
+          <vscode-button type="button" secondary @click=${() => this.changeTreeConjunction(path, 'AND')}
+            >${this.labels.and}</vscode-button
+          >
+          <vscode-button type="button" secondary @click=${() => this.changeTreeConjunction(path, 'OR')}
+            >${this.labels.or}</vscode-button
+          >
+        </div>
+        ${this.renderWhereNode(node.right, [...path, 'right'])}
+      </section>`;
+    }
+    if (node.kind === 'nested') {
+      return html`<section class="where-group where-nested" aria-label="Parenthesized filter group">
+        ${this.renderWhereNode(node.condition, [...path, 'condition'])}
+      </section>`;
+    }
+    if (node.kind === 'not') {
+      return html`<section class="where-group where-not" aria-label="Negated filter group">
+        <strong>NOT</strong>
+        ${this.renderWhereNode(node.condition, [...path, 'condition'])}
+      </section>`;
+    }
+    return isWhereLeaf(node) ? this.renderTreeLeaf(node, path) : html``;
+  }
+
+  private renderTreeLeaf(node: SoqlWhereLeaf, path: readonly ('left' | 'right' | 'condition')[]): TemplateResult {
+    const fieldName = node.field.fieldName;
+    const operator = operatorForCondition(node);
+    const value = displayWhereValue(node);
+    return html`<div class="where-row" data-path=${path.join('.')}>
+      <label
+        >${this.labels.field}
+        <vscode-single-select
+          .value=${fieldName}
+          label=${this.labels.field}
+          @change=${(event: Event) =>
+            this.updateTreeLeaf(path, node, {
+              fieldName: hasStringValue(event.currentTarget) ? event.currentTarget.value : fieldName
+            })}
+        >
+          <vscode-option value="">${this.labels.field}</vscode-option>
+          ${this.fieldOptions(fieldName).map(
+            field => html`<vscode-option value=${field.name}>${field.label}</vscode-option>`
+          )}
+        </vscode-single-select>
+      </label>
+      <label
+        >${this.labels.operator}
+        <vscode-single-select
+          .value=${operator}
+          label=${this.labels.operator}
+          @change=${(event: Event) => {
+            if (hasStringValue(event.currentTarget) && isWhereOperatorValue(event.currentTarget.value)) {
+              this.updateTreeLeaf(path, node, { operator: event.currentTarget.value });
+            }
+          }}
+        >
+          ${whereOperatorOptions.map(
+            option => html`<vscode-option value=${option.value}>${option.displayValue}</vscode-option>`
+          )}
+        </vscode-single-select>
+      </label>
+      <label
+        >${this.labels.value}
+        <vscode-textfield
+          .value=${value}
+          label=${this.labels.value}
+          @change=${(event: Event) => {
+            if (hasStringValue(event.currentTarget))
+              this.updateTreeLeaf(path, node, { value: event.currentTarget.value });
+          }}
+        ></vscode-textfield>
+      </label>
+      <vscode-button
+        type="button"
+        secondary
+        data-remove
+        aria-label=${`${this.labels.remove} filter`}
+        @click=${() => this.removeTreeNode(path)}
+        >${this.labels.remove}</vscode-button
+      >
+    </div>`;
   }
 
   private renderDraft(draft: Draft) {
@@ -226,6 +330,98 @@ export class SoqlWhereElement extends LitElement {
     return selectedFieldName && !fields.some(field => field.name === selectedFieldName)
       ? [{ label: selectedFieldName, name: selectedFieldName }, ...fields]
       : fields;
+  }
+
+  private changeTreeConjunction(path: readonly ('left' | 'right' | 'condition')[], andOr: 'AND' | 'OR'): void {
+    if (!this.root) return;
+    const node = this.nodeAtPath(this.root, path);
+    if (node?.kind !== 'andOr') return;
+    this.publishRoot(this.replaceAtPath(this.root, path, { ...node, andOr }));
+  }
+
+  private updateTreeLeaf(
+    path: readonly ('left' | 'right' | 'condition')[],
+    node: SoqlWhereLeaf,
+    next: { readonly fieldName?: string; readonly operator?: UiOperatorValue; readonly value?: string }
+  ): void {
+    if (!this.root) return;
+    const fieldName = next.fieldName ?? node.field.fieldName;
+    const operator = next.operator ?? operatorForCondition(node);
+    const value = next.value ?? displayWhereValue(node);
+    const validation = validateWhereCondition(this.fields, fieldName, operator, value);
+    if (validation._tag !== 'Valid') return;
+    const condition = validation.condition;
+    const replacement: SoqlWhereNode = condition.compareValue
+      ? { ...condition, kind: 'fieldCompare' }
+      : { ...condition, kind: operator === 'INCLUDES' || operator === 'EXCLUDES' ? 'includes' : 'inList' };
+    this.publishRoot(this.replaceAtPath(this.root, path, replacement));
+  }
+
+  private publishRoot(root: SoqlWhereNode): void {
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereRootChanged', root }));
+  }
+
+  private removeTreeNode(path: readonly ('left' | 'right' | 'condition')[]): void {
+    if (!this.root) return;
+    const root = this.removeAtPath(this.root, path);
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereRootChanged', ...(root ? { root } : {}) }));
+  }
+
+  private nodeAtPath(
+    node: SoqlWhereNode,
+    path: readonly ('left' | 'right' | 'condition')[]
+  ): SoqlWhereNode | undefined {
+    if (path.length === 0) return node;
+    const [segment, ...rest] = path;
+    if (segment === 'condition' && (node.kind === 'nested' || node.kind === 'not')) {
+      return this.nodeAtPath(node.condition, rest);
+    }
+    if ((segment === 'left' || segment === 'right') && node.kind === 'andOr') {
+      return this.nodeAtPath(node[segment], rest);
+    }
+    return undefined;
+  }
+
+  private replaceAtPath(
+    node: SoqlWhereNode,
+    path: readonly ('left' | 'right' | 'condition')[],
+    replacement: SoqlWhereNode
+  ): SoqlWhereNode {
+    if (path.length === 0) return replacement;
+    const [segment, ...rest] = path;
+    if (segment === 'condition' && (node.kind === 'nested' || node.kind === 'not')) {
+      return { ...node, condition: this.replaceAtPath(node.condition, rest, replacement) };
+    }
+    if (segment === 'left' && node.kind === 'andOr') {
+      return { ...node, left: this.replaceAtPath(node.left, rest, replacement) };
+    }
+    if (segment === 'right' && node.kind === 'andOr') {
+      return { ...node, right: this.replaceAtPath(node.right, rest, replacement) };
+    }
+    return node;
+  }
+
+  private removeAtPath(
+    node: SoqlWhereNode,
+    path: readonly ('left' | 'right' | 'condition')[]
+  ): SoqlWhereNode | undefined {
+    if (path.length === 0) return undefined;
+    const [segment, ...rest] = path;
+    if (segment === 'condition' && (node.kind === 'nested' || node.kind === 'not')) {
+      const condition = this.removeAtPath(node.condition, rest);
+      return condition ? { ...node, condition } : undefined;
+    }
+    if (node.kind === 'andOr') {
+      if (segment === 'left') {
+        const left = this.removeAtPath(node.left, rest);
+        return left ? { ...node, left } : node.right;
+      }
+      if (segment === 'right') {
+        const right = this.removeAtPath(node.right, rest);
+        return right ? { ...node, right } : node.left;
+      }
+    }
+    return node;
   }
 
   private updateDraft(index: number, next: Partial<Draft>): void {

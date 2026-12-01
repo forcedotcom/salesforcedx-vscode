@@ -8,10 +8,12 @@
 import type {
   SoqlBuilderQuery,
   SoqlLiteral,
-  SoqlWhereCondition
+  SoqlWhereCondition,
+  SoqlWhereNode
 } from '@salesforce/soql-builder-ui/domain';
 import {
   AndOr,
+  AndOrConditionImpl,
   ConditionOperator,
   deserialize,
   FieldCompareConditionImpl,
@@ -25,6 +27,8 @@ import {
   LiteralImpl,
   ModelSerializer,
   NullsOrder,
+  NestedConditionImpl,
+  NotConditionImpl,
   Order,
   OrderByExpressionImpl,
   OrderByImpl,
@@ -79,6 +83,23 @@ const conditionFromModel = (condition: Condition, index: number): SoqlWhereCondi
   return undefined;
 };
 
+const whereNodeFromModel = (condition: Condition): SoqlWhereNode | undefined => {
+  if (condition instanceof AndOrConditionImpl) {
+    const left = whereNodeFromModel(condition.leftCondition);
+    const right = whereNodeFromModel(condition.rightCondition);
+    return left && right ? { kind: 'andOr', andOr: condition.andOr, left, right } : undefined;
+  }
+  if (condition instanceof NestedConditionImpl || condition instanceof NotConditionImpl) {
+    const nested = whereNodeFromModel(condition.condition);
+    return nested ? { kind: condition.kind, condition: nested } : undefined;
+  }
+  const leaf = conditionFromModel(condition, 0)?.condition;
+  if (!leaf) return undefined;
+  if (leaf.compareValue) return { ...leaf, kind: 'fieldCompare' };
+  if (leaf.values) return { ...leaf, kind: leaf.operator === 'INCLUDES' || leaf.operator === 'EXCLUDES' ? 'includes' : 'inList' };
+  return undefined;
+};
+
 const conditionOperators: Readonly<Record<SoqlWhereCondition['condition']['operator'], ConditionOperator>> = {
   '=': ConditionOperator.Equals,
   '!=': ConditionOperator.NotEquals,
@@ -111,7 +132,7 @@ const limitToTelemetry = Match.type<SoqlBuilderQuery['limit']>().pipe(
 );
 
 export const parseSoqlBuilderQuery = (statement: string): SoqlBuilderQuery => {
-  const model = deserialize(statement);
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
   const fields =
     model.select instanceof SelectExprsImpl
       ? model.select.selectExpressions.flatMap(expression =>
@@ -122,10 +143,13 @@ export const parseSoqlBuilderQuery = (statement: string): SoqlBuilderQuery => {
       : model.select?.kind === 'selectCount'
         ? ['COUNT()']
         : [];
-  const whereGroup =
+  const whereRoot =
     model.where?.condition && !SoqlModelUtils.containsUnmodeledSyntax(model.where.condition)
-      ? SoqlModelUtils.simpleGroupToArray(model.where.condition)
+      ? SoqlModelUtils.isSimpleGroup(model.where.condition)
+        ? undefined
+        : whereNodeFromModel(model.where.condition)
       : undefined;
+  const whereGroup = model.where?.condition ? SoqlModelUtils.tryToSimpleGroup(model.where.condition) : undefined;
   const conditions = (whereGroup?.conditions ?? []).flatMap((condition, index) => {
     const mapped = conditionFromModel(condition, index);
     return mapped ? [mapped] : [];
@@ -159,6 +183,7 @@ export const parseSoqlBuilderQuery = (statement: string): SoqlBuilderQuery => {
     ...(model.from?.sobjectName ? { sObject: model.from.sobjectName } : {}),
     unsupportedSyntax,
     where: {
+      ...(whereRoot ? { root: whereRoot } : {}),
       ...(whereGroup?.andOr ? { andOr: whereGroup.andOr } : {}),
       conditions
     }
@@ -184,6 +209,44 @@ const conditionToModel = (whereCondition: SoqlWhereCondition): Condition | undef
   return undefined;
 };
 
+const conditionFromWhereNode = (node: SoqlWhereNode): Condition | undefined => {
+  if (node.kind === 'andOr') {
+    const left = conditionFromWhereNode(node.left);
+    const right = conditionFromWhereNode(node.right);
+    return left && right ? new AndOrConditionImpl(left, node.andOr === 'AND' ? AndOr.And : AndOr.Or, right) : undefined;
+  }
+  if (node.kind === 'nested') {
+    const condition = conditionFromWhereNode(node.condition);
+    return condition ? new NestedConditionImpl(condition) : undefined;
+  }
+  if (node.kind === 'not') {
+    const condition = conditionFromWhereNode(node.condition);
+    return condition ? new NotConditionImpl(condition) : undefined;
+  }
+  if (node.kind !== 'fieldCompare' && node.kind !== 'includes' && node.kind !== 'inList') return undefined;
+  const field = new FieldRefImpl(node.field.fieldName);
+  if (node.kind === 'fieldCompare' && node.compareValue) {
+    return new FieldCompareConditionImpl(
+      field,
+      conditionOperators[node.operator],
+      new LiteralImpl(node.compareValue.type, node.compareValue.value)
+    );
+  }
+  if ((node.kind === 'includes' || node.kind === 'inList') && node.values) {
+    const values = node.values.map(value => new LiteralImpl(value.type, value.value));
+    return node.kind === 'includes'
+      ? new IncludesConditionImpl(field, conditionOperators[node.operator], values)
+      : new InListConditionImpl(field, conditionOperators[node.operator], values);
+  }
+  return undefined;
+};
+
+const whereFromRoot = (root: SoqlWhereNode | undefined): WhereImpl | undefined => {
+  if (root === undefined) return undefined;
+  const condition = conditionFromWhereNode(root);
+  return condition ? new WhereImpl(condition) : undefined;
+};
+
 const buildQueryModel = (query: SoqlBuilderQuery): Query => {
   const isCount = query.fields.length === 1 && query.fields[0].toUpperCase() === 'COUNT()';
   const select = isCount
@@ -194,7 +257,9 @@ const buildQueryModel = (query: SoqlBuilderQuery): Query => {
     return mapped ? [mapped] : [];
   });
   const where =
-    conditions.length > 0
+    query.where.root
+      ? whereFromRoot(query.where.root)
+      : conditions.length > 0
       ? new WhereImpl(
           SoqlModelUtils.arrayToSimpleGroup(
             conditions,

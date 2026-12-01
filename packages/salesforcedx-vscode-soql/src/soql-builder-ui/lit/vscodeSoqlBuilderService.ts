@@ -364,6 +364,12 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           where: { ...query.where, andOr: action.andOr }
         }))
       ),
+      WhereRootChanged: Effect.fn('VscodeSoqlBuilderService.dispatchWhereRootChanged')(action =>
+        modifyQuery(({ query }) => ({
+          ...query,
+          where: { ...query.where, root: action.root }
+        }))
+      ),
       OrderByUpserted: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByUpserted')(action =>
         modifyQuery(({ query }) => {
           const existingIndex = query.orderBy.findIndex(item => item.field === action.orderBy.field);
