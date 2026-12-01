@@ -5,10 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
+import '@vscode-elements/elements/dist/vscode-button/index.js';
+import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { createInitialSoqlBuilderState, type SoqlBuilderState } from '../domain.js';
+import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 import { soqlBuilderElementStyles } from './soqlBuilderElement.styles.js';
 
 export { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
@@ -27,6 +29,10 @@ export type SoqlBuilderLabels = {
   readonly noDefaultOrg: string;
   readonly noResults: string;
   readonly query: string;
+  readonly queryPlan: string;
+  readonly queryPlanRunning: string;
+  readonly runQuery: string;
+  readonly runQueryRunning: string;
   readonly selectAllFields: string;
 };
 
@@ -69,6 +75,7 @@ export class SoqlBuilderElement extends LitElement {
       ['EMPTY', 'NOSELECT', 'NOSELECTIONS'].includes(error.type)
     );
     const recoverableLimitError = state.query.parseErrors.find(error => error.type === 'INCOMPLETELIMIT');
+    const canRunQuery = !state.hasNoDefaultOrg && state.query.sObject !== undefined && state.query.fields.length > 0;
     // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty statement must still render as `nothing`, unlike a merely-unset one; `??` would not collapse ''
     const queryPreview = state.query.originalSoqlStatement ? state.query.originalSoqlStatement : nothing;
     return html`
@@ -133,11 +140,37 @@ export class SoqlBuilderElement extends LitElement {
                 </section>
               </div>
             `}
+        <section class="actions" aria-label=${this.labels.query}>
+          <vscode-button ?disabled=${!canRunQuery || state.isQueryRunning} @click=${this.runQuery}
+            >${this.labels.runQuery}</vscode-button
+          >
+          <vscode-button ?disabled=${!canRunQuery || state.isQueryPlanRunning} @click=${this.getQueryPlan}
+            >${this.labels.queryPlan}</vscode-button
+          >
+          ${state.isQueryRunning
+            ? html`<span class="action-progress" role="status"
+                ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.runQueryRunning}</span
+              >`
+            : nothing}
+          ${state.isQueryPlanRunning
+            ? html`<span class="action-progress" role="status"
+                ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.queryPlanRunning}</span
+              >`
+            : nothing}
+        </section>
       </main>
     `;
   }
 
   private readonly preventSubmit = (event: SubmitEvent): void => event.preventDefault();
+
+  private readonly runQuery = (): void => {
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'RunQueryRequested' }));
+  };
+
+  private readonly getQueryPlan = (): void => {
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'QueryPlanRequested' }));
+  };
 }
 
 declare global {

@@ -177,6 +177,10 @@ window.soqlBuilderHarness = {
       noDefaultOrg: 'No default org',
       noResults: 'No results found.',
       query: 'Query preview',
+      queryPlan: 'Get Query Plan',
+      queryPlanRunning: 'Getting Plan...',
+      runQuery: 'Run Query',
+      runQueryRunning: 'Running...',
       selectAllFields: 'Select All'
     };
     application = new SoqlBuilderApplication(element, fake.layer);
