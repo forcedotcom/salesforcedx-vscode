@@ -32,11 +32,6 @@ describe('Message Unit Tests.', () => {
     vi.spyOn(console, 'log');
   });
 
-  it('Should be able to create an instance.', () => {
-    const message = new Message(messageBundle, delegate);
-    expect(message).toBeInstanceOf(Message);
-  });
-
   it('Should find the label in the primary messageBundle.', () => {
     const message = new Message(messageBundle, delegate);
     const label = message.localize('a');
