@@ -280,6 +280,72 @@ const verifyQaRegressions = Effect.fn('productionAuraHost.verifyQaRegressions')(
     () => replaceDocument(document, originalMarkup).pipe(Effect.orDie)
   );
   checks.literalCssClears = true;
+  yield* Effect.acquireUseRelease(
+    replaceDocument(document, '<aura:component><lightning:icon size="massive"/></aura:component>'),
+    () =>
+      Effect.gen(function* () {
+        const invalidIcon = yield* awaitDiagnostics(document, diagnostics =>
+          diagnostics.some(item => eventError(item) && document.getText(item.range) === 'massive')
+        );
+        checks.iconInvalidExactRange = invalidIcon.some(
+          item => eventError(item) && document.getText(item.range) === 'massive'
+        );
+        const position = document.positionAt(document.getText().indexOf('massive') + 1);
+        const completion = yield* Effect.tryPromise(() =>
+          vscode.commands.executeCommand<vscode.CompletionList>(
+            'vscode.executeCompletionItemProvider',
+            document.uri,
+            position
+          )
+        );
+        checks.iconSchemaCompletions = ['xx-small', 'x-small', 'small', 'medium', 'large'].every(label =>
+          completion?.items.some(item => item.label === label)
+        );
+        const hoverText = yield* Effect.tryPromise(() =>
+          vscode.commands.executeCommand<vscode.Hover[]>(
+            'vscode.executeHoverProvider',
+            document.uri,
+            document.positionAt(document.getText().indexOf('size') + 1)
+          )
+        ).pipe(
+          Effect.map(
+            hovers =>
+              hovers
+                ?.flatMap(hover =>
+                  hover.contents.map(content => (typeof content === 'string' ? content : content.value))
+                )
+                .join('\n') ?? ''
+          )
+        );
+        checks.iconSchemaHover = ['Allowed values:', 'xx-small', 'Default:', 'medium'].every(text =>
+          hoverText.includes(text)
+        );
+        yield* replaceDocument(document, '<aura:component><lightning:icon size="xx-small"/></aura:component>');
+        yield* awaitDiagnostics(document, diagnostics => !diagnostics.some(eventError));
+        checks.iconCorrectionClears = true;
+        yield* Effect.forEach(
+          [
+            ['avatar', 'xx-small'],
+            ['spinner', 'x-small']
+          ],
+          ([tag, size]) =>
+            Effect.gen(function* () {
+              yield* replaceDocument(document, `<aura:component><lightning:${tag} size="${size}"/></aura:component>`);
+              yield* awaitDiagnostics(document, diagnostics =>
+                diagnostics.some(item => eventError(item) && document.getText(item.range) === size)
+              );
+              checks[`${tag}ComponentSpecificSize`] = true;
+            })
+        );
+        yield* replaceDocument(
+          document,
+          '<aura:component><lightning:button variant="brand"/><lightning:formattedDateTime month="numeric"/><lightning:helptext iconVariant="bare"/></aura:component>'
+        );
+        yield* awaitDiagnostics(document, diagnostics => !diagnostics.some(eventError));
+        checks.schemaRepresentativeValuesAccepted = true;
+      }),
+    () => replaceDocument(document, originalMarkup).pipe(Effect.orDie)
+  );
   const event = yield* Effect.tryPromise(() =>
     vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, 'force-app/main/default/aura/QaEvent/QaEvent.evt'))
   );

@@ -812,6 +812,55 @@ describe('Aura markup over real JSON-RPC streams', () => {
       )
     ));
 
+  it('derives icon attribute and whole-component hover, completions and errors from the same schema', () =>
+    Effect.runPromise(
+      withServer()(
+        Effect.fn('Test.iconSchemaPresentation')(function* (server) {
+          yield* start(server);
+          const uri = componentUri;
+          const text = '<lightning:icon size="massive"/>';
+          yield* open(server.client, uri, text);
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({
+            diagnostics: [expect.objectContaining({ source: 'Aura', severity: 1 })]
+          });
+          yield* Effect.forEach(
+            [3, text.indexOf('size') + 1],
+            Effect.fn('Test.iconHover')(function* (character) {
+              const hover = yield* Effect.promise(() =>
+                server.client.sendRequest(HoverRequest.type, {
+                  textDocument: { uri },
+                  position: { line: 0, character }
+                })
+              );
+              const serialized = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
+              expect(serialized).toContain('Allowed values:');
+              expect(serialized).toContain('xx-small');
+              expect(serialized).toContain('Default:');
+              expect(serialized).toContain('medium');
+            })
+          );
+          const completion = yield* Effect.promise(() =>
+            server.client.sendRequest(CompletionRequest.type, {
+              textDocument: { uri },
+              position: { line: 0, character: text.indexOf('massive') + 1 }
+            })
+          );
+          expect(completion).toMatchObject({
+            items: expect.arrayContaining(
+              ['xx-small', 'x-small', 'small', 'medium', 'large'].map(label => expect.objectContaining({ label }))
+            )
+          });
+          yield* Effect.promise(() =>
+            server.client.sendNotification(DidChangeTextDocumentNotification.type, {
+              textDocument: { uri, version: 2 },
+              contentChanges: [{ text: '<lightning:icon size="&#115;mall"/>' }]
+            })
+          );
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({ version: 2, diagnostics: [] });
+        })
+      )
+    ));
+
   it('validates native HTML CSS with UTF16/CRLF ranges, not component style attributes, entities, or Aura bindings', () =>
     Effect.runPromise(
       withServer()(
@@ -835,7 +884,11 @@ describe('Aura markup over real JSON-RPC streams', () => {
               position: doc.positionAt(text.indexOf('style="currency"') + 2)
             })
           );
-          expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover)).toContain('decimal');
+          const hoverText = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
+          expect(hoverText).toContain('Allowed values:');
+          expect(hoverText).toContain('decimal');
+          expect(hoverText).toContain('currency');
+          expect(hoverText).not.toContain('CSS property');
           yield* Effect.promise(() =>
             server.client.sendNotification(DidChangeTextDocumentNotification.type, {
               textDocument: { uri, version: 2 },

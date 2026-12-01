@@ -17,6 +17,7 @@ import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as HashMap from 'effect/HashMap';
 import * as HashSet from 'effect/HashSet';
+import * as Iterable from 'effect/Iterable';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
 import { hasProperty, isNotUndefined, isUndefined } from 'effect/Predicate';
@@ -45,6 +46,7 @@ import {
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI, Utils } from 'vscode-uri';
 import { decodeAttributeInfo, decodeTagInfo, tagDocumentation, type TagInfo } from './attributeInfo';
+import { attributeValueDocumentation } from './attributeValueSchemas';
 import {
   auraReferenceAt,
   containsUri,
@@ -117,7 +119,7 @@ const builtinTags = HashMap.fromIterable<string, TagInfo>(
         decodeAttributeInfo({
           name: attribute.name,
           type: attribute.type,
-          documentation: attribute.description
+          documentation: attributeValueDocumentation(name, attribute.name) ?? attribute.description
         })
       )
     })
@@ -355,7 +357,8 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
           if ((yield* Ref.get(markupIndex)).revision !== revision) return false;
           const found = HashSet.fromIterable(discovered.flat());
           yield* Effect.forEach(
-            Array.fromIterable(HashMap.keys((yield* Ref.get(markupIndex)).workspaceDocumentsByUri)).filter(
+            Iterable.filter(
+              HashMap.keys((yield* Ref.get(markupIndex)).workspaceDocumentsByUri),
               uri => !HashSet.has(found, uri)
             ),
             Effect.fn('Aura.removeFile')(function* (uri) {
@@ -364,12 +367,13 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
                 workspaceDocumentsByUri: HashMap.remove(value.workspaceDocumentsByUri, uri)
               }));
               yield* removeCustomTag(uri);
-            })
+            }),
+            { discard: true }
           );
           yield* Effect.forEach(found, load, { concurrency: 8, discard: true });
           const snapshot = yield* Ref.get(markupIndex);
           yield* Effect.forEach(
-            Array.fromIterable(HashMap.keys(snapshot.customTagsByUri)).filter(uri =>
+            Iterable.filter(HashMap.keys(snapshot.customTagsByUri), uri =>
               isUndefined(auraTagNameForUri(snapshot)(uri))
             ),
             removeCustomTag,
@@ -455,7 +459,7 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
               )
               .finally(() => cancel?.dispose());
           };
-        const enqueue = (effect: Effect.Effect<void, WorkspaceReadError>): void => {
+        const scheduleServerUpdate = (effect: Effect.Effect<void, WorkspaceReadError>): void => {
           effect.pipe(
             serial.withPermits(1),
             Effect.catchTag('WorkspaceReadError', report),
@@ -496,7 +500,7 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
           );
         });
         connection.onInitialized(() =>
-          enqueue(
+          scheduleServerUpdate(
             Effect.promise(() => connection.sendNotification('salesforce/indexingStarted')).pipe(
               Effect.zipRight(Effect.promise(() => connection.sendNotification('salesforce/tagsCleared'))),
               Effect.zipRight(
@@ -527,19 +531,22 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
           }));
         connection.onDidChangeWatchedFiles(params => {
           runSync(filesChanged(params.changes.map(change => change.uri)));
-          enqueue(refresh);
+          scheduleServerUpdate(refresh);
         });
         connection.onDidChangeConfiguration(params => {
           // Update the revision before queued I/O completes; stale startup reads cannot commit.
           if (hasProperty(params.settings, 'auraNamespaceRoots')) {
             runSync(
               configure(params.settings).pipe(
-                Effect.matchEffect({ onFailure: report, onSuccess: () => Effect.sync(() => enqueue(refresh)) })
+                Effect.matchEffect({
+                  onFailure: report,
+                  onSuccess: () => Effect.sync(() => scheduleServerUpdate(refresh))
+                })
               )
             );
             return;
           }
-          documents.all().forEach(document => enqueue(publishDiagnostics(document)));
+          documents.all().forEach(document => scheduleServerUpdate(publishDiagnostics(document)));
         });
         const publishDiagnostics = (document: TextDocument) => {
           const version = document.version;
@@ -569,13 +576,13 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
         };
         documents.onDidChangeContent(({ document }) => {
           runSync(filesChanged([document.uri]));
-          if (componentMarkupFile(document.uri)) enqueue(updateCustomTagFromDocument(document.uri));
-          enqueue(publishDiagnostics(document));
+          if (componentMarkupFile(document.uri)) scheduleServerUpdate(updateCustomTagFromDocument(document.uri));
+          scheduleServerUpdate(publishDiagnostics(document));
         });
         documents.onDidClose(({ document }) => {
           runSync(filesChanged([document.uri]));
-          if (componentMarkupFile(document.uri)) enqueue(reloadClosedMarkupDocument(document.uri));
-          enqueue(
+          if (componentMarkupFile(document.uri)) scheduleServerUpdate(reloadClosedMarkupDocument(document.uri));
+          scheduleServerUpdate(
             Effect.suspend(() =>
               isUndefined(documents.get(document.uri))
                 ? Effect.promise(() => connection.sendDiagnostics({ uri: document.uri, diagnostics: [] }))
