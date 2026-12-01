@@ -91,6 +91,119 @@ test('restores model conditions and updates a complete multi-condition conjuncti
     .toEqual([{ _tag: 'WhereConjunctionChanged', andOr: 'AND' }]);
 });
 
+test('renders a recursive WHERE tree and changes a nested conjunction', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },
+    query: {
+      where: {
+        conditions: [],
+        root: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          },
+          right: {
+            kind: 'nested',
+            condition: {
+              kind: 'andOr',
+              andOr: 'OR',
+              left: {
+                kind: 'fieldCompare',
+                field: { fieldName: 'Industry' },
+                operator: '=',
+                compareValue: { type: 'STRING', value: "'Technology'" }
+              },
+              right: {
+                kind: 'fieldCompare',
+                field: { fieldName: 'Industry' },
+                operator: '=',
+                compareValue: { type: 'STRING', value: "'Media'" }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  const editor = whereEditor(page);
+  await expect(editor.locator('.where-row')).toHaveCount(3);
+  await editor.locator('.where-nested').getByRole('button', { name: 'AND' }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).findLast(action => action._tag === 'WhereRootChanged')
+      )
+    )
+    .toMatchObject({
+      _tag: 'WhereRootChanged',
+      root: {
+        kind: 'andOr',
+        right: { kind: 'nested', condition: { kind: 'andOr', andOr: 'AND' } }
+      }
+    });
+});
+
+test('removes a recursive WHERE leaf without flattening the surviving subtree', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },
+    query: {
+      where: {
+        conditions: [],
+        root: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          },
+          right: {
+            kind: 'nested',
+            condition: {
+              kind: 'andOr',
+              andOr: 'OR',
+              left: {
+                kind: 'fieldCompare',
+                field: { fieldName: 'Industry' },
+                operator: '=',
+                compareValue: { type: 'STRING', value: "'Technology'" }
+              },
+              right: {
+                kind: 'fieldCompare',
+                field: { fieldName: 'Industry' },
+                operator: '=',
+                compareValue: { type: 'STRING', value: "'Media'" }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  const editor = whereEditor(page);
+  await editor.getByRole('button', { name: 'Remove filter' }).first().click();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).findLast(action => action._tag === 'WhereRootChanged')
+      )
+    )
+    .toMatchObject({
+      _tag: 'WhereRootChanged',
+      root: {
+        kind: 'nested',
+        condition: { kind: 'andOr', andOr: 'OR' }
+      }
+    });
+});
+
 test('renders parsed field and WHERE selections before org metadata arrives', async ({ page }) => {
   await mountBuilder(page, {
     metadata: { fields: [], objects: [] },

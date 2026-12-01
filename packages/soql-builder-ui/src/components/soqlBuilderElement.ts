@@ -172,6 +172,7 @@ export class SoqlBuilderElement extends LitElement {
                       <soql-builder-where
                         .andOr=${state.query.where.andOr}
                         .conditions=${state.query.where.conditions}
+                        .root=${state.query.where.root}
                         .fields=${state.metadata.fields}
                         .isLoading=${state.isFieldsLoading}
                         .labels=${{

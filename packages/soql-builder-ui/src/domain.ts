@@ -61,6 +61,42 @@ const SoqlWhereConditionSchema = Schema.Struct({
 
 export type SoqlWhereCondition = typeof SoqlWhereConditionSchema.Type;
 
+const SoqlWhereLeafSchema = Schema.Struct({
+  kind: Schema.Literal('fieldCompare', 'includes', 'inList'),
+  field: Schema.Struct({
+    kind: Schema.optional(Schema.Literal('fieldRef')),
+    fieldName: Schema.NonEmptyTrimmedString
+  }),
+  operator: Schema.Literal('=', '!=', '<>', '<=', '>=', '<', '>', 'LIKE', 'IN', 'NOT IN', 'INCLUDES', 'EXCLUDES'),
+  compareValue: Schema.optional(SoqlLiteralSchema),
+  values: Schema.optional(SoqlLiteralSchema.pipe(Schema.Array))
+});
+
+export type SoqlWhereLeaf = typeof SoqlWhereLeafSchema.Type;
+
+export type SoqlWhereNode =
+  | SoqlWhereLeaf
+  | {
+      readonly kind: 'andOr';
+      readonly andOr: 'AND' | 'OR';
+      readonly left: SoqlWhereNode;
+      readonly right: SoqlWhereNode;
+    }
+  | { readonly kind: 'nested' | 'not'; readonly condition: SoqlWhereNode };
+
+export const SoqlWhereNodeSchema: Schema.Schema<SoqlWhereNode> = Schema.suspend(() =>
+  Schema.Union(
+    SoqlWhereLeafSchema,
+    Schema.Struct({
+      kind: Schema.Literal('andOr'),
+      andOr: Schema.Literal('AND', 'OR'),
+      left: SoqlWhereNodeSchema,
+      right: SoqlWhereNodeSchema
+    }),
+    Schema.Struct({ kind: Schema.Literal('nested', 'not'), condition: SoqlWhereNodeSchema })
+  )
+);
+
 const SoqlParseErrorSchema = Schema.Struct({
   type: Schema.String,
   message: Schema.String,
@@ -108,6 +144,7 @@ const SoqlBuilderQuerySchema = Schema.Struct({
   sObject: Schema.optional(Schema.String),
   unsupportedSyntax: Schema.Array(SoqlUnsupportedSyntaxSchema),
   where: Schema.Struct({
+    root: Schema.optional(SoqlWhereNodeSchema),
     andOr: Schema.optional(Schema.Literals(['AND', 'OR'])),
     conditions: Schema.Array(SoqlWhereConditionSchema)
   })
@@ -152,6 +189,9 @@ export const SoqlBuilderActionSchema = Schema.Union([
   }),
   Schema.TaggedStruct('WhereConjunctionChanged', {
     andOr: Schema.Literals(['AND', 'OR'])
+  }),
+  Schema.TaggedStruct('WhereRootChanged', {
+    root: Schema.optional(SoqlWhereNodeSchema)
   }),
   Schema.TaggedStruct('OrderByUpserted', {
     orderBy: SoqlOrderBySchema
