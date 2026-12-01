@@ -25,6 +25,8 @@ export const toUri = (filePath: string | URI): URI => {
     return URI.file(`/${normalizedPath}`);
   }
 
+  // Esbuild replaces this constant to remove platform-specific URI handling.
+  // @effect-diagnostics-next-line effect/processEnv:off
   if (process.env.ESBUILD_PLATFORM === 'web') {
     return URI.parse(`memfs:${filePath}`);
   }

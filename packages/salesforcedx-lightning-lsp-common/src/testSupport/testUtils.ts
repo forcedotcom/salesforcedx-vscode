@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { FileStat } from '../types/fileSystemTypes';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import * as fs from 'node:fs';
 import { extname, join, resolve, dirname } from 'node:path';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -104,7 +106,7 @@ const readFileContent = (filePath: string): string => {
       return fs.readFileSync(filePath, 'utf8');
     }
   } catch (error) {
-    console.warn(`Failed to read file ${filePath}:`, error);
+    Console.warn(`Failed to read file ${filePath}:`, error).pipe(Effect.runSync);
   }
   return '';
 };

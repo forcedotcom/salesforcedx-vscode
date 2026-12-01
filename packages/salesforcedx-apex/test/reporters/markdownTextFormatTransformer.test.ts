@@ -48,17 +48,20 @@ describe('MarkdownTextFormatTransformer', () => {
         ...testResults,
         tests: testResults.tests.map(test => ({
           ...test,
-          perClassCoverage: [
-            {
-              apexClassOrTriggerName: 'TestClass',
-              apexClassOrTriggerId: apexClassId('01p000000000001AAA'),
-              apexTestClassId: apexClassId(test.apexClass.id!),
-              apexTestMethodName: test.methodName,
-              numLinesCovered: 80,
-              numLinesUncovered: 20,
-              percentage: '80%'
-            }
-          ]
+          perClassCoverage:
+            test.methodName === undefined
+              ? []
+              : [
+                  {
+                    apexClassOrTriggerName: 'TestClass',
+                    apexClassOrTriggerId: apexClassId('01p000000000001AAA'),
+                    apexTestClassId: apexClassId(test.apexClass.id!),
+                    apexTestMethodName: test.methodName,
+                    numLinesCovered: 80,
+                    numLinesUncovered: 20,
+                    percentage: '80%'
+                  }
+                ]
         }))
       };
 

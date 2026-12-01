@@ -16,6 +16,8 @@ export const createLanguageClient = async (
   packageDirectoryUris?: URI[]
 ) => {
   const base = URI.from(extensionUri);
+  // Esbuild replaces this constant to remove the other platform's client.
+  // @effect-diagnostics-next-line effect/processEnv:off
   if (process.env.ESBUILD_PLATFORM === 'web') {
     const serverPath = Utils.joinPath(base, 'dist', 'web', 'lwcServer.js').toString();
     const { createLanguageClient: createWebLanguageClient } = await import('./web.js');

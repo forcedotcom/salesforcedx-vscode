@@ -18,6 +18,7 @@ export const desktopTest = createDesktopTest({
     'salesforcedx-vscode-metadata'
   ],
   disableOtherExtensions: false,
+  recordVideo: false,
   userSettings: {
     'git.terminalAuthentication': false,
     'git.autofetch': false,

@@ -10,9 +10,9 @@ import {
   closeWelcomeTabs,
   ensureSecondarySideBarHidden,
   openFileFromExplorerTree,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  startVideoRecording,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
 import { expect } from '@playwright/test';
@@ -26,7 +26,7 @@ import { containerTest as test } from '../../fixtures/containerFixtures';
  * generated project. If the mount or coder.json write regressed, this fails instead of silently
  * running against an empty workspace.
  */
-test('Seeded workspace (Code Builder): opens fixture Apex class from the Explorer', async ({ page }) => {
+test('Seeded workspace (Code Builder): opens fixture Apex class from the Explorer', async ({ page }, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -35,14 +35,21 @@ test('Seeded workspace (Code Builder): opens fixture Apex class from the Explore
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
     await clearAllNotifications(page);
-    await saveScreenshot(page, 'seededWorkspace.container.01-ready.png');
   });
 
-  await test.step('open the fixture class from the Explorer', async () => {
-    await openFileFromExplorerTree(page, 'PagedResult.cls', ['force-app', 'main', 'default', 'classes']);
-    await expect(page.getByText('public with sharing class PagedResult').first()).toBeVisible({ timeout: 15_000 });
-    await saveScreenshot(page, 'seededWorkspace.container.02-class-open.png');
-  });
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'open-class', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('open the fixture class from the Explorer', async () => {
+      await openFileFromExplorerTree(page, 'PagedResult.cls', ['force-app', 'main', 'default', 'classes']);
+      await expect(page.getByText('public with sharing class PagedResult').first()).toBeVisible({ timeout: 15_000 });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });

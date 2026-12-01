@@ -26,6 +26,9 @@ vi.mock('../../../src/services/extensionProvider', async () => {
     'salesforcedx-vscode-services/src/vscode/hashableUri'
   );
   const vscodeMock = await import('vscode');
+  const SchemaLib = await import('effect/Schema');
+  const StreamLib = await import('effect/Stream');
+  const { TestResultSchema: ResultSchema } = await import('@salesforce/apex-node/effect');
 
   let mockConnectionRef: any;
   let mockOrgId: string | undefined = 'org123';
@@ -101,6 +104,31 @@ vi.mock('../../../src/services/extensionProvider', async () => {
   });
   const mockServicesApi = {
     services: {
+      ApexTestService: Object.assign(
+        EffectLib.suspend(() =>
+          EffectLib.succeed({
+            buildAsyncPayload: (options: unknown) =>
+              EffectLib.tryPromise(() => mockTestServiceMethods.buildAsyncPayload(options)),
+            runTestAsynchronous: (...args: unknown[]) =>
+              EffectLib.tryPromise(() => mockTestServiceMethods.runTestAsynchronous(...args)).pipe(
+                EffectLib.flatMap(SchemaLib.decodeUnknown(ResultSchema)),
+                EffectLib.map(snapshot => ({
+                  stream: StreamLib.make({ _tag: 'Result', snapshot }),
+                  cancel: () => EffectLib.void
+                }))
+              ),
+            formatHumanReport: () => EffectLib.succeed('')
+          })
+        ),
+        {
+          retrieveAllSuites: () => EffectLib.tryPromise(() => mockTestServiceMethods.retrieveAllSuites()),
+          getTestsInSuite: (name: string) => EffectLib.tryPromise(() => mockTestServiceMethods.getTestsInSuite(name)),
+          readTestResult: (uri: URI) =>
+            mockReadFile(uri).pipe(EffectLib.flatMap(SchemaLib.decodeUnknown(SchemaLib.parseJson(ResultSchema)))),
+          formatHumanReport: () => EffectLib.succeed(''),
+          writeResultFiles: () => EffectLib.void
+        }
+      ),
       ConnectionService: MockConnectionService,
       FsService: MockFsService,
       // Yielded as an instance in the execution service (yield* api.services.ChannelService), so wrap in
@@ -327,6 +355,10 @@ const mockTestItem = {
 } as unknown as vscode.TestItem;
 
 const mockTestRun = {
+  token: {
+    isCancellationRequested: false,
+    onCancellationRequested: () => ({ dispose: vi.fn() })
+  },
   started: vi.fn(),
   passed: vi.fn(),
   failed: vi.fn(),
@@ -477,7 +509,7 @@ describe('ApexTestController', () => {
   describe('run profile handlers (workspace-first vs all-org)', () => {
     const cancellationToken = {
       isCancellationRequested: false,
-      onCancellationRequested: { dispose: vi.fn() }
+      onCancellationRequested: () => ({ dispose: vi.fn() })
     } as unknown as vscode.CancellationToken;
 
     let getTestResultsFolderSpy: VitestMockInstance<typeof pathHelpers.getTestResultsFolder>;

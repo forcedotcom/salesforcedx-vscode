@@ -251,6 +251,19 @@ export class TraceFlagService extends Effect.Service<TraceFlagService>()('TraceF
       );
     });
 
+    const updateDebugLevel = Effect.fn('TraceFlagService.updateDebugLevel')(function* (
+      debugLevelId: string,
+      payload: apex.UpdateDebugLevel
+    ) {
+      const conn = yield* connectionService.getConnection();
+      yield* decodeDebugLevelId(debugLevelId).pipe(
+        Effect.flatMap(id => apex.updateDebugLevel(conn, id, payload)),
+        Effect.mapError(
+          error => new TraceFlagUpdateError({ message: `Failed to update debug level: ${error.message}`, cause: error })
+        )
+      );
+    });
+
     const deleteDebugLevel = Effect.fn('TraceFlagService.deleteDebugLevel')(function* (debugLevelId: string) {
       const conn = yield* connectionService.getConnection();
       yield* decodeDebugLevelId(debugLevelId).pipe(
@@ -423,6 +436,7 @@ export class TraceFlagService extends Effect.Service<TraceFlagService>()('TraceF
       cleanupExpired,
       getOrCreateDebugLevel,
       createDebugLevel,
+      updateDebugLevel,
       deleteDebugLevel,
       getUserId,
       traceFlagsChanged

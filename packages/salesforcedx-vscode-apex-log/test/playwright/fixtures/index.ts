@@ -8,7 +8,13 @@
 import { test as webTest } from '@playwright/test';
 
 import { containerTest } from './containerFixtures';
-import { desktopTest, emptyWorkspaceDesktopTest, multiPackageNoOrgDesktopTest, noOrgDesktopTest } from './desktopFixtures';
+import {
+  desktopTest,
+  emptyWorkspaceDesktopTest,
+  multiPackageNoOrgDesktopTest,
+  noOrgDesktopTest,
+  traceFlagsCrudDesktopTest
+} from './desktopFixtures';
 
 const isDesktop = process.env.VSCODE_DESKTOP === '1';
 // Exported so a spec shared across desktop/web/container can branch on the one thing container
@@ -26,6 +32,7 @@ webTest.afterEach(async ({ page }, testInfo) => {
 });
 
 export const test = isDesktop ? desktopTest : isContainer ? containerTest : webTest;
+export const traceFlagsCrudTest = isDesktop ? traceFlagsCrudDesktopTest : test;
 export const emptyWorkspaceTest = isDesktop ? emptyWorkspaceDesktopTest : webTest;
 export const noOrgTest = isDesktop ? noOrgDesktopTest : webTest;
 export const multiPackageNoOrgTest = isDesktop ? multiPackageNoOrgDesktopTest : webTest;

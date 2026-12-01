@@ -66,6 +66,8 @@ export class ApplicationInsightsWebExporter implements SpanExporter {
       Stream.fromIterable(spans).pipe(
         Stream.filter(isSpanValidForProductionTelemetry),
         Stream.mapEffect(span => exportSpan(span, () => this.getReporter()), {
+          // Esbuild embeds this development-only telemetry switch.
+          // @effect-diagnostics-next-line effect/processEnv:off
           concurrency: process.env.ESBUILD_WEB_LOCAL === '1' ? 'unbounded' : 1
         }),
         Stream.runDrain,

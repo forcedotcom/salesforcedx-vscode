@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { AliasService } from './core/alias';
 import { ApexLogService } from './core/apexLogService';
+import { ApexTestService } from './core/apexTestService';
 import { ComponentSetService } from './core/componentSetService';
 import { ConfigService } from './core/configService';
 import { ConnectionService } from './core/connectionService';
@@ -47,6 +48,8 @@ import { WorkspaceService } from './vscode/workspaceService';
 
 // web `define` folds this `import()` (LWC testSupport / visualforce javascriptMode).
 const terminalServiceLayer =
+  // Config would prevent esbuild from removing the Node-only dynamic import.
+  // @effect-diagnostics-next-line effect/processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? TerminalServiceWebLive
     : Layer.unwrapEffect(
@@ -70,6 +73,7 @@ const baseGlobalLayers = Layer.mergeAll(
   FileChangePubSub.Default,
   HostFileWatcher.Default,
   ApexLogService.Default,
+  ApexTestService.Default,
   ComponentSetService.Default,
   LightningComponentService.Default,
   ConfigService.Default,

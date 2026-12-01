@@ -9,13 +9,16 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import { isUndefined } from 'effect/Predicate';
 import * as Record from 'effect/Record';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { type DebugLevelItem, type TraceFlagItem } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { nls } from '../../messages';
+import { messages } from '../../messages/i18n';
 import { isTraceFlagActive } from '../../traceFlags/traceFlagActive';
 import {
+  LOG_LEVELS,
   pickDebugLevel,
   pickDebugLevelToRemove,
   pickLogLevel,
@@ -29,6 +32,7 @@ import { createTraceFlagsUri } from '../../traceFlags/traceFlagsContentProvider'
 import { type SuccessOnlyCommandKey } from '../../utils/notificationMode';
 
 const noOrgWarning = () => Effect.promise(() => vscode.window.showWarningMessage(nls.localize('trace_flags_no_org')));
+const EDIT_DEBUG_LEVEL_COMMAND: SuccessOnlyCommandKey = messages.edit_debug_level_text;
 
 /** Resolves { api, orgId, userId? }. Shows warning and returns None when org (or userId if required) is missing. */
 const requireOrgContext = Effect.fn('ApexLog.requireOrgContext')(function* (opts?: { requireUserId?: boolean }) {
@@ -114,17 +118,81 @@ export const createTraceFlagForUserCommand = Effect.fn('ApexLog.Command.createTr
 });
 
 const DEBUG_LEVEL_CATEGORIES = [
-  { key: 'apexCode' as const, label: 'Apex code', default: 'DEBUG' as const },
-  { key: 'apexProfiling' as const, label: 'Apex profiling', default: 'NONE' as const },
-  { key: 'callout' as const, label: 'Callout', default: 'NONE' as const },
-  { key: 'database' as const, label: 'Database', default: 'INFO' as const },
-  { key: 'nba' as const, label: 'NBA', default: 'NONE' as const },
-  { key: 'system' as const, label: 'System', default: 'DEBUG' as const },
-  { key: 'validation' as const, label: 'Validation', default: 'NONE' as const },
-  { key: 'visualforce' as const, label: 'Visualforce', default: 'INFO' as const },
-  { key: 'wave' as const, label: 'Wave', default: 'NONE' as const },
-  { key: 'workflow' as const, label: 'Workflow', default: 'NONE' as const }
-];
+  { key: 'apexCode', field: 'ApexCode', label: 'Apex code', default: 'DEBUG' },
+  { key: 'apexProfiling', field: 'ApexProfiling', label: 'Apex profiling', default: 'NONE' },
+  { key: 'callout', field: 'Callout', label: 'Callout', default: 'NONE' },
+  { key: 'database', field: 'Database', label: 'Database', default: 'INFO' },
+  { key: 'nba', field: 'Nba', label: 'NBA', default: 'NONE' },
+  { key: 'system', field: 'System', label: 'System', default: 'DEBUG' },
+  { key: 'validation', field: 'Validation', label: 'Validation', default: 'NONE' },
+  { key: 'visualforce', field: 'Visualforce', label: 'Visualforce', default: 'INFO' },
+  { key: 'wave', field: 'Wave', label: 'Wave', default: 'NONE' },
+  { key: 'workflow', field: 'Workflow', label: 'Workflow', default: 'NONE' }
+] as const;
+
+/** Edit one category on an existing, shared DebugLevel; prompts for a record when invoked from the palette. */
+export const editDebugLevelCommand = Effect.fn('ApexLog.Command.editDebugLevel')(function* (debugLevelId?: string) {
+  const ctx = yield* requireOrgContext();
+  if (Option.isNone(ctx)) return;
+  const { api, orgId } = ctx.value;
+  const traceFlagService = yield* api.services.TraceFlagService;
+  const debugLevels = yield* traceFlagService.getDebugLevels();
+  if (isUndefined(debugLevelId) && debugLevels.length === 0) {
+    yield* api.services.NotificationModeService.showSuccessNotification(
+      EDIT_DEBUG_LEVEL_COMMAND,
+      nls.localize('trace_flag_edit_debug_level_none')
+    );
+    return;
+  }
+  const resolvedId = debugLevelId ?? (yield* pickDebugLevel(debugLevels));
+  const debugLevel = debugLevels.find(level => level.id === resolvedId);
+  if (isUndefined(debugLevel)) {
+    yield* refreshTraceFlagsView(orgId);
+    yield* Effect.sync(() => {
+      void vscode.window.showErrorMessage(nls.localize('trace_flag_edit_debug_level_not_found', resolvedId));
+    });
+    return;
+  }
+  const promptService = yield* api.services.PromptService;
+  const title = nls.localize('trace_flag_edit_debug_level_shared', debugLevel.developerName);
+  const category = yield* Effect.promise(() =>
+    vscode.window.showQuickPick(
+      DEBUG_LEVEL_CATEGORIES.map(cat => ({
+        ...cat,
+        description: debugLevel[cat.key]
+      })),
+      { title, placeHolder: nls.localize('trace_flag_edit_debug_level_category'), matchOnDescription: true }
+    )
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation));
+  const currentValue = debugLevel[category.key];
+  const picked = yield* Effect.promise(() =>
+    vscode.window.showQuickPick(
+      LOG_LEVELS.map(level => ({
+        label: level,
+        level,
+        description: level === currentValue ? nls.localize('trace_flag_edit_debug_level_current') : undefined
+      })),
+      { title, placeHolder: nls.localize('trace_flag_create_log_level_pick', category.label) }
+    )
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation));
+  if (picked.level === currentValue) return;
+  yield* traceFlagService.updateDebugLevel(debugLevel.id, { [category.field]: picked.level }).pipe(
+    Effect.ensuring(refreshTraceFlagsView(orgId)),
+    Effect.tap(() =>
+      api.services.NotificationModeService.showSuccessNotification(
+        EDIT_DEBUG_LEVEL_COMMAND,
+        nls.localize('trace_flag_edit_debug_level_success')
+      )
+    ),
+    Effect.catchTag('TraceFlagUpdateError', error =>
+      Effect.sync(() => {
+        void vscode.window.showErrorMessage(
+          nls.localize('trace_flag_edit_debug_level_failed', error.message.trimEnd().replace(/\.+$/u, ''))
+        );
+      })
+    )
+  );
+});
 
 /** Create a new DebugLevel in the org via Tooling API, refresh virtual doc. */
 export const createLogLevelCommand = Effect.fn('ApexLog.Command.createLogLevel')(function* () {

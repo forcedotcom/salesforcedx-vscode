@@ -6,20 +6,31 @@
  */
 
 import * as Schema from 'effect/Schema';
-import { ApexClassId, ApexTestQueueItemId } from '../../../schemas/salesforceId';
+import { ApexClassId, ApexTestQueueItemId, SalesforceId, UserId } from '../../../schemas/salesforceId';
 import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../salesforceId';
 
 const testLevelSchema = Schema.Literal('RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests');
 const testCategorySchema = Schema.Literal('Apex', 'Flow');
+/** https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/tooling-apextestrunresult.html */
 export const AsyncTestRunStatusSchema = Schema.Literal(
+  'Holding',
   'Queued',
+  'Preparing',
   'Processing',
   'Aborted',
   'Failed',
-  'Completed',
-  'Passed',
-  'Skipped'
+  'Completed'
 );
+
+/** Selected Tooling API ApexTestRunResult fields; nullable wire values decode to absence. */
+export const AsyncTestRunSummarySchema = Schema.Struct({
+  Status: AsyncTestRunStatusSchema,
+  StartTime: Schema.String,
+  TestTime: Schema.optionalWith(Schema.Int, { nullable: true }),
+  // Only selected when the query API version supports setup methods (61.0+).
+  TestSetupTime: Schema.optionalWith(Schema.Int, { nullable: true }),
+  UserId: Schema.optionalWith(UserId, { nullable: true })
+}).annotations({ identifier: 'AsyncTestRunSummary' });
 
 /** Asynchronous request options; decoded ID lists are encoded as comma-separated strings for the API. */
 export const AsyncTestOptionsSchema = Schema.Struct({
@@ -47,8 +58,8 @@ export type AsyncTestOptions = typeof AsyncTestOptionsSchema.Type;
 
 const ApexTestRunSummarySchema = Schema.Struct({
   Status: AsyncTestRunStatusSchema,
-  ClassesCompleted: Schema.optionalWith(Schema.Number, { default: () => 0, nullable: true }),
-  ClassesEnqueued: Schema.optionalWith(Schema.Number, { default: () => 0, nullable: true })
+  ClassesCompleted: Schema.optionalWith(Schema.Int, { default: () => 0, nullable: true }),
+  ClassesEnqueued: Schema.Int
 }).annotations({ identifier: 'ApexTestRunSummary' });
 export const summariesSchema = Schema.Struct({ records: Schema.Tuple(ApexTestRunSummarySchema) });
 
@@ -70,7 +81,8 @@ const queueRecordFields = {
 export const ApexTestQueueItemRecordSchema = Schema.Struct({
   ...queueRecordFields,
   ApexClassId: Schema.NullOr(ApexClassId),
-  TestRunResultId: Schema.String
+  // ApexTestRunResult reference, not the AsyncApexJob run ID.
+  TestRunResultId: Schema.optionalWith(SalesforceId, { nullable: true })
 })
   .pipe(Schema.mutable)
   .annotations({ identifier: 'ApexTestQueueItemRecord' });

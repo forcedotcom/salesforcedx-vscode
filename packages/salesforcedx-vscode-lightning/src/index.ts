@@ -18,6 +18,7 @@ import {
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { registerWorkspaceReadFileHandler } from '@salesforce/salesforcedx-lightning-lsp-common/workspaceReadFileHandler';
 import * as Cause from 'effect/Cause';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as ExecutionStrategy from 'effect/ExecutionStrategy';
 import * as Exit from 'effect/Exit';
@@ -158,4 +159,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   );
 });
 
-export const deactivate = (): Promise<void> => getRuntime().runPromise(closeExtensionScope()).finally(disposeRuntime);
+export const deactivate = (): Promise<void> => {
+  Console.log('Aura Components Extension Deactivated').pipe(Effect.runSync);
+  return getRuntime().runPromise(closeExtensionScope()).finally(disposeRuntime);
+};

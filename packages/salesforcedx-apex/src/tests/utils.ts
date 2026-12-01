@@ -31,7 +31,7 @@ export const calculateCodeCoverage = async (
 
     if (perClassCovMap.size > 0) {
       result.tests.forEach(item => {
-        if (isUndefined(item.apexClass.id)) return;
+        if (isUndefined(item.apexClass.id) || isUndefined(item.methodName)) return;
         const keyCodeCov = `${item.apexClass.id}-${item.methodName}`;
         const perClassCov = perClassCovMap.get(keyCodeCov);
         // Skipped test is not in coverage map, check to see if perClassCov exists first

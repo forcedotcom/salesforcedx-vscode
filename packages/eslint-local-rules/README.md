@@ -16,6 +16,12 @@ Reports `Array.isArray(value) ? value : [value]` and `!Array.isArray(value) ? [v
 
 Use `import * as Arr from 'effect/Array'` and `Arr.ensure(value)`. No autofix. Shape checks, transformed results, element selection, undefined-to-empty fallbacks, and nested-array conversions remain unchanged.
 
+### prefer-effect-string-trim
+
+Reports trim-only callbacks passed to `Effect.map`, including single-return function bodies and data-first calls. Resolves namespace imports from `effect/Effect` and named `Effect` imports from `effect`, including aliases; unrelated or shadowed bindings remain allowed.
+
+Use `Effect.map(String.trim)` with `import * as String from 'effect/String'`. Optional chaining, nullish handling, non-Effect calls, and callbacks doing additional work remain unchanged. No autofix: imports and optional-value handling require review. Enabled as an error for TypeScript in `eslint.config.mjs`.
+
 ### no-effect-tag
 
 Replaces `no-option-tag`. Reports direct `_tag` reads on Effect tagged values: dot access, computed string keys (including literal-typed variables), and object destructuring, including computed keys. Uses TypeScript declaration origins, including inherited tags from `Data.TaggedClass`, `Data.TaggedError`, and `Schema.TaggedError`. Unrelated application `_tag` fields remain allowed, even with `Some`/`None` tags. Requires type information.

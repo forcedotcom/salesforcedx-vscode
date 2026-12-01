@@ -21,7 +21,7 @@ export function formatTestErrors(error: Error): Error {
 
 export function getDiagnostic(record: SyncTestFailure | ApexTestResultRecord): ApexDiagnostic {
   const diagnostic = getTestDiagnostic(
-    'MethodName' in record ? { message: record.Message, stackTrace: record.StackTrace } : record
+    'QueueItemId' in record ? { message: record.Message, stackTrace: record.StackTrace } : record
   );
   return {
     ...diagnostic,

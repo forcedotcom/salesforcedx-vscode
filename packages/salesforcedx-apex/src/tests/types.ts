@@ -6,10 +6,10 @@
  */
 
 import type { SyncTestConfigurationSchema, TestItemSchema } from '../effect/schema/testPayloads';
-import type { ApexTestQueueItemStatusSchema } from '../effect/schema/wire/asyncTests';
 import * as Schema from 'effect/Schema';
 import { CodeCoverageResultSchema, PerClassCoverageSchema } from '../effect/coverageSchemas';
 import { ApexDiagnosticSchema } from '../effect/diagnostics';
+import { type ApexTestQueueItemStatusSchema, AsyncTestRunStatusSchema } from '../effect/schema/wire/asyncTests';
 import {
   ApexLogIdString,
   ApexClassIdString,
@@ -184,15 +184,16 @@ export type ApexTestResultOutcome = Schema.Schema.Type<typeof ApexTestResultOutc
 
 export const FlowTestResultRecordSchema = Schema.Struct({
   Id: FlowTestResultIdString,
+  // This projection is queried with ApexTestQueueItemId IN (...), excluding null references.
   ApexTestQueueItemId: ApexTestQueueItemIdString,
-  Result: ApexTestResultOutcomeSchema,
+  Result: Schema.optionalWith(Schema.Literal('Pass', 'Fail', 'Error', 'Skip'), { nullable: true }),
   FlowTest: Schema.Struct({ DeveloperName: Schema.String }),
   FlowDefinition: Schema.Struct({
     DeveloperName: Schema.String,
     NamespacePrefix: Schema.optional(Schema.NullOr(Schema.String))
   }),
-  TestStartDateTime: Schema.String,
-  TestEndDateTime: Schema.String
+  TestStartDateTime: Schema.optionalWith(Schema.String, { nullable: true }),
+  TestEndDateTime: Schema.optionalWith(Schema.String, { nullable: true })
 }).annotations({ identifier: 'FlowTestResultRecord' });
 export type FlowTestResultRecord = Schema.Schema.Type<typeof FlowTestResultRecordSchema>;
 
@@ -201,10 +202,10 @@ export const ApexTestResultQueryRecordSchema = Schema.Struct({
   QueueItemId: ApexTestQueueItemIdString,
   StackTrace: Schema.optional(Schema.NullOr(Schema.String)),
   Message: Schema.optional(Schema.NullOr(Schema.String)),
-  RunTime: Schema.NullOr(Schema.Number),
+  RunTime: Schema.NullOr(Schema.Int).annotations({ description: 'Test method execution time in milliseconds.' }),
   TestTimestamp: Schema.optional(Schema.String),
-  AsyncApexJobId: Schema.optional(TestRunIdString),
-  MethodName: Schema.String,
+  AsyncApexJobId: Schema.optionalWith(TestRunIdString, { nullable: true }),
+  MethodName: Schema.optionalWith(Schema.String, { nullable: true }),
   Outcome: ApexTestResultOutcomeSchema,
   ApexLogId: Schema.NullOr(ApexLogIdString),
   IsTestSetup: Schema.optional(Schema.Boolean),
@@ -235,7 +236,7 @@ export type ApexTestResultRecord = {
   /**
    * The name of the test method.
    */
-  MethodName: string;
+  MethodName?: string;
   /**
    * The result of the test
    */
@@ -263,7 +264,7 @@ export type ApexTestResultRecord = {
     FullName: string;
   };
   /**
-   * The time it took the test method to run, in seconds.
+   * The time it took the test method to run, in milliseconds.
    */
   RunTime: number;
   /**
@@ -279,14 +280,9 @@ export type ApexTestResult = {
   records: ApexTestResultRecord[];
 };
 
-export const ApexTestRunResultStatusSchema = Schema.Literal(
-  'Queued',
-  'Processing',
-  'Aborted',
-  'Passed',
-  'Failed',
-  'Completed',
-  'Skipped'
+export const ApexTestRunResultStatusSchema = Schema.Union(
+  AsyncTestRunStatusSchema,
+  Schema.Literal('Passed', 'Skipped')
 ).pipe(Schema.annotations({ identifier: 'ApexTestRunResultStatus' }));
 export type ApexTestRunResultStatus = Schema.Schema.Type<typeof ApexTestRunResultStatusSchema>;
 
@@ -320,11 +316,11 @@ export type ApexTestRunResult = {
    */
   Status: ApexTestRunResultStatus;
   /**
-   * The time it took to set up the test, in seconds.
+   * The time it took to set up the test, in milliseconds.
    */
   TestSetupTime: number | undefined;
   /**
-   * The time it took the test to run, in seconds.
+   * The time it took the test to run, in milliseconds.
    */
   TestTime: number | undefined;
   /**
@@ -340,7 +336,7 @@ export type ApexTestQueueItemRecord = {
   Status: ApexTestQueueItemStatus;
   ApexClassId: string | null;
   /** The ID of the associated ApexTestRunResult object. */
-  TestRunResultId: string;
+  TestRunResultId?: string;
 };
 
 export type ApexTestQueueItem = {
@@ -360,8 +356,8 @@ const ApexTestResultDataFields = {
   message: Schema.NonEmptyString.pipe(Schema.NullOr, Schema.optional),
   /** AsyncApexJob for async Apex runs; absent for synchronous and Flow tests. */
   asyncApexJobId: Schema.optional(TestRunIdString),
-  /** The name of the test method. */
-  methodName: Schema.String,
+  /** The name of the test method, when supplied by Salesforce. */
+  methodName: Schema.optional(Schema.String),
   /** The result of the test. */
   outcome: ApexTestResultOutcomeSchema,
   /** Apex log ID, or null when debug logging is disabled; absent for Flow tests. */
@@ -376,11 +372,11 @@ const ApexTestResultDataFields = {
     /** The full name of the associated ApexClass. */
     fullName: Schema.String
   }).pipe(Schema.mutable),
-  /** The time it took the test method to run, in seconds. */
+  /** The time it took the test method to run, in milliseconds. */
   runTime: Schema.Number,
   /** The start time of the test method. */
   testTimestamp: Schema.optional(Schema.NonEmptyString),
-  /** The full name of the associated ApexClass method. */
+  /** The full method name, or the class name when no method name is supplied. */
   fullName: Schema.String,
   /** The associated ApexCodeCoverage object. */
   perClassCoverage: Schema.Array(PerClassCoverageSchema).pipe(Schema.mutable, Schema.optional),
@@ -407,7 +403,7 @@ export const ApexTestSetupDataSchema = Schema.Struct({
   stackTrace: Schema.optional(Schema.NonEmptyString),
   message: Schema.optional(Schema.NonEmptyString),
   asyncApexJobId: Schema.optional(TestRunIdString),
-  methodName: Schema.String,
+  methodName: Schema.optional(Schema.String),
   apexLogId: Schema.optional(ApexLogIdString),
   apexClass: Schema.Struct({
     id: Schema.optional(ApexClassIdString),

@@ -34,13 +34,16 @@ export const commands = (replace: (command: Command.StandardCommand) => Command.
 
 export const nodeCommand = (command: Command.StandardCommand, code: string) =>
   Command.make(process.execPath, '-e', code, '--', ...command.args).pipe(
-    Command.env({
-      ...Object.fromEntries(command.env),
-      // Windows Node needs SystemRoot to initialize OpenSSL's RNG before evaluating this credential-free fixture.
-      ...(process.platform === 'win32'
-        ? Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() === 'SYSTEMROOT'))
-        : {})
-    }),
+    Command.env(
+      {
+        ...Object.fromEntries(command.env),
+        // Windows Node needs SystemRoot to initialize OpenSSL's RNG before evaluating this credential-free fixture.
+        ...(process.platform === 'win32'
+          ? Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() === 'SYSTEMROOT'))
+          : {})
+      },
+      { extendEnv: command.extendEnv }
+    ),
     Command.stdin(command.stdin),
     Command.workingDirectory(command.cwd._tag === 'Some' ? command.cwd.value : process.cwd())
   );

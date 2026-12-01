@@ -8,6 +8,7 @@
 import { ExtensionProviderService, parseErrorToValidationMessage } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
 
@@ -33,8 +34,5 @@ export const promptForVfTypeName = Effect.fn('promptForVfTypeName')(function* (p
       prompt,
       validateInput: validateVfTypeName
     })
-  ).pipe(
-    Effect.map(raw => raw?.trim()),
-    Effect.flatMap(promptService.considerUndefinedAsCancellation)
-  );
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 });

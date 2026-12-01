@@ -6,7 +6,10 @@
  */
 
 import { open, type GalleryExtension } from '@vscode/test-web';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import * as path from 'node:path';
+import { getEnvironmentVariable } from '../utils/environment';
 import { resolveRepoRoot } from '../utils/repoRoot';
 
 type HeadlessServerOptions = {
@@ -54,19 +57,21 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
     const extensionPaths = (options.additionalExtensionDirs ?? [])
       .concat(['salesforcedx-vscode-services'])
       .map(dir => path.resolve(packageRoot, '..', dir));
-    console.log(`🌐 Starting VS Code Web (headless) for ${options.extensionName} tests...`);
+    Console.log(`🌐 Starting VS Code Web (headless) for ${options.extensionName} tests...`).pipe(Effect.runSync);
     if (extensionDevelopmentPath !== undefined) {
-      console.log(`📁 Extension path: ${extensionDevelopmentPath}`);
+      Console.log(`📁 Extension path: ${extensionDevelopmentPath}`).pipe(Effect.runSync);
     }
-    console.log(`📦 Extension paths: ${extensionPaths.join(', ')}`);
+    Console.log(`📦 Extension paths: ${extensionPaths.join(', ')}`).pipe(Effect.runSync);
     if (options.extensionIds !== undefined) {
-      console.log(`🏪 Marketplace extensions: ${options.extensionIds.map(extension => extension.id).join(', ')}`);
+      Console.log(`🏪 Marketplace extensions: ${options.extensionIds.map(extension => extension.id).join(', ')}`).pipe(
+        Effect.runSync
+      );
     }
     if (options.folderPath !== undefined) {
-      console.log(`📂 Workspace folderPath (virtual mount): ${options.folderPath}`);
+      Console.log(`📂 Workspace folderPath (virtual mount): ${options.folderPath}`).pipe(Effect.runSync);
     }
     if (options.folderUri !== undefined) {
-      console.log(`📂 Workspace folderUri: ${options.folderUri}`);
+      Console.log(`📂 Workspace folderUri: ${options.folderUri}`).pipe(Effect.runSync);
     }
 
     const repoRoot = resolveRepoRoot(options.callerDirname);
@@ -78,8 +83,8 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
     await open({
       browserType: 'none',
       quality: 'stable',
-      commit: process.env.PLAYWRIGHT_WEB_VSCODE_COMMIT,
-      port: Number(process.env.PORT) || 3001,
+      commit: getEnvironmentVariable('PLAYWRIGHT_WEB_VSCODE_COMMIT'),
+      port: Number(getEnvironmentVariable('PORT')) || 3001,
       printServerLog: true,
       verbose: true,
       ...(extensionDevelopmentPath !== undefined ? { extensionDevelopmentPath } : {}),
@@ -92,7 +97,7 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
         '--disable-web-security',
         '--disable-features=VizDisplayCompositor',
         '--disable-features=IsolateOrigins,site-per-process',
-        ...(process.env.CI
+        ...(getEnvironmentVariable('CI')
           ? [
               '--no-sandbox',
               '--disable-dev-shm-usage',
@@ -104,7 +109,7 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
       ]
     });
   } catch (error) {
-    console.error('❌ Failed to start headless server:', error);
+    Console.error('❌ Failed to start headless server:', error).pipe(Effect.runSync);
     process.exit(1);
   }
 };
@@ -112,7 +117,7 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
 /** Sets up signal handlers for graceful shutdown */
 export const setupSignalHandlers = (): void => {
   const shutdown = (): void => {
-    console.log('\n🛑 Shutting down headless server...');
+    Console.log('\n🛑 Shutting down headless server...').pipe(Effect.runSync);
     process.exit(0);
   };
 

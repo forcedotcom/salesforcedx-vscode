@@ -17,6 +17,7 @@ import * as Effect from 'effect/Effect';
 import { identity } from 'effect/Function';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import * as String from 'effect/String';
 import * as path from 'node:path';
 import { URL } from 'node:url';
 import sanitize = require('sanitize-filename'); // NOTE: Do not follow the instructions in the Quick Fix to use the default import because that causes an error popup when you use Launch Extensions
@@ -174,10 +175,7 @@ const gatherProjectNameAndFolder = Effect.fn('isvDebugBootstrap.gatherProjectNam
       prompt: nls.localize('parameter_gatherer_enter_project_name'),
       value: sanitize(orgName.replaceAll('+', '_'))
     })
-  ).pipe(
-    Effect.flatMap(promptService.considerUndefinedAsCancellation),
-    Effect.map(name => name.trim())
-  );
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 
   // canSelectMany: false → showOpenDialog resolves to undefined (Esc) or a single-element URI array.
   const projectParentUri = yield* Effect.promise(() =>

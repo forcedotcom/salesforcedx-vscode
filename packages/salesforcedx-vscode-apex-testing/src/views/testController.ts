@@ -226,6 +226,8 @@ export class ApexTestController {
       false
     );
 
+    // Esbuild removes desktop-only test commands from the web bundle.
+    // @effect-diagnostics-next-line effect/processEnv:off
     if (process.env.ESBUILD_PLATFORM !== 'web') {
       this.controller.createRunProfile(
         nls.localize('debug_tests_title'),

@@ -34,6 +34,8 @@
     "newPromise",
     "globalTimers",
     "globalDateInEffect",
-    "globalDate"
+    "globalDate",
+    "processEnv",
+    "globalConsole"
   ]
 }

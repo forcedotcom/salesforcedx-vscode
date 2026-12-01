@@ -6,6 +6,7 @@
  */
 
 import { defineConfig, devices } from '@playwright/test';
+import { getEnvironmentVariable } from '../utils/environment';
 
 import { createReporter } from './createReporter';
 
@@ -21,24 +22,24 @@ type WebConfigOptions = {
 };
 
 /** Creates a standardized Playwright web config for VS Code extension testing */
-export const createWebConfig = (options: WebConfigOptions) =>
-  defineConfig({
+export const createWebConfig = (options: WebConfigOptions) => {
+  const configuredWorkers = getEnvironmentVariable('PLAYWRIGHT_WORKERS');
+  return defineConfig({
     testDir: options.testDir,
     // Container specs (`*.container.spec.ts`) drive a browser against a running Code Builder container
     // and only run under createContainerConfig; exclude them so a broad `testDir: './specs'` never runs
     // them in the web (chromium) project against the headless server.
     testIgnore: ['**/*.container.spec.ts'],
     fullyParallel: options.fullyParallel ?? true,
-    forbidOnly: !!process.env.CI,
-    workers:
-      options.workers ?? (process.env.PLAYWRIGHT_WORKERS ? parseInt(process.env.PLAYWRIGHT_WORKERS, 10) : undefined),
+    forbidOnly: !!getEnvironmentVariable('CI'),
+    workers: options.workers ?? (configuredWorkers ? parseInt(configuredWorkers, 10) : undefined),
     reporter: createReporter('test-results/junit.xml'),
     use: {
       viewport: { width: 1920, height: 1080 },
       baseURL: 'http://localhost:3001',
-      trace: { mode: process.env.CI ? 'on' : 'on-first-retry', screenshots: false },
+      trace: { mode: getEnvironmentVariable('CI') ? 'on' : 'on-first-retry', screenshots: false },
       screenshot: 'off',
-      video: process.env.CI ? 'on' : 'retain-on-failure',
+      video: getEnvironmentVariable('CI') ? 'on' : 'retain-on-failure',
       actionTimeout: 15_000,
       navigationTimeout: 30_000,
       launchOptions: {
@@ -49,15 +50,15 @@ export const createWebConfig = (options: WebConfigOptions) =>
         ]
       }
     },
-    timeout: process.env.DEBUG_MODE ? 0 : (options.timeout ?? 360 * 1000),
-    maxFailures: process.env.CI ? 3 : 0,
+    timeout: getEnvironmentVariable('DEBUG_MODE') ? 0 : (options.timeout ?? 360 * 1000),
+    maxFailures: getEnvironmentVariable('CI') ? 3 : 0,
     projects: [
       {
         name: 'chromium',
         use: { ...devices['Desktop Chrome'] },
         // E2E_NO_RETRIES: workflow try-run sets this env var to fail fast on cache miss (missing org/chromium).
         // Using env var instead of CLI arg preserves wireit cache key. See workflow comments for details.
-        retries: process.env.E2E_NO_RETRIES ? 0 : 2,
+        retries: getEnvironmentVariable('E2E_NO_RETRIES') ? 0 : 2,
         snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/chromium/{arg}{ext}'
       }
     ],
@@ -70,6 +71,7 @@ export const createWebConfig = (options: WebConfigOptions) =>
       // is already up (stale headlessServer), reuse it instead of failing with "already used". For a guaranteed fresh
       // server locally, free the port or run with `CI=true`. Reusing a different app on 3001 (e.g. interactive run:web)
       // may cause EPIPE or flakes.
-      reuseExistingServer: !process.env.CI
+      reuseExistingServer: !getEnvironmentVariable('CI')
     }
   });
+};

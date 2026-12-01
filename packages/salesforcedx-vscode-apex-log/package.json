@@ -7,7 +7,7 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.17.4",
+  "version": "68.17.6",
   "publisher": "salesforce",
   "license": "BSD-3-Clause",
   "engines": {
@@ -507,6 +507,20 @@
               ],
               "description": "%notifications_remove_trace_flag_description%"
             },
+            "SFDX: Edit Debug Level Categories": {
+              "type": "string",
+              "enum": [
+                "successToast",
+                "successStatusBar",
+                "successOff"
+              ],
+              "enumDescriptions": [
+                "%notifications.successToast.description%",
+                "%notifications.successStatusBar.description%",
+                "%notifications.successOff.description%"
+              ],
+              "description": "%notifications_edit_debug_level_description%"
+            },
             "SFDX: Remove Debug Level": {
               "type": "string",
               "enum": [
@@ -618,6 +632,10 @@
         {
           "command": "sf.apex.traceFlags.deleteDebugLevelForId",
           "when": "sf:project_opened && sf:has_target_org"
+        },
+        {
+          "command": "sf.apex.traceFlags.editDebugLevel",
+          "when": "sf:project_opened && sf:has_target_org"
         }
       ],
       "editor/context": [
@@ -689,6 +707,10 @@
       {
         "command": "sf.apex.traceFlags.deleteDebugLevelForId",
         "title": "%apexLog.command.traceFlagsDeleteDebugLevelForId%"
+      },
+      {
+        "command": "sf.apex.traceFlags.editDebugLevel",
+        "title": "%edit_debug_level_text%"
       },
       {
         "command": "sf.anon.apex.execute.document",

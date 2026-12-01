@@ -6,6 +6,7 @@
  */
 
 import { defineConfig } from '@playwright/test';
+import { getEnvironmentVariable } from '../utils/environment';
 
 import { createReporter } from './createReporter';
 
@@ -22,8 +23,8 @@ type DesktopConfigOptions = {
 
 /** Creates a standardized Playwright desktop (Electron) config for VS Code extension testing */
 export const createDesktopConfig = (options: DesktopConfigOptions) => {
-  const workers =
-    options.workers ?? (process.env.PLAYWRIGHT_WORKERS ? parseInt(process.env.PLAYWRIGHT_WORKERS, 10) : undefined);
+  const configuredWorkers = getEnvironmentVariable('PLAYWRIGHT_WORKERS');
+  const workers = options.workers ?? (configuredWorkers ? parseInt(configuredWorkers, 10) : undefined);
   return defineConfig({
     testDir: options.testDir,
     // Container specs (`*.container.spec.ts`, under specs/container*) drive a browser against a running
@@ -32,7 +33,7 @@ export const createDesktopConfig = (options: DesktopConfigOptions) => {
     // waiting on a container URL that isn't up — 60s timeouts in the e2e-desktop CI job).
     testIgnore: ['**/*.container.spec.ts'],
     fullyParallel: options.fullyParallel ?? true,
-    forbidOnly: !!process.env.CI,
+    forbidOnly: !!getEnvironmentVariable('CI'),
     ...(workers ? { workers } : {}),
     reporter: createReporter('test-results/junit-desktop.xml'),
     use: {
@@ -46,15 +47,17 @@ export const createDesktopConfig = (options: DesktopConfigOptions) => {
     // fixture's setup budget plus the test body both fit. options.timeout wins (?? short-circuits).
     // process.platform (not isWindowsDesktop()): VSCODE_DESKTOP isn't guaranteed at config-load time.
     // In CI both modules see it, so budgets match; local win32 without it diverges — fine, win32 is CI-only.
-    timeout: process.env.DEBUG_MODE ? 0 : (options.timeout ?? (process.platform === 'win32' ? 120_000 : 60_000)),
-    maxFailures: process.env.CI ? 3 : 0,
+    timeout: getEnvironmentVariable('DEBUG_MODE')
+      ? 0
+      : (options.timeout ?? (process.platform === 'win32' ? 120_000 : 60_000)),
+    maxFailures: getEnvironmentVariable('CI') ? 3 : 0,
     globalSetup: require.resolve('./downloadVSCode'),
     projects: [
       {
         name: 'desktop-electron',
         // E2E_NO_RETRIES: workflow try-run sets this env var to fail fast on cache miss (missing org/chromium).
         // Using env var instead of CLI arg preserves wireit cache key. See workflow comments for details.
-        retries: process.env.E2E_NO_RETRIES ? 0 : process.env.CI ? 2 : 0,
+        retries: getEnvironmentVariable('E2E_NO_RETRIES') ? 0 : getEnvironmentVariable('CI') ? 2 : 0,
         snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/desktop-{platform}/{arg}{ext}'
       }
     ]

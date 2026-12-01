@@ -11,10 +11,10 @@ import {
   countOutputChannelOptions,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  startVideoRecording,
   validateNoCriticalErrors,
   waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
@@ -35,7 +35,7 @@ const CORE_CHANNEL = 'Salesforce CLI';
  */
 test("Core output channel (Code Builder): single 'Salesforce CLI' channel, wired to services layer", async ({
   page
-}) => {
+}, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -45,23 +45,30 @@ test("Core output channel (Code Builder): single 'Salesforce CLI' channel, wired
     await ensureSecondarySideBarHidden(page);
     // First container boot stacks telemetry/what's-new toasts that can cover the output toolbar.
     await clearAllNotifications(page);
-    await saveScreenshot(page, 'coreOutputChannel.container.01-ready.png');
   });
 
-  await test.step('metadataXmlSupport wrote to the services-owned channel via getCoreChannelService', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, CORE_CHANNEL, 30_000);
-    // Every initializeMetadataSupport branch (no-redhat / setup-success / setup-failed / version
-    // regression) logs a "metadata XML …" line. Assert that shared substring so this holds whatever
-    // redhat.vscode-xml state the image ships — proving metadataXmlSupport wrote to the channel.
-    await waitForOutputChannelText(page, { expectedText: 'metadata XML', timeout: 30_000 });
-    await saveScreenshot(page, 'coreOutputChannel.container.02-text-verified.png');
-  });
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'output-channel', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('metadataXmlSupport wrote to the services-owned channel via getCoreChannelService', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, CORE_CHANNEL, 30_000);
+      // Every initializeMetadataSupport branch (no-redhat / setup-success / setup-failed / version
+      // regression) logs a "metadata XML …" line. Assert that shared substring so this holds whatever
+      // redhat.vscode-xml state the image ships — proving metadataXmlSupport wrote to the channel.
+      await waitForOutputChannelText(page, { expectedText: 'metadata XML', timeout: 30_000 });
+    });
 
-  await test.step('exactly one Salesforce CLI channel exists (dedupe guard)', async () => {
-    const count = await countOutputChannelOptions(page, CORE_CHANNEL);
-    expect(count, `expected exactly one '${CORE_CHANNEL}' output channel`).toBe(1);
-  });
+    await test.step('exactly one Salesforce CLI channel exists (dedupe guard)', async () => {
+      const count = await countOutputChannelOptions(page, CORE_CHANNEL);
+      expect(count, `expected exactly one '${CORE_CHANNEL}' output channel`).toBe(1);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });

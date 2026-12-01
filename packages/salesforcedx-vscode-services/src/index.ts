@@ -21,6 +21,7 @@ import { getActiveMetadataOperationRef } from './core/activeMetadataOperationRef
 import { AliasService } from './core/alias';
 import { watchAliasFile } from './core/aliasFileWatcher';
 import { ApexLogService } from './core/apexLogService';
+import { ApexTestService } from './core/apexTestService';
 import { ArtifactProjectionSchemas } from './core/artifactProjection';
 import { ComponentSetService } from './core/componentSetService';
 import { watchConfigFiles } from './core/configFileWatcher';
@@ -96,6 +97,7 @@ import { WorkspaceService } from './vscode/workspaceService';
 type PrebuiltServicesDependencies =
   | AliasService
   | ApexLogService
+  | ApexTestService
   | ChannelService
   | ComponentSetService
   | LightningComponentService
@@ -135,6 +137,7 @@ export type SalesforceVSCodeServicesApi = {
     /** Shared service instances plus redacting-logger FiberRef. Not the OTEL tracer. */
     prebuiltServicesLayer: Layer.Layer<PrebuiltServicesDependencies>;
     ApexLogService: typeof ApexLogService;
+    ApexTestService: typeof ApexTestService;
     AliasService: typeof AliasService;
     ArtifactProjectionSchemas: typeof ArtifactProjectionSchemas;
     TemplateService: typeof TemplateService;
@@ -499,8 +502,12 @@ export const activate = async (context: vscode.ExtensionContext): Promise<Salesf
   setExtensionContext(context);
   const extensionScope = Effect.runSync(getExtensionScope());
   const activateWithScope = async (): Promise<SalesforceVSCodeServicesApi> => {
+    // Esbuild removes web-only initialization from the desktop bundle.
+    // @effect-diagnostics-next-line effect/processEnv:off
     if (process.env.ESBUILD_PLATFORM === 'web') {
       // load auth from local environment.  development only.
+      // Esbuild embeds development auth config; this is not a runtime env var.
+      // @effect-diagnostics-next-line effect/processEnv:off
       if (process.env.ESBUILD_WEB_CONFIG) {
         await Effect.runPromise(runWebAuthEffect());
       }
@@ -567,6 +574,7 @@ export const activate = async (context: vscode.ExtensionContext): Promise<Salesf
         prebuiltServicesDependencies: builtContext,
         prebuiltServicesLayer,
         ApexLogService,
+        ApexTestService,
         AliasService,
         ArtifactProjectionSchemas,
         TemplateService,
@@ -672,6 +680,20 @@ export {
   type MetadataDeleteService as MetadataDeleteServiceType
 } from './core/metadataDeleteService';
 export type { ApexLogService } from './core/apexLogService';
+export type { ApexTestService } from './core/apexTestService';
+export type {
+  ApexDiagnostic,
+  ApexTestResultData,
+  OutputFormat,
+  TestResult,
+  TestSortOrder
+} from '@salesforce/apex-node';
+export type {
+  TestSuite,
+  BuildAsyncPayloadOptions,
+  AsyncTestProgress,
+  AsyncTestOptions
+} from '@salesforce/apex-node/effect';
 export type { ApexLogListItem, ListLogsOptions } from '@salesforce/apex-node/effect';
 export { type MetadataDescribeService } from './core/metadataDescribeService';
 export {
