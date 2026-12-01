@@ -6,6 +6,7 @@
  */
 
 import { code2ProtocolConverter } from '@salesforce/effect-ext-utils';
+import type { AuraMarkupConfiguration } from '@salesforce/salesforcedx-aura-language-server/configuration';
 import type { WorkspaceType } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Effect from 'effect/Effect';
 import { workspace } from 'vscode';
@@ -14,13 +15,17 @@ import { URI, Utils } from 'vscode-uri';
 
 export const createLanguageClient = Effect.fn('aura:createLanguageClient')(function* (
   extensionUri: URI,
-  workspaceType: WorkspaceType
+  workspaceType: WorkspaceType,
+  configuration: AuraMarkupConfiguration
 ) {
   const clientOptions: LanguageClientOptions = {
     documentSelector: [
       ...new Set(['file', ...(workspace.workspaceFolders?.map(folder => folder.uri.scheme) ?? [])])
-    ].map(scheme => ({ language: 'html', scheme, pattern: '**/*.{cmp,app,intf,evt,design,auradoc,tokens}' })),
-    initializationOptions: { workspaceType },
+    ].flatMap(scheme =>
+      ['aura', 'html'].map(language => ({ language, scheme, pattern: '**/*.{cmp,app,intf,evt,design,auradoc,tokens}' }))
+    ),
+    initializationOptions: { workspaceType, ...configuration },
+    synchronize: { configurationSection: ['html', 'css'] },
     uriConverters: { code2Protocol: code2ProtocolConverter, protocol2Code: URI.parse }
   };
   // esbuild substitutes this literal before bundling; Config would retain the Node client in web builds.

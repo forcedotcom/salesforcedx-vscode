@@ -37,12 +37,14 @@
     "virtualWorkspaces": true
   },
   "dependencies": {
+    "@salesforce/aura-typescript-plugin": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/salesforcedx-aura-language-server": "workspace:*",
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
     "effect": "^3.22.4",
     "vscode-languageclient": "^9.0.1",
+    "vscode-languageserver-protocol": "^3.17.5",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
@@ -99,6 +101,7 @@
       "command": "tsc -p test/tsconfig.json && tsc -p test/auraDeclarations/tsconfig.json && tsc -p test/auraDeclarations/module/tsconfig.json && tsc -p ../../scripts/aura/tsconfig.json",
       "dependencies": [
         "compile",
+        "../aura-typescript-plugin:bundle",
         "../playwright-vscode-ext:compile"
       ],
       "files": [
@@ -352,6 +355,11 @@
     ]
   },
   "contributes": {
+    "configurationDefaults": {
+      "emmet.includeLanguages": {
+        "aura": "html"
+      }
+    },
     "typescriptServerPlugins": [
       {
         "name": "@salesforce/aura-typescript-plugin",
@@ -503,7 +511,7 @@
     },
     "grammars": [
       {
-        "language": "html",
+        "language": "aura",
         "path": "./syntaxes/html.tmLanguage.json",
         "scopeName": "aura.html"
       }
@@ -519,7 +527,11 @@
           ".auradoc",
           ".tokens"
         ],
-        "id": "html"
+        "id": "aura",
+        "aliases": [
+          "Aura"
+        ],
+        "configuration": "./syntaxes/languageConfiguration.json"
       }
     ]
   }

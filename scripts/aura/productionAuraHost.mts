@@ -16,12 +16,14 @@ import { isNotUndefined } from 'effect/Predicate';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import { build } from 'esbuild';
+import { createRequire } from 'node:module';
 import { messages } from '../../packages/salesforcedx-vscode-lightning/out/src/messages/i18n.js';
 import { commandFailed } from '../commandOutput.mts';
 import { decodeProductionEvidence } from './captureProductionEvidence.mts';
 
 const root = 'packages/salesforcedx-vscode-lightning/test/productionAuraHost';
 const generated = `${root}/generated`;
+const development = process.argv.includes('--development');
 const extensionNames = ['lightning', 'services', ...(process.argv.includes('--lwc') ? ['lwc'] : [])];
 const encode = Schema.encode(Schema.parseJson(Schema.Unknown));
 const debugPort = 9337;
@@ -80,6 +82,8 @@ const execute = Effect.fn('productionAuraHost.command')(function* (command: stri
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  if (development && process.argv.includes('--web'))
+    return yield* new HostDriverError({ message: '--development currently supports --desktop only' });
   const captureIndex = process.argv.indexOf('--capture');
   if (captureIndex !== -1) {
     const log = yield* fs.readFileString(process.argv[captureIndex + 1]);
@@ -91,7 +95,7 @@ const program = Effect.gen(function* () {
             const details = yield* Schema.decodeUnknown(
               Schema.parseJson(Schema.Struct({ workspaceUri: Schema.String }))
             )(text);
-            const host = details.workspaceUri.startsWith('file:') ? 'desktop' : 'browser';
+            const host = development ? 'development' : details.workspaceUri.startsWith('file:') ? 'desktop' : 'browser';
             const suffix = kind === 'EVIDENCE' ? '' : kind === 'OFF' ? 'Off' : 'Commands';
             yield* fs.writeFileString(`${generated}/evidence/${host}${suffix}.json`, text);
             yield* Effect.log('Captured production evidence', `${host}${suffix}`);
@@ -99,7 +103,7 @@ const program = Effect.gen(function* () {
         )
       )
     );
-    const artifacts = yield* Effect.forEach(['lightning', 'services', 'lwc'], name =>
+    const artifacts = yield* Effect.forEach(development ? [] : ['lightning', 'services', 'lwc'], name =>
       Effect.gen(function* () {
         const extensionPath = `${generated}/installed/${name}/extension`;
         if (!(yield* fs.exists(`${extensionPath}/package.json`))) return [];
@@ -147,6 +151,12 @@ const program = Effect.gen(function* () {
         vscodeCommit: '661626d0e72f97806550790a98fb87116c9db825',
         desktopTypeScript,
         browserTypeScript,
+        host: development ? 'development' : 'packaged',
+        sourceAudit: development
+          ? yield* fs
+              .readFileString(`${generated}/developmentSourceAudit.json`)
+              .pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))))
+          : undefined,
         artifacts: artifacts.flat()
       })
     );
@@ -173,6 +183,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(`${generated}/installed`, { recursive: true });
   yield* Effect.forEach(extensionNames, name =>
     Effect.gen(function* () {
+      if (development) return;
       const packageDirectory = `packages/salesforcedx-vscode-${name}`;
       const packageDetails = yield* fs
         .readFileString(`${packageDirectory}/package.json`)
@@ -264,6 +275,26 @@ const program = Effect.gen(function* () {
     '({ render: function(view, helpers) { view.getGlobalId(); helpers.save(view); } });\n'
   );
   yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/NamedEntry/NamedEntry.intf`,
+    '<aura:interface description="Named interface documentation"><aura:attribute name="entry" type="String"/></aura:interface>'
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/Qa/Qa.cmp`,
+    '<aura:component implements="c:NamedEntry"><c:Demo></c:Demo><lightning:formattedNumber value="12" style="currency"/><div style="color red"></div></aura:component>'
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/QaEvent/QaEvent.evt`,
+    '<aura:event type="COMPONENT"/>'
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/GenericError/GenericErrorHelper.js`,
+    '({ run: function(cmp) { const value = 1; value.notARealProperty(); } });\n'
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/QaLate/QaLate.cmp`,
+    '<aura:component><c:Late/></aura:component>'
+  );
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/Demo/Demo.cmp`,
     '<aura:component description="Production documentation">\n<aura:attribute name="message" type="String" description="Message documentation"/>\n<aura:attribute name="nameOnly"/>\n<aura:attribute name="docsOnly" description="Documentation without a type."/>\n{!v.message}\n</aura:component>\n'
   );
@@ -313,8 +344,30 @@ const program = Effect.gen(function* () {
     '<aura:component><c:productioncard recordid="hello"/></aura:component>'
   );
   const unpackedExtensionDirectories = extensionNames.map(name =>
-    path.resolve(`${generated}/installed/${name}/extension`)
+    path.resolve(development ? `packages/salesforcedx-vscode-${name}` : `${generated}/installed/${name}/extension`)
   );
+  if (development) {
+    const lightningPackage = path.resolve('packages/salesforcedx-vscode-lightning/package.json');
+    const pluginEntry = yield* Effect.try(() =>
+      createRequire(lightningPackage).resolve('@salesforce/aura-typescript-plugin')
+    );
+    const physicalPluginEntry = yield* fs.realPath(pluginEntry);
+    const pluginBytes = yield* fs.readFile(physicalPluginEntry);
+    const pluginDigest = yield* Effect.tryPromise(() =>
+      globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(pluginBytes).buffer)
+    );
+    yield* fs.writeFileString(
+      `${generated}/developmentSourceAudit.json`,
+      yield* encode({
+        lightningPackage,
+        pluginEntry,
+        physicalPluginEntry,
+        sha256: Encoding.encodeHex(new Uint8Array(pluginDigest)),
+        extensionDevelopmentPaths: unpackedExtensionDirectories
+      })
+    );
+    yield* Effect.log('Aura source dependency resolved', pluginEntry);
+  }
   const workspaceFiles = yield* encode(
     Object.fromEntries(
       [...fixtureFileContents]
@@ -332,6 +385,7 @@ const program = Effect.gen(function* () {
       external: ['vscode'],
       define: {
         AURA_WORKSPACE_FILES: workspaceFiles,
+        AURA_DEVELOPMENT: String(development),
         AURA_COMMANDS_ONLY: String(process.argv.includes('--commands-only')),
         AURA_TEMPLATES: String(process.argv.includes('--templates')),
         AURA_LWC: String(process.argv.includes('--lwc')),
@@ -340,16 +394,21 @@ const program = Effect.gen(function* () {
     })
   );
   if (process.argv.includes('--desktop')) {
+    // Electron's IPC socket must fit macOS's 103-character Unix socket path limit.
+    const profile = yield* fs.makeTempDirectory({ prefix: 'aura-host-' });
+    yield* Effect.log('Aura test user profile', profile);
     const extensions = path.resolve(`${generated}/desktop-extensions`);
     yield* fs.remove(extensions, { recursive: true, force: true });
     yield* fs.makeDirectory(extensions, { recursive: true });
-    yield* Effect.forEach(unpackedExtensionDirectories, (source, index) =>
+    yield* Effect.forEach(development ? [] : unpackedExtensionDirectories, (source, index) =>
       fs.copy(source, `${extensions}/salesforce.${index}`, { overwrite: true })
     );
     const desktop = Effect.tryPromise(() =>
       runTests({
         vscodeExecutablePath: '/Applications/Visual Studio Code.app/Contents/MacOS/Code',
-        extensionDevelopmentPath: path.resolve(generated),
+        extensionDevelopmentPath: development
+          ? [path.resolve(generated), ...unpackedExtensionDirectories]
+          : path.resolve(generated),
         extensionTestsPath: path.resolve(`${generated}/hostTest.cjs`),
         extensionTestsEnv: { ELECTRON_RUN_AS_NODE: undefined },
         launchArgs: [
@@ -357,7 +416,7 @@ const program = Effect.gen(function* () {
           '--extensions-dir',
           extensions,
           '--user-data-dir',
-          `/tmp/aura-prod-${process.pid}`,
+          profile,
           '--skip-welcome',
           '--skip-release-notes',
           '--disable-workspace-trust',

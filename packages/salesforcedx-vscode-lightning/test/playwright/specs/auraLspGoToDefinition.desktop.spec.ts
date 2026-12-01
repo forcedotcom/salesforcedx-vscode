@@ -29,6 +29,7 @@ import {
 
 import { isContainer, test } from '../fixtures';
 import { waitForAuraLspReady } from '../utils/auraLspUtils';
+import { QA_COMPONENT, qaDesktopTest } from './auraQaFixtures';
 
 // force-app/main/default/aura/aura1 on desktop (fixtures/desktopFixtures.ts seeds it there); the
 // container's bind-mounted fixture project uses the same layout, so the path is shared.
@@ -139,3 +140,51 @@ test('Aura LSP: go to definition', ({ page }, testInfo) =>
       );
     })
   ));
+
+qaDesktopTest('Aura component tags and implemented interfaces open their source files', ({ page }, testInfo) =>
+  runTest(
+    Effect.gen(function* () {
+      yield* Effect.promise(() => waitForVSCodeWorkbench(page));
+      yield* Effect.promise(() => closeWelcomeTabs(page));
+      yield* Effect.promise(() => ensureSecondarySideBarHidden(page));
+      yield* Effect.promise(() => waitForWorkspaceReady(page));
+      yield* Effect.promise(() => openFileByName(page, 'QaUi.cmp'));
+      yield* waitForAuraLspReady(page);
+      yield* Effect.acquireUseRelease(
+        Effect.promise(() => startVideoRecording(page, testInfo)),
+        () =>
+          Effect.forEach(
+            [
+              { name: 'component tag', token: '<c:aura1', target: 'aura1.cmp' },
+              { name: 'implemented interface', token: 'c:QaContract', target: 'QaContract.intf' }
+            ],
+            ({ name, token, target }) =>
+              testStep(
+                `Go to Definition opens the ${name} source`,
+                Effect.gen(function* () {
+                  yield* Effect.promise(() => openFileByName(page, 'QaUi.cmp'));
+                  const beforeToken = QA_COMPONENT.slice(0, QA_COMPONENT.indexOf(token) + token.length - 1).split('\n');
+                  yield* Effect.promise(() => page.locator(`${EDITOR_WITH_URI}[data-uri$="QaUi.cmp"]`).first().click());
+                  yield* Effect.promise(() => goToLineCol(page, beforeToken.length, beforeToken.at(-1)!.length + 1));
+                  yield* Effect.promise(() => goToDefinition(page, { preserveSelection: true }));
+                  yield* Effect.promise(() =>
+                    expect(
+                      page.getByRole('tab', { name: new RegExp(`^${target.replaceAll('.', '\\.')}(?:, preview)?$`) })
+                    ).toHaveAttribute('aria-selected', 'true')
+                  );
+                  yield* Effect.promise(() =>
+                    expect(page.locator(`${EDITOR_WITH_URI}[data-uri$="${target}"]`).first()).toBeVisible()
+                  );
+                  yield* Effect.promise(() =>
+                    expect(page.locator(WORKBENCH).getByRole('button', { name: /Ln \d+, Col \d+/ })).toContainText(
+                      /Ln 1, Col/
+                    )
+                  );
+                })
+              )
+          ),
+        stopRecording => Effect.promise(stopRecording)
+      );
+    })
+  )
+);

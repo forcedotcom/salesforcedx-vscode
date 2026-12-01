@@ -19,21 +19,26 @@ import {
 import { registerWorkspaceReadFileHandler } from '@salesforce/salesforcedx-lightning-lsp-common/workspaceReadFileHandler';
 import * as Cause from 'effect/Cause';
 import * as Console from 'effect/Console';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as ExecutionStrategy from 'effect/ExecutionStrategy';
 import * as Exit from 'effect/Exit';
+import * as PubSub from 'effect/PubSub';
 import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { type ExtensionContext, workspace } from 'vscode';
+import { DidChangeConfigurationNotification } from 'vscode-languageserver-protocol/browser';
 import { URI } from 'vscode-uri';
 import AuraLspStatusBarItem from './auraLspStatusBarItem';
+import { registerAuraAutoInsert } from './autoInsert';
 import { createAuraAppCommand } from './commands/createAuraApp';
 import { createAuraComponentCommand } from './commands/createAuraComponent';
 import { createAuraEventCommand } from './commands/createAuraEvent';
 import { createAuraInterfaceCommand } from './commands/createAuraInterface';
 import { renameAuraCommand } from './commands/renameAura';
 import { createLanguageClient } from './languageClient';
-import { setupAuraProjects } from './projectSetup';
+import { createAuraProjectRefresh } from './projectRefresh';
 import { disposeRuntime, getRuntime, setAllServicesLayer } from './services/extensionProvider';
 import { configureAuraPlugin } from './typescriptPlugin';
 
@@ -102,12 +107,26 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
       'Aura JavaScript semantic support requires web project-wide IntelliSense. Enable js/ts.tsserver.web.projectWideIntellisense.enabled (typescript.tsserver.web.projectWideIntellisense.enabled on older hosts). Aura markup remains available.'
     );
   }
-  const projectSetup = yield* setupAuraProjects(URI.from(context.extensionUri));
+  const changes = yield* api.services.FileChangePubSub;
+  const pendingChanges = yield* PubSub.subscribe(changes).pipe(Scope.extend(scope));
+  const refreshReady =
+    yield* Deferred.make<Effect.Effect.Success<ReturnType<typeof createAuraProjectRefresh>>['refresh']>();
+  // Folder events during initial discovery/configuration wait for the same serialized refresh path.
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      workspace.onDidChangeWorkspaceFolders(() =>
+        getRuntime().runFork(Deferred.await(refreshReady).pipe(Effect.flatten, Effect.forkIn(scope)))
+      )
+    ),
+    subscription => Effect.sync(() => subscription.dispose())
+  ).pipe(Scope.extend(scope));
   // @effect-diagnostics-next-line effect/processEnvInEffect:off
-  yield* configureAuraPlugin(projectSetup.auraNamespaceRootUris, process.env.ESBUILD_PLATFORM === 'web').pipe(
-    Effect.tapError(error => channel.appendToChannel(`Aura TypeScript plugin configuration failed: ${String(error)}`)),
-    Effect.ignore
+  const { projects, refresh: refreshProjects } = yield* createAuraProjectRefresh(
+    URI.from(context.extensionUri),
+    process.env.ESBUILD_PLATFORM === 'web'
   );
+  const projectSetup = yield* SubscriptionRef.get(projects);
+  yield* Deferred.succeed(refreshReady, refreshProjects);
   yield* Effect.addFinalizer(() =>
     // @effect-diagnostics-next-line effect/processEnv:off
     configureAuraPlugin([], process.env.ESBUILD_PLATFORM === 'web').pipe(
@@ -115,31 +134,43 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
       Effect.ignore
     )
   ).pipe(Scope.extend(scope));
-  const refreshProjects = setupAuraProjects(URI.from(context.extensionUri)).pipe(
-    Effect.flatMap(updated =>
-      // @effect-diagnostics-next-line effect/processEnv:off
-      configureAuraPlugin(updated.auraNamespaceRootUris, process.env.ESBUILD_PLATFORM === 'web')
+  // Subscribe before starting the client; SubscriptionRef replays the newest discovery after startup.
+  yield* Stream.fromQueue(pendingChanges).pipe(
+    Stream.filter(
+      event =>
+        event.type !== 'change' ||
+        /(?:sfdx-project\.json|[jt]sconfig\.json|\.(?:cmp|app|intf|evt|design|auradoc|tokens|js))$/.test(event.uri.path)
     ),
-    Effect.tapError(error => channel.appendToChannel(`Aura project refresh failed: ${String(error)}`)),
-    Effect.ignore
+    Stream.debounce('500 millis'),
+    Stream.runForEach(() => refreshProjects),
+    Effect.forkIn(scope)
   );
-  yield* Effect.acquireRelease(
-    Effect.sync(() => workspace.onDidChangeWorkspaceFolders(() => getRuntime().runFork(refreshProjects))),
-    subscription => Effect.sync(() => subscription.dispose())
-  ).pipe(Scope.extend(scope));
-  if (mode === 'autodetect' && projectSetup.workspaceType === 'UNKNOWN') return;
+  const waitForProject = mode === 'autodetect' && projectSetup.workspaceType === 'UNKNOWN';
 
   const clientScope = yield* Scope.fork(scope, ExecutionStrategy.sequential);
   const start = Effect.gen(function* () {
+    const latest = yield* SubscriptionRef.get(projects);
     // Client and worker are acquired in this scope before start; rejected initialization releases both.
-    const client = yield* createLanguageClient(URI.from(context.extensionUri), projectSetup.workspaceType);
+    const client = yield* createLanguageClient(URI.from(context.extensionUri), latest.workspaceType, {
+      auraNamespaceRoots: latest.auraNamespaceRoots
+    });
     const status = new AuraLspStatusBarItem();
     yield* Effect.addFinalizer(() => Effect.sync(() => status.dispose()));
     client.onNotification(AURA_SERVER_READY_NOTIFICATION, () => status.ready());
     const fsService = yield* api.services.FsService;
     registerWorkspaceReadFileHandler(client, { fsService, runPromise: getRuntime().runPromise });
     yield* Effect.tryPromise(() => client.start());
-    const changes = yield* api.services.FileChangePubSub;
+    yield* registerAuraAutoInsert(client);
+    yield* projects.changes.pipe(
+      Stream.runForEach(updated =>
+        Effect.tryPromise(() =>
+          client.sendNotification(DidChangeConfigurationNotification.type, {
+            settings: { auraNamespaceRoots: updated.auraNamespaceRoots }
+          })
+        )
+      ),
+      Effect.forkIn(clientScope)
+    );
     yield* Stream.fromPubSub(changes).pipe(
       Stream.tap(event =>
         Effect.tryPromise(() =>
@@ -153,13 +184,11 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
           })
         )
       ),
-      Stream.filter(event => /(?:sfdx-project\.json|[jt]sconfig\.json|\.(?:cmp|app|intf|evt))$/.test(event.uri.path)),
-      Stream.debounce('500 millis'),
-      Stream.runForEach(() => refreshProjects),
+      Stream.runDrain,
       Effect.forkIn(clientScope)
     );
   });
-  yield* start.pipe(
+  const startClient = start.pipe(
     Scope.extend(clientScope),
     Effect.catchAllCause(cause =>
       Scope.close(clientScope, Exit.failCause(cause)).pipe(
@@ -167,6 +196,16 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
       )
     )
   );
+  if (waitForProject) {
+    yield* projects.changes.pipe(
+      Stream.filter(discovered => discovered.workspaceType !== 'UNKNOWN'),
+      Stream.take(1),
+      Stream.runForEach(() => startClient),
+      Effect.forkIn(scope)
+    );
+  } else {
+    yield* startClient;
+  }
 });
 
 export const deactivate = (): Promise<void> => {

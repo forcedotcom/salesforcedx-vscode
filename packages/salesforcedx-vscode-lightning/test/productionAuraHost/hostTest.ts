@@ -20,6 +20,7 @@ declare const AURA_COMMANDS_ONLY: boolean;
 declare const AURA_TEMPLATES: boolean;
 declare const AURA_LWC: boolean;
 declare const AURA_OFF: boolean;
+declare const AURA_DEVELOPMENT: boolean;
 
 class HostAssertionError extends Schema.TaggedError<HostAssertionError>()('HostAssertionError', {
   message: Schema.String
@@ -52,6 +53,7 @@ const requestLanguageFeatures = Effect.fn('productionAuraHost.requestLanguageFea
   const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders![0].uri, relative);
   const document = yield* Effect.tryPromise(() => vscode.workspace.openTextDocument(uri));
   yield* Effect.tryPromise(() => vscode.window.showTextDocument(document));
+  yield* assert(`Fixture token exists: ${relative}: ${needle}`, document.getText().includes(needle));
   const position = document.positionAt(document.getText().indexOf(needle) + needle.length);
   const completion = yield* Effect.tryPromise(() =>
     vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', uri, position)
@@ -123,7 +125,8 @@ type LanguageFeatureResults = Effect.Effect.Success<ReturnType<typeof requestLan
 const definitionTexts = (result: LanguageFeatureResults) =>
   Effect.forEach(result.definition ?? [], definition => {
     const uri = 'targetUri' in definition ? definition.targetUri : definition.uri;
-    const range = 'targetUri' in definition ? definition.targetSelectionRange : definition.range;
+    const range =
+      'targetUri' in definition ? (definition.targetSelectionRange ?? definition.targetRange) : definition.range;
     return Effect.tryPromise(() => vscode.workspace.openTextDocument(uri)).pipe(
       Effect.map(document => ({ uri: uri.toString(), text: document.getText(range) }))
     );
@@ -191,6 +194,7 @@ const verifyAuraGenerationAndRename = Effect.fn('productionAuraHost.verifyAuraGe
 });
 
 const environment = () => ({
+  host: AURA_DEVELOPMENT ? 'development' : vscode.env.uiKind === vscode.UIKind.Web ? 'browser' : 'desktop',
   vscodeVersion: vscode.version,
   nodeProcess: typeof process,
   crossOriginIsolated: globalThis.crossOriginIsolated,
@@ -203,6 +207,127 @@ const environment = () => ({
     .map(item => ({ id: item.id, uri: item.extensionUri.toString() }))
 });
 
+const replaceDocument = Effect.fn('productionAuraHost.replaceDocument')(function* (
+  document: vscode.TextDocument,
+  text: string
+) {
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(
+    document.uri,
+    new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+    text
+  );
+  yield* Effect.tryPromise(() => vscode.workspace.applyEdit(edit)).pipe(
+    Effect.flatMap(applied => assert('Fixture edit applied', applied))
+  );
+});
+
+const awaitDiagnostics = Effect.fn('productionAuraHost.awaitDiagnostics')(function* (
+  document: vscode.TextDocument,
+  predicate: (diagnostics: readonly vscode.Diagnostic[]) => boolean
+) {
+  return yield* Effect.sync(() => vscode.languages.getDiagnostics(document.uri)).pipe(
+    Effect.filterOrFail(
+      predicate,
+      diagnostics =>
+        new HostAssertionError({
+          message: `Diagnostics not ready for ${document.uri.toString()}: ${diagnostics.map(item => `${item.source}:${String(item.code)}:${item.message}`).join('; ')}`
+        })
+    ),
+    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second')))
+  );
+});
+
+const cssError = (item: vscode.Diagnostic) =>
+  item.severity === vscode.DiagnosticSeverity.Error && /css/i.test(item.source ?? '');
+const eventError = (item: vscode.Diagnostic) =>
+  item.severity === vscode.DiagnosticSeverity.Error && /aura/i.test(item.source ?? '');
+
+const verifyQaRegressions = Effect.fn('productionAuraHost.verifyQaRegressions')(function* (folder: URI) {
+  const checks: Record<string, boolean> = {};
+  const markup = 'force-app/main/default/aura/Qa/Qa.cmp';
+  const document = yield* Effect.tryPromise(() =>
+    vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, markup))
+  );
+  checks.auraLanguageId = document.languageId === 'aura';
+  const tags = yield* Effect.forEach(['<c:De', '</c:De'], needle => requestLanguageFeatures(markup, needle));
+  const tagDefinitions = yield* Effect.forEach(tags, definitionTexts);
+  checks.localOpeningAndClosingTagDefinition = tagDefinitions.every(definitions =>
+    definitions.some(definition => definition.uri.endsWith('/Demo/Demo.cmp'))
+  );
+  const implemented = yield* requestLanguageFeatures(markup, 'implements="c:NamedEn');
+  checks.interfaceDefinition = (yield* definitionTexts(implemented)).some(definition =>
+    definition.uri.endsWith('/NamedEntry.intf')
+  );
+  checks.interfaceHover =
+    implemented.hover?.some(hover => hover.contents.some(text => text.includes('Named interface documentation'))) ??
+    false;
+  const cssDiagnostics = yield* awaitDiagnostics(document, diagnostics => diagnostics.some(cssError));
+  const cssValueStart = document.getText().indexOf('color red');
+  checks.literalCssValidated = cssDiagnostics.some(
+    item =>
+      cssError(item) &&
+      document.offsetAt(item.range.start) >= cssValueStart &&
+      document.offsetAt(item.range.end) <= cssValueStart + 'color red'.length
+  );
+  checks.componentStyleNotCss = !cssDiagnostics.some(
+    item => cssError(item) && document.getText(item.range).includes('currency')
+  );
+  const originalMarkup = document.getText();
+  yield* Effect.acquireUseRelease(
+    replaceDocument(document, originalMarkup.replace('color red', 'color: red')),
+    () => awaitDiagnostics(document, diagnostics => !diagnostics.some(cssError)),
+    () => replaceDocument(document, originalMarkup).pipe(Effect.orDie)
+  );
+  checks.literalCssClears = true;
+  const event = yield* Effect.tryPromise(() =>
+    vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, 'force-app/main/default/aura/QaEvent/QaEvent.evt'))
+  );
+  yield* Effect.tryPromise(() => vscode.window.showTextDocument(event));
+  const originalEvent = event.getText();
+  const invalidEvent = yield* Effect.acquireUseRelease(
+    replaceDocument(event, originalEvent.replace('COMPONENT', 'FOO')),
+    () =>
+      awaitDiagnostics(event, diagnostics =>
+        diagnostics.some(item => eventError(item) && event.getText(item.range) === 'FOO')
+      ),
+    () => replaceDocument(event, originalEvent).pipe(Effect.orDie)
+  );
+  checks.invalidEventExactRange = invalidEvent.some(
+    item =>
+      eventError(item) &&
+      item.range.start.character === originalEvent.indexOf('COMPONENT') &&
+      item.range.end.character === originalEvent.indexOf('COMPONENT') + 3
+  );
+  yield* awaitDiagnostics(event, diagnostics => !diagnostics.some(eventError));
+  checks.eventClearsAfterEdit = true;
+  const generic = yield* Effect.tryPromise(() =>
+    vscode.workspace.openTextDocument(
+      vscode.Uri.joinPath(folder, 'force-app/main/default/aura/GenericError/GenericErrorHelper.js')
+    )
+  );
+  yield* Effect.tryPromise(() => vscode.window.showTextDocument(generic));
+  const genericDiagnostics = yield* awaitDiagnostics(generic, diagnostics =>
+    diagnostics.some(item => item.code === 2339)
+  );
+  checks.genericJsErrorsRemain = genericDiagnostics.some(item => item.code === 2339);
+  checks.noDefaultImplicitAnyNoise = !genericDiagnostics.some(item => item.code === 7006);
+  const helperDeclaration = yield* requestLanguageFeatures(controller, 'function(cmp, evt, too');
+  const helperCall = yield* requestLanguageFeatures(controller, 'tools.sa');
+  checks.helperDeclarationTyped =
+    helperDeclaration.hover?.some(hover =>
+      hover.contents.some(text => text.includes('save') && !/\bany\b/.test(text))
+    ) ?? false;
+  checks.helperCallTyped =
+    helperCall.hover?.some(hover => hover.contents.some(text => text.includes('string') && !/\bany\b/.test(text))) ??
+    false;
+  checks.helperParameterDefinition = (yield* definitionTexts(helperDeclaration)).some(
+    definition => definition.uri.endsWith('/DemoController.js') && definition.text === 'tools'
+  );
+  checks.qaBuffersRestored = document.getText() === originalMarkup && event.getText() === originalEvent;
+  return { checks, tags, implemented, cssDiagnostics, invalidEvent, genericDiagnostics, helperDeclaration, helperCall };
+});
+
 const verifyPackageDirectoryChanges = Effect.fn('productionAuraHost.verifyPackageDirectoryChanges')(function* (
   folder: URI
 ) {
@@ -212,6 +337,7 @@ const verifyPackageDirectoryChanges = Effect.fn('productionAuraHost.verifyPackag
     Schema.parseJson(Schema.Record({ key: Schema.String, value: Schema.Unknown }))
   )(new TextDecoder().decode(originalProject));
   const packageDirectories = yield* Schema.decodeUnknown(Schema.Array(Schema.Unknown))(project.packageDirectories);
+  const lateMarkup = 'force-app/main/default/aura/QaLate/QaLate.cmp';
   const lateFolder = vscode.Uri.joinPath(folder, 'late-pkg/main/default/aura/Late');
   yield* Effect.tryPromise(() => vscode.workspace.fs.createDirectory(lateFolder));
   yield* Effect.tryPromise(() =>
@@ -231,9 +357,17 @@ const verifyPackageDirectoryChanges = Effect.fn('productionAuraHost.verifyPackag
   const added = yield* Effect.acquireUseRelease(
     Effect.tryPromise(() => vscode.workspace.fs.writeFile(projectUri, new TextEncoder().encode(updated))),
     () =>
-      requestLanguageFeatures(lateController, 'lateComponent.').pipe(
+      Effect.all([
+        requestLanguageFeatures(lateController, 'lateComponent.'),
+        requestLanguageFeatures(lateMarkup, '<c:La')
+      ]).pipe(
         Effect.filterOrFail(
-          result => hasCompletionItem(result, 'getGlobalId'),
+          ([javascript, markup]) =>
+            hasCompletionItem(javascript, 'getGlobalId') &&
+            (markup.definition?.some(definition =>
+              ('targetUri' in definition ? definition.targetUri : definition.uri).path.endsWith('/Late.cmp')
+            ) ??
+              false),
           () => new HostAssertionError({ message: 'late package not configured' })
         ),
         Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second'))),
@@ -241,9 +375,18 @@ const verifyPackageDirectoryChanges = Effect.fn('productionAuraHost.verifyPackag
       ),
     () => Effect.tryPromise(() => vscode.workspace.fs.writeFile(projectUri, originalProject)).pipe(Effect.orDie)
   );
-  const removed = yield* requestLanguageFeatures(lateController, 'lateComponent.').pipe(
+  const removed = yield* Effect.all([
+    requestLanguageFeatures(lateController, 'lateComponent.'),
+    requestLanguageFeatures(lateMarkup, '<c:La')
+  ]).pipe(
     Effect.filterOrFail(
-      result => !hasCompletionItem(result, 'getGlobalId'),
+      ([javascript, markup]) =>
+        !hasCompletionItem(javascript, 'getGlobalId') &&
+        !(
+          markup.definition?.some(definition =>
+            ('targetUri' in definition ? definition.targetUri : definition.uri).path.endsWith('/Late.cmp')
+          ) ?? false
+        ),
       () => new HostAssertionError({ message: 'removed package still has contextual assistance' })
     ),
     Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second'))),
@@ -644,6 +787,8 @@ export const run = () =>
     checks.markupCompletion =
       markupReady._tag === 'Right' &&
       (markupReady.right.completion?.some(item => item.label === 'aura:application') ?? false);
+    const qaRegressions = yield* verifyQaRegressions(folder);
+    Object.assign(checks, qaRegressions.checks);
     results.markupHover = yield* requestLanguageFeatures(
       'force-app/main/default/aura/Query/Query.cmp',
       '<aura:component><c:De'
@@ -723,6 +868,17 @@ export const run = () =>
     checks.helperSourceUnchanged = (yield* read(controller.replace('Controller.js', 'Helper.js'))) === helperText;
     const generatedConfig = yield* read('force-app/main/default/aura/jsconfig.json').pipe(Effect.either);
     checks.generatedConfig = generatedConfig._tag === 'Right' && generatedConfig.right.includes('auraGlobals.d.ts');
+    if (generatedConfig._tag === 'Right') {
+      const config = yield* Schema.decodeUnknown(
+        Schema.parseJson(
+          Schema.Struct({
+            compilerOptions: Schema.Struct({ checkJs: Schema.Boolean, noImplicitAny: Schema.Boolean })
+          })
+        )
+      )(generatedConfig.right);
+      checks.generatedCheckJs = config.compilerOptions.checkJs;
+      checks.generatedNoImplicitAny = !config.compilerOptions.noImplicitAny;
+    }
     checks.existingConfigPreserved =
       (yield* read('extra-pkg/main/default/aura/jsconfig.json')) ===
       '{"compilerOptions":{"checkJs":false},"include":["**/*.js"]}\n';
@@ -775,6 +931,7 @@ export const run = () =>
         )
     );
     const evidence = {
+      qaRegressions,
       generatedConfig,
       discovery,
       scope: 'Aura-only; baseline LWC contribution observed, no LWC name/documentation fixes required',

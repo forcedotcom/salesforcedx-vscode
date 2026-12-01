@@ -12,7 +12,7 @@ import type { DocumentSelector } from 'vscode-languageclient';
 import { URI } from 'vscode-uri';
 
 /** Languages supported by the LWC language server. */
-const LWC_DOCUMENT_SELECTOR_LANGUAGES = ['html', 'javascript', 'typescript', 'json', 'xml'] as const;
+const LWC_DOCUMENT_SELECTOR_LANGUAGES = ['html', 'aura', 'javascript', 'typescript', 'json', 'xml'] as const;
 
 const protocol2CodeConverter = (value: string) => URI.parse(value);
 

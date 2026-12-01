@@ -321,7 +321,8 @@ export abstract class BaseWorkspaceContext {
   public async isAuraMarkup(document: TextDocument): Promise<boolean> {
     const extension = utils.getExtension(document);
     const isAuraExtension = AURA_EXTENSIONS.includes(extension);
-    const languageIdMatches = document.languageId === 'html' || (isAuraExtension && !document.languageId);
+    const languageIdMatches =
+      document.languageId === 'html' || document.languageId === 'aura' || (isAuraExtension && !document.languageId);
     return languageIdMatches && isAuraExtension && (await this.isInsideAuraRoots(document));
   }
 

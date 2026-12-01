@@ -6,7 +6,9 @@ Lightning configures the [Aura TypeScript plugin](../packages/aura-typescript-pl
 
 The canonical exported [declarations](../packages/salesforcedx-vscode-lightning/src/resources/typings/aura.d.ts) and separate Aura-only global wrapper share one schema. The offline [API inventory](../packages/salesforcedx-vscode-lightning/test/auraDeclarations/publicApiInventory.json) preserves source provenance and 164 approved methods across eight interfaces. Regression tests check exact method coverage, strict positive/negative contracts, and nullable localization callbacks. Application-defined values remain unknown rather than `any`.
 
-Aura markup uses its own attribute schema for typed, optional, name-only, and documentation-only attributes and exact attribute-name definitions. This does not migrate LWC implementation or its shared workspace model.
+Aura markup has language ID `aura`, with its own attribute schema, component/interface definitions, event enum diagnostics, and native HTML/CSS assistance. Lightning discovers projects and supplies `{ auraNamespaceRoots: [{ uri, namespace }] }` through initialization options and standard workspace configuration updates; the markup server does not read Salesforce project files. Existing customer JavaScript configs are preserved; newly generated Aura configs enable `checkJs` and disable `noImplicitAny`.
+
+LWC compatibility changes only accept the `aura` language in its client selector and activation events and the shared Aura-markup predicate. LWC providers and workspace implementation are not migrated.
 
 ## Maintained checks
 
@@ -26,6 +28,8 @@ pnpm install --frozen-lockfile
 npm run test -w @salesforce/aura-typescript-plugin
 npm run test -w salesforcedx-vscode-lightning
 node scripts/aura/productionAuraHost.mts --desktop --templates --lwc
+node scripts/aura/productionAuraHost.mts --development --desktop --lwc
+node scripts/aura/productionAuraHost.mts --web --templates
 node scripts/aura/productionAuraHost.mts --web --templates --lwc
 node scripts/aura/productionAuraHost.mts --desktop --off
 node scripts/aura/productionAuraHost.mts --web --off

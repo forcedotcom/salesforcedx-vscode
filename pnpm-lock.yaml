@@ -804,6 +804,12 @@ importers:
       effect:
         specifier: ^3.22.4
         version: 3.22.4
+      entities:
+        specifier: ^6.0.1
+        version: 6.0.1
+      vscode-css-languageservice:
+        specifier: ^6.3.7
+        version: 6.3.10
       vscode-html-languageservice:
         specifier: ^5.0.0
         version: 5.6.2
@@ -1269,6 +1275,9 @@ importers:
 
   packages/salesforcedx-vscode-lightning:
     dependencies:
+      '@salesforce/aura-typescript-plugin':
+        specifier: workspace:*
+        version: link:../aura-typescript-plugin
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
@@ -1287,6 +1296,9 @@ importers:
       vscode-languageclient:
         specifier: ^9.0.1
         version: 9.0.1
+      vscode-languageserver-protocol:
+        specifier: ^3.17.5
+        version: 3.17.5
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0

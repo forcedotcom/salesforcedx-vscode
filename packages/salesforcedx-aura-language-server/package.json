@@ -11,6 +11,16 @@
   "typings": "out/src/index.d.ts",
   "sideEffects": false,
   "exports": {
+    "./htmlAutoInsert": {
+      "types": "./out/src/htmlAutoInsert.d.ts",
+      "import": "./out/src/htmlAutoInsert.js",
+      "require": "./out/src/htmlAutoInsert.js"
+    },
+    "./configuration": {
+      "types": "./out/src/configuration.d.ts",
+      "import": "./out/src/configuration.js",
+      "require": "./out/src/configuration.js"
+    },
     ".": {
       "types": "./out/src/index.d.ts",
       "import": "./out/src/index.js",
@@ -98,6 +108,8 @@
   "dependencies": {
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
     "effect": "^3.22.4",
+    "entities": "^6.0.1",
+    "vscode-css-languageservice": "^6.3.7",
     "vscode-html-languageservice": "^5.0.0",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-textdocument": "^1.0.12",

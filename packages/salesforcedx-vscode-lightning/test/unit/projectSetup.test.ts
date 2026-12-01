@@ -14,10 +14,11 @@ import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { ProjectService } from 'salesforcedx-vscode-services/src/core/projectService';
 import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
+import * as ts from 'typescript';
 import { FsService, FsServiceError } from 'salesforcedx-vscode-services/src/vscode/fsService';
 import { workspace } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { setupAuraProjects } from '../../src/projectSetup';
+import { discoverAuraProjects, setupAuraProjects } from '../../src/projectSetup';
 
 describe('Aura project config preservation', () => {
   it('uses URI paths with authority, encoded names, and multiple package roots', () => {
@@ -107,6 +108,9 @@ describe('Aura project setup through extension services', () => {
       findFiles,
       readFailures,
       isSalesforceProject,
+      discover: Effect.fn('test.discoverAuraProjects')(function* () {
+        return yield* discoverAuraProjects().pipe(Effect.provide(yield* Layer.build(layer)));
+      }),
       run: Effect.fn('test.setupAuraProjects')(function* () {
         return yield* setupAuraProjects(extension).pipe(Effect.provide(yield* Layer.build(layer)));
       })
@@ -157,9 +161,17 @@ describe('Aura project setup through extension services', () => {
         const fixture = createWorkspace();
         fixture.isSalesforceProject.mockReturnValue(Effect.succeed(false));
         fixture.findFiles.mockReturnValue(Effect.succeed([]));
-        expect(yield* fixture.run()).toEqual({ auraNamespaceRootUris: [], workspaceType: 'UNKNOWN' });
+        expect(yield* fixture.run()).toEqual({
+          auraNamespaceRootUris: [],
+          auraNamespaceRoots: [],
+          workspaceType: 'UNKNOWN'
+        });
         Object.defineProperty(workspace, 'workspaceFolders', { value: undefined, configurable: true });
-        expect(yield* fixture.run()).toEqual({ auraNamespaceRootUris: [], workspaceType: 'UNKNOWN' });
+        expect(yield* fixture.run()).toEqual({
+          auraNamespaceRootUris: [],
+          auraNamespaceRoots: [],
+          workspaceType: 'UNKNOWN'
+        });
         expect(fixture.writes).not.toHaveBeenCalled();
       })
     ));
@@ -170,18 +182,79 @@ describe('Aura project setup through extension services', () => {
         const fixture = createWorkspace();
         const result = yield* fixture.run();
         expect(result.auraNamespaceRootUris).toHaveLength(2);
+        expect(Object.isFrozen(result)).toBe(true);
+        expect(Object.isFrozen(result.auraNamespaceRootUris)).toBe(true);
+        expect(Object.isFrozen(result.auraNamespaceRoots)).toBe(true);
+        expect(result.auraNamespaceRoots.every(Object.isFrozen)).toBe(true);
         expect(fixture.contents.get(fixture.declaration.toString())).toBe('declare namespace Aura {}');
         expect(
           yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(
             fixture.contents.get(Utils.joinPath(fixture.first, 'jsconfig.json').toString())!
           )
         ).toEqual({
-          compilerOptions: { allowJs: true, checkJs: true, noEmit: true },
+          compilerOptions: { allowJs: true, checkJs: true, noImplicitAny: false, noEmit: true },
           include: ['**/*.js', '../../../../.sfdx/typings/aura/auraGlobals.d.ts']
         });
         const count = fixture.writes.mock.calls.length;
         yield* fixture.run();
         expect(fixture.writes).toHaveBeenCalledTimes(count);
+      })
+    ));
+
+  it('keeps ordinary JavaScript errors without implicit-any errors in a newly generated project', () =>
+    runTest(
+      Effect.gen(function* () {
+        const fixture = createWorkspace();
+        yield* fixture.run();
+        const config = yield* Schema.decodeUnknown(
+          Schema.parseJson(
+            Schema.Struct({
+              compilerOptions: Schema.Record({ key: Schema.String, value: Schema.Boolean })
+            })
+          )
+        )(fixture.contents.get(Utils.joinPath(fixture.first, 'jsconfig.json').toString())!);
+        const options = ts.convertCompilerOptionsFromJson(config.compilerOptions, '/').options;
+        const host = ts.createCompilerHost(options);
+        const originalGetSourceFile = host.getSourceFile.bind(host);
+        host.getSourceFile = (fileName, languageVersion, onError, shouldCreateNewSourceFile) =>
+          fileName === '/Controller.js'
+            ? ts.createSourceFile(
+                fileName,
+                '({ run: function(component) { const value = 1; value.missing(); $A.get(123); } });',
+                languageVersion,
+                true,
+                ts.ScriptKind.JS
+              )
+            : originalGetSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
+        const codes = ts
+          .createProgram(
+            ['/Controller.js', require.resolve('../../src/resources/typings/auraGlobals.d.ts')],
+            { ...options, strict: true },
+            host
+          )
+          .getSemanticDiagnostics()
+          .map(diagnostic => diagnostic.code);
+        expect(codes).not.toContain(7006);
+        expect(codes).toContain(2339);
+        expect(codes).toContain(2769);
+      })
+    ));
+
+  it('discovers mixed namespaces without any project writes', () =>
+    runTest(
+      Effect.gen(function* () {
+        const fixture = createWorkspace();
+        fixture.findFiles.mockReturnValue(
+          Effect.succeed([
+            Utils.joinPath(fixture.first, 'Demo/Demo.cmp'),
+            Utils.joinPath(fixture.folder, 'components/custom/Other/Other.cmp')
+          ])
+        );
+        expect((yield* fixture.discover()).auraNamespaceRoots).toEqual([
+          { uri: fixture.first.toString(), namespace: 'c' },
+          { uri: Utils.joinPath(fixture.folder, 'components/custom').toString(), namespace: 'custom' }
+        ]);
+        expect(fixture.writes).not.toHaveBeenCalled();
       })
     ));
 
@@ -271,7 +344,7 @@ describe('Aura project setup through extension services', () => {
             fixture.contents.get(Utils.joinPath(fixture.second, 'jsconfig.json').toString())!
           )
         ).toEqual({
-          compilerOptions: { allowJs: true, checkJs: true, noEmit: true },
+          compilerOptions: { allowJs: true, checkJs: true, noImplicitAny: false, noEmit: true },
           include: ['**/*.js', '../../.sfdx/typings/aura/auraGlobals.d.ts']
         });
       })

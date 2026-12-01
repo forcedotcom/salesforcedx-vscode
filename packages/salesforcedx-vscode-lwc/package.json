@@ -373,6 +373,7 @@
     }
   },
   "activationEvents": [
+    "onLanguage:aura",
     "workspaceContains:sfdx-project.json"
   ],
   "main": "./dist/index.mjs",

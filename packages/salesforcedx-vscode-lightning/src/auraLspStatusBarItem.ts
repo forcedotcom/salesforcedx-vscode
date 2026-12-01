@@ -13,6 +13,7 @@ export default class AuraLspStatusBarItem implements Disposable {
 
   constructor() {
     this.languageStatusItem = languages.createLanguageStatusItem('auraLanguageServerStatus', [
+      { language: 'aura', pattern: '**/*.{cmp,app,intf,evt,design,auradoc,tokens}' },
       { language: 'html', pattern: '**/aura/**' },
       { language: 'javascript', pattern: '**/aura/**' }
     ]);

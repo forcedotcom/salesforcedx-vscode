@@ -13,12 +13,14 @@ import {
 import type * as ExtensionUtils from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import { FileChangePubSub } from 'salesforcedx-vscode-services/src/vscode/fileChangePubSub';
+import { FsServiceError } from 'salesforcedx-vscode-services/src/vscode/fsService';
 import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
 import { SettingsService } from 'salesforcedx-vscode-services/src/vscode/settingsService';
 import { type ExtensionContext, workspace } from 'vscode';
 import { URI } from 'vscode-uri';
 import { activate, deactivate } from '../../src';
-import { setupAuraProjects } from '../../src/projectSetup';
+import { discoverAuraProjects, writeAuraProjectConfiguration } from '../../src/projectSetup';
 import { getRuntime } from '../../src/services/extensionProvider';
 import { configureAuraPlugin } from '../../src/typescriptPlugin';
 import { runTest } from '../runTest';
@@ -26,7 +28,7 @@ import { runTest } from '../runTest';
 vi.mock('@salesforce/effect-ext-utils', importOriginal =>
   importOriginal<typeof ExtensionUtils>().then(original => ({ ...original, buildAllServicesLayer: vi.fn() }))
 );
-vi.mock('../../src/projectSetup', () => ({ setupAuraProjects: vi.fn() }));
+vi.mock('../../src/projectSetup', () => ({ discoverAuraProjects: vi.fn(), writeAuraProjectConfiguration: vi.fn() }));
 vi.mock('../../src/typescriptPlugin', () => ({ configureAuraPlugin: vi.fn() }));
 
 describe('Aura activation failure resource ownership', () => {
@@ -35,14 +37,16 @@ describe('Aura activation failure resource ownership', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each([
-    { platform: 'node', crossOriginIsolated: true, cleanupFails: false },
-    { platform: 'web', crossOriginIsolated: false, cleanupFails: false },
-    { platform: 'web', crossOriginIsolated: true, cleanupFails: false },
-    { platform: 'node', crossOriginIsolated: true, cleanupFails: true }
-  ])(
-    'cleans up failed activation and permits retry on $platform (COI=$crossOriginIsolated, cleanupFails=$cleanupFails)',
-    ({ platform, crossOriginIsolated, cleanupFails }) =>
+  it.each(
+    [
+      { platform: 'node', crossOriginIsolated: true, cleanupFails: false },
+      { platform: 'web', crossOriginIsolated: false, cleanupFails: false },
+      { platform: 'web', crossOriginIsolated: true, cleanupFails: false },
+      { platform: 'node', crossOriginIsolated: true, cleanupFails: true }
+    ].flatMap(testCase => [false, true].map(writeFails => ({ ...testCase, writeFails })))
+  )(
+    'cleans up failed activation and permits retry on $platform (COI=$crossOriginIsolated, cleanupFails=$cleanupFails, writeFails=$writeFails)',
+    ({ platform, crossOriginIsolated, cleanupFails, writeFails }) =>
       runTest(
         Effect.gen(function* () {
           vi.stubEnv('ESBUILD_PLATFORM', platform);
@@ -68,12 +72,14 @@ describe('Aura activation failure resource ownership', () => {
           );
           const api = {
             services: {
+              FileChangePubSub,
               ChannelService,
               SettingsService,
               registerCommandWithRuntime
             }
           } as unknown as SalesforceVSCodeServicesApi;
           const layer = Layer.mergeAll(
+            FileChangePubSub.Default,
             Layer.succeed(ExtensionProviderService, { getServicesApi: Effect.succeed(api) }),
             Layer.succeed(ChannelService, new ChannelService({ appendToChannel } as unknown as ChannelService)),
             Layer.succeed(
@@ -85,9 +91,22 @@ describe('Aura activation failure resource ownership', () => {
           vi.mocked(buildAllServicesLayer).mockReturnValue(
             layer as unknown as ReturnType<typeof buildAllServicesLayer>
           );
-          vi.mocked(setupAuraProjects).mockReturnValue(
+          vi.mocked(writeAuraProjectConfiguration).mockReturnValue(
+            writeFails
+              ? Effect.fail(
+                  new FsServiceError({
+                    message: 'read-only project',
+                    cause: new Error('read-only project'),
+                    function: 'safeWriteFile',
+                    filePath: '/project/aura/jsconfig.json'
+                  })
+                )
+              : Effect.void
+          );
+          vi.mocked(discoverAuraProjects).mockReturnValue(
             Effect.succeed({
               auraNamespaceRootUris: [],
+              auraNamespaceRoots: [],
               get workspaceType() {
                 return failWorkspaceType();
               }
@@ -120,7 +139,9 @@ describe('Aura activation failure resource ownership', () => {
           expect(subscriptionDisposed).toHaveBeenCalledOnce();
           expect(configureAuraPlugin).toHaveBeenCalledTimes(2);
           expect(configureAuraPlugin).toHaveBeenLastCalledWith([], platform === 'web');
-          expect(appendToChannel).toHaveBeenCalledTimes(platform === 'web' ? 1 : 0);
+          expect(appendToChannel).toHaveBeenCalledTimes(Number(platform === 'web') + Number(writeFails));
+          if (writeFails)
+            expect(appendToChannel).toHaveBeenCalledWith(expect.stringContaining('language roots remain available'));
           if (platform === 'web') {
             expect(appendToChannel).toHaveBeenCalledWith(
               expect.stringContaining(crossOriginIsolated ? 'project-wide' : 'cross-origin-isolated')

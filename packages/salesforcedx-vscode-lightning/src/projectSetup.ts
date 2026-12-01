@@ -6,6 +6,7 @@
  */
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { AuraMarkupConfiguration } from '@salesforce/salesforcedx-aura-language-server/configuration';
 import { relativePath } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
@@ -18,29 +19,41 @@ import { type URI, Utils } from 'vscode-uri';
 const ProjectConfig = Schema.Struct({ packageDirectories: Schema.Struct({ path: Schema.String }).pipe(Schema.Array) });
 const MissingFile = Schema.Struct({ code: Schema.Literal('FileNotFound') });
 
-export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (extensionUri: URI) {
+const readOptional = Effect.fn('aura:readOptional')(function* (uri: URI) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fs = yield* api.services.FsService;
-  const readOptional = (uri: URI) =>
-    fs.readFile(uri).pipe(
-      Effect.map(Option.some),
-      Effect.catchTag('FsServiceError', error =>
-        Schema.is(MissingFile)(error.cause) ? Effect.succeed(Option.none<string>()) : Effect.fail(error)
-      )
-    );
-  const project = yield* api.services.ProjectService;
-  const channel = yield* api.services.ChannelService;
+  return yield* (yield* api.services.FsService).readFile(uri).pipe(
+    Effect.map(Option.some),
+    Effect.catchTag('FsServiceError', error =>
+      Schema.is(MissingFile)(error.cause) ? Effect.succeed(Option.none<string>()) : Effect.fail(error)
+    )
+  );
+});
+
+const auraProjectServices = ExtensionProviderService.pipe(
+  Effect.flatMap(provider => provider.getServicesApi),
+  Effect.flatMap(api =>
+    Effect.all({
+      fs: api.services.FsService,
+      project: api.services.ProjectService,
+      channel: api.services.ChannelService
+    })
+  )
+);
+
+export const discoverAuraProjects = Effect.fn('aura:discoverProjects')(function* () {
+  const { fs, project, channel } = yield* auraProjectServices;
   const folders = workspace.workspaceFolders ?? [];
-  const packageSearchRootUris = yield* Effect.forEach(folders, folder =>
+  const packageDirectoriesByFolder = yield* Effect.forEach(folders, folder =>
     readOptional(Utils.joinPath(folder.uri, 'sfdx-project.json')).pipe(
       Effect.flatMap(content =>
         Option.match(content, {
-          onNone: () => Effect.succeed([folder.uri]),
+          onNone: () => Effect.succeed({ uris: [folder.uri], isSalesforce: false }),
           onSome: text =>
             Schema.decodeUnknown(Schema.parseJson(ProjectConfig))(text).pipe(
-              Effect.map(config =>
-                config.packageDirectories.map(directory => Utils.resolvePath(folder.uri, directory.path))
-              )
+              Effect.map(config => ({
+                uris: config.packageDirectories.map(directory => Utils.resolvePath(folder.uri, directory.path)),
+                isSalesforce: true
+              }))
             )
         })
       ),
@@ -51,8 +64,12 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
       )
     )
   );
-  const markupFileUris = yield* Effect.forEach(packageSearchRootUris.flat(), folder =>
-    fs.findFiles(new RelativePattern(folder, '**/{aura/*,components/*/*}/*.{cmp,app,intf,evt,design,auradoc,tokens}'))
+  const markupFileUris = yield* Effect.forEach(
+    packageDirectoriesByFolder.flatMap(folder => folder.uris),
+    folder =>
+      fs.findFiles(
+        new RelativePattern(folder, '**/{aura/*,components/*/*}/*.{cmp,app,intf,evt,design,auradoc,tokens,js}')
+      )
   );
   const auraNamespaceRootUris = [
     ...new Map(
@@ -68,7 +85,7 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
     readOptional(Utils.joinPath(folder.uri, 'workspace-user.xml'))
   );
   const workspaceType = Match.value({
-    isSalesforce,
+    isSalesforce: isSalesforce || packageDirectoriesByFolder.some(folder => folder.isSalesforce),
     coreAll: coreMarkers.some(Option.isSome),
     hasRoots: auraNamespaceRootUris.length > 0
   }).pipe(
@@ -77,7 +94,26 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
     Match.when({ hasRoots: true }, () => 'CORE_PARTIAL' as const),
     Match.orElse(() => 'UNKNOWN' as const)
   );
-  if (auraNamespaceRootUris.length === 0) return { auraNamespaceRootUris, workspaceType };
+  const auraNamespaceRoots: AuraMarkupConfiguration['auraNamespaceRoots'] = auraNamespaceRootUris.map(uri =>
+    Object.freeze({
+      uri: uri.toString(),
+      namespace: Utils.basename(uri) === 'aura' ? 'c' : Utils.basename(uri)
+    })
+  );
+  return Object.freeze({
+    auraNamespaceRootUris: Object.freeze(auraNamespaceRootUris),
+    auraNamespaceRoots: Object.freeze(auraNamespaceRoots),
+    workspaceType
+  });
+});
+
+export const writeAuraProjectConfiguration = Effect.fn('aura:writeProjectConfiguration')(function* (
+  extensionUri: URI,
+  { auraNamespaceRootUris }: Effect.Effect.Success<ReturnType<typeof discoverAuraProjects>>
+) {
+  if (auraNamespaceRootUris.length === 0) return;
+  const { fs, project, channel } = yield* auraProjectServices;
+  const folders = workspace.workspaceFolders ?? [];
   const configure = Effect.gen(function* () {
     const stateFolder = yield* project.getStateFolder();
     const typings = yield* fs.readFile(Utils.joinPath(extensionUri, 'dist/resources/typings/aura.d.ts'));
@@ -118,7 +154,7 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
           return;
         }
         const generated = yield* Schema.encode(Schema.parseJson(Schema.Unknown))({
-          compilerOptions: { allowJs: true, checkJs: true, noEmit: true },
+          compilerOptions: { allowJs: true, checkJs: true, noImplicitAny: false, noEmit: true },
           include: ['**/*.js', relative]
         });
         const oldGlobals = yield* readOptional(globalDeclaration);
@@ -131,5 +167,10 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
   yield* configure.pipe(
     Effect.tapError(error => channel.appendToChannel(`Aura JavaScript project setup failed: ${String(error)}`))
   );
-  return { auraNamespaceRootUris, workspaceType };
+});
+
+export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (extensionUri: URI) {
+  const discovered = yield* discoverAuraProjects();
+  yield* writeAuraProjectConfiguration(extensionUri, discovered);
+  return discovered;
 });

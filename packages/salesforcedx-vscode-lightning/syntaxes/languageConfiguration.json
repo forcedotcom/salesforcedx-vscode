@@ -1,0 +1,20 @@
+{
+  "comments": { "blockComment": ["<!--", "-->"] },
+  "brackets": [
+    ["<!--", "-->"],
+    ["<", ">"],
+    ["{", "}"],
+    ["(", ")"]
+  ],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"" },
+    { "open": "'", "close": "'" },
+    { "open": "<!--", "close": "-->" }
+  ],
+  "indentationRules": {
+    "increaseIndentPattern": "<(?!\\/|!)([\\w:.-]+)(?:\\s[^>]*)?(?<!\\/)>(?!.*<\\/\\1>)",
+    "decreaseIndentPattern": "^\\s*<\\/"
+  }
+}
