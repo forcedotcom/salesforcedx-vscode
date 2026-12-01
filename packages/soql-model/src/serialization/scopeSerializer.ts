@@ -131,8 +131,8 @@ const writeQuery = (writer: Writer, query: Query, base: ScopeAddress, indent: nu
   const select = query.select;
   if (select && isSelectExprs(select)) {
     const address = [...base, { clause: 'select' }] as const;
+    writer.write(`${padding}SELECT\n`);
     writer.scoped(address, () => {
-      writer.write(`${padding}SELECT\n`);
       select.selectExpressions.forEach((expression, index) => {
         writer.write(`${' '.repeat(indent + 2)}`);
         writeSelectExpression(writer, expression, [...address, { selectItem: index }], indent + 2);
@@ -159,6 +159,6 @@ const writeQuery = (writer: Writer, query: Query, base: ScopeAddress, indent: nu
 /** Canonical, scope-aligned SOQL text plus model-owned address ranges for navigation. */
 export const serializeScopeFormattedQuery = (query: Query): ScopeFormattedQuery => {
   const writer = makeWriter();
-  writeQuery(writer, query, [], 0);
+  writer.scoped([], () => writeQuery(writer, query, [], 0));
   return { text: writer.text.trimEnd(), spans: writer.spans };
 };

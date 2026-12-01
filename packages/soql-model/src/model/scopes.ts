@@ -42,6 +42,7 @@ export type ScopeSegment =
 export type ScopeAddress = readonly ScopeSegment[];
 
 export type ScopeKind =
+  | 'query'
   | 'fieldList'
   | 'selectItem'
   | 'from'
@@ -147,7 +148,7 @@ const scopesForSelectItem = (expression: SelectExprs['selectExpressions'][number
 };
 
 const scopesForQuery = (query: Query, base: ScopeAddress): Scope[] => {
-  const scopes: Scope[] = [];
+  const scopes: Scope[] = [{ address: base, kind: 'query' }];
 
   if (query.select && isSelectExprs(query.select)) {
     const selectAddress: ScopeAddress = [...base, { clause: 'select' }];
@@ -211,7 +212,8 @@ const resolveConditionTarget = (
 
 const resolveQueryTarget = (query: Query, address: ScopeAddress): ResolvedTarget | undefined => {
   const [segment, ...remaining] = address;
-  if (segment === undefined || !('clause' in segment)) return undefined;
+  if (segment === undefined) return { query, target: query };
+  if (!('clause' in segment)) return undefined;
 
   if (segment.clause === 'select' && query.select && isSelectExprs(query.select)) {
     const [selectItem, ...afterSelectItem] = remaining;

@@ -17,6 +17,8 @@ describe('SoqlScopes', () => {
     });
     const scopes = SoqlScopes.collectScopes(query);
 
+    expect(scopes[0]).toEqual({ address: [], kind: 'query' });
+
     const selectItems = SoqlScopes.childScopes(query, [{ clause: 'select' }]).filter(
       scope => scope.kind === 'selectItem'
     );
@@ -39,15 +41,17 @@ describe('SoqlScopes', () => {
     expect(resolution?.scope).toEqual(subquery);
     expect(resolution?.target).toBe(resolution?.query);
     expect(resolution?.query.from?.sobjectName).toBe('Case');
+    expect(SoqlScopes.resolve(query, [])?.target).toBe(query);
   });
 
   it('models a flat conjunction group with its members', () => {
     const query = deserialize("SELECT Id FROM Account WHERE Name = 'A' AND Industry = 'Tech'", {
       preserveComplexWhereGroups: true
     });
-    const where = SoqlScopes.collectScopes(query).filter(
-      scope => 'clause' in scope.address[0] && scope.address[0].clause === 'where'
-    );
+    const where = SoqlScopes.collectScopes(query).filter(scope => {
+      const firstSegment = scope.address[0];
+      return firstSegment !== undefined && 'clause' in firstSegment && firstSegment.clause === 'where';
+    });
     expect(kindsAt(where)).toEqual(['conjunctionGroup', 'condition', 'condition']);
     expect(where[0].conjunction).toBe('AND');
   });

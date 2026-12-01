@@ -26,6 +26,9 @@ describe('serializeScopeFormattedQuery', () => {
   ),
   Name
 FROM Account`);
+    const querySpan = formatted.spans.find(span => span.address.length === 0);
+    expect(querySpan).toBeDefined();
+    expect(spanText(formatted.text, querySpan!.range.start, querySpan!.range.end)).toBe(formatted.text);
 
     const subquery = formatted.spans.find(
       span =>
