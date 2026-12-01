@@ -28,6 +28,7 @@ export {
 export { SoqlModelUtils } from './model/util';
 
 export { FieldCompareConditionImpl } from './model/impl/fieldCompareConditionImpl';
+export { AndOrConditionImpl } from './model/impl/andOrConditionImpl';
 export { FieldRefImpl } from './model/impl/fieldRefImpl';
 export { FieldSelectionImpl } from './model/impl/fieldSelectionImpl';
 export { FromImpl } from './model/impl/fromImpl';
@@ -39,6 +40,8 @@ export { LimitImpl } from './model/impl/limitImpl';
 export { LiteralImpl } from './model/impl/literalImpl';
 export { OrderByExpressionImpl } from './model/impl/orderByExpressionImpl';
 export { OrderByImpl } from './model/impl/orderByImpl';
+export { NestedConditionImpl } from './model/impl/nestedConditionImpl';
+export { NotConditionImpl } from './model/impl/notConditionImpl';
 export { QueryImpl } from './model/impl/queryImpl';
 export { SelectCountImpl } from './model/impl/selectCountImpl';
 export { SelectExprsImpl } from './model/impl/selectExprsImpl';
