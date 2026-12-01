@@ -2,6 +2,10 @@
 .vscode-test/**
 .wireit/**
 node_modules
+# VS Code loads this bundled TypeScript plugin from node_modules in both hosts.
+!node_modules/@salesforce/aura-typescript-plugin/package.json
+!node_modules/@salesforce/aura-typescript-plugin/dist/*.cjs
+!node_modules/@salesforce/aura-typescript-plugin/dist/*.mjs
 .vscode-test-web/**
 out/**
 **/*.node

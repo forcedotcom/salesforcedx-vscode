@@ -260,7 +260,7 @@
       "output": []
     },
     "lint:scripts": {
-      "command": "eslint --color \"scripts/*.mts\" \"scripts/aura/**/*.{mts,ts}\" --ignore-pattern scripts/categoryApprove.mts \".github/actions/validate-issue/src/*.ts\" \"packages/{salesforcedx-lightning-lsp-common,salesforcedx-aura-language-server,salesforcedx-lwc-language-server}/scripts/*.mts\"",
+      "command": "eslint --color \"scripts/*.mts\" \"scripts/aura/**/*.{mts,ts}\" \"scripts/shared/packageExtension*.{mts,ts}\" scripts/shared/vsceCommand.mts --ignore-pattern scripts/categoryApprove.mts \".github/actions/validate-issue/src/*.ts\" \"packages/{salesforcedx-lightning-lsp-common,salesforcedx-aura-language-server,salesforcedx-lwc-language-server}/scripts/*.mts\"",
       "dependencies": [
         "./packages/eslint-local-rules:compile"
       ],
@@ -659,7 +659,7 @@
       ]
     },
     "check:effect-diagnostics:scripts": {
-      "command": "node scripts/effect-diagnostics.mjs scripts/manualTestPlan",
+      "command": "node scripts/effect-diagnostics.mjs scripts/manualTestPlan && node scripts/effect-diagnostics.mjs scripts/shared",
       "dependencies": [
         "./packages/effect-octokit:compile",
         "./packages/salesforcedx-utils:compile"
@@ -669,7 +669,10 @@
         "scripts/effect-diagnostics.mjs",
         "scripts/tsconfig.native.json",
         "scripts/manualTestPlan/tsconfig.json",
-        "scripts/manualTestPlan/**/*.mts"
+        "scripts/manualTestPlan/**/*.mts",
+        "scripts/shared/packageExtension*.{mts,ts}",
+        "scripts/shared/vsceCommand.mts",
+        "scripts/shared/tsconfig.json"
       ],
       "output": []
     },

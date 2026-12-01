@@ -260,12 +260,15 @@
       ]
     },
     "vscode:package": {
-      "command": "cd ../.. && node scripts/aura/packageAuraVsix.mts",
+      "command": "node ../../scripts/vsceBundledExtension.mts",
       "dependencies": [
         "vscode:bundle"
       ],
       "files": [
-        "../../scripts/aura/packageAuraVsix.mts",
+        "../../scripts/vsceBundledExtension.mts",
+        "../../scripts/shared/*.mts",
+        "../aura-typescript-plugin/package.json",
+        "../aura-typescript-plugin/dist/**",
         "../../scripts/aura/tsconfig.json",
         "package.json",
         "package.nls*.json",
@@ -278,12 +281,15 @@
       ]
     },
     "vscode:package:prerelease": {
-      "command": "cd ../.. && node scripts/aura/packageAuraVsix.mts --pre-release",
+      "command": "node ../../scripts/vsceBundledExtension.mts",
       "dependencies": [
         "vscode:bundle"
       ],
       "files": [
-        "../../scripts/aura/packageAuraVsix.mts",
+        "../../scripts/vsceBundledExtension.mts",
+        "../../scripts/shared/*.mts",
+        "../aura-typescript-plugin/package.json",
+        "../aura-typescript-plugin/dist/**",
         "../../scripts/aura/tsconfig.json",
         "package.json",
         "package.nls*.json",
@@ -310,13 +316,40 @@
         "test/tsconfig.json",
         "test/auraDeclarations/**/tsconfig.json",
         "src/resources/typings/*.d.ts",
-        "../../scripts/aura/packageAuraVsix.mts",
+        "../../scripts/vsceBundledExtension.mts",
+        "../../scripts/shared/*.mts",
         "../../scripts/aura/productionAuraHost.mts",
         "../../scripts/aura/processPolyfill.test.ts",
         "../../scripts/aura/tsconfig.json"
       ],
       "output": []
     }
+  },
+  "packaging": {
+    "assets": [
+      "dist",
+      "images",
+      "syntaxes",
+      "LICENSE.txt",
+      "README.md",
+      "OSSREADME.json",
+      "package.nls.json",
+      "package.nls.ja.json",
+      ".vscodeignore"
+    ],
+    "packageUpdates": {
+      "scripts": {},
+      "devDependencies": {},
+      "dependencies": {}
+    },
+    "bundledLocalPackages": [
+      {
+        "directory": "../aura-typescript-plugin",
+        "assets": [
+          "dist"
+        ]
+      }
+    ]
   },
   "contributes": {
     "typescriptServerPlugins": [

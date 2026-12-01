@@ -7,10 +7,7 @@
 import { nodeConfig, nodeEsmConfig } from '../../scripts/bundling/node.mjs';
 import { commonConfigBrowser } from '../../scripts/bundling/web.mjs';
 import { build } from 'esbuild';
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
-
-// Remove generated assets left by the retired legacy VSIX build.
-await rm('tern', { recursive: true, force: true });
+import { cp, mkdir, writeFile } from 'node:fs/promises';
 
 const node = await build({
   ...nodeEsmConfig,

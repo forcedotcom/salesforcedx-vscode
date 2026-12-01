@@ -15,7 +15,7 @@ const VsceManifest = Schema.parseJson(Schema.Struct({ bin: Schema.Struct({ vsce:
 // Run the package's JavaScript executable with Node, not a platform-specific package-manager shim.
 export const vsceCommand = Effect.fn('vsceCommand')(function* (
   args: readonly string[],
-  manifestUrl = new URL(import.meta.resolve('@vscode/vsce/package.json'))
+  manifestUrl: URL = new URL(import.meta.resolve('@vscode/vsce/package.json'))
 ) {
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;

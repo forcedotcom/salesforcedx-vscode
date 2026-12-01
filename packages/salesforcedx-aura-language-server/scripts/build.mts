@@ -11,9 +11,6 @@ import * as Effect from 'effect/Effect';
 
 const copyMarkupMetadata = Effect.fn('Aura.copyMarkupMetadata')(function* () {
   const fs = yield* FileSystem.FileSystem;
-  yield* Effect.forEach(['out/src/tern', 'out/src/tern-server'], directory =>
-    fs.remove(directory, { recursive: true, force: true })
-  );
   yield* fs.makeDirectory('out/src/resources', { recursive: true });
   yield* Effect.forEach(['aura-standard.json', 'transformed-aura-system.json'], file =>
     fs.copyFile(`src/resources/${file}`, `out/src/resources/${file}`)

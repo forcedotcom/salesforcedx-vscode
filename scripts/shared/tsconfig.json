@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.native.json",
+  "include": ["packageExtension.mts", "vsceCommand.mts", "packageExtension.test.mts"]
+}

@@ -13,7 +13,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { fileURLToPath } from 'node:url';
-import { vsceCommand } from './vsceCommand.mts';
+import { vsceCommand } from '../shared/vsceCommand.mts';
 
 it('starts the installed VSCE JavaScript CLI with Node', () =>
   Layer.build(NodeContext.layer).pipe(
