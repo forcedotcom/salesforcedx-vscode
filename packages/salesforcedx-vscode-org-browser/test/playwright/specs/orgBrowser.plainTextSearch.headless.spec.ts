@@ -48,7 +48,7 @@ test('Org Browser retains an expanded custom object when a plain search matches 
   // Ancestors and Email already existed before filtering; wait for the filtered children to commit first.
   await expect(fields.filter({ hasText: 'Email__c' })).toHaveAttribute('aria-setsize', '1');
   await expect(fields.filter({ hasText: /Mobile_Phone__c|Phone__c|Picture__c/ })).toHaveCount(0);
-  await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /CustomObject/i, level: 1 })).toBeVisible();
+  await expect(customObjects).toBeVisible();
   await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /Broker__c/i, level: 2 })).toBeVisible();
   await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /Email/i, level: 3 })).toBeVisible();
 });

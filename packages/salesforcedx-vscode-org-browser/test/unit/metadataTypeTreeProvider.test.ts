@@ -7,8 +7,17 @@
 import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
-import { OrgMetadataCatalog, type OrgMetadataCatalogEntry } from '@salesforce/vscode-services/v2';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import {
+  DefaultOrgInfoSchema,
+  OrgMetadataCatalog,
+  TargetOrgRef,
+  type OrgMetadataCatalogEntry
+} from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
+import { disposeOrgBrowserRuntime, setAllServicesLayer } from '../../src/services/extensionProvider';
 import {
   MetadataTypeTreeProvider,
   passesTypeFilter,
@@ -297,6 +306,50 @@ describe('matchesGlobalSearch', () => {
 });
 
 describe('loaded-results global search', () => {
+  beforeEach(disposeOrgBrowserRuntime);
+  afterEach(disposeOrgBrowserRuntime);
+
+  it('uses only cached root and child projections and returns only matching Broker fields', async () => {
+    const provider = new MetadataTypeTreeProvider();
+    provider.setTextFilter(undefined, 'Email');
+    const getChildren = vi.fn(
+      (reference: { type?: string; fullName?: string } = {}, options?: { consistency?: string }) => {
+        expect(options).toEqual({ consistency: 'cache-only' });
+        const entries = !reference.type
+          ? [{ kind: 'type', reference: { type: 'CustomObject' }, inOrg: true }]
+          : !reference.fullName
+            ? [{ kind: 'component', reference: { type: 'CustomObject', fullName: 'Broker__c' }, inOrg: true }]
+            : [
+                { kind: 'component', reference: { type: 'CustomField', fullName: 'Broker__c.Email__c' }, inOrg: true },
+                { kind: 'component', reference: { type: 'CustomField', fullName: 'Broker__c.Phone__c' }, inOrg: true }
+              ];
+        return Effect.succeed(entries as OrgMetadataCatalogEntry[]);
+      }
+    );
+    const api = { v2: { services: { OrgMetadataCatalog, TargetOrgRef } } } as unknown as SalesforceVSCodeServicesApiV2;
+    setAllServicesLayer(
+      Layer.mergeAll(
+        Layer.succeed(ExtensionProviderService, {
+          getServicesApi: Effect.succeed(api)
+        } as unknown as ExtensionProviderService['Service']),
+        Layer.succeed(OrgMetadataCatalog, { getChildren } as unknown as OrgMetadataCatalog['Service']),
+        Layer.effect(
+          TargetOrgRef,
+          SubscriptionRef.make(Schema.decodeUnknownSync(DefaultOrgInfoSchema)({ orgId: '00D000000000001AAA' }))
+        )
+      ) as Parameters<typeof setAllServicesLayer>[0]
+    );
+
+    const roots = await provider.getChildren();
+    const objects = await provider.getChildren(roots[0]);
+    const fields = await provider.getChildren(objects[0]);
+
+    expect(roots.map(node => node.xmlName)).toEqual(['CustomObject']);
+    expect(objects.map(node => node.componentName)).toEqual(['Broker__c']);
+    expect(fields.map(node => node.componentName)).toEqual(['Broker__c.Email__c']);
+    expect(getChildren).toHaveBeenCalledTimes(6);
+  });
+
   it('keeps a type with a cached matching custom field without fetching other types', async () => {
     const provider = new MetadataTypeTreeProvider();
     provider.setTextFilter(undefined, 'Email');
@@ -304,10 +357,12 @@ describe('loaded-results global search', () => {
       expect(options).toEqual({ consistency: 'cache-only' });
       if (reference.type === 'CustomObject' && !reference.fullName)
         return Effect.succeed([
-          { kind: 'component', reference: { type: 'CustomObject', fullName: 'Broker__c' }, inOrg: true }
+          { kind: 'component', reference: { type: 'CustomObject', fullName: 'Broker__c' }, inOrg: true },
+          { kind: 'component', reference: { type: 'CustomObject', fullName: 'Property__c' }, inOrg: true }
         ] as OrgMetadataCatalogEntry[]);
       if (reference.type === 'CustomObject' && reference.fullName === 'Broker__c')
         return Effect.succeed([
+          { kind: 'component', reference: { type: 'CustomField', fullName: 'Broker__c.Phone__c' }, inOrg: true },
           { kind: 'component', reference: { type: 'CustomField', fullName: 'Broker__c.Email__c' }, inOrg: true }
         ] as OrgMetadataCatalogEntry[]);
       return Effect.succeed([] as OrgMetadataCatalogEntry[]);
@@ -324,6 +379,11 @@ describe('loaded-results global search', () => {
 
     expect(result.map(node => node.xmlName)).toEqual(['CustomObject']);
     expect(getChildren).toHaveBeenCalledTimes(3);
+    expect(getChildren).not.toHaveBeenCalledWith(
+      expect.objectContaining({ fullName: 'Property__c' }),
+      expect.anything()
+    );
+    expect(getChildren).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'CustomField' }), expect.anything());
   });
 });
 

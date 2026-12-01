@@ -386,33 +386,17 @@ type Catalog = OrgMetadataCatalogService;
 const retainMatchingSubtree: (
   node: OrgBrowserTreeItem,
   provider: MetadataTypeTreeProvider,
-  catalog: Catalog,
-  consistency?: 'cache-only',
-  descendantsCacheOnly?: boolean
+  catalog: Catalog
 ) => Effect.Effect<boolean, Effect.Error<ReturnType<typeof loadVisibleChildren>>, never> = Effect.fn(
   'retainMatchingSubtree'
-)(function* (
-  node: OrgBrowserTreeItem,
-  provider: MetadataTypeTreeProvider,
-  catalog: Catalog,
-  consistency?: 'cache-only',
-  descendantsCacheOnly = false
-) {
+)(function* (node: OrgBrowserTreeItem, provider: MetadataTypeTreeProvider, catalog: Catalog) {
   if (matchesGlobalSearch(node, provider)) return true;
-  const children = yield* loadVisibleChildren(node, provider, catalog, consistency);
-  const retained = yield* Effect.forEach(
-    children,
-    child =>
-      retainMatchingSubtree(
-        child,
-        provider,
-        catalog,
-        descendantsCacheOnly ? 'cache-only' : consistency,
-        descendantsCacheOnly
-      ).pipe(Effect.map(matches => (matches ? Option.some(child) : Option.none<OrgBrowserTreeItem>()))),
-    { concurrency: 10, discard: false }
-  ).pipe(Effect.map(Arr.getSomes));
-  return retained.length > 0;
+  // Components are leaves; only types, folders and custom objects can have descendants.
+  if (node.kind === 'component') return false;
+  const children = yield* loadVisibleChildren(node, provider, catalog, 'cache-only');
+  return yield* Effect.findFirst(children, child => retainMatchingSubtree(child, provider, catalog)).pipe(
+    Effect.map(Option.isSome)
+  );
 });
 
 /**
@@ -429,7 +413,7 @@ export const filterTypesWithMatchingComponents = Effect.fn('filterTypesWithMatch
   return yield* Effect.all(
     typeNodes.map(typeNode =>
       (isGlobalSearch(provider)
-        ? retainMatchingSubtree(typeNode, provider, catalog, 'cache-only', true)
+        ? retainMatchingSubtree(typeNode, provider, catalog)
         : provider
             .trackOrgRequest('Discovering org metadata', catalog.getChildren({ type: typeNode.xmlName }))
             .pipe(
@@ -484,7 +468,9 @@ const getChildrenOfTreeItem = (element: OrgBrowserTreeItem | undefined, provider
         return [];
       }
 
-      const typeEntries = yield* provider.trackOrgRequest('Discovering org metadata', orgMetadataCatalog.getChildren());
+      const typeEntries = yield* isGlobalSearch(provider)
+        ? orgMetadataCatalog.getChildren({}, { consistency: 'cache-only' })
+        : provider.trackOrgRequest('Discovering org metadata', orgMetadataCatalog.getChildren());
       const allNodes = typeEntries
         .flatMap(entry =>
           entry.kind === 'type' && entry.reference.type ? [provider.getTypeNode(entry.reference.type)] : []
@@ -522,7 +508,7 @@ const getChildrenOfTreeItem = (element: OrgBrowserTreeItem | undefined, provider
         : yield* Effect.forEach(
             unfilteredChildren,
             child =>
-              retainMatchingSubtree(child, provider, orgMetadataCatalog, 'cache-only', true).pipe(
+              retainMatchingSubtree(child, provider, orgMetadataCatalog).pipe(
                 Effect.map(matches => (matches ? Option.some(child) : Option.none<OrgBrowserTreeItem>()))
               ),
             { concurrency: 10, discard: false }
