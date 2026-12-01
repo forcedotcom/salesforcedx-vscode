@@ -30,9 +30,7 @@ export const messages = {
   apex_trigger_builtin_templates_label: 'Built-In Templates',
   apex_trigger_custom_templates_label: 'Custom Templates',
   apex_generate_trigger_success: 'Apex trigger created successfully',
-  create_script_name_empty_error: 'Script name cannot be empty',
-  create_script_name_format_error: 'Name must start with a letter and contain only letters, numbers, and underscores',
-  create_script_name_prompt: 'Enter script name',
+  create_script_error: 'Could not create the anonymous Apex script at %s.',
   log_get_no_logs: 'No Apex debug logs found',
   log_get_pick_log: 'Select an Apex debug log to open',
   log_get_size_bytes: '%s B',
@@ -89,9 +87,7 @@ export const messages = {
   exec_anon_runtime_unknown: 'Anonymous Apex threw an unhandled exception.',
   exec_anon_progress_title: 'Executing anonymous Apex...',
   exec_anon_success: 'Anonymous Apex executed successfully',
-  open_log: 'Open Log',
-  create_script_output_dir_prompt: 'Select the target directory',
-  create_script_output_dir_default_description: '(default)'
+  open_log: 'Open Log'
 } as const;
 
 export type MessageKey = keyof typeof messages;

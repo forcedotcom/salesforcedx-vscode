@@ -18,7 +18,6 @@ import {
   executeCommandWithCommandPalette,
   expectProblemsCountAtLeast,
   NOTIFICATION_LIST_ITEM,
-  QUICK_INPUT_WIDGET,
   resetContainerWorkbench,
   saveScreenshot,
   selectAll,
@@ -30,7 +29,6 @@ import {
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForOutputChannelText,
-  waitForQuickInputFirstOption,
   waitForVSCodeWorkbench
 } from '@salesforce/playwright-vscode-ext';
 
@@ -39,7 +37,7 @@ import { isContainer, test } from '../fixtures';
 
 const APEX_LOG_CHANNEL = 'Salesforce Apex Log';
 // Target the `.apex` editor by URI: "Open Log" opens a second editor (debug.log)
-const APEX_EDITOR = `${EDITOR_WITH_URI}[data-uri$=".apex"]`;
+const APEX_EDITOR = `${EDITOR_WITH_URI}[data-uri$="/scripts/apex/anonymous.apex"]`;
 
 // Applies to fixtures (e.g. launching VS Code); inner test.setTimeout runs too late for page setup.
 test.describe.configure({ timeout: 300_000 });
@@ -67,7 +65,6 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
-  const scriptName = `AnonTest${Date.now()}`;
   const editor = page.locator(APEX_EDITOR).first();
   const successNotification = page
     .locator(NOTIFICATION_LIST_ITEM)
@@ -82,32 +79,10 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await ensureSecondarySideBarHidden(page);
   });
 
-  await test.step('cancel anonymous Apex script creation', async () => {
+  await test.step('open anonymous Apex script via command palette', async () => {
     await verifyCommandExists(page, packageNls['apexLog.command.createAnonymousApexScript'], 120_000);
     await executeCommandWithCommandPalette(page, packageNls['apexLog.command.createAnonymousApexScript']);
-    const quickInput = page.locator(QUICK_INPUT_WIDGET);
-    await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
-    await quickInput.getByText(/Enter script name/i).waitFor({ state: 'visible', timeout: 15_000 });
-    await page.keyboard.press('Escape');
-    await expect(quickInput).not.toBeVisible({ timeout: 5000 });
-    await expect(page.locator(TAB).filter({ hasText: new RegExp(`${scriptName}\\.apex$`) })).not.toBeVisible();
-  });
-
-  await test.step('create anonymous apex script via command palette', async () => {
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.createAnonymousApexScript']);
-    const quickInput = page.locator(QUICK_INPUT_WIDGET);
-    await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
-    await quickInput.getByText(/Enter script name/i).waitFor({ state: 'visible', timeout: 15_000 });
-    const quickInputText = quickInput.locator('input.input').first();
-    await quickInputText.waitFor({ state: 'visible', timeout: 5000 });
-    await quickInputText.fill(`  ${scriptName}  `);
-    await page.keyboard.press('Enter');
-    await waitForQuickInputFirstOption(page);
-    await page.keyboard.press('Enter');
     await editor.waitFor({ state: 'visible', timeout: 30_000 });
-    await expect(page.locator(TAB).filter({ hasText: new RegExp(`${scriptName}\\.apex$`) })).toBeVisible({
-      timeout: 5000
-    });
     await saveScreenshot(page, 'create-script.apex-opened.png');
   });
 

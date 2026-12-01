@@ -10,7 +10,6 @@ import {
   clearOutputChannel,
   closeAllEditors,
   continueDebugSession,
-  createAndOpenApexScript,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
@@ -18,6 +17,7 @@ import {
   executeCommandWithCommandPalette,
   hidePanel,
   NOTIFICATION_LIST_ITEM,
+  openAnonymousApexScript,
   openFileByName,
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
@@ -114,7 +114,6 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
   const uid = Date.now().toString(36);
   const exampleClass = `ExampleApexClass_${uid}`;
   const exampleTestClass = `ExampleApexClass_${uid}Test`;
-  const runScript = `RunExample_${uid}`;
   const orgOnlyClass = `OrgOnlyReplayClass_${uid}`;
 
   const exampleClassContent = [
@@ -295,7 +294,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
 
   await test.step('exec anon with editor contents', async () => {
     await clearApexLogChannel(page);
-    await createAndOpenApexScript(page, { name: runScript });
+    await openAnonymousApexScript(page, "System.debug('hello, world');");
     await executeCommandWithCommandPalette(page, apexLogNls['apexLog.command.executeDocument'] as string);
     await openExecAnonLog(page, 'step.exec-anon-document-done.png');
   });

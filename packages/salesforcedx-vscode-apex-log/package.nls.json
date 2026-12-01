@@ -1,7 +1,7 @@
 {
   "displayName": "Salesforce Apex Log",
   "description": "Execute anonymous Apex, retrieve Apex logs, and manage trace flags",
-  "apexLog.command.createAnonymousApexScript": "SFDX: Create Anonymous Apex Script",
+  "apexLog.command.createAnonymousApexScript": "SFDX: Open Anonymous Apex Script",
   "apex_generate_class_text": "SFDX: Create Apex Class",
   "apex_generate_trigger_text": "SFDX: Create Apex Trigger",
   "apexLog.command.logGet": "SFDX: Get Apex Debug Logs",
