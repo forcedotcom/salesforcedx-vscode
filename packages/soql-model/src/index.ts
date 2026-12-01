@@ -26,6 +26,8 @@ export {
   REASON_UNMODELED_GROUPBY
 } from './model/unmodeled';
 export { SoqlModelUtils } from './model/util';
+export { SoqlScopes } from './model/scopes';
+export type { Scope, ScopeAddress, ScopeKind, ScopeSegment } from './model/scopes';
 
 export { FieldCompareConditionImpl } from './model/impl/fieldCompareConditionImpl';
 export { AndOrConditionImpl } from './model/impl/andOrConditionImpl';

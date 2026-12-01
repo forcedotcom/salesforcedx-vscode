@@ -1,0 +1,61 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import { SoqlScopes, type Scope } from '../../../src/model/scopes';
+import { deserialize } from '../../../src/serialization/deserializer';
+
+const kindsAt = (scopes: readonly Scope[]): string[] => scopes.map(scope => scope.kind);
+
+describe('SoqlScopes', () => {
+  it('addresses a subquery in the middle of the field list without shifting sibling indexes', () => {
+    const query = deserialize('SELECT Id, (SELECT Id FROM Case), Name FROM Account', {
+      preserveNestedSelectExpressions: true
+    });
+    const scopes = SoqlScopes.collectScopes(query);
+
+    const selectItems = SoqlScopes.childScopes(query, [{ clause: 'select' }]).filter(
+      scope => scope.kind === 'selectItem'
+    );
+    expect(selectItems).toHaveLength(3);
+
+    const subquery = scopes.find(scope => scope.kind === 'subquery');
+    expect(subquery?.address).toEqual([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]);
+
+    const nameItem = selectItems[2];
+    expect(nameItem.address).toEqual([{ clause: 'select' }, { selectItem: 2 }]);
+
+    const innerFrom = scopes.find(
+      scope => scope.kind === 'from' && scope.address.length === 4 && 'subquery' in scope.address[2]
+    );
+    expect(innerFrom).toBeDefined();
+
+    expect(SoqlScopes.parentAddress(subquery!.address)).toEqual([{ clause: 'select' }, { selectItem: 1 }]);
+  });
+
+  it('models a flat conjunction group with its members', () => {
+    const query = deserialize("SELECT Id FROM Account WHERE Name = 'A' AND Industry = 'Tech'", {
+      preserveComplexWhereGroups: true
+    });
+    const where = SoqlScopes.collectScopes(query).filter(
+      scope => 'clause' in scope.address[0] && scope.address[0].clause === 'where'
+    );
+    expect(kindsAt(where)).toEqual(['conjunctionGroup', 'condition', 'condition']);
+    expect(where[0].conjunction).toBe('AND');
+  });
+
+  it('marks an explicit parenthesized OR group nested under an AND group', () => {
+    const query = deserialize("SELECT Id FROM Account WHERE Name = 'A' AND (Industry = 'Tech' OR Industry = 'Media')", {
+      preserveComplexWhereGroups: true
+    });
+    const scopes = SoqlScopes.collectScopes(query);
+    const groups = scopes.filter(scope => scope.kind === 'conjunctionGroup');
+    expect(groups).toHaveLength(2);
+    expect(groups[0].conjunction).toBe('AND');
+    expect(groups[1].conjunction).toBe('OR');
+    expect(groups[1].parenthesized).toBe(true);
+  });
+});
