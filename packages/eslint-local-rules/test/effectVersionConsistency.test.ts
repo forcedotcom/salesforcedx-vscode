@@ -57,7 +57,7 @@ describe('effect version consistency', () => {
         })
         .map(file => readJson(file).version)
     );
-    expect([...versions].sort()).toEqual(['3.22.4', '4.0.6']);
+    expect([...versions].sort()).toEqual(['3.22.5', '4.0.6']);
   }, 15_000);
 
   it('isolates Effect 4 to the OpenCode decisions package and its client', () => {
@@ -66,7 +66,7 @@ describe('effect version consistency', () => {
     const clientRequire = createRequire(
       path.join(REPO_ROOT, 'packages/opencode-decisions/node_modules/@opencode/client/package.json')
     );
-    expect(rootRequire('effect/package.json').version).toBe('3.22.4');
+    expect(rootRequire('effect/package.json').version).toBe('3.22.5');
     expect(decisionRequire('effect/package.json').version).toBe('4.0.6');
     expect(clientRequire.resolve('effect')).toBe(decisionRequire.resolve('effect'));
   });
