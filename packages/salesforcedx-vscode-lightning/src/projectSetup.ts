@@ -84,12 +84,7 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
     const globals = yield* fs.readFile(Utils.joinPath(extensionUri, 'dist/resources/typings/auraGlobals.d.ts'));
     yield* Effect.forEach(auraNamespaceRootUris, root =>
       Effect.gen(function* () {
-        const folder = folders.find(
-          candidate =>
-            root.scheme === candidate.uri.scheme &&
-            root.authority === candidate.uri.authority &&
-            root.path.startsWith(`${candidate.uri.path}/`)
-        );
+        const folder = workspace.getWorkspaceFolder(root);
         const declaration = Utils.joinPath(
           isNotUndefined(folder) && folder !== folders[0] ? Utils.joinPath(folder.uri, '.sfdx') : stateFolder,
           'typings/aura/aura.d.ts'

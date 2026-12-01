@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as EffectArray from 'effect/Array';
 import * as Option from 'effect/Option';
 import { isUndefined } from 'effect/Predicate';
 import type ts from 'typescript/lib/tsserverlibrary.js';
@@ -184,12 +185,10 @@ export const createSourceMapping = (virtualFiles: readonly AuraVirtualFile[]) =>
 };
 
 export const uniqueSpans = <A extends ts.DocumentSpan>(values: readonly A[]) =>
-  values.filter(
-    (value, index) =>
-      values.findIndex(
-        other =>
-          other.fileName === value.fileName &&
-          other.textSpan.start === value.textSpan.start &&
-          other.textSpan.length === value.textSpan.length
-      ) === index
+  EffectArray.dedupeWith(
+    values,
+    (value, other) =>
+      other.fileName === value.fileName &&
+      other.textSpan.start === value.textSpan.start &&
+      other.textSpan.length === value.textSpan.length
   );

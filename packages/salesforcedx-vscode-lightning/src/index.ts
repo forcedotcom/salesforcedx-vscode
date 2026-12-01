@@ -57,6 +57,8 @@ const activateCommands = Effect.fn('aura:activateCommands')(function* () {
   yield* register('sf.lightning.aura.rename', renameAuraCommand);
 });
 
+const closeResources = (): Promise<void> => getRuntime().runPromise(closeExtensionScope()).finally(disposeRuntime);
+
 export const activate = (context: ExtensionContext): Promise<void> => {
   setAllServicesLayer(buildAllServicesLayer(context, 'Aura Components'));
   return getRuntime()
@@ -64,7 +66,8 @@ export const activate = (context: ExtensionContext): Promise<void> => {
     .then(
       Exit.match({
         onSuccess: () => undefined,
-        onFailure: cause => disposeRuntime().then(() => cause.pipe(Effect.failCause, Effect.runPromise))
+        onFailure: cause =>
+          cause.pipe(Effect.failCause, Effect.ensuring(Effect.promise(closeResources)), Effect.runPromise)
       })
     );
 };
@@ -83,8 +86,9 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     'autodetect'
   );
   if (mode === 'off' || (workspace.workspaceFolders?.length ?? 0) === 0) return;
-  const webHost = 'crossOriginIsolated' in globalThis;
-  if (webHost && !globalThis.crossOriginIsolated) {
+  // Build-time platform literal, not runtime environment configuration (including in the callbacks below).
+  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  if (process.env.ESBUILD_PLATFORM === 'web' && !globalThis.crossOriginIsolated) {
     yield* channel.appendToChannel(
       'Aura JavaScript semantic support requires a cross-origin-isolated web host. Use a COI-enabled host or desktop VS Code. Aura markup remains available.'
     );
@@ -92,24 +96,30 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   const projectWide =
     workspace.getConfiguration().get<boolean>('js/ts.tsserver.web.projectWideIntellisense.enabled') ??
     workspace.getConfiguration().get<boolean>('typescript.tsserver.web.projectWideIntellisense.enabled');
-  if (webHost && globalThis.crossOriginIsolated && projectWide === false) {
+  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  if (process.env.ESBUILD_PLATFORM === 'web' && globalThis.crossOriginIsolated && projectWide === false) {
     yield* channel.appendToChannel(
       'Aura JavaScript semantic support requires web project-wide IntelliSense. Enable js/ts.tsserver.web.projectWideIntellisense.enabled (typescript.tsserver.web.projectWideIntellisense.enabled on older hosts). Aura markup remains available.'
     );
   }
   const projectSetup = yield* setupAuraProjects(URI.from(context.extensionUri));
-  yield* configureAuraPlugin(projectSetup.auraNamespaceRootUris, webHost).pipe(
+  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  yield* configureAuraPlugin(projectSetup.auraNamespaceRootUris, process.env.ESBUILD_PLATFORM === 'web').pipe(
     Effect.tapError(error => channel.appendToChannel(`Aura TypeScript plugin configuration failed: ${String(error)}`)),
     Effect.ignore
   );
   yield* Effect.addFinalizer(() =>
-    configureAuraPlugin([], webHost).pipe(
+    // @effect-diagnostics-next-line effect/processEnv:off
+    configureAuraPlugin([], process.env.ESBUILD_PLATFORM === 'web').pipe(
       Effect.tapError(error => channel.appendToChannel(`Aura TypeScript plugin cleanup failed: ${String(error)}`)),
       Effect.ignore
     )
   ).pipe(Scope.extend(scope));
   const refreshProjects = setupAuraProjects(URI.from(context.extensionUri)).pipe(
-    Effect.flatMap(updated => configureAuraPlugin(updated.auraNamespaceRootUris, webHost)),
+    Effect.flatMap(updated =>
+      // @effect-diagnostics-next-line effect/processEnv:off
+      configureAuraPlugin(updated.auraNamespaceRootUris, process.env.ESBUILD_PLATFORM === 'web')
+    ),
     Effect.tapError(error => channel.appendToChannel(`Aura project refresh failed: ${String(error)}`)),
     Effect.ignore
   );
@@ -161,5 +171,5 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
 
 export const deactivate = (): Promise<void> => {
   Console.log('Aura Components Extension Deactivated').pipe(Effect.runSync);
-  return getRuntime().runPromise(closeExtensionScope()).finally(disposeRuntime);
+  return closeResources();
 };

@@ -5,8 +5,7 @@
     "noEmit": true,
     "skipLibCheck": false,
     "types": [],
-    "lib": ["ES2022", "DOM"],
-    "target": "ES2022"
+    "lib": ["ES2024", "DOM"]
   },
   "files": ["../../src/resources/typings/auraGlobals.d.ts", "contracts.ts", "moduleContracts.ts"]
 }

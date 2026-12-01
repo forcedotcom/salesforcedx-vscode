@@ -14,14 +14,12 @@ await rm('tern', { recursive: true, force: true });
 
 const node = await build({
   ...nodeEsmConfig,
-  define: { ...nodeEsmConfig.define, AURA_BROWSER: 'false' },
   entryPoints: ['src/index.ts'],
   outdir: 'dist',
   metafile: true
 });
 const web = await build({
   ...commonConfigBrowser,
-  define: { ...commonConfigBrowser.define, AURA_BROWSER: 'true' },
   external: ['vscode'],
   entryPoints: ['src/index.ts'],
   outdir: 'dist/web',

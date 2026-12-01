@@ -6,7 +6,7 @@
  */
 import * as Option from 'effect/Option';
 import ts from 'typescript/lib/tsserverlibrary.js';
-import { createSourceMapping } from '../../src/mapping.js';
+import { createSourceMapping, uniqueSpans } from '../../src/mapping.js';
 import { createAuraVirtualFile, toSourceSpan } from '../../src/createAuraVirtualFile.js';
 import { controllerFile, controllerText, declarationsFile } from '../sessionHarness.js';
 
@@ -18,6 +18,19 @@ const mapping = createSourceMapping([virtualFile]);
 const copied = { start: virtualFile.generatedStart + 5, length: 3 };
 
 describe('strict contiguous UTF-16 reverse mapping', () => {
+  it('deduplicates file spans without changing first occurrence order or metadata', () => {
+    const first = { fileName: 'first.js', textSpan: { start: 1, length: 2 }, marker: 'first' };
+    const otherFile = { ...first, fileName: 'second.js' };
+    const otherStart = { ...first, textSpan: { start: 2, length: 2 } };
+    const otherLength = { ...first, textSpan: { start: 1, length: 3 } };
+    expect(uniqueSpans([first, otherFile, { ...first, marker: 'duplicate' }, otherStart, otherLength])).toEqual([
+      first,
+      otherFile,
+      otherStart,
+      otherLength
+    ]);
+  });
+
   it.each([
     { start: 0, length: 0 },
     { start: virtualFile.generatedStart - 1, length: 2 },

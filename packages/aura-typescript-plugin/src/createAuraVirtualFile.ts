@@ -96,7 +96,7 @@ export const createAuraVirtualFile =
       generatedStart: prefix.length,
       version,
       helperMemberNameSpans: fileName.endsWith('Helper.js')
-        ? object.properties.filter(typescript.isObjectLiteralElementLike).flatMap(property => {
+        ? object.properties.flatMap(property => {
             const name = property.name;
             return isNotUndefined(name)
               ? [{ start: name.getStart(source), length: name.end - name.getStart(source) }]

@@ -1,0 +1,130 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import {
+  buildAllServicesLayer,
+  ExtensionProviderService,
+  type SalesforceVSCodeServicesApi
+} from '@salesforce/effect-ext-utils';
+import type * as ExtensionUtils from '@salesforce/effect-ext-utils';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
+import { SettingsService } from 'salesforcedx-vscode-services/src/vscode/settingsService';
+import { type ExtensionContext, workspace } from 'vscode';
+import { URI } from 'vscode-uri';
+import { activate, deactivate } from '../../src';
+import { setupAuraProjects } from '../../src/projectSetup';
+import { getRuntime } from '../../src/services/extensionProvider';
+import { configureAuraPlugin } from '../../src/typescriptPlugin';
+import { runTest } from '../runTest';
+
+vi.mock('@salesforce/effect-ext-utils', importOriginal =>
+  importOriginal<typeof ExtensionUtils>().then(original => ({ ...original, buildAllServicesLayer: vi.fn() }))
+);
+vi.mock('../../src/projectSetup', () => ({ setupAuraProjects: vi.fn() }));
+vi.mock('../../src/typescriptPlugin', () => ({ configureAuraPlugin: vi.fn() }));
+
+describe('Aura activation failure resource ownership', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { platform: 'node', crossOriginIsolated: true },
+    { platform: 'web', crossOriginIsolated: false },
+    { platform: 'web', crossOriginIsolated: true }
+  ])(
+    'cleans up failed activation and permits retry on $platform (COI=$crossOriginIsolated)',
+    ({ platform, crossOriginIsolated }) =>
+      runTest(
+        Effect.gen(function* () {
+          vi.stubEnv('ESBUILD_PLATFORM', platform);
+          vi.stubGlobal('crossOriginIsolated', crossOriginIsolated);
+          const commandDisposed = vi.fn();
+          const subscriptionDisposed = vi.fn();
+          const sdkDisposed = vi.fn();
+          const appendToChannel = vi.fn(() => Effect.void);
+          const failWorkspaceType = vi.fn(() => 'UNKNOWN' as const);
+          const failure = new Error('activation failed after subscriptions were registered');
+          failWorkspaceType.mockImplementationOnce(() => {
+            throw failure;
+          });
+          const registerCommandWithRuntime = vi.fn(
+            (_runtime: ReturnType<typeof getRuntime>) => () =>
+              Effect.acquireRelease(Effect.void, () => Effect.sync(commandDisposed))
+          );
+          const api = {
+            services: {
+              ChannelService,
+              SettingsService,
+              registerCommandWithRuntime
+            }
+          } as unknown as SalesforceVSCodeServicesApi;
+          const layer = Layer.mergeAll(
+            Layer.succeed(ExtensionProviderService, { getServicesApi: Effect.succeed(api) }),
+            Layer.succeed(ChannelService, new ChannelService({ appendToChannel } as unknown as ChannelService)),
+            Layer.succeed(
+              SettingsService,
+              new SettingsService({ getValueOrElse: () => Effect.succeed('autodetect') } as unknown as SettingsService)
+            ),
+            Layer.scopedDiscard(Effect.addFinalizer(() => Effect.sync(sdkDisposed)))
+          );
+          vi.mocked(buildAllServicesLayer).mockReturnValue(
+            layer as unknown as ReturnType<typeof buildAllServicesLayer>
+          );
+          vi.mocked(setupAuraProjects).mockReturnValue(
+            Effect.succeed({
+              auraNamespaceRootUris: [],
+              get workspaceType() {
+                return failWorkspaceType();
+              }
+            })
+          );
+          vi.mocked(configureAuraPlugin).mockReturnValue(Effect.void);
+          Object.defineProperty(workspace, 'onDidChangeWorkspaceFolders', {
+            value: vi.fn(() => ({ dispose: subscriptionDisposed })),
+            configurable: true
+          });
+          Object.defineProperty(workspace, 'getConfiguration', {
+            value: () => ({ get: () => false }),
+            configurable: true
+          });
+          const extensionUri = URI.file('/extension');
+          Object.defineProperty(workspace, 'workspaceFolders', {
+            value: [{ uri: URI.file('/project'), name: 'project', index: 0 }],
+            configurable: true
+          });
+          const context = { extensionUri } as unknown as ExtensionContext;
+
+          yield* Effect.promise(() => expect(activate(context)).rejects.toThrow(failure.message));
+          expect(commandDisposed).toHaveBeenCalledTimes(9);
+          expect(subscriptionDisposed).toHaveBeenCalledOnce();
+          expect(configureAuraPlugin).toHaveBeenCalledTimes(2);
+          expect(configureAuraPlugin).toHaveBeenLastCalledWith([], platform === 'web');
+          expect(appendToChannel).toHaveBeenCalledTimes(platform === 'web' ? 1 : 0);
+          if (platform === 'web') {
+            expect(appendToChannel).toHaveBeenCalledWith(
+              expect.stringContaining(crossOriginIsolated ? 'project-wide' : 'cross-origin-isolated')
+            );
+          }
+          expect(sdkDisposed).toHaveBeenCalledOnce();
+
+          yield* Effect.promise(() => activate(context));
+          const secondRuntime = getRuntime();
+          expect(secondRuntime).not.toBe(registerCommandWithRuntime.mock.calls[0][0]);
+          yield* Effect.promise(deactivate);
+          expect(commandDisposed).toHaveBeenCalledTimes(18);
+          expect(subscriptionDisposed).toHaveBeenCalledTimes(2);
+          expect(sdkDisposed).toHaveBeenCalledTimes(2);
+          yield* Effect.promise(() => secondRuntime.dispose());
+          expect(sdkDisposed).toHaveBeenCalledTimes(2);
+        })
+      )
+  );
+});

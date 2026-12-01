@@ -88,6 +88,13 @@ describe('Aura project setup through extension services', () => {
       ],
       configurable: true
     });
+    Object.defineProperty(workspace, 'getWorkspaceFolder', {
+      value: vi.fn(
+        (uri: URI) =>
+          workspace.workspaceFolders?.[uri.toString() === second.toString() && isNotUndefined(otherFolder) ? 1 : 0]
+      ),
+      configurable: true
+    });
     return {
       folder,
       first,
@@ -231,6 +238,25 @@ describe('Aura project setup through extension services', () => {
         );
       })
     ));
+
+  it.each(['memfs://org/project%20one/nested', 'memfs://second-org/project%20two', 'memfs://org/'])(
+    'uses the workspace owner returned by VS Code for %s',
+    otherUri =>
+      runTest(
+        Effect.gen(function* () {
+          const other = URI.parse(otherUri);
+          const fixture = createWorkspace(other);
+          const owner = { uri: other, name: 'owner', index: 1 };
+          vi.mocked(workspace.getWorkspaceFolder).mockReturnValue(owner);
+          fixture.findFiles.mockReturnValue(Effect.succeed([Utils.joinPath(other, 'Demo/Demo.cmp')]));
+          yield* fixture.run();
+          expect(fixture.contents.get(Utils.joinPath(other, '.sfdx/typings/aura/aura.d.ts').toString())).toBe(
+            'declare namespace Aura {}'
+          );
+          expect(fixture.contents.has(Utils.joinPath(other, 'jsconfig.json').toString())).toBe(true);
+        })
+      )
+  );
 
   it('keeps separate declarations and config paths for different workspace authorities', () =>
     runTest(
