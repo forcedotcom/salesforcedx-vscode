@@ -174,9 +174,11 @@ implemented.
 
 ### Phase 7 — UI (`soqlWhereElement.ts` + SELECT/subquery UI)
 
-Render the WHERE tree (per-boundary conjunction, parens, NOT) and nested-subquery
-builders. Separate follow-on slice once Phases 1-6 land. Remove the temporary
-`WhereDraftDiagnostic` telemetry after editor interaction is verified
+Render each **scope** with its own constrained editor and drill-in focus rather than
+one recursive surface (ADR 0024): field list, select item, conjunction group,
+condition, ORDER BY, LIMIT, subquery. A conjunction group enforces one shared AND/OR;
+a nested parenthesized group or subquery is a child scope reached by drill-in. Remove
+the temporary `WhereDraftDiagnostic` telemetry after editor interaction is verified
 (`domain.ts`, `telemetry/index.ts`, host spans).
 
 ### Follow-up — Model-owned editable diagnostics
@@ -189,6 +191,10 @@ The model owns implicit-root versus explicit-parenthesized group semantics,
 including Salesforce's requirement that mixed `AND`/`OR` operators use an
 explicit nested group. The UI maps a supplied target to a control/row for inline
 feedback; diagnostics without a safe target retain the blocking notice.
+
+A diagnostic target and a **scope** address (ADR 0024) share one vocabulary: the
+model declares editable scope boundaries/kinds, and diagnostics point at the same
+addresses. Define them together so the UI resolves both through one map.
 
 ## Sequencing
 
