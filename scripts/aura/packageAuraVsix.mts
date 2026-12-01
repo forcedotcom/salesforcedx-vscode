@@ -20,14 +20,17 @@ const JsonObject = Schema.parseJson(Schema.Record({ key: Schema.String, value: S
 const packageAuraVsix = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const source = path.resolve('packages/salesforcedx-vscode-lightning');
-  const plugin = path.resolve('packages/aura-typescript-plugin');
-  const stage = yield* fs.makeTempDirectoryScoped({ directory: path.resolve('.'), prefix: '.aura-vsix-' });
+  const lightningPackageDirectory = path.resolve('packages/salesforcedx-vscode-lightning');
+  const auraPluginPackageDirectory = path.resolve('packages/aura-typescript-plugin');
+  const vsixStagingDirectory = yield* fs.makeTempDirectoryScoped({
+    directory: path.resolve('.'),
+    prefix: '.aura-vsix-'
+  });
   const manifest = yield* fs
-    .readFileString(path.join(source, 'package.json'))
+    .readFileString(path.join(lightningPackageDirectory, 'package.json'))
     .pipe(Effect.flatMap(Schema.decode(JsonObject)));
   const pluginManifest = yield* fs
-    .readFileString(path.join(plugin, 'package.json'))
+    .readFileString(path.join(auraPluginPackageDirectory, 'package.json'))
     .pipe(Effect.flatMap(Schema.decode(JsonObject)));
   yield* Effect.forEach(
     [
@@ -40,10 +43,10 @@ const packageAuraVsix = Effect.gen(function* () {
       'package.nls.json',
       'package.nls.ja.json'
     ],
-    file => fs.copy(path.join(source, file), path.join(stage, file))
+    file => fs.copy(path.join(lightningPackageDirectory, file), path.join(vsixStagingDirectory, file))
   );
   yield* fs.writeFileString(
-    path.join(stage, 'package.json'),
+    path.join(vsixStagingDirectory, 'package.json'),
     yield* Schema.encode(JsonObject)({
       ...manifest,
       scripts: {},
@@ -51,11 +54,11 @@ const packageAuraVsix = Effect.gen(function* () {
       dependencies: { '@salesforce/aura-typescript-plugin': pluginManifest.version }
     })
   );
-  const installed = path.join(stage, 'node_modules/@salesforce/aura-typescript-plugin');
-  yield* fs.makeDirectory(installed, { recursive: true });
-  yield* fs.copy(path.join(plugin, 'dist'), path.join(installed, 'dist'));
+  const stagedPluginDirectory = path.join(vsixStagingDirectory, 'node_modules/@salesforce/aura-typescript-plugin');
+  yield* fs.makeDirectory(stagedPluginDirectory, { recursive: true });
+  yield* fs.copy(path.join(auraPluginPackageDirectory, 'dist'), path.join(stagedPluginDirectory, 'dist'));
   yield* fs.writeFileString(
-    path.join(installed, 'package.json'),
+    path.join(stagedPluginDirectory, 'package.json'),
     yield* Schema.encode(JsonObject)({
       name: pluginManifest.name,
       version: pluginManifest.version,
@@ -65,19 +68,19 @@ const packageAuraVsix = Effect.gen(function* () {
       license: pluginManifest.license
     })
   );
-  yield* fs.writeFileString(path.join(stage, '.vscodeignore'), '**/*.map\ndist/*-metafile.json\n');
+  yield* fs.writeFileString(path.join(vsixStagingDirectory, '.vscodeignore'), '**/*.map\ndist/*-metafile.json\n');
   const args = [
     'package',
     '--no-yarn',
     '--allow-package-all-secrets',
     '--out',
-    path.join(source, `salesforcedx-vscode-lightning-${String(manifest.version)}.vsix`),
+    path.join(lightningPackageDirectory, `salesforcedx-vscode-lightning-${String(manifest.version)}.vsix`),
     ...(process.argv.includes('--pre-release') ? ['--pre-release'] : [])
   ];
   const exitCode = yield* vsceCommand(args).pipe(
     Effect.flatMap(command =>
       command.pipe(
-        Command.workingDirectory(stage),
+        Command.workingDirectory(vsixStagingDirectory),
         Command.stdout('inherit'),
         Command.stderr('inherit'),
         Command.exitCode

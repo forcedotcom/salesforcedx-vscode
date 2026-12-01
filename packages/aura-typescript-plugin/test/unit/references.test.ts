@@ -6,7 +6,7 @@
  */
 import { completion, controllerFile, controllerText, helperFile, helperText, makeSession } from '../sessionHarness.js';
 
-describe('Gate 3/4: helper symbol identity and private output', () => {
+describe('helper symbol identity and private output', () => {
   it('renames from helper declaration or controller use; does not match unrelated same-name members', () => {
     const otherHelper = '/workspace/aura/Other/OtherHelper.js';
     const otherController = '/workspace/aura/Other/OtherController.js';

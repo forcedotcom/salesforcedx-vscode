@@ -40,7 +40,7 @@ const applyChanges = (text: string, edits: readonly ts.TextChange[]) =>
       text
     );
 
-describe('Gate 2: exact off/on equality for original TypeScript operations', () => {
+describe('exact off/on equality for original TypeScript operations', () => {
   it.each([controllerFile, rendererFile, helperFile])(
     'preserves object this, inferred returns and exact definitions in %s',
     file => {
@@ -121,7 +121,7 @@ describe('Gate 2: exact off/on equality for original TypeScript operations', () 
     on.close();
   });
 
-  it('preserves the actual TypeScript cancellation exception and restores companion availability', () => {
+  it('preserves the actual TypeScript cancellation exception and restores virtual-file availability', () => {
     const session = makeSession();
     session.cancel();
     expect(() => session.service.getSemanticDiagnostics(controllerFile)).toThrow(ts.OperationCanceledException);
@@ -248,7 +248,7 @@ describe('Gate 2: exact off/on equality for original TypeScript operations', () 
       };
     };
     const expected = read(off);
-    // Warm companions first; equality must survive repeated graph switches.
+    // Warm virtualFiles first; equality must survive repeated temporarily excluding and restoring virtual-file roots.
     expect(
       on.service.getQuickInfoAtPosition(controllerFile, controllerText.indexOf('component,'))?.displayParts
     ).toBeDefined();

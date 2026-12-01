@@ -24,7 +24,7 @@ const generated = `${root}/generated`;
 const extensionNames = ['lightning', 'services', ...(process.argv.includes('--lwc') ? ['lwc'] : [])];
 const encode = Schema.encode(Schema.parseJson(Schema.Unknown));
 const debugPort = 9337;
-const drivePrompts = Effect.gen(function* () {
+const submitAuraCommandPrompts = Effect.gen(function* () {
   const browser = yield* Effect.acquireRelease(
     Effect.tryPromise(() => chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`)).pipe(
       Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => '1 second')))
@@ -150,13 +150,13 @@ const program = Effect.gen(function* () {
     );
     return;
   }
-  const seed = new Map<string, string>();
-  const write = (file: string, text: string) =>
+  const fixtureFileContents = new Map<string, string>();
+  const writeFixtureFile = (file: string, text: string) =>
     fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
       Effect.andThen(fs.writeFileString(file, text)),
-      Effect.tap(() => Effect.sync(() => seed.set(file, text)))
+      Effect.tap(() => Effect.sync(() => fixtureFileContents.set(file, text)))
     );
-  yield* write(
+  yield* writeFixtureFile(
     `${generated}/package.json`,
     yield* encode({
       name: 'aura-production-host-test',
@@ -170,18 +170,24 @@ const program = Effect.gen(function* () {
   );
   yield* fs.makeDirectory(`${generated}/installed`, { recursive: true });
   yield* Effect.forEach(extensionNames, name =>
-    execute('unzip', [
-      '-o',
-      '-q',
-      `packages/salesforcedx-vscode-${name}/salesforcedx-vscode-${name}-68.17.4.vsix`,
-      '-d',
-      `${generated}/installed/${name}`
-    ])
+    Effect.gen(function* () {
+      const packageDirectory = `packages/salesforcedx-vscode-${name}`;
+      const packageDetails = yield* fs
+        .readFileString(`${packageDirectory}/package.json`)
+        .pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ version: Schema.String })))));
+      yield* execute('unzip', [
+        '-o',
+        '-q',
+        `${packageDirectory}/salesforcedx-vscode-${name}-${packageDetails.version}.vsix`,
+        '-d',
+        `${generated}/installed/${name}`
+      ]);
+    })
   );
   const workspace = `${generated}/workspace`;
   // Only this harness's generated fixture is recreated; never a caller workspace.
   yield* fs.remove(workspace, { recursive: true, force: true });
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/sfdx-project.json`,
     yield* encode({
       packageDirectories: [{ path: 'force-app', default: true }, { path: 'extra-pkg' }],
@@ -189,7 +195,7 @@ const program = Effect.gen(function* () {
       sourceApiVersion: '64.0'
     })
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/.vscode/settings.json`,
     yield* encode({
       'typescript.tsserver.log': 'verbose',
@@ -203,7 +209,7 @@ const program = Effect.gen(function* () {
       'auraProductionTest.lwc': process.argv.includes('--lwc')
     })
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/Demo/DemoController.js`,
     `({
   run: function(cmp, evt, tools) {
@@ -238,76 +244,78 @@ const program = Effect.gen(function* () {
 });\n`
   );
   yield* Effect.forEach(['SyncOne', 'SyncTwo', 'SyncThree', 'AsyncTwo', 'AsyncThree'], name =>
-    write(
+    writeFixtureFile(
       `${workspace}/force-app/main/default/aura/Cold${name}/Cold${name}Controller.js`,
       `({ action: ${name.startsWith('Async') ? 'async ' : ''}function(${name.endsWith('One') ? 'cmp' : name.endsWith('Two') ? 'cmp, event' : 'cmp, event, helper'}) { cmp.getType(); } });\n`
     )
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/Readiness/ReadinessController.js`,
     "({ run: function() { $A.util.isEmpty(''); } });\n"
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/Demo/DemoHelper.js`,
     '({\n/** Save a component.\n * @param {Aura.Component} component\n * @returns {string}\n */\nsave: function(component) { return component.getGlobalId(); },\nother: function() { return "ok"; },\nviaThis: function() { const helperResult = this.other(); helperResult.toUpperCase(); }\n});\n'
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/Demo/DemoRenderer.js`,
     '({ render: function(view, helpers) { view.getGlobalId(); helpers.save(view); } });\n'
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/Demo/Demo.cmp`,
     '<aura:component description="Production documentation">\n<aura:attribute name="message" type="String" description="Message documentation"/>\n<aura:attribute name="nameOnly"/>\n<aura:attribute name="docsOnly" description="Documentation without a type."/>\n{!v.message}\n</aura:component>\n'
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/Query/Query.cmp`,
     '<aura:component><c:Demo message="hello" docsOnly="ready" nameOnly="ready"/></aura:component>'
   );
-  yield* write(`${workspace}/extra-pkg/main/default/aura/Existing/Existing.cmp`, '<aura:component/>\n');
-  yield* write(
+  yield* writeFixtureFile(`${workspace}/extra-pkg/main/default/aura/Existing/Existing.cmp`, '<aura:component/>\n');
+  yield* writeFixtureFile(
     `${workspace}/extra-pkg/main/default/aura/Existing/ExistingController.js`,
     "({ run: function(local) { local.getGlobalId(); $A.util.isEmpty(''); } });\n"
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/extra-pkg/main/default/aura/jsconfig.json`,
     '{"compilerOptions":{"checkJs":false},"include":["**/*.js"]}\n'
   );
-  yield* write(`${workspace}/unrelated/jsconfig.json`, '{"include":["*.js"]}\n');
-  yield* write(
+  yield* writeFixtureFile(`${workspace}/unrelated/jsconfig.json`, '{"include":["*.js"]}\n');
+  yield* writeFixtureFile(
     `${workspace}/unrelated/plain.js`,
     "const ordinary = 'ready'; ordinary.toUpperCase(); $A.util.isEmpty(0);\n"
   );
   // Baseline LWC integration only: do not require fixes to legacy name/doc lookup.
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/lwc/productioncard/productioncard.js`,
     "import { LightningElement, api } from 'lwc'; export default class ProductionCard extends LightningElement {\n/** Public record identifier. */\n@api recordid;\n}\n"
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/lwc/productioncard/productioncard.html`,
     '<template><div>{recordid}</div></template>'
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/lwc/productionConsumer/productionConsumer.js`,
     "import { LightningElement } from 'lwc'; export default class ProductionConsumer extends LightningElement {}\n"
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/lwc/productionConsumer/productionConsumer.html`,
     '<template><c-productioncard recordid="hello"></c-productioncard></template>'
   );
   yield* Effect.forEach(['productioncard', 'productionConsumer'], name =>
-    write(
+    writeFixtureFile(
       `${workspace}/force-app/main/default/lwc/${name}/${name}.js-meta.xml`,
       '<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata"><apiVersion>64.0</apiVersion><isExposed>true</isExposed></LightningComponentBundle>'
     )
   );
-  yield* write(
+  yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/LwcQuery/LwcQuery.cmp`,
     '<aura:component><c:productioncard recordid="hello"/></aura:component>'
   );
-  const installed = extensionNames.map(name => path.resolve(`${generated}/installed/${name}/extension`));
+  const unpackedExtensionDirectories = extensionNames.map(name =>
+    path.resolve(`${generated}/installed/${name}/extension`)
+  );
   const workspaceFiles = yield* encode(
     Object.fromEntries(
-      [...seed]
+      [...fixtureFileContents]
         .filter(([file]) => file.startsWith(`${workspace}/`))
         .map(([file, text]) => [file.slice(workspace.length + 1), text])
     )
@@ -333,7 +341,7 @@ const program = Effect.gen(function* () {
     const extensions = path.resolve(`${generated}/desktop-extensions`);
     yield* fs.remove(extensions, { recursive: true, force: true });
     yield* fs.makeDirectory(extensions, { recursive: true });
-    yield* Effect.forEach(installed, (source, index) =>
+    yield* Effect.forEach(unpackedExtensionDirectories, (source, index) =>
       fs.copy(source, `${extensions}/salesforce.${index}`, { overwrite: true })
     );
     const desktop = Effect.tryPromise(() =>
@@ -356,7 +364,7 @@ const program = Effect.gen(function* () {
       })
     );
     yield* process.argv.includes('--templates')
-      ? Effect.all([desktop, drivePrompts], { concurrency: 'unbounded' })
+      ? Effect.all([desktop, submitAuraCommandPrompts], { concurrency: 'unbounded' })
       : desktop;
   }
   if (process.argv.includes('--web')) {
@@ -368,14 +376,16 @@ const program = Effect.gen(function* () {
       '--commit=661626d0e72f97806550790a98fb87116c9db825',
       `--extensionDevelopmentPath=${path.resolve(generated)}`,
       `--extensionTestsPath=${path.resolve(`${generated}/hostTest.cjs`)}`,
-      ...installed.map(extension => `--extensionPath=${extension}`),
+      ...unpackedExtensionDirectories.map(extension => `--extensionPath=${extension}`),
       '--printServerLog',
       '--verbose',
       `--browserOption=--remote-debugging-port=${debugPort}`,
       ...(process.argv.includes('--web-mount') ? [path.resolve(workspace)] : ['--folder-uri=memfs:/aura-production'])
     ];
     const web = execute(path.resolve('node_modules/.bin/vscode-test-web'), args);
-    yield* process.argv.includes('--templates') ? Effect.all([web, drivePrompts], { concurrency: 'unbounded' }) : web;
+    yield* process.argv.includes('--templates')
+      ? Effect.all([web, submitAuraCommandPrompts], { concurrency: 'unbounded' })
+      : web;
   }
 }).pipe(Effect.scoped, Effect.provide(NodeContext.layer));
 

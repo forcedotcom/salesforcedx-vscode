@@ -9,23 +9,23 @@ import * as Exit from 'effect/Exit';
 import * as Ref from 'effect/Ref';
 import * as Scope from 'effect/Scope';
 import type ts from 'typescript/lib/tsserverlibrary.js';
-import { installCompanions, type Companions } from './companions.js';
+import { attachAuraVirtualFiles, type AuraVirtualFiles } from './auraVirtualFiles.js';
 import { createLanguageService } from './languageService.js';
 
 const init: ts.server.PluginModuleFactory = ({ typescript }) => {
-  const projects = Effect.runSync(Ref.make<readonly Companions[]>([]));
+  const projects = Effect.runSync(Ref.make<readonly AuraVirtualFiles[]>([]));
   return {
     create: info =>
       Effect.runSync(
         Effect.gen(function* () {
           const scope = yield* Scope.make();
-          const state = yield* installCompanions(typescript, info).pipe(Scope.extend(scope));
-          yield* Ref.update(projects, current => [...current, state]);
+          const auraVirtualFiles = yield* attachAuraVirtualFiles(typescript, info).pipe(Scope.extend(scope));
+          yield* Ref.update(projects, current => [...current, auraVirtualFiles]);
           return {
-            ...createLanguageService(state, typescript),
+            ...createLanguageService(auraVirtualFiles, typescript),
             dispose: () => {
               Effect.runSync(
-                Ref.update(projects, current => current.filter(project => project !== state)).pipe(
+                Ref.update(projects, current => current.filter(project => project !== auraVirtualFiles)).pipe(
                   Effect.andThen(Scope.close(scope, Exit.void))
                 )
               );

@@ -150,9 +150,9 @@ describe('Aura project setup through extension services', () => {
         const fixture = createWorkspace();
         fixture.isSalesforceProject.mockReturnValue(Effect.succeed(false));
         fixture.findFiles.mockReturnValue(Effect.succeed([]));
-        expect(yield* fixture.run()).toEqual({ roots: [], workspaceType: 'UNKNOWN' });
+        expect(yield* fixture.run()).toEqual({ auraNamespaceRootUris: [], workspaceType: 'UNKNOWN' });
         Object.defineProperty(workspace, 'workspaceFolders', { value: undefined, configurable: true });
-        expect(yield* fixture.run()).toEqual({ roots: [], workspaceType: 'UNKNOWN' });
+        expect(yield* fixture.run()).toEqual({ auraNamespaceRootUris: [], workspaceType: 'UNKNOWN' });
         expect(fixture.writes).not.toHaveBeenCalled();
       })
     ));
@@ -162,7 +162,7 @@ describe('Aura project setup through extension services', () => {
       Effect.gen(function* () {
         const fixture = createWorkspace();
         const result = yield* fixture.run();
-        expect(result.roots).toHaveLength(2);
+        expect(result.auraNamespaceRootUris).toHaveLength(2);
         expect(fixture.contents.get(fixture.declaration.toString())).toBe('declare namespace Aura {}');
         expect(
           yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(

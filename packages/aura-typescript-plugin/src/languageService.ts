@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import type { Companions } from './companions.js';
+import type { AuraVirtualFiles } from './auraVirtualFiles.js';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
@@ -12,8 +12,8 @@ import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import type ts from 'typescript/lib/tsserverlibrary.js';
-import { createMapping, uniqueSpans } from './mapping.js';
-import { isPrivate, toCompanionPosition } from './projection.js';
+import { containsVirtualFileMarker, toVirtualFilePosition } from './createAuraVirtualFile.js';
+import { createSourceMapping, uniqueSpans } from './mapping.js';
 
 const signatureCallee = (typescript: typeof ts, position: number) => {
   const visit = (node: ts.Node): ts.Expression | undefined => {
@@ -50,18 +50,21 @@ const disposableScope = () => {
 };
 
 /** Synchronous TypeScript boundary; effects and their resources stay inside the plugin. */
-export const createLanguageService = (state: Companions, typescript: typeof ts): ts.LanguageService => {
-  const service = state.service;
-  const original = <A>(evaluate: () => A) => {
+export const createLanguageService = (
+  auraVirtualFiles: AuraVirtualFiles,
+  typescript: typeof ts
+): ts.LanguageService => {
+  const service = auraVirtualFiles.service;
+  const withoutVirtualFiles = <A>(evaluate: () => A) => {
     // Keep raw TS cancellation/error identity. Running evaluate inside Effect.sync
     // would instead throw a FiberFailure that tsserver cannot recognize.
-    using originalRoots = disposableScope();
-    Effect.runSync(state.originalRoots.pipe(Scope.extend(originalRoots.scope)));
+    using scope = disposableScope();
+    Effect.runSync(auraVirtualFiles.excludeVirtualFiles.pipe(Scope.extend(scope.scope)));
     return evaluate();
   };
-  const originalMethod = <A extends (...args: never[]) => unknown>(method: A): A =>
+  const methodWithoutVirtualFiles = <A extends (...args: never[]) => unknown>(method: A): A =>
     new Proxy(method, {
-      apply: (target, _receiver, args) => original(() => Reflect.apply(target, service, args))
+      apply: (target, _receiver, args) => withoutVirtualFiles(() => Reflect.apply(target, service, args))
     });
   const renameLocations = (
     file: string,
@@ -73,39 +76,39 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
     typeof preferences === 'object'
       ? service.findRenameLocations(file, position, strings, comments, preferences)
       : service.findRenameLocations(file, position, strings, comments, preferences);
-  const prepare = (file: string, position: number) => {
-    const companions = Effect.runSync(state.sync());
-    const mapping = createMapping(companions);
-    return Option.fromNullable(companions.find(entry => entry.sourceFileName === file)).pipe(
-      Option.flatMap(companion =>
-        toCompanionPosition(companion)(position).pipe(
-          Option.map(generatedPosition => ({ companion, position: generatedPosition, mapping }))
+  const prepareVirtualFileQuery = (file: string, position: number) => {
+    const virtualFiles = Effect.runSync(auraVirtualFiles.sync());
+    const mapping = createSourceMapping(virtualFiles);
+    return Option.fromNullable(virtualFiles.find(entry => entry.sourceFileName === file)).pipe(
+      Option.flatMap(virtualFile =>
+        toVirtualFilePosition(virtualFile)(position).pipe(
+          Option.map(generatedPosition => ({ virtualFile, position: generatedPosition, mapping }))
         )
       )
     );
   };
-  const supplemental = <A>(
+  const queryVirtualFile = <A>(
     sourceFile: string,
     sourcePosition: number,
     read: (file: string, position: number) => A | undefined,
-    map: (mapping: ReturnType<typeof createMapping>, file: string, value: A) => Option.Option<A>
+    map: (mapping: ReturnType<typeof createSourceMapping>, file: string, value: A) => Option.Option<A>
   ) =>
-    prepare(sourceFile, sourcePosition).pipe(
-      Option.flatMap(({ companion, position, mapping }) =>
-        Option.fromNullable(read(companion.fileName, position)).pipe(
-          Option.flatMap(value => map(mapping, companion.fileName, value))
+    prepareVirtualFileQuery(sourceFile, sourcePosition).pipe(
+      Option.flatMap(({ virtualFile, position, mapping }) =>
+        Option.fromNullable(read(virtualFile.fileName, position)).pipe(
+          Option.flatMap(value => map(mapping, virtualFile.fileName, value))
         )
       )
     );
-  const helperTarget = (sourceFile: string, sourcePosition: number) =>
-    prepare(sourceFile, sourcePosition).pipe(
-      Option.filter(({ companion, position, mapping }) =>
-        (service.getDefinitionAtPosition(companion.fileName, position) ?? []).some(definition => {
-          const target = mapping.companionFor(definition.fileName);
+  const prepareHelperQuery = (sourceFile: string, sourcePosition: number) =>
+    prepareVirtualFileQuery(sourceFile, sourcePosition).pipe(
+      Option.filter(({ virtualFile, position, mapping }) =>
+        (service.getDefinitionAtPosition(virtualFile.fileName, position) ?? []).some(definition => {
+          const target = mapping.virtualFileFor(definition.fileName);
           return Boolean(
             target &&
             Option.exists(mapping.documentSpan(definition), mapped =>
-              target.helperDeclarations.some(
+              target.helperMemberNameSpans.some(
                 span => span.start === mapped.textSpan.start && span.length === mapped.textSpan.length
               )
             )
@@ -118,9 +121,9 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
     sourcePosition: number,
     read: (file: string, position: number) => readonly A[] | undefined
   ) =>
-    helperTarget(sourceFile, sourcePosition).pipe(
-      Option.flatMap(({ companion, position, mapping }) =>
-        Option.fromNullable(read(companion.fileName, position)).pipe(
+    prepareHelperQuery(sourceFile, sourcePosition).pipe(
+      Option.flatMap(({ virtualFile, position, mapping }) =>
+        Option.fromNullable(read(virtualFile.fileName, position)).pipe(
           Option.flatMap(values => Option.all(values.map(mapping.documentSpan))),
           Option.map(uniqueSpans)
         )
@@ -131,51 +134,51 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
     position: number,
     read: (file: string, position: number) => readonly ts.DefinitionInfo[] | undefined
   ) =>
-    supplemental(file, position, read, (mapping, _file, values) =>
+    queryVirtualFile(file, position, read, (mapping, _file, values) =>
       Option.all(values.map(mapping.documentSpan)).pipe(Option.map(uniqueSpans))
     );
   const signatureHelp = (
-    companion: Parameters<typeof toCompanionPosition>[0],
+    virtualFile: Parameters<typeof toVirtualFilePosition>[0],
     position: number,
     options: ts.SignatureHelpItemsOptions | undefined
   ) => {
-    // Raw SDK calls belong outside Effect execution, just like original().
+    // Raw SDK calls belong outside Effect execution, just like withoutVirtualFiles().
     // TypeScript recognizes cancellation by exception identity, not its message.
     const program = service.getProgram();
-    const source = program?.getSourceFile(companion.fileName);
+    const source = program?.getSourceFile(virtualFile.fileName);
     if (!isUndefined(program) && !isUndefined(source)) {
       const callee = signatureCallee(typescript, position)(source);
       // TS can use its global name fallback before lazily contextualizing short
       // callbacks. Resolve only this call's callee in this same program first.
       // Never resolve the generated wrapper or prime unrelated requests.
-      if (!isUndefined(callee) && callee.getStart(source) >= companion.generatedStart)
+      if (!isUndefined(callee) && callee.getStart(source) >= virtualFile.generatedStart)
         program.getTypeChecker().getTypeAtLocation(callee);
     }
-    return service.getSignatureHelpItems(companion.fileName, position, options);
+    return service.getSignatureHelpItems(virtualFile.fileName, position, options);
   };
   return {
     // Future TypeScript methods retain the injected implementation, not a stub.
     ...service,
     getCompletionsAtPosition: (file, position, options, formatting) => {
-      const base = original(() => service.getCompletionsAtPosition(file, position, options, formatting));
-      return Option.match(prepare(file, position), {
+      const base = withoutVirtualFiles(() => service.getCompletionsAtPosition(file, position, options, formatting));
+      return Option.match(prepareVirtualFileQuery(file, position), {
         onNone: () => base,
-        onSome: ({ companion, position: generatedPosition, mapping }) => {
-          const result = service.getCompletionsAtPosition(companion.fileName, generatedPosition, options, formatting);
+        onSome: ({ virtualFile, position: generatedPosition, mapping }) => {
+          const result = service.getCompletionsAtPosition(virtualFile.fileName, generatedPosition, options, formatting);
           if (result?.isMemberCompletion !== true) return base;
-          const optionalReplacementSpan = mapping.optionalSpan(companion.fileName)(result.optionalReplacementSpan);
+          const optionalReplacementSpan = mapping.optionalSpan(virtualFile.fileName)(result.optionalReplacementSpan);
           if (Option.isNone(optionalReplacementSpan)) return base;
           const entries = result.entries.flatMap(entry => {
             const safeEntry = { ...entry, symbol: undefined };
             if (
               !isUndefined(entry.source) ||
               entry.kind === typescript.ScriptElementKind.warning ||
-              isPrivate(JSON.stringify(safeEntry))
+              containsVirtualFileMarker(JSON.stringify(safeEntry))
             )
               return [];
             return Option.toArray(
               mapping
-                .optionalSpan(companion.fileName)(entry.replacementSpan)
+                .optionalSpan(virtualFile.fileName)(entry.replacementSpan)
                 .pipe(
                   Option.map(replacementSpan => ({
                     ...safeEntry,
@@ -184,7 +187,7 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
                     data: {
                       exportName: entry.name,
                       moduleSpecifier: file,
-                      auraCompletion: { file, position, name: entry.name, version: state.version() }
+                      auraCompletion: { file, position, name: entry.name, version: auraVirtualFiles.version() }
                     }
                   }))
                 )
@@ -197,24 +200,24 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
     getCompletionEntryDetails: (file, position, name, formatting, source, preferences, data) =>
       Option.match(completionOrigin(data), {
         onNone: () =>
-          original(() =>
+          withoutVirtualFiles(() =>
             service.getCompletionEntryDetails(file, position, name, formatting, source, preferences, data)
           ),
         onSome: ({ auraCompletion: origin }) => {
-          const prepared = prepare(file, position);
+          const prepared = prepareVirtualFileQuery(file, position);
           if (
             origin.file !== file ||
             origin.position !== position ||
             origin.name !== name ||
-            origin.version !== state.version()
+            origin.version !== auraVirtualFiles.version()
           )
             return undefined;
           return Option.getOrUndefined(
             prepared.pipe(
-              Option.flatMap(({ companion, position: generatedPosition, mapping }) =>
+              Option.flatMap(({ virtualFile, position: generatedPosition, mapping }) =>
                 Option.fromNullable(
                   service.getCompletionEntryDetails(
-                    companion.fileName,
+                    virtualFile.fileName,
                     generatedPosition,
                     name,
                     formatting,
@@ -230,36 +233,36 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
       }),
     getQuickInfoAtPosition: (sourceFile, sourcePosition, maximumLength) =>
       Option.getOrElse(
-        supplemental(
+        queryVirtualFile(
           sourceFile,
           sourcePosition,
           (file, position) => service.getQuickInfoAtPosition(file, position, maximumLength),
           (mapping, file, value) => mapping.quickInfo(file)(value)
         ),
-        () => original(() => service.getQuickInfoAtPosition(sourceFile, sourcePosition, maximumLength))
+        () => withoutVirtualFiles(() => service.getQuickInfoAtPosition(sourceFile, sourcePosition, maximumLength))
       ),
     getSignatureHelpItems: (sourceFile, sourcePosition, options) =>
       Option.getOrElse(
-        prepare(sourceFile, sourcePosition).pipe(
-          Option.flatMap(({ companion, position, mapping }) =>
-            Option.fromNullable(signatureHelp(companion, position, options)).pipe(
-              Option.flatMap(mapping.signature(companion.fileName))
+        prepareVirtualFileQuery(sourceFile, sourcePosition).pipe(
+          Option.flatMap(({ virtualFile, position, mapping }) =>
+            Option.fromNullable(signatureHelp(virtualFile, position, options)).pipe(
+              Option.flatMap(mapping.signature(virtualFile.fileName))
             )
           )
         ),
-        () => original(() => service.getSignatureHelpItems(sourceFile, sourcePosition, options))
+        () => withoutVirtualFiles(() => service.getSignatureHelpItems(sourceFile, sourcePosition, options))
       ),
     getDefinitionAtPosition: (file, position) =>
       Option.getOrElse(definitions(file, position, service.getDefinitionAtPosition.bind(service)), () =>
-        original(() => service.getDefinitionAtPosition(file, position))
+        withoutVirtualFiles(() => service.getDefinitionAtPosition(file, position))
       ),
     getTypeDefinitionAtPosition: (file, position) =>
       Option.getOrElse(definitions(file, position, service.getTypeDefinitionAtPosition.bind(service)), () =>
-        original(() => service.getTypeDefinitionAtPosition(file, position))
+        withoutVirtualFiles(() => service.getTypeDefinitionAtPosition(file, position))
       ),
     getDefinitionAndBoundSpan: (sourceFile, sourcePosition) =>
       Option.getOrElse(
-        supplemental(
+        queryVirtualFile(
           sourceFile,
           sourcePosition,
           service.getDefinitionAndBoundSpan.bind(service),
@@ -271,17 +274,17 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
                 : Option.all(value.definitions.map(mapping.documentSpan)).pipe(Option.map(uniqueSpans))
             })
         ),
-        () => original(() => service.getDefinitionAndBoundSpan(sourceFile, sourcePosition))
+        () => withoutVirtualFiles(() => service.getDefinitionAndBoundSpan(sourceFile, sourcePosition))
       ),
     getReferencesAtPosition: (file, position) =>
       Option.getOrElse(helperLocations(file, position, service.getReferencesAtPosition.bind(service)), () =>
-        original(() => service.getReferencesAtPosition(file, position))
+        withoutVirtualFiles(() => service.getReferencesAtPosition(file, position))
       ),
     findReferences: (sourceFile, sourcePosition) =>
       Option.getOrElse(
-        helperTarget(sourceFile, sourcePosition).pipe(
-          Option.flatMap(({ companion, position, mapping }) =>
-            Option.fromNullable(service.findReferences(companion.fileName, position)).pipe(
+        prepareHelperQuery(sourceFile, sourcePosition).pipe(
+          Option.flatMap(({ virtualFile, position, mapping }) =>
+            Option.fromNullable(service.findReferences(virtualFile.fileName, position)).pipe(
               Option.flatMap(groups =>
                 Option.all(
                   groups.map(group =>
@@ -303,23 +306,23 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
             )
           )
         ),
-        () => original(() => service.findReferences(sourceFile, sourcePosition))
+        () => withoutVirtualFiles(() => service.findReferences(sourceFile, sourcePosition))
       ),
     findRenameLocations: (sourceFile, sourcePosition, strings, comments, preferences) =>
       Option.getOrElse(
         helperLocations(sourceFile, sourcePosition, (file, position) =>
           renameLocations(file, position, strings, comments, preferences)
         ),
-        () => original(() => renameLocations(sourceFile, sourcePosition, strings, comments, preferences))
+        () => withoutVirtualFiles(() => renameLocations(sourceFile, sourcePosition, strings, comments, preferences))
       ),
     getRenameInfo: (sourceFile, sourcePosition, preferences) =>
       Option.getOrElse(
-        helperTarget(sourceFile, sourcePosition).pipe(
-          Option.flatMap(({ companion, position, mapping }): Option.Option<ts.RenameInfo> => {
-            const result = service.getRenameInfo(companion.fileName, position, preferences);
+        prepareHelperQuery(sourceFile, sourcePosition).pipe(
+          Option.flatMap(({ virtualFile, position, mapping }): Option.Option<ts.RenameInfo> => {
+            const result = service.getRenameInfo(virtualFile.fileName, position, preferences);
             return result.canRename
               ? mapping
-                  .span(companion.fileName)(result.triggerSpan)
+                  .span(virtualFile.fileName)(result.triggerSpan)
                   .pipe(
                     Option.map(triggerSpan => ({
                       ...result,
@@ -332,62 +335,71 @@ export const createLanguageService = (state: Companions, typescript: typeof ts):
               : Option.some(result);
           })
         ),
-        () => original(() => service.getRenameInfo(sourceFile, sourcePosition, preferences))
+        () => withoutVirtualFiles(() => service.getRenameInfo(sourceFile, sourcePosition, preferences))
       ),
     // These requests never observe generated modules, even in project-wide scans.
-    getSyntacticDiagnostics: (...args) => original(() => service.getSyntacticDiagnostics(...args)),
-    getCompletionEntrySymbol: (...args) => original(() => service.getCompletionEntrySymbol(...args)),
-    getFileReferences: (...args) => original(() => service.getFileReferences(...args)),
-    getSemanticDiagnostics: (...args) => original(() => service.getSemanticDiagnostics(...args)),
-    getSuggestionDiagnostics: (...args) => original(() => service.getSuggestionDiagnostics(...args)),
+    getSyntacticDiagnostics: (...args) => withoutVirtualFiles(() => service.getSyntacticDiagnostics(...args)),
+    getCompletionEntrySymbol: (...args) => withoutVirtualFiles(() => service.getCompletionEntrySymbol(...args)),
+    getFileReferences: (...args) => withoutVirtualFiles(() => service.getFileReferences(...args)),
+    getSemanticDiagnostics: (...args) => withoutVirtualFiles(() => service.getSemanticDiagnostics(...args)),
+    getSuggestionDiagnostics: (...args) => withoutVirtualFiles(() => service.getSuggestionDiagnostics(...args)),
     // ConfiguredProject.updateGraph emits config diagnostics after updating its program.
-    // Changing roots from that callback replaces the just-built companion program.
+    // Changing roots from that callback replaces the just-built virtual-file program.
     // These diagnostics describe compiler options/global types, never callback inference.
     getCompilerOptionsDiagnostics: (...args) => service.getCompilerOptionsDiagnostics(...args),
-    getFormattingEditsForDocument: (...args) => original(() => service.getFormattingEditsForDocument(...args)),
-    getFormattingEditsForRange: (...args) => original(() => service.getFormattingEditsForRange(...args)),
-    getFormattingEditsAfterKeystroke: (...args) => original(() => service.getFormattingEditsAfterKeystroke(...args)),
-    getIndentationAtPosition: (...args) => original(() => service.getIndentationAtPosition(...args)),
-    getDocCommentTemplateAtPosition: (...args) => original(() => service.getDocCommentTemplateAtPosition(...args)),
-    getNameOrDottedNameSpan: (...args) => original(() => service.getNameOrDottedNameSpan(...args)),
-    getBreakpointStatementAtPosition: (...args) => original(() => service.getBreakpointStatementAtPosition(...args)),
-    getSpanOfEnclosingComment: (...args) => original(() => service.getSpanOfEnclosingComment(...args)),
-    isValidBraceCompletionAtPosition: (...args) => original(() => service.isValidBraceCompletionAtPosition(...args)),
-    getJsxClosingTagAtPosition: (...args) => original(() => service.getJsxClosingTagAtPosition(...args)),
-    getLinkedEditingRangeAtPosition: (...args) => original(() => service.getLinkedEditingRangeAtPosition(...args)),
-    toggleLineComment: (...args) => original(() => service.toggleLineComment(...args)),
-    toggleMultilineComment: (...args) => original(() => service.toggleMultilineComment(...args)),
-    commentSelection: (...args) => original(() => service.commentSelection(...args)),
-    uncommentSelection: (...args) => original(() => service.uncommentSelection(...args)),
-    getSupportedCodeFixes: (...args) => original(() => service.getSupportedCodeFixes(...args)),
-    getCodeFixesAtPosition: (...args) => original(() => service.getCodeFixesAtPosition(...args)),
-    getCombinedCodeFix: (...args) => original(() => service.getCombinedCodeFix(...args)),
-    getApplicableRefactors: (...args) => original(() => service.getApplicableRefactors(...args)),
-    getEditsForRefactor: (...args) => original(() => service.getEditsForRefactor(...args)),
+    getFormattingEditsForDocument: (...args) =>
+      withoutVirtualFiles(() => service.getFormattingEditsForDocument(...args)),
+    getFormattingEditsForRange: (...args) => withoutVirtualFiles(() => service.getFormattingEditsForRange(...args)),
+    getFormattingEditsAfterKeystroke: (...args) =>
+      withoutVirtualFiles(() => service.getFormattingEditsAfterKeystroke(...args)),
+    getIndentationAtPosition: (...args) => withoutVirtualFiles(() => service.getIndentationAtPosition(...args)),
+    getDocCommentTemplateAtPosition: (...args) =>
+      withoutVirtualFiles(() => service.getDocCommentTemplateAtPosition(...args)),
+    getNameOrDottedNameSpan: (...args) => withoutVirtualFiles(() => service.getNameOrDottedNameSpan(...args)),
+    getBreakpointStatementAtPosition: (...args) =>
+      withoutVirtualFiles(() => service.getBreakpointStatementAtPosition(...args)),
+    getSpanOfEnclosingComment: (...args) => withoutVirtualFiles(() => service.getSpanOfEnclosingComment(...args)),
+    isValidBraceCompletionAtPosition: (...args) =>
+      withoutVirtualFiles(() => service.isValidBraceCompletionAtPosition(...args)),
+    getJsxClosingTagAtPosition: (...args) => withoutVirtualFiles(() => service.getJsxClosingTagAtPosition(...args)),
+    getLinkedEditingRangeAtPosition: (...args) =>
+      withoutVirtualFiles(() => service.getLinkedEditingRangeAtPosition(...args)),
+    toggleLineComment: (...args) => withoutVirtualFiles(() => service.toggleLineComment(...args)),
+    toggleMultilineComment: (...args) => withoutVirtualFiles(() => service.toggleMultilineComment(...args)),
+    commentSelection: (...args) => withoutVirtualFiles(() => service.commentSelection(...args)),
+    uncommentSelection: (...args) => withoutVirtualFiles(() => service.uncommentSelection(...args)),
+    getSupportedCodeFixes: (...args) => withoutVirtualFiles(() => service.getSupportedCodeFixes(...args)),
+    getCodeFixesAtPosition: (...args) => withoutVirtualFiles(() => service.getCodeFixesAtPosition(...args)),
+    getCombinedCodeFix: (...args) => withoutVirtualFiles(() => service.getCombinedCodeFix(...args)),
+    getApplicableRefactors: (...args) => withoutVirtualFiles(() => service.getApplicableRefactors(...args)),
+    getEditsForRefactor: (...args) => withoutVirtualFiles(() => service.getEditsForRefactor(...args)),
     getMoveToRefactoringFileSuggestions: (...args) =>
-      original(() => service.getMoveToRefactoringFileSuggestions(...args)),
-    organizeImports: (...args) => original(() => service.organizeImports(...args)),
-    getEditsForFileRename: (...args) => original(() => service.getEditsForFileRename(...args)),
-    getPasteEdits: (...args) => original(() => service.getPasteEdits(...args)),
-    preparePasteEditsForFile: (...args) => original(() => service.preparePasteEditsForFile(...args)),
-    provideInlayHints: (...args) => original(() => service.provideInlayHints(...args)),
-    getNavigationBarItems: (...args) => original(() => service.getNavigationBarItems(...args)),
-    getNavigationTree: (...args) => original(() => service.getNavigationTree(...args)),
-    getNavigateToItems: (...args) => original(() => service.getNavigateToItems(...args)),
-    getOutliningSpans: (...args) => original(() => service.getOutliningSpans(...args)),
-    getTodoComments: (...args) => original(() => service.getTodoComments(...args)),
-    getBraceMatchingAtPosition: (...args) => original(() => service.getBraceMatchingAtPosition(...args)),
-    getSmartSelectionRange: (...args) => original(() => service.getSmartSelectionRange(...args)),
-    getDocumentHighlights: (...args) => original(() => service.getDocumentHighlights(...args)),
-    getImplementationAtPosition: (...args) => original(() => service.getImplementationAtPosition(...args)),
-    getSyntacticClassifications: originalMethod(service.getSyntacticClassifications.bind(service)),
-    getSemanticClassifications: originalMethod(service.getSemanticClassifications.bind(service)),
+      withoutVirtualFiles(() => service.getMoveToRefactoringFileSuggestions(...args)),
+    organizeImports: (...args) => withoutVirtualFiles(() => service.organizeImports(...args)),
+    getEditsForFileRename: (...args) => withoutVirtualFiles(() => service.getEditsForFileRename(...args)),
+    getPasteEdits: (...args) => withoutVirtualFiles(() => service.getPasteEdits(...args)),
+    preparePasteEditsForFile: (...args) => withoutVirtualFiles(() => service.preparePasteEditsForFile(...args)),
+    provideInlayHints: (...args) => withoutVirtualFiles(() => service.provideInlayHints(...args)),
+    getNavigationBarItems: (...args) => withoutVirtualFiles(() => service.getNavigationBarItems(...args)),
+    getNavigationTree: (...args) => withoutVirtualFiles(() => service.getNavigationTree(...args)),
+    getNavigateToItems: (...args) => withoutVirtualFiles(() => service.getNavigateToItems(...args)),
+    getOutliningSpans: (...args) => withoutVirtualFiles(() => service.getOutliningSpans(...args)),
+    getTodoComments: (...args) => withoutVirtualFiles(() => service.getTodoComments(...args)),
+    getBraceMatchingAtPosition: (...args) => withoutVirtualFiles(() => service.getBraceMatchingAtPosition(...args)),
+    getSmartSelectionRange: (...args) => withoutVirtualFiles(() => service.getSmartSelectionRange(...args)),
+    getDocumentHighlights: (...args) => withoutVirtualFiles(() => service.getDocumentHighlights(...args)),
+    getImplementationAtPosition: (...args) => withoutVirtualFiles(() => service.getImplementationAtPosition(...args)),
+    getSyntacticClassifications: methodWithoutVirtualFiles(service.getSyntacticClassifications.bind(service)),
+    getSemanticClassifications: methodWithoutVirtualFiles(service.getSemanticClassifications.bind(service)),
     getEncodedSyntacticClassifications: (...args) =>
-      original(() => service.getEncodedSyntacticClassifications(...args)),
-    getEncodedSemanticClassifications: (...args) => original(() => service.getEncodedSemanticClassifications(...args)),
-    prepareCallHierarchy: (...args) => original(() => service.prepareCallHierarchy(...args)),
-    provideCallHierarchyIncomingCalls: (...args) => original(() => service.provideCallHierarchyIncomingCalls(...args)),
-    provideCallHierarchyOutgoingCalls: (...args) => original(() => service.provideCallHierarchyOutgoingCalls(...args)),
-    getEmitOutput: (...args) => original(() => service.getEmitOutput(...args))
+      withoutVirtualFiles(() => service.getEncodedSyntacticClassifications(...args)),
+    getEncodedSemanticClassifications: (...args) =>
+      withoutVirtualFiles(() => service.getEncodedSemanticClassifications(...args)),
+    prepareCallHierarchy: (...args) => withoutVirtualFiles(() => service.prepareCallHierarchy(...args)),
+    provideCallHierarchyIncomingCalls: (...args) =>
+      withoutVirtualFiles(() => service.provideCallHierarchyIncomingCalls(...args)),
+    provideCallHierarchyOutgoingCalls: (...args) =>
+      withoutVirtualFiles(() => service.provideCallHierarchyOutgoingCalls(...args)),
+    getEmitOutput: (...args) => withoutVirtualFiles(() => service.getEmitOutput(...args))
   };
 };

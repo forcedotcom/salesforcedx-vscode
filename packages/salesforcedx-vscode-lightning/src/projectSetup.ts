@@ -31,7 +31,7 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
   const project = yield* api.services.ProjectService;
   const channel = yield* api.services.ChannelService;
   const folders = workspace.workspaceFolders ?? [];
-  const searches = yield* Effect.forEach(folders, folder =>
+  const packageSearchRootUris = yield* Effect.forEach(folders, folder =>
     readOptional(Utils.joinPath(folder.uri, 'sfdx-project.json')).pipe(
       Effect.flatMap(content =>
         Option.match(content, {
@@ -51,12 +51,12 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
       )
     )
   );
-  const markup = yield* Effect.forEach(searches.flat(), folder =>
+  const markupFileUris = yield* Effect.forEach(packageSearchRootUris.flat(), folder =>
     fs.findFiles(new RelativePattern(folder, '**/{aura/*,components/*/*}/*.{cmp,app,intf,evt,design,auradoc,tokens}'))
   );
-  const roots = [
+  const auraNamespaceRootUris = [
     ...new Map(
-      markup.flat().map(uri => {
+      markupFileUris.flat().map(uri => {
         const root = Utils.dirname(Utils.dirname(uri));
         return [root.toString(), root] as const;
       })
@@ -70,19 +70,19 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
   const workspaceType = Match.value({
     isSalesforce,
     coreAll: coreMarkers.some(Option.isSome),
-    hasRoots: roots.length > 0
+    hasRoots: auraNamespaceRootUris.length > 0
   }).pipe(
     Match.when({ isSalesforce: true }, () => 'SFDX' as const),
     Match.when({ coreAll: true }, () => 'CORE_ALL' as const),
     Match.when({ hasRoots: true }, () => 'CORE_PARTIAL' as const),
     Match.orElse(() => 'UNKNOWN' as const)
   );
-  if (roots.length === 0) return { roots, workspaceType };
+  if (auraNamespaceRootUris.length === 0) return { auraNamespaceRootUris, workspaceType };
   const configure = Effect.gen(function* () {
     const stateFolder = yield* project.getStateFolder();
     const typings = yield* fs.readFile(Utils.joinPath(extensionUri, 'dist/resources/typings/aura.d.ts'));
     const globals = yield* fs.readFile(Utils.joinPath(extensionUri, 'dist/resources/typings/auraGlobals.d.ts'));
-    yield* Effect.forEach(roots, root =>
+    yield* Effect.forEach(auraNamespaceRootUris, root =>
       Effect.gen(function* () {
         const folder = folders.find(
           candidate =>
@@ -136,5 +136,5 @@ export const setupAuraProjects = Effect.fn('aura:setupProjects')(function* (exte
   yield* configure.pipe(
     Effect.tapError(error => channel.appendToChannel(`Aura JavaScript project setup failed: ${String(error)}`))
   );
-  return { roots, workspaceType };
+  return { auraNamespaceRootUris, workspaceType };
 });

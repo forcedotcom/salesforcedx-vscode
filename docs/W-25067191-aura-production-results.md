@@ -2,7 +2,7 @@
 
 ## Architecture
 
-Lightning configures the [Aura TypeScript plugin](../packages/aura-typescript-plugin/README.md) in VS Code's built-in TypeScript service. Generated companion modules provide controller/helper/renderer context without changing user source or loading a second TypeScript runtime. Ordinary JavaScript operations retain the injected service's behavior. Cold signature requests resolve the requested callee through the public checker; synchronous cancellation preserves the original exception object.
+Lightning configures the [Aura TypeScript plugin](../packages/aura-typescript-plugin/README.md) in VS Code's built-in TypeScript service. Generated virtual files provide controller/helper/renderer context without changing user source or loading a second TypeScript runtime. Ordinary JavaScript operations retain the injected service's behavior. Cold signature requests resolve the requested callee through the public checker; synchronous cancellation preserves the original exception object.
 
 The canonical exported [declarations](../packages/salesforcedx-vscode-lightning/src/resources/typings/aura.d.ts) and separate Aura-only global wrapper share one schema. The offline [API inventory](../packages/salesforcedx-vscode-lightning/test/auraDeclarations/publicApiInventory.json) preserves source provenance and 164 approved methods across eight interfaces. Regression tests check exact method coverage, strict positive/negative contracts, and nullable localization callbacks. Application-defined values remain unknown rather than `any`.
 
@@ -19,7 +19,7 @@ Prior installed-host verification reported 86/86 Aura/environment/creator checks
 
 ## Reproduce
 
-From repository root, install dependencies and build/package Lightning, Services, and LWC VSIXs with the repository tasks before running the installed-host harness. The runner currently expects version 68.17.4 VSIXs.
+From repository root, install dependencies and build/package Lightning, Services, and LWC VSIXs with the repository tasks before running the installed-host harness. The runner reads VSIX versions from each package manifest.
 
 ```sh
 pnpm install --frozen-lockfile

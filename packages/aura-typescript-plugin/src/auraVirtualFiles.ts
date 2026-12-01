@@ -12,7 +12,7 @@ import { isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import type ts from 'typescript/lib/tsserverlibrary.js';
-import { createCompanion, normalize, type Companion } from './projection.js';
+import { createAuraVirtualFile, normalize, type AuraVirtualFile } from './createAuraVirtualFile.js';
 
 const Config = Schema.Union(
   Schema.Struct({ enable: Schema.Literal(false) }),
@@ -25,7 +25,7 @@ const Config = Schema.Union(
 );
 const decodeConfig = Schema.decodeUnknownOption(Config);
 
-export const installCompanions = Effect.fn('Aura.installCompanions')(function* (
+export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(function* (
   typescript: typeof ts,
   info: ts.server.PluginCreateInfo
 ) {
@@ -46,29 +46,29 @@ export const installCompanions = Effect.fn('Aura.installCompanions')(function* (
   const descriptors = Object.getOwnPropertyDescriptors(host);
   const fileNamesDescriptor = Object.getOwnPropertyDescriptor(project, 'getFileNames');
   const config = yield* Ref.make(decodeConfig(info.config));
-  const companions = yield* Ref.make<readonly Companion[]>([]);
-  const ownedNames = yield* Ref.make(HashSet.empty<string>());
+  const virtualFiles = yield* Ref.make<readonly AuraVirtualFile[]>([]);
+  const knownVirtualFileNames = yield* Ref.make(HashSet.empty<string>());
   const revision = yield* Ref.make(0);
-  const includeCompanions = yield* Ref.make(true);
+  const includeVirtualFiles = yield* Ref.make(true);
   const projectId = String(Hash.string(project.getProjectName()) >>> 0);
   const markDirty = () => project.getRootScriptInfos()[0]?.markContainingProjectsAsDirty();
-  const register = (companion: Companion) => {
+  const register = (virtualFile: AuraVirtualFile) => {
     const scriptInfo = project.projectService.getOrCreateScriptInfoForNormalizedPath(
-      typescript.server.toNormalizedPath(companion.fileName),
+      typescript.server.toNormalizedPath(virtualFile.fileName),
       false,
       undefined,
       typescript.ScriptKind.JS,
       // Mixed-content ScriptInfos are excluded from tsserver compile-on-save.
       true,
-      { fileExists: name => name === companion.fileName || original.fileExists(name) }
+      { fileExists: name => name === virtualFile.fileName || original.fileExists(name) }
     );
-    scriptInfo?.editContent(0, scriptInfo.getSnapshot().getLength(), companion.text);
+    scriptInfo?.editContent(0, scriptInfo.getSnapshot().getLength(), virtualFile.text);
     scriptInfo?.attachToProject(project);
   };
-  const detach = (companion: Companion) =>
-    project.projectService.getScriptInfo(companion.fileName)?.detachFromProject(project);
-  const sync = Effect.fn('Aura.syncCompanions')(function* () {
-    const previous = yield* Ref.get(companions);
+  const detach = (virtualFile: AuraVirtualFile) =>
+    project.projectService.getScriptInfo(virtualFile.fileName)?.detachFromProject(project);
+  const sync = Effect.fn('Aura.syncVirtualFiles')(function* () {
+    const previous = yield* Ref.get(virtualFiles);
     const decoded = yield* Ref.get(config);
     const next = Option.match(decoded, {
       onNone: () => [],
@@ -101,12 +101,14 @@ export const installCompanions = Effect.fn('Aura.installCompanions')(function* (
           return (
             !isUndefined(cached)
               ? [cached]
-              : Option.toArray(createCompanion(typescript, settings.declarationsPath, projectId)(file, text, version))
+              : Option.toArray(
+                  createAuraVirtualFile(typescript, settings.declarationsPath, projectId)(file, text, version)
+                )
           ).filter(entry => !info.serverHost.fileExists(entry.fileName));
         });
       }
     });
-    yield* Ref.update(ownedNames, names => names.pipe(HashSet.union(next.map(entry => entry.fileName))));
+    yield* Ref.update(knownVirtualFileNames, names => names.pipe(HashSet.union(next.map(entry => entry.fileName))));
     // tsserver can collect detached generated ScriptInfos after a close/reopen.
     // The language-service cache is not proof that registration still exists.
     next
@@ -127,17 +129,17 @@ export const installCompanions = Effect.fn('Aura.installCompanions')(function* (
     )
       return previous;
     previous.filter(entry => !next.some(candidate => candidate.fileName === entry.fileName)).forEach(detach);
-    yield* Ref.set(companions, next);
+    yield* Ref.set(virtualFiles, next);
     yield* Ref.update(revision, value => value + 1);
     markDirty();
     return next;
   });
-  const current = () => companions.pipe(Ref.get, Effect.runSync);
+  const current = () => virtualFiles.pipe(Ref.get, Effect.runSync);
   const find = (file: string) => current().find(entry => entry.fileName === file);
-  const owns = (file: string) => ownedNames.pipe(Ref.get, Effect.runSync, HashSet.has(file));
+  const owns = (file: string) => knownVirtualFileNames.pipe(Ref.get, Effect.runSync, HashSet.has(file));
   host.getScriptFileNames = () => [
     ...original.getScriptFileNames(),
-    ...(includeCompanions.pipe(Ref.get, Effect.runSync) ? Effect.runSync(sync()).map(entry => entry.fileName) : [])
+    ...(includeVirtualFiles.pipe(Ref.get, Effect.runSync) ? Effect.runSync(sync()).map(entry => entry.fileName) : [])
   ];
   host.getScriptSnapshot = file => {
     const entry = find(file);
@@ -153,7 +155,7 @@ export const installCompanions = Effect.fn('Aura.installCompanions')(function* (
     owns(file) ? typescript.ScriptKind.JS : (original.getScriptKind?.(file) ?? typescript.ScriptKind.Unknown);
   host.getProjectVersion = () => {
     Effect.runSync(sync());
-    return `${original.getProjectVersion?.() ?? ''}:aura:${revision.pipe(Ref.get, Effect.runSync)}:${includeCompanions.pipe(Ref.get, Effect.runSync)}`;
+    return `${original.getProjectVersion?.() ?? ''}:aura:${revision.pipe(Ref.get, Effect.runSync)}:${includeVirtualFiles.pipe(Ref.get, Effect.runSync)}`;
   };
   host.fileExists = file => (owns(file) ? Boolean(find(file)) : original.fileExists(file));
   host.readFile = file => (owns(file) ? find(file)?.text : original.readFile(file));
@@ -191,12 +193,12 @@ export const installCompanions = Effect.fn('Aura.installCompanions')(function* (
     service,
     current,
     sync,
-    originalRoots: sync().pipe(
+    excludeVirtualFiles: sync().pipe(
       Effect.flatMap(entries => {
         if (entries.length === 0) return Effect.void;
         return Effect.acquireRelease(
-          Ref.getAndSet(includeCompanions, false).pipe(Effect.tap(() => Effect.sync(markDirty))),
-          previous => Ref.set(includeCompanions, previous).pipe(Effect.tap(() => Effect.sync(markDirty)))
+          Ref.getAndSet(includeVirtualFiles, false).pipe(Effect.tap(() => Effect.sync(markDirty))),
+          previous => Ref.set(includeVirtualFiles, previous).pipe(Effect.tap(() => Effect.sync(markDirty)))
         ).pipe(Effect.asVoid);
       })
     ),
@@ -205,4 +207,4 @@ export const installCompanions = Effect.fn('Aura.installCompanions')(function* (
   };
 });
 
-export type Companions = Effect.Effect.Success<ReturnType<typeof installCompanions>>;
+export type AuraVirtualFiles = Effect.Effect.Success<ReturnType<typeof attachAuraVirtualFiles>>;

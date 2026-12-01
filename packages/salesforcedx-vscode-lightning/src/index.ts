@@ -97,8 +97,8 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
       'Aura JavaScript semantic support requires web project-wide IntelliSense. Enable js/ts.tsserver.web.projectWideIntellisense.enabled (typescript.tsserver.web.projectWideIntellisense.enabled on older hosts). Aura markup remains available.'
     );
   }
-  const roots = yield* setupAuraProjects(URI.from(context.extensionUri));
-  yield* configureAuraPlugin(roots.roots, webHost).pipe(
+  const projectSetup = yield* setupAuraProjects(URI.from(context.extensionUri));
+  yield* configureAuraPlugin(projectSetup.auraNamespaceRootUris, webHost).pipe(
     Effect.tapError(error => channel.appendToChannel(`Aura TypeScript plugin configuration failed: ${String(error)}`)),
     Effect.ignore
   );
@@ -109,7 +109,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     )
   ).pipe(Scope.extend(scope));
   const refreshProjects = setupAuraProjects(URI.from(context.extensionUri)).pipe(
-    Effect.flatMap(updated => configureAuraPlugin(updated.roots, webHost)),
+    Effect.flatMap(updated => configureAuraPlugin(updated.auraNamespaceRootUris, webHost)),
     Effect.tapError(error => channel.appendToChannel(`Aura project refresh failed: ${String(error)}`)),
     Effect.ignore
   );
@@ -117,12 +117,12 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     Effect.sync(() => workspace.onDidChangeWorkspaceFolders(() => getRuntime().runFork(refreshProjects))),
     subscription => Effect.sync(() => subscription.dispose())
   ).pipe(Scope.extend(scope));
-  if (mode === 'autodetect' && roots.workspaceType === 'UNKNOWN') return;
+  if (mode === 'autodetect' && projectSetup.workspaceType === 'UNKNOWN') return;
 
   const clientScope = yield* Scope.fork(scope, ExecutionStrategy.sequential);
   const start = Effect.gen(function* () {
     // Client and worker are acquired in this scope before start; rejected initialization releases both.
-    const client = yield* createLanguageClient(URI.from(context.extensionUri), roots.workspaceType);
+    const client = yield* createLanguageClient(URI.from(context.extensionUri), projectSetup.workspaceType);
     const status = new AuraLspStatusBarItem();
     yield* Effect.addFinalizer(() => Effect.sync(() => status.dispose()));
     client.onNotification(AURA_SERVER_READY_NOTIFICATION, () => status.ready());

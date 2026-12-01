@@ -7,23 +7,28 @@
 import * as Option from 'effect/Option';
 import { isUndefined } from 'effect/Predicate';
 import type ts from 'typescript/lib/tsserverlibrary.js';
-import { contextFunctionName, fromCompanionSpan, isPrivate, type Companion } from './projection.js';
+import {
+  contextFunctionName,
+  toSourceSpan,
+  containsVirtualFileMarker,
+  type AuraVirtualFile
+} from './createAuraVirtualFile.js';
 
 const isLink = (value: ts.SymbolDisplayPart): value is ts.JSDocLinkDisplayPart => 'target' in value;
 
-export const createMapping = (companions: readonly Companion[]) => {
-  const companionFor = (file: string) => companions.find(entry => entry.fileName === file);
-  const fileName = (file: string) => companionFor(file)?.sourceFileName ?? file;
+export const createSourceMapping = (virtualFiles: readonly AuraVirtualFile[]) => {
+  const virtualFileFor = (file: string) => virtualFiles.find(entry => entry.fileName === file);
+  const fileName = (file: string) => virtualFileFor(file)?.sourceFileName ?? file;
   const span = (file: string) => (value: ts.TextSpan) =>
-    isPrivate(file)
-      ? Option.flatMap(Option.fromNullable(companionFor(file)), entry => fromCompanionSpan(entry)(value))
+    containsVirtualFileMarker(file)
+      ? Option.flatMap(Option.fromNullable(virtualFileFor(file)), entry => toSourceSpan(entry)(value))
       : Option.some(value);
   const optionalSpan =
     (file: string) =>
     (value: ts.TextSpan | undefined): Option.Option<ts.TextSpan | undefined> =>
       isUndefined(value) ? Option.some(undefined) : span(file)(value);
   const text = (value: string) =>
-    companions.reduce(
+    virtualFiles.reduce(
       (result, entry) =>
         result
           .replaceAll(entry.fileName, entry.sourceFileName)
@@ -67,7 +72,7 @@ export const createMapping = (companions: readonly Companion[]) => {
               ? documentSpan(value.target).pipe(Option.map(target => ({ ...value, text: text(value.text), target })))
               : Option.some({ ...value, text: text(value.text) })
           )
-        ).pipe(Option.filter(parts => parts.every(part => !isPrivate(part.text))));
+        ).pipe(Option.filter(parts => parts.every(part => !containsVirtualFileMarker(part.text))));
   const tags = (values: ts.JSDocTagInfo[] | undefined): Option.Option<ts.JSDocTagInfo[] | undefined> =>
     isUndefined(values)
       ? Option.some(undefined)
@@ -77,11 +82,11 @@ export const createMapping = (companions: readonly Companion[]) => {
   const changes = (values: ts.FileTextChanges[]) =>
     Option.all(
       values.map(value =>
-        value.isNewFile === true && isPrivate(value.fileName)
+        value.isNewFile === true && containsVirtualFileMarker(value.fileName)
           ? Option.none()
           : Option.all(
               value.textChanges.map(change =>
-                isPrivate(change.newText)
+                containsVirtualFileMarker(change.newText)
                   ? Option.none()
                   : span(value.fileName)(change.span).pipe(Option.map(mappedSpan => ({ ...change, span: mappedSpan })))
               )
@@ -90,7 +95,7 @@ export const createMapping = (companions: readonly Companion[]) => {
     );
   const codeAction = <A extends ts.CodeAction>(value: A): Option.Option<A> =>
     changes(value.changes).pipe(
-      Option.filter(() => !isPrivate(JSON.stringify(value.commands ?? []))),
+      Option.filter(() => !containsVirtualFileMarker(JSON.stringify(value.commands ?? []))),
       Option.map(mappedChanges => ({ ...value, changes: mappedChanges, description: text(value.description) }))
     );
   const quickInfo = (file: string) => (value: ts.QuickInfo) =>
@@ -162,7 +167,7 @@ export const createMapping = (companions: readonly Companion[]) => {
           )
         }).pipe(Option.map(mapped => ({ ...value, ...mapped })));
   return {
-    companionFor,
+    virtualFileFor,
     fileName,
     span,
     optionalSpan,

@@ -6,26 +6,26 @@
  */
 import * as Option from 'effect/Option';
 import ts from 'typescript/lib/tsserverlibrary.js';
-import { createMapping } from '../../src/mapping.js';
-import { createCompanion, fromCompanionSpan } from '../../src/projection.js';
+import { createSourceMapping } from '../../src/mapping.js';
+import { createAuraVirtualFile, toSourceSpan } from '../../src/createAuraVirtualFile.js';
 import { controllerFile, controllerText, declarationsFile } from '../sessionHarness.js';
 
-const companion = Option.getOrUndefined(
-  createCompanion(ts, declarationsFile, 'test')(controllerFile, controllerText, '1')
+const virtualFile = Option.getOrUndefined(
+  createAuraVirtualFile(ts, declarationsFile, 'test')(controllerFile, controllerText, '1')
 );
-assert(companion);
-const mapping = createMapping([companion]);
-const copied = { start: companion.generatedStart + 5, length: 3 };
+assert(virtualFile);
+const mapping = createSourceMapping([virtualFile]);
+const copied = { start: virtualFile.generatedStart + 5, length: 3 };
 
 describe('strict contiguous UTF-16 reverse mapping', () => {
   it.each([
     { start: 0, length: 0 },
-    { start: companion.generatedStart - 1, length: 2 },
-    { start: companion.text.length - 1, length: 1 },
-    { start: companion.generatedStart, length: -1 },
-    { start: companion.generatedStart, length: Number.NaN }
+    { start: virtualFile.generatedStart - 1, length: 2 },
+    { start: virtualFile.text.length - 1, length: 1 },
+    { start: virtualFile.generatedStart, length: -1 },
+    { start: virtualFile.generatedStart, length: Number.NaN }
   ])('rejects synthetic, crossing or invalid spans without clamping: %o', span => {
-    expect(Option.isNone(fromCompanionSpan(companion)(span))).toBe(true);
+    expect(Option.isNone(toSourceSpan(virtualFile)(span))).toBe(true);
   });
 
   it('rejects the entire supplemental edit action if any edit cannot map', () => {
@@ -35,7 +35,7 @@ describe('strict contiguous UTF-16 reverse mapping', () => {
           description: 'mixed edit',
           changes: [
             {
-              fileName: companion.fileName,
+              fileName: virtualFile.fileName,
               textChanges: [
                 { span: copied, newText: 'good' },
                 { span: { start: 0, length: 0 }, newText: 'bad' }
@@ -50,7 +50,10 @@ describe('strict contiguous UTF-16 reverse mapping', () => {
         mapping.codeAction({
           description: 'private import',
           changes: [
-            { fileName: companion.fileName, textChanges: [{ span: copied, newText: `import '${companion.fileName}'` }] }
+            {
+              fileName: virtualFile.fileName,
+              textChanges: [{ span: copied, newText: `import '${virtualFile.fileName}'` }]
+            }
           ]
         })
       )
@@ -59,14 +62,14 @@ describe('strict contiguous UTF-16 reverse mapping', () => {
 
   it('maps nested JSDoc links, original file fields and all context spans', () => {
     const target = {
-      fileName: companion.fileName,
+      fileName: virtualFile.fileName,
       textSpan: copied,
       contextSpan: copied,
-      originalFileName: companion.fileName,
+      originalFileName: virtualFile.fileName,
       originalTextSpan: copied,
       originalContextSpan: copied
     };
-    const link: ts.JSDocLinkDisplayPart = { kind: 'linkName', text: companion.fileName, target };
+    const link: ts.JSDocLinkDisplayPart = { kind: 'linkName', text: virtualFile.fileName, target };
     const mapped = Option.getOrUndefined(mapping.displayParts([link]));
     expect(mapped).toEqual([
       {

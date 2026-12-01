@@ -6,11 +6,11 @@
  */
 import ts from 'typescript/lib/tsserverlibrary.js';
 import * as Effect from 'effect/Effect';
-import { isPrivate } from '../../src/projection.js';
+import { containsVirtualFileMarker } from '../../src/createAuraVirtualFile.js';
 import { completion, controllerFile, controllerText, helperFile, makeSession } from '../sessionHarness.js';
 
-describe('Gate 1: real tsserver companion registration and privacy', () => {
-  it('keeps companions after asynchronous diagnostic delivery', () =>
+describe('real tsserver virtual-file registration and privacy', () => {
+  it('keeps virtual files after asynchronous diagnostic delivery', () =>
     Effect.gen(function* () {
       const session = yield* Effect.acquireRelease(
         Effect.sync(() => makeSession({ canUseEvents: true })),
@@ -22,7 +22,7 @@ describe('Gate 1: real tsserver companion registration and privacy', () => {
         expect.objectContaining({ name: 'getGlobalId', kind: 'method' })
       );
     }).pipe(Effect.scoped, Effect.runPromise));
-  it('keeps companions after protocol diagnostics and member requests', () => {
+  it('keeps virtual files after protocol diagnostics and member requests', () => {
     const session = makeSession();
     const prefix = controllerText.slice(0, controllerText.indexOf('alias.') + 'alias.'.length).split('\n');
     const args = { file: controllerFile, line: prefix.length, offset: prefix.at(-1)!.length + 1 };
@@ -40,12 +40,12 @@ describe('Gate 1: real tsserver companion registration and privacy', () => {
     });
     session.close();
   });
-  it.each([true, false])('preserves originals and hides registered companions (configured=%s)', configured => {
+  it.each([true, false])('preserves originals and hides registered virtual files (configured=%s)', configured => {
     const session = makeSession({ configured });
     expect(session.project.getRootFiles(), session.logs.join('\n')).toContain(controllerFile);
     const program = session.service.getProgram();
     expect(program?.getSourceFile(controllerFile)?.text).toBe(controllerText);
-    expect(program?.getSourceFiles().some(file => isPrivate(file.fileName))).toBe(true);
+    expect(program?.getSourceFiles().some(file => containsVirtualFileMarker(file.fileName))).toBe(true);
     expect(completion(session, controllerFile, controllerText, 'alias.')?.entries).toContainEqual(
       expect.objectContaining({ name: 'getGlobalId', kind: 'method' })
     );
@@ -64,7 +64,7 @@ describe('Gate 1: real tsserver companion registration and privacy', () => {
       session.service
         .getProgram()
         ?.getSourceFiles()
-        .some(file => isPrivate(file.fileName))
+        .some(file => containsVirtualFileMarker(file.fileName))
     ).toBe(false);
     expect(
       completion(session, controllerFile, controllerText, 'alias.')?.entries.some(
@@ -72,12 +72,12 @@ describe('Gate 1: real tsserver companion registration and privacy', () => {
       )
     ).not.toBe(true);
     session.load();
-    expect(session.project.getScriptFileNames().some(isPrivate)).toBe(true);
+    expect(session.project.getScriptFileNames().some(containsVirtualFileMarker)).toBe(true);
     expect(
       session.service
         .getProgram()
         ?.getSourceFiles()
-        .some(file => isPrivate(file.fileName)),
+        .some(file => containsVirtualFileMarker(file.fileName)),
       session.logs.slice(-8).join('\n')
     ).toBe(true);
     expect(completion(session, controllerFile, controllerText, 'alias.')?.entries).toContainEqual(
@@ -87,14 +87,16 @@ describe('Gate 1: real tsserver companion registration and privacy', () => {
     session.close();
   });
 
-  it('never emits companions through compile-on-save', () => {
+  it('never emits virtual files through compile-on-save', () => {
     const session = makeSession();
     completion(session, controllerFile, controllerText, 'alias.');
     const affected = session.request('compileOnSaveAffectedFileList', { file: helperFile });
     expect(JSON.stringify(affected)).not.toContain('.__aura_typescript_');
     session.request('compileOnSaveEmitFile', { file: controllerFile, forced: true });
     expect(session.writes.length).toBeGreaterThan(0);
-    expect(session.writes.every(write => !isPrivate(write.file) && !isPrivate(write.text))).toBe(true);
+    expect(
+      session.writes.every(write => !containsVirtualFileMarker(write.file) && !containsVirtualFileMarker(write.text))
+    ).toBe(true);
     session.close();
   });
 });
