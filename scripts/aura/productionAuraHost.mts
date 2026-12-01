@@ -18,6 +18,7 @@ import * as Schema from 'effect/Schema';
 import { build } from 'esbuild';
 import { messages } from '../../packages/salesforcedx-vscode-lightning/out/src/messages/i18n.js';
 import { commandFailed } from '../commandOutput.mts';
+import { decodeProductionEvidence } from './captureProductionEvidence.mts';
 
 const root = 'packages/salesforcedx-vscode-lightning/test/productionAuraHost';
 const generated = `${root}/generated`;
@@ -82,20 +83,21 @@ const program = Effect.gen(function* () {
   const captureIndex = process.argv.indexOf('--capture');
   if (captureIndex !== -1) {
     const log = yield* fs.readFileString(process.argv[captureIndex + 1]);
-    const captured = [...log.matchAll(/AURA_PRODUCTION_(EVIDENCE|OFF|COMMANDS) message="?([A-Za-z0-9+/=]{100,})/g)];
-    if (captured.length === 0) return yield* new HostDriverError({ message: 'No production evidence in supplied log' });
     yield* fs.makeDirectory(`${generated}/evidence`, { recursive: true });
-    yield* Effect.forEach(captured, match =>
-      Effect.gen(function* () {
-        const text = yield* Encoding.decodeBase64String(match[2]);
-        const details = yield* Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ workspaceUri: Schema.String })))(
-          text
-        );
-        const host = details.workspaceUri.startsWith('file:') ? 'desktop' : 'browser';
-        const suffix = match[1] === 'EVIDENCE' ? '' : match[1] === 'OFF' ? 'Off' : 'Commands';
-        yield* fs.writeFileString(`${generated}/evidence/${host}${suffix}.json`, text);
-        yield* Effect.log('Captured production evidence', `${host}${suffix}`);
-      })
+    yield* decodeProductionEvidence(log).pipe(
+      Effect.flatMap(
+        Effect.forEach(({ kind, text }) =>
+          Effect.gen(function* () {
+            const details = yield* Schema.decodeUnknown(
+              Schema.parseJson(Schema.Struct({ workspaceUri: Schema.String }))
+            )(text);
+            const host = details.workspaceUri.startsWith('file:') ? 'desktop' : 'browser';
+            const suffix = kind === 'EVIDENCE' ? '' : kind === 'OFF' ? 'Off' : 'Commands';
+            yield* fs.writeFileString(`${generated}/evidence/${host}${suffix}.json`, text);
+            yield* Effect.log('Captured production evidence', `${host}${suffix}`);
+          })
+        )
+      )
     );
     const artifacts = yield* Effect.forEach(['lightning', 'services', 'lwc'], name =>
       Effect.gen(function* () {

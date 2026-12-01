@@ -38,4 +38,6 @@ Run hosts sequentially: each recreates its generated workspace. Preserve `test/p
 node scripts/aura/productionAuraHost.mts --capture /absolute/path/to/host.log
 ```
 
-Captures and manifests go to ignored `packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/evidence/`. Keep raw logs and source/artifact comparisons in generated output or CI artifacts, never checked-in evidence directories. The checked-in API inventory is a declaration regression contract, not a run artifact.
+Captures and manifests go to ignored `packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/evidence/`. Evidence is logged in bounded chunks because desktop VS Code drops oversized console arguments; capture rejects missing, conflicting, or mixed-run chunks. Creator checks wait for each generated document to open before launching the next command: command registration starts an Effect fiber, so `executeCommand` returning does not mean creation finished.
+
+Keep raw logs and source/artifact comparisons in generated output or CI artifacts, never checked-in evidence directories. The checked-in API inventory is a declaration regression contract, not a run artifact.

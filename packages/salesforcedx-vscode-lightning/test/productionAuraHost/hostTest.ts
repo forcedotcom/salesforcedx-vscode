@@ -8,6 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Encoding from 'effect/Encoding';
 import * as Layer from 'effect/Layer';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
+import * as Random from 'effect/Random';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
@@ -32,6 +33,18 @@ const assert = (message: string, condition: boolean) =>
   );
 const controller = 'force-app/main/default/aura/Demo/DemoController.js';
 const encode = Schema.encode(Schema.parseJson(Schema.Unknown));
+const logProductionEvidence = Effect.fn('productionAuraHost.logProductionEvidence')(function* (
+  kind: 'EVIDENCE' | 'OFF' | 'COMMANDS',
+  text: string
+) {
+  // Desktop's remote console drops oversized arguments even though the file write succeeds.
+  // Bound each argument; a run ID and complete chunk count prevent partial/mixed captures.
+  const runId = yield* Random.nextInt.pipe(Effect.map(value => value.toString(16)));
+  const chunks = Encoding.encodeBase64(text).match(/.{1,8000}/g) ?? [];
+  yield* Effect.forEach(chunks, (chunk, index) =>
+    Effect.log(`AURA_PRODUCTION_${kind}_CHUNK_${runId}_${index}_${chunks.length}`, chunk)
+  );
+});
 const requestLanguageFeatures = Effect.fn('productionAuraHost.requestLanguageFeatures')(function* (
   relative: string,
   needle: string
@@ -143,6 +156,25 @@ const verifyAuraGenerationAndRename = Effect.fn('productionAuraHost.verifyAuraGe
           Effect.either
         );
         checks[`template${suffix}`] = content._tag === 'Right' && content.right.includes('<aura:');
+        if (content._tag === 'Left') {
+          yield* Effect.logError('Aura generation file missing', command, content.left);
+          return yield* content.left;
+        }
+        // registerCommandWithRuntime starts a fiber; executeCommand does not await it.
+        // The main file exists before the creator's final showTextDocument. Wait for that
+        // real UI transition so it cannot steal focus from the following command's prompt.
+        const expectedEditor = vscode.Uri.joinPath(folder, `force-app/main/default/aura/${name}/${name}.${suffix}`);
+        yield* Effect.sync(() => vscode.window.activeTextEditor?.document.uri.toString()).pipe(
+          Effect.filterOrFail(
+            uri => uri === expectedEditor.toString(),
+            uri =>
+              new HostAssertionError({
+                message: `${command} has not opened ${expectedEditor.toString()}; active: ${uri}`
+              })
+          ),
+          Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => '500 millis')))
+        );
+        yield* Effect.log('Aura creator opened generated file', expectedEditor.toString());
       })
   );
   yield* Effect.tryPromise(() =>
@@ -289,7 +321,7 @@ export const run = () =>
           new TextEncoder().encode(offEvidence)
         )
       );
-      yield* Effect.log('AURA_PRODUCTION_OFF', Encoding.encodeBase64(offEvidence));
+      yield* logProductionEvidence('OFF', offEvidence);
       yield* assert(yield* encode(offChecks), Object.values(offChecks).every(Boolean));
       return;
     }
@@ -302,7 +334,7 @@ export const run = () =>
           new TextEncoder().encode(commandEvidence)
         )
       );
-      yield* Effect.log('AURA_PRODUCTION_COMMANDS', Encoding.encodeBase64(commandEvidence));
+      yield* logProductionEvidence('COMMANDS', commandEvidence);
       yield* assert(yield* encode(commandChecks), Object.values(commandChecks).every(Boolean));
       return;
     }
@@ -791,6 +823,6 @@ export const run = () =>
         new TextEncoder().encode(serialized)
       )
     );
-    yield* Effect.log('AURA_PRODUCTION_EVIDENCE', Encoding.encodeBase64(serialized));
+    yield* logProductionEvidence('EVIDENCE', serialized);
     yield* assert(yield* encode(checks), Object.values(checks).every(Boolean));
   }).pipe(Effect.scoped, Effect.runPromise);

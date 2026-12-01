@@ -106,8 +106,7 @@
         "test/auraDeclarations/**/*.json",
         "test/tsconfig.json",
         "../../scripts/aura/tsconfig.json",
-        "../../scripts/aura/productionAuraHost.mts",
-        "../../scripts/aura/processPolyfill.test.ts"
+        "../../scripts/aura/*.{mts,ts}"
       ],
       "output": []
     },
