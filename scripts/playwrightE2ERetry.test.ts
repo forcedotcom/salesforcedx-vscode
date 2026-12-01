@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { parse } from 'yaml';
 
 const require = createRequire(import.meta.url);
@@ -36,19 +36,30 @@ it('reruns failed Playwright tests instead of restoring a cached single-worker s
   expect(retry?.env).toMatchObject({ PLAYWRIGHT_WORKERS: '1', WIREIT_CACHE: 'none' });
 
   const directory = mkdtempSync(join(tmpdir(), 'playwright-wireit-retry-'));
+  // Package-manager metadata takes precedence over cwd in Wireit. Inheriting the
+  // outer test:scripts metadata would recursively run this repository's tests.
+  const fixtureEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^(npm_|NODE_RUN_|WIREIT_)/i.test(key))
+  );
   const run = (env: NodeJS.ProcessEnv, ...args: string[]) =>
-    spawnSync(process.execPath, [require.resolve('wireit/bin/wireit.js'), ...args], {
+    spawnSync(process.execPath, ['--run', 'test', '--', ...args], {
       cwd: directory,
-      env: { ...process.env, npm_lifecycle_event: 'test', WIREIT_CACHE: 'local', ...env },
+      env: {
+        ...fixtureEnv,
+        PATH: `${join(process.cwd(), 'node_modules', '.bin')}${delimiter}${fixtureEnv.PATH}`,
+        WIREIT_CACHE: 'local',
+        ...env
+      },
       encoding: 'utf8'
     });
   try {
     writeFileSync(
       join(directory, 'package.json'),
       JSON.stringify({
+        scripts: { test: 'wireit' },
         wireit: {
           test: {
-            command: `node ${JSON.stringify(require.resolve('@playwright/test/cli'))} test --workers=1`,
+            command: `${JSON.stringify(process.execPath)} ${JSON.stringify(require.resolve('@playwright/test/cli'))} test --workers=1`,
             env: { PLAYWRIGHT_WORKERS: { external: true } },
             files: ['*.cjs'],
             output: []
@@ -67,7 +78,8 @@ test('fails later', () => {
 });
 `
     );
-    expect(run({ PLAYWRIGHT_WORKERS: '1' }, '--', '--last-failed').status).toBe(0);
+    const initial = run({ PLAYWRIGHT_WORKERS: '1' }, '--', '--last-failed');
+    expect(initial.status, `${initial.error}\n${initial.stdout}\n${initial.stderr}`).toBe(0);
     expect(run({ PLAYWRIGHT_WORKERS: '2', FAIL_TEST: '1' }).status).toBe(1);
     // Reproduce the false green: Wireit restores the earlier single-worker success.
     expect(run({ PLAYWRIGHT_WORKERS: '1', FAIL_TEST: '1' }, '--', '--last-failed').status).toBe(0);
