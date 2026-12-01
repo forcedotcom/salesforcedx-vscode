@@ -34,7 +34,7 @@ export const commands = (replace: (command: Command.StandardCommand) => Command.
 
 export const nodeCommand = (command: Command.StandardCommand, code: string) =>
   Command.make(process.execPath, '-e', code, '--', ...command.args).pipe(
-    Command.env(Object.fromEntries(command.env)),
+    Command.env(Object.fromEntries(command.env), { extendEnv: command.extendEnv }),
     Command.stdin(command.stdin),
     Command.workingDirectory(command.cwd._tag === 'Some' ? command.cwd.value : process.cwd())
   );
