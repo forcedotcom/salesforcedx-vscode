@@ -40,8 +40,46 @@ export const soqlBuilderElementStyles = css`
 
   soql-builder-fields,
   soql-builder-from,
-  soql-builder-limit {
+  soql-builder-limit,
+  soql-builder-where {
     display: contents;
+  }
+
+  .where-control {
+    grid-template-columns: 1fr;
+  }
+
+  soql-builder-where .where-editor {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    min-width: 0;
+    padding: 8px;
+    width: 100%;
+  }
+
+  soql-builder-where .where-row {
+    align-items: end;
+    display: grid;
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
+    min-width: 0;
+  }
+
+  soql-builder-where label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  soql-builder-where vscode-single-select,
+  soql-builder-where vscode-textfield {
+    min-width: 0;
+    width: 100%;
+  }
+
+  soql-builder-where .where-editor > vscode-button {
+    justify-self: start;
   }
 
   soql-builder-fields .input,

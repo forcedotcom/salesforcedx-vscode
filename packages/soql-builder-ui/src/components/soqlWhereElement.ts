@@ -1,0 +1,324 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import type { SoqlBuilderState, SoqlWhereCondition } from '../domain.js';
+import type { UiOperatorValue } from '@salesforce/soql-model';
+import '@vscode-elements/elements/dist/vscode-button/index.js';
+import '@vscode-elements/elements/dist/vscode-option/index.js';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import { html, LitElement, nothing } from 'lit';
+import { property } from 'lit/decorators/property.js';
+import { queryAll } from 'lit/decorators/query-all.js';
+import { state } from 'lit/decorators/state.js';
+import { repeat } from 'lit/directives/repeat.js';
+import {
+  displayWhereValue,
+  isWhereOperatorValue,
+  operatorForCondition,
+  validateWhereCondition,
+  whereOperatorOptions,
+  type WhereConditionValidation
+} from '../wherePresentation.js';
+import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
+
+export type SoqlWhereLabels = {
+  readonly add: string;
+  readonly and: string;
+  readonly field: string;
+  readonly filter: string;
+  readonly operator: string;
+  readonly or: string;
+  readonly remove: string;
+  readonly value: string;
+};
+
+type Draft = {
+  readonly fieldName: string;
+  readonly index: number;
+  readonly operator: UiOperatorValue;
+  readonly value: string;
+};
+
+const blankDraft = (index: number): Draft => ({ fieldName: '', index, operator: 'EQ', value: '' });
+
+const hasStringValue = (value: unknown): value is { readonly value: string } =>
+  typeof value === 'object' && value !== null && 'value' in value && typeof value.value === 'string';
+
+const draftForCondition = ({ condition, index }: SoqlWhereCondition): Draft => ({
+  fieldName: condition.field.fieldName,
+  index,
+  operator: operatorForCondition(condition),
+  value: displayWhereValue(condition)
+});
+
+export class SoqlWhereElement extends LitElement {
+  @property({ attribute: false })
+  public accessor conditions: readonly SoqlWhereCondition[] = [];
+
+  @property({ attribute: false })
+  public accessor fields: SoqlBuilderState['metadata']['fields'] = [];
+
+  @property({ type: Boolean })
+  public accessor isLoading = false;
+
+  @property({ attribute: false })
+  public accessor labels!: SoqlWhereLabels;
+
+  @property()
+  public accessor andOr: 'AND' | 'OR' | undefined;
+
+  @queryAll('vscode-button[data-remove]')
+  private accessor removeButtons!: NodeListOf<HTMLElement>;
+
+  @queryAll('vscode-single-select[data-where-select]')
+  private accessor selects!: NodeListOf<HTMLElement & { updateComplete: Promise<unknown>; value: string }>;
+
+  @state()
+  private accessor drafts: readonly Draft[] = [];
+
+  private inputFiber: Fiber.RuntimeFiber<void, never> | undefined;
+
+  protected override createRenderRoot(): HTMLElement | DocumentFragment {
+    // Keep the form-associated VSCode controls in the builder form's tree.
+    return this;
+  }
+
+  protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has('conditions')) {
+      this.cancelPendingInput();
+      this.drafts = this.conditions.map(draftForCondition);
+    }
+  }
+
+  protected override updated(): void {
+    // Adding describe metadata replaces the temporary parsed-field option. Reapply controlled values only after the
+    // select's option controller has processed its slot, otherwise it falls back to the placeholder.
+    for (const select of this.selects) {
+      const index = Number(select.dataset.index);
+      const draft = this.drafts.find(candidate => candidate.index === index);
+      const kind = select.dataset.whereSelect;
+      if (!draft || (kind !== 'field' && kind !== 'operator')) continue;
+      const value = kind === 'field' ? draft.fieldName : draft.operator;
+      void select.updateComplete.then(() => {
+        select.value = value;
+      });
+    }
+  }
+
+  public override disconnectedCallback(): void {
+    this.cancelPendingInput();
+    super.disconnectedCallback();
+  }
+
+  protected override render() {
+    const last = this.drafts.at(-1);
+    const canAdd = last === undefined || this.validate(last)._tag === 'Valid';
+    return html`
+      <fieldset class="where-editor" ?disabled=${this.isLoading} aria-label=${this.labels.filter}>
+        <legend>${this.labels.filter}</legend>
+        ${this.drafts.length > 1
+          ? html`<div class="where-conjunction" role="group" aria-label=${this.labels.filter}>
+              <vscode-button
+                type="button"
+                secondary
+                ?disabled=${!this.canChangeConjunction()}
+                @click=${() => this.changeConjunction('AND')}
+                >${this.labels.and}</vscode-button
+              >
+              <vscode-button
+                type="button"
+                secondary
+                ?disabled=${!this.canChangeConjunction()}
+                @click=${() => this.changeConjunction('OR')}
+                >${this.labels.or}</vscode-button
+              >
+            </div>`
+          : nothing}
+        ${repeat(
+          this.drafts,
+          draft => draft.index,
+          draft => this.renderDraft(draft)
+        )}
+        <vscode-button type="button" secondary ?disabled=${!canAdd} @click=${this.addDraft}
+          >${this.labels.add}</vscode-button
+        >
+      </fieldset>
+    `;
+  }
+
+  private renderDraft(draft: Draft) {
+    const validation = this.validate(draft);
+    const criteriaError = validation._tag === 'Invalid' ? validation.criteriaError : undefined;
+    const operatorError = validation._tag === 'Invalid' ? validation.operatorError : undefined;
+    return html`<div class="where-row" data-index=${draft.index}>
+      <label
+        >${this.labels.field}
+        <vscode-single-select
+          data-index=${draft.index}
+          data-where-select="field"
+          .value=${draft.fieldName}
+          label=${this.labels.field}
+          @change=${(event: Event) => this.changeField(draft.index, event)}
+        >
+          <vscode-option value="">${this.labels.field}</vscode-option>
+          ${this.fieldOptions(draft.fieldName).map(
+            field => html`<vscode-option value=${field.name}>${field.label}</vscode-option>`
+          )}
+        </vscode-single-select>
+      </label>
+      <label
+        >${this.labels.operator}
+        <vscode-single-select
+          data-index=${draft.index}
+          data-where-select="operator"
+          .value=${draft.operator}
+          label=${this.labels.operator}
+          .invalid=${operatorError !== undefined}
+          @change=${(event: Event) => this.changeOperator(draft.index, event)}
+        >
+          ${whereOperatorOptions.map(
+            option => html`<vscode-option value=${option.value}>${option.displayValue}</vscode-option>`
+          )}
+        </vscode-single-select>
+        ${operatorError === undefined
+          ? nothing
+          : html`<span class="validation-error" role="alert">${operatorError}</span>`}
+      </label>
+      <label
+        >${this.labels.value}
+        <vscode-textfield
+          .value=${draft.value}
+          label=${this.labels.value}
+          .invalid=${criteriaError !== undefined}
+          @input=${(event: Event) => this.changeValue(draft.index, event)}
+          @change=${(event: Event) => this.changeValue(draft.index, event)}
+          @keyup=${(event: Event) => this.changeValue(draft.index, event)}
+          @paste=${(event: Event) => this.changeValue(draft.index, event)}
+        ></vscode-textfield>
+        ${criteriaError === undefined
+          ? nothing
+          : html`<span class="validation-error" role="alert">${criteriaError}</span>`}
+      </label>
+      <vscode-button
+        type="button"
+        secondary
+        data-remove
+        aria-label=${`${this.labels.remove} ${draft.index + 1}`}
+        @click=${() => this.removeDraft(draft.index)}
+        >${this.labels.remove}</vscode-button
+      >
+    </div>`;
+  }
+
+  private validate(draft: Draft): WhereConditionValidation {
+    return validateWhereCondition(this.fields, draft.fieldName, draft.operator, draft.value);
+  }
+
+  private fieldOptions(
+    selectedFieldName: string
+  ): readonly Pick<SoqlBuilderState['metadata']['fields'][number], 'label' | 'name'>[] {
+    const fields = this.fields.filter(field => field.filterable);
+    return selectedFieldName && !fields.some(field => field.name === selectedFieldName)
+      ? [{ label: selectedFieldName, name: selectedFieldName }, ...fields]
+      : fields;
+  }
+
+  private updateDraft(index: number, next: Partial<Draft>): void {
+    this.cancelPendingInput();
+    const draft = this.drafts.find(candidate => candidate.index === index);
+    if (!draft) return;
+    const updated = { ...draft, ...next };
+    this.drafts = this.drafts.map(candidate => (candidate.index === index ? updated : candidate));
+    const validation = this.validate(updated);
+    const stage =
+      validation._tag === 'Valid'
+        ? 'validation-valid'
+        : validation._tag === 'Invalid'
+          ? 'validation-invalid'
+          : 'validation-incomplete';
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({ _tag: 'WhereDraftDiagnostic', index, stage, valueLength: updated.value.length })
+    );
+    if (validation._tag === 'Valid') this.publish(index, validation.condition);
+  }
+
+  private changeField(index: number, event: Event): void {
+    const select = event.currentTarget;
+    if (hasStringValue(select)) this.updateDraft(index, { fieldName: select.value });
+  }
+
+  private changeOperator(index: number, event: Event): void {
+    const select = event.currentTarget;
+    if (hasStringValue(select) && isWhereOperatorValue(select.value)) {
+      this.updateDraft(index, { operator: select.value });
+    }
+  }
+
+  private changeValue(index: number, event: Event): void {
+    const textfield = event.currentTarget;
+    if (!hasStringValue(textfield)) return;
+    this.cancelPendingInput();
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'WhereDraftDiagnostic',
+        index,
+        stage: 'input-received',
+        valueLength: textfield.value.length
+      })
+    );
+    this.inputFiber = Effect.sleep('300 millis').pipe(
+      Effect.andThen(Effect.sync(() => this.updateDraft(index, { value: textfield.value }))),
+      Effect.runFork
+    );
+  }
+
+  private publish(index: number, condition: SoqlWhereCondition['condition']): void {
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'WhereConditionUpserted',
+        condition: { condition, index },
+        ...(this.andOr === undefined ? {} : { andOr: this.andOr })
+      })
+    );
+  }
+
+  private readonly addDraft = (): void => {
+    const nextIndex = Math.max(-1, ...this.drafts.map(draft => draft.index)) + 1;
+    this.drafts = [...this.drafts, blankDraft(nextIndex)];
+  };
+
+  private removeDraft(index: number): void {
+    this.cancelPendingInput();
+    const remaining = this.drafts.filter(draft => draft.index !== index);
+    this.drafts = remaining;
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereConditionRemoved', index }));
+    void this.updateComplete.then(() =>
+      this.removeButtons.item(Math.min(index, this.removeButtons.length - 1))?.focus()
+    );
+  }
+
+  private canChangeConjunction(): boolean {
+    return this.drafts.length > 1 && this.drafts.every(draft => this.validate(draft)._tag === 'Valid');
+  }
+
+  private changeConjunction(andOr: 'AND' | 'OR'): void {
+    if (this.canChangeConjunction())
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereConjunctionChanged', andOr }));
+  }
+
+  private cancelPendingInput(): void {
+    if (this.inputFiber !== undefined) Effect.runFork(this.inputFiber.pipe(Fiber.interrupt));
+    this.inputFiber = undefined;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'soql-builder-where': SoqlWhereElement;
+  }
+}

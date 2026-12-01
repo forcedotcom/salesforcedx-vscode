@@ -62,6 +62,9 @@ const toObjectMetadata = (names: readonly string[]) =>
 
 const validateMetadata = (metadata: unknown) => decodeSoqlBuilderMetadata(metadata);
 
+const isSameSObject = (left: string | undefined, right: string): boolean =>
+  left?.localeCompare(right, undefined, { sensitivity: 'accent' }) === 0;
+
 const clearedMetadata = (objects: SoqlBuilderState['metadata']['objects']): SoqlBuilderState['metadata'] => ({
   childRelationships: [],
   fields: [],
@@ -128,10 +131,8 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
     )
   );
 
-  const publishQuery = Effect.fn('VscodeSoqlBuilderService.publishQuery')(function* (
-    current: SoqlBuilderState,
-    query: SoqlBuilderQuery
-  ) {
+  const publishQuery = (current: SoqlBuilderState, query: SoqlBuilderQuery) =>
+    Effect.fn('VscodeSoqlBuilderService.publishQuery')(function* () {
       const originalSoqlStatement = yield* serializeQuery(query);
       const nextState: SoqlBuilderState = {
         ...current,
@@ -153,7 +154,11 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       );
       yield* saveViewState(messageService, nextState);
       return nextState;
-    });
+    })().pipe(
+      Effect.withSpan('VscodeSoqlBuilderService.publishQuery', {
+        attributes: { fields: query.fields.length, whereConditions: query.where.conditions.length }
+      })
+    );
 
   const saveQueryState = (query: SoqlBuilderQuery) =>
     SubscriptionRef.updateAndGet(state, current => ({ ...current, query })).pipe(
@@ -172,38 +177,39 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       })
     );
 
-  const handleMessage = Match.type<HostToUiSoqlEditorEvent>().pipe(
+  const handleMessage = (event: HostToUiSoqlEditorEvent) =>
+    Match.type<HostToUiSoqlEditorEvent>().pipe(
     Match.discriminatorsExhaustive('type')({
       [MessageType.SOBJECTS_RESPONSE]: Effect.fn('VscodeSoqlBuilderService.handleSObjectsResponse')(
-        function* (event) {
+        function* (response) {
           const current = yield* SubscriptionRef.get(state);
           if (current.hasNoDefaultOrg) return;
           const metadata = yield* validateMetadata({
             ...current.metadata,
-            objects: toObjectMetadata(event.payload)
+            objects: toObjectMetadata(response.payload)
           });
           yield* SubscriptionRef.set(state, { ...current, isObjectsLoading: false, metadata });
         }
       ),
       [MessageType.SOBJECT_METADATA_RESPONSE]: Effect.fn(
         'VscodeSoqlBuilderService.handleSObjectMetadataResponse'
-      )(function* (event) {
+      )(function* (response) {
         const current = yield* SubscriptionRef.get(state);
-        if (event.payload.name !== current.query.sObject) return;
+          if (!isSameSObject(current.query.sObject, response.payload.name)) return;
         const metadata = yield* validateMetadata({
-          childRelationships: event.payload.childRelationships,
-          fields: event.payload.fields,
+          childRelationships: response.payload.childRelationships,
+          fields: response.payload.fields,
           objects: current.metadata.objects,
-          selectedObjectName: event.payload.name
+          selectedObjectName: response.payload.name
         });
         yield* SubscriptionRef.set(state, { ...current, isFieldsLoading: false, metadata });
       }),
       [MessageType.TEXT_SOQL_CHANGED]: Effect.fn('VscodeSoqlBuilderService.handleTextSoqlChanged')(
-        function* (event) {
+        function* (response) {
           const current = yield* SubscriptionRef.get(state);
-          if (event.payload === current.query.originalSoqlStatement) return;
+          if (response.payload === current.query.originalSoqlStatement) return;
 
-          const query = yield* parseExternalQuery(event.payload);
+          const query = yield* parseExternalQuery(response.payload);
           const objectChanged = query.sObject !== current.query.sObject;
           const nextState: SoqlBuilderState = {
             ...current,
@@ -269,8 +275,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           yield* SubscriptionRef.update(state, current => ({ ...current, isQueryPlanRunning: false }));
         }
       )
-    })
-  );
+    }))(event).pipe(
+      Effect.withSpan('VscodeSoqlBuilderService.handleHostMessage', { attributes: { messageType: event.type } })
+    );
 
   yield* Stream.fromQueue(messages).pipe(
     Stream.runForEach(event => reportMessageError(handleMessage(event))),
@@ -284,7 +291,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
     yield* requestMetadata(savedState.query.sObject);
   }
 
-  const dispatch: SoqlBuilderServiceShape['dispatch'] = Match.type<SoqlBuilderAction>().pipe(
+  const dispatchAction = Match.type<SoqlBuilderAction>().pipe(
     Match.tagsExhaustive({
       ObjectSelected: Effect.fn('VscodeSoqlBuilderService.dispatchObjectSelected')(function* (action) {
         const current = yield* SubscriptionRef.get(state);
@@ -330,10 +337,18 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
             ...query,
             where: {
               conditions,
-              ...(Predicate.isUndefined(action.andOr) ? {} : { andOr: action.andOr })
+              andOr: action.andOr ?? query.where.andOr ?? (conditions.length > 1 ? 'AND' : undefined)
             }
           };
         })
+      ),
+      WhereDraftDiagnostic: Effect.fn('VscodeSoqlBuilderService.dispatchWhereDraftDiagnostic')(action =>
+        trySendMessage(() =>
+          messageService.sendMessage({
+            payload: { index: action.index, source: 'where-editor', stage: action.stage, valueLength: action.valueLength },
+            type: MessageType.UI_TELEMETRY
+          })
+        )
       ),
       WhereConditionRemoved: Effect.fn('VscodeSoqlBuilderService.dispatchWhereConditionRemoved')(action =>
         modifyQuery(({ query }) => ({
@@ -397,6 +412,8 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       })
     })
   );
+  const dispatch: SoqlBuilderServiceShape['dispatch'] = action =>
+    dispatchAction(action).pipe(Effect.withSpan('VscodeSoqlBuilderService.dispatchAction'));
 
   return SoqlBuilderService.of({
     dispatch,
