@@ -367,6 +367,7 @@
       ],
       "files": [
         "scripts/manualTestPlan/**/*.mts",
+        "test/ciAiFixtures.mts",
         "scripts/shared/openCode.mts",
         ".opencode/skills/manual-test-plan-judgment/SKILL.md",
         "scripts/manualTestPlan/tsconfig.json",

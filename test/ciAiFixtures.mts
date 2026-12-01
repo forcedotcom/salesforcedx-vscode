@@ -1,7 +1,7 @@
 import * as Command from '@effect/platform/Command';
 import * as CommandExecutor from '@effect/platform/CommandExecutor';
 import * as NodeContext from '@effect/platform-node/NodeContext';
-import { ConfigProvider, Effect, Layer, Stream } from 'effect';
+import { ConfigProvider, Effect, Layer } from 'effect';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,19 +26,7 @@ export const commands = (replace: (command: Command.StandardCommand) => Command.
           const replacement = replace(command);
           const isolated =
             command.command === 'git' ? replacement.pipe(Command.env(gitEnv, { extendEnv: false })) : replacement;
-          return executor.start(isolated).pipe(
-            Effect.map(handle =>
-              command.command === 'opencode'
-                ? {
-                    ...handle,
-                    // Only credential-free Node fixtures, never real OpenCode processes, reach this test adapter.
-                    stderr: handle.stderr.pipe(
-                      Stream.tap(chunk => Effect.logError('Node fixture stderr', new TextDecoder().decode(chunk)))
-                    )
-                  }
-                : handle
-            )
-          );
+          return executor.start(isolated);
         })
       )
     )
@@ -46,7 +34,13 @@ export const commands = (replace: (command: Command.StandardCommand) => Command.
 
 export const nodeCommand = (command: Command.StandardCommand, code: string) =>
   Command.make(process.execPath, '-e', code, '--', ...command.args).pipe(
-    Command.env(Object.fromEntries(command.env)),
+    Command.env({
+      ...Object.fromEntries(command.env),
+      // Windows Node needs SystemRoot to initialize OpenSSL's RNG before evaluating this credential-free fixture.
+      ...(process.platform === 'win32'
+        ? Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() === 'SYSTEMROOT'))
+        : {})
+    }),
     Command.stdin(command.stdin),
     Command.workingDirectory(command.cwd._tag === 'Some' ? command.cwd.value : process.cwd())
   );
