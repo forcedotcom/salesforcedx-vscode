@@ -8,14 +8,17 @@ import { AuthInfo, Connection, Global, SfProject, StateAggregator } from '@sales
 import coreFs from '@salesforce/core/fs';
 import {
   ActiveMetadataOperationRef,
+  AliasService,
   CliId,
   ComponentSetService,
+  ConfigService,
   ConnectionService,
   FileChangePubSub,
   FsService,
   MetadataChangeNotificationService,
   MetadataDescribeService,
   MetadataRegistryService,
+  NoTargetOrgConfiguredError,
   OrgId,
   OrgMetadataCatalog,
   OrgMetadataCatalogChangePubSub,
@@ -413,6 +416,141 @@ it('uses a genuinely cache-only cold hierarchy, then combines remote and SDK-dis
   }
 });
 
+it.each(['failing', 'blocked'] as const)(
+  'reads public cached hierarchies and completeness with %s connection acquisition',
+  async mode => {
+    const { runtime, connection } = await start();
+    const list = vi
+      .spyOn(connection.metadata, 'list')
+      .mockResolvedValue([{ type: 'ApexClass', fullName: 'Remote' }] as Awaited<
+        ReturnType<typeof connection.metadata.list>
+      >);
+    try {
+      const catalog = await runtime.runPromise(OrgMetadataCatalog);
+      const loaded = await runtime.runPromise(catalog.getChildren({ type: 'ApexClass' }));
+      const connections = await runtime.runPromise(ConnectionService);
+      const unavailable =
+        mode === 'blocked'
+          ? Effect.never
+          : Effect.fail(new NoTargetOrgConfiguredError({ message: 'Connection acquisition must not run' }));
+      const getConnection = vi.spyOn(connections, 'getConnection').mockReturnValue(unavailable);
+      const getConnectionForOrg = vi.spyOn(connections, 'getConnectionForOrg').mockReturnValue(unavailable);
+      const config = await runtime.runPromise(ConfigService);
+      const aliases = await runtime.runPromise(AliasService);
+      const configRead = vi.spyOn(config, 'getConfigAggregator');
+      const targetRead = vi.spyOn(config, 'getTargetOrg');
+      const aliasRead = vi.spyOn(aliases, 'getAliasesFromUsername');
+      const authRead = vi.spyOn(AuthInfo, 'create');
+      const describe = vi.spyOn(connection.metadata, 'describe');
+      const describeObject = vi.spyOn(connection, 'describe');
+      list.mockClear();
+
+      expect(
+        await runtime.runPromise(catalog.getChildren({ type: 'ApexClass' }, { consistency: 'cache-only' }))
+      ).toEqual(loaded);
+      expect(await runtime.runPromise(catalog.hasTypeInventory('ApexClass'))).toBe(true);
+      expect(await runtime.runPromise(catalog.getChildren({ type: 'Report' }, { consistency: 'cache-only' }))).toEqual(
+        []
+      );
+      expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual([]);
+      expect(await runtime.runPromise(catalog.hasTypeInventory('Report'))).toBe(false);
+      expect(getConnection).not.toHaveBeenCalled();
+      expect(getConnectionForOrg).not.toHaveBeenCalled();
+      expect(configRead).not.toHaveBeenCalled();
+      expect(targetRead).not.toHaveBeenCalled();
+      expect(aliasRead).not.toHaveBeenCalled();
+      expect(authRead).not.toHaveBeenCalled();
+      expect(list).not.toHaveBeenCalled();
+      expect(describe).not.toHaveBeenCalled();
+      expect(describeObject).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);
+
+it.each(['cleared', 'username-less', 'org-id-less'] as const)(
+  'rejects public cache-only reads for a %s committed target without acquiring a connection',
+  async mode => {
+    const { runtime } = await start();
+    try {
+      const catalog = await runtime.runPromise(OrgMetadataCatalog);
+      const changes = await runtime.runPromise(OrgChanges);
+      if (mode === 'cleared') await runtime.runPromise(changes.clear);
+      else {
+        const generation = await runtime.runPromise(changes.begin);
+        await runtime.runPromise(
+          changes.update(generation, () =>
+            Effect.succeed(mode === 'username-less' ? { orgId } : { username: 'inventory@example.com' })
+          )
+        );
+      }
+      const connections = await runtime.runPromise(ConnectionService);
+      const acquire = vi.spyOn(connections, 'getConnection').mockReturnValue(Effect.never);
+      expect(
+        await runtime.runPromise(
+          catalog.getChildren({ type: 'ApexClass' }, { consistency: 'cache-only' }).pipe(Effect.flip)
+        )
+      ).toMatchObject({ _tag: 'NoTargetOrgConfiguredError' });
+      expect(await runtime.runPromise(catalog.hasTypeInventory('ApexClass').pipe(Effect.flip))).toMatchObject({
+        _tag: 'NoTargetOrgConfiguredError'
+      });
+      expect(acquire).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);
+
+it('reads expanded Broker objects and fields through the public cache without connection selection', async () => {
+  const { runtime, connection } = await start();
+  vi.spyOn(connection.metadata, 'list').mockImplementation(
+    request =>
+      Promise.resolve(
+        (Array.isArray(request) ? request[0]!.type : request.type) === 'CustomObject'
+          ? [{ type: 'CustomObject', fullName: 'Broker__c' }]
+          : ['Email__c', 'Mobile_Phone__c', 'Phone__c', 'Picture__c'].map(name => ({
+              type: 'CustomField',
+              fullName: `Broker__c.${name}`
+            }))
+      ) as ReturnType<typeof connection.metadata.list>
+  );
+  vi.spyOn(connection, 'describe').mockResolvedValue({
+    name: 'Broker__c',
+    label: 'Broker',
+    custom: true,
+    queryable: true,
+    fields: [],
+    childRelationships: []
+  } as unknown as DescribeSObjectResult);
+  try {
+    const catalog = await runtime.runPromise(OrgMetadataCatalog);
+    const objects = await runtime.runPromise(catalog.getChildren({ type: 'CustomObject' }));
+    const fields = await runtime.runPromise(catalog.getChildren({ type: 'CustomObject', fullName: 'Broker__c' }));
+    expect(fields.map(entry => entry.reference)).toEqual(
+      ['Email__c', 'Mobile_Phone__c', 'Phone__c', 'Picture__c'].map(name => ({
+        type: 'CustomField',
+        fullName: `Broker__c.${name}`
+      }))
+    );
+    const connections = await runtime.runPromise(ConnectionService);
+    const acquire = vi.spyOn(connections, 'getConnection').mockReturnValue(Effect.never);
+    const acquireForOrg = vi.spyOn(connections, 'getConnectionForOrg').mockReturnValue(Effect.never);
+    expect(
+      await runtime.runPromise(catalog.getChildren({ type: 'CustomObject' }, { consistency: 'cache-only' }))
+    ).toEqual(objects);
+    expect(
+      await runtime.runPromise(
+        catalog.getChildren({ type: 'CustomObject', fullName: 'Broker__c' }, { consistency: 'cache-only' })
+      )
+    ).toEqual(fields);
+    expect(acquire).not.toHaveBeenCalled();
+    expect(acquireForOrg).not.toHaveBeenCalled();
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('reports actual missing SDR source content once using injected localized messages and does not claim workspace absence', async () => {
   const { runtime, workspace } = await start();
   await coreFs.fs.promises.unlink(Utils.joinPath(root, 'force-app', 'main', 'default', 'classes', 'Local.cls').fsPath);
@@ -521,10 +659,10 @@ it('never invokes network-capable loadType from cache-only hierarchy, even when 
   }
 });
 
-it.each(['org', 'hierarchy'] as const)(
+it.each(['org', 'user', 'hierarchy'] as const)(
   'validates %s generation again after a cached fallback projection',
   async mode => {
-    const { runtime, connection, org, inventory, tree, state } = await start();
+    const { runtime, connection, org, inventory, state } = await start();
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     vi.spyOn(connection.metadata, 'list').mockImplementation(
@@ -545,11 +683,23 @@ it.each(['org', 'hierarchy'] as const)(
           return release.promise;
         }).pipe(Effect.andThen(originalGet()))
       );
-      const reading = runtime.runPromise(tree.getChildrenCached(org, { xmlName: 'Report' }).pipe(Effect.exit));
+      const catalog = await runtime.runPromise(OrgMetadataCatalog);
+      const reading = runtime.runPromise(
+        catalog.getChildren({ type: 'Report' }, { consistency: 'cache-only' }).pipe(Effect.exit)
+      );
       await entered.promise;
       if (mode === 'org') {
         await runtime.runPromise(OrgChanges.use(changes => changes.clear));
         await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
+      } else if (mode === 'user') {
+        const changes = await runtime.runPromise(OrgChanges);
+        await runtime.runPromise(
+          changes.begin.pipe(
+            Effect.flatMap(generation =>
+              changes.update(generation, snapshot => Effect.succeed({ ...snapshot.org, username: 'other@example.com' }))
+            )
+          )
+        );
       } else await runtime.runPromise(state.invalidateTypes(orgId, new Set(['Report'])));
       release.resolve();
       const exit = await reading;
@@ -559,7 +709,8 @@ it.each(['org', 'hierarchy'] as const)(
           exit.cause.reasons.some(
             reason =>
               reason._tag === 'Fail' &&
-              reason.error._tag === (mode === 'org' ? 'InactiveOrgOperationError' : 'OrgMetadataCatalogError')
+              '_tag' in reason.error &&
+              reason.error._tag === (mode === 'hierarchy' ? 'OrgMetadataCatalogError' : 'InactiveOrgOperationError')
           )
       ).toBe(true);
     } finally {

@@ -105,6 +105,39 @@ test('preflight fetches a pull and returns the shared gate decision', async () =
   assert.equal(await preflight({ github, context }), false);
 });
 
+test('Snyk commit statuses do not block classification or dismiss an existing approval', async () => {
+  const reviews = [{ user: { login: BOT_LOGIN }, state: 'APPROVED', commit_id: 'abc123' }];
+  for (const statusContext of ['security/snyk (Salesforce OSS )', 'license/snyk (Salesforce OSS )', 'security/snyk']) {
+    for (const state of ['failure', 'error', 'pending', 'success']) {
+      const statuses = [{ context: statusContext, state }];
+      assert.equal(preClassifyDecision({ ...facts, statuses })._tag, 'Classify');
+      assert.deepEqual(preClassifyDecision({ ...facts, statuses, reviews }), {
+        _tag: 'Skip',
+        reason: 'bot already approved this head'
+      });
+      const { github } = fixture({ statuses });
+      assert.equal(await preflight({ github, context }), true);
+    }
+  }
+});
+
+test('ignoring Snyk statuses preserves required checks and other failure/pending gates', () => {
+  const snyk = { context: 'security/snyk (Salesforce OSS )', state: 'failure' };
+  assert.equal(preClassifyDecision({ ...facts, statuses: [snyk], checkRuns: [] })._tag, 'Skip');
+  for (const state of ['failure', 'pending']) {
+    for (const context of ['salesforce-cla', 'security/snyk-other', 'other/security/snyk']) {
+      assert.equal(preClassifyDecision({ ...facts, statuses: [snyk, { context, state }] })._tag, 'Skip');
+    }
+  }
+  assert.equal(
+    preClassifyDecision({
+      ...facts,
+      checkRuns: [...greenChecks, { name: 'security/snyk (Salesforce OSS )', conclusion: 'failure' }]
+    })._tag,
+    'Skip'
+  );
+});
+
 test('a failed check after approval must run the approver to dismiss', async () => {
   const { github } = fixture({
     reviews: [{ user: { login: BOT_LOGIN }, state: 'APPROVED', commit_id: 'abc123' }],

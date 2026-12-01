@@ -40,6 +40,29 @@ test('immediate: identity pass + green checks approves', () => {
   assert.deepEqual(decideAiAutoApprove(base), { action: 'approve', reason: 'gates passed' });
 });
 
+test('Snyk commit statuses do not hold approval, but cannot supply the only CI result', () => {
+  for (const context of ['security/snyk (Salesforce OSS )', 'license/snyk (Salesforce OSS )', 'license/snyk']) {
+    for (const state of ['failure', 'error', 'pending', 'success']) {
+      const snyk = { key: `status:${context}`, id: 2, state, conclusion: state };
+      assert.equal(decideAiAutoApprove({ ...base, checks: [green, snyk] }).action, 'approve');
+      assert.equal(decideAiAutoApprove({ ...base, checks: [snyk] }).action, 'hold');
+    }
+  }
+});
+
+test('Snyk filtering preserves other failing/pending statuses and similarly named check runs', () => {
+  for (const key of [
+    'status:salesforce-cla',
+    'status:security/snyk-other',
+    'status:other/security/snyk',
+    'check:42:security/snyk (Salesforce OSS )'
+  ]) {
+    for (const conclusion of ['failure', 'pending']) {
+      assert.equal(decideAiAutoApprove({ ...base, checks: [green, { key, id: 2, conclusion }] }).action, 'hold');
+    }
+  }
+});
+
 test('accepts the uppercase state returned by the pull request GraphQL API', () => {
   assert.equal(decideAiAutoApprove({ ...base, prState: 'OPEN' }).action, 'approve');
 });

@@ -376,6 +376,8 @@
       ],
       "files": [
         "scripts/manualTestPlan/**/*.mts",
+        "scripts/shared/categoryGates.cjs",
+        "scripts/shared/categoryGates.d.cts",
         "scripts/shared/openCode.mts",
         ".opencode/skills/manual-test-plan-judgment/SKILL.md",
         "scripts/manualTestPlan/tsconfig.json",

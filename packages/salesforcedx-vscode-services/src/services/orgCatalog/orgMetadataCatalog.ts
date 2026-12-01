@@ -95,7 +95,7 @@ export const OrgMetadataCatalogLayer = Layer.effect(
       reference: OrgMetadataCatalogReference = {},
       options: { readonly consistency?: OrgMetadataHierarchyConsistency } = {}
     ) {
-      const org = yield* orgs.capture();
+      const org = yield* options.consistency === 'cache-only' ? orgs.captureCached() : orgs.capture();
       const target = internal(reference);
       if (options.consistency === 'cache-only') {
         const cached = target.xmlName ? yield* tree.getChildrenCached(org, target) : [];
@@ -123,7 +123,7 @@ export const OrgMetadataCatalogLayer = Layer.effect(
       return yield* orgs.commit(org, Effect.succeed(entries.map(entry => (entry ? catalogEntry(entry) : undefined))));
     }, operations.run);
     const hasTypeInventory = Effect.fn('OrgMetadataCatalog.hasTypeInventory')(function* (type: string) {
-      const org = yield* orgs.capture();
+      const org = yield* orgs.captureCached();
       yield* state.ensureHydrated(org.orgId);
       const snapshot = yield* state.getInventorySnapshot(org.orgId, type);
       return yield* state.withHierarchyCommit(
