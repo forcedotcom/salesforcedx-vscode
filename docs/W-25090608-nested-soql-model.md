@@ -76,7 +76,7 @@ path.
 ```
 deserialize(soqlSyntax: string, options?: {
   preserveComplexWhereGroups?: boolean;  // typed WHERE tree (AND/OR, NOT, parens)
-  preserveNestedQueries?: boolean;       // typed subqueries in SELECT and WHERE IN
+  preserveNestedSelectExpressions?: boolean; // typed subqueries and TYPEOF SELECT expressions
 })
 ```
 
@@ -99,9 +99,9 @@ Add `SoqlModelUtils.tryToSimpleGroup(condition): { conditions, andOr? } | undefi
 additive; existing contracts unchanged. The new adapter uses it to decide
 editability.
 
-### Phase 3 — Opt-in typed nested queries (`soql-model`)
+### Phase 3 — Opt-in typed nested SELECT expressions (`soql-model`)
 
-Thread `preserveNestedQueries` to the listener. Today subqueries and TYPEOF are
+Thread `preserveNestedSelectExpressions` to the listener. Today subqueries and TYPEOF are
 captured as `UnmodeledSyntax` at `deserializer.ts:576-581` (SELECT) and `:906`
 (WHERE `IN (SELECT ...)`). When the flag is set:
 
@@ -109,8 +109,8 @@ captured as `UnmodeledSyntax` at `deserializer.ts:576-581` (SELECT) and `:906`
   (recurse via the existing `enterSoqlInnerQuery` path rather than snapshotting the
   source string).
 - Model WHERE `IN (SELECT ...)` as a typed condition holding a nested `Query`.
-- TYPEOF: model as a typed node if in scope; otherwise keep `unmodeled:type-of` but
-  round-trip its source (see Phase 6 passthrough).
+- Model TYPEOF as a typed polymorphic selection (`operand`, `WHEN` branches,
+  optional `ELSE`) rather than an opaque `unmodeled:type-of` leaf.
 
 Default path keeps emitting the existing `unmodeled:semi-join` / `:type-of` /
 `:in-semi-join-condition` reasons, so the old builder is unaffected.
@@ -151,7 +151,7 @@ the relevant boundary rather than globally.
 ### Phase 5 — Recursive adapter (`soqlBuilderModelAdapter.ts`)
 
 Call `deserialize(statement, { preserveComplexWhereGroups: true,
-preserveNestedQueries: true })`. Replace `simpleGroupToArray`/`arrayToSimpleGroup`
+  preserveNestedSelectExpressions: true })`. Replace `simpleGroupToArray`/`arrayToSimpleGroup`
 with direct recursive mapping both directions:
 
 - `conditionFromModel` / `conditionToModel`: recurse `AndOrConditionImpl`,
@@ -166,8 +166,8 @@ Only the new adapter opts in; the old `soqlUtils.ts` keeps calling
 
 ### Phase 6 — Preserve-on-passthrough (no silent loss)
 
-For any branch still unmodeled (TYPEOF out of scope, DISTANCE, colon binds, GROUP
-BY, WITH, OFFSET), carry the original source text on the editable node and
+For any branch still unmodeled (DISTANCE, colon binds, GROUP BY, WITH, OFFSET),
+carry the original source text on the editable node and
 re-emit it unchanged on serialize, so editing other clauses never drops it. This
 removes the "edit query anyway" silent-loss trap even where full editing is not yet
 implemented.

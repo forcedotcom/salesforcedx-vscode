@@ -10,6 +10,7 @@ import { AndOrConditionImpl } from './impl/andOrConditionImpl';
 import { FieldCompareConditionImpl } from './impl/fieldCompareConditionImpl';
 import { IncludesConditionImpl } from './impl/includesConditionImpl';
 import { InListConditionImpl } from './impl/inListConditionImpl';
+import { InSubqueryConditionImpl } from './impl/inSubqueryConditionImpl';
 import { NestedConditionImpl } from './impl/nestedConditionImpl';
 import { UnmodeledSyntaxImpl } from './impl/unmodeledSyntaxImpl';
 import { type AndOr, type Condition } from './model';
@@ -101,6 +102,10 @@ const arrayToSimpleGroup = (conditions: Condition[], andOr?: AndOr): Condition =
   }
 };
 
+/** Non-throwing `simpleGroupToArray`: returns `undefined` for complex (non-simple) groups instead of throwing. */
+const tryToSimpleGroup = (condition: Condition): { conditions: Condition[]; andOr?: AndOr } | undefined =>
+  isSimpleGroup(condition) ? simpleGroupToArray(condition) : undefined;
+
 const isSimpleGroup = (condition: Condition, andOr?: AndOr): boolean => {
   // a simple group is a condition that can be expressed as an ANY or ALL group of conditions
   // ANY: simple conditions all joined by OR
@@ -124,6 +129,7 @@ const isSimpleCondition = (condition: Condition): boolean => {
   return (
     condition instanceof FieldCompareConditionImpl ||
     condition instanceof IncludesConditionImpl ||
+    condition instanceof InSubqueryConditionImpl ||
     condition instanceof InListConditionImpl ||
     condition instanceof UnmodeledSyntaxImpl
   );
@@ -134,6 +140,7 @@ export const SoqlModelUtils = {
   isUnmodeledSyntax,
   getUnmodeledSyntax,
   simpleGroupToArray,
+  tryToSimpleGroup,
   arrayToSimpleGroup,
   isSimpleGroup,
   isSimpleCondition

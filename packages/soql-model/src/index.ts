@@ -6,7 +6,20 @@
  */
 
 export { AndOr, ConditionOperator, NullsOrder, Order, SObjectFieldType } from './model/model';
-export type { Condition, ErrorType, LiteralType, Query, Select, SelectExprs, UiOperatorValue } from './model/model';
+export type {
+  Condition,
+  ErrorType,
+  InSubqueryCondition,
+  LiteralType,
+  Query,
+  Select,
+  SelectExprs,
+  SelectExpression,
+  SubquerySelection,
+  TypeofSelection,
+  TypeofWhen,
+  UiOperatorValue
+} from './model/model';
 export {
   REASON_UNMODELED_COMPLEXGROUP,
   REASON_UNMODELED_FUNCTIONREFERENCE,
@@ -20,6 +33,7 @@ export { FieldSelectionImpl } from './model/impl/fieldSelectionImpl';
 export { FromImpl } from './model/impl/fromImpl';
 export { HeaderCommentsImpl } from './model/impl/headerCommentsImpl';
 export { IncludesConditionImpl } from './model/impl/includesConditionImpl';
+export { InSubqueryConditionImpl } from './model/impl/inSubqueryConditionImpl';
 export { InListConditionImpl } from './model/impl/inListConditionImpl';
 export { LimitImpl } from './model/impl/limitImpl';
 export { LiteralImpl } from './model/impl/literalImpl';
@@ -28,6 +42,8 @@ export { OrderByImpl } from './model/impl/orderByImpl';
 export { QueryImpl } from './model/impl/queryImpl';
 export { SelectCountImpl } from './model/impl/selectCountImpl';
 export { SelectExprsImpl } from './model/impl/selectExprsImpl';
+export { SubquerySelectionImpl } from './model/impl/subquerySelectionImpl';
+export { TypeofSelectionImpl } from './model/impl/typeofSelectionImpl';
 export { WhereImpl } from './model/impl/whereImpl';
 
 export { SelectAnalyzer } from './analyzers/selectAnalyzer';
@@ -35,6 +51,7 @@ export type { ColumnData } from './analyzers/selectAnalyzer';
 
 export { ModelSerializer } from './serialization/serializer';
 export { deserialize } from './serialization/deserializer';
+export type { DeserializeOptions } from './serialization/deserializer';
 export { stripAllRows } from './serialization/allRows';
 
 export {
