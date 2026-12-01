@@ -17,7 +17,10 @@ import { type ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 
 type EditorContext = Effect.Effect.Success<ReturnType<EditorService['getActiveEditorContext']>>;
 
-const executeAnonymous = Effect.fn('ApexLog.ExecuteAnonymous.executeAnonymous')(function* (context: EditorContext) {
+const executeAnonymous = Effect.fn('ApexLog.ExecuteAnonymous.executeAnonymous')(function* (
+  context: EditorContext,
+  autoOpenLog: boolean
+) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   yield* api.services.ExecuteAnonymousService.clearDiagnostics(context.documentUri);
   const { result, logBody, logId } = yield* api.services.ExecuteAnonymousService.executeAndRetrieveLog(context.text);
@@ -38,13 +41,19 @@ const executeAnonymous = Effect.fn('ApexLog.ExecuteAnonymous.executeAnonymous')(
     });
   }
 
+  const revealOutput = !autoOpenLog || logBody === undefined;
   yield* api.services.ExecuteAnonymousService.reportExecResult(
     result,
     context.documentUri,
     context.selectionRange?.startLine,
-    logBody
+    logBody,
+    { revealOutput }
   );
-  const logUri = yield* saveExecResult(context.text, result, logBody, logId);
+  const logUri = yield* saveExecResult(context.text, result, logBody, logId).pipe(
+    Effect.tapError(() =>
+      revealOutput ? Effect.void : Effect.flatMap(api.services.ChannelService, channel => channel.showChannel)
+    )
+  );
   return { result, logUri };
 });
 
@@ -56,21 +65,25 @@ export const executeAnonymousCommand = Effect.fn('ApexLog.Command.executeAnonymo
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const promptService = yield* api.services.PromptService;
   const notificationMode = yield* api.services.NotificationModeService;
+  const autoOpenLog = logMode === 'open';
   const command: ProgressAndSuccessCommandKey = selectionOnly
     ? "SFDX: Execute Anonymous Apex with Editor's Selected Text"
     : 'SFDX: Execute Anonymous Apex with Currently Open Editor';
   // progress dismisses once execution+save resolve; the result notification follows
   yield* api.services.EditorService.getActiveEditorContext(selectionOnly).pipe(
-    Effect.flatMap(executeAnonymous),
+    Effect.flatMap(context => executeAnonymous(context, autoOpenLog)),
     promptService.withProgress({ command, title: nls.localize('exec_anon_progress_title'), cancellable: false }),
     Effect.tap(({ result, logUri }) =>
       Effect.gen(function* () {
         const logUriForToast =
-          logMode === 'open' && Option.isSome(logUri)
+          autoOpenLog && Option.isSome(logUri)
             ? yield* api.services.FsService.showTextDocument(logUri.value, { preview: false }).pipe(
                 Effect.as(Option.none()),
                 Effect.catchAll(error =>
-                  Effect.logWarning('Failed to open anonymous Apex log', error).pipe(Effect.as(logUri))
+                  Effect.logWarning('Failed to open anonymous Apex log', error).pipe(
+                    Effect.andThen(Effect.flatMap(api.services.ChannelService, channel => channel.showChannel)),
+                    Effect.as(logUri)
+                  )
                 )
               )
             : logUri;

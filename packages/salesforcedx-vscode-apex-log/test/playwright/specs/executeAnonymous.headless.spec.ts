@@ -67,6 +67,7 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
   const networkErrors = setupNetworkMonitoring(page);
 
   const editor = page.locator(APEX_EDITOR).first();
+  const outputPanel = page.locator('[id="workbench.panel.output"]');
   const successNotification = page
     .locator(NOTIFICATION_LIST_ITEM)
     .filter({ hasText: /executed successfully/i })
@@ -89,6 +90,7 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
 
   await test.step('type simple Apex and execute document', async () => {
     await clearExecutionSignals(page);
+    await hidePanel(page);
     await editor.click();
     await editor.locator('.view-line').first().waitFor({ state: 'visible', timeout: 5000 });
     await selectAll(page);
@@ -96,7 +98,7 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await page.keyboard.type("System.debug('hello');\nSystem.debug('selection');");
     await executeCommandWithCommandPalette(page, packageNls['apexLog.command.executeDocument']);
     await expect(successNotification).toBeVisible({ timeout: 120_000 });
-    await ensureOutputPanelOpen(page);
+    await expect(outputPanel).toBeVisible();
     await selectOutputChannel(page, APEX_LOG_CHANNEL);
     await waitForOutputChannelText(page, { expectedText: 'Execute anonymous succeeded', timeout: 60_000 });
     await waitForOutputChannelText(page, { expectedText: 'USER_DEBUG', timeout: 10_000 });
@@ -152,6 +154,7 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
   });
 
   await test.step('execute with runtime error and verify error notification', async () => {
+    await hidePanel(page);
     await editor.click();
     await selectAll(page);
     await page.keyboard.press('Delete');
@@ -165,6 +168,7 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await expect(errorNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
     const logTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
     await expect(logTab).toBeVisible({ timeout: 10_000 });
+    await expect(outputPanel).toBeHidden();
     await closeEditor(page);
     await expectProblemsCountAtLeast(page, 1, { timeout: 15_000 });
     await ensureOutputPanelOpen(page);
@@ -174,6 +178,7 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
 
   await test.step('execute with compile error and verify error notification', async () => {
     await clearExecutionSignals(page);
+    await hidePanel(page);
     await editor.click();
     await selectAll(page);
     await page.keyboard.press('Delete');
@@ -184,6 +189,7 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
       .filter({ hasText: /Line \d+.*Column \d+/ })
       .first();
     await expect(errorNotification).toBeVisible({ timeout: 60_000 });
+    await expect(outputPanel).toBeVisible();
     await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toHaveCount(0);
     await saveScreenshot(page, 'compile-error.notification.png');
   });
@@ -202,9 +208,12 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await expect(page.locator(TAB).filter({ hasText: /anonymous\.apex/ })).toBeVisible();
     await expect(successNotification).toBeVisible({ timeout: 120_000 });
     await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
+    await expect(outputPanel).toBeHidden();
+    await saveScreenshot(page, 'fix-re-execute.success.png');
+    await ensureOutputPanelOpen(page);
+    await selectOutputChannel(page, APEX_LOG_CHANNEL);
     await waitForOutputChannelText(page, { expectedText: 'Execute anonymous succeeded', timeout: 60_000 });
     await waitForOutputChannelText(page, { expectedText: 'fixed', timeout: 10_000 });
-    await saveScreenshot(page, 'fix-re-execute.success.png');
   });
 
   await validateNoCriticalErrors(test, consoleErrors, networkErrors);
