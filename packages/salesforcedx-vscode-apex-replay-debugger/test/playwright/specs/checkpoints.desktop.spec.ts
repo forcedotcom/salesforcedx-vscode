@@ -182,8 +182,7 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
         .filter({ hasText: /executed successfully/i })
         .first();
       await expect(successNotification).toBeVisible({ timeout: 30_000 });
-      await successNotification.getByRole('button', { name: /Open Log/i }).click();
-      const logTab = page.locator('.tab').filter({ hasText: /\.log$/ });
+      const logTab = page.getByRole('tab', { name: /debug\.log/, selected: true });
       await expect(logTab).toBeVisible({ timeout: 10_000 });
     });
 

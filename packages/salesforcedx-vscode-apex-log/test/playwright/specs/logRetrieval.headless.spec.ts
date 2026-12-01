@@ -9,6 +9,7 @@ import { expect } from '@playwright/test';
 
 import {
   APEX_TRACE_FLAG_STATUS_BAR,
+  closeEditor,
   closeWelcomeTabs,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
@@ -94,9 +95,12 @@ test('Log retrieval: get logs, open folder', async ({ page }) => {
       .filter({ hasText: /executed successfully/i })
       .first();
     await expect(successNotification).toBeVisible({ timeout: 60_000 });
-    await successNotification.getByRole('button', { name: /Open Log/i }).click();
-    await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 10_000 });
+    const generatedLogTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
+    await expect(generatedLogTab).toBeVisible({ timeout: 10_000 });
+    await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
     await saveScreenshot(page, 'log-retrieval.executed.png');
+    await closeEditor(page);
+    await expect(generatedLogTab).toBeHidden();
   });
 
   await test.step('get apex debug log and verify quick pick shows entries', async () => {

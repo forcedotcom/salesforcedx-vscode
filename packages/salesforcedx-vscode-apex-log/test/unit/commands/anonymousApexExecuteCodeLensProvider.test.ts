@@ -15,7 +15,7 @@ describe('provideAnonymousApexExecuteLenses', () => {
     const lenses = provideAnonymousApexExecuteLenses(documentWith("System.debug('hi');\n"), true);
     expect(lenses.map(lens => lens.command)).toEqual([
       {
-        command: 'sf.anon.apex.execute.document.openLog',
+        command: 'sf.anon.apex.execute.document',
         title: '$(run)\u00a0Execute and Open Log',
         tooltip: 'Execute and Open Log'
       }

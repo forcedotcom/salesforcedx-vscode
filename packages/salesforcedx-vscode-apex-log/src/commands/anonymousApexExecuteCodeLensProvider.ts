@@ -29,7 +29,7 @@ export const provideAnonymousApexExecuteLenses = (document: TextDocument, target
     ? []
     : [
         new CodeLens(new Range(0, 0, 0, 0), {
-          command: 'sf.anon.apex.execute.document.openLog',
+          command: 'sf.anon.apex.execute.document',
           title: `$(run)\u00a0${nls.localize('exec_anon_open_log_codelens')}`,
           tooltip: nls.localize('exec_anon_open_log_codelens')
         })
