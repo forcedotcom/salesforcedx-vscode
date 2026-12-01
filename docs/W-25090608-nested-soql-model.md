@@ -174,11 +174,13 @@ implemented.
 
 ### Phase 7 — UI (`soqlWhereElement.ts` + SELECT/subquery UI)
 
-Render each **scope** with its own constrained editor and drill-in focus rather than
-one recursive surface (ADR 0024): field list, select item, conjunction group,
-condition, ORDER BY, LIMIT, subquery. A conjunction group enforces one shared AND/OR;
-a nested parenthesized group or subquery is a child scope reached by drill-in. Remove
-the temporary `WhereDraftDiagnostic` telemetry after editor interaction is verified
+Render each **scope** with its own constrained editor (ADR 0024): field list, select
+item, conjunction group, condition, ORDER BY, LIMIT, subquery. A conjunction group
+enforces one shared AND/OR. Navigation uses the model's canonical scope-formatted
+serialization as a read-only clickable map: each scope span loads its editor; a nested
+group or subquery is a child scope reached by clicking in. Structured editors are the
+sole write path, and the same serializer writes back to the `.soql` file. Remove the
+temporary `WhereDraftDiagnostic` telemetry after editor interaction is verified
 (`domain.ts`, `telemetry/index.ts`, host spans).
 
 ### Follow-up — Model-owned editable diagnostics

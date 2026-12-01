@@ -4,11 +4,12 @@ The SOQL structured editor edits **one scope at a time** instead of rendering th
 whole recursive query as a single editable surface. A scope is a contiguous,
 model-identified region with one editing contract (field list, single select item,
 conjunction group, single condition, ORDER BY, LIMIT, subquery). The model declares
-scope boundaries and kinds; the UI maps a scope kind to a constrained editor and
-provides drill-in focus (breadcrumb) to move between scopes. This keeps each editor
-simple and testable, which is where the structured editor's value is highest, and
-contains complex constructs (functions, dotted paths, nested SELECT, mixed WHERE) at
-scope boundaries rather than inside one editor.
+scope boundaries and kinds; the UI maps a scope kind to a constrained editor.
+Navigation uses the **scope-formatted query itself** as a read-only, clickable map:
+each model-declared scope span loads its editor. This keeps each editor simple and
+testable, which is where the structured editor's value is highest, and contains
+complex constructs (functions, dotted paths, nested SELECT, mixed WHERE) at scope
+boundaries rather than inside one editor.
 
 ## Context
 
@@ -40,20 +41,53 @@ raw text, never silently dropped (preserve-on-passthrough, ADR 0023 / Phase 6).
 
 ## Focus
 
-Primary: **drill-in / breadcrumb**. The editor renders the current scope fully
-structured and renders child scopes as compact summaries with an edit affordance;
-selecting one re-roots the structured editor at that child. A subquery is a
-breadcrumb hop into a fresh query editor using the same components, re-rooted — this
-is how the recursive model pays off without a recursive *UI* that shows everything at
-once.
+Primary: **the scope-formatted query is the navigator.** The model serializes the
+query to a canonical, scope-aligned layout (one scope per line/indent level). The UI
+renders that text read-only and decorates each model-declared scope span as a
+clickable region. Clicking a span resolves to its scope and loads the matching
+constrained editor; innermost span wins, breadcrumb climbs out. The text is a pure
+model projection, never an editable buffer.
+
+```
+SELECT
+  Id,
+  Name,
+  (SELECT LastName FROM Contacts)      ← select-item (subquery) scope
+FROM Account
+WHERE
+  Name LIKE 'A%'                       ← condition scope
+  AND (                                ← explicit group scope
+    Industry = 'Tech'
+    OR Industry = 'Media'
+  )
+```
+
+Breadcrumb remains for climbing out of a focused scope:
 
 ```
 Account ▸ WHERE ▸ (group) ▸ Name LIKE 'A%'
 ```
 
-Secondary (shallow nesting): **summary + inline expand** — a child scope renders as a
-single summary line that expands in place into its structured editor, collapsing
-siblings. Drill-in scales better for deep nesting.
+### Write path
+
+The scope-formatted text is **read-only**; structured editors are the **sole write
+path**. Edits never flow text → parse. They flow:
+
+```
+click span → focus scope → structured editor → model mutation → re-serialize → re-render
+```
+
+Re-serialization reproduces the canonical layout deterministically, so a focused
+**logical scope address** (e.g. `where.group[0].condition[1]`) re-highlights after a
+mutation without persistent span IDs.
+
+### Write-back to the `.soql` file
+
+The canonical scope-formatted serialization is what is written back to the source
+`.soql` file. The builder does not preserve the user's original byte formatting on
+save; adopting the scope-aligned canonical form is accepted. This keeps one
+serializer for both the in-builder navigator and the file, so the navigator always
+matches what will be saved.
 
 ## Considered Options
 
@@ -66,6 +100,13 @@ siblings. Drill-in scales better for deep nesting.
   nested one" pattern per construct.
 - **UI-inferred scope boundaries.** Faster to prototype, but re-introduces SOQL
   semantics into the UI. Rejected to keep semantics model-owned (see Consequences).
+- **Editable formatted text (text → parse write path).** Rejected: couples the UI to
+  per-keystroke reparse and re-derives semantics from text. The formatted text is a
+  read-only projection; structured editors are the sole write path.
+- **Preserve the user's original file formatting on save.** Rejected for this
+  feature: the builder writes back the canonical scope-formatted serialization, so one
+  serializer drives both the navigator and the file. Accepting the reformat is a
+  deliberate trade for navigator/file consistency.
 
 ## Consequences
 
@@ -76,6 +117,12 @@ siblings. Drill-in scales better for deep nesting.
   holds no SOQL semantics.
 - Each scope editor stays independently simple and testable; the existing
   field/filter/order/limit editors are scope editors already.
+- **One serializer, two consumers.** The canonical scope-formatted serializer drives
+  both the in-builder navigator and the `.soql` write-back, so saved files adopt the
+  scope-aligned layout and may differ from the user's original formatting. Spans the
+  navigator decorates are the same offsets saved to disk.
+- Diagnostics overlay the navigator: a diagnostic's scope address is a formatted span,
+  rendered as an inline marker on the same read-only text.
 - Deep nesting degrades gracefully: beyond editor-enforced depth, or for an
   unstructured kind, a scope falls back to preserved source text rather than failing.
 - Editor-enforced limits (e.g. nested-subquery depth) live in the UI scope
