@@ -59,7 +59,7 @@ import { OrgCatalogInventory } from '../../../src/services/orgCatalog/orgCatalog
 import { OrgCatalogDocuments } from '../../../src/services/orgCatalog/orgCatalogDocuments.js';
 import { findInventoryComponent, typeCacheKey } from '../../../src/services/orgCatalog/orgCatalogKeys.js';
 import { OrgCatalogMessages } from '../../../src/services/orgCatalog/orgCatalogMessages.js';
-import { projectChildren } from '../../../src/services/orgCatalog/orgCatalogProjection.js';
+import { mergeInventory, projectChildren } from '../../../src/services/orgCatalog/orgCatalogProjection.js';
 import { OrgCatalogState } from '../../../src/services/orgCatalog/orgCatalogState.js';
 import { OrgCatalogTreeProjection } from '../../../src/services/orgCatalog/orgCatalogTreeProjection.js';
 import { OrgCatalogWorkspace } from '../../../src/services/orgCatalog/orgCatalogWorkspace.js';
@@ -419,15 +419,41 @@ it('uses a genuinely cache-only cold hierarchy, then combines remote and SDK-dis
 it.each(['failing', 'blocked'] as const)(
   'reads public cached hierarchies and completeness with %s connection acquisition',
   async mode => {
-    const { runtime, connection } = await start();
-    const list = vi
-      .spyOn(connection.metadata, 'list')
-      .mockResolvedValue([{ type: 'ApexClass', fullName: 'Remote' }] as Awaited<
-        ReturnType<typeof connection.metadata.list>
-      >);
+    // Commit existing observations without selecting a connection: a real selection forks auth enrichment,
+    // whose later config/alias reads must not be attributed to these cache-only requests.
+    const runtime = ManagedRuntime.make(graph);
     try {
+      await runtime.runPromise(
+        Effect.gen(function* () {
+          const changes = yield* OrgChanges;
+          yield* changes.update(yield* changes.begin, () =>
+            Effect.succeed({ orgId, username: 'inventory@example.com' })
+          );
+          const state = yield* OrgCatalogState;
+          yield* state.ensureHydrated(orgId);
+          const observedAt = '2026-10-30T00:00:00.000Z';
+          const components = yield* mergeInventory({
+            orgId,
+            xmlName: 'ApexClass',
+            orgComponents: [{ fullName: 'Remote' }],
+            workspaceUris: HashMap.empty(),
+            observedAt
+          });
+          yield* state.setInventory(orgId, 'ApexClass', {
+            observedAt,
+            complete: true,
+            components,
+            componentIdentityOrder: [...HashMap.keys(components)],
+            folders: HashMap.empty(),
+            folderFullNameOrder: []
+          });
+          yield* (yield* OrgCatalogTreeProjection).getChildren(
+            { orgId, orgGeneration: (yield* changes.snapshot).orgGeneration },
+            { xmlName: 'ApexClass' }
+          );
+        })
+      );
       const catalog = await runtime.runPromise(OrgMetadataCatalog);
-      const loaded = await runtime.runPromise(catalog.getChildren({ type: 'ApexClass' }));
       const connections = await runtime.runPromise(ConnectionService);
       const unavailable =
         mode === 'blocked'
@@ -441,10 +467,16 @@ it.each(['failing', 'blocked'] as const)(
       const targetRead = vi.spyOn(config, 'getTargetOrg');
       const aliasRead = vi.spyOn(aliases, 'getAliasesFromUsername');
       const authRead = vi.spyOn(AuthInfo, 'create');
-      const describe = vi.spyOn(connection.metadata, 'describe');
-      const describeObject = vi.spyOn(connection, 'describe');
-      list.mockClear();
+      const createConnection = vi.mocked(Connection.create);
+      const descriptions = await runtime.runPromise(MetadataDescribeService);
+      const list = vi.spyOn(descriptions, 'listMetadata');
+      const describe = vi.spyOn(descriptions, 'describe');
+      const describeObject = vi.spyOn(descriptions, 'describeCustomObject');
 
+      const loaded = await runtime.runPromise(
+        catalog.getChildren({ type: 'ApexClass' }, { consistency: 'cache-only' })
+      );
+      expect(loaded.map(entry => entry.reference)).toEqual([{ type: 'ApexClass', fullName: 'Remote' }]);
       expect(
         await runtime.runPromise(catalog.getChildren({ type: 'ApexClass' }, { consistency: 'cache-only' }))
       ).toEqual(loaded);
@@ -460,6 +492,7 @@ it.each(['failing', 'blocked'] as const)(
       expect(targetRead).not.toHaveBeenCalled();
       expect(aliasRead).not.toHaveBeenCalled();
       expect(authRead).not.toHaveBeenCalled();
+      expect(createConnection).not.toHaveBeenCalled();
       expect(list).not.toHaveBeenCalled();
       expect(describe).not.toHaveBeenCalled();
       expect(describeObject).not.toHaveBeenCalled();
