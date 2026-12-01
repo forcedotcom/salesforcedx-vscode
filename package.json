@@ -413,6 +413,7 @@
         "vitest.config.mts",
         "scripts/**/*.{ts,mts,cts}",
         ".github/actions/*/lib/**/*.js",
+        ".github/actions/playwright-e2e/action.yml",
         ".github/actions/*/messages/*.md",
         ".github/workflows/validateNewIssues.yml",
         ".github/workflows/validateUpdatedIssues.yml",

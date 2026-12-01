@@ -238,6 +238,8 @@ runs:
         SPEC_FILTER: ${{ inputs.spec-filter }}
         CI: '1'
         PLAYWRIGHT_WORKERS: '1'
+        # A previous single-worker success must not replace this --last-failed run.
+        WIREIT_CACHE: none
       run: |
         if [[ "$RUNNER_OS" == Windows ]]; then export PATH="$(cygpath -u "$SYSTEMROOT")/System32:$PATH"; fi
         command=(pnpm --filter "./$WORKSPACE" "$NPM_SCRIPT" -- --last-failed)
