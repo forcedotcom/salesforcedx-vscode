@@ -127,6 +127,85 @@ describe('VscodeSoqlBuilderService', () => {
     expect(restored.allRows).toBe(true);
   });
 
+  it('preserves a mixed, parenthesized WHERE tree through the model adapter', () => {
+    const statement = "SELECT Id FROM Account WHERE Name = 'Acme' AND (Industry = 'Technology' OR Industry = 'Media')";
+    const parsed = parseSoqlBuilderQuery(statement);
+
+    expect(parsed.where.root).toEqual({
+      kind: 'andOr',
+      andOr: 'AND',
+      left: {
+        kind: 'fieldCompare',
+        field: { fieldName: 'Name', kind: 'fieldRef' },
+        operator: '=',
+        compareValue: { kind: 'literal', type: 'STRING', value: "'Acme'" }
+      },
+      right: {
+        kind: 'nested',
+        condition: {
+          kind: 'andOr',
+          andOr: 'OR',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Industry', kind: 'fieldRef' },
+            operator: '=',
+            compareValue: { kind: 'literal', type: 'STRING', value: "'Technology'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Industry', kind: 'fieldRef' },
+            operator: '=',
+            compareValue: { kind: 'literal', type: 'STRING', value: "'Media'" }
+          }
+        }
+      }
+    });
+    expect(serializeSoqlBuilderQuery(parsed)).toContain(
+      "WHERE Name = 'Acme' AND ( Industry = 'Technology' OR Industry = 'Media' )"
+    );
+  });
+
+  it('publishes a recursive WHERE root without flattening its conjunctions', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'WhereRootChanged',
+        root: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          },
+          right: {
+            kind: 'nested',
+            condition: {
+              kind: 'andOr',
+              andOr: 'OR',
+              left: {
+                kind: 'fieldCompare',
+                field: { fieldName: 'Industry' },
+                operator: '=',
+                compareValue: { type: 'STRING', value: "'Technology'" }
+              },
+              right: {
+                kind: 'fieldCompare',
+                field: { fieldName: 'Industry' },
+                operator: '=',
+                compareValue: { type: 'STRING', value: "'Media'" }
+              }
+            }
+          }
+        }
+      })
+    );
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      "WHERE Name = 'Acme' AND ( Industry = 'Technology' OR Industry = 'Media' )"
+    );
+  });
+
   it('publishes and saves Limit and All Rows changes without altering other clauses', async () => {
     const harness = makeMessageHarness({
       originalSoqlStatement: "SELECT Name FROM Account WHERE Name = 'Acme' ORDER BY Name DESC LIMIT 10"
