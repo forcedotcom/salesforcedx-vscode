@@ -493,6 +493,130 @@ it('starts missing composite requests before a blocked cache-hit consumer drains
   }
 });
 
+it.each(['invalidate', 'dispose'] as const)(
+  'rejects buffered cache hits after %s between successive consumer emissions',
+  async mode => {
+    const { runtime, connection, service } = await start();
+    const consuming = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    const values: string[] = [];
+    const finalized = vi.fn();
+    vi.spyOn(connection, 'describe').mockResolvedValue(raw('Account'));
+    try {
+      await runtime.runPromise(service.describeCustomObject('Account'));
+      const state = await runtime.runPromise(OrgCatalogState);
+      mockComposite(connection, () => {
+        requested.resolve();
+        return Promise.resolve({ results: [{ statusCode: 200, result: raw('Missing') }] });
+      });
+      // Repeated hits share one revision; merge queues their chunk while the first consumer is blocked.
+      const stream = await runtime.runPromise(service.describeCustomObjects(['Account', 'Account', 'Missing']));
+      const reading = Effect.runPromiseExit(
+        stream.pipe(
+          Stream.runForEach(row =>
+            Effect.promise(async () => {
+              values.push(row.name);
+              consuming.resolve();
+              await release.promise;
+            })
+          ),
+          Effect.ensuring(Effect.sync(finalized))
+        )
+      );
+      await consuming.promise;
+      await requested.promise;
+      const before = await runtime.runPromise(state.getSObjectDescription(orgId, 'Account'));
+      if (mode === 'invalidate') {
+        await runtime.runPromise(service.invalidateSObjectDescribe('Account'));
+      } else {
+        await runtime.dispose();
+      }
+      release.resolve();
+      expect(Exit.isFailure(await reading)).toBe(true);
+      expect(values).toEqual(['Account']);
+      expect(finalized).toHaveBeenCalledTimes(1);
+      if (mode === 'invalidate') {
+        expect(await runtime.runPromise(state.getSObjectDescription(orgId, 'Account'))).toEqual(before);
+        await runtime.runPromise(service.describeCustomObject('Account'));
+        expect(connection.describe).toHaveBeenCalledTimes(2);
+      }
+    } finally {
+      release.resolve();
+      await runtime.dispose();
+    }
+  }
+);
+
+it('cancels an active merged stream without warming a pending describe or leaking its finalizer', async () => {
+  const { runtime, connection, service } = await start();
+  const consuming = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<unknown>();
+  const controller = new AbortController();
+  const finalized = vi.fn();
+  const values: string[] = [];
+  vi.spyOn(connection, 'describe').mockResolvedValue(raw('Account'));
+  try {
+    await runtime.runPromise(service.describeCustomObject('Account'));
+    mockComposite(connection, () => {
+      requested.resolve();
+      return response.promise;
+    });
+    const stream = await runtime.runPromise(service.describeCustomObjects(['Account', 'Account', 'Missing']));
+    const reading = Effect.runPromiseExit(
+      stream.pipe(
+        Stream.runForEach(row =>
+          Effect.promise(async () => {
+            values.push(row.name);
+            consuming.resolve();
+            await release.promise;
+          })
+        ),
+        Effect.ensuring(Effect.sync(finalized))
+      ),
+      { signal: controller.signal }
+    );
+    await consuming.promise;
+    await requested.promise;
+    controller.abort();
+    expect(Exit.isFailure(await reading)).toBe(true);
+    response.resolve({ results: [{ statusCode: 200, result: raw('Missing') }] });
+    release.resolve();
+    expect(values).toEqual(['Account']);
+    expect(finalized).toHaveBeenCalledTimes(1);
+    const state = await runtime.runPromise(OrgCatalogState);
+    expect(await runtime.runPromise(state.getSObjectDescription(orgId, 'Missing'))).toBeUndefined();
+    await runtime.runPromise(service.describeCustomObject('Missing'));
+    expect(connection.describe).toHaveBeenCalledTimes(2);
+  } finally {
+    controller.abort();
+    release.resolve();
+    response.resolve({ results: [] });
+    await runtime.dispose();
+  }
+});
+
+it('drains more composite batches than the network concurrency limit', async () => {
+  const { runtime, connection, service } = await start();
+  const batches: (readonly string[])[] = [];
+  mockComposite(connection, names => {
+    batches.push(names);
+    return Promise.resolve({ results: names.map(name => ({ statusCode: 200, result: raw(name) })) });
+  });
+  try {
+    const names = Array.from({ length: 401 }, (_, index) => `Object${index}`);
+    const stream = await runtime.runPromise(service.describeCustomObjects(names));
+    expect((await Effect.runPromise(Stream.runCollect(stream))).map(row => row.name).toSorted()).toEqual(
+      names.toSorted()
+    );
+    expect(batches).toHaveLength(17);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('resolves a refreshed native connection on cache misses without changing the committed org epoch', async () => {
   const { runtime, connection, service } = await start();
   const first = vi.spyOn(connection, 'describe').mockResolvedValue(raw('Before'));
