@@ -103,6 +103,10 @@ describe('built-in TypeScript plugin configuration', () => {
     const uri = URI.parse('memfs://org/project%20one/aura');
     expect(typescriptFileName(true)(uri)).toBe('/memfs/org/project one/aura');
     expect(typescriptFileName(true)(URI.parse('memfs:/project/aura'))).toBe('/memfs/ts-nul-authority/project/aura');
-    expect(typescriptFileName(false)(URI.file('/project one/aura'))).toBe('/project one/aura');
+  });
+
+  it('uses native filesystem paths for desktop filenames', () => {
+    const uri = URI.file('/project one/aura');
+    expect(typescriptFileName(false)(uri)).toBe(uri.fsPath);
   });
 });

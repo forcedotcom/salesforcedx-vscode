@@ -11,6 +11,7 @@ import * as NodeContext from '@effect/platform-node/NodeContext';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { commandFailed } from '../commandOutput.mts';
+import { vsceCommand } from './vsceCommand.mts';
 
 const JsonObject = Schema.parseJson(Schema.Record({ key: Schema.String, value: Schema.Unknown }));
 
@@ -73,11 +74,15 @@ const packageAuraVsix = Effect.gen(function* () {
     path.join(source, `salesforcedx-vscode-lightning-${String(manifest.version)}.vsix`),
     ...(process.argv.includes('--pre-release') ? ['--pre-release'] : [])
   ];
-  const exitCode = yield* Command.make(path.resolve('node_modules/.bin/vsce'), ...args).pipe(
-    Command.workingDirectory(stage),
-    Command.stdout('inherit'),
-    Command.stderr('inherit'),
-    Command.exitCode
+  const exitCode = yield* vsceCommand(args).pipe(
+    Effect.flatMap(command =>
+      command.pipe(
+        Command.workingDirectory(stage),
+        Command.stdout('inherit'),
+        Command.stderr('inherit'),
+        Command.exitCode
+      )
+    )
   );
   if (exitCode !== 0) return yield* commandFailed('vsce', args, Number(exitCode), 'Aura VSIX packaging failed');
 }).pipe(Effect.scoped, Effect.provide(NodeContext.layer));
