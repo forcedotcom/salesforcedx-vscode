@@ -9,6 +9,7 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+import { ApexTestService } from 'salesforcedx-vscode-services/src/core/apexTestService';
 import { ConnectionService } from 'salesforcedx-vscode-services/src/core/connectionService';
 import { SettingsService } from 'salesforcedx-vscode-services/src/vscode/settingsService';
 import { URI } from 'vscode-uri';
@@ -29,6 +30,9 @@ describe('resolveRunInputs', () => {
               SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000001', username: 'user@example.com' }).pipe(
                 Effect.as(connection)
               )
+          },
+          ApexTestService: {
+            buildAsyncPayload: () => Effect.succeed({ testLevel: 'RunLocalTests' as const })
           }
         }
       })
@@ -42,6 +46,9 @@ describe('resolveRunInputs', () => {
     const settingsLayer = Layer.succeed(SettingsService, {
       getValueOrElse: () => Effect.succeed(false)
     } as unknown as InstanceType<typeof SettingsService>);
+    const apexTestLayer = Layer.succeed(ApexTestService, {
+      buildAsyncPayload: () => Effect.succeed({ testLevel: 'RunLocalTests' as const })
+    } as unknown as InstanceType<typeof ApexTestService>);
 
     const outputDir = Effect.gen(function* () {
       const { orgId } = yield* SubscriptionRef.get(targetOrgRef);
@@ -49,11 +56,12 @@ describe('resolveRunInputs', () => {
     });
 
     const result = await Effect.runPromise(
-      resolveRunInputs(async () => ({}) as never, outputDir).pipe(
-        Effect.provide(Layer.mergeAll(extensionProviderLayer, connectionLayer, settingsLayer))
+      resolveRunInputs(() => ({ testLevel: 'RunLocalTests' }), outputDir).pipe(
+        Effect.provide(Layer.mergeAll(extensionProviderLayer, connectionLayer, settingsLayer, apexTestLayer))
       )
     );
 
     expect(result.outputDir.path).toBe('/tmp/00D000000000001');
+    expect(result.payload).toEqual({ testLevel: 'RunLocalTests' });
   });
 });
