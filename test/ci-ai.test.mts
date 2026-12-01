@@ -46,10 +46,11 @@ test('category judgment uses the first configured model with isolated stdin and 
           'XDG_DATA_HOME',
           'XDG_STATE_HOME',
           'XDG_CACHE_HOME',
-          'OPENCODE_API_KEY'
+          'OPENCODE_API_KEY',
+          ...(process.platform === 'win32' ? ['ComSpec', 'PATHEXT', 'SystemRoot', 'TEMP', 'TMP', 'WINDIR'] : [])
         ]);
         for (const key of Object.keys(process.env)) {
-          if (!allowed.has(key)) assert.equal(environment[key], '', `${key} leaked into the agent`);
+          if (!allowed.has(key)) assert.equal(environment[key], undefined, `${key} leaked into the agent`);
         }
         assert.deepEqual(command.args, [
           '--standalone',

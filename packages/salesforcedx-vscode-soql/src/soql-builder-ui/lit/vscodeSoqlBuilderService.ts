@@ -385,10 +385,12 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         trySendMessage(() => messageService.sendMessage({ type: MessageType.SET_DEFAULT_ORG }))
       ),
       RunQueryRequested: Effect.fn('VscodeSoqlBuilderService.dispatchRunQueryRequested')(function* () {
+        if ((yield* SubscriptionRef.get(state)).isQueryRunning) return;
         yield* SubscriptionRef.update(state, current => ({ ...current, isQueryRunning: true }));
         yield* trySendMessage(() => messageService.sendMessage({ type: MessageType.RUN_SOQL_QUERY }));
       }),
       QueryPlanRequested: Effect.fn('VscodeSoqlBuilderService.dispatchQueryPlanRequested')(function* () {
+        if ((yield* SubscriptionRef.get(state)).isQueryPlanRunning) return;
         yield* SubscriptionRef.update(state, current => ({ ...current, isQueryPlanRunning: true }));
         yield* trySendMessage(() => messageService.sendMessage({ type: MessageType.GET_QUERY_PLAN }));
       })

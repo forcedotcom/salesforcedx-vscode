@@ -21,11 +21,19 @@ export const commands = (replace: (command: ChildProcess.StandardCommand) => Chi
     ChildProcessSpawner.ChildProcessSpawner,
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      return ChildProcessSpawner.make(command =>
-        command._tag === 'StandardCommand'
-          ? spawner.spawn(replace(command))
-          : Effect.die(new Error('Unexpected pipeline'))
-      );
+      return ChildProcessSpawner.make(command => {
+        if (command._tag !== 'StandardCommand') return Effect.die(new Error('Unexpected pipeline'));
+        const replacement = replace(command);
+        return spawner.spawn(
+          command.command === 'git' && replacement._tag === 'StandardCommand'
+            ? ChildProcess.make(replacement.command, replacement.args, {
+                ...replacement.options,
+                env: gitEnv,
+                extendEnv: false
+              })
+            : replacement
+        );
+      });
     })
   ).pipe(Layer.provideMerge(NodeServices.layer));
 

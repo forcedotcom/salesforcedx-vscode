@@ -32,6 +32,16 @@ const Event = Schema.Struct({
   part: Schema.optional(Schema.Struct({ text: Schema.optional(Schema.String), reason: Schema.optional(Schema.String) }))
 });
 
+const windowsProcessEnvironment =
+  process.platform === 'win32'
+    ? Object.fromEntries(
+        ['ComSpec', 'PATHEXT', 'SystemRoot', 'TEMP', 'TMP', 'WINDIR'].flatMap(name => {
+          const value = process.env[name];
+          return value === undefined ? [] : [[name, value]];
+        })
+      )
+    : {};
+
 const replyText = Effect.fn('openCode.replyText')(function* (stdout: string) {
   const events = yield* Effect.forEach(stdout.trim().split('\n'), line =>
     Schema.decodeUnknownEffect(Schema.fromJsonString(Event))(line)
@@ -90,7 +100,7 @@ export const openCodePrompt = Effect.fn('openCode.prompt')(
     );
     // Keep the child process environment limited to the allowlist.
     const environment = {
-      ...Object.fromEntries(Object.keys(process.env).map(key => [key, ''])),
+      ...windowsProcessEnvironment,
       PATH: pathEnv,
       HOME: directory,
       PWD: directory,
@@ -108,6 +118,7 @@ export const openCodePrompt = Effect.fn('openCode.prompt')(
         {
           cwd: directory,
           env: environment,
+          extendEnv: false,
           stdin: Stream.make(input.prompt).pipe(Stream.encodeText)
         }
       );
