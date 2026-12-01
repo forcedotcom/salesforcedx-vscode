@@ -575,6 +575,13 @@
         "path": "./grammars/apex.tmLanguage"
       }
     ],
+    "keybindings": [
+      {
+        "command": "sf.create.anonymous.apex.script",
+        "key": "ctrl+e",
+        "when": "sf:project_opened"
+      }
+    ],
     "menus": {
       "commandPalette": [
         {
