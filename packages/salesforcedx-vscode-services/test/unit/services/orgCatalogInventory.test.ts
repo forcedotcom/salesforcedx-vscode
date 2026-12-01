@@ -502,6 +502,55 @@ it.each(['failing', 'blocked'] as const)(
   }
 );
 
+it.each(['org', 'hierarchy'] as const)(
+  'reads the loaded public root with blocked connections and drops it after %s invalidation',
+  async mode => {
+    const { runtime, connection, state } = await start();
+    vi.spyOn(connection.metadata, 'describe').mockResolvedValue({
+      metadataObjects: [
+        { xmlName: 'CustomObject', directoryName: 'objects', inFolder: false, metaFile: false, childXmlNames: [] }
+      ],
+      organizationNamespace: '',
+      partialSaveAllowed: true,
+      testRequired: false
+    });
+    try {
+      const catalog = await runtime.runPromise(OrgMetadataCatalog);
+      expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual([]);
+      const loaded = await runtime.runPromise(catalog.getChildren());
+      expect(loaded.map(entry => entry.reference)).toEqual([{ type: 'ApexClass' }, { type: 'CustomObject' }]);
+      const connections = await runtime.runPromise(ConnectionService);
+      const acquire = vi.spyOn(connections, 'getConnection').mockReturnValue(Effect.never);
+      const acquireForOrg = vi.spyOn(connections, 'getConnectionForOrg').mockReturnValue(Effect.never);
+      expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual(loaded);
+      if (mode === 'org') {
+        const changes = await runtime.runPromise(OrgChanges);
+        const otherOrgId = Schema.decodeUnknownSync(OrgId)('00D000000000002');
+        await runtime.runPromise(
+          changes.begin.pipe(
+            Effect.flatMap(generation =>
+              changes.update(generation, () => Effect.succeed({ orgId: otherOrgId, username: 'other@example.com' }))
+            )
+          )
+        );
+        expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual([]);
+        await runtime.runPromise(
+          changes.begin.pipe(
+            Effect.flatMap(generation =>
+              changes.update(generation, () => Effect.succeed({ orgId, username: 'inventory@example.com' }))
+            )
+          )
+        );
+      } else await runtime.runPromise(state.invalidateTypes(orgId, new Set(['ApexClass'])));
+      expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual([]);
+      expect(acquire).not.toHaveBeenCalled();
+      expect(acquireForOrg).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);
+
 it.each(['cleared', 'username-less', 'org-id-less'] as const)(
   'rejects public cache-only reads for a %s committed target without acquiring a connection',
   async mode => {

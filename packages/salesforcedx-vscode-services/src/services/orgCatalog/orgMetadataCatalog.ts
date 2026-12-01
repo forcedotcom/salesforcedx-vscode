@@ -98,7 +98,7 @@ export const OrgMetadataCatalogLayer = Layer.effect(
       const org = yield* options.consistency === 'cache-only' ? orgs.captureCached() : orgs.capture();
       const target = internal(reference);
       if (options.consistency === 'cache-only') {
-        const cached = target.xmlName ? yield* tree.getChildrenCached(org, target) : [];
+        const cached = yield* tree.getChildrenCached(org, target);
         return yield* orgs.commit(org, Effect.succeed((cached ?? []).map(catalogEntry)));
       }
       if (options.consistency === 'refresh') yield* refresh(org, target);
