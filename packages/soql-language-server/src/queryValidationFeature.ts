@@ -1,15 +1,15 @@
 /*
- * Copyright (c) 2021, salesforce.com, inc.
+ * Copyright (c) 2026, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import {
-  StaticFeature,
-  ClientCapabilities,
-  ServerCapabilities,
-  DocumentSelector,
-  FeatureState
+  type StaticFeature,
+  type ClientCapabilities,
+  type ServerCapabilities,
+  type DocumentSelector,
+  type FeatureState
 } from 'vscode-languageclient';
 
 export default class QueryValidationFeature implements StaticFeature {
@@ -25,7 +25,7 @@ export default class QueryValidationFeature implements StaticFeature {
       soql?: { runQuery: boolean };
     } = capabilities;
     customCapabilities.soql = {
-      ...(customCapabilities.soql || {}),
+      ...customCapabilities.soql,
       runQuery: true
     };
   }

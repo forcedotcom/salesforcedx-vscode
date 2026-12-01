@@ -1,19 +1,19 @@
 /*
- * Copyright (c) 2021, salesforce.com, inc.
+ * Copyright (c) 2026, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ParserError, SOQLParser } from '@salesforce/soql-common/soql-parser.lib';
-import { Diagnostic, DiagnosticSeverity, Range } from 'vscode-languageserver';
-import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Connection } from 'vscode-languageserver';
+import { type ParserError, SOQLParser } from '@salesforce/soql-common/soql-parser.lib';
 import { parseHeaderComments } from '@salesforce/soql-common/soqlComments';
+import { type Diagnostic, DiagnosticSeverity, type Range } from 'vscode-languageserver';
+import { type Connection } from 'vscode-languageserver';
+import { type TextDocument } from 'vscode-languageserver-textdocument';
 
 /** Return type of parseHeaderComments - SoqlWithComments is not exported from the package */
 type SoqlWithComments = ReturnType<typeof parseHeaderComments>;
-import { RequestTypes, RunQueryResponse } from './index';
+import { RequestTypes, type RunQueryResponse } from './index';
 
 const findLimitRegex = new RegExp(/LIMIT\s+\d+\s*$/, 'i');
 const findPositionRegex = new RegExp(/ERROR at Row:(?<row>\d+):Column:(?<column>\d+)/);
@@ -21,7 +21,7 @@ const findCauseRegex = new RegExp(/'(?<cause>\S+)'/);
 
 export interface RunQuerySuccessResponse {
   done: boolean;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   
   records: any[];
   totalSize: number;
 }
@@ -81,11 +81,7 @@ export class Validator {
 }
 
 function appendLimit0(query: string): string {
-  if (findLimitRegex.test(query)) {
-    query = query.replace(findLimitRegex, 'LIMIT 0');
-  } else {
-    query = `${query} LIMIT 0`;
-  }
+  query = findLimitRegex.test(query) ? query.replace(findLimitRegex, 'LIMIT 0') : `${query} LIMIT 0`;
   return query;
 }
 
@@ -94,11 +90,11 @@ function extractErrorRange(
   errorMessage: string
 ): { errorRange: Range | undefined; errorMessage: string } {
   const posMatch = findPositionRegex.exec(errorMessage);
-  if (posMatch && posMatch.groups) {
+  if (posMatch?.groups) {
     const line = Number(posMatch.groups.row) - 1 + soqlWithComments.commentLineCount;
     const character = Number(posMatch.groups.column) - 1;
     const causeMatch = findCauseRegex.exec(errorMessage);
-    const cause = (causeMatch && causeMatch.groups && causeMatch.groups.cause) || ' ';
+    const cause = (causeMatch?.groups?.cause) || ' ';
     return {
       // Strip out the line and column information from the error message
       errorMessage: errorMessage.replace(findPositionRegex, 'Error:'),

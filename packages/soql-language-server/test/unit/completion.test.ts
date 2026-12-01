@@ -1,12 +1,12 @@
 /*
- * Copyright (c) 2021, salesforce.com, inc.
+ * Copyright (c) 2026, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { CompletionItem, CompletionItemKind, InsertTextFormat } from 'vscode-languageserver';
-import { completionsFor, SoqlItemContext } from '../../src/completion';
-import { soqlDateRangeLiterals, soqlParametricDateRangeLiterals } from '../../src/completion/soql-functions';
+import { type CompletionItem, CompletionItemKind, InsertTextFormat } from 'vscode-languageserver';
+import { completionsFor, type SoqlItemContext } from '../../sr../../src/completion';
+import { soqlDateRangeLiterals, soqlParametricDateRangeLiterals } from '../../sr../../sr../../src/completion/soqlFunctions';
 
 const SELECT_SNIPPET = {
   kind: CompletionItemKind.Snippet,
@@ -65,32 +65,32 @@ function newLiteralItem(
 function expectedItemsForLiterals(soqlContext: SoqlItemContext, nillableOperator: boolean): CompletionItem[] {
   const items: CompletionItem[] = [
     newLiteralItem(soqlContext, CompletionItemKind.Constant, '__LITERAL_VALUES_FOR_FIELD'),
-    newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['boolean'] } }, CompletionItemKind.Value, 'TRUE'),
-    newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['boolean'] } }, CompletionItemKind.Value, 'FALSE'),
-    newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['int'] } }, CompletionItemKind.Snippet, 'nnn', {
+    newLiteralItem({ ...soqlContext,  onlyTypes: ['boolean']  }, CompletionItemKind.Value, 'TRUE'),
+    newLiteralItem({ ...soqlContext,  onlyTypes: ['boolean']  }, CompletionItemKind.Value, 'FALSE'),
+    newLiteralItem({ ...soqlContext,  onlyTypes: ['int']  }, CompletionItemKind.Snippet, 'nnn', {
       insertText: '${1:123}',
       insertTextFormat: InsertTextFormat.Snippet
     }),
-    newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['double'] } }, CompletionItemKind.Snippet, 'nnn.nnn', {
+    newLiteralItem({ ...soqlContext,  onlyTypes: ['double']  }, CompletionItemKind.Snippet, 'nnn.nnn', {
       insertText: '${1:123.456}',
       insertTextFormat: InsertTextFormat.Snippet
     }),
-    newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['currency'] } }, CompletionItemKind.Snippet, 'ISOCODEnnn.nn', {
+    newLiteralItem({ ...soqlContext,  onlyTypes: ['currency']  }, CompletionItemKind.Snippet, 'ISOCODEnnn.nn', {
       insertText: '${1|USD,EUR,JPY,CNY,CHF|}${2:999.99}',
       insertTextFormat: InsertTextFormat.Snippet
     }),
-    newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['string'] } }, CompletionItemKind.Snippet, 'abc123', {
+    newLiteralItem({ ...soqlContext,  onlyTypes: ['string']  }, CompletionItemKind.Snippet, 'abc123', {
       insertText: "'${1:abc123}'",
       insertTextFormat: InsertTextFormat.Snippet
     }),
-    newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['date'] } }, CompletionItemKind.Snippet, 'YYYY-MM-DD', {
+    newLiteralItem({ ...soqlContext,  onlyTypes: ['date']  }, CompletionItemKind.Snippet, 'YYYY-MM-DD', {
       insertText: '${1:${CURRENT_YEAR}}-${2:${CURRENT_MONTH}}-${3:${CURRENT_DATE}}$0',
       insertTextFormat: InsertTextFormat.Snippet,
       preselect: true,
       sortText: ' YYYY-MM-DD'
     }),
     newLiteralItem(
-      { ...soqlContext, ...{ onlyTypes: ['datetime'] } },
+      { ...soqlContext,  onlyTypes: ['datetime']  },
       CompletionItemKind.Snippet,
       'YYYY-MM-DDThh:mm:ssZ',
       {
@@ -102,31 +102,29 @@ function expectedItemsForLiterals(soqlContext: SoqlItemContext, nillableOperator
       }
     ),
     ...soqlDateRangeLiterals.map(k =>
-      newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['date', 'datetime'] } }, CompletionItemKind.Value, k)
+      newLiteralItem({ ...soqlContext,  onlyTypes: ['date', 'datetime']  }, CompletionItemKind.Value, k)
     ),
     ...soqlParametricDateRangeLiterals.map(k =>
-      newLiteralItem({ ...soqlContext, ...{ onlyTypes: ['date', 'datetime'] } }, CompletionItemKind.Snippet, k, {
-        insertText: k.replace(':n', ':${1:nn}') + '$0',
+      newLiteralItem({ ...soqlContext,  onlyTypes: ['date', 'datetime']  }, CompletionItemKind.Snippet, k, {
+        insertText: `${k.replace(':n', ':${1:nn}')  }$0`,
         insertTextFormat: InsertTextFormat.Snippet
       })
     )
   ];
 
   if (nillableOperator) {
-    items.push(newLiteralItem({ ...soqlContext, ...{ onlyNillable: true } }, CompletionItemKind.Keyword, 'NULL'));
+    items.push(newLiteralItem({ ...soqlContext,  onlyNillable: true  }, CompletionItemKind.Keyword, 'NULL'));
   }
 
   return items;
 }
 
 function newKeywordItem(word: string, extraOptions: Partial<CompletionItem> = {}): CompletionItem {
-  return Object.assign(
-    {
-      kind: CompletionItemKind.Keyword,
-      label: word
-    },
-    extraOptions
-  );
+  return {
+    kind: CompletionItemKind.Keyword,
+      label: word,
+    ...extraOptions
+  };
 }
 
 function newKeywordItems(...words: string[]): CompletionItem[] {
@@ -151,15 +149,13 @@ function newKeywordItemsWithContext(sobjectName: string, fieldName: string, word
 }
 
 function newFunctionCallItem(name: string, soqlItemContext?: SoqlItemContext): CompletionItem {
-  return Object.assign(
-    {
-      kind: CompletionItemKind.Function,
-      label: name + '(...)',
-      insertText: name + '($1)',
-      insertTextFormat: InsertTextFormat.Snippet
-    },
-    soqlItemContext ? { data: { soqlContext: soqlItemContext } } : {}
-  );
+  return {
+    kind: CompletionItemKind.Function,
+      label: `${name  }(...)`,
+      insertText: `${name  }($1)`,
+      insertTextFormat: InsertTextFormat.Snippet,
+    ...(soqlItemContext ? { data: { soqlContext: soqlItemContext } } : {})
+  };
 }
 const expectedSObjectCompletions: CompletionItem[] = [
   {
@@ -499,7 +495,7 @@ describe('Some keyword candidates after FROM clause', () => {
 
 describe('WHERE clause', () => {
   validateCompletionsFor('SELECT id FROM Account WHERE |', [
-    ...newKeywordItems('NOT'),
+    ...newKeywordItems('NOT', 'FORMULA'),
     {
       kind: CompletionItemKind.Field,
       label: '__SOBJECT_FIELDS_PLACEHOLDER',

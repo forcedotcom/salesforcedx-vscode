@@ -1,28 +1,28 @@
 /*
- * Copyright (c) 2021, salesforce.com, inc.
+ * Copyright (c) 2026, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { SoqlParser } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParser';
-import { SoqlLexer } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlLexer';
 import { LowerCasingCharStream } from '@salesforce/soql-common/soql-parser.lib';
-import { CompletionItem, CompletionItemKind, InsertTextFormat } from 'vscode-languageserver';
-
-import { CommonTokenStream, Parser, ParserRuleContext, Token, TokenStream } from 'antlr4ts';
-
-import * as c3 from 'antlr4-c3';
+import { SoqlLexer } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlLexer';
+import { SoqlParser } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParser';
 import { parseHeaderComments } from '@salesforce/soql-common/soqlComments';
+import * as c3 from 'antlr4-c3';
+import { CommonTokenStream, type Parser, type ParserRuleContext, type Token, type TokenStream } from 'antlr4ts';
+import { type CompletionItem, CompletionItemKind, InsertTextFormat } from 'vscode-languageserver';
+
+
+import { SoqlCompletionErrorStrategy } from './completion/soqlCompletionErrorStrategy';
 import {
   soqlFunctionsByName,
   soqlFunctions,
   soqlOperators,
   soqlDateRangeLiterals,
   soqlParametricDateRangeLiterals
-} from './completion/soql-functions';
-import { SoqlCompletionErrorStrategy } from './completion/SoqlCompletionErrorStrategy';
-import { ParsedSoqlField, SoqlQueryAnalyzer } from './completion/soql-query-analysis';
+} from './completion/soqlFunctions';
+import { type ParsedSoqlField, SoqlQueryAnalyzer } from './completion/soqlQueryAnalysis';
 
 const SOBJECTS_ITEM_LABEL_PLACEHOLDER = '__SOBJECTS_PLACEHOLDER';
 const SOBJECT_FIELDS_LABEL_PLACEHOLDER = '__SOBJECT_FIELDS_PLACEHOLDER';
@@ -32,6 +32,7 @@ const LITERAL_VALUES_FOR_FIELD = '__LITERAL_VALUES_FOR_FIELD';
 const UPDATE_TRACKING = 'UPDATE TRACKING';
 const UPDATE_VIEWSTAT = 'UPDATE VIEWSTAT';
 const DEFAULT_SOBJECT = 'Object';
+const FORMULA = 'FORMULA';
 
 const itemsForBuiltinFunctions = soqlFunctions.map(soqlFn => newFunctionItem(soqlFn.name));
 
@@ -49,7 +50,7 @@ export function completionsFor(text: string, line: number, column: number): Comp
   });
 
   if (completionTokenIndex === undefined) {
-    // eslint-disable-next-line no-console
+     
     console.error("Couldn't find cursor position on toke stream! Lexer might be skipping some tokens!");
     return [];
   }
@@ -72,7 +73,7 @@ export function completionsFor(text: string, line: number, column: number): Comp
     completionTokenIndex
   );
 
-  const completionItems = itemsFromTokens.concat(itemsFromRules);
+  const completionItems = [...itemsFromTokens, ...itemsFromRules];
 
   // If we got no proposals from C3, handle some special cases "manually"
   return handleSpecialCases(soqlQueryAnalyzer, tokenStream, completionTokenIndex, completionItems);
@@ -110,7 +111,7 @@ function collectC3CompletionCandidates(
 }
 
 export function lastX<T>(array: T[]): T | undefined {
-  return array && array.length > 0 ? array[array.length - 1] : undefined;
+  return array && array.length > 0 ? array.at(-1) : undefined;
 }
 
 const possibleIdentifierPrefix = /[\w]$/;
@@ -161,7 +162,7 @@ export function findCursorTokenIndex(tokenStream: TokenStream, cursor: CursorPos
 }
 
 function tokenTypeToCandidateString(lexer: SoqlLexer, tokenType: number): string {
-  return lexer.vocabulary.getLiteralName(tokenType)?.toUpperCase().replace(/^'|'$/g, '') as string;
+  return lexer.vocabulary.getLiteralName(tokenType)?.toUpperCase().replaceAll(/^'|'$/g, '') as string;
 }
 
 const fieldDependentOperators: Set<number> = new Set<number>([
@@ -197,7 +198,7 @@ function generateCandidatesFromTokens(
 
     const followingKeywords = followingTokens.map(t => tokenTypeToCandidateString(lexer, t)).join(' ');
 
-    let itemText = followingKeywords.length > 0 ? baseKeyword + ' ' + followingKeywords : baseKeyword;
+    let itemText = followingKeywords.length > 0 ? `${baseKeyword  } ${  followingKeywords}` : baseKeyword;
 
     // No aggregate features on nested queries
     const queryInfos = soqlQueryAnalyzer.queryInfosAt(tokenIndex);
@@ -221,7 +222,7 @@ function generateCandidatesFromTokens(
 
     // Some "manual" improvements for some keywords:
     if (['IN', 'NOT IN', 'INCLUDES', 'EXCLUDES'].includes(itemText)) {
-      itemText = itemText + ' (';
+      itemText = `${itemText  } (`;
     } else if (itemText === 'COUNT') {
       // NOTE: The g4 grammar declares `COUNT()` explicitly, but not `COUNT(xyz)`.
       // Here we cover the first case:
@@ -240,7 +241,7 @@ function generateCandidatesFromTokens(
 
     // Clone extra related operators missing by C3 proposals
     if (['<', '>'].includes(itemText)) {
-      items.push({ ...newItem, ...newKeywordItem(itemText + '=') });
+      items.push({ ...newItem, ...newKeywordItem(`${itemText  }=`) });
     }
     if (itemText === '=') {
       items.push({ ...newItem, ...newKeywordItem('!=') });
@@ -250,7 +251,7 @@ function generateCandidatesFromTokens(
   return items;
 }
 
-// eslint-disable-next-line complexity
+ 
 function generateCandidatesFromRules(
   c3Rules: Map<number, c3.CandidateRule>,
   soqlQueryAnalyzer: SoqlQueryAnalyzer,
@@ -270,7 +271,7 @@ function generateCandidatesFromRules(
   const parentQuerySObject = isInnerQuery ? queryInfos[1].sobjectName : undefined;
 
   for (const [ruleId, ruleData] of c3Rules) {
-    const lastRuleId = ruleData.ruleList[ruleData.ruleList.length - 1];
+    const lastRuleId = ruleData.ruleList.at(-1);
 
     switch (ruleId) {
       case SoqlParser.RULE_soqlUpdateStatsClause:
@@ -313,8 +314,7 @@ function generateCandidatesFromRules(
                 })
               );
             } else {
-              completionItems.push(withSoqlContext(newFieldItem(SOBJECT_FIELDS_LABEL_PLACEHOLDER), soqlItemContext));
-              completionItems.push(...itemsForBuiltinFunctions);
+              completionItems.push(withSoqlContext(newFieldItem(SOBJECT_FIELDS_LABEL_PLACEHOLDER), soqlItemContext), ...itemsForBuiltinFunctions);
               completionItems.push(newSnippetItem('(SELECT ... FROM ...)', '(SELECT $2 FROM $1)'));
             }
           }
@@ -341,8 +341,8 @@ function generateCandidatesFromRules(
         // ... GROUP BY |
         else if (lastRuleId === SoqlParser.RULE_soqlGroupByExprs && tokenIndex === ruleData.startTokenIndex) {
           const selectedFields = innermostQueryInfo?.selectedFields || [];
-          const groupedByFields = (innermostQueryInfo?.groupByFields || []).map(f => f.toLowerCase());
-          const groupFieldDifference = selectedFields.filter(f => !groupedByFields.includes(f.toLowerCase()));
+          const groupedByFields = new Set((innermostQueryInfo?.groupByFields || []).map(f => f.toLowerCase()));
+          const groupFieldDifference = selectedFields.filter(f => !groupedByFields.has(f.toLowerCase()));
 
           completionItems.push(
             withSoqlContext(newFieldItem(SOBJECT_FIELDS_LABEL_PLACEHOLDER), {
@@ -411,6 +411,10 @@ function handleSpecialCases(
     if (isCursorAfter(tokenStream, tokenIndex, [[SoqlLexer.SELECT], [SoqlLexer.FROM]])) {
       completionItems.push(...itemsForFromExpression(soqlQueryAnalyzer, tokenIndex));
     }
+  }
+
+  if (isCursorAfter(tokenStream, tokenIndex, [[SoqlLexer.WHERE]])) {
+    completionItems.push(newKeywordItem(FORMULA));
   }
 
   // Provide smart snippet for `SELECT`:
@@ -494,9 +498,9 @@ function newKeywordItem(text: string): CompletionItem {
 }
 function newFunctionItem(text: string): CompletionItem {
   return {
-    label: text + '(...)',
+    label: `${text  }(...)`,
     kind: CompletionItemKind.Function,
-    insertText: text + '($1)',
+    insertText: `${text  }($1)`,
     insertTextFormat: InsertTextFormat.Snippet
   };
 }
@@ -552,27 +556,27 @@ function createItemsForLiterals(soqlFieldExpr: ParsedSoqlField): CompletionItem[
   const items: CompletionItem[] = [
     withSoqlContext(newCompletionItem('TRUE', CompletionItemKind.Value), {
       ...soqlContext,
-      ...{ onlyTypes: ['boolean'] }
+       onlyTypes: ['boolean'] 
     }),
     withSoqlContext(newCompletionItem('FALSE', CompletionItemKind.Value), {
       ...soqlContext,
-      ...{ onlyTypes: ['boolean'] }
+       onlyTypes: ['boolean'] 
     }),
     withSoqlContext(newSnippetItem('nnn', '${1:123}'), {
       ...soqlContext,
-      ...{ onlyTypes: ['int'] }
+       onlyTypes: ['int'] 
     }),
     withSoqlContext(newSnippetItem('nnn.nnn', '${1:123.456}'), {
       ...soqlContext,
-      ...{ onlyTypes: ['double'] }
+       onlyTypes: ['double'] 
     }),
     withSoqlContext(newSnippetItem('ISOCODEnnn.nn', '${1|USD,EUR,JPY,CNY,CHF|}${2:999.99}'), {
       ...soqlContext,
-      ...{ onlyTypes: ['currency'] }
+       onlyTypes: ['currency'] 
     }),
     withSoqlContext(newSnippetItem('abc123', "'${1:abc123}'"), {
       ...soqlContext,
-      ...{ onlyTypes: ['string'] }
+       onlyTypes: ['string'] 
     }),
     withSoqlContext(
       newSnippetItem(
@@ -581,7 +585,7 @@ function createItemsForLiterals(soqlFieldExpr: ParsedSoqlField): CompletionItem[
         // extra space prefix on sortText to make it appear first:
         { preselect: true, sortText: ' YYYY-MM-DD' }
       ),
-      { ...soqlContext, ...{ onlyTypes: ['date'] } }
+      { ...soqlContext,  onlyTypes: ['date']  }
     ),
     withSoqlContext(
       newSnippetItem(
@@ -590,18 +594,18 @@ function createItemsForLiterals(soqlFieldExpr: ParsedSoqlField): CompletionItem[
         // extra space prefix on sortText to make it appear first:
         { preselect: true, sortText: ' YYYY-MM-DDThh:mm:ssZ' }
       ),
-      { ...soqlContext, ...{ onlyTypes: ['datetime'] } }
+      { ...soqlContext,  onlyTypes: ['datetime']  }
     ),
     ...soqlDateRangeLiterals.map(k =>
       withSoqlContext(newCompletionItem(k, CompletionItemKind.Value), {
         ...soqlContext,
-        ...{ onlyTypes: ['date', 'datetime'] }
+         onlyTypes: ['date', 'datetime'] 
       })
     ),
     ...soqlParametricDateRangeLiterals.map(k =>
-      withSoqlContext(newSnippetItem(k, k.replace(':n', ':${1:nn}') + '$0'), {
+      withSoqlContext(newSnippetItem(k, `${k.replace(':n', ':${1:nn}')  }$0`), {
         ...soqlContext,
-        ...{ onlyTypes: ['date', 'datetime'] }
+         onlyTypes: ['date', 'datetime'] 
       })
     ),
 
@@ -616,7 +620,7 @@ function createItemsForLiterals(soqlFieldExpr: ParsedSoqlField): CompletionItem[
     items.push(
       withSoqlContext(newKeywordItem('NULL'), {
         ...soqlContext,
-        ...{ onlyNillable: true }
+         onlyNillable: true 
       })
     );
   }

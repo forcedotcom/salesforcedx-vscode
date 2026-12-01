@@ -1,26 +1,26 @@
 /*
- * Copyright (c) 2021, salesforce.com, inc.
+ * Copyright (c) 2026, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
 import {
-  Connection,
+  type Connection,
   TextDocuments,
-  InitializeParams,
+  type InitializeParams,
   TextDocumentSyncKind,
-  InitializeResult,
-  TextDocumentPositionParams,
-  CompletionItem,
-  DidChangeWatchedFilesParams,
+  type InitializeResult,
+  type TextDocumentPositionParams,
+  type CompletionItem,
+  type DidChangeWatchedFilesParams,
   FileChangeType,
-  DocumentUri
+  type DocumentUri
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Validator } from './validator';
-import QueryValidationFeature from './query-validation-feature';
 import { completionsFor } from './completion';
+import QueryValidationFeature from './queryValidationFeature';
+import { Validator } from './validator';
 
 export function setupServerConnection(connection: Connection): void {
   void connection.sendNotification('soql/validate', 'createConnection');

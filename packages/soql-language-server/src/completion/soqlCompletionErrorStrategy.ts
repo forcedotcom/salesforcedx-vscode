@@ -1,18 +1,18 @@
 /*
- * Copyright (c) 2021, salesforce.com, inc.
+ * Copyright (c) 2026, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { SoqlLexer } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlLexer';
+import { SoqlParser } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParser';
 import { DefaultErrorStrategy } from 'antlr4ts/DefaultErrorStrategy';
 // import { DefaultErrorStrategy } from './DefaultErrorStrategy';
-import { Parser } from 'antlr4ts/Parser';
-import { Token } from 'antlr4ts/Token';
-
 import { IntervalSet } from 'antlr4ts/misc/IntervalSet';
-import { SoqlParser } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParser';
-import { SoqlLexer } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlLexer';
+import { type Parser } from 'antlr4ts/Parser';
+import { type Token } from 'antlr4ts/Token';
+
 
 export class SoqlCompletionErrorStrategy extends DefaultErrorStrategy {
   /**

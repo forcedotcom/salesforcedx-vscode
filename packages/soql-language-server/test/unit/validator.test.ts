@@ -1,13 +1,13 @@
 /*
- * Copyright (c) 2021, salesforce.com, inc.
+ * Copyright (c) 2026, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { Connection, RemoteConsole } from 'vscode-languageserver';
-import { Validator, RunQueryErrorResponse, RunQuerySuccessResponse } from '../../src/validator';
+import { type Connection, type RemoteConsole } from 'vscode-languageserver';
+import { Validator, type RunQueryErrorResponse, type RunQuerySuccessResponse } from '../../src/validator';
 
 function mockSOQLDoc(content: string): TextDocument {
   return TextDocument.create('some-uri', 'soql', 0.1, content);
@@ -21,10 +21,10 @@ function createMockClientConnection(
     sendRequest: (
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       method: string,
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars,@typescript-eslint/no-explicit-any
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       params: any
     ): { result: RunQuerySuccessResponse } | { error: RunQueryErrorResponse } => response,
-    // eslint-disable-next-line no-console,@typescript-eslint/no-unsafe-assignment
+     
     console: { log: console.log } as RemoteConsole
   };
 }
