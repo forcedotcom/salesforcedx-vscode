@@ -14,6 +14,77 @@ import {
   packServicesPackage
 } from './packedServicesFixtures.mjs';
 
+// Use the shipping browser aliases, including core's actual memfs backend, not a filesystem mock.
+const { outputFiles } = await build({
+  ...commonConfigBrowser,
+  write: false,
+  sourcemap: false,
+  minify: false,
+  format: 'esm',
+  stdin: {
+    resolveDir: process.cwd(),
+    contents: `
+      import * as fs from 'node:fs';
+      import { fs as backend } from '@salesforce/core/fs';
+      import * as Effect from 'effect/Effect';
+      import * as Stream from 'effect/Stream';
+      import { FileOutput } from './packages/salesforcedx-apex/src/effect/fileOutput.ts';
+      import { NodeFileOutputLayer } from './packages/salesforcedx-apex/src/effect/nodeFileOutputLayer.ts';
+      const write = (...args) => new Promise((resolve, reject) => fs.writeFile(...args, error => error ? reject(error) : resolve()));
+      export const run = async () => {
+        fs.mkdirSync('/browser-output', { recursive: true });
+        await write('/browser-output/omitted', 'first');
+        await write('/browser-output/undefined', 'second', undefined);
+        const options = { flag: undefined, mode: undefined, signal: new AbortController().signal };
+        await write('/browser-output/options', 'third', options);
+        await write('/browser-output/omitted', '+append', { flag: 'a', mode: 0 });
+        await write('/browser-output/encoded', 'encoded', 'utf8');
+        // memfs denies writing a newly created mode-zero file; retain that explicit permission.
+        const zeroError = await write('/browser-output/zero', 'zero', { flag: 'w', mode: 0 }).then(() => undefined, error => error.code);
+        await Effect.runPromise(Effect.gen(function* () {
+          const output = yield* FileOutput;
+          yield* output.writeFile('/browser-output', 'result.json', Stream.make('one', 'two', 'three'));
+        }).pipe(Effect.provide(NodeFileOutputLayer)));
+        return {
+          sameBackend: fs.readFileSync === backend.readFileSync,
+          values: ['omitted', 'undefined', 'options', 'encoded', 'result.json'].map(name => fs.readFileSync('/browser-output/' + name, 'utf8')),
+          defaultMode: fs.statSync('/browser-output/options').mode & 0o777,
+          zeroError,
+          zeroMode: fs.statSync('/browser-output/zero').mode & 0o777,
+          optionsUnchanged: Object.hasOwn(options, 'flag') && Object.hasOwn(options, 'mode'),
+          staging: fs.readdirSync('/browser-output').filter(name => name.startsWith('.apex-result-'))
+        };
+      };
+    `
+  }
+});
+const previous = new Map(
+  ['process', 'Buffer'].map(name => [
+    name,
+    { descriptor: Object.getOwnPropertyDescriptor(globalThis, name), value: globalThis[name] }
+  ])
+);
+try {
+  const { run } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
+  assert.deepEqual(await run(), {
+    sameBackend: true,
+    values: ['first+append', 'second', 'third', 'encoded', 'onetwothree'],
+    defaultMode: 0o666,
+    zeroError: 'EACCES',
+    zeroMode: 0,
+    optionsUnchanged: true,
+    staging: []
+  });
+  console.log(
+    'PASS browser aliases: callback overloads, undefined defaults, append, mode zero, NodeFileOutputLayer multi-chunk content and staging cleanup'
+  );
+} finally {
+  for (const [name, { descriptor, value }] of previous) {
+    Object.defineProperty(globalThis, name, descriptor);
+    if (descriptor.set) Reflect.set(globalThis, name, value);
+  }
+}
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = createPackedFixturesDirectory('salesforce-v4-foundations-');
 const directory = path.join(temp, 'foundations');

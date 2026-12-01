@@ -11,6 +11,20 @@ module.exports = new Proxy(
       const coreFs = require('@salesforce/core/fs');
       if (property === 'fs') return coreFs.fs;
       if (property === 'getVirtualFs') return coreFs.getVirtualFs;
+      if (property === 'writeFile') {
+        return (path, data, options, callback) => {
+          // memfs merges options over defaults, unlike Node which ignores undefined flag/mode.
+          const normalized =
+            options && typeof options === 'object'
+              ? Object.fromEntries(
+                  Object.entries(options).filter(
+                    ([key, value]) => !((key === 'flag' || key === 'mode') && value === undefined)
+                  )
+                )
+              : options;
+          return require('@salesforce/core/fs').fs.writeFile(path, data, normalized, callback);
+        };
+      }
       return coreFs.fs?.[property];
     },
     ownKeys() {
