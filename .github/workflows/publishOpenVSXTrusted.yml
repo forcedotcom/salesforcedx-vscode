@@ -177,6 +177,8 @@ jobs:
       RELEASE_TAG: ${{ needs.prepare.outputs.release-tag }}
     steps:
       - uses: pnpm/action-setup@v4
+        with:
+          version: 12.14.0
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
