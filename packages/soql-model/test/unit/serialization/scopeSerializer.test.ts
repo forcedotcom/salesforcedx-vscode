@@ -1,0 +1,61 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import { deserialize } from '../../../src/serialization/deserializer';
+import { serializeScopeFormattedQuery } from '../../../src/serialization/scopeSerializer';
+
+const spanText = (text: string, start: number, end: number): string => text.slice(start, end);
+
+describe('serializeScopeFormattedQuery', () => {
+  it('formats an interleaved subquery and emits nested address ranges', () => {
+    const query = deserialize('SELECT Id, (SELECT Id FROM Cases), Name FROM Account', {
+      preserveNestedSelectExpressions: true
+    });
+    const formatted = serializeScopeFormattedQuery(query);
+
+    expect(formatted.text).toBe(`SELECT
+  Id,
+  (
+    SELECT
+      Id
+    FROM Cases
+  ),
+  Name
+FROM Account`);
+
+    const subquery = formatted.spans.find(
+      span =>
+        JSON.stringify(span.address) === JSON.stringify([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }])
+    );
+    expect(subquery).toBeDefined();
+    expect(spanText(formatted.text, subquery!.range.start, subquery!.range.end)).toContain('FROM Cases');
+    expect(
+      formatted.spans.some(
+        span => JSON.stringify(span.address) === JSON.stringify([{ clause: 'select' }, { selectItem: 2 }])
+      )
+    ).toBe(true);
+  });
+
+  it('formats conjunction groups on separate lines and preserves parenthesized scope ranges', () => {
+    const query = deserialize(
+      "SELECT Id FROM Account WHERE Name = 'Acme' AND (Industry = 'Technology' OR Industry = 'Media')",
+      {
+        preserveComplexWhereGroups: true
+      }
+    );
+    const formatted = serializeScopeFormattedQuery(query);
+
+    expect(formatted.text).toContain(`WHERE Name = 'Acme'
+  AND (Industry = 'Technology'
+    OR Industry = 'Media')`);
+    const nestedGroup = formatted.spans.find(
+      span => JSON.stringify(span.address) === JSON.stringify([{ clause: 'where' }, { member: 1 }])
+    );
+    expect(nestedGroup).toBeDefined();
+    expect(spanText(formatted.text, nestedGroup!.range.start, nestedGroup!.range.end)).toContain('OR Industry');
+  });
+});
