@@ -34,6 +34,11 @@ describe('SoqlScopes', () => {
     expect(innerFrom).toBeDefined();
 
     expect(SoqlScopes.parentAddress(subquery!.address)).toEqual([{ clause: 'select' }, { selectItem: 1 }]);
+
+    const resolution = SoqlScopes.resolve(query, subquery!.address);
+    expect(resolution?.scope).toEqual(subquery);
+    expect(resolution?.target).toBe(resolution?.query);
+    expect(resolution?.query.from?.sobjectName).toBe('Case');
   });
 
   it('models a flat conjunction group with its members', () => {
@@ -57,5 +62,9 @@ describe('SoqlScopes', () => {
     expect(groups[0].conjunction).toBe('AND');
     expect(groups[1].conjunction).toBe('OR');
     expect(groups[1].parenthesized).toBe(true);
+
+    const nestedGroup = SoqlScopes.resolve(query, groups[1].address);
+    expect(nestedGroup?.target.kind).toBe('andOr');
+    expect(nestedGroup?.scope.conjunction).toBe('OR');
   });
 });

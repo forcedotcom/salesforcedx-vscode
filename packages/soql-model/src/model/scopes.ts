@@ -9,9 +9,12 @@ import {
   type AndOr,
   type AndOrCondition,
   type Condition,
+  type From,
   type InSubqueryCondition,
+  type Limit,
   type NestedCondition,
   type NotCondition,
+  type OrderBy,
   type Query,
   type Select,
   type SelectExprs,
@@ -60,6 +63,16 @@ export type Scope = {
   readonly parenthesized?: boolean;
   /** Set on `passthrough`: the preserved source text of an unmodeled region. */
   readonly source?: string;
+};
+
+/** The typed model node addressed by a scope. */
+export type ScopeTarget = Query | SelectExprs | SelectExpression | From | Condition | OrderBy | Limit;
+
+/** A scope paired with its containing query and model-owned typed target. */
+export type ScopeResolution = {
+  readonly query: Query;
+  readonly scope: Scope;
+  readonly target: ScopeTarget;
 };
 
 const isAndOr = (condition: Condition): condition is AndOrCondition => condition.kind === 'andOr';
@@ -168,6 +181,59 @@ const scopesForSubquery = (query: Query, address: ScopeAddress): Scope[] => [
   ...scopesForQuery(query, address)
 ];
 
+const unwrapCondition = (condition: Condition): Condition => {
+  let current = condition;
+  while (isNested(current) || isNot(current)) {
+    current = current.condition;
+  }
+  return current;
+};
+
+type ResolvedTarget = { readonly query: Query; readonly target: ScopeTarget };
+
+const resolveConditionTarget = (
+  query: Query,
+  condition: Condition,
+  segments: ScopeAddress
+): ResolvedTarget | undefined => {
+  const core = unwrapCondition(condition);
+  const [segment, ...remaining] = segments;
+  if (segment === undefined) return { query, target: core };
+  if ('member' in segment && isAndOr(core)) {
+    const member = flattenMembers(core, core.andOr, [])[segment.member];
+    return member === undefined ? undefined : resolveConditionTarget(query, member, remaining);
+  }
+  if ('subquery' in segment && isInSubquery(core)) {
+    return resolveQueryTarget(core.query, remaining);
+  }
+  return undefined;
+};
+
+const resolveQueryTarget = (query: Query, address: ScopeAddress): ResolvedTarget | undefined => {
+  const [segment, ...remaining] = address;
+  if (segment === undefined || !('clause' in segment)) return undefined;
+
+  if (segment.clause === 'select' && query.select && isSelectExprs(query.select)) {
+    const [selectItem, ...afterSelectItem] = remaining;
+    if (selectItem === undefined) return { query, target: query.select };
+    if (!('selectItem' in selectItem)) return undefined;
+    const expression = query.select.selectExpressions[selectItem.selectItem];
+    if (expression === undefined) return undefined;
+    const [subquery, ...afterSubquery] = afterSelectItem;
+    if (subquery === undefined) return { query, target: expression };
+    if (!isSubquerySelection(expression) || !('subquery' in subquery)) return undefined;
+    return afterSubquery.length === 0
+      ? { query: expression.query, target: expression.query }
+      : resolveQueryTarget(expression.query, afterSubquery);
+  }
+
+  if (segment.clause === 'from' && query.from && remaining.length === 0) return { query, target: query.from };
+  if (segment.clause === 'orderBy' && query.orderBy && remaining.length === 0) return { query, target: query.orderBy };
+  if (segment.clause === 'limit' && query.limit && remaining.length === 0) return { query, target: query.limit };
+  if (segment.clause === 'where' && query.where) return resolveConditionTarget(query, query.where.condition, remaining);
+  return undefined;
+};
+
 const segmentsEqual = (a: ScopeSegment, b: ScopeSegment): boolean => {
   if ('clause' in a && 'clause' in b) return a.clause === b.clause;
   if ('selectItem' in a && 'selectItem' in b) return a.selectItem === b.selectItem;
@@ -188,6 +254,14 @@ const collectScopes = (query: Query): readonly Scope[] => scopesForQuery(query, 
 const scopeAt = (query: Query, address: ScopeAddress): Scope | undefined =>
   collectScopes(query).find(scope => addressesEqual(scope.address, address));
 
+/** Resolve a logical scope address to its containing query and typed model target. */
+const resolve = (query: Query, address: ScopeAddress): ScopeResolution | undefined => {
+  const scope = scopeAt(query, address);
+  if (scope === undefined) return undefined;
+  const target = resolveQueryTarget(query, address);
+  return target ? { scope, ...target } : undefined;
+};
+
 /** Scopes exactly one level below `address` (its direct children). */
 const childScopes = (query: Query, address: ScopeAddress): readonly Scope[] =>
   collectScopes(query).filter(scope => scope.address.length === address.length + 1 && isPrefix(address, scope.address));
@@ -199,6 +273,7 @@ const parentAddress = (address: ScopeAddress): ScopeAddress | undefined =>
 export const SoqlScopes = {
   collectScopes,
   scopeAt,
+  resolve,
   childScopes,
   parentAddress,
   addressesEqual
