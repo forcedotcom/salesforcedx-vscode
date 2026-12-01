@@ -374,14 +374,23 @@ test('workflows keep trusted approval execution and share the OpenCode key and m
   }
   const workflow = parse(readFileSync(new URL('../.github/workflows/categoryApprove.yml', import.meta.url), 'utf8'));
   const steps = workflow.jobs['category-approve'].steps;
+  const checkout = steps.find((step: { uses?: string }) => step.uses === 'actions/checkout@v4');
+  assert.equal(checkout.with.ref, 'develop');
+  assert.equal(checkout.with['persist-credentials'], false);
+  assert.equal(steps.filter((step: { uses?: string }) => step.uses === 'actions/checkout@v4').length, 1);
+  assert.ok(steps.indexOf(checkout) < steps.findIndex((step: { id?: string }) => step.id === 'preflight'));
+  assert.match(workflow.jobs['category-approve'].if, /workflow_run\.head_repository\.full_name == github.repository/);
+  assert.equal(workflow.on.workflow_run.workflows.includes('Category Approve'), false);
+  assert.doesNotMatch(JSON.stringify(steps), /download-artifact|pull_request\.head|workflow_run\.head_sha/);
+  assert.doesNotMatch(
+    JSON.stringify(steps),
+    /trusted-approver|git worktree|git fetch origin develop|working-directory/
+  );
   const install = steps.find((step: { name?: string }) => step.name === 'Install OpenCode CLI');
   assert.equal(install, undefined);
   assert.match(
     steps.find((step: { name?: string }) => step.name === 'Decide and approve').run,
     /runWithJevServer\.mts/
   );
-  assert.match(
-    steps.at(-1).run,
-    /node "\$RUNNER_TEMP\/trusted-approver\/scripts\/runWithJevServer.mts" "\$RUNNER_TEMP\/trusted-approver\/scripts\/categoryApprove.mts"/
-  );
+  assert.match(steps.at(-1).run, /node scripts\/runWithJevServer\.mts scripts\/categoryApprove\.mts/);
 });
