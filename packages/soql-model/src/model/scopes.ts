@@ -1,0 +1,205 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import {
+  type AndOr,
+  type AndOrCondition,
+  type Condition,
+  type InSubqueryCondition,
+  type NestedCondition,
+  type NotCondition,
+  type Query,
+  type Select,
+  type SelectExprs,
+  type SelectExpression,
+  type SubquerySelection,
+  type UnmodeledSyntax
+} from './model';
+
+/**
+ * A scope is a contiguous, model-identified region of a query with a single editing
+ * contract (ADR 0024). Scope support here is purely structural: it is a read-only
+ * projection of the typed {@link Query} tree. Addresses are logical paths, not text
+ * ranges — ranges belong to a later span-emitting serializer and are keyed by these
+ * same addresses so focus survives re-serialization.
+ */
+
+/** A single segment of a {@link ScopeAddress}. Segments are typed, never stringly-keyed. */
+export type ScopeSegment =
+  | { readonly clause: 'select' | 'from' | 'where' | 'orderBy' | 'limit' }
+  | { readonly selectItem: number }
+  | { readonly member: number }
+  | { readonly subquery: true };
+
+/** A logical path into the {@link Query} tree identifying one scope. */
+export type ScopeAddress = readonly ScopeSegment[];
+
+export type ScopeKind =
+  | 'fieldList'
+  | 'selectItem'
+  | 'from'
+  | 'conjunctionGroup'
+  | 'condition'
+  | 'orderBy'
+  | 'limit'
+  | 'subquery'
+  | 'passthrough';
+
+export type Scope = {
+  readonly address: ScopeAddress;
+  readonly kind: ScopeKind;
+  /** Set on `conjunctionGroup`: the shared operator all members use. */
+  readonly conjunction?: AndOr;
+  /** The condition/group was wrapped in `NOT`. */
+  readonly negated?: boolean;
+  /** The condition/group was wrapped in explicit parentheses. */
+  readonly parenthesized?: boolean;
+  /** Set on `passthrough`: the preserved source text of an unmodeled region. */
+  readonly source?: string;
+};
+
+const isAndOr = (condition: Condition): condition is AndOrCondition => condition.kind === 'andOr';
+const isNested = (condition: Condition): condition is NestedCondition => condition.kind === 'nested';
+const isNot = (condition: Condition): condition is NotCondition => condition.kind === 'not';
+const isInSubquery = (condition: Condition): condition is InSubqueryCondition => condition.kind === 'inSubquery';
+const isUnmodeledCondition = (condition: Condition): condition is UnmodeledSyntax => condition.kind === 'unmodeled';
+
+const isSelectExprs = (select: Select): select is SelectExprs => select.kind === 'selectExprs';
+const isSubquerySelection = (expression: SelectExpression): expression is SubquerySelection =>
+  expression.kind === 'subquery';
+
+/** Flatten an AndOr chain joined by the same operator into its ordered members.
+ * Operands wrapped in parentheses or NOT, or joined by a different operator, are
+ * single members (SOQL requires parentheses to mix operators). */
+const flattenMembers = (condition: Condition, operator: AndOr, acc: Condition[]): Condition[] => {
+  if (isAndOr(condition) && condition.andOr === operator) {
+    flattenMembers(condition.leftCondition, operator, acc);
+    flattenMembers(condition.rightCondition, operator, acc);
+  } else {
+    acc.push(condition);
+  }
+  return acc;
+};
+
+const scopesForCondition = (condition: Condition, address: ScopeAddress): Scope[] => {
+  let core = condition;
+  let negated = false;
+  let parenthesized = false;
+  while (isNested(core) || isNot(core)) {
+    if (isNot(core)) negated = true;
+    else parenthesized = true;
+    core = core.condition;
+  }
+
+  if (isAndOr(core)) {
+    const group: Scope = {
+      address,
+      kind: 'conjunctionGroup',
+      conjunction: core.andOr,
+      ...(negated ? { negated } : {}),
+      ...(parenthesized ? { parenthesized } : {})
+    };
+    const members = flattenMembers(core, core.andOr, []);
+    return members.reduce<Scope[]>(
+      (scopes, member, index) => scopes.concat(scopesForCondition(member, [...address, { member: index }])),
+      [group]
+    );
+  }
+
+  const flags = { ...(negated ? { negated } : {}), ...(parenthesized ? { parenthesized } : {}) };
+
+  if (isInSubquery(core)) {
+    const conditionScope: Scope = { address, kind: 'condition', ...flags };
+    return [conditionScope, ...scopesForSubquery(core.query, [...address, { subquery: true }])];
+  }
+
+  const leafScope: Scope = isUnmodeledCondition(core)
+    ? { address, kind: 'passthrough', source: core.toSoqlSyntax(), ...flags }
+    : { address, kind: 'condition', ...flags };
+  return [leafScope];
+};
+
+const scopesForSelectItem = (expression: SelectExprs['selectExpressions'][number], address: ScopeAddress): Scope[] => {
+  if (expression.kind === 'unmodeled') {
+    return [{ address, kind: 'passthrough', source: expression.toSoqlSyntax() }];
+  }
+  if (isSubquerySelection(expression)) {
+    return [{ address, kind: 'selectItem' }, ...scopesForSubquery(expression.query, [...address, { subquery: true }])];
+  }
+  return [{ address, kind: 'selectItem' }];
+};
+
+const scopesForQuery = (query: Query, base: ScopeAddress): Scope[] => {
+  const scopes: Scope[] = [];
+
+  if (query.select && isSelectExprs(query.select)) {
+    const selectAddress: ScopeAddress = [...base, { clause: 'select' }];
+    scopes.push({ address: selectAddress, kind: 'fieldList' });
+    query.select.selectExpressions.forEach((expression, index) => {
+      scopes.push(...scopesForSelectItem(expression, [...selectAddress, { selectItem: index }]));
+    });
+  }
+
+  if (query.from) {
+    scopes.push({ address: [...base, { clause: 'from' }], kind: 'from' });
+  }
+
+  if (query.where) {
+    scopes.push(...scopesForCondition(query.where.condition, [...base, { clause: 'where' }]));
+  }
+
+  if (query.orderBy) {
+    scopes.push({ address: [...base, { clause: 'orderBy' }], kind: 'orderBy' });
+  }
+
+  if (query.limit) {
+    scopes.push({ address: [...base, { clause: 'limit' }], kind: 'limit' });
+  }
+
+  return scopes;
+};
+
+const scopesForSubquery = (query: Query, address: ScopeAddress): Scope[] => [
+  { address, kind: 'subquery' },
+  ...scopesForQuery(query, address)
+];
+
+const segmentsEqual = (a: ScopeSegment, b: ScopeSegment): boolean => {
+  if ('clause' in a && 'clause' in b) return a.clause === b.clause;
+  if ('selectItem' in a && 'selectItem' in b) return a.selectItem === b.selectItem;
+  if ('member' in a && 'member' in b) return a.member === b.member;
+  return 'subquery' in a && 'subquery' in b;
+};
+
+const addressesEqual = (a: ScopeAddress, b: ScopeAddress): boolean =>
+  a.length === b.length && a.every((segment, index) => segmentsEqual(segment, b[index]));
+
+const isPrefix = (prefix: ScopeAddress, address: ScopeAddress): boolean =>
+  prefix.length <= address.length && prefix.every((segment, index) => segmentsEqual(segment, address[index]));
+
+/** Collect every editable scope in a query, parents before children, in reading order. */
+const collectScopes = (query: Query): readonly Scope[] => scopesForQuery(query, []);
+
+/** The scope at an exact address, or `undefined` if none. */
+const scopeAt = (query: Query, address: ScopeAddress): Scope | undefined =>
+  collectScopes(query).find(scope => addressesEqual(scope.address, address));
+
+/** Scopes exactly one level below `address` (its direct children). */
+const childScopes = (query: Query, address: ScopeAddress): readonly Scope[] =>
+  collectScopes(query).filter(scope => scope.address.length === address.length + 1 && isPrefix(address, scope.address));
+
+/** The address of the parent scope, or `undefined` for a top-level scope. */
+const parentAddress = (address: ScopeAddress): ScopeAddress | undefined =>
+  address.length === 0 ? undefined : address.slice(0, -1);
+
+export const SoqlScopes = {
+  collectScopes,
+  scopeAt,
+  childScopes,
+  parentAddress,
+  addressesEqual
+} as const;
