@@ -14,6 +14,7 @@ import { parse } from 'yaml';
 
 type Workflow = {
   on?: Record<string, unknown>;
+  permissions?: Record<string, unknown>;
   jobs?: Record<string, Record<string, unknown>>;
 };
 
@@ -47,7 +48,7 @@ const withStubbedCommands = <T>(
     chmodSync(file, 0o755);
   };
 
-  stub('gh', 'printf \'%s\\n\' "${GH_ASSETS:-}"');
+  stub('gh', 'printf \'%s\\n\' "${GH_ASSETS:-}"; exit "${GH_STATUS:-0}"');
   stub('npm', 'if [ "$1" = view ]; then exit "${NPM_VIEW_STATUS:-1}"; fi');
   stub('pnpm', 'exit "${PNPM_STATUS:-0}"');
 
@@ -73,23 +74,18 @@ const withStubbedCommands = <T>(
 describe('Services types publishing', () => {
   const typesPublish = workflow('publishNpmTypes.yml');
 
-  it('can only be started by an extension publication caller or an explicit manual retry', () => {
+  it('can only be started as an independent manually dispatched workflow', () => {
     expect(typesPublish.on).toMatchObject({
-      workflow_call: {
-        inputs: {
-          githubTag: { required: true, type: 'string' },
-          packageVersion: { required: true, type: 'string' },
-          prerelease: { required: true, type: 'boolean' }
-        }
-      },
       workflow_dispatch: {
         inputs: {
           githubTag: { required: true },
           packageVersion: { required: true },
-          prerelease: { required: true, type: 'boolean' }
+          prerelease: { required: true, type: 'boolean' },
+          dispatchId: { required: false, type: 'string' }
         }
       }
     });
+    expect(typesPublish.on).not.toHaveProperty('workflow_call');
     expect(typesPublish.on).not.toHaveProperty('release');
   });
 
@@ -100,14 +96,21 @@ describe('Services types publishing', () => {
     expect(names).toEqual([
       undefined,
       undefined,
+      'Update npm for trusted publishing',
       'Validate release contract',
       'Reject an existing npm version',
       'Compile and package declarations',
       'Publish declarations'
     ]);
     expect(steps[0]).toMatchObject({ uses: 'actions/checkout@v4', with: { ref: '${{ inputs.githubTag }}' } });
-    expect(steps[4]).toMatchObject({ env: { TYPES_PACKAGE_VERSION: '${{ inputs.packageVersion }}' } });
-    expect(steps[5].run).toContain('DIST_TAG=$([ "$PRERELEASE" = \'true\' ] && echo prerelease || echo latest)');
+    expect(steps[2]).toMatchObject({
+      name: 'Update npm for trusted publishing',
+      run: 'npm install --global npm@latest'
+    });
+    expect(steps[5].run).toContain(
+      'npm pkg set version="$PACKAGE_VERSION" --prefix packages/salesforcedx-vscode-services-types'
+    );
+    expect(steps[6].run).toContain('DIST_TAG=$([ "$PRERELEASE" = \'true\' ] && echo prerelease || echo latest)');
   });
 
   it('executes the real release checks before build commands and rejects invalid or existing versions', () => {
@@ -142,11 +145,12 @@ describe('Services types publishing', () => {
     const publish = workflowScript('publishNpmTypes.yml', 'publish', 'Publish declarations');
 
     withStubbedCommands((run, calls) => {
-      expect(run(compile).status).toBe(0);
+      expect(run(compile, { PACKAGE_VERSION: '68.17.5' }).status).toBe(0);
       expect(run(publish, { PRERELEASE: 'false' }).status).toBe(0);
       expect(calls()).toEqual([
         'pnpm --filter salesforcedx-vscode-services compile',
         'pnpm --filter @salesforce/vscode-services compile',
+        'npm pkg set version=68.17.5 --prefix packages/salesforcedx-vscode-services-types',
         expect.stringMatching(/^pnpm --dir packages\/salesforcedx-vscode-services-types pack --pack-destination /),
         'npm publish --access public --tag latest'
       ]);
@@ -210,7 +214,22 @@ describe('Services types publishing', () => {
     });
   });
 
-  it('publishes types only after the stable Services VSIX succeeds', () => {
+  it('fails when the Services-VSIX asset lookup fails', () => {
+    const verifyStable = workflowScript('publishVSCode.yml', 'verify-services-vsix', 'services-vsix');
+
+    withStubbedCommands(run => {
+      expect(
+        run(verifyStable, {
+          GITHUB_OUTPUT: join(tmpdir(), `services-vsix-${Date.now()}`),
+          RELEASE_TAG: 'v68.17.5',
+          RELEASE_VERSION: '68.17.5',
+          GH_STATUS: '1'
+        }).status
+      ).toBe(1);
+    });
+  });
+
+  it('dispatches and waits for types publication only after the stable Services VSIX succeeds', () => {
     const stable = workflow('publishVSCode.yml');
     expect(stable.jobs?.['verify-services-vsix']).toMatchObject({
       needs: ['publish', 'prepare-release-metadata'],
@@ -218,34 +237,47 @@ describe('Services types publishing', () => {
     });
     expect(stable.jobs?.['publish-services-types']).toMatchObject({
       needs: ['publish', 'prepare-release-metadata', 'verify-services-vsix'],
-      if: "always() && needs.publish.result == 'success' && needs.verify-services-vsix.outputs.published == 'true'",
-      uses: './.github/workflows/publishNpmTypes.yml',
-      with: {
-        githubTag: '${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}',
-        packageVersion: '${{ needs.prepare-release-metadata.outputs.CBW_RELEASE_VERSION }}',
-        prerelease: '${{ inputs.prerelease == true }}'
-      }
+      if: "always() && needs.publish.result == 'success' && needs.verify-services-vsix.outputs.published == 'true'"
     });
+    const dispatch = workflowScript(
+      'publishVSCode.yml',
+      'publish-services-types',
+      'Dispatch and verify Services types publication'
+    );
+    expect(dispatch).toContain('gh workflow run publishNpmTypes.yml');
+    expect(dispatch).toContain('-f githubTag="$RELEASE_TAG"');
+    expect(dispatch).toContain('-f packageVersion="$PACKAGE_VERSION"');
+    expect(dispatch).toContain('-f prerelease="$PRERELEASE"');
+    expect(dispatch).toContain('-f dispatchId="$DISPATCH_ID"');
+    expect(dispatch).toContain('gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status');
   });
 
-  it('publishes prerelease types only after Marketplace prerelease promotion succeeds', () => {
+  it('dispatches and waits for prerelease types publication only after Marketplace prerelease promotion succeeds', () => {
     const prerelease = workflow('promote-to-prerelease.yml');
     expect(prerelease.jobs?.['write-changelog']).toMatchObject({
       outputs: { 'prerelease-version': '${{ steps.version.outputs.version }}' }
     });
     expect(prerelease.jobs?.['publish-services-types']).toMatchObject({
       needs: ['find-nightly', 'write-changelog', 'promote', 'verify-services-prerelease-vsix'],
-      if: "always() && needs.promote.result == 'success' && needs.verify-services-prerelease-vsix.outputs.published == 'true'",
-      uses: './.github/workflows/publishNpmTypes.yml',
-      with: {
-        githubTag: '${{ needs.find-nightly.outputs.nightly-tag }}',
-        packageVersion: '${{ needs.write-changelog.outputs.prerelease-version }}',
-        prerelease: true
-      }
+      if: "always() && needs.promote.result == 'success' && needs.verify-services-prerelease-vsix.outputs.published == 'true'"
     });
     expect(prerelease.jobs?.['verify-services-prerelease-vsix']).toMatchObject({
       needs: ['find-nightly', 'write-changelog', 'promote'],
       outputs: { published: '${{ steps.services-vsix.outputs.published }}' }
     });
+  });
+
+  it('keeps OIDC permission on the independent publisher and includes type jobs in notifications', () => {
+    const stable = workflow('publishVSCode.yml');
+    const prerelease = workflow('promote-to-prerelease.yml');
+
+    expect(typesPublish.jobs?.publish).toMatchObject({ permissions: { 'id-token': 'write' } });
+    expect(stable.permissions).not.toHaveProperty('id-token');
+    expect(prerelease.permissions).not.toHaveProperty('id-token');
+    for (const notification of ['notify-on-failure', 'notify-on-success']) {
+      expect(prerelease.jobs?.[notification].needs).toEqual(
+        expect.arrayContaining(['verify-services-prerelease-vsix', 'publish-services-types'])
+      );
+    }
   });
 });
