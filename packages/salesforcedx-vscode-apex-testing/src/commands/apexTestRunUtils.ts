@@ -60,7 +60,7 @@ export const resolveRunInputs = <E, R>(
     const settings = yield* api.services.SettingsService;
     const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false);
     const concise = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false);
-    const connection = yield* api.services.ConnectionService.getConnection();
+    yield* api.services.ConnectionService.getConnection();
     const resolved = yield* Effect.all(
       {
         payload: api.services.ApexTestService.buildAsyncPayload(buildPayload(codeCoverage)),
