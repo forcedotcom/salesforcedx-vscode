@@ -179,6 +179,17 @@ builders. Separate follow-on slice once Phases 1-6 land. Remove the temporary
 `WhereDraftDiagnostic` telemetry after editor interaction is verified
 (`domain.ts`, `telemetry/index.ts`, host spans).
 
+### Follow-up — Model-owned editable diagnostics
+
+Expose structured diagnostics from `soql-model`; do not derive SOQL semantics in
+the UI. A diagnostic identifies severity, message, source range, and a stable
+model target (WHERE condition part, WHERE group, FROM, LIMIT, or ORDER BY item).
+
+The model owns implicit-root versus explicit-parenthesized group semantics,
+including Salesforce's requirement that mixed `AND`/`OR` operators use an
+explicit nested group. The UI maps a supplied target to a control/row for inline
+feedback; diagnostics without a safe target retain the blocking notice.
+
 ## Sequencing
 
 1. Phase 1 opt-in WHERE flag + model tests.
