@@ -36,17 +36,24 @@ describe('Aura activation failure resource ownership', () => {
   });
 
   it.each([
-    { platform: 'node', crossOriginIsolated: true },
-    { platform: 'web', crossOriginIsolated: false },
-    { platform: 'web', crossOriginIsolated: true }
+    { platform: 'node', crossOriginIsolated: true, cleanupFails: false },
+    { platform: 'web', crossOriginIsolated: false, cleanupFails: false },
+    { platform: 'web', crossOriginIsolated: true, cleanupFails: false },
+    { platform: 'node', crossOriginIsolated: true, cleanupFails: true }
   ])(
-    'cleans up failed activation and permits retry on $platform (COI=$crossOriginIsolated)',
-    ({ platform, crossOriginIsolated }) =>
+    'cleans up failed activation and permits retry on $platform (COI=$crossOriginIsolated, cleanupFails=$cleanupFails)',
+    ({ platform, crossOriginIsolated, cleanupFails }) =>
       runTest(
         Effect.gen(function* () {
           vi.stubEnv('ESBUILD_PLATFORM', platform);
           vi.stubGlobal('crossOriginIsolated', crossOriginIsolated);
           const commandDisposed = vi.fn();
+          const cleanupDefect = new Error('command cleanup failed');
+          if (cleanupFails) {
+            commandDisposed.mockImplementationOnce(() => {
+              throw cleanupDefect;
+            });
+          }
           const subscriptionDisposed = vi.fn();
           const sdkDisposed = vi.fn();
           const appendToChannel = vi.fn(() => Effect.void);
@@ -102,7 +109,13 @@ describe('Aura activation failure resource ownership', () => {
           });
           const context = { extensionUri } as unknown as ExtensionContext;
 
-          yield* Effect.promise(() => expect(activate(context)).rejects.toThrow(failure.message));
+          const activation = activate(context);
+          yield* Effect.promise(() => expect(activation).rejects.toThrow(failure.message));
+          if (cleanupFails) {
+            yield* Effect.promise(() =>
+              expect(activation).rejects.toSatisfy((error: unknown) => String(error).includes(cleanupDefect.message))
+            );
+          }
           expect(commandDisposed).toHaveBeenCalledTimes(9);
           expect(subscriptionDisposed).toHaveBeenCalledOnce();
           expect(configureAuraPlugin).toHaveBeenCalledTimes(2);
@@ -116,6 +129,9 @@ describe('Aura activation failure resource ownership', () => {
           expect(sdkDisposed).toHaveBeenCalledOnce();
 
           yield* Effect.promise(() => activate(context));
+          expect(commandDisposed).toHaveBeenCalledTimes(9);
+          expect(subscriptionDisposed).toHaveBeenCalledOnce();
+          expect(sdkDisposed).toHaveBeenCalledOnce();
           const secondRuntime = getRuntime();
           expect(secondRuntime).not.toBe(registerCommandWithRuntime.mock.calls[0][0]);
           yield* Effect.promise(deactivate);

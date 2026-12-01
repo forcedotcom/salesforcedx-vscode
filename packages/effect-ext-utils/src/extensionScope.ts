@@ -7,6 +7,7 @@
 
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Scope from 'effect/Scope';
 
 // eslint-disable-next-line functional/no-let
@@ -18,8 +19,14 @@ export const getExtensionScope = Effect.fn('getExtensionScope')(function* () {
 });
 
 export const closeExtensionScope = Effect.fn('closeExtensionScope')(function* () {
-  if (extensionScope) {
-    yield* Scope.close(extensionScope, Exit.void);
-    extensionScope = undefined;
+  if (isNotUndefined(extensionScope)) {
+    const closingScope = extensionScope;
+    yield* Scope.close(closingScope, Exit.void).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (extensionScope === closingScope) extensionScope = undefined;
+        })
+      )
+    );
   }
 });
