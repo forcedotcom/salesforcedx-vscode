@@ -9,4 +9,7 @@ Script in language `apex-anon` (`.apex`). Not an Apex class.
 _Avoid_: Apex file, anonymous class, `.cls` used as a script
 
 **Execute**:
-`sf.anon.apex.execute.document` — CodeLens, command palette, and editor context. Same command.
+`sf.anon.apex.execute.document` is available in the command palette and editor context.
+
+**Execute and Open Log**:
+`sf.anon.apex.execute.document.openLog` is the editor CodeLens.

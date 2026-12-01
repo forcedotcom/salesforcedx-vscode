@@ -156,13 +156,13 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await selectAll(page);
     await page.keyboard.press('Delete');
     await page.keyboard.type("Integer.valueOf('not-an-integer');");
-    await clickCodeLens(page, 'Execute', { timeout: 15_000 });
+    await clickCodeLens(page, 'Execute and Open Log', { timeout: 15_000 });
     const errorNotification = page
       .locator(NOTIFICATION_LIST_ITEM)
       .filter({ hasText: /Invalid integer: not-an-integer/i })
       .first();
     await expect(errorNotification).toBeVisible({ timeout: 15_000 });
-    await errorNotification.getByRole('button', { name: /Open Log/i }).click();
+    await expect(errorNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
     const logTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
     await expect(logTab).toBeVisible({ timeout: 10_000 });
     await closeEditor(page);
@@ -178,12 +178,13 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await selectAll(page);
     await page.keyboard.press('Delete');
     await page.keyboard.type("Integer x = 'bad';");
-    await clickCodeLens(page, 'Execute', { timeout: 30_000 });
+    await clickCodeLens(page, 'Execute and Open Log', { timeout: 30_000 });
     const errorNotification = page
       .locator(NOTIFICATION_LIST_ITEM)
       .filter({ hasText: /Line \d+.*Column \d+/ })
       .first();
     await expect(errorNotification).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toHaveCount(0);
     await saveScreenshot(page, 'compile-error.notification.png');
   });
 
@@ -195,7 +196,7 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await selectAll(page);
     await page.keyboard.press('Delete');
     await page.keyboard.type("System.debug('fixed');");
-    await expect(editor.locator('.codelens-decoration .codicon-sf-apex')).toBeVisible({ timeout: 30_000 });
+    await expect(editor.locator('.codelens-decoration .codicon-run')).toBeVisible({ timeout: 30_000 });
     await clickCodeLens(page, 'Execute and Open Log', { timeout: 30_000 });
     await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(TAB).filter({ hasText: /anonymous\.apex/ })).toBeVisible();

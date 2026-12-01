@@ -23,7 +23,6 @@ export const messages = {
   retrieve_on_load_failed: 'Retrieve on load failed: %s',
   view_suggestions: 'View Suggestions',
   // Media/icon descriptions (accessibility)
-  icon_sf_apex: 'Apex',
   icon_sf_default_org: 'Default Scratch Org',
   icon_sf_default_hub: 'Default Dev Hub',
   icon_org_type_devhub: 'Dev Hub',

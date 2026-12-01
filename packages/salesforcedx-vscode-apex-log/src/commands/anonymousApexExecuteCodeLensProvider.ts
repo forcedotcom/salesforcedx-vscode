@@ -24,23 +24,14 @@ import { getRuntime } from '../services/runtime';
 
 const ANON_APEX_DOCUMENT_SELECTOR = { language: 'apex-anon' };
 
-export const provideAnonymousApexExecuteLenses = (
-  document: TextDocument,
-  targetOrgSet: boolean,
-  apexIcon: string
-): CodeLens[] =>
+export const provideAnonymousApexExecuteLenses = (document: TextDocument, targetOrgSet: boolean): CodeLens[] =>
   document.getText().trim().length === 0 || !targetOrgSet
     ? []
     : [
         new CodeLens(new Range(0, 0, 0, 0), {
           command: 'sf.anon.apex.execute.document.openLog',
-          title: `${apexIcon}\u00a0${nls.localize('exec_anon_open_log_codelens')}`,
+          title: `$(run)\u00a0${nls.localize('exec_anon_open_log_codelens')}`,
           tooltip: nls.localize('exec_anon_open_log_codelens')
-        }),
-        new CodeLens(new Range(0, 0, 0, 0), {
-          command: 'sf.anon.apex.execute.document',
-          title: nls.localize('exec_anon_codelens'),
-          tooltip: nls.localize('exec_anon_codelens')
         })
       ];
 
@@ -55,7 +46,6 @@ export const registerAnonymousApexExecuteCodeLensProvider = Effect.fn(
 )(function* (context: ExtensionContext) {
   const changeEmitter = new EventEmitter<void>();
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const { ICONS } = yield* api.services.MediaService;
   const ref = yield* api.services.TargetOrgRef();
   const abortController = new AbortController();
   void getRuntime().runPromise(ref.changes.pipe(Stream.runForEach(() => Effect.sync(() => changeEmitter.fire()))), {
@@ -66,7 +56,7 @@ export const registerAnonymousApexExecuteCodeLensProvider = Effect.fn(
     onDidChangeCodeLenses: changeEmitter.event,
     provideCodeLenses: (document: TextDocument, _token: CancellationToken) =>
       hasTargetOrg().pipe(
-        Effect.map(targetOrgSet => provideAnonymousApexExecuteLenses(document, targetOrgSet, ICONS.SF_APEX)),
+        Effect.map(targetOrgSet => provideAnonymousApexExecuteLenses(document, targetOrgSet)),
         Effect.tapError(e => Effect.logError(String(e))),
         Effect.catchAll(() => Effect.succeed<CodeLens[]>([])),
         getRuntime().runPromise

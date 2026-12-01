@@ -524,13 +524,6 @@
           "fontPath": "resources/icons-font/sf-media-icons.woff",
           "fontCharacter": "\\E002"
         }
-      },
-      "sf-apex": {
-        "description": "Apex icon",
-        "default": {
-          "fontPath": "resources/icons-font/sf-media-icons.woff",
-          "fontCharacter": "\\E003"
-        }
       }
     }
   },
