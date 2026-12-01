@@ -72,6 +72,7 @@ export const messages = {
     'Warning: The query result is missing %d records due to a %d record limit. Increase the number of records returned by updating the "salesforcedx-vscode-soql.maxQueryLimit" setting to %d or greater than %d.',
   data_query_no_records: 'No records found',
   data_query_table_title: 'Query Results',
+  soql_scratch_query_create_error: 'Could not create the SOQL query at %s.',
   soql_file_name_prompt: 'Enter a name for the new SOQL file',
   soql_file_name_empty_error: 'File name cannot be empty',
   soql_file_name_format_error:

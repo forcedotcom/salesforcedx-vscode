@@ -20,5 +20,6 @@ import { type MessageKey } from './i18n';
 export const messages: Partial<Record<MessageKey, string>> = {
   data_query_selection_text: 'SFDX: 現在選択されているテキストで SOQL クエリを実行',
   data_query_document_text: 'SFDX: 現在のファイルで SOQL クエリを実行',
+  soql_scratch_query_create_error: '%s に SOQL クエリを作成できませんでした。',
   soql_run_query_codelens: 'クエリを実行'
 };

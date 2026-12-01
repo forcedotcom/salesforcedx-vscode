@@ -18,6 +18,8 @@ import { nls } from '../messages';
 import { isDefaultOrgSet, onDefaultOrgChange } from '../services/org';
 
 const SOQL_DOCUMENT_SELECTOR = { language: 'soql' };
+// add a little margin to the play icon
+const RUN_ICON_PREFIX = '$(run)\u00A0';
 
 const provideCodeLenses = async (document: TextDocument, _token: CancellationToken): Promise<CodeLens[]> => {
   if (document.getText().trim().length === 0 || !(await isDefaultOrgSet())) {
@@ -27,12 +29,12 @@ const provideCodeLenses = async (document: TextDocument, _token: CancellationTok
   return [
     new CodeLens(range, {
       command: 'sf.data.query.document',
-      title: nls.localize('soql_run_query_codelens'),
+      title: `${RUN_ICON_PREFIX}${nls.localize('soql_run_query_codelens')}`,
       tooltip: nls.localize('soql_run_query_codelens')
     }),
     new CodeLens(range, {
       command: 'sf.data.query.explain.document',
-      title: nls.localize('soql_query_plan_codelens'),
+      title: `${RUN_ICON_PREFIX}${nls.localize('soql_query_plan_codelens')}`,
       tooltip: nls.localize('soql_query_plan_codelens')
     })
   ];
