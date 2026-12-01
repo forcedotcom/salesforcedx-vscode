@@ -156,6 +156,53 @@ export const createLanguageService = (
     }
     return service.getSignatureHelpItems(virtualFile.fileName, position, options);
   };
+  const filterFrameworkParameterDiagnostics =
+    (file: string) =>
+    <A extends ts.Diagnostic>(diagnostics: A[]) => {
+      // Collect originals with virtual roots excluded, then leave that scope BEFORE
+      // asking the same service's typed program. Never publish companion diagnostics.
+      const virtualFile = Effect.runSync(auraVirtualFiles.sync()).find(entry => entry.sourceFileName === file);
+      if (isUndefined(virtualFile)) return diagnostics;
+      return diagnostics.filter(diagnostic => {
+        if (
+          (diagnostic.code !== 7044 && diagnostic.code !== 7006) ||
+          diagnostic.file?.fileName !== file ||
+          isUndefined(diagnostic.start) ||
+          isUndefined(diagnostic.length) ||
+          !virtualFile.frameworkParameterNameSpans.some(
+            span => span.start === diagnostic.start && span.length === diagnostic.length
+          )
+        )
+          return true;
+        const length = diagnostic.length;
+        return Option.match(toVirtualFilePosition(virtualFile)(diagnostic.start), {
+          onNone: () => true,
+          onSome: position => {
+            // Public SDK calls stay raw: cancellation must retain its exact identity.
+            const program = service.getProgram();
+            const source = program?.getSourceFile(virtualFile.fileName);
+            if (isUndefined(program) || isUndefined(source)) return true;
+            const visit = (node: ts.Node): ts.Identifier | undefined => {
+              if (position < node.getFullStart() || position >= node.end) return undefined;
+              return typescript.isParameter(node) &&
+                typescript.isIdentifier(node.name) &&
+                node.name.getStart(source) === position &&
+                node.name.end === position + length
+                ? node.name
+                : typescript.forEachChild(node, visit);
+            };
+            const parameter = visit(source);
+            if (isUndefined(parameter)) return true;
+            const checker = program.getTypeChecker();
+            const type = checker.getTypeAtLocation(parameter);
+            // Aura component/event interfaces and a real sibling helper have members.
+            // any (including unresolved imports), unknown, never and empty objects
+            // are not proof. Parameter names and generated JSDoc alone prove nothing.
+            return (type.flags & typescript.TypeFlags.Object) === 0 || checker.getPropertiesOfType(type).length === 0;
+          }
+        });
+      });
+    };
   return {
     // Future TypeScript methods retain the injected implementation, not a stub.
     ...service,
@@ -341,8 +388,14 @@ export const createLanguageService = (
     getSyntacticDiagnostics: (...args) => withoutVirtualFiles(() => service.getSyntacticDiagnostics(...args)),
     getCompletionEntrySymbol: (...args) => withoutVirtualFiles(() => service.getCompletionEntrySymbol(...args)),
     getFileReferences: (...args) => withoutVirtualFiles(() => service.getFileReferences(...args)),
-    getSemanticDiagnostics: (...args) => withoutVirtualFiles(() => service.getSemanticDiagnostics(...args)),
-    getSuggestionDiagnostics: (...args) => withoutVirtualFiles(() => service.getSuggestionDiagnostics(...args)),
+    getSemanticDiagnostics: (file, ...args) =>
+      filterFrameworkParameterDiagnostics(file)(
+        withoutVirtualFiles(() => service.getSemanticDiagnostics(file, ...args))
+      ),
+    getSuggestionDiagnostics: (file, ...args) =>
+      filterFrameworkParameterDiagnostics(file)(
+        withoutVirtualFiles(() => service.getSuggestionDiagnostics(file, ...args))
+      ),
     // ConfiguredProject.updateGraph emits config diagnostics after updating its program.
     // Changing roots from that callback replaces the just-built virtual-file program.
     // These diagnostics describe compiler options/global types, never callback inference.

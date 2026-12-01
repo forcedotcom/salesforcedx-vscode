@@ -25,6 +25,7 @@ export type AuraVirtualFile = {
   sourceEnd: number;
   generatedStart: number;
   helperMemberNameSpans: readonly ts.TextSpan[];
+  frameworkParameterNameSpans: readonly ts.TextSpan[];
 };
 
 const unwrapParentheses =
@@ -58,20 +59,21 @@ export const createAuraVirtualFile =
     const parameters = fileName.endsWith('Controller.js')
       ? `component: import(${module}).Aura.Component, event: import(${module}).Aura.Event, helper: ${helper}`
       : `component: import(${module}).Aura.Component, helper: ${helper}`;
-    const callbackNames = object.properties.flatMap(property => {
-      if (
-        !typescript.isMethodDeclaration(property) &&
-        !(
-          typescript.isPropertyAssignment(property) &&
-          (typescript.isFunctionExpression(property.initializer) || typescript.isArrowFunction(property.initializer))
-        )
-      )
-        return [];
+    const callbacks = object.properties.flatMap(property => {
+      const callback = typescript.isMethodDeclaration(property)
+        ? property
+        : typescript.isPropertyAssignment(property) &&
+            (typescript.isFunctionExpression(property.initializer) || typescript.isArrowFunction(property.initializer))
+          ? property.initializer
+          : undefined;
+      if (isUndefined(callback)) return [];
       const name = property.name;
-      return typescript.isIdentifier(name) || typescript.isStringLiteralLike(name) || typescript.isNumericLiteral(name)
-        ? [JSON.stringify(name.text)]
+      return isNotUndefined(name) &&
+        (typescript.isIdentifier(name) || typescript.isStringLiteralLike(name) || typescript.isNumericLiteral(name))
+        ? [{ name: JSON.stringify(name.text), callback }]
         : [];
     });
+    const callbackNames = callbacks.map(({ name }) => name);
     const contextualTypingFunction = fileName.endsWith('Helper.js')
       ? ''
       : `/** @template T @param {T & Record<${callbackNames.length > 0 ? callbackNames.join(' | ') : 'never'}, ((${parameters}) => unknown) | Function> & ThisType<T>} value @returns {T} */\nfunction ${contextFunctionName}(value) { return value; }\n`;
@@ -95,6 +97,20 @@ export const createAuraVirtualFile =
       sourceEnd,
       generatedStart: prefix.length,
       version,
+      frameworkParameterNameSpans: fileName.endsWith('Helper.js')
+        ? []
+        : callbacks.flatMap(({ callback }) =>
+            callback.parameters.slice(0, fileName.endsWith('Controller.js') ? 3 : 2).flatMap(parameter =>
+              typescript.isIdentifier(parameter.name)
+                ? [
+                    {
+                      start: parameter.name.getStart(source),
+                      length: parameter.name.end - parameter.name.getStart(source)
+                    }
+                  ]
+                : []
+            )
+          ),
       helperMemberNameSpans: fileName.endsWith('Helper.js')
         ? object.properties.flatMap(property => {
             const name = property.name;

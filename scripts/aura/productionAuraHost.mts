@@ -212,6 +212,7 @@ const program = Effect.gen(function* () {
     `${workspace}/.vscode/settings.json`,
     yield* encode({
       'typescript.tsserver.log': 'verbose',
+      'js/ts.suggestionActions.enabled': true,
       'js/ts.tsserver.web.projectWideIntellisense.enabled': true,
       'auraLanguageServer.trace.server': 'verbose',
       'typescript.tsserver.web.projectWideIntellisense.enabled': true,
@@ -289,6 +290,14 @@ const program = Effect.gen(function* () {
   yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/GenericError/GenericErrorHelper.js`,
     '({ run: function(cmp) { const value = 1; value.notARealProperty(); } });\n'
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/ParameterHints/ParameterHintsController.js`,
+    `({ run: async function(component) {
+      component.getGlobalId();
+      const ordinary = function(value) { return value.toFixed(); }; ordinary(1);
+      /** @type {number} */ const invalid = 'wrong';
+    } });\n`
   );
   yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/QaLate/QaLate.cmp`,

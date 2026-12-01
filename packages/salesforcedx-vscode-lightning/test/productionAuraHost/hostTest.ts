@@ -312,6 +312,26 @@ const verifyQaRegressions = Effect.fn('productionAuraHost.verifyQaRegressions')(
   );
   checks.genericJsErrorsRemain = genericDiagnostics.some(item => item.code === 2339);
   checks.noDefaultImplicitAnyNoise = !genericDiagnostics.some(item => item.code === 7006);
+  const parameterHintsFile = 'force-app/main/default/aura/ParameterHints/ParameterHintsController.js';
+  const parameterHints = yield* Effect.tryPromise(() =>
+    vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, parameterHintsFile))
+  );
+  yield* Effect.tryPromise(() => vscode.window.showTextDocument(parameterHints));
+  // Wait for a real suggestion AND semantic error before asserting absence. This
+  // fails if suggestion delivery or JavaScript checking was accidentally disabled.
+  const parameterDiagnostics = yield* awaitDiagnostics(
+    parameterHints,
+    diagnostics =>
+      diagnostics.some(item => item.code === 7044 && parameterHints.getText(item.range) === 'value') &&
+      diagnostics.some(item => item.code === 2322)
+  );
+  checks.ordinaryImplicitAnyHintRemains = parameterDiagnostics.some(item => item.code === 7044);
+  checks.noFalseFrameworkImplicitAnyHint = !parameterDiagnostics.some(
+    item => (item.code === 7044 || item.code === 7006) && parameterHints.getText(item.range) === 'component'
+  );
+  const parameterHover = yield* requestLanguageFeatures(parameterHintsFile, 'async function(comp');
+  checks.frameworkParameterHoverMatchesDiagnostics =
+    parameterHover.hover?.some(hover => hover.contents.some(text => text.includes('Aura.Component'))) ?? false;
   const helperDeclaration = yield* requestLanguageFeatures(controller, 'function(cmp, evt, too');
   const helperCall = yield* requestLanguageFeatures(controller, 'tools.sa');
   checks.helperDeclarationTyped =
@@ -325,7 +345,18 @@ const verifyQaRegressions = Effect.fn('productionAuraHost.verifyQaRegressions')(
     definition => definition.uri.endsWith('/DemoController.js') && definition.text === 'tools'
   );
   checks.qaBuffersRestored = document.getText() === originalMarkup && event.getText() === originalEvent;
-  return { checks, tags, implemented, cssDiagnostics, invalidEvent, genericDiagnostics, helperDeclaration, helperCall };
+  return {
+    checks,
+    tags,
+    implemented,
+    cssDiagnostics,
+    invalidEvent,
+    genericDiagnostics,
+    parameterDiagnostics,
+    parameterHover,
+    helperDeclaration,
+    helperCall
+  };
 });
 
 const verifyPackageDirectoryChanges = Effect.fn('productionAuraHost.verifyPackageDirectoryChanges')(function* (

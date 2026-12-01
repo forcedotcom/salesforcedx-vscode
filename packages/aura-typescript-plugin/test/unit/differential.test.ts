@@ -40,7 +40,7 @@ const applyChanges = (text: string, edits: readonly ts.TextChange[]) =>
       text
     );
 
-describe('exact off/on equality for original TypeScript operations', () => {
+describe('off/on equality except proven framework-parameter implicit-any diagnostics', () => {
   it.each([controllerFile, rendererFile, helperFile])(
     'preserves object this, inferred returns and exact definitions in %s',
     file => {
@@ -69,8 +69,18 @@ describe('exact off/on equality for original TypeScript operations', () => {
         expect.objectContaining({ fileName: file, textSpan: { start: text.indexOf('other:function'), length: 5 } })
       );
       expect(read(on)).toEqual(expected);
+      // This controller's three framework parameters now have concrete types.
+      // Renderer arity differs here; its third parameter and all helper parameters
+      // still belong to the original checker. Keep exact equality for everything else.
+      const typedParameters = new Set(
+        file === controllerFile ? ['c,e,h', 'e,h', 'h){'].map(needle => text.indexOf(needle)) : []
+      );
       expect(diagnosticJSON(on.service.getSemanticDiagnostics(file))).toEqual(
-        diagnosticJSON(off.service.getSemanticDiagnostics(file))
+        diagnosticJSON(
+          off.service
+            .getSemanticDiagnostics(file)
+            .filter(value => !(value.code === 7006 && typedParameters.has(value.start!)))
+        )
       );
       expect(on.service.getProgram()?.getSourceFile(file)?.text).toBe(text);
       [off, on].forEach(session => session.close());
@@ -247,7 +257,19 @@ describe('exact off/on equality for original TypeScript operations', () => {
         emit: service.getEmitOutput(plainFile)
       };
     };
-    const expected = read(off);
+    const frameworkPositions = new Set(
+      ['component,', 'event,', 'helper)'].map(needle => controllerText.indexOf(needle))
+    );
+    const expected = {
+      ...read(off),
+      // Only the three concrete framework parameters differ; preserve original
+      // unknown-global errors, ordinary JS diagnostics, edits and project scans.
+      auraSemantic: diagnosticJSON(
+        off.service
+          .getSemanticDiagnostics(controllerFile)
+          .filter(value => !(value.code === 7006 && frameworkPositions.has(value.start!)))
+      )
+    };
     // Warm virtualFiles first; equality must survive repeated temporarily excluding and restoring virtual-file roots.
     expect(
       on.service.getQuickInfoAtPosition(controllerFile, controllerText.indexOf('component,'))?.displayParts

@@ -71,6 +71,7 @@ export const makeSession = (settings: Settings = {}) => {
   const deferred: (() => void)[] = [];
   const logs: string[] = [];
   const writes: { file: string; text: string }[] = [];
+  const events: { name: string; body: object }[] = [];
   const canceled = new Set<boolean>();
   const fileWatchers = new Map<string, readonly ts.FileWatcherCallback[]>();
   const directoryWatchers = new Map<string, readonly ts.DirectoryWatcherCallback[]>();
@@ -186,6 +187,11 @@ export const makeSession = (settings: Settings = {}) => {
     pluginProbeLocations: ['/plugins'],
     allowLocalPluginLoads: false
   });
+  const emitEvent = session.event.bind(session);
+  session.event = (body, name) => {
+    events.push({ name, body });
+    emitEvent(body, name);
+  };
   const request = (command: string, args: object) =>
     session.executeCommand({ seq: 1, type: 'request', command, arguments: args }).response;
   const open = (file: string, text?: string) =>
@@ -217,6 +223,7 @@ export const makeSession = (settings: Settings = {}) => {
     change,
     files,
     writes,
+    events,
     logs,
     cancel: () => canceled.add(true),
     resetCancellation: () => canceled.clear(),
