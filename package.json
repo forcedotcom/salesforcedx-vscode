@@ -576,6 +576,7 @@
         "./packages/opencode-decisions:compile",
         "./packages/salesforcedx-apex:compile",
         "./packages/salesforcedx-vscode-apex-log:compile",
+        "./packages/salesforcedx-vscode-lightning:compile",
         "./packages/effect-octokit:compile",
         "./packages/salesforcedx-utils:compile",
         "./packages/playwright-vscode-ext:compile"
