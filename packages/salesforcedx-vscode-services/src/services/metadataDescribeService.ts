@@ -29,6 +29,7 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import { isError } from 'effect/Predicate';
@@ -126,20 +127,47 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
       (key: OrgCacheKey) =>
         Effect.gen(function* () {
           yield* validate(key);
-          const revision = yield* Ref.make(0);
           const observations = yield* Semaphore.make(1);
-          const withRevision =
-            <E>(expected: number, error: E) =>
-            <A, E2, R>(program: Effect.Effect<A, E2, R>) =>
-              observations.withPermit(
-                Ref.get(revision).pipe(
-                  Effect.filterOrFail(
-                    current => current === expected,
-                    () => error
-                  ),
-                  Effect.andThen(program)
-                )
-              );
+          // Each cache has its own revisions, using the same structural keys as its entries.
+          const makeRevisions = Effect.fnUntraced(function* <Key>() {
+            const initial = { next: 0, all: 0, keys: HashMap.empty<Key, number>() };
+            const revisions = yield* Ref.make(initial);
+            const revisionAt = (state: typeof initial, entry: Key) =>
+              Option.getOrElse(HashMap.get(state.keys, entry), () => state.all);
+            return {
+              capture: <E>(entry: Key, error: E) =>
+                Ref.get(revisions).pipe(
+                  Effect.map(state => {
+                    const expected = revisionAt(state, entry);
+                    return <A, E2, R>(program: Effect.Effect<A, E2, R>) =>
+                      observations.withPermit(
+                        Ref.get(revisions).pipe(
+                          Effect.filterOrFail(
+                            current => revisionAt(current, entry) === expected,
+                            () => error
+                          ),
+                          Effect.andThen(program)
+                        )
+                      );
+                  })
+                ),
+              advance: (entry: Key) =>
+                Ref.update(revisions, state => ({
+                  ...state,
+                  next: state.next + 1,
+                  keys: HashMap.set(state.keys, entry, state.next + 1)
+                })),
+              advanceAll: Ref.update(revisions, state => ({
+                next: state.next + 1,
+                all: state.next + 1,
+                keys: HashMap.empty<Key, number>()
+              }))
+            };
+          });
+          const describeRevisions = yield* makeRevisions<string>();
+          const listSObjectsRevisions = yield* makeRevisions<string>();
+          const sobjectDescribeRevisions = yield* makeRevisions<string>();
+          const listMetadataRevisions = yield* makeRevisions<ListMetadataKey>();
           // Credentials can refresh without changing user/org identity. Never pin a native connection to cache lifetime.
           const read = <A, E>(request: (connection: Connection) => Effect.Effect<A, E>) =>
             validate(key).pipe(
@@ -266,9 +294,27 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
             sobjectDescribeCache,
             listMetadataCache,
             runSObjectBatch,
-            revision,
+            describeRevisions,
+            listSObjectsRevisions,
+            sobjectDescribeRevisions,
+            listMetadataRevisions,
             observations,
-            withRevision
+            invalidateDescribe: describeRevisions
+              .advance('describe')
+              .pipe(Effect.andThen(Cache.invalidate(describeCache, 'describe'))),
+            invalidateListSObjects: listSObjectsRevisions
+              .advance('global')
+              .pipe(Effect.andThen(Cache.invalidate(listSObjectsCache, 'global'))),
+            invalidateListMetadata: (request: ListMetadataKey) =>
+              listMetadataRevisions.advance(request).pipe(Effect.andThen(Cache.invalidate(listMetadataCache, request))),
+            invalidateAllListMetadata: listMetadataRevisions.advanceAll.pipe(
+              Effect.andThen(Cache.invalidateAll(listMetadataCache))
+            ),
+            invalidateSObjectDescribe: (name: string) =>
+              sobjectDescribeRevisions.advance(name).pipe(Effect.andThen(Cache.invalidate(sobjectDescribeCache, name))),
+            invalidateAllSObjectDescribes: sobjectDescribeRevisions.advanceAll.pipe(
+              Effect.andThen(Cache.invalidateAll(sobjectDescribeCache))
+            )
           };
         }),
       { capacity: 20, timeToLive: successTtl(Duration.infinity) }
@@ -276,25 +322,17 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
     const describe = Effect.fn('MetadataDescribeService.describe')(function* (expectedOrgId?: OrgId) {
       const key = yield* capture(expectedOrgId);
       const caches = yield* Cache.get(orgCaches, key);
-      const revision = yield* Ref.get(caches.revision);
+      const withRevision = yield* caches.describeRevisions.capture('describe', invalidatedDescribe());
       return yield* Cache.get(caches.describeCache, 'describe').pipe(
-        Effect.tap(value =>
-          recorder
-            .recordMetadataTypes(key.orgId, key.orgGeneration, value)
-            .pipe(caches.withRevision(revision, invalidatedDescribe()))
-        )
+        Effect.tap(value => recorder.recordMetadataTypes(key.orgId, key.orgGeneration, value).pipe(withRevision))
       );
     }, operations.run);
     const listSObjects = Effect.fn('MetadataDescribeService.listSObjects')(function* (expectedOrgId?: OrgId) {
       const key = yield* capture(expectedOrgId);
       const caches = yield* Cache.get(orgCaches, key);
-      const revision = yield* Ref.get(caches.revision);
+      const withRevision = yield* caches.listSObjectsRevisions.capture('global', invalidatedDescribe());
       return yield* Cache.get(caches.listSObjectsCache, 'global').pipe(
-        Effect.tap(value =>
-          recorder
-            .recordSObjectList(key.orgId, key.orgGeneration, value)
-            .pipe(caches.withRevision(revision, invalidatedDescribe()))
-        )
+        Effect.tap(value => recorder.recordSObjectList(key.orgId, key.orgGeneration, value).pipe(withRevision))
       );
     }, operations.run);
     const describeCustomObject = Effect.fn('MetadataDescribeService.describeCustomObject')(function* (
@@ -303,13 +341,9 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
     ) {
       const key = yield* capture(expectedOrgId);
       const caches = yield* Cache.get(orgCaches, key);
-      const revision = yield* Ref.get(caches.revision);
+      const withRevision = yield* caches.sobjectDescribeRevisions.capture(objectName, invalidatedDescribe());
       return yield* Cache.get(caches.sobjectDescribeCache, objectName).pipe(
-        Effect.tap(value =>
-          recorder
-            .recordSObjectDescription(key.orgId, key.orgGeneration, value)
-            .pipe(caches.withRevision(revision, invalidatedDescribe()))
-        )
+        Effect.tap(value => recorder.recordSObjectDescription(key.orgId, key.orgGeneration, value).pipe(withRevision))
       );
     }, operations.run);
     const describeCustomObjects = Effect.fn('MetadataDescribeService.describeCustomObjects')(function* (
@@ -318,24 +352,35 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
     ) {
       const key = yield* capture(expectedOrgId);
       const caches = yield* Cache.get(orgCaches, key);
-      const revision = yield* Ref.get(caches.revision);
       const checks = yield* Effect.forEach(objectNames, name =>
-        Cache.getSuccess(caches.sobjectDescribeCache, name).pipe(Effect.map(value => ({ name, value })))
+        caches.sobjectDescribeRevisions
+          .capture(name, invalidatedDescribe())
+          .pipe(
+            Effect.flatMap(withRevision =>
+              Cache.getSuccess(caches.sobjectDescribeCache, name).pipe(
+                Effect.map(value => ({ name, value, withRevision }))
+              )
+            )
+          )
       );
-      const hits = checks.flatMap(({ value }) => Option.toArray(value));
-      const misses = checks.filter(({ value }) => Option.isNone(value)).map(({ name }) => name);
-      const loadBatch = Effect.fn('MetadataDescribeService.loadBatch')(function* (names: readonly string[]) {
-        const response = yield* caches.runSObjectBatch(names);
+      const hits = checks.flatMap(({ value, withRevision }) =>
+        Option.toArray(value).map(result => ({ result, withRevision }))
+      );
+      const misses = checks.filter(({ value }) => Option.isNone(value));
+      const loadBatch = Effect.fn('MetadataDescribeService.loadBatch')(function* (
+        entries: readonly (typeof checks)[number][]
+      ) {
+        const response = yield* caches.runSObjectBatch(entries.map(entry => entry.name));
         return yield* Effect.forEach(
           response.results.flatMap((row, index) =>
-            Array.isArray(row.result) ? [] : [{ name: names[index]!, result: row.result }]
+            Array.isArray(row.result) ? [] : [{ ...entries[index]!, result: row.result }]
           ),
           pair =>
             validate(key).pipe(
               Effect.andThen(transmogrifier.toMinimalSObject(pair.result)),
               Effect.andThen(Cache.set(caches.sobjectDescribeCache, pair.name, pair.result)),
-              Effect.as(pair.result),
-              caches.withRevision(revision, invalidatedDescribe())
+              Effect.as(pair),
+              pair.withRevision
             )
         );
       }, operations.run);
@@ -345,13 +390,13 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
         Stream.flatMap(Stream.fromIterable)
       );
       // Both cache hits and network results remain owner/epoch guarded through lazy consumption.
-      return Stream.concat(Stream.fromIterable(hits), batches).pipe(
-        Stream.mapEffect(value =>
+      return Stream.mergeAll([Stream.fromIterable(hits), batches], { concurrency: 2, bufferSize: 1 }).pipe(
+        Stream.mapEffect(({ result, withRevision }) =>
           operations.run(
             validate(key).pipe(
-              Effect.andThen(recorder.recordSObjectDescription(key.orgId, key.orgGeneration, value)),
-              Effect.as(value),
-              caches.withRevision(revision, invalidatedDescribe())
+              Effect.andThen(recorder.recordSObjectDescription(key.orgId, key.orgGeneration, result)),
+              Effect.as(result),
+              withRevision
             )
           )
         )
@@ -364,20 +409,18 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
     ) {
       const key = yield* capture(expectedOrgId);
       const caches = yield* Cache.get(orgCaches, key);
-      const revision = yield* Ref.get(caches.revision);
+      const withRevision = yield* caches.listMetadataRevisions.capture(
+        { type, folder },
+        new ListMetadataError({
+          metadataType: type,
+          folder,
+          message: 'Metadata changed while its listing was being read',
+          cause: 'Metadata cache invalidated'
+        })
+      );
       return yield* Cache.get(caches.listMetadataCache, { type, folder }).pipe(
         Effect.tap(value =>
-          recorder.recordMetadataListing(key.orgId, key.orgGeneration, type, folder, value).pipe(
-            caches.withRevision(
-              revision,
-              new ListMetadataError({
-                metadataType: type,
-                folder,
-                message: 'Metadata changed while its listing was being read',
-                cause: 'Metadata cache invalidated'
-              })
-            )
-          )
+          recorder.recordMetadataListing(key.orgId, key.orgGeneration, type, folder, value).pipe(withRevision)
         )
       );
     }, operations.run);
@@ -416,26 +459,20 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
       const entries = yield* Cache.entries(orgCaches);
       yield* Effect.forEach(
         [...entries].filter(([key]) => key.orgId === orgId),
-        ([, caches]) =>
-          caches.observations.withPermit(
-            Ref.update(caches.revision, value => value + 1).pipe(Effect.andThen(clear(caches)))
-          ),
+        ([, caches]) => caches.observations.withPermit(clear(caches)),
         { discard: true }
       );
     }, operations.run);
-    const invalidateDescribe = (orgId?: OrgId) =>
-      invalidate(orgId, caches => Cache.invalidate(caches.describeCache, 'describe'));
-    const invalidateListSObjects = (orgId?: OrgId) =>
-      invalidate(orgId, caches => Cache.invalidate(caches.listSObjectsCache, 'global'));
+    const invalidateDescribe = (orgId?: OrgId) => invalidate(orgId, caches => caches.invalidateDescribe);
+    const invalidateListSObjects = (orgId?: OrgId) => invalidate(orgId, caches => caches.invalidateListSObjects);
     const invalidateListMetadata = (type: string, folder?: string, orgId?: OrgId) =>
-      invalidate(orgId, caches => Cache.invalidate(caches.listMetadataCache, { type, folder }));
-    const invalidateAllListMetadata = (orgId?: OrgId) =>
-      invalidate(orgId, caches => Cache.invalidateAll(caches.listMetadataCache));
+      invalidate(orgId, caches => caches.invalidateListMetadata({ type, folder }));
+    const invalidateAllListMetadata = (orgId?: OrgId) => invalidate(orgId, caches => caches.invalidateAllListMetadata);
     const invalidateSObjectDescribes = (names?: readonly string[], orgId?: OrgId) =>
       invalidate(orgId, caches =>
         names
-          ? Effect.forEach(names, name => Cache.invalidate(caches.sobjectDescribeCache, name), { discard: true })
-          : Cache.invalidateAll(caches.sobjectDescribeCache)
+          ? Effect.forEach(names, caches.invalidateSObjectDescribe, { discard: true })
+          : caches.invalidateAllSObjectDescribes
       );
     const invalidateForMetadataChanges = Effect.fn('MetadataDescribeService.invalidateForMetadataChanges')(function* (
       orgId: OrgId,
@@ -472,21 +509,17 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
             changes.commitIfCurrent(
               orgGeneration,
               changedError(orgId),
-              Ref.update(caches.revision, revision => revision + 1).pipe(
-                Effect.andThen(
-                  [...types].some(type => FOLDERED_METADATA_TYPES.has(type))
-                    ? Cache.invalidateAll(caches.listMetadataCache)
-                    : Effect.forEach(
-                        types,
-                        type => Cache.invalidate(caches.listMetadataCache, { type, folder: undefined }),
-                        { discard: true }
-                      )
-                ),
+              ([...types].some(type => FOLDERED_METADATA_TYPES.has(type))
+                ? caches.invalidateAllListMetadata
+                : Effect.forEach(types, type => caches.invalidateListMetadata({ type, folder: undefined }), {
+                    discard: true
+                  })
+              ).pipe(
                 Effect.andThen(
                   names.size > 0
-                    ? (sObjectOnly ? Effect.void : Cache.invalidate(caches.listSObjectsCache, 'global')).pipe(
+                    ? (sObjectOnly ? Effect.void : caches.invalidateListSObjects).pipe(
                         Effect.andThen(
-                          Effect.forEach(names, name => Cache.invalidate(caches.sobjectDescribeCache, name), {
+                          Effect.forEach(names, caches.invalidateSObjectDescribe, {
                             discard: true
                           })
                         )
@@ -513,14 +546,12 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
             changes.commitIfCurrent(
               orgGeneration,
               changedError(orgId),
-              Ref.update(caches.revision, value => value + 1).pipe(
-                Effect.andThen(() => {
-                  if (!xmlName) return Cache.invalidate(caches.describeCache, 'describe');
-                  return FOLDERED_METADATA_TYPES.has(xmlName)
-                    ? Cache.invalidateAll(caches.listMetadataCache)
-                    : Cache.invalidate(caches.listMetadataCache, { type: xmlName, folder: undefined });
-                })
-              )
+              Effect.suspend(() => {
+                if (!xmlName) return caches.invalidateDescribe;
+                return FOLDERED_METADATA_TYPES.has(xmlName)
+                  ? caches.invalidateAllListMetadata
+                  : caches.invalidateListMetadata({ type: xmlName, folder: undefined });
+              })
             )
           ),
         { discard: true }

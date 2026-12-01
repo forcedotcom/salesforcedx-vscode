@@ -60,7 +60,7 @@ import { isContainer, sharedDreamhouseTest as test } from '../fixtures';
 
 const GENERIC_ERROR = 'An error has occurred';
 
-/** Per-refresh budget; a live describe against the org, the same for every category. */
+/** Per-refresh budget; All also describes Share, History, Feed, and Event SObjects excluded from Standard. */
 const REFRESH_TIMEOUT = 120_000;
 
 /** Resolve an org's username from the host CLI (the label the in-container picker shows for an unaliased org). */
