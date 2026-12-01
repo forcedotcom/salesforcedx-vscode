@@ -9,6 +9,7 @@ import { expect, test as webTest } from '@playwright/test';
 import {
   activeQuickInputTextField,
   closeAllEditors,
+  closeEditor,
   EDITOR_WITH_URI,
   executeCommandWithCommandPalette,
   EXPLORER_INLINE_INPUT,
@@ -85,7 +86,9 @@ test('opens and preserves the workspace query in SOQL Builder', async ({ page })
     await page.keyboard.press('Enter');
 
     await expect(page.locator(TAB).filter({ hasText: /^copied\.soql$/ })).toBeVisible();
-    await toggleEditor();
+    await executeCommandWithCommandPalette(page, 'File: Reveal Active File in Explorer View');
+    await closeEditor(page);
+    await page.getByRole('treeitem', { name: 'copied.soql', exact: true }).click();
     await expect(page.locator(`${EDITOR_WITH_URI}[data-uri$="/scripts/soql/copied.soql"] .view-lines`)).toContainText(
       unsavedQuery
     );
