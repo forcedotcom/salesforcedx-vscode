@@ -12,7 +12,9 @@ describe('source-extension TypeScript plugin resolution', () => {
     const sourceRequire = createRequire(require.resolve('../../package.json'));
     const pluginName = manifest.contributes.typescriptServerPlugins[0].name;
     expect(Object.entries(manifest.dependencies)).toContainEqual([pluginName, 'workspace:*']);
-    expect(sourceRequire.resolve(pluginName)).toMatch(/aura-typescript-plugin\/dist\/index\.cjs$/);
+    expect(sourceRequire.resolve(pluginName).replaceAll('\\', '/')).toMatch(
+      /\/packages\/aura-typescript-plugin\/dist\/index\.cjs$/
+    );
     expect(sourceRequire(pluginName)).toBeTypeOf('function');
   });
 });
