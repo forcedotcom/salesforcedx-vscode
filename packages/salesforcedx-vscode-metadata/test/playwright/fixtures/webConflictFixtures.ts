@@ -11,12 +11,18 @@ import {
   closeWelcomeTabs,
   createMinimalOrg,
   ensureSecondarySideBarHidden,
+  openFileFromExplorerTree,
+  focusMonacoInput,
+  EDITOR_WITH_URI,
+  saveFile,
+  closeAllEditors,
   upsertScratchOrgAuthFieldsToSettings,
   upsertSettings,
   waitForVSCodeWorkbench
 } from '@salesforce/playwright-vscode-ext';
 import { deployApexClass } from '../utils/helperProject';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
+import { trackingConflictForceignore } from './trackingConflictForceignore';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -52,6 +58,13 @@ export const webTrackingConflictTest = webTest.extend<{
     await waitForVSCodeWorkbench(page);
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
+    // Configure ignores before org auth starts SourceTracking (which caches .forceignore).
+    await openFileFromExplorerTree(page, '.forceignore');
+    await focusMonacoInput(page.locator(`${EDITOR_WITH_URI}[data-uri$=".forceignore"]`));
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText(trackingConflictForceignore);
+    await saveFile(page);
+    await closeAllEditors(page);
     await upsertScratchOrgAuthFieldsToSettings(page, createResult);
     await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
     await upsertSettings(page, { 'salesforcedx-vscode-core.detectConflictsForDeployAndRetrieve': 'true' });

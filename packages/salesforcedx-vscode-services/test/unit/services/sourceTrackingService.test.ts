@@ -556,6 +556,39 @@ it('passes actual retrieve/deploy results to STL and updates native local and re
   }
 });
 
+it('acknowledges only successful components from a partial retrieve, leaving failed remote changes pending', async () => {
+  const { runtime, service, source } = await start();
+  members = [member('Local'), member('Missing')];
+  try {
+    await runtime.runPromise(service.getStatus({ local: true, remote: true }));
+    const components = ComponentSet.fromSource(source.fsPath);
+    const retrieve = new RetrieveResult(
+      {
+        success: true,
+        fileProperties: [],
+        done: true,
+        id: '09S000000000001',
+        status: RequestStatus.SucceededPartial,
+        zipFile: '',
+        messages: [
+          { fileName: 'unpackaged/package.xml', problem: "Entity of type 'ApexClass' named 'Missing' cannot be found" }
+        ]
+      },
+      components,
+      components
+    );
+    expect(retrieve.getFileResponses()).toContainEqual(
+      expect.objectContaining({ fullName: 'Missing', state: ComponentStatus.Failed })
+    );
+    await runtime.runPromise(service.maybeUpdateTrackingFromRetrieve(retrieve, orgId));
+    expect(await runtime.runPromise(service.getStatus({ local: true, remote: true }))).toEqual([
+      expect.objectContaining({ fullName: 'Missing', type: 'ApexClass', origin: 'remote' })
+    ]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('preserves foreign native cache entries instead of evicting another SDK owner during disposal', async () => {
   const { runtime, service, root } = await start();
   try {

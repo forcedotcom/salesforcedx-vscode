@@ -14,6 +14,7 @@ import {
 import { deployApexClass } from '../utils/helperProject';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import type { ProjectTarget } from './projectTarget';
+import { trackingConflictForceignore } from './trackingConflictForceignore';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -87,9 +88,9 @@ export const trackingConflictTest = createDesktopTest({
     ...playwrightDialogSettings
   }
 }).extend<{ helperProject: HelperProject; statusBarPage: SourceTrackingStatusBarPage }>({
-  // Match web template: ignore profiles before SourceTracking caches .forceignore (Apex deploy updates Profile: Admin).
+  // Ignore unrelated org metadata before SourceTracking caches .forceignore.
   workspaceDir: async ({ workspaceDir }: { workspaceDir: string }, use: (dir: string) => Promise<void>) => {
-    await fs.appendFile(path.join(workspaceDir, '.forceignore'), '\n# Profiles\n**/profiles/**\n');
+    await fs.appendFile(path.join(workspaceDir, '.forceignore'), trackingConflictForceignore);
     await use(workspaceDir);
   },
   helperProject: async ({}: any, use: any) => {

@@ -55,9 +55,15 @@ const makeResult = (partial: {
 };
 
 describe('retrieveHasErrors', () => {
-  it('returns true when any file response failed', async () => {
+  it('returns true for mixed successful and failed files even when response.success is true', async () => {
     const result = makeResult({
       fileResponses: [
+        {
+          fullName: 'Retrieved',
+          type: 'ApexClass',
+          state: ComponentStatus.Changed,
+          filePath: '/Retrieved.cls'
+        },
         {
           fullName: 'Foo',
           type: 'ApexClass',
