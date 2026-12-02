@@ -29,6 +29,7 @@ test('dispatches typed actions through VSCode Elements public APIs', async ({ pa
 test('dispatches an SObject selection as an immediate subquery insertion', async ({ page }) => {
   await mountBuilder(page, {
     metadata: {
+      childRelationships: [{ childSObject: 'AccountFeed', field: 'ParentId', relationshipName: 'AccountFeeds' }],
       objects: [
         { label: 'Account', name: 'Account', queryable: true },
         { label: 'Account Feed', name: 'AccountFeed', queryable: true }
@@ -54,11 +55,11 @@ test('dispatches an SObject selection as an immediate subquery insertion', async
     }
   });
 
-  await selectValue(builder(page).locator('vscode-single-select[name="subquerySObject"]'), 'AccountFeed');
+  await selectValue(builder(page).locator('vscode-single-select[name="subquerySObject"]'), 'AccountFeeds');
 
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toEqual([{ _tag: 'SubqueryAdded', childSObject: 'AccountFeed', parentSObject: 'Account', scopeAddress: [] }]);
+    .toEqual([{ _tag: 'SubqueryAdded', childSObject: 'AccountFeeds', parentSObject: 'Account', scopeAddress: [] }]);
 });
 
 test('dispatches removal actions for a selected nested query workspace', async ({ page }) => {

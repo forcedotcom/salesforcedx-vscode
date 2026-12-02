@@ -365,7 +365,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           const scoped = replaceScopedFrom(current.query.originalSoqlStatement, action.scopeAddress, action.objectName);
           if (scoped) {
             yield* publishScopedQuery(current, scoped);
-            yield* loadMetadata(action.objectName);
+            yield* loadMetadata(resolveRelationshipSObject(current.metadata, action.objectName));
             return;
           }
         }
@@ -411,9 +411,12 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
             const parentSObject = resolveRelationshipSObject(current.metadata, action.parentSObject);
             const parentObjectKey = sObjectKey(parentSObject);
             const parentMetadata = current.metadata.byObjectName[parentObjectKey];
-            const relationshipName = parentMetadata?.childRelationships.find(
-              relationship => isSameSObject(relationship.childSObject, action.childSObject)
-            )?.relationshipName;
+            const relationship = parentMetadata?.childRelationships.find(
+              candidate =>
+                isSameSObject(candidate.childSObject, action.childSObject) ||
+                isSameSObject(candidate.relationshipName ?? undefined, action.childSObject)
+            );
+            const relationshipName = relationship?.relationshipName;
             const scoped = statement
               ? appendScopedSubquery(statement, action.scopeAddress, relationshipName ?? action.childSObject)
               : undefined;
@@ -424,7 +427,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
                   ? Effect.void
                   : SubscriptionRef.update(state, latest => ({
                       ...latest,
-                      subqueryValidation: { childSObject: action.childSObject, parentSObject }
+                      subqueryValidation: { childSObject: relationship?.childSObject ?? action.childSObject, parentSObject }
                     }))
               )
             );

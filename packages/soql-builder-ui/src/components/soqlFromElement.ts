@@ -49,6 +49,9 @@ export class SoqlFromElement extends LitElement {
   public accessor objects: SoqlBuilderState['metadata']['objects'] = [];
 
   @property({ attribute: false })
+  public accessor childRelationships: SoqlBuilderState['metadata']['childRelationships'] | undefined;
+
+  @property({ attribute: false })
   public accessor selectedObjectName: string | undefined;
 
   @property({ attribute: false })
@@ -84,13 +87,24 @@ export class SoqlFromElement extends LitElement {
   }
 
   protected override render() {
-    const objects =
-      this.selectedObjectName !== undefined && !this.objects.some(object => object.name === this.selectedObjectName)
-        ? [{ label: this.selectedObjectName, name: this.selectedObjectName, queryable: true }, ...this.objects]
-        : this.objects;
+    const relationshipObjects = this.childRelationships?.flatMap(relationship =>
+      relationship.relationshipName === null
+        ? []
+        : [
+            {
+              label: `${relationship.relationshipName} — ${relationship.childSObject}`,
+              name: relationship.relationshipName
+            }
+          ]
+    );
+    const objects = relationshipObjects ?? this.objects;
+    const options =
+      this.selectedObjectName !== undefined && !objects.some(object => object.name === this.selectedObjectName)
+        ? [{ label: this.selectedObjectName, name: this.selectedObjectName, queryable: true }, ...objects]
+        : objects;
     const hasNoResults =
       !this.isLoading &&
-      (objects.length === 0 || !objects.some(object => matchesFromFilter(object.label, this.filterValue)));
+      (options.length === 0 || !options.some(object => matchesFromFilter(object.label, this.filterValue)));
     const status = this.isLoading ? this.labels.loading : hasNoResults ? this.labels.noResults : nothing;
 
     return html`
@@ -115,7 +129,7 @@ export class SoqlFromElement extends LitElement {
           @input=${this.handleFilterInput}
         >
           ${repeat(
-            objects,
+            options,
             object => object.name,
             object => html`<vscode-option value=${object.name}>${object.label}</vscode-option>`
           )}
