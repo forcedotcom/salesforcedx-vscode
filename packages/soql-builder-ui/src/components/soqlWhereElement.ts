@@ -214,9 +214,10 @@ export class SoqlWhereElement extends LitElement {
       ></vscode-textfield>
       <span class="grouping-preview" aria-hidden="true">${this.groupingMarkers(draft, 'open')}</span>
       <vscode-button
+        class=${draft.negated ? 'where-negation-active' : nothing}
         type="button"
         secondary
-        ?aria-pressed=${draft.negated}
+        aria-pressed=${draft.negated ? 'true' : 'false'}
         @click=${() => this.toggleNegation(draft.index)}
         >NOT</vscode-button
       >

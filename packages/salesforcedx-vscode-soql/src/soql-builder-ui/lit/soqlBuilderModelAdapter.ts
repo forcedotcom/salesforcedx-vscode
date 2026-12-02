@@ -365,11 +365,7 @@ const conditionFromWhereNode = (node: SoqlWhereNode): Condition | undefined => {
   }
   if (node.kind === 'not') {
     const condition = conditionFromWhereNode(node.condition);
-    return condition
-      ? new NestedConditionImpl(
-          new NotConditionImpl(condition instanceof NestedConditionImpl ? condition : new NestedConditionImpl(condition))
-        )
-      : undefined;
+    return condition ? new NestedConditionImpl(new NotConditionImpl(condition)) : undefined;
   }
   if (node.kind !== 'fieldCompare' && node.kind !== 'includes' && node.kind !== 'inList') return undefined;
   const field = new FieldRefImpl(node.field.fieldName);
