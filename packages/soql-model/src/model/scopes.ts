@@ -272,11 +272,35 @@ const childScopes = (query: Query, address: ScopeAddress): readonly Scope[] =>
 const parentAddress = (address: ScopeAddress): ScopeAddress | undefined =>
   address.length === 0 ? undefined : address.slice(0, -1);
 
+/** The nearest scope that owns the focused scope's structured editing surface. */
+const editableContainer = (query: Query, address: ScopeAddress): Scope | undefined => {
+  const scopes = collectScopes(query);
+  const focused = scopes.find(scope => addressesEqual(scope.address, address));
+  if (focused === undefined) return undefined;
+  if (focused.kind === 'selectItem') {
+    return scopes
+      .filter(scope => scope.kind === 'fieldList' && isPrefix(scope.address, address))
+      .toSorted((left, right) => right.address.length - left.address.length)[0];
+  }
+  if (focused.kind === 'subquery') {
+    return scopes.find(scope => scope.kind === 'fieldList' && isPrefix(address, scope.address));
+  }
+  if (focused.kind === 'condition') {
+    return (
+      scopes
+        .filter(scope => scope.kind === 'conjunctionGroup' && isPrefix(scope.address, address))
+        .toSorted((left, right) => right.address.length - left.address.length)[0] ?? focused
+    );
+  }
+  return focused;
+};
+
 export const SoqlScopes = {
   collectScopes,
   scopeAt,
   resolve,
   childScopes,
+  editableContainer,
   parentAddress,
   addressesEqual
 } as const;
