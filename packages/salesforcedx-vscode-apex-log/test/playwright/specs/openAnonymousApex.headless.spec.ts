@@ -14,6 +14,7 @@ import {
   executeExplorerContextMenuCommand,
   EXPLORER_INLINE_INPUT,
   focusMonacoInput,
+  isDesktop,
   NOTIFICATION_LIST_ITEM,
   saveFile,
   selectAll,
@@ -49,14 +50,18 @@ test('opens the workspace anonymous Apex script without overwriting it', async (
     await expect(page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: /anonymous apex executed/i })).toHaveCount(0);
   });
 
-  await test.step('reopen the saved script with Ctrl+E', async () => {
+  await test.step('reopen the saved script', async () => {
     await replaceContents(edited);
     await expect(tab).toHaveClass(/\bdirty\b/);
     await saveFile(page);
     await expect(tab).not.toHaveClass(/\bdirty\b/);
     await closeEditor(page);
     await expect(tab).toHaveCount(0);
-    await page.keyboard.press('Control+e');
+    if (isDesktop()) {
+      await openScript();
+    } else {
+      await page.keyboard.press('Control+e');
+    }
     await expect(editor.locator('.view-lines')).toContainText(edited);
   });
 

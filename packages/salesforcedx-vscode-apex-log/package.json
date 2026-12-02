@@ -579,7 +579,7 @@
       {
         "command": "sf.create.anonymous.apex.script",
         "key": "ctrl+e",
-        "when": "sf:project_opened"
+        "when": "isWeb && sf:project_opened"
       }
     ],
     "menus": {
