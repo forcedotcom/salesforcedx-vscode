@@ -192,6 +192,34 @@ const unwrapCondition = (condition: Condition): Condition => {
 
 type ResolvedTarget = { readonly query: Query; readonly target: ScopeTarget };
 
+const cloneWith = <A extends object>(value: A, properties: Partial<A>): A =>
+  Object.assign(Object.create(Object.getPrototypeOf(value)), value, properties);
+
+const replaceNestedQuery = (query: Query, address: ScopeAddress, replacement: Query): Query | undefined => {
+  if (address.length === 0) return replacement;
+  const [clause, selectItem, subquery, ...remaining] = address;
+  if (
+    !clause ||
+    !('clause' in clause) ||
+    clause.clause !== 'select' ||
+    !selectItem ||
+    !('selectItem' in selectItem) ||
+    !subquery ||
+    !('subquery' in subquery) ||
+    !query.select ||
+    !isSelectExprs(query.select)
+  )
+    return undefined;
+  const expression = query.select.selectExpressions[selectItem.selectItem];
+  if (!expression || !isSubquerySelection(expression)) return undefined;
+  const nested = replaceNestedQuery(expression.query, remaining, replacement);
+  if (!nested) return undefined;
+  const selectExpressions = query.select.selectExpressions.map((candidate, index) =>
+    index === selectItem.selectItem ? cloneWith(expression, { query: nested }) : candidate
+  );
+  return cloneWith(query, { select: cloneWith(query.select, { selectExpressions }) });
+};
+
 const resolveConditionTarget = (
   query: Query,
   condition: Condition,
@@ -295,12 +323,17 @@ const editableContainer = (query: Query, address: ScopeAddress): Scope | undefin
   return focused;
 };
 
+/** Replaces a query at its root or subquery address without mutating the surrounding model tree. */
+const replaceQuery = (query: Query, address: ScopeAddress, replacement: Query): Query | undefined =>
+  replaceNestedQuery(query, address, replacement);
+
 export const SoqlScopes = {
   collectScopes,
   scopeAt,
   resolve,
   childScopes,
   editableContainer,
+  replaceQuery,
   parentAddress,
   addressesEqual
 } as const;
