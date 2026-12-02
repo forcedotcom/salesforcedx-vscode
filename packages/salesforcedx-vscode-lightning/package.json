@@ -238,6 +238,30 @@
       ],
       "output": []
     },
+    "vscode:bundle:local": {
+      "env": {
+        "DEBUG_BUNDLE": {
+          "external": true
+        }
+      },
+      "command": "node ./esbuild.config.mjs",
+      "dependencies": [
+        "compile",
+        "../aura-typescript-plugin:bundle",
+        "../salesforcedx-vscode-services:vscode:bundle:local"
+      ],
+      "files": [
+        "esbuild.config.mjs",
+        "../../scripts/bundling/node.mjs",
+        "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "src/resources/typings/*.d.ts",
+        "out/**"
+      ],
+      "output": [
+        "dist/**"
+      ]
+    },
     "vscode:bundle": {
       "env": {
         "DEBUG_BUNDLE": {

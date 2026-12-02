@@ -401,6 +401,7 @@
       ],
       "files": [
         "package.json",
+        "packages/*/package.json",
         "vitest.config.mts",
         "scripts/**/*.{ts,mts,cts}",
         ".github/actions/*/lib/**/*.js",
@@ -516,7 +517,7 @@
         "./packages/salesforcedx-vscode-apex-log:vscode:bundle:local",
         "./packages/salesforcedx-vscode-org-browser:vscode:bundle:local",
         "./packages/salesforcedx-vscode-lwc:vscode:bundle:local",
-        "./packages/salesforcedx-vscode-lightning:vscode:bundle",
+        "./packages/salesforcedx-vscode-lightning:vscode:bundle:local",
         "./packages/salesforcedx-vscode-metadata:vscode:bundle:local",
         "./packages/salesforcedx-vscode-apex-testing:vscode:bundle:local",
         "./packages/salesforcedx-vscode-soql:vscode:bundle:local",
