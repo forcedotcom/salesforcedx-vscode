@@ -22,6 +22,7 @@ const commandMappings = new Map([
 ]);
 
 const testDebugDescriptors = [...commandMappings.keys()];
+const ANONYMOUS_APEX_DEBUG_DESCRIPTOR = 'sf.anon.apex.debug.delegate';
 
 const APEX_LANGUAGE_SERVER_EXTENSION_ID = 'salesforce.apex-language-server-extension';
 
@@ -78,6 +79,17 @@ export const produceTestDebugCodeLens = (lens: vscode.CodeLens): vscode.CodeLens
   });
 };
 
+/** Retains the Apex LS anonymous-Apex Debug lens under Replay Debugger command ownership. */
+export const produceAnonymousApexDebugCodeLens = (lens: vscode.CodeLens): vscode.CodeLens | null => {
+  const command = lens.command;
+  if (command?.command !== ANONYMOUS_APEX_DEBUG_DESCRIPTOR) return null;
+
+  return new vscode.CodeLens(lens.range, {
+    ...command,
+    title: `$(debug) ${command.title}`
+  });
+};
+
 const hasDefaultOrg = Effect.fn('ApexReplayDebugger.hasDefaultOrg')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const targetOrg = yield* SubscriptionRef.get(yield* api.services.TargetOrgRef());
@@ -94,12 +106,16 @@ export const registerTestDebugCodeLensProducer = Effect.fn('ApexReplayDebugger.r
     if (Option.isNone(languageServer)) return;
 
     const registrations = yield* Effect.try({
-      try: () =>
-        testDebugDescriptors.map(descriptor =>
+      try: () => [
+        ...testDebugDescriptors.map(descriptor =>
           languageServer.value.codeLens.register(descriptor, async (lens: vscode.CodeLens) =>
             (await isDefaultOrgAvailable()) ? produceTestDebugCodeLens(lens) : null
           )
         ),
+        languageServer.value.codeLens.register(ANONYMOUS_APEX_DEBUG_DESCRIPTOR, async (lens: vscode.CodeLens) =>
+          (await isDefaultOrgAvailable()) ? produceAnonymousApexDebugCodeLens(lens) : null
+        )
+      ],
       catch: cause => new CodeLensRegistrationError({ cause: isError(cause) ? cause : new Error(String(cause)) })
     }).pipe(Effect.option);
     if (Option.isNone(registrations)) {
