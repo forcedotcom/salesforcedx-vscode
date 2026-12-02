@@ -44,17 +44,9 @@ export interface MarkdownTextReporterOptions {
   lineEnding?: ReportLineEnding;
 }
 
-/** Escapes markdown special characters */
-export const escapeMarkdown = (text: string): string => text.replaceAll(/[\\`*_{}[\]()#+\-!]/g, '\\$&');
-
-/** Escapes HTML special characters */
-export const escapeHtml = (text: string): string =>
-  text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+// Preserve existing reporter imports while sharing the escaping implementation.
+// eslint-disable-next-line local/no-pass-through-exports -- compatibility exports from the existing reporter module
+export { escapeHtml } from './escaping';
 
 /** Formats duration in milliseconds to a human-readable string */
 export const formatDuration = (ms: number): string => {
