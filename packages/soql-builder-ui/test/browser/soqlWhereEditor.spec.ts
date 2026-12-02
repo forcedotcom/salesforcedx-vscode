@@ -22,25 +22,25 @@ test('adds, publishes, and removes WHERE rows with predictable focus', async ({ 
   await expect(add).toHaveAttribute('disabled', '');
   await selectValue(editor.locator('vscode-single-select').first(), 'Name');
   await selectValue(editor.locator('vscode-single-select').nth(1), 'LIKE_CONTAINS');
-  const value = editor.locator('vscode-textfield');
+  const value = editor.locator('vscode-textfield.where-value');
   await focusTextfieldInput(value);
   await page.keyboard.type('Acme');
+  await expect(editor.getByRole('button', { name: 'Save Filter' })).toBeEnabled();
+  await editor.getByRole('button', { name: 'Save Filter' }).click();
   await expect
     .poll(() =>
       page.evaluate(async () =>
-        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereRootChanged')
       )
     )
     .toEqual([
       {
-        _tag: 'WhereConditionUpserted',
-        condition: {
-          condition: {
-            compareValue: { type: 'STRING', value: "'%Acme%'" },
-            field: { fieldName: 'Name' },
-            operator: 'LIKE'
-          },
-          index: 0
+        _tag: 'WhereRootChanged',
+        root: {
+          compareValue: { type: 'STRING', value: "'%Acme%'" },
+          field: { fieldName: 'Name' },
+          kind: 'fieldCompare',
+          operator: 'LIKE'
         }
       }
     ]);
@@ -49,9 +49,6 @@ test('adds, publishes, and removes WHERE rows with predictable focus', async ({ 
   await add.click();
   await expect(editor.locator('.where-row')).toHaveCount(2);
   await editor.getByRole('button', { name: 'Remove 1' }).click();
-  await expect
-    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toContainEqual({ _tag: 'WhereConditionRemoved', index: 0 });
   await expect(editor.getByRole('button', { name: 'Remove 2' })).toBeFocused();
 });
 
@@ -84,14 +81,15 @@ test('restores model conditions and updates a complete multi-condition conjuncti
   });
 
   const editor = whereEditor(page);
-  await expect(editor.locator('vscode-textfield').first()).toHaveJSProperty('value', 'Acme');
-  await editor.getByRole('button', { name: 'AND' }).click();
+  await expect(editor.locator('vscode-textfield.where-value').first()).toHaveJSProperty('value', 'Acme');
+  await editor.getByRole('button', { name: 'OR' }).click();
+  await editor.getByRole('button', { name: 'Save Filter' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toEqual([{ _tag: 'WhereConjunctionChanged', andOr: 'AND' }]);
+    .toMatchObject([{ _tag: 'WhereRootChanged', root: { kind: 'andOr', andOr: 'AND' } }]);
 });
 
-test('renders a recursive WHERE tree and changes a nested conjunction', async ({ page }) => {
+test('projects nested groups into row parentheses and per-boundary conjunction toggles', async ({ page }) => {
   await mountBuilder(page, {
     metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },
     query: {
@@ -132,7 +130,54 @@ test('renders a recursive WHERE tree and changes a nested conjunction', async ({
 
   const editor = whereEditor(page);
   await expect(editor.locator('.where-row')).toHaveCount(3);
-  await editor.locator('.where-nested').getByRole('button', { name: 'AND' }).click();
+  await expect(editor.getByLabel('Open groups').nth(1)).toHaveJSProperty('value', '(');
+  await expect(editor.getByLabel('Close groups').nth(2)).toHaveJSProperty('value', ')');
+  await editor.getByRole('button', { name: 'OR' }).click();
+  await editor.getByRole('button', { name: 'Save Filter' }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).findLast(action => action._tag === 'WhereRootChanged')
+      )
+    )
+    .toMatchObject({
+      _tag: 'WhereRootChanged',
+      root: { kind: 'andOr', andOr: 'AND' }
+    });
+});
+
+test('saves NOT on the first predicate without dropping its sibling predicates', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },
+    query: {
+      where: {
+        andOr: 'AND',
+        conditions: [
+          {
+            index: 0,
+            condition: {
+              field: { fieldName: 'Name' },
+              operator: '=',
+              compareValue: { type: 'STRING', value: "'Acme'" }
+            }
+          },
+          {
+            index: 1,
+            condition: {
+              field: { fieldName: 'Industry' },
+              operator: '=',
+              compareValue: { type: 'STRING', value: "'Technology'" }
+            }
+          }
+        ]
+      }
+    }
+  });
+
+  const editor = whereEditor(page);
+  await editor.getByRole('button', { name: 'NOT' }).first().click();
+  await expect(editor.getByRole('button', { name: 'Save Filter' })).toBeEnabled();
+  await editor.getByRole('button', { name: 'Save Filter' }).click();
   await expect
     .poll(() =>
       page.evaluate(async () =>
@@ -143,12 +188,14 @@ test('renders a recursive WHERE tree and changes a nested conjunction', async ({
       _tag: 'WhereRootChanged',
       root: {
         kind: 'andOr',
-        right: { kind: 'nested', condition: { kind: 'andOr', andOr: 'AND' } }
+        andOr: 'AND',
+        left: { kind: 'not', condition: { kind: 'fieldCompare', field: { fieldName: 'Name' } } },
+        right: { kind: 'fieldCompare', field: { fieldName: 'Industry' } }
       }
     });
 });
 
-test('removes a recursive WHERE leaf without flattening the surviving subtree', async ({ page }) => {
+test('applies NOT to the explicit group opened by its row', async ({ page }) => {
   await mountBuilder(page, {
     metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },
     query: {
@@ -188,7 +235,8 @@ test('removes a recursive WHERE leaf without flattening the surviving subtree', 
   });
 
   const editor = whereEditor(page);
-  await editor.getByRole('button', { name: 'Remove filter' }).first().click();
+  await editor.getByRole('button', { name: 'NOT' }).nth(1).click();
+  await editor.getByRole('button', { name: 'Save Filter' }).click();
   await expect
     .poll(() =>
       page.evaluate(async () =>
@@ -196,10 +244,9 @@ test('removes a recursive WHERE leaf without flattening the surviving subtree', 
       )
     )
     .toMatchObject({
-      _tag: 'WhereRootChanged',
       root: {
-        kind: 'nested',
-        condition: { kind: 'andOr', andOr: 'OR' }
+        kind: 'andOr',
+        right: { kind: 'not', condition: { kind: 'nested', condition: { kind: 'andOr', andOr: 'OR' } } }
       }
     });
 });
@@ -227,7 +274,7 @@ test('renders parsed field and WHERE selections before org metadata arrives', as
 
   await expect(builder(page).locator('vscode-multi-select[name="fields"]')).toHaveJSProperty('value', ['Id', 'Name']);
   await expect(whereEditor(page).locator('vscode-single-select').first()).toHaveJSProperty('value', 'Name');
-  await expect(whereEditor(page).locator('vscode-textfield')).toHaveJSProperty('value', 'Acme');
+  await expect(whereEditor(page).locator('vscode-textfield.where-value')).toHaveJSProperty('value', 'Acme');
 
   await emitState(page, { metadata: { fields: [makeField('Name', 'Account Name')] } });
   await expect(whereEditor(page).locator('vscode-single-select').first()).toHaveJSProperty('value', 'Name');
@@ -241,14 +288,14 @@ test('does not publish an invalid condition and exposes its validation message',
   const editor = whereEditor(page);
   await editor.getByRole('button', { name: 'Add' }).click();
   await selectValue(editor.locator('vscode-single-select').first(), 'IsActive');
-  const value = editor.locator('vscode-textfield');
+  const value = editor.locator('vscode-textfield.where-value');
   await focusTextfieldInput(value);
   await page.keyboard.type('maybe');
 
   await expect(editor.getByRole('alert')).toContainText('TRUE or FALSE');
   await expect(
     page.evaluate(async () =>
-      (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+      (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereRootChanged')
     )
   ).resolves.toEqual([]);
 });
@@ -262,26 +309,25 @@ test('publishes a raw 18-character ID entered through the native text field', as
   const editor = whereEditor(page);
   await editor.getByRole('button', { name: 'Add' }).click();
   await selectValue(editor.locator('vscode-single-select').first(), 'Id');
-  const value = editor.locator('vscode-textfield');
+  const value = editor.locator('vscode-textfield.where-value');
   await focusTextfieldInput(value);
   await page.keyboard.type('001Ec00002zNPbHIAW');
+  await editor.getByRole('button', { name: 'Save Filter' }).click();
 
   await expect
     .poll(() =>
       page.evaluate(async () =>
-        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereRootChanged')
       )
     )
     .toEqual([
       {
-        _tag: 'WhereConditionUpserted',
-        condition: {
-          condition: {
-            compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
-            field: { fieldName: 'Id' },
-            operator: '='
-          },
-          index: 0
+        _tag: 'WhereRootChanged',
+        root: {
+          compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
+          field: { fieldName: 'Id' },
+          kind: 'fieldCompare',
+          operator: '='
         }
       }
     ]);
@@ -296,26 +342,25 @@ test('publishes an 18-character ID when entered with a leading SOQL quote', asyn
   const editor = whereEditor(page);
   await editor.getByRole('button', { name: 'Add' }).click();
   await selectValue(editor.locator('vscode-single-select').first(), 'Id');
-  const value = editor.locator('vscode-textfield');
+  const value = editor.locator('vscode-textfield.where-value');
   await focusTextfieldInput(value);
   await page.keyboard.type("'001Ec00002zNPbHIAW");
+  await editor.getByRole('button', { name: 'Save Filter' }).click();
 
   await expect
     .poll(() =>
       page.evaluate(async () =>
-        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereRootChanged')
       )
     )
     .toEqual([
       {
-        _tag: 'WhereConditionUpserted',
-        condition: {
-          condition: {
-            compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
-            field: { fieldName: 'Id' },
-            operator: '='
-          },
-          index: 0
+        _tag: 'WhereRootChanged',
+        root: {
+          compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
+          field: { fieldName: 'Id' },
+          kind: 'fieldCompare',
+          operator: '='
         }
       }
     ]);
@@ -330,7 +375,7 @@ test('publishes an 18-character ID from the native text field paste/input sequen
   const editor = whereEditor(page);
   await editor.getByRole('button', { name: 'Add' }).click();
   await selectValue(editor.locator('vscode-single-select').first(), 'Id');
-  await editor.locator('vscode-textfield').evaluate(control => {
+  await editor.locator('vscode-textfield.where-value').evaluate(control => {
     if (!('wrappedElement' in control) || !(control.wrappedElement instanceof HTMLInputElement)) {
       throw new Error('Expected a VSCode textfield with an accessible wrapped input');
     }
@@ -339,23 +384,22 @@ test('publishes an 18-character ID from the native text field paste/input sequen
     input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, composed: true }));
     input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
   });
+  await editor.getByRole('button', { name: 'Save Filter' }).click();
 
   await expect
     .poll(() =>
       page.evaluate(async () =>
-        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereConditionUpserted')
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereRootChanged')
       )
     )
     .toEqual([
       {
-        _tag: 'WhereConditionUpserted',
-        condition: {
-          condition: {
-            compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
-            field: { fieldName: 'Id' },
-            operator: '='
-          },
-          index: 0
+        _tag: 'WhereRootChanged',
+        root: {
+          compareValue: { type: 'STRING', value: "'001Ec00002zNPbHIAW'" },
+          field: { fieldName: 'Id' },
+          kind: 'fieldCompare',
+          operator: '='
         }
       }
     ]);
