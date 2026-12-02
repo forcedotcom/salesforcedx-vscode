@@ -335,6 +335,19 @@ const replaceSelect = (query: Query, address: ScopeAddress, select: Select): Que
   return replaceQuery(query, address, cloneWith(target.query, { select }));
 };
 
+/** Replaces direct field selections while retaining subqueries and other non-field select expressions. */
+const replaceFieldSelections = (
+  query: Query,
+  address: ScopeAddress,
+  fields: readonly SelectExpression[]
+): Query | undefined => {
+  const target = resolveQueryTarget(query, address);
+  const select = target?.query.select;
+  if (!target || target.target !== target.query || !select || !isSelectExprs(select)) return undefined;
+  const nonFields = select.selectExpressions.filter(expression => expression.kind !== 'fieldSelection');
+  return replaceSelect(query, address, cloneWith(select, { selectExpressions: [...fields, ...nonFields] }));
+};
+
 /** Replaces the FROM clause at a query scope without changing its other clauses. */
 const replaceFrom = (query: Query, address: ScopeAddress, from: From): Query | undefined => {
   const target = resolveQueryTarget(query, address);
@@ -364,6 +377,7 @@ export const SoqlScopes = {
   editableContainer,
   replaceQuery,
   replaceSelect,
+  replaceFieldSelections,
   replaceFrom,
   replaceWhere,
   replaceLimit,
