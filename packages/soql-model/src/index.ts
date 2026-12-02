@@ -55,7 +55,7 @@ export { SelectAnalyzer } from './analyzers/selectAnalyzer';
 export type { ColumnData } from './analyzers/selectAnalyzer';
 
 export { ModelSerializer } from './serialization/serializer';
-export { serializeScopeFormattedQuery } from './serialization/scopeSerializer';
+export { scopeAddressAtOffset, serializeScopeFormattedQuery } from './serialization/scopeSerializer';
 export type { ScopeFormattedQuery, ScopeRange, ScopeSpan } from './serialization/scopeSerializer';
 export { deserialize } from './serialization/deserializer';
 export type { DeserializeOptions } from './serialization/deserializer';

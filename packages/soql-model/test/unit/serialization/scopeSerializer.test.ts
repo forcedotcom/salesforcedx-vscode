@@ -6,7 +6,7 @@
  */
 
 import { deserialize } from '../../../src/serialization/deserializer';
-import { serializeScopeFormattedQuery } from '../../../src/serialization/scopeSerializer';
+import { scopeAddressAtOffset, serializeScopeFormattedQuery } from '../../../src/serialization/scopeSerializer';
 
 const spanText = (text: string, start: number, end: number): string => text.slice(start, end);
 
@@ -60,5 +60,31 @@ FROM Account`);
     );
     expect(nestedGroup).toBeDefined();
     expect(spanText(formatted.text, nestedGroup!.range.start, nestedGroup!.range.end)).toContain('OR Industry');
+  });
+});
+
+describe('scopeAddressAtOffset', () => {
+  const formatted = serializeScopeFormattedQuery(
+    deserialize('SELECT Id, (SELECT Id FROM Cases), Name FROM Account', {
+      preserveNestedSelectExpressions: true
+    })
+  );
+  const offsetOf = (fragment: string): number => formatted.text.indexOf(fragment) + 1;
+
+  it('resolves the smallest scope containing an offset', () => {
+    const address = scopeAddressAtOffset(formatted.spans, offsetOf('FROM Cases'));
+    expect(JSON.stringify(address)).toBe(
+      JSON.stringify([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'from' }])
+    );
+  });
+
+  it('resolves a top-level field item offset to that item', () => {
+    const address = scopeAddressAtOffset(formatted.spans, offsetOf('Name'));
+    expect(JSON.stringify(address)).toBe(JSON.stringify([{ clause: 'select' }, { selectItem: 2 }]));
+  });
+
+  it('returns undefined when no span contains the offset', () => {
+    expect(scopeAddressAtOffset(formatted.spans, formatted.text.length + 10)).toBeUndefined();
+    expect(scopeAddressAtOffset([], 0)).toBeUndefined();
   });
 });
