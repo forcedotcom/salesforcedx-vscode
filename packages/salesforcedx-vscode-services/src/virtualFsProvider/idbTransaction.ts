@@ -6,7 +6,7 @@
  */
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import { unknownToErrorCause } from '../services/errorCause';
+import { unknownToErrorCause } from '../core/shared';
 import { VirtualFsProviderError } from './virtualFsProviderError';
 
 const IDB_TRANSACTION_TIMEOUT = Duration.seconds(5);

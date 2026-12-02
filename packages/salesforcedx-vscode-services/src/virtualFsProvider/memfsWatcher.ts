@@ -14,7 +14,7 @@ import * as Stream from 'effect/Stream';
 import type { FileChangeInfo } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { makeScopedFibers } from '../services/scopedFiber';
+import { makeScopedFibers } from '../scopedFiber';
 import { IndexedDBStorageService } from './indexedDbStorage';
 import { getProjectRoot } from './projectRoot';
 import { VirtualFsProviderError } from './virtualFsProviderError';

@@ -11,7 +11,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
-import { ExtensionsService } from '../services/extensionsService';
+import { ExtensionsService } from './extensionsService';
 
 const MULE_DX_API_EXTENSION_ID = 'salesforce.mule-dx-agentforce-api-component';
 const SFDX_PROJECT_FILE = 'sfdx-project.json';

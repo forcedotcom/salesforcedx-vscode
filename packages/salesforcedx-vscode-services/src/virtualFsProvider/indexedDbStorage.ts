@@ -13,7 +13,7 @@ import { Buffer } from 'node:buffer';
 import { dirname } from 'node:path';
 import * as vscode from 'vscode';
 import { CODE_BUILDER_WEB_SECTION, INSTANCE_URL_KEY } from '../constants';
-import { unknownToErrorCause } from '../services/errorCause';
+import { unknownToErrorCause } from '../core/shared';
 import {
   isSerializedDirectoryWithPath,
   isSerializedFileWithPath,

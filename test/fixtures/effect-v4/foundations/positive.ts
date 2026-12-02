@@ -4,8 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { foundationalWatcherLayers } from 'salesforcedx-vscode-services/out/src/services/foundationalLayers.js';
-import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/services/webFileSystemProvider.js';
+import { foundationalWatcherLayers } from 'salesforcedx-vscode-services/out/src/foundationalLayers.js';
+import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/virtualFsProvider/webFileSystemProvider.js';
 import { ChannelService, FsService, QueryService, WorkspaceService, type FsServiceError, type QueryPageError } from '@salesforce/vscode-services/v2';
 import { decodeJSON, decodePage, DecoderSettings } from '../decoderConsumer/consumer.js';
 import * as Effect from 'effect/Effect';

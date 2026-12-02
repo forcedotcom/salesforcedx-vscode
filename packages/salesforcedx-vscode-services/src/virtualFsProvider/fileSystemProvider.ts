@@ -21,7 +21,7 @@ import { Buffer } from 'node:buffer';
 import type { Dirent } from 'node:fs';
 import * as vscode from 'vscode';
 import { Utils, type URI } from 'vscode-uri';
-import { unknownToErrorCause } from '../services/errorCause';
+import { unknownToErrorCause } from '../core/shared';
 import { joinPathWithBase } from '../vscode/uriUtils';
 import { emitter } from './memfsWatcher';
 import { VirtualFsProviderError } from './virtualFsProviderError';

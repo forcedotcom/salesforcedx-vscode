@@ -22,7 +22,7 @@ import * as Match from 'effect/Match';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { workspace } from 'vscode';
-import { unknownToErrorCause } from '../services/errorCause';
+import { unknownToErrorCause } from '../core/shared';
 import { DEFAULT_AI_CONNECTION_STRING } from './appInsights';
 import { getSpanCreationIdentity } from './spanTransformProcessor';
 import {

@@ -15,8 +15,8 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { URI } from 'vscode-uri';
 import { parseRetrieveOnLoad, filterFileResponses } from '../../../src/core/retrieveOnLoad';
-import { FsServiceLayer } from '../../../src/services/fsService';
-import { WebFileSystemProvider } from '../../../src/services/webFileSystemProvider';
+import { FsServiceLayer } from '../../../src/vscode/fsService';
+import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider';
 import {
   ComponentSetService,
   MetadataRegistryService,

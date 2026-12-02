@@ -190,7 +190,7 @@ try {
     });
     assert(
       Object.keys(result.metafile.inputs).some(file =>
-        file.includes('salesforcedx-vscode-services/out/src/services/connectionService.js')
+        file.includes('salesforcedx-vscode-services/out/src/core/connectionService.js')
       )
     );
     const runner = path.join(host, `run-real-${platform}.mjs`);

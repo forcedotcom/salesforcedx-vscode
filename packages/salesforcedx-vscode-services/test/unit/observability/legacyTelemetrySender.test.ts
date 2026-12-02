@@ -15,8 +15,8 @@ import type { MockInstance } from 'vitest';
 import { ChannelService, TargetOrgRef, type CliId, type OrgId } from '@salesforce/vscode-services/v2';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import { orgLayers } from '../../../src/services/targetOrgRef';
-import { ChannelServiceLayer } from '../../../src/services/channelService';
+import { orgLayers } from '../../../src/core/defaultOrgRef';
+import { ChannelServiceLayer } from '../../../src/vscode/channelService';
 import { getSpanCreationIdentity, setSpanCreationIdentity } from '../../../src/observability/spanTransformProcessor';
 import {
   buildLegacySpanAttributes,

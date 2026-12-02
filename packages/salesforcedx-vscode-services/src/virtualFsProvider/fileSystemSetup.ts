@@ -16,13 +16,13 @@ import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { CODE_BUILDER_WEB_SECTION, sampleProjectName } from '../constants';
-import { WebFileSystemProvider } from '../services/webFileSystemProvider';
 import { fsPrefix } from './constants';
 import { FsProvider } from './fileSystemProvider';
 import { fsProviderRef } from './fsProviderRef';
 import { IndexedDBStorageService } from './indexedDbStorage';
 import { startWatch } from './memfsWatcher';
 import { projectFiles } from './projectInit';
+import { WebFileSystemProvider } from './webFileSystemProvider';
 
 class WorkspaceFoldersNotAvailableError extends Schema.TaggedError<WorkspaceFoldersNotAvailableError>()(
   'WorkspaceFoldersNotAvailableError',

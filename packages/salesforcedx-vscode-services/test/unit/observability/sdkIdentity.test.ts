@@ -15,7 +15,7 @@ import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Schema from 'effect/Schema';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as OtlpExporter from 'effect/observability/OtlpExporter';
-import { OrgChanges, orgLayers } from '../../../src/services/targetOrgRef';
+import { OrgChanges, orgLayers } from '../../../src/core/defaultOrgRef';
 import * as appInsights from '../../../src/observability/appInsights';
 import { redactingConsoleLoggerLayer } from '../../../src/observability/redactingConsoleLogger';
 import { NodeSdkLayerFor } from '../../../src/observability/spansNode';

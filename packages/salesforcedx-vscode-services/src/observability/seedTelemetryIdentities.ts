@@ -9,7 +9,7 @@ import { CliId, ExtensionContextService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
-import { OrgChanges } from '../services/targetOrgRef';
+import { OrgChanges } from '../core/defaultOrgRef';
 import { getCliId } from './cliTelemetry';
 import { readGlobalStateKey } from './readGlobalStateKey';
 import { TELEMETRY_GLOBAL_USER_ID, TELEMETRY_GLOBAL_WEB_USER_ID, UNAUTHENTICATED_USER } from './webUserId';

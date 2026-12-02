@@ -12,7 +12,7 @@ import { isNotUndefined } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
 import { type URI } from 'vscode-uri';
-import { ExtensionsService } from '../services/extensionsService';
+import { ExtensionsService } from './extensionsService';
 
 const LWC_EXTENSION_ID = 'salesforce.salesforcedx-vscode-lwc';
 const AURA_EXTENSION_ID = 'salesforce.salesforcedx-vscode-lightning';

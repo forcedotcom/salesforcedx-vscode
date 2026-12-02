@@ -16,7 +16,7 @@ import {
   SettingsService
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import { executeQuery } from 'salesforcedx-vscode-services/src/services/queryExecute';
+import { executeQuery } from 'salesforcedx-vscode-services/src/core/queryExecute';
 import { runSoqlQuery } from '../../src/commands/dataQuery';
 import { runQuery } from '../../src/editor/queryRunner';
 import { prepareQuery } from '../../src/prepareQuery';

@@ -12,11 +12,11 @@ import {
   ConnectionService,
   TargetOrgRef
 } from '@salesforce/vscode-services/v2';
-import { ConnectionHost } from 'salesforcedx-vscode-services/out/src/services/connectionHost.js';
-import { connectionWatcherLayers } from 'salesforcedx-vscode-services/out/src/services/connectionLayers.js';
-import { createConnectionRuntime } from 'salesforcedx-vscode-services/out/src/services/connectionRuntime.js';
-import { HostFileSystem } from 'salesforcedx-vscode-services/out/src/services/hostFileSystem.js';
-import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/services/webFileSystemProvider.js';
+import { ConnectionHost } from 'salesforcedx-vscode-services/out/src/core/connectionHost.js';
+import { connectionWatcherLayers } from 'salesforcedx-vscode-services/out/src/core/connectionLayers.js';
+import { createConnectionRuntime } from 'salesforcedx-vscode-services/out/src/core/connectionRuntime.js';
+import { HostFileSystem } from 'salesforcedx-vscode-services/out/src/core/hostFileSystem.js';
+import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/virtualFsProvider/webFileSystemProvider.js';
 import type { CompatibilityHost, CompatibilityLogItem, CompatibilityServiceFailure, HostExit } from '@salesforce/vscode-services-v3-compat/host';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';

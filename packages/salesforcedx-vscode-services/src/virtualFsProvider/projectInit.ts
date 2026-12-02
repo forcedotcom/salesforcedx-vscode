@@ -10,7 +10,7 @@ import { toEntries } from 'effect/Record';
 import { Buffer } from 'node:buffer';
 import * as os from 'node:os';
 import { URI } from 'vscode-uri';
-import { unknownToErrorCause } from '../services/errorCause';
+import { unknownToErrorCause } from '../core/shared';
 import { type FsProvider } from './fsTypes';
 import { getProjectRoot } from './projectRoot';
 import { metadataDirs } from './templates/metadataDirs';

@@ -2,12 +2,15 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": { "rootDir": "../..", "noEmit": true },
   "include": [
-    "../unit/services/**/*.ts",
+    "../unit/core/**/*.ts",
+    "../unit/orgCatalog/**/*.ts",
+    "../unit/terminal/**/*.ts",
+    "../unit/vscode/**/*.ts",
     "../unit/support/**/*.ts",
     "../unit/observability/**/*.ts",
     "../unit/virtualFsProvider/**/*.ts",
-    "../unit/core/retrieveOnLoad.test.ts",
-    "../unit/vscode/context.test.ts",
+    "../unit/activationWatchers.test.ts",
+    "../unit/scopedFiber.test.ts",
     "../unit/index.test.ts"
   ]
 }

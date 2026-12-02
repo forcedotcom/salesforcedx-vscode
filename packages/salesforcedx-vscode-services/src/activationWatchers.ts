@@ -6,7 +6,7 @@
  */
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { makeScopedFibers } from './services/scopedFiber';
+import { makeScopedFibers } from './scopedFiber';
 import { watchRetrieveOnLoadSetting } from './vscode/configWatcher';
 import { watchDefaultOrgContext } from './vscode/context';
 import { watchEsrDecomposedContext, watchMuleDxApiInactiveContext } from './vscode/contextKeyWatchers';

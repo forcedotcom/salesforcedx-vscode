@@ -12,7 +12,7 @@ import type * as ManagedRuntime from 'effect/ManagedRuntime';
 import type * as OtlpExporter from 'effect/observability/OtlpExporter';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import { type catalogProviderLayers } from './services/catalogLayers';
+import { type catalogProviderLayers } from './catalogLayers';
 
 /** Minimum V4 context required by imperative exporter and legacy telemetry boundaries. */
 type ServicesRuntime = ManagedRuntime.ManagedRuntime<

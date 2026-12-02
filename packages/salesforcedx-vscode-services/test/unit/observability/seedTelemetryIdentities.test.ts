@@ -10,7 +10,7 @@ import * as Option from 'effect/Option';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import type { ExtensionContext } from 'vscode';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import { orgLayers, OrgChanges } from '../../../src/services/targetOrgRef';
+import { orgLayers, OrgChanges } from '../../../src/core/defaultOrgRef';
 import * as cliTelemetryModule from '../../../src/observability/cliTelemetry';
 import { seedTelemetryIdentities } from '../../../src/observability/seedTelemetryIdentities';
 import * as Schema from 'effect/Schema';

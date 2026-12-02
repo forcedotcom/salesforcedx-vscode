@@ -397,7 +397,7 @@ try {
       });
       assert(
         Object.keys(catalogBundle.metafile.inputs).some(file =>
-          file.includes('salesforcedx-vscode-services/out/src/services/orgCatalog/orgCatalogRemoteRetrieve.js')
+          file.includes('salesforcedx-vscode-services/out/src/orgCatalog/orgCatalogRemoteRetrieve.js')
         )
       );
       const { observed: catalog } = await import(pathToFileURL(catalogOutfile).href);

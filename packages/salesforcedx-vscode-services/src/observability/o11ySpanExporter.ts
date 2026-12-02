@@ -15,7 +15,7 @@ import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import { isError, isString } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import { unknownToErrorCause } from '../services/errorCause';
+import { unknownToErrorCause } from '../core/shared';
 import { getServicesRuntime, isServicesRuntimeReady } from '../servicesRuntime';
 import { exportResultFromHttpStatus } from './httpExportResult';
 import { makeLocalHttpRuntime } from './localHttpRuntime';

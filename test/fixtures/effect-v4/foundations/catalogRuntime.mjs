@@ -6,16 +6,16 @@
  */
 import { AuthInfo, Connection, Global, StateAggregator } from '@salesforce/core';
 import coreFs from '@salesforce/core/fs';
-import { catalogProviderLayers } from 'salesforcedx-vscode-services/out/src/services/catalogLayers.js';
-import { createCatalogRuntime } from 'salesforcedx-vscode-services/out/src/services/catalogRuntime.js';
-import { ConnectionHost } from 'salesforcedx-vscode-services/out/src/services/connectionHost.js';
-import { HostFileSystem } from 'salesforcedx-vscode-services/out/src/services/hostFileSystem.js';
-import { MetadataOperationMessages } from 'salesforcedx-vscode-services/out/src/services/metadataOperationMessages.js';
-import { MediaDescriptions } from 'salesforcedx-vscode-services/out/src/services/mediaDescriptions.js';
-import { PromptMessages } from 'salesforcedx-vscode-services/out/src/services/promptMessages.js';
-import { TemplateMessages } from 'salesforcedx-vscode-services/out/src/services/templateMessages.js';
-import { OrgCatalogMessages } from 'salesforcedx-vscode-services/out/src/services/orgCatalog/orgCatalogMessages.js';
-import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/services/webFileSystemProvider.js';
+import { catalogProviderLayers } from 'salesforcedx-vscode-services/out/src/catalogLayers.js';
+import { createCatalogRuntime } from 'salesforcedx-vscode-services/out/src/catalogRuntime.js';
+import { ConnectionHost } from 'salesforcedx-vscode-services/out/src/core/connectionHost.js';
+import { HostFileSystem } from 'salesforcedx-vscode-services/out/src/core/hostFileSystem.js';
+import { MetadataOperationMessages } from 'salesforcedx-vscode-services/out/src/core/metadataOperationMessages.js';
+import { MediaDescriptions } from 'salesforcedx-vscode-services/out/src/vscode/mediaDescriptions.js';
+import { PromptMessages } from 'salesforcedx-vscode-services/out/src/vscode/prompts/promptMessages.js';
+import { TemplateMessages } from 'salesforcedx-vscode-services/out/src/core/templateMessages.js';
+import { OrgCatalogMessages } from 'salesforcedx-vscode-services/out/src/orgCatalog/orgCatalogMessages.js';
+import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/virtualFsProvider/webFileSystemProvider.js';
 import { ActiveMetadataOperationRef, ComponentSetService, ConnectionService, EditorService, LightningComponentService, MetadataDeleteService, MetadataDeployService, MetadataRetrieveService, OrgId, OrgMetadataCatalogChangePubSub, QueryService, SalesforceId, TargetOrgRef, publicServiceKeys } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Cause from 'effect/Cause';

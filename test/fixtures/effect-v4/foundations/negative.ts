@@ -7,8 +7,8 @@
 import {
   foundationalLayers,
   foundationalWatcherLayers
-} from 'salesforcedx-vscode-services/out/src/services/foundationalLayers.js';
-import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/services/webFileSystemProvider.js';
+} from 'salesforcedx-vscode-services/out/src/foundationalLayers.js';
+import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/virtualFsProvider/webFileSystemProvider.js';
 import { WorkspaceService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';

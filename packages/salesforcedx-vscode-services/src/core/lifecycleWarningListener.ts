@@ -13,7 +13,7 @@ import * as Layer from 'effect/Layer';
 import * as MutableRef from 'effect/MutableRef';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
-import { ServiceOperations } from '../services/serviceOperations';
+import { ServiceOperations } from '../serviceOperations';
 
 // Core has no public individual unsubscribe. Keep one ordinary native listener per cached module;
 // its pointer is cleared at scope close, releasing all captured services. Do not use a unique ID:

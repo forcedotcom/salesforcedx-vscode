@@ -27,8 +27,8 @@ export const noVscodeWithProgress = RuleCreator.withoutDocs({
     // is the implementation of PromptService, not a consumer bypassing it.
     if (
       filename.endsWith('/salesforcedx-vscode-services/src/vscode/prompts/promptService.ts') ||
-      filename.endsWith('/salesforcedx-vscode-services/src/services/promptProgress.ts') ||
-      filename.endsWith('/salesforcedx-vscode-services/src/services/metadataOperation.ts')
+      filename.endsWith('/salesforcedx-vscode-services/src/vscode/prompts/promptProgress.ts') ||
+      filename.endsWith('/salesforcedx-vscode-services/src/core/metadataOperation.ts')
     ) {
       return {};
     }

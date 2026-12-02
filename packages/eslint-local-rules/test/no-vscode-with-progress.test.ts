@@ -20,11 +20,11 @@ ruleTester.run('no-vscode-with-progress', noVscodeWithProgress, {
     },
     {
       code: 'vscode.window.withProgress(options, task);',
-      filename: '/repo/packages/salesforcedx-vscode-services/src/services/promptProgress.ts'
+      filename: '/repo/packages/salesforcedx-vscode-services/src/vscode/prompts/promptProgress.ts'
     },
     {
       code: 'vscode.window.withProgress(options, task);',
-      filename: '/repo/packages/salesforcedx-vscode-services/src/services/metadataOperation.ts'
+      filename: '/repo/packages/salesforcedx-vscode-services/src/core/metadataOperation.ts'
     }
   ],
   invalid: [

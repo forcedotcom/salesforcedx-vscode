@@ -10,7 +10,7 @@ import {
   ApexSourceTypeSchema,
   apexSourceSoqlWhere,
   apexSourceToolingIdentity
-} from '../../../src/services/orgCatalog/apexSourceTooling';
+} from '../../../src/orgCatalog/apexSourceTooling';
 
 describe('apexSourceToolingIdentity', () => {
   it('uses a null namespace predicate for unpackaged source', () => {
