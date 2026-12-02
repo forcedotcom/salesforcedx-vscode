@@ -6,7 +6,7 @@
  */
 
 import type { ProcessorInputOutput } from './documentProcessorPipeline/processorStep';
-import type { ApexOASInfo, ExternalServiceOperation } from './schemas';
+import type { ApexOASInfo, ExternalServiceOperation, RegistrationProviderType } from './schemas';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
@@ -39,7 +39,7 @@ export type EsrContext = {
   overwrite: boolean;
   originalPath: string;
   newPath: string;
-  providerType: string | undefined;
+  providerType: RegistrationProviderType | undefined;
 };
 
 /** Type guard to check if an object is an OpenAPI OperationObject */
@@ -63,7 +63,7 @@ export const buildESRYaml = Effect.fn('ApexOas.Esr.buildESRYaml')(function* (esr
  * "AuraEnabled" if no class annotation and methods have AuraEnabled annotations,
  * or undefined if neither pattern matches
  */
-const determineProviderType = (context?: ProcessorInputOutput['context']): string | undefined => {
+const determineProviderType = (context?: ProcessorInputOutput['context']): RegistrationProviderType | undefined => {
   if (!context) return undefined;
   // ApexRest: has class RestResource annotation AND at least one Http* method annotation
   if (hasValidRestAnnotations(context)) return 'ApexRest';

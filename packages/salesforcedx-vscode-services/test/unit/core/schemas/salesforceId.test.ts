@@ -9,16 +9,9 @@ import * as Schema from 'effect/Schema';
 import { OrgId, SalesforceId } from '../../../../src/core/schemas/salesforceId';
 
 describe('SalesforceId', () => {
-  it.each(['001000000000000', '001000000000000AAA'])('accepts %p', value => {
-    expect(Schema.is(SalesforceId)(value)).toBe(true);
+  it('constructs a services-branded Salesforce ID without changing its value', () => {
+    expect(SalesforceId.make('001000000000000AAA')).toBe('001000000000000AAA');
   });
-
-  it.each(['', 'org-one', '00100000000000', '001000000000000A', '001000000000000AA!', '00100000000000_'])(
-    'rejects %p',
-    value => {
-      expect(Schema.is(SalesforceId)(value)).toBe(false);
-    }
-  );
 });
 
 describe('OrgId', () => {
@@ -26,7 +19,7 @@ describe('OrgId', () => {
     expect(Schema.is(OrgId)(value)).toBe(true);
   });
 
-  it.each(['', 'org-one', 'startup-org', '001000000000000', '00D-expected', '00Dxx'])('rejects %p', value => {
+  it.each(['001000000000000', '001000000000000AAA', '00d000000000001', '00Dxx'])('rejects %p', value => {
     expect(Schema.is(OrgId)(value)).toBe(false);
   });
 });

@@ -53,9 +53,6 @@ const LineBreakpointInfoSchema = Schema.Struct({
   lines: Schema.Array(Schema.Number)
 });
 
-const isLineBreakpointInfo = (value: unknown): value is LineBreakpointInfo =>
-  Schema.is(LineBreakpointInfoSchema)(value);
-
 export class ApexReplayDebug extends LoggingDebugSession {
   public static THREAD_ID = 1;
   protected logContext!: LogContext;
@@ -540,6 +537,6 @@ const isLineBreakpointInfoUpdate = (
   typeof args.uri === 'string' &&
   'lineBreakpointInfo' in args &&
   Array.isArray(args.lineBreakpointInfo) &&
-  args.lineBreakpointInfo.every(isLineBreakpointInfo);
+  args.lineBreakpointInfo.every(Schema.is(LineBreakpointInfoSchema));
 
 DebugSession.run(ApexReplayDebug);
