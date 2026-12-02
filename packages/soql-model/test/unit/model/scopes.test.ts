@@ -105,4 +105,22 @@ describe('SoqlScopes', () => {
       kind: 'condition'
     });
   });
+
+  it('replaces a nested query without changing its parent query', () => {
+    const query = deserialize('SELECT Id, (SELECT Subject FROM Case) FROM Account', {
+      preserveNestedSelectExpressions: true
+    });
+    const replacement = deserialize('SELECT Id, Status FROM Case');
+    const updated = SoqlScopes.replaceQuery(
+      query,
+      [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+      replacement
+    );
+
+    expect(updated?.toSoqlSyntax()).toContain('SELECT Id, ( SELECT Id, Status');
+    expect(updated?.toSoqlSyntax()).toContain('FROM Case )');
+    expect(updated?.toSoqlSyntax()).toContain('FROM Account');
+    expect(query.toSoqlSyntax()).toContain('SELECT Id, ( SELECT Subject');
+    expect(query.toSoqlSyntax()).not.toContain('Status');
+  });
 });
