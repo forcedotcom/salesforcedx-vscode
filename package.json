@@ -643,6 +643,8 @@
         "check:effect-diagnostics:scripts",
         "check:effect-diagnostics:github-actions",
         "./packages/eslint-local-rules:test",
+        "./packages/salesforcedx-utils:check:effect-diagnostics",
+        "./packages/soql-model:check:effect-diagnostics",
         "./packages/soql-builder-ui:check:effect-diagnostics",
         "./packages/salesforcedx-apex:check:effect-diagnostics",
         "./packages/salesforcedx-apex-debugger:check:effect-diagnostics",
