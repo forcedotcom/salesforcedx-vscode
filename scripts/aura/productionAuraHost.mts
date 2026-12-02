@@ -475,6 +475,7 @@ const program = Effect.gen(function* () {
       `--browserOption=--remote-debugging-port=${debugPort}`,
       ...(process.argv.includes('--web-mount') ? [path.resolve(workspace)] : ['--folder-uri=memfs:/aura-production'])
     ];
+    yield* Effect.log('Aura production web launch options', args);
     const web = execute(path.resolve('node_modules/.bin/vscode-test-web'), args);
     yield* process.argv.includes('--templates')
       ? Effect.all([web, submitAuraCommandPrompts], { concurrency: 'unbounded' })

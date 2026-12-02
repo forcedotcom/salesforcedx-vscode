@@ -367,6 +367,10 @@ const verifyQaRegressions = Effect.fn('productionAuraHost.verifyQaRegressions')(
   );
   yield* awaitDiagnostics(event, diagnostics => !diagnostics.some(eventError));
   checks.eventClearsAfterEdit = true;
+  checks.qaBuffersRestored = document.getText() === originalMarkup && event.getText() === originalEvent;
+  // Source run:web preserves its auth-compatible browser flags, not packaged web's COI.
+  if (AURA_DEVELOPMENT && vscode.env.uiKind === vscode.UIKind.Web && !globalThis.crossOriginIsolated)
+    return { checks, tags, implemented, cssDiagnostics, invalidEvent };
   const generic = yield* Effect.tryPromise(() =>
     vscode.workspace.openTextDocument(
       vscode.Uri.joinPath(folder, 'force-app/main/default/aura/GenericError/GenericErrorHelper.js')
@@ -551,6 +555,43 @@ export const run = () =>
       );
       yield* assert('Aura activated naturally after opening cmp', extension!.isActive);
     } else yield* Effect.tryPromise(() => extension!.activate());
+    if (AURA_DEVELOPMENT && vscode.env.uiKind === vscode.UIKind.Web && !globalThis.crossOriginIsolated) {
+      const sourceWebMarkup = yield* requestLanguageFeatures(
+        'force-app/main/default/aura/Demo/Demo.cmp',
+        '<aura:'
+      ).pipe(
+        Effect.filterOrFail(
+          result => result.completion?.some(item => item.label === 'aura:application') ?? false,
+          () => new HostAssertionError({ message: 'source web markup completion not ready' })
+        ),
+        Effect.retry(Schedule.recurs(20).pipe(Schedule.addDelay(() => '1 second')))
+      );
+      const sourceWebQaRegressions = yield* verifyQaRegressions(folder);
+      const sourceWebChecks = {
+        ...sourceWebQaRegressions.checks,
+        markupCompletion: sourceWebMarkup.completion?.some(item => item.label === 'aura:application') ?? false,
+        auraActive: extension!.isActive
+      };
+      const sourceWebEvidence = yield* encode({
+        checks: sourceWebChecks,
+        markup: sourceWebMarkup,
+        qaRegressions: sourceWebQaRegressions,
+        notRun: [
+          'JavaScript project semantics: source run:web is not cross-origin isolated; packaged web and source desktop retain these checks'
+        ],
+        ...environment()
+      });
+      yield* Effect.tryPromise(() =>
+        vscode.workspace.fs.writeFile(
+          vscode.Uri.joinPath(folder, 'productionEvidence.json'),
+          new TextEncoder().encode(sourceWebEvidence)
+        )
+      );
+      yield* logProductionEvidence('EVIDENCE', sourceWebEvidence);
+      yield* Effect.logWarning('NOT RUN: source web JavaScript project semantic checks require cross-origin isolation');
+      yield* assert(yield* encode(sourceWebChecks), Object.values(sourceWebChecks).every(Boolean));
+      return;
+    }
     if (vscode.env.uiKind === vscode.UIKind.Web)
       yield* assert('Web host enables cross-origin isolation for JavaScript semantics', globalThis.crossOriginIsolated);
     if (AURA_OFF) {
