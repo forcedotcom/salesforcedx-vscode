@@ -71,4 +71,38 @@ describe('SoqlScopes', () => {
     expect(nestedGroup?.target.kind).toBe('andOr');
     expect(nestedGroup?.scope.conjunction).toBe('OR');
   });
+
+  it('finds the nearest structured editor container for focused scopes', () => {
+    const query = deserialize(
+      "SELECT Id, (SELECT Id FROM Case) FROM Account WHERE Name = 'A' AND (Industry = 'Tech' OR Industry = 'Media')",
+      { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true }
+    );
+
+    expect(SoqlScopes.editableContainer(query, [{ clause: 'select' }, { selectItem: 0 }])).toMatchObject({
+      address: [{ clause: 'select' }],
+      kind: 'fieldList'
+    });
+    expect(
+      SoqlScopes.editableContainer(query, [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }])
+    ).toMatchObject({
+      address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'select' }],
+      kind: 'fieldList'
+    });
+    expect(SoqlScopes.editableContainer(query, [{ clause: 'where' }, { member: 1 }, { member: 0 }])).toMatchObject({
+      address: [{ clause: 'where' }, { member: 1 }],
+      kind: 'conjunctionGroup'
+    });
+    expect(SoqlScopes.editableContainer(query, [{ clause: 'from' }])).toMatchObject({
+      address: [{ clause: 'from' }],
+      kind: 'from'
+    });
+  });
+
+  it('uses a lone condition as its own editable container', () => {
+    const query = deserialize("SELECT Id FROM Account WHERE Name = 'A'", { preserveComplexWhereGroups: true });
+    expect(SoqlScopes.editableContainer(query, [{ clause: 'where' }])).toMatchObject({
+      address: [{ clause: 'where' }],
+      kind: 'condition'
+    });
+  });
 });
