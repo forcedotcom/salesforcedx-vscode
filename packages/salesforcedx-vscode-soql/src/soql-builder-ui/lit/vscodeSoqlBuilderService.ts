@@ -42,6 +42,10 @@ import {
 import {
   createSoqlBuilderTelemetry,
   parseSoqlBuilderQuery,
+  replaceScopedFrom,
+  replaceScopedFields,
+  replaceScopedLimit,
+  replaceScopedWhere,
   serializeSoqlBuilderQuery
 } from './soqlBuilderModelAdapter';
 
@@ -164,6 +168,23 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         attributes: { fields: query.fields.length, whereConditions: query.where.conditions.length }
       })
     );
+
+  const publishScopedQuery = (current: SoqlBuilderState, query: SoqlBuilderQuery) =>
+    Effect.fn('VscodeSoqlBuilderService.publishScopedQuery')(function* () {
+      const originalSoqlStatement = query.originalSoqlStatement;
+      if (originalSoqlStatement === undefined) return;
+      const nextState: SoqlBuilderState = {
+        ...current,
+        errorMessage: undefined,
+        notificationsDismissed: false,
+        query: { ...query, parseErrors: [], unsupportedSyntax: [] }
+      };
+      yield* SubscriptionRef.set(state, nextState);
+      yield* trySendMessage(() =>
+        messageService.sendMessage({ payload: originalSoqlStatement, type: MessageType.UI_SOQL_CHANGED })
+      );
+      yield* saveViewState(messageService, nextState);
+    })();
 
   const saveQueryState = (query: SoqlBuilderQuery) =>
     SubscriptionRef.updateAndGet(state, current => ({ ...current, query })).pipe(
@@ -300,6 +321,13 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
     Match.tagsExhaustive({
       ObjectSelected: Effect.fn('VscodeSoqlBuilderService.dispatchObjectSelected')(function* (action) {
         const current = yield* SubscriptionRef.get(state);
+        if (action.scopeAddress && current.query.originalSoqlStatement) {
+          const scoped = replaceScopedFrom(current.query.originalSoqlStatement, action.scopeAddress, action.objectName);
+          if (scoped) {
+            yield* publishScopedQuery(current, scoped);
+            return;
+          }
+        }
         if (current.query.sObject === action.objectName) return;
         const query = {
           ...createInitialSoqlBuilderQuery(),
@@ -319,7 +347,15 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         yield* requestMetadata(action.objectName);
       }),
       FieldsSelected: Effect.fn('VscodeSoqlBuilderService.dispatchFieldsSelected')(action =>
-        modifyQuery(({ query }) => ({ ...query, fields: [...action.fieldNames] }))
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current => {
+            const { query } = current;
+            const queryAddress = action.scopeAddress;
+            const statement = query.originalSoqlStatement;
+            const scoped = queryAddress && statement ? replaceScopedFields(statement, queryAddress, action.fieldNames) : undefined;
+            return scoped ? publishScopedQuery(current, scoped) : modifyQuery(() => ({ ...query, fields: [...action.fieldNames] }));
+          })
+        )
       ),
       AllFieldsSelected: Effect.fn('VscodeSoqlBuilderService.dispatchAllFieldsSelected')(() =>
         modifyQuery(({ metadata, query }) => ({ ...query, fields: metadata.fields.map(field => field.name) }))
@@ -371,19 +407,28 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         }))
       ),
       WhereRootChanged: Effect.fn('VscodeSoqlBuilderService.dispatchWhereRootChanged')(action =>
-        modifyQuery(({ query }) => ({
-          ...query,
-          where: { ...query.where, root: action.root }
-        }))
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current => {
+            const scoped =
+              action.scopeAddress && current.query.originalSoqlStatement
+                ? replaceScopedWhere(current.query.originalSoqlStatement, action.scopeAddress, action.root)
+                : undefined;
+            return scoped
+              ? publishScopedQuery(current, scoped)
+              : modifyQuery(({ query }) => ({ ...query, where: { ...query.where, root: action.root } }));
+          })
+        )
       ),
       ScopeFocused: Effect.fn('VscodeSoqlBuilderService.dispatchScopeFocused')(action =>
         SubscriptionRef.get(state).pipe(
-          Effect.flatMap(({ query }) =>
-            saveQueryState({
+          Effect.flatMap(({ query }) => {
+            const statement = query.originalSoqlStatement;
+            const scoped = statement ? parseSoqlBuilderQuery(statement, action.address).scopeNavigation : undefined;
+            return saveQueryState({
               ...query,
-              scopeNavigation: { ...query.scopeNavigation, focusedAddress: action.address }
-            })
-          )
+              scopeNavigation: scoped ?? { ...query.scopeNavigation, focusedAddress: action.address }
+            });
+          })
         )
       ),
       OrderByUpserted: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByUpserted')(action =>
@@ -403,8 +448,16 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         }))
       ),
       LimitChanged: Effect.fn('VscodeSoqlBuilderService.dispatchLimitChanged')(action =>
-        modifyQuery(({ query }) =>
-          limitsEqual(query.limit, action.limit) ? query : { ...query, limit: action.limit }
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current => {
+            const scoped =
+              action.scopeAddress && current.query.originalSoqlStatement
+                ? replaceScopedLimit(current.query.originalSoqlStatement, action.scopeAddress, action.limit)
+                : undefined;
+            return scoped
+              ? publishScopedQuery(current, scoped)
+              : modifyQuery(({ query }) => (limitsEqual(query.limit, action.limit) ? query : { ...query, limit: action.limit }));
+          })
         )
       ),
       AllRowsChanged: Effect.fn('VscodeSoqlBuilderService.dispatchAllRowsChanged')(action =>
