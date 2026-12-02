@@ -17,6 +17,10 @@ const SoqlObjectMetadataSchema = Schema.Struct({
 });
 
 const SoqlBuilderMetadataSchema = Schema.Struct({
+  byObjectName: Schema.Record({
+    key: Schema.String,
+    value: Schema.Struct({ childRelationships: Schema.Array(ChildRelationshipSchema) })
+  }),
   objects: Schema.Array(SoqlObjectMetadataSchema),
   fields: Schema.Array(SObjectFieldSchema),
   childRelationships: Schema.Array(ChildRelationshipSchema),
@@ -191,6 +195,7 @@ export const SoqlLimitSchema = Schema.Union(
 export type SoqlLimit = typeof SoqlLimitSchema.Type;
 
 const SoqlQueryWorkspaceSchema = Schema.Struct({
+  canAddSubquery: Schema.Boolean,
   fields: Schema.Array(Schema.NonEmptyTrimmedString),
   limit: SoqlLimitSchema,
   queryAddress: SoqlScopeAddressSchema,
@@ -239,6 +244,11 @@ const SoqlBuilderQuerySchema = Schema.Struct({
   })
 });
 
+const SoqlSubqueryValidationSchema = Schema.Struct({
+  childSObject: Schema.NonEmptyTrimmedString,
+  parentSObject: Schema.NonEmptyTrimmedString
+});
+
 export type SoqlBuilderQuery = typeof SoqlBuilderQuerySchema.Type;
 
 export const SoqlBuilderStateSchema = Schema.Struct({
@@ -250,7 +260,8 @@ export const SoqlBuilderStateSchema = Schema.Struct({
   isQueryPlanRunning: Schema.Boolean,
   isQueryRunning: Schema.Boolean,
   notificationsDismissed: Schema.Boolean,
-  query: SoqlBuilderQuerySchema
+  query: SoqlBuilderQuerySchema,
+  subqueryValidation: Schema.optional(SoqlSubqueryValidationSchema)
 });
 
 export type SoqlBuilderState = typeof SoqlBuilderStateSchema.Type;
@@ -266,6 +277,11 @@ export const SoqlBuilderActionSchema = Schema.Union(
   }),
   Schema.TaggedStruct('AllFieldsSelected', {}),
   Schema.TaggedStruct('AllFieldsCleared', {}),
+  Schema.TaggedStruct('SubqueryAdded', {
+    childSObject: Schema.NonEmptyTrimmedString,
+    parentSObject: Schema.NonEmptyTrimmedString,
+    scopeAddress: SoqlScopeAddressSchema
+  }),
   Schema.TaggedStruct('WhereConditionUpserted', {
     condition: SoqlWhereConditionSchema,
     andOr: Schema.optional(Schema.Literal('AND', 'OR')),
@@ -373,6 +389,7 @@ export const createInitialSoqlBuilderQuery = (): SoqlBuilderQuery => ({
 
 export const createInitialSoqlBuilderState = (): SoqlBuilderState => ({
   metadata: {
+    byObjectName: {},
     childRelationships: [],
     fields: [],
     objects: []
@@ -383,5 +400,6 @@ export const createInitialSoqlBuilderState = (): SoqlBuilderState => ({
   isQueryPlanRunning: false,
   isQueryRunning: false,
   notificationsDismissed: false,
+  subqueryValidation: undefined,
   query: createInitialSoqlBuilderQuery()
 });
