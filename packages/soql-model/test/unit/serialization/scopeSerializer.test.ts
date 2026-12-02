@@ -86,14 +86,14 @@ FROM Account`);
     expect(spanText(formatted.text, whereSpans[1]!.range.start, whereSpans[1]!.range.end)).toBe("WHERE Name = 'Acme'");
   });
 
-  it('emits a SELECT hit span that includes the clause keyword', () => {
+  it('leaves SELECT to the enclosing query scope while field-list spans cover its items', () => {
     const formatted = serializeScopeFormattedQuery(deserialize('SELECT Id FROM Account'));
     const selectSpans = formatted.spans.filter(
       span => JSON.stringify(span.address) === JSON.stringify([{ clause: 'select' }])
     );
 
     expect(selectSpans).toHaveLength(1);
-    expect(spanText(formatted.text, selectSpans[0]!.range.start, selectSpans[0]!.range.end)).toBe('SELECT\n  Id\n');
+    expect(spanText(formatted.text, selectSpans[0]!.range.start, selectSpans[0]!.range.end)).toBe('  Id\n');
   });
 });
 
@@ -115,6 +115,14 @@ describe('scopeAddressAtOffset', () => {
   it('prefers the more deeply nested scope when spans have equal ranges', () => {
     const address = scopeAddressAtOffset(formatted.spans, formatted.text.indexOf('('));
     expect(JSON.stringify(address)).toBe(JSON.stringify([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]));
+  });
+
+  it('resolves SELECT keywords to their enclosing query scopes', () => {
+    const root = scopeAddressAtOffset(formatted.spans, formatted.text.indexOf('SELECT'));
+    const nested = scopeAddressAtOffset(formatted.spans, formatted.text.indexOf('SELECT', 1));
+
+    expect(root).toEqual([]);
+    expect(nested).toEqual([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]);
   });
 
   it('resolves a top-level field item offset to that item', () => {
