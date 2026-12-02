@@ -208,11 +208,20 @@ describe('VscodeSoqlBuilderService', () => {
     const caseMetadata = {
       ...accountMetadata,
       fields: [{ ...accountMetadata.fields[0], label: 'Case Subject', name: 'Subject' }],
-      name: 'Cases'
+      name: 'Case'
     };
 
     const state = await runWithService(harness.layer, service =>
       Effect.gen(function* () {
+        harness.emit({
+          type: MessageType.SOBJECT_METADATA_RESPONSE,
+          payload: {
+            ...accountMetadata,
+            childRelationships: [{ childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }],
+            name: 'Account'
+          }
+        });
+        yield* Effect.sleep(Duration.millis(10));
         yield* service.dispatch({ _tag: 'ScopeFocused', address: nestedAddress });
         harness.emit({ type: MessageType.SOBJECT_METADATA_RESPONSE, payload: caseMetadata });
         yield* Effect.sleep(Duration.millis(10));
@@ -222,11 +231,11 @@ describe('VscodeSoqlBuilderService', () => {
 
     expect(
       harness.messages.findLast(
-        message => message.type === MessageType.SOBJECT_METADATA_REQUEST && message.payload === 'Cases'
+        message => message.type === MessageType.SOBJECT_METADATA_REQUEST && message.payload === 'Case'
       )
     ).toBeDefined();
     expect(state.metadata.fields.map(field => field.name)).toEqual(['Subject']);
-    expect(state.metadata.selectedObjectName).toBe('Cases');
+    expect(state.metadata.selectedObjectName).toBe('Case');
   });
 
   it('projects a nested field list as the editable scope', () => {
