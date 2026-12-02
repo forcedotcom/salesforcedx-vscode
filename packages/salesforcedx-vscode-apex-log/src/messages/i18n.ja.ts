@@ -32,6 +32,5 @@ export const messages: Partial<Record<MessageKey, string>> = {
   apex_trigger_builtin_templates_label: '組み込みテンプレート',
   apex_trigger_custom_templates_label: 'カスタムテンプレート',
   apex_generate_trigger_success: 'Apex トリガが作成されました',
-  create_script_error: '%s に匿名 Apex スクリプトを作成できませんでした。',
   exec_anon_runtime_unknown: '匿名 Apex の実行中に未処理の例外が発生しました。'
 };

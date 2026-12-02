@@ -30,7 +30,6 @@ export const messages = {
   apex_trigger_builtin_templates_label: 'Built-In Templates',
   apex_trigger_custom_templates_label: 'Custom Templates',
   apex_generate_trigger_success: 'Apex trigger created successfully',
-  create_script_error: 'Could not create the anonymous Apex script at %s.',
   log_get_no_logs: 'No Apex debug logs found',
   log_get_pick_log: 'Select an Apex debug log to open',
   log_get_size_bytes: '%s B',

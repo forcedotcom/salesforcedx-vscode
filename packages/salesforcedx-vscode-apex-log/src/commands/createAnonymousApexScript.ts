@@ -7,11 +7,8 @@
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
-import { isError } from 'effect/Predicate';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { CreateAnonymousApexScriptError } from '../errors/commandErrors';
-import { nls } from '../messages';
 
 const openOneScriptAtATime = Effect.runSync(Effect.makeSemaphore(1)).withPermits(1);
 
@@ -29,7 +26,7 @@ export const createAnonymousApexScriptCommand = Effect.fn('ApexLog.Command.creat
   );
 
   if (!scriptExistsOnDisk && !hasUnsavedEdits(scriptUri)) {
-    yield* createStarterScript(scriptUri);
+    yield* fsService.safeWriteFile(scriptUri, "System.debug('hello, world');\n");
   }
 
   yield* fsService.showTextDocument(scriptUri);
@@ -40,22 +37,3 @@ const isFileNotFound = (cause: Error) =>
 
 const hasUnsavedEdits = (scriptUri: URI) =>
   vscode.workspace.textDocuments.some(document => document.isDirty && document.uri.toString() === scriptUri.toString());
-
-const createStarterScript = Effect.fn('ApexLog.Command.createStarterScript')(function* (scriptUri: URI) {
-  const edit = new vscode.WorkspaceEdit();
-  edit.createFile(scriptUri, {
-    ignoreIfExists: true,
-    contents: new TextEncoder().encode("System.debug('hello, world');\n")
-  });
-
-  const scriptCreationError = (cause?: unknown) =>
-    new CreateAnonymousApexScriptError({
-      message: nls.localize('create_script_error', scriptUri.path),
-      cause: isError(cause) ? cause : undefined
-    });
-
-  yield* Effect.tryPromise({
-    try: () => vscode.workspace.applyEdit(edit),
-    catch: scriptCreationError
-  }).pipe(Effect.filterOrFail(Boolean, () => scriptCreationError()));
-});

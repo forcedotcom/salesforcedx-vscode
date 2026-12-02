@@ -7,14 +7,6 @@
 
 import * as Schema from 'effect/Schema';
 
-export class CreateAnonymousApexScriptError extends Schema.TaggedError<CreateAnonymousApexScriptError>()(
-  'CreateAnonymousApexScriptError',
-  {
-    message: Schema.String,
-    cause: Schema.optional(Schema.instanceOf(Error))
-  }
-) {}
-
 export class LogGetNoLogsError extends Schema.TaggedError<LogGetNoLogsError>()('LogGetNoLogsError', {
   message: Schema.String
 }) {}
