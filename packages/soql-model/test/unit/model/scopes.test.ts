@@ -155,6 +155,20 @@ describe('SoqlScopes', () => {
     expect(updated?.toSoqlSyntax()).toContain('FROM Account');
   });
 
+  it('retains subquery positions when fields before and after them change', () => {
+    const query = deserialize('SELECT Id, (SELECT Subject FROM Cases), Name FROM Account', {
+      preserveNestedSelectExpressions: true
+    });
+    const fields = [
+      new FieldSelectionImpl(new FieldRefImpl('AccountNumber')),
+      new FieldSelectionImpl(new FieldRefImpl('Industry'))
+    ];
+    const updated = SoqlScopes.replaceFieldSelections(query, [], fields);
+
+    expect(updated?.toSoqlSyntax()).toContain('SELECT AccountNumber, ( SELECT Subject');
+    expect(updated?.toSoqlSyntax()).toContain('FROM Cases ), Industry');
+  });
+
   it('replaces FROM at a nested query scope without changing its other clauses', () => {
     const query = deserialize('SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account', {
       preserveNestedSelectExpressions: true
