@@ -6,18 +6,13 @@
  */
 
 import type { DrivableVscodeExtension } from './schemas';
-import * as Command from '@effect/platform/Command';
-import * as CommandExecutor from '@effect/platform/CommandExecutor';
 import * as FileSystem from '@effect/platform/FileSystem';
 import * as Path from '@effect/platform/Path';
-import * as NodeCommandExecutor from '@effect/platform-node/NodeCommandExecutor';
-import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import { prepareVsixExtensions } from '@salesforce/playwright-vscode-ext';
+import { execAsync, prepareVsixExtensions } from '@salesforce/playwright-vscode-ext';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
-import * as Stream from 'effect/Stream';
 import { DRIVABLE_VSCODE_EXTENSION_DIRS } from './constants';
 import { DrivableVscodeExtensionError } from './errors';
 
@@ -30,15 +25,10 @@ const decodeExtensionPackage = Schema.decodeUnknown(Schema.parseJson(RequiredExt
 
 export class ExtensionService extends Effect.Service<ExtensionService>()('DrivableVscode/ExtensionService', {
   accessors: true,
-  dependencies: [
-    Layer.service(FileSystem.FileSystem),
-    Layer.service(Path.Path),
-    NodeCommandExecutor.layer.pipe(Layer.provide(NodeFileSystem.layer))
-  ],
+  dependencies: [Layer.service(FileSystem.FileSystem), Layer.service(Path.Path)],
   effect: Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const commandExecutor = yield* CommandExecutor.CommandExecutor;
     const resolveDevExtension = Effect.fn('ExtensionService.resolveDevExtension')(function* (
       repoRoot: string,
       directory: string
@@ -71,46 +61,16 @@ export class ExtensionService extends Effect.Service<ExtensionService>()('Drivab
       repoRoot: string,
       vscodeExecutable: string
     ) {
-      const process = yield* Command.make('npm', 'run', 'vscode:package').pipe(
-        Command.workingDirectory(repoRoot),
-        commandExecutor.start,
-        Effect.mapError(
-          cause =>
-            new DrivableVscodeExtensionError({
-              message: 'Failed to prepare canonical VSIX extensions',
-              cause: getErrorMessage(cause)
-            })
-        )
-      );
-      const output = yield* Effect.all(
-        {
-          stdout: process.stdout.pipe(Stream.decodeText(), Stream.mkString),
-          stderr: process.stderr.pipe(Stream.decodeText(), Stream.mkString),
-          status: process.exitCode
-        },
-        { concurrency: 'unbounded' }
-      ).pipe(
-        Effect.mapError(
-          cause =>
-            new DrivableVscodeExtensionError({
-              message: 'Failed to prepare canonical VSIX extensions',
-              cause: getErrorMessage(cause)
-            })
-        )
-      );
-      if (output.status !== 0) {
-        return yield* new DrivableVscodeExtensionError({
-          message: 'Failed to prepare canonical VSIX extensions',
-          cause: `npm run vscode:package exited ${output.status}: ${output.stdout}\n${output.stderr}`
-        });
-      }
       const prepared = yield* Effect.tryPromise({
-        try: () =>
-          prepareVsixExtensions({
+        try: async signal => {
+          await execAsync('npm run vscode:package', { cwd: repoRoot, signal, maxBuffer: Infinity });
+          signal.throwIfAborted();
+          return await prepareVsixExtensions({
             repoRoot,
             packageDirs: [...DRIVABLE_VSCODE_EXTENSION_DIRS],
             vscodeExecutable
-          }),
+          });
+        },
         catch: cause =>
           new DrivableVscodeExtensionError({
             message: 'Failed to prepare canonical VSIX extensions',
@@ -134,7 +94,7 @@ export class ExtensionService extends Effect.Service<ExtensionService>()('Drivab
             }) satisfies DrivableVscodeExtension
         )
       };
-    }, Effect.scoped);
+    });
     return { resolveDev, resolveVsix };
   })
 }) {}

@@ -9,8 +9,9 @@ import { AuthInfo } from '@salesforce/core';
 import type * as SalesforceCore from '@salesforce/core';
 import * as Command from '@effect/platform/Command';
 import { ExitCode } from '@effect/platform/CommandExecutor';
+import * as Effect from 'effect/Effect';
 import { getOrgAuthFields } from '../../../src/orgs/shared';
-import { runCommand } from '../../../src/utils/platform';
+import { executeCommand } from '../../../src/utils/platform';
 import type * as Platform from '../../../src/utils/platform';
 
 vi.mock('@salesforce/core', async () => ({
@@ -20,12 +21,12 @@ vi.mock('@salesforce/core', async () => ({
 
 vi.mock('../../../src/utils/platform', async importOriginal => ({
   ...(await importOriginal<typeof Platform>()),
-  runCommand: vi.fn()
+  executeCommand: vi.fn()
 }));
 
 beforeEach(() => {
-  vi.mocked(runCommand).mockImplementation(command =>
-    Promise.resolve({
+  vi.mocked(executeCommand).mockImplementation(command =>
+    Effect.succeed({
       status: ExitCode(0),
       stdout: JSON.stringify(
         Command.flatten(command)[0].command.includes('show-access-token')
@@ -83,8 +84,8 @@ it.each([
 );
 
 it('reports a missing access token when the CLI returns a null result', async () => {
-  vi.mocked(runCommand).mockImplementation(command =>
-    Promise.resolve({
+  vi.mocked(executeCommand).mockImplementation(command =>
+    Effect.succeed({
       status: ExitCode(0),
       stdout: JSON.stringify(
         Command.flatten(command)[0].command.includes('show-access-token')
@@ -120,19 +121,21 @@ it('reports the CLI user id in session context when AuthInfo has no user id', as
 });
 
 it('rejects a deleted existing org before reading its access token', async () => {
-  vi.mocked(runCommand).mockResolvedValue({
-    status: ExitCode(0),
-    stdout: JSON.stringify({
-      result: {
-        username: 'test@example.com',
-        instanceUrl: 'https://example.my.salesforce.com',
-        apiVersion: '68.0',
-        status: 'Deleted'
-      }
-    }),
-    stderr: ''
-  });
+  vi.mocked(executeCommand).mockReturnValue(
+    Effect.succeed({
+      status: ExitCode(0),
+      stdout: JSON.stringify({
+        result: {
+          username: 'test@example.com',
+          instanceUrl: 'https://example.my.salesforce.com',
+          apiVersion: '68.0',
+          status: 'Deleted'
+        }
+      }),
+      stderr: ''
+    })
+  );
 
   await expect(getOrgAuthFields('testOrg')).rejects.toThrow('Org testOrg is deleted.');
-  expect(runCommand).toHaveBeenCalledOnce();
+  expect(executeCommand).toHaveBeenCalledOnce();
 });

@@ -14,29 +14,21 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as os from 'node:os';
 import { getEnvironmentVariable } from '../utils/environment';
-import { CommandExecutionError, fileSystem, path, runCommand, runFileSystem } from '../utils/platform';
+import { executeCommand, fileSystem, path, runFileSystem } from '../utils/platform';
 
 /** Shell-command compatibility boundary for existing Playwright setup callers. */
-export const execAsync = async (command: string, options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) => {
+export const execAsync = async (
+  command: string,
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; maxBuffer?: number } = {}
+) => {
   const shellCommand = Command.make(command).pipe(Command.runInShell(true));
-  const output = await runCommand(
+  const output = await executeCommand(
     shellCommand.pipe(
       cmd => (options.cwd === undefined ? cmd : Command.workingDirectory(cmd, options.cwd)),
-      Command.env(
-        Object.fromEntries(
-          Object.entries(options.env ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined)
-        )
-      )
-    )
-  );
-  if (output.status !== 0) {
-    throw new CommandExecutionError({
-      message: `Command failed: ${command}\n${output.stderr}`,
-      code: output.status,
-      stdout: output.stdout,
-      stderr: output.stderr
-    });
-  }
+      Command.env(options.env ?? {})
+    ),
+    options.maxBuffer
+  ).pipe(effect => runFileSystem(effect, options.signal));
   return { stdout: output.stdout, stderr: output.stderr };
 };
 export const env = { ...process.env, NO_COLOR: '1' };

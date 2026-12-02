@@ -19,7 +19,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Either from 'effect/Either';
 import { getEnvironmentVariable } from '../utils/environment';
-import { collectCommandOutput, CommandExecutionError } from '../utils/platform';
+import { executeCommand, CommandExecutionError } from '../utils/platform';
 
 /** Runs argv without shell interpolation. Returns stdout; rejects on non-zero exit. */
 export type CommandRunner = (file: string, args: readonly string[]) => string | Promise<string>;
@@ -75,20 +75,9 @@ export const withTimeoutRetry = <T>(attempt: () => T | Promise<T>): Promise<T> =
 
 export const runWithTimeout = (command: Command.Command): Promise<string> => {
   const timeoutMs = runnerTimeoutMs();
-  return collectCommandOutput(command)
+  return executeCommand(command)
     .pipe(
-      Effect.flatMap(({ stdout, stderr, status }) =>
-        status === 0
-          ? Effect.succeed(stdout)
-          : new CommandExecutionError({
-              message: `Command failed: ${Command.flatten(command)
-                .map(c => [c.command, ...c.args].join(' '))
-                .join(' | ')}\n${stderr}`,
-              code: status,
-              stdout,
-              stderr
-            })
-      ),
+      Effect.map(({ stdout }) => stdout),
       Effect.timeoutFail({
         duration: timeoutMs === 0 ? Duration.infinity : Duration.millis(timeoutMs),
         onTimeout: () => new CommandExecutionError({ message: 'Command timed out', code: 'ETIMEDOUT' })

@@ -31,25 +31,31 @@ export const commandFailed = (executable: string, args: readonly string[], exitC
 
 export const commandOutput = Effect.fn('commandOutput')(function* ({
   executable,
-  args
+  args,
+  env = {},
+  maxBuffer = Infinity
 }: {
   readonly executable: string;
   readonly args: readonly string[];
+  readonly env?: Record<string, string | undefined>;
+  readonly maxBuffer?: number;
 }) {
-  const [exitCode, stdout, stderr] = yield* Command.make(executable, ...args).pipe(
-    Command.start,
-    Effect.flatMap(process =>
-      Effect.all(
-        [
-          process.exitCode,
-          Stream.decodeText(process.stdout).pipe(Stream.mkString),
-          Stream.decodeText(process.stderr).pipe(Stream.mkString)
-        ],
-        { concurrency: 'unbounded' }
-      )
-    ),
-    Effect.scoped
+  const process = yield* Command.make(executable, ...args).pipe(Command.env(env), Command.start);
+  const readOutput = (output: typeof process.stdout) =>
+    output.pipe(
+      Stream.mapAccumEffect(0, (size, chunk) => {
+        const nextSize = size + chunk.byteLength;
+        return nextSize > maxBuffer
+          ? commandFailed(executable, args, 1, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+          : Effect.succeed([nextSize, chunk] as const);
+      }),
+      Stream.decodeText(),
+      Stream.mkString
+    );
+  const [exitCode, stdout, stderr] = yield* Effect.all(
+    [process.exitCode, readOutput(process.stdout), readOutput(process.stderr)],
+    { concurrency: 'unbounded' }
   );
   if (exitCode !== 0) return yield* commandFailed(executable, args, Number(exitCode), stderr);
   return { stdout, stderr };
-});
+}, Effect.scoped);
