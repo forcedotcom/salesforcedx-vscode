@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { FieldRefImpl, FieldSelectionImpl, SelectExprsImpl, SoqlScopes, type Scope } from '../../../src';
+import { FieldRefImpl, FieldSelectionImpl, FromImpl, SelectExprsImpl, SoqlScopes, type Scope } from '../../../src';
 import { deserialize } from '../../../src/serialization/deserializer';
 
 const kindsAt = (scopes: readonly Scope[]): string[] => scopes.map(scope => scope.kind);
@@ -140,6 +140,22 @@ describe('SoqlScopes', () => {
     expect(updated?.toSoqlSyntax()).toContain('SELECT Id, ( SELECT Id, Status');
     expect(updated?.toSoqlSyntax()).toContain('FROM Case');
     expect(updated?.toSoqlSyntax()).toContain("WHERE Status = 'New' )");
+    expect(updated?.toSoqlSyntax()).toContain('FROM Account');
+  });
+
+  it('replaces FROM at a nested query scope without changing its other clauses', () => {
+    const query = deserialize('SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account', {
+      preserveNestedSelectExpressions: true
+    });
+    const updated = SoqlScopes.replaceFrom(
+      query,
+      [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+      new FromImpl('Opportunities')
+    );
+
+    expect(updated?.toSoqlSyntax()).toContain('SELECT Id, ( SELECT Subject');
+    expect(updated?.toSoqlSyntax()).toContain('FROM Opportunities');
+    expect(updated?.toSoqlSyntax()).toContain('WHERE IsClosed = false');
     expect(updated?.toSoqlSyntax()).toContain('FROM Account');
   });
 });

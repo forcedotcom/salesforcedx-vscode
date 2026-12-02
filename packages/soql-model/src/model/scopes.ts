@@ -334,6 +334,13 @@ const replaceSelect = (query: Query, address: ScopeAddress, select: Select): Que
   return replaceQuery(query, address, cloneWith(target.query, { select }));
 };
 
+/** Replaces the FROM clause at a query scope without changing its other clauses. */
+const replaceFrom = (query: Query, address: ScopeAddress, from: From): Query | undefined => {
+  const target = resolveQueryTarget(query, address);
+  if (!target || target.target !== target.query) return undefined;
+  return replaceQuery(query, address, cloneWith(target.query, { from }));
+};
+
 export const SoqlScopes = {
   collectScopes,
   scopeAt,
@@ -342,6 +349,7 @@ export const SoqlScopes = {
   editableContainer,
   replaceQuery,
   replaceSelect,
+  replaceFrom,
   parentAddress,
   addressesEqual
 } as const;
