@@ -226,7 +226,7 @@ export type { WorkerFixtures, TestFixtures } from './fixtures/desktopFixtureType
 export { createHeadlessServer, setupSignalHandlers } from './web/createHeadlessServer';
 
 // Apex helpers
-export { createAndOpenApexScript } from './utils/apexScript';
+export { openAnonymousApexScript } from './utils/apexScript';
 
 // Config factories
 export { createWebConfig } from './config/createWebConfig';

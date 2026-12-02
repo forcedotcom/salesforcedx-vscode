@@ -38,13 +38,19 @@ const executeAnonymous = Effect.fn('ApexLog.ExecuteAnonymous.executeAnonymous')(
     });
   }
 
+  const revealOutput = logBody === undefined;
   yield* api.services.ExecuteAnonymousService.reportExecResult(
     result,
     context.documentUri,
     context.selectionRange?.startLine,
-    logBody
+    logBody,
+    { revealOutput }
   );
-  const logUri = yield* saveExecResult(context.text, result, logBody, logId);
+  const logUri = yield* saveExecResult(context.text, result, logBody, logId).pipe(
+    Effect.tapError(() =>
+      revealOutput ? Effect.void : Effect.flatMap(api.services.ChannelService, channel => channel.showChannel)
+    )
+  );
   return { result, logUri };
 });
 
@@ -62,26 +68,39 @@ export const executeAnonymousCommand = Effect.fn('ApexLog.Command.executeAnonymo
   yield* api.services.EditorService.getActiveEditorContext(selectionOnly).pipe(
     Effect.flatMap(executeAnonymous),
     promptService.withProgress({ command, title: nls.localize('exec_anon_progress_title'), cancellable: false }),
-    Effect.tap(({ result, logUri }) => {
-      const openLogActions = Option.match(logUri, {
-        onNone: () => [],
-        onSome: uri => [
-          {
-            label: nls.localize('open_log'),
-            run: () =>
-              getRuntime()
-                .runPromise(api.services.FsService.showTextDocument(uri))
-                .then(() => undefined)
-          }
-        ]
-      });
-      return result.success
-        ? notificationMode.showSuccessNotification(command, nls.localize('exec_anon_success'), false, openLogActions)
-        : notificationMode.showErrorWithActions(
-            result.exceptionMessage ?? nls.localize('exec_anon_runtime_unknown'),
-            openLogActions
-          );
-    }),
+    Effect.tap(({ result, logUri }) =>
+      Effect.gen(function* () {
+        const logUriForToast = Option.isSome(logUri)
+          ? yield* api.services.FsService.showTextDocument(logUri.value, { preview: false }).pipe(
+              Effect.as(Option.none()),
+              Effect.catchAll(error =>
+                Effect.logWarning('Failed to open anonymous Apex log', error).pipe(
+                  Effect.andThen(Effect.flatMap(api.services.ChannelService, channel => channel.showChannel)),
+                  Effect.as(logUri)
+                )
+              )
+            )
+          : logUri;
+        const openLogActions = Option.match(logUriForToast, {
+          onNone: () => [],
+          onSome: uri => [
+            {
+              label: nls.localize('open_log'),
+              run: () =>
+                getRuntime()
+                  .runPromise(api.services.FsService.showTextDocument(uri))
+                  .then(() => undefined)
+            }
+          ]
+        });
+        return yield* result.success
+          ? notificationMode.showSuccessNotification(command, nls.localize('exec_anon_success'), false, openLogActions)
+          : notificationMode.showErrorWithActions(
+              result.exceptionMessage ?? nls.localize('exec_anon_runtime_unknown'),
+              openLogActions
+            );
+      })
+    ),
     Effect.map(({ logUri }) => logUri)
   );
 });

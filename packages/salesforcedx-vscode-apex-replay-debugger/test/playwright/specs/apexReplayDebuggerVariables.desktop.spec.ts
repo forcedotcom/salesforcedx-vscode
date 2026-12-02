@@ -6,7 +6,6 @@
  */
 import { expect } from '@playwright/test';
 import {
-  createAndOpenApexScript,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
@@ -17,6 +16,7 @@ import {
   focusMonacoInput,
   getCallStackRows,
   getVariableRow,
+  openAnonymousApexScript,
   openFileByName,
   openVariablesView,
   resetContainerWorkbench,
@@ -75,7 +75,6 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
   const networkErrors = setupNetworkMonitoring(page);
 
   const className = isContainer ? `NestedRelExample_${Date.now().toString(36)}` : 'NestedRelExample';
-  const scriptName = isContainer ? `RunNested_${Date.now().toString(36)}` : 'RunNested';
 
   await test.step('setup with NestedRelExample', async () => {
     if (!isContainer) {
@@ -97,7 +96,7 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
   // explicit Apex_code=Finest debugging header (full VARIABLE_ASSIGNMENT detail), writes the log, and
   // launches replay in one command — no trace flag or debug-level setup in the org needed.
   await test.step('create an anon script that invokes the class .build()', async () => {
-    await createAndOpenApexScript(page, { name: scriptName, content: `${className}.build();` });
+    await openAnonymousApexScript(page, `${className}.build();`);
   });
 
   await test.step('set breakpoint on the System.debug line in the class', async () => {
@@ -125,7 +124,7 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('launch replay via the anon script and pause at the breakpoint', async () => {
-      await openFileByName(page, `${scriptName}.apex`);
+      await openFileByName(page, 'anonymous.apex');
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
       // Replay pauses on entry first (debug toolbar appears)
       await expect(page.locator('.debug-toolbar')).toBeVisible({ timeout: 60_000 });
