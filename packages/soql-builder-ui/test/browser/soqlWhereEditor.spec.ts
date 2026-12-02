@@ -175,7 +175,10 @@ test('saves NOT on the first predicate without dropping its sibling predicates',
   });
 
   const editor = whereEditor(page);
-  await editor.getByRole('button', { name: 'NOT' }).first().click();
+  const negation = editor.getByRole('button', { name: 'NOT' }).first();
+  await negation.click();
+  await expect(negation).toHaveAttribute('aria-pressed', 'true');
+  await expect(negation).toHaveClass(/where-negation-active/);
   await expect(editor.getByRole('button', { name: 'Save Filter' })).toBeEnabled();
   await editor.getByRole('button', { name: 'Save Filter' }).click();
   await expect
