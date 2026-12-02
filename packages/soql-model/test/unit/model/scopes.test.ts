@@ -169,6 +169,15 @@ describe('SoqlScopes', () => {
     expect(updated?.toSoqlSyntax()).toContain('FROM Cases ), Industry');
   });
 
+  it('appends a child subquery with Id as its initial field', () => {
+    const query = deserialize('SELECT Id FROM Account');
+    const updated = SoqlScopes.appendSubquery(query, [], 'Cases');
+
+    expect(updated?.toSoqlSyntax()).toContain('SELECT Id, ( SELECT Id');
+    expect(updated?.toSoqlSyntax()).toContain('FROM Cases )');
+    expect(SoqlScopes.collectScopes(updated!).some(scope => scope.kind === 'subquery')).toBe(true);
+  });
+
   it('replaces FROM at a nested query scope without changing its other clauses', () => {
     const query = deserialize('SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account', {
       preserveNestedSelectExpressions: true
