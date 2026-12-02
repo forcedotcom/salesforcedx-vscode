@@ -10,7 +10,6 @@ import { ExtensionProviderService, getJsonCandidate, identifyJsonTypeInString } 
 import { path } from '@salesforce/effect-ext-utils/path';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import { isNotUndefined } from 'effect/Predicate';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { ApexClassOASGatherContextResponse } from 'salesforcedx-vscode-apex';
 import * as vscode from 'vscode';
@@ -250,16 +249,6 @@ export const diagnoseIneligibility = (context: ApexClassOASGatherContextResponse
 
   // No qualifying annotations at all.
   return 'it has no methods annotated for OpenAPI generation. Annotate a class with @RestResource plus HTTP-verb methods (@HttpGet, @HttpPost, ...), or annotate methods with @AuraEnabled.';
-};
-
-/**
- * Validates if a registration provider type is one of the allowed values.
- * @param {string | undefined} providerType - The provider type to validate.
- * @returns {boolean} - True if the provider type is valid, false otherwise.
- */
-export const isValidRegistrationProviderType = (providerType: string | undefined): boolean => {
-  const validProviderTypes = ['Custom', 'ApexRest', 'AuraEnabled'];
-  return isNotUndefined(providerType) && validProviderTypes.includes(providerType);
 };
 
 /**

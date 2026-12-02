@@ -91,6 +91,7 @@ const fixture = () => ({
   readCount: 0,
   external: 'success',
   status: 'success',
+  statusContext: 'external-status',
   runs: [run(10), run(20, testingTarget.workflow, 'apexTestingE2E.yml')],
   artifacts: [
     artifact(1, 'playwright-report-apex-log-web'),
@@ -150,7 +151,7 @@ const withGitHub = async <A, E>(state: ReturnType<typeof fixture>, program: Effe
       if (path.endsWith('/pulls/8497/commits')) return state.commitShas.map(sha => ({ sha }));
       if (path.endsWith('/pulls/8497/files')) return state.changedFiles.map(filename => ({ filename }));
       if (path.endsWith('/commits/head/pulls') || path.endsWith('/commits/old/pulls')) return [{ number: 8497 }];
-      if (path.endsWith('/status')) return { statuses: [{ id: 1, context: 'external-status', state: state.status }] };
+      if (path.endsWith('/status')) return { statuses: [{ id: 1, context: state.statusContext, state: state.status }] };
       if (path.endsWith('/check-runs'))
         return {
           total_count: 1,
@@ -297,6 +298,27 @@ test('one all-green batch contains both #8497 targets and successful matrix lane
   assert.match(state.body, /runApexTestsCommandPalette\.headless\.spec\.ts/);
   for (const lane of ['org-wide', 'class-scoped', 'ride-along']) assert.ok(state.body.includes(`e2e-web (${lane})`));
   assert.ok(state.body.endsWith(videosEnd));
+});
+
+test('Snyk commit statuses do not block video publication', async () => {
+  for (const context of ['security/snyk (Salesforce OSS )', 'license/snyk (Salesforce OSS )']) {
+    for (const outcome of ['failure', 'error', 'pending']) {
+      const state = fixture();
+      state.statusContext = context;
+      state.status = outcome;
+      await update(state);
+      assert.equal(state.publishes.length, 1);
+    }
+  }
+});
+
+test('ignoring Snyk commit statuses does not ignore other failing checks', async () => {
+  const state = fixture();
+  state.statusContext = 'security/snyk (Salesforce OSS )';
+  state.status = 'failure';
+  state.external = 'failure';
+  await update(state);
+  assert.equal(state.publishes.length, 0);
 });
 
 test('falls back to the newest earlier PR commit that has the target video', async () => {

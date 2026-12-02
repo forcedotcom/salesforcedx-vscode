@@ -28,6 +28,10 @@ export const soqlBuilderElementStyles = css`
     gap: 16px;
   }
 
+  .form-container {
+    min-width: 0;
+  }
+
   .control {
     display: grid;
     gap: 6px;
@@ -107,6 +111,25 @@ export const soqlBuilderElementStyles = css`
     min-width: 0;
   }
 
+  .actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    grid-column: 1 / -1;
+  }
+
+  .action-progress {
+    align-items: center;
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  vscode-progress-ring {
+    height: 1em;
+    width: 1em;
+  }
+
   pre {
     background: var(--vscode-textCodeBlock-background, rgba(10, 10, 10, 0.4));
     border: 1px solid var(--vscode-widget-border, transparent);
@@ -124,6 +147,21 @@ export const soqlBuilderElementStyles = css`
     border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500);
     color: var(--vscode-inputValidation-warningForeground, inherit);
     padding: 10px;
+  }
+
+  .notification {
+    max-width: 640px;
+    padding: 12px;
+  }
+
+  .notification p,
+  .notification ol {
+    margin: 0 0 12px;
+  }
+
+  .info {
+    background: var(--vscode-activityBarBadge-background, #007acc);
+    color: var(--vscode-activityBarBadge-foreground, #fff);
   }
 
   @media (max-width: 750px) {

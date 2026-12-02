@@ -31,30 +31,32 @@ test.beforeEach(async ({ page }) => {
 // re-fetches extension bundles from the dev web server — a source of flakiness unrelated to
 // what this test verifies (workspaceState persistence across extension deactivate/reactivate).
 // Desktop (Electron) reloads reliably, so it covers the persistence behavior without that risk.
-test('Org Browser - filter toggles: filter state persists across reload', async ({ page }) => {
+test('Org Browser - filter toggles: filter state persists across reload', async ({ page, recordFlow }) => {
   const orgBrowserPage = new OrgBrowserPage(page);
 
-  await test.step('open Org Browser', async () => {
-    await orgBrowserPage.openOrgBrowser();
-  });
+  await recordFlow('persist-filters', async () => {
+    await test.step('open Org Browser', async () => {
+      await orgBrowserPage.openOrgBrowser();
+    });
 
-  await test.step('toggle showLocal OFF', async () => {
-    const hideLocalButton = page.locator('[aria-label="Hide Local Types"]').first();
-    await expect(hideLocalButton).toBeVisible({ timeout: 10_000 });
-    await hideLocalButton.click();
-    const showLocalButton = page.locator('[aria-label="Show Local Types"]').first();
-    await expect(showLocalButton).toBeVisible({ timeout: 10_000 });
-  });
+    await test.step('toggle showLocal OFF', async () => {
+      const hideLocalButton = page.locator('[aria-label="Hide Local Types"]').first();
+      await expect(hideLocalButton).toBeVisible({ timeout: 10_000 });
+      await hideLocalButton.click();
+      const showLocalButton = page.locator('[aria-label="Show Local Types"]').first();
+      await expect(showLocalButton).toBeVisible({ timeout: 10_000 });
+    });
 
-  await test.step('reload window', async () => {
-    await reloadWindow(page);
-    await waitForVSCodeWorkbench(page);
-  });
+    await test.step('reload window', async () => {
+      await reloadWindow(page);
+      await waitForVSCodeWorkbench(page);
+    });
 
-  await test.step('verify showLocal remains OFF after reload', async () => {
-    const orgBrowserPageAfter = new OrgBrowserPage(page);
-    await orgBrowserPageAfter.openOrgBrowser();
-    const showLocalButton = page.locator('[aria-label="Show Local Types"]').first();
-    await expect(showLocalButton).toBeVisible({ timeout: 15_000 });
+    await test.step('verify showLocal remains OFF after reload', async () => {
+      const orgBrowserPageAfter = new OrgBrowserPage(page);
+      await orgBrowserPageAfter.openOrgBrowser();
+      const showLocalButton = page.locator('[aria-label="Show Local Types"]').first();
+      await expect(showLocalButton).toBeVisible({ timeout: 15_000 });
+    });
   });
 });

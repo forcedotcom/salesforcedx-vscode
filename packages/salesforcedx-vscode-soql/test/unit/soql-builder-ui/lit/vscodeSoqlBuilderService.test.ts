@@ -450,6 +450,8 @@ describe('VscodeSoqlBuilderService', () => {
     await runWithService(harness.layer, service =>
       Effect.gen(function* () {
         yield* service.dispatch({ _tag: 'RunQueryRequested' });
+        yield* service.dispatch({ _tag: 'RunQueryRequested' });
+        yield* service.dispatch({ _tag: 'QueryPlanRequested' });
         yield* service.dispatch({ _tag: 'QueryPlanRequested' });
 
         const running = yield* service.initialState;
@@ -465,6 +467,9 @@ describe('VscodeSoqlBuilderService', () => {
         expect(completed.isQueryPlanRunning).toBe(false);
       })
     );
+
+    expect(harness.messages.filter(message => message.type === MessageType.RUN_SOQL_QUERY)).toHaveLength(1);
+    expect(harness.messages.filter(message => message.type === MessageType.GET_QUERY_PLAN)).toHaveLength(1);
   });
 
   it('runs the message-listener finalizer when its scoped layer closes', async () => {
