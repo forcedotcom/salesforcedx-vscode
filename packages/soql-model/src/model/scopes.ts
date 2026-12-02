@@ -335,7 +335,7 @@ const replaceSelect = (query: Query, address: ScopeAddress, select: Select): Que
   return replaceQuery(query, address, cloneWith(target.query, { select }));
 };
 
-/** Replaces direct field selections while retaining subqueries and other non-field select expressions. */
+/** Replaces direct field selections in place while retaining the position of subqueries and other expressions. */
 const replaceFieldSelections = (
   query: Query,
   address: ScopeAddress,
@@ -344,8 +344,19 @@ const replaceFieldSelections = (
   const target = resolveQueryTarget(query, address);
   const select = target?.query.select;
   if (!target || target.target !== target.query || !select || !isSelectExprs(select)) return undefined;
-  const nonFields = select.selectExpressions.filter(expression => expression.kind !== 'fieldSelection');
-  return replaceSelect(query, address, cloneWith(select, { selectExpressions: [...fields, ...nonFields] }));
+  const fieldSelections = select.selectExpressions.filter(expression => expression.kind === 'fieldSelection');
+  const selectExpressions = select.selectExpressions.flatMap(expression =>
+    expression.kind === 'fieldSelection'
+      ? fields[fieldSelections.indexOf(expression)]
+        ? [fields[fieldSelections.indexOf(expression)]!]
+        : []
+      : [expression]
+  );
+  return replaceSelect(
+    query,
+    address,
+    cloneWith(select, { selectExpressions: [...selectExpressions, ...fields.slice(fieldSelections.length)] })
+  );
 };
 
 /** Replaces the FROM clause at a query scope without changing its other clauses. */
