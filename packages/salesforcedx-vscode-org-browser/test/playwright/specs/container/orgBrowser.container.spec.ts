@@ -18,7 +18,6 @@ import { expect } from '@playwright/test';
 import {
   closeWelcomeTabs,
   ensureSecondarySideBarHidden,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors
@@ -26,7 +25,7 @@ import {
 import { OrgBrowserPage } from '../../pages/orgBrowserPage';
 import { containerTest as test } from '../../fixtures/containerFixtures';
 
-test('Org Browser (Code Builder): lists org metadata types', async ({ page }) => {
+test('Org Browser (Code Builder): lists org metadata types', async ({ page, recordFlow }) => {
   test.setTimeout(3 * 60 * 1000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -38,16 +37,17 @@ test('Org Browser (Code Builder): lists org metadata types', async ({ page }) =>
     await ensureSecondarySideBarHidden(page);
   });
 
-  await test.step('open the Org Browser (asserts the org describe loaded ≥5 types)', async () => {
-    await orgBrowserPage.openOrgBrowser();
-  });
+  await recordFlow('browse-types', async () => {
+    await test.step('open the Org Browser (asserts the org describe loaded ≥5 types)', async () => {
+      await orgBrowserPage.openOrgBrowser();
+    });
 
-  await test.step('a universal metadata type resolves at the tree root', async () => {
-    const apexClassType = await orgBrowserPage.findMetadataType('ApexClass');
-    await expect(apexClassType).toHaveRole('treeitem');
-    await expect(apexClassType).toHaveAttribute('aria-level', '1');
-    await saveScreenshot(page, 'orgBrowser.container.01-types-loaded.png');
-  });
+    await test.step('a universal metadata type resolves at the tree root', async () => {
+      const apexClassType = await orgBrowserPage.findMetadataType('ApexClass');
+      await expect(apexClassType).toHaveRole('treeitem');
+      await expect(apexClassType).toHaveAttribute('aria-level', '1');
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });
