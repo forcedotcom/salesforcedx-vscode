@@ -8,7 +8,7 @@
 import { expect, test } from '@playwright/test';
 import { builder, mountBuilder } from './helpers.js';
 
-test('renders model-derived scopes and focuses the selected scope', async ({ page }) => {
+test('renders a model-derived scope highlight and supports keyboard scope focus', async ({ page }) => {
   await mountBuilder(page, {
     query: {
       scopeNavigation: {
@@ -34,21 +34,80 @@ test('renders model-derived scopes and focuses the selected scope', async ({ pag
     }
   });
 
-  const navigation = builder(page).getByRole('status', { name: 'Editor Scope' });
-  const fragments = navigation.locator('.scope-fragment');
-  await expect(fragments).toHaveCount(3);
-  await expect(navigation.getByRole('button')).toHaveCount(0);
-  await Promise.all(
-    [0, 1, 2].flatMap(index => [
-      expect(fragments.nth(index)).toHaveAttribute('aria-current', 'true'),
-      expect(fragments.nth(index)).toHaveAttribute('data-focused-scope-kind', 'query')
-    ])
-  );
-  await fragments.first().click();
+  const navigation = builder(page).locator('.scope-navigator');
+  const preview = navigation.getByTestId('query-preview');
+  await expect(preview).toHaveText('abc');
+  await expect(preview.locator('.scope-highlight')).toHaveCount(1);
+  await expect(preview.locator('.scope-highlight')).toHaveAttribute('data-focused-scope-kind', 'query');
+  await preview.focus();
+  await page.keyboard.press('ArrowRight');
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({
       _tag: 'ScopeFocused',
-      address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]
+      address: [{ clause: 'select' }]
     });
+});
+
+test('focuses the smallest scope at the clicked text offset', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        text: 'abc',
+        spans: [
+          { address: [], kind: 'query', range: { start: 0, end: 3 } },
+          { address: [{ clause: 'select' }], kind: 'fieldList', range: { start: 0, end: 3 } },
+          { address: [{ clause: 'select' }, { selectItem: 1 }], kind: 'selectItem', range: { start: 0, end: 2 } },
+          {
+            address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+            kind: 'subquery',
+            range: { start: 0, end: 1 }
+          }
+        ],
+        scopes: []
+      }
+    }
+  });
+
+  const point = await builder(page).evaluate(host => {
+    const preview = host.shadowRoot?.querySelector('[data-testid="query-preview"]');
+    const text = [...(preview?.childNodes ?? [])].find(
+      node => node.nodeType === Node.TEXT_NODE && node.textContent?.includes('abc')
+    );
+    if (text === undefined) throw new Error('Expected navigator text node');
+    const range = document.createRange();
+    range.setStart(text, 2);
+    range.setEnd(text, 3);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y);
+
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({
+      _tag: 'ScopeFocused',
+      address: [{ clause: 'select' }, { selectItem: 1 }]
+    });
+});
+
+test('uses the smallest duplicate span as the scope highlight', async ({ page }) => {
+  const subqueryAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        focusedAddress: [...subqueryAddress],
+        text: '(ab)',
+        spans: [
+          { address: [...subqueryAddress], kind: 'subquery', range: { start: 0, end: 4 } },
+          { address: [...subqueryAddress], kind: 'subquery', range: { start: 1, end: 3 } }
+        ],
+        scopes: []
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await expect(preview).toHaveText('(ab)');
+  await expect(preview.locator('.scope-highlight')).toHaveText('ab');
 });
