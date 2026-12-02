@@ -273,7 +273,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           const current = yield* SubscriptionRef.get(state);
           if (response.payload === current.query.originalSoqlStatement) return;
 
-          const query = yield* parseExternalQuery(response.payload);
+          const focusedAddress =
+            current.query.scopeNavigation.queryWorkspace?.queryAddress ?? current.query.scopeNavigation.focusedAddress;
+          const query = yield* tryQueryOperation(() => parseSoqlBuilderQuery(response.payload, focusedAddress));
           const objectChanged = query.sObject !== current.query.sObject;
           const nextState: SoqlBuilderState = {
             ...current,

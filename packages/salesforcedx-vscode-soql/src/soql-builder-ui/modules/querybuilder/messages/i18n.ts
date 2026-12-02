@@ -79,6 +79,7 @@ export const messages = {
   action_confirm_remove_subquery: 'Remove Nested Subqueries',
   action_remove_filter: 'Remove Filter',
   action_remove_subquery: 'Remove Subquery',
+  action_save_filter: 'Save Filter',
   label_remove_subquery_confirmation: 'This subquery contains nested subqueries. Remove all of them?',
   label_subquery_depth_limit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
 

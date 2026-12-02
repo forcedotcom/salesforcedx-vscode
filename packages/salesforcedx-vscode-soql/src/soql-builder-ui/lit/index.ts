@@ -55,6 +55,7 @@ app.labels = {
   remove: 'Remove',
   removeFilter: messages.action_remove_filter,
   removeSubquery: messages.action_remove_subquery,
+  saveFilter: messages.action_save_filter,
   removeSubqueryConfirmation: messages.label_remove_subquery_confirmation,
   selectAllFields: messages.action_select_all_fields,
   setDefaultOrg: messages.action_set_default_org,
