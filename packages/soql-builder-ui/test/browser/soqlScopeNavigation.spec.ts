@@ -111,3 +111,24 @@ test('uses the smallest duplicate span as the scope highlight', async ({ page })
   await expect(preview).toHaveText('(ab)');
   await expect(preview.locator('.scope-highlight')).toHaveText('ab');
 });
+
+test('uses the full clause span when the root WHERE scope is focused', async ({ page }) => {
+  const whereAddress = [{ clause: 'where' }] as const;
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        focusedAddress: whereAddress,
+        text: "WHERE Name = 'Acme'",
+        spans: [
+          { address: whereAddress, kind: 'condition', range: { start: 6, end: 19 } },
+          { address: whereAddress, kind: 'condition', range: { start: 0, end: 19 } }
+        ],
+        scopes: [{ address: whereAddress, kind: 'condition' }]
+      }
+    }
+  });
+
+  await expect(builder(page).getByTestId('query-preview').locator('.scope-highlight')).toHaveText(
+    "WHERE Name = 'Acme'"
+  );
+});

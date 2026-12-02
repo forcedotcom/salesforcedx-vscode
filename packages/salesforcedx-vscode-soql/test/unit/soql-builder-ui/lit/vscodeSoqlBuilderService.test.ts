@@ -23,6 +23,8 @@ import {
   createSoqlBuilderTelemetry,
   appendScopedSubquery,
   parseSoqlBuilderQuery,
+  removeScopedSubquery,
+  removeScopedWhere,
   replaceScopedFrom,
   replaceScopedFields,
   removeScopedWhereCondition,
@@ -198,6 +200,35 @@ describe('VscodeSoqlBuilderService', () => {
     expect(lastSavedState(harness.states).query.scopeNavigation.focusedAddress).toEqual([{ clause: 'select' }]);
   });
 
+  it('loads metadata for the SObject in a selected nested query workspace', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
+    });
+    const nestedAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true }];
+    const caseMetadata = {
+      ...accountMetadata,
+      fields: [{ ...accountMetadata.fields[0], label: 'Case Subject', name: 'Subject' }],
+      name: 'Cases'
+    };
+
+    const state = await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({ _tag: 'ScopeFocused', address: nestedAddress });
+        harness.emit({ type: MessageType.SOBJECT_METADATA_RESPONSE, payload: caseMetadata });
+        yield* Effect.sleep(Duration.millis(10));
+        return yield* service.initialState;
+      })
+    );
+
+    expect(
+      harness.messages.findLast(
+        message => message.type === MessageType.SOBJECT_METADATA_REQUEST && message.payload === 'Cases'
+      )
+    ).toBeDefined();
+    expect(state.metadata.fields.map(field => field.name)).toEqual(['Subject']);
+    expect(state.metadata.selectedObjectName).toBe('Cases');
+  });
+
   it('projects a nested field list as the editable scope', () => {
     const query = parseSoqlBuilderQuery(
       'SELECT Id, (SELECT Subject, Status FROM Cases WHERE IsClosed = false) FROM Account',
@@ -264,6 +295,28 @@ describe('VscodeSoqlBuilderService', () => {
         { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'subquery' }
       ])
     );
+  });
+
+  it('removes a selected nested subquery without changing its parent query', () => {
+    const query = removeScopedSubquery('SELECT Id, (SELECT Subject FROM Cases), Name FROM Account', [
+      { clause: 'select' },
+      { selectItem: 1 },
+      { subquery: true }
+    ]);
+
+    expect(query?.originalSoqlStatement).toMatch(/SELECT Id, Name\s+FROM Account/u);
+    expect(query?.originalSoqlStatement).not.toContain('FROM Cases');
+  });
+
+  it('removes a WHERE clause from the selected nested query only', () => {
+    const query = removeScopedWhere(
+      "SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account WHERE Name = 'Acme'",
+      [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]
+    );
+
+    expect(query?.originalSoqlStatement).toContain('FROM Cases )');
+    expect(query?.originalSoqlStatement).not.toContain('IsClosed');
+    expect(query?.originalSoqlStatement).toContain("WHERE Name = 'Acme'");
   });
 
   it('inserts a selected self-child SObject without waiting for relationship metadata', async () => {

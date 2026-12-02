@@ -40,6 +40,7 @@ export type SoqlWhereLabels = {
   readonly operator: string;
   readonly or: string;
   readonly remove: string;
+  readonly removeFilter: string;
   readonly value: string;
 };
 
@@ -80,6 +81,9 @@ export class SoqlWhereElement extends LitElement {
 
   @property({ type: Boolean })
   public accessor isLoading = false;
+
+  @property({ type: Boolean })
+  public accessor canRemoveWhere = false;
 
   @property({ attribute: false })
   public accessor labels!: SoqlWhereLabels;
@@ -137,6 +141,7 @@ export class SoqlWhereElement extends LitElement {
     return html`
       <fieldset class="where-editor" ?disabled=${this.isLoading} aria-label=${this.labels.filter}>
         <legend>${this.labels.filter}</legend>
+        ${this.renderRemoveWhere()}
         ${this.drafts.length > 1
           ? html`<div class="where-conjunction" role="group" aria-label=${this.labels.filter}>
               <vscode-button
@@ -171,7 +176,7 @@ export class SoqlWhereElement extends LitElement {
     return html`
       <fieldset class="where-editor" ?disabled=${this.isLoading} aria-label=${this.labels.filter}>
         <legend>${this.labels.filter}</legend>
-        ${this.renderWhereNode(root, [])}
+        ${this.renderRemoveWhere()} ${this.renderWhereNode(root, [])}
       </fieldset>
     `;
   }
@@ -262,6 +267,14 @@ export class SoqlWhereElement extends LitElement {
         >${this.labels.remove}</vscode-button
       >
     </div>`;
+  }
+
+  private renderRemoveWhere(): TemplateResult | typeof nothing {
+    return this.canRemoveWhere
+      ? html`<div class="where-actions">
+          <vscode-button type="button" secondary @click=${this.removeWhere}>${this.labels.removeFilter}</vscode-button>
+        </div>`
+      : nothing;
   }
 
   private renderDraft(draft: Draft) {
@@ -525,6 +538,11 @@ export class SoqlWhereElement extends LitElement {
       this.removeButtons.item(Math.min(index, this.removeButtons.length - 1))?.focus()
     );
   }
+
+  private readonly removeWhere = (): void => {
+    if (this.scopeAddress)
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereRemoved', scopeAddress: this.scopeAddress }));
+  };
 
   private canChangeConjunction(): boolean {
     return this.drafts.length > 1 && this.drafts.every(draft => this.validate(draft)._tag === 'Valid');
