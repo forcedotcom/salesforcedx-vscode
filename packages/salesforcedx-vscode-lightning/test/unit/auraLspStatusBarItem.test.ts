@@ -47,6 +47,7 @@ describe('AuraLspStatusBarItem', () => {
 
   describe('status updates', () => {
     it('should update status when indexing', () => {
+      statusBarItem.ready();
       statusBarItem.indexing();
       expect(mockLanguageStatusItem.text).toBe(nls.localize('aura_language_server_loading'));
       expect(mockLanguageStatusItem.severity).toBe(vscode.LanguageStatusSeverity.Information);
