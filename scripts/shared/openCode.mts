@@ -30,6 +30,16 @@ const Event = Schema.Struct({
   part: Schema.optional(Schema.Struct({ text: Schema.optional(Schema.String), reason: Schema.optional(Schema.String) }))
 });
 
+const windowsProcessEnvironment =
+  process.platform === 'win32'
+    ? Object.fromEntries(
+        ['ComSpec', 'PATHEXT', 'SystemRoot', 'TEMP', 'TMP', 'WINDIR'].flatMap(name => {
+          const value = process.env[name];
+          return value === undefined ? [] : [[name, value]];
+        })
+      )
+    : {};
+
 const replyText = Effect.fn('openCode.replyText')(function* (stdout: string) {
   const events = yield* Effect.forEach(stdout.trim().split('\n'), line =>
     Schema.decodeUnknown(Schema.parseJson(Event))(line)
@@ -89,9 +99,10 @@ export const openCodePrompt = Effect.fn('openCode.prompt')(
         }
       })
     );
-    // Command.env merges with process.env: clear everything before adding the allowlist.
+    // Do not inherit the runner environment: it can contain the GitHub token. Windows needs
+    // these OS variables to start a child Node process, but they grant no repository access.
     const environment = {
-      ...Object.fromEntries(Object.keys(process.env).map(key => [key, ''])),
+      ...windowsProcessEnvironment,
       PATH: pathEnv,
       HOME: directory,
       PWD: directory,
@@ -113,7 +124,12 @@ export const openCodePrompt = Effect.fn('openCode.prompt')(
         'json',
         '--model',
         model
-      ).pipe(Command.workingDirectory(directory), Command.env(environment), Command.feed(input.prompt), Command.start);
+      ).pipe(
+        Command.workingDirectory(directory),
+        Command.env(environment, { extendEnv: false }),
+        Command.feed(input.prompt),
+        Command.start
+      );
       const [stdout, stderr, code] = yield* Effect.all(
         [
           Stream.mkString(Stream.decodeText(handle.stdout)),

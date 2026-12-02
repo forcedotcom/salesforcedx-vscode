@@ -23,7 +23,6 @@ import {
   DREAMHOUSE_ORG_ALIAS,
   MINIMAL_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors
@@ -45,7 +44,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Org Browser (Code Builder): text filter CustomObject:Broker__c narrows to the Dreamhouse component', async ({
-  page
+  page,
+  recordFlow
 }) => {
   test.setTimeout(4 * 60 * 1000);
   const consoleErrors = setupConsoleMonitoring(page);
@@ -59,28 +59,29 @@ test('Org Browser (Code Builder): text filter CustomObject:Broker__c narrows to 
   );
   const bootOrgLabel = bootOrgUsername!;
 
-  await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
-    await orgBrowserPage.openOrgBrowser();
-  });
-
   let switched = false;
   try {
-    await test.step('switch the default org to the Dreamhouse org', async () => {
-      await switchToDreamhouseOrg(page, bootOrgLabel);
-      switched = true;
-    });
+    await recordFlow('filter-broker', async () => {
+      await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
+        await orgBrowserPage.openOrgBrowser();
+      });
 
-    await test.step('refresh CustomObject so the tree re-queries the switched (Dreamhouse) org', async () => {
-      await orgBrowserPage.refreshMetadataType('CustomObject');
-    });
+      await test.step('switch the default org to the Dreamhouse org', async () => {
+        await switchToDreamhouseOrg(page, bootOrgLabel);
+        switched = true;
+      });
 
-    await test.step('apply CustomObject:Broker__c and assert the Broker__c child is listed', async () => {
-      await orgBrowserPage.applyTextFilter('CustomObject:Broker__c');
-      await orgBrowserPage.expandFolder('CustomObject');
-      const components = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
-      await expect(components.first()).toBeVisible({ timeout: 10_000 });
-      await expect(components.first()).toHaveAccessibleName(/Broker__c/i);
-      await saveScreenshot(page, 'orgBrowserTextFilterDreamhouse.container.01-custom-object-broker.png');
+      await test.step('refresh CustomObject so the tree re-queries the switched (Dreamhouse) org', async () => {
+        await orgBrowserPage.refreshMetadataType('CustomObject');
+      });
+
+      await test.step('apply CustomObject:Broker__c and assert the Broker__c child is listed', async () => {
+        await orgBrowserPage.applyTextFilter('CustomObject:Broker__c');
+        await orgBrowserPage.expandFolder('CustomObject');
+        const components = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
+        await expect(components.first()).toBeVisible({ timeout: 10_000 });
+        await expect(components.first()).toHaveAccessibleName(/Broker__c/i);
+      });
     });
   } finally {
     // Defensive Escape closes any picker left open by a failed assertion.
@@ -96,7 +97,8 @@ test('Org Browser (Code Builder): text filter CustomObject:Broker__c narrows to 
 });
 
 test('Org Browser (Code Builder): combined wildcard *Object:*Broker* resolves to Dreamhouse CustomObject Broker__c', async ({
-  page
+  page,
+  recordFlow
 }) => {
   test.setTimeout(4 * 60 * 1000);
   const consoleErrors = setupConsoleMonitoring(page);
@@ -110,33 +112,34 @@ test('Org Browser (Code Builder): combined wildcard *Object:*Broker* resolves to
   );
   const bootOrgLabel = bootOrgUsername!;
 
-  await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
-    await orgBrowserPage.openOrgBrowser();
-  });
-
   let switched = false;
   try {
-    await test.step('switch the default org to the Dreamhouse org', async () => {
-      await switchToDreamhouseOrg(page, bootOrgLabel);
-      switched = true;
-    });
+    await recordFlow('wildcard-broker', async () => {
+      await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
+        await orgBrowserPage.openOrgBrowser();
+      });
 
-    await test.step('refresh CustomObject so the tree re-queries the switched (Dreamhouse) org', async () => {
-      await orgBrowserPage.refreshMetadataType('CustomObject');
-    });
+      await test.step('switch the default org to the Dreamhouse org', async () => {
+        await switchToDreamhouseOrg(page, bootOrgLabel);
+        switched = true;
+      });
 
-    await test.step('apply *Object:*Broker* and assert it resolves to CustomObject -> Broker__c', async () => {
-      await orgBrowserPage.applyTextFilter('*Object:*Broker*');
+      await test.step('refresh CustomObject so the tree re-queries the switched (Dreamhouse) org', async () => {
+        await orgBrowserPage.refreshMetadataType('CustomObject');
+      });
 
-      const types = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 });
-      await expect(types).toHaveCount(1, { timeout: 10_000 });
-      await expect(types.first()).toHaveAccessibleName(/^CustomObject/);
+      await test.step('apply *Object:*Broker* and assert it resolves to CustomObject -> Broker__c', async () => {
+        await orgBrowserPage.applyTextFilter('*Object:*Broker*');
 
-      await orgBrowserPage.expandFolder('CustomObject');
-      const components = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
-      await expect(components).toHaveCount(1, { timeout: 10_000 });
-      await expect(components.first()).toHaveAccessibleName(/Broker__c/i);
-      await saveScreenshot(page, 'orgBrowserTextFilterDreamhouse.container.02-wildcard-broker.png');
+        const types = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 });
+        await expect(types).toHaveCount(1, { timeout: 10_000 });
+        await expect(types.first()).toHaveAccessibleName(/^CustomObject/);
+
+        await orgBrowserPage.expandFolder('CustomObject');
+        const components = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
+        await expect(components).toHaveCount(1, { timeout: 10_000 });
+        await expect(components.first()).toHaveAccessibleName(/Broker__c/i);
+      });
     });
   } finally {
     // Defensive Escape closes any picker left open by a failed assertion.

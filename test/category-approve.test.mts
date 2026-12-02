@@ -7,13 +7,7 @@ import * as FetchHttpClient from '@effect/platform/FetchHttpClient';
 import * as NodeContext from '@effect/platform-node/NodeContext';
 import { ConfigProvider, Effect, Layer } from 'effect';
 import * as Option from 'effect/Option';
-import {
-  PullRequest,
-  withoutWorkflowRun,
-  type CheckRun,
-  type PullFile,
-  type PullReview
-} from '@salesforce/effect-octokit';
+import { withoutWorkflowRun, type PullFile } from '@salesforce/effect-octokit';
 import { preClassifyDecision, REQUIRED_CHECKS } from '../scripts/shared/categoryGates.cjs';
 import {
   BOT_LOGIN,
@@ -26,6 +20,7 @@ import {
   parseAgentResult
 } from '../scripts/shared/categoryDecision.mts';
 import { classify } from '../scripts/categoryApprove.mts';
+import { approved, file, green, pull } from './categoryApproveFixtures.mts';
 import { commands, config as agentConfig, decisionResponse, git, tempDirectory } from './ciAiFixtures.mts';
 
 const policy = readFileSync(new URL('../APPROVAL_POLICY.md', import.meta.url), 'utf8');
@@ -35,18 +30,6 @@ const configWithBuild = (value: string) =>
   config.replace(/"defaultBuild": "offcore\.tooling\.\d+"/, `"defaultBuild": "${value}"`);
 const nextConfig = configWithBuild(`offcore.tooling.${buildNumber + 1}`);
 const allowed = categoryIdsFromPolicy(policy);
-const file = (filename: string): PullFile => ({
-  filename,
-  sha: 'abc123',
-  status: 'modified',
-  additions: 1,
-  deletions: 0,
-  changes: 1,
-  blob_url: 'https://github.com/acme/repo/blob/abc123/file',
-  raw_url: 'https://github.com/acme/repo/raw/abc123/file',
-  contents_url: 'https://api.github.com/repos/acme/repo/contents/file'
-});
-
 const classificationRepo = (t: TestContext, before: Record<string, string>, after: Record<string, string>) => {
   const cwd = tempDirectory(t);
   git(cwd, 'init', '-b', 'develop');
@@ -66,66 +49,6 @@ const classificationRepo = (t: TestContext, before: Record<string, string>, afte
   }
   return cwd;
 };
-const pull: typeof PullRequest.Type = {
-  reviewDecision: 'REVIEW_REQUIRED',
-  isDraft: false,
-  state: 'OPEN',
-  baseRefName: 'develop',
-  headRefOid: 'abc123',
-  author: { login: 'mshanemc' },
-  headRepository: { nameWithOwner: 'forcedotcom/salesforcedx-vscode' },
-  baseRepository: { nameWithOwner: 'forcedotcom/salesforcedx-vscode' }
-};
-const green: CheckRun = {
-  id: 1,
-  head_sha: 'abc123',
-  node_id: 'check-1',
-  external_id: null,
-  url: 'https://api.github.com/repos/acme/repo/check-runs/1',
-  html_url: null,
-  details_url: null,
-  status: 'completed',
-  conclusion: 'success',
-  started_at: null,
-  completed_at: null,
-  output: { title: null, summary: null, text: null, annotations_count: 0, annotations_url: '' },
-  name: 'test',
-  check_suite: null,
-  app: null,
-  pull_requests: []
-};
-const approved: PullReview = {
-  id: 1,
-  node_id: 'review-1',
-  user: {
-    login: BOT_LOGIN,
-    id: 1,
-    node_id: 'user-1',
-    avatar_url: '',
-    gravatar_id: null,
-    url: '',
-    html_url: '',
-    followers_url: '',
-    following_url: '',
-    gists_url: '',
-    starred_url: '',
-    subscriptions_url: '',
-    organizations_url: '',
-    repos_url: '',
-    events_url: '',
-    received_events_url: '',
-    type: 'Bot',
-    site_admin: false
-  },
-  body: 'Approved',
-  state: 'APPROVED',
-  html_url: '',
-  pull_request_url: '',
-  _links: { html: { href: '' }, pull_request: { href: '' } },
-  commit_id: pull.headRefOid,
-  author_association: 'MEMBER'
-};
-
 const base = {
   pull,
   teamMembershipState: 'active',
@@ -609,6 +532,53 @@ test('checks git2gus base and head contents without invoking OpenCode', async t 
 
 test('classifies when the gates pass', () => {
   assert.equal(decideCategoryApprove(base)._tag, 'Classify');
+});
+
+test('only the named completed/skipped validation check accepts the current title or body marker', () => {
+  for (const field of ['title', 'body'] as const) {
+    for (const text of [undefined, 'skip-validate-pr', '[skip-validate-pr]', 'docs [SKIP-VALIDATE-PR]']) {
+      for (const conclusion of ['skipped', 'success', 'failure', 'cancelled', null, undefined] as const) {
+        const facts = {
+          ...base,
+          pull: { ...pull, [field]: text },
+          checkRuns: base.checkRuns.flatMap(run =>
+            run.name !== REQUIRED_CHECKS[0]
+              ? [run]
+              : conclusion === undefined
+                ? []
+                : [
+                    {
+                      ...run,
+                      conclusion,
+                      status: conclusion === null ? ('in_progress' as const) : ('completed' as const)
+                    }
+                  ]
+          )
+        };
+        const expected =
+          conclusion === 'success' ||
+          (conclusion === 'skipped' && text?.toLowerCase().includes('[skip-validate-pr]')) === true;
+        assert.equal(
+          decideCategoryApprove(facts)._tag,
+          expected ? 'Classify' : 'Skip',
+          JSON.stringify({ field, text, conclusion })
+        );
+        assert.deepEqual(decideCategoryApprove(facts), preClassifyDecision(facts));
+        assert.equal(decideCategoryApprove({ ...facts, categories: ['prose'] })._tag, expected ? 'Approve' : 'Skip');
+      }
+    }
+  }
+  for (const name of REQUIRED_CHECKS.slice(1)) {
+    assert.equal(
+      decideCategoryApprove({
+        ...base,
+        pull: { ...pull, title: '[skip-validate-pr]' },
+        checkRuns: base.checkRuns.map(run => (run.name === name ? { ...run, conclusion: 'skipped' } : run))
+      })._tag,
+      'Skip',
+      name
+    );
+  }
 });
 
 test('preflight and approver use the same pre-classify decision', () => {
