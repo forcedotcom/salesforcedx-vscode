@@ -271,11 +271,14 @@ export const replaceScopedFields = (
   fieldNames: readonly string[]
 ): SoqlBuilderQuery | undefined => {
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
-  const select =
+  const updated =
     fieldNames.length === 1 && fieldNames[0]?.toUpperCase() === 'COUNT()'
-      ? new SelectCountImpl()
-      : new SelectExprsImpl(fieldNames.map(field => new FieldSelectionImpl(new FieldRefImpl(field))));
-  const updated = SoqlScopes.replaceSelect(model, queryAddress, select);
+      ? SoqlScopes.replaceSelect(model, queryAddress, new SelectCountImpl())
+      : SoqlScopes.replaceFieldSelections(
+          model,
+          queryAddress,
+          fieldNames.map(field => new FieldSelectionImpl(new FieldRefImpl(field)))
+        );
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
 };
 
