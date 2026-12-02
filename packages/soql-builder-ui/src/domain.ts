@@ -76,6 +76,67 @@ export type SoqlWhereNode =
     }
   | { readonly kind: 'nested' | 'not'; readonly condition: SoqlWhereNode };
 
+const SoqlScopeSegmentSchema = Schema.Union(
+  Schema.Struct({ clause: Schema.Literal('select', 'from', 'where', 'orderBy', 'limit') }),
+  Schema.Struct({ selectItem: Schema.NonNegativeInt }),
+  Schema.Struct({ member: Schema.NonNegativeInt }),
+  Schema.Struct({ subquery: Schema.Literal(true) })
+);
+
+export type SoqlScopeSegment = typeof SoqlScopeSegmentSchema.Type;
+
+const SoqlScopeAddressSchema = Schema.Array(SoqlScopeSegmentSchema);
+
+export type SoqlScopeAddress = typeof SoqlScopeAddressSchema.Type;
+
+const SoqlScopeSchema = Schema.Struct({
+  address: SoqlScopeAddressSchema,
+  conjunction: Schema.optional(Schema.Literal('AND', 'OR')),
+  kind: Schema.Literal(
+    'query',
+    'fieldList',
+    'selectItem',
+    'from',
+    'conjunctionGroup',
+    'condition',
+    'orderBy',
+    'limit',
+    'subquery',
+    'passthrough'
+  ),
+  negated: Schema.optional(Schema.Boolean),
+  parenthesized: Schema.optional(Schema.Boolean),
+  source: Schema.optional(Schema.String)
+});
+
+export type SoqlScope = typeof SoqlScopeSchema.Type;
+
+const SoqlScopeSpanSchema = Schema.Struct({
+  address: SoqlScopeAddressSchema,
+  kind: Schema.Literal(
+    'query',
+    'fieldList',
+    'selectItem',
+    'from',
+    'conjunctionGroup',
+    'condition',
+    'orderBy',
+    'limit',
+    'subquery',
+    'passthrough'
+  ),
+  range: Schema.Struct({ end: Schema.NonNegativeInt, start: Schema.NonNegativeInt })
+});
+
+const SoqlScopeNavigationSchema = Schema.Struct({
+  focusedAddress: Schema.optional(SoqlScopeAddressSchema),
+  scopes: Schema.Array(SoqlScopeSchema),
+  text: Schema.optional(Schema.String),
+  spans: Schema.Array(SoqlScopeSpanSchema).pipe(Schema.optional)
+});
+
+export type SoqlScopeNavigation = typeof SoqlScopeNavigationSchema.Type;
+
 export const SoqlWhereNodeSchema: Schema.Schema<SoqlWhereNode> = Schema.suspend(() =>
   Schema.Union(
     SoqlWhereLeafSchema,
@@ -133,6 +194,7 @@ const SoqlBuilderQuerySchema = Schema.Struct({
   orderBy: Schema.Array(SoqlOrderBySchema),
   originalSoqlStatement: Schema.optional(Schema.String),
   parseErrors: Schema.Array(SoqlParseErrorSchema),
+  scopeNavigation: SoqlScopeNavigationSchema,
   sObject: Schema.optional(Schema.String),
   unsupportedSyntax: Schema.Array(SoqlUnsupportedSyntaxSchema),
   where: Schema.Struct({
@@ -184,6 +246,9 @@ export const SoqlBuilderActionSchema = Schema.Union(
   }),
   Schema.TaggedStruct('WhereRootChanged', {
     root: Schema.optional(SoqlWhereNodeSchema)
+  }),
+  Schema.TaggedStruct('ScopeFocused', {
+    address: SoqlScopeAddressSchema
   }),
   Schema.TaggedStruct('OrderByUpserted', {
     orderBy: SoqlOrderBySchema
@@ -259,6 +324,7 @@ export const createInitialSoqlBuilderQuery = (): SoqlBuilderQuery => ({
   limit: { _tag: 'Empty' },
   orderBy: [],
   parseErrors: [],
+  scopeNavigation: { scopes: [] },
   unsupportedSyntax: [],
   where: { conditions: [] }
 });

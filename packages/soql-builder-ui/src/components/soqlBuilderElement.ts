@@ -9,7 +9,7 @@ import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
-import { createInitialSoqlBuilderState, type SoqlBuilderState } from '../domain.js';
+import { createInitialSoqlBuilderState, type SoqlBuilderState, type SoqlScopeAddress } from '../domain.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 import { soqlBuilderElementStyles } from './soqlBuilderElement.styles.js';
 
@@ -44,6 +44,7 @@ export type SoqlBuilderLabels = {
   readonly remove: string;
   readonly selectAllFields: string;
   readonly setDefaultOrg: string;
+  readonly scopeNavigation: string;
   readonly syntaxErrorEditInfo: string;
   readonly syntaxErrorTitle: string;
   readonly unsupportedQueryEditInfo: string;
@@ -102,11 +103,10 @@ export class SoqlBuilderElement extends LitElement {
       !state.notificationsDismissed && (hasUnrecoverableSyntaxError || unsupportedMessages.length > 0);
     const notificationMessages = [...unsupportedMessages, ...state.query.parseErrors.map(error => error.message)];
     const canRunQuery = !state.hasNoDefaultOrg && state.query.sObject !== undefined && state.query.fields.length > 0;
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty statement must still render as `nothing`, unlike a merely-unset one; `??` would not collapse ''
-    const queryPreview = state.query.originalSoqlStatement ? state.query.originalSoqlStatement : nothing;
     return html`
       <main>
         ${state.errorMessage ? html`<p class="warning" role="alert">${state.errorMessage}</p>` : nothing}
+        ${this.renderScopeNavigator(state)}
         <div class="content">
           <section class="form-container">
             ${state.hasNoDefaultOrg
@@ -202,10 +202,6 @@ export class SoqlBuilderElement extends LitElement {
                     </div>
                   </form>`}
           </section>
-          <section class="preview" role="status" aria-live="polite">
-            <div class="preview-title">${this.labels.query}</div>
-            <pre data-testid="query-preview">${queryPreview}</pre>
-          </section>
         </div>
         <section class="actions" aria-label=${this.labels.query}>
           <vscode-button ?disabled=${!canRunQuery || state.isQueryRunning} @click=${this.runQuery}
@@ -228,6 +224,82 @@ export class SoqlBuilderElement extends LitElement {
       </main>
     `;
   }
+
+  private renderScopeNavigator(viewState: SoqlBuilderState) {
+    const { focusedAddress, spans, text } = viewState.query.scopeNavigation;
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty statement remains an intentionally empty preview.
+    const previewText = text === undefined ? viewState.query.originalSoqlStatement || '' : text;
+    if (spans === undefined || text === undefined) {
+      return html`<section class="scope-navigator preview" role="status" aria-live="polite">
+        <div class="preview-title">${this.labels.query}</div>
+        <pre data-testid="query-preview">${previewText}</pre>
+      </section>`;
+    }
+    const boundaries = [
+      ...new Set([0, text.length, ...spans.flatMap(scopeSpan => [scopeSpan.range.start, scopeSpan.range.end])])
+    ].toSorted((a, b) => a - b);
+    const focusedScope =
+      focusedAddress === undefined
+        ? undefined
+        : spans.find(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress));
+    return html`<section
+      class="scope-navigator preview"
+      role="status"
+      aria-live="polite"
+      aria-label=${this.labels.scopeNavigation}
+    >
+      <div class="preview-title">${this.labels.query}</div>
+      <pre data-testid="query-preview">
+${boundaries.slice(0, -1).map((start, index) => {
+          const end = boundaries[index + 1];
+          const candidates = spans.filter(scopeSpan => scopeSpan.range.start <= start && scopeSpan.range.end >= end);
+          const selectedSpan = candidates.toSorted(
+            (left, right) => left.range.end - left.range.start - (right.range.end - right.range.start)
+          )[0];
+          const fragment = text.slice(start, end);
+          return selectedSpan === undefined
+            ? fragment
+            : html`<a
+                href="#${this.scopeHref(selectedSpan.address)}"
+                class="scope-fragment"
+                data-scope-kind=${selectedSpan.kind}
+                data-focused-scope-kind=${focusedScope?.kind ?? ''}
+                aria-current=${this.isWithinFocusedScope(selectedSpan.address, focusedAddress) ? 'true' : 'false'}
+                @click=${(event: MouseEvent) => this.focusScope(event, selectedSpan.address)}
+                >${fragment}</a
+              >`;
+        })}</pre
+      >
+    </section>`;
+  }
+
+  private readonly focusScope = (event: MouseEvent, address: SoqlScopeAddress): void => {
+    event.preventDefault();
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocused', address }));
+  };
+
+  private scopeHref(address: SoqlScopeAddress): string {
+    return address
+      .map(segment => {
+        if ('clause' in segment) return segment.clause;
+        if ('selectItem' in segment) return `select-item-${segment.selectItem}`;
+        if ('member' in segment) return `member-${segment.member}`;
+        return 'subquery';
+      })
+      .join('-');
+  }
+
+  private readonly addressesEqual = (left: SoqlScopeAddress, right: SoqlScopeAddress | undefined): boolean =>
+    left.length === right?.length &&
+    left.every((segment, index) => JSON.stringify(segment) === JSON.stringify(right?.[index]));
+
+  private readonly isWithinFocusedScope = (
+    address: SoqlScopeAddress,
+    focusedAddress: SoqlScopeAddress | undefined
+  ): boolean =>
+    focusedAddress !== undefined &&
+    focusedAddress.length <= address.length &&
+    focusedAddress.every((segment, index) => JSON.stringify(segment) === JSON.stringify(address[index]));
 
   private readonly preventSubmit = (event: SubmitEvent): void => event.preventDefault();
 
