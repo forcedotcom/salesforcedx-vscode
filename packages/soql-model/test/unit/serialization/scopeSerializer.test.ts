@@ -74,6 +74,17 @@ FROM Account`);
     expect(nestedGroup).toBeDefined();
     expect(spanText(formatted.text, nestedGroup!.range.start, nestedGroup!.range.end)).toContain('OR Industry');
   });
+
+  it('emits a WHERE hit span that includes the clause keyword', () => {
+    const formatted = serializeScopeFormattedQuery(deserialize("SELECT Id FROM Account WHERE Name = 'Acme'"));
+    const whereSpans = formatted.spans.filter(
+      span => JSON.stringify(span.address) === JSON.stringify([{ clause: 'where' }])
+    );
+
+    expect(whereSpans).toHaveLength(2);
+    expect(spanText(formatted.text, whereSpans[0]!.range.start, whereSpans[0]!.range.end)).toBe("Name = 'Acme'");
+    expect(spanText(formatted.text, whereSpans[1]!.range.start, whereSpans[1]!.range.end)).toBe("WHERE Name = 'Acme'");
+  });
 });
 
 describe('scopeAddressAtOffset', () => {
