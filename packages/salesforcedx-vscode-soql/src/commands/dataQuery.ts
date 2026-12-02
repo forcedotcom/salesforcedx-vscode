@@ -55,9 +55,14 @@ export const runSoqlQuery = Effect.fn('runSoqlQuery')(function* (
   return yield* Effect.gen(function* () {
     const queryResult = yield* api.v2.services.QueryService.use(service =>
       service.query({ ...query, tooling: useTooling }, input =>
-        Schema.decodeUnknownEffect(Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(JsonObject) }))(
-          input
-        )
+        Schema.decodeUnknownEffect(
+          Schema.Struct({
+            totalSize: Schema.Number,
+            records: Schema.Array(JsonObject),
+            done: Schema.optional(Schema.Boolean),
+            nextRecordsUrl: Schema.optional(Schema.String)
+          })
+        )(input)
       )
     );
     return yield* Stream.take(queryResult.records, maxRows).pipe(

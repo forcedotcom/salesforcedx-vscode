@@ -18,7 +18,14 @@ export const runQuery = Effect.fn('runQuery')(function* (queryText: string, opti
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const queryResult = yield* api.v2.services.QueryService.use(service =>
     service.query(prepareQuery(queryText), input =>
-      Schema.decodeUnknownEffect(Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(JsonObject) }))(input)
+      Schema.decodeUnknownEffect(
+        Schema.Struct({
+          totalSize: Schema.Number,
+          records: Schema.Array(JsonObject),
+          done: Schema.optional(Schema.Boolean),
+          nextRecordsUrl: Schema.optional(Schema.String)
+        })
+      )(input)
     )
   );
   const records = yield* Stream.take(queryResult.records, maxRows).pipe(Stream.runCollect);
