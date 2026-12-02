@@ -36,6 +36,19 @@ FROM Account`);
     );
     expect(subquery).toBeDefined();
     expect(spanText(formatted.text, subquery!.range.start, subquery!.range.end)).toContain('FROM Cases');
+    const subquerySpans = formatted.spans.filter(
+      span =>
+        JSON.stringify(span.address) === JSON.stringify([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }])
+    );
+    expect(subquerySpans).toHaveLength(2);
+    expect(spanText(formatted.text, subquerySpans[0]!.range.start, subquerySpans[0]!.range.end).trim()).toBe(`SELECT
+      Id
+    FROM Cases`);
+    expect(spanText(formatted.text, subquerySpans[1]!.range.start, subquerySpans[1]!.range.end).trim()).toBe(`(
+    SELECT
+      Id
+    FROM Cases
+  )`);
     expect(
       formatted.spans.some(
         span => JSON.stringify(span.address) === JSON.stringify([{ clause: 'select' }, { selectItem: 2 }])

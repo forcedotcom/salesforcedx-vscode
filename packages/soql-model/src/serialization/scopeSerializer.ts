@@ -117,12 +117,14 @@ const writeSelectExpression = (
       writer.write(expression.toSoqlSyntax());
       return;
     }
-    writer.write('(\n');
-    writer.scoped([...address, { subquery: true }], () =>
-      writeQuery(writer, expression.query, [...address, { subquery: true }], indent + 2)
-    );
-    if (writer.text.endsWith('\n')) writer.text = writer.text.slice(0, -1);
-    writer.write(`\n${' '.repeat(indent)})`);
+    writer.scoped([...address, { subquery: true }], () => {
+      writer.write('(\n');
+      writer.scoped([...address, { subquery: true }], () =>
+        writeQuery(writer, expression.query, [...address, { subquery: true }], indent + 2)
+      );
+      if (writer.text.endsWith('\n')) writer.text = writer.text.slice(0, -1);
+      writer.write(`\n${' '.repeat(indent)})`);
+    });
   });
 };
 
