@@ -85,6 +85,16 @@ FROM Account`);
     expect(spanText(formatted.text, whereSpans[0]!.range.start, whereSpans[0]!.range.end)).toBe("Name = 'Acme'");
     expect(spanText(formatted.text, whereSpans[1]!.range.start, whereSpans[1]!.range.end)).toBe("WHERE Name = 'Acme'");
   });
+
+  it('emits a SELECT hit span that includes the clause keyword', () => {
+    const formatted = serializeScopeFormattedQuery(deserialize('SELECT Id FROM Account'));
+    const selectSpans = formatted.spans.filter(
+      span => JSON.stringify(span.address) === JSON.stringify([{ clause: 'select' }])
+    );
+
+    expect(selectSpans).toHaveLength(1);
+    expect(spanText(formatted.text, selectSpans[0]!.range.start, selectSpans[0]!.range.end)).toBe('SELECT\n  Id\n');
+  });
 });
 
 describe('scopeAddressAtOffset', () => {

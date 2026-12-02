@@ -133,8 +133,8 @@ const writeQuery = (writer: Writer, query: Query, base: ScopeAddress, indent: nu
   const select = query.select;
   if (select && isSelectExprs(select)) {
     const address = [...base, { clause: 'select' }] as const;
-    writer.write(`${padding}SELECT\n`);
     writer.scoped(address, () => {
+      writer.write(`${padding}SELECT\n`);
       select.selectExpressions.forEach((expression, index) => {
         writer.write(`${' '.repeat(indent + 2)}`);
         writeSelectExpression(writer, expression, [...address, { selectItem: index }], indent + 2);
@@ -143,7 +143,7 @@ const writeQuery = (writer: Writer, query: Query, base: ScopeAddress, indent: nu
       });
     });
   } else if (query.select) {
-    writer.write(`${padding}${query.select.toSoqlSyntax()}\n`);
+    writer.scoped([...base, { clause: 'select' }], () => writer.write(`${padding}${query.select!.toSoqlSyntax()}\n`));
   }
   if (query.from)
     writer.scoped([...base, { clause: 'from' }], () => writer.write(`${padding}${query.from!.toSoqlSyntax()}\n`));
