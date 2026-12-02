@@ -11,10 +11,10 @@ import { decodeXML } from 'entities/decode';
 import { TokenType, type LanguageService } from 'vscode-html-languageservice';
 import { DiagnosticSeverity, type Diagnostic } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
-import { attributeEnums } from './attributeValueSchemas';
+import { attributeValueRules } from './attributeValueSchemas';
 
 export const auraAttributeValues = (tag: string, attribute: string) =>
-  attributeEnums
+  attributeValueRules
     .find(item => item.tag.toLowerCase() === tag.toLowerCase() && item.attribute === attribute)
     ?.values.map(name => ({
       name,
@@ -34,7 +34,7 @@ export const markupDiagnostics =
       if (token === TokenType.StartTag) return Option.some([[], { tag: text }]);
       if (token === TokenType.AttributeName) return Option.some([[], { ...state, attribute: text }]);
       if (token !== TokenType.AttributeValue) return Option.some([[], state]);
-      const rule = attributeEnums.find(
+      const rule = attributeValueRules.find(
         item => item.tag.toLowerCase() === state.tag?.toLowerCase() && item.attribute === state.attribute
       );
       const rawValue = text.slice(1, -1);
@@ -43,8 +43,9 @@ export const markupDiagnostics =
       const value = decodeXML(rawValue);
       if (value.includes('{')) return Option.some([[], state]);
       const start = scanner.getTokenOffset() + 1;
+      const error = rule.error(value);
       return Option.some([
-        rule.isValid(rule.normalize(value))
+        Option.isNone(error)
           ? []
           : [
               {
@@ -52,7 +53,7 @@ export const markupDiagnostics =
                 severity: DiagnosticSeverity.Error,
                 source: 'Aura',
                 code: rule.code,
-                message: `Invalid ${state.attribute} value '${value}'. Expected ${rule.values.join(', ')}.`
+                message: `Invalid ${state.attribute} value '${value}'. ${error.value}`
               }
             ],
         state

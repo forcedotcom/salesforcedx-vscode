@@ -4,22 +4,35 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as Either from 'effect/Either';
 import * as Option from 'effect/Option';
+import * as ParseResult from 'effect/ParseResult';
 import { isString } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as AST from 'effect/SchemaAST';
+import standard from './resources/aura-standard.json';
+import system from './resources/transformed-aura-system.json';
 
-const enumeration = <L extends readonly [string, ...string[]]>(
+const attributeRule = <A, I, L extends readonly [string, ...string[]]>(
   tag: string,
   attribute: string,
-  schema: Schema.Literal<L>
+  schema: Schema.Schema<A, I>,
+  choices: Schema.Literal<L>
 ) => ({
   tag,
   attribute,
   schema,
-  values: schema.literals,
-  isValid: Schema.is(schema),
-  normalize: (value: string) => (tag === 'aura:event' && attribute === 'type' ? value.toUpperCase() : value),
+  values: choices.literals,
+  isValid: (value: unknown) => Option.isSome(Schema.decodeUnknownOption(schema)(value)),
+  error: (value: string) =>
+    Schema.decodeUnknownEither(schema)(value).pipe(
+      Either.getLeft,
+      Option.map(error =>
+        ParseResult.ArrayFormatter.formatErrorSync(error)
+          .map(issue => issue.message)
+          .join('; ')
+      )
+    ),
   code:
     tag === 'aura:event' && attribute === 'type'
       ? 'aura-event-type'
@@ -28,7 +41,7 @@ const enumeration = <L extends readonly [string, ...string[]]>(
         : 'aura-attribute-value',
   documentation: [
     Option.getOrUndefined(AST.getDescriptionAnnotation(schema.ast)),
-    `Allowed values: ${schema.literals.map(value => `\`${value}\``).join(', ')}.`,
+    `Allowed values: ${choices.literals.map(value => `\`${value}\``).join(', ')}.`,
     Option.map(AST.getDefaultAnnotation(schema.ast), value => `Default: \`${String(value)}\`.`).pipe(
       Option.getOrUndefined
     )
@@ -36,6 +49,24 @@ const enumeration = <L extends readonly [string, ...string[]]>(
     .filter(isString)
     .join('\n\n')
 });
+
+const enumeration = <L extends readonly [string, ...string[]]>(
+  tag: string,
+  attribute: string,
+  schema: Schema.Literal<L>
+) => {
+  const validatedSchema = schema.annotations({
+    message: () => ({ message: `Expected ${schema.literals.join(', ')}.`, override: true })
+  });
+  return attributeRule(
+    tag,
+    attribute,
+    tag === 'aura:event' && attribute === 'type'
+      ? Schema.Uppercase.pipe(Schema.compose(validatedSchema))
+      : validatedSchema,
+    schema
+  );
+};
 
 const fieldVariant = Schema.Literal('standard', 'label-inline', 'label-hidden', 'label-stacked').annotations({
   description:
@@ -594,8 +625,93 @@ export const attributeEnums = [
   )
 ];
 
-export const attributeEnum = (tag: string, attribute: string) =>
-  attributeEnums.find(item => item.tag.toLowerCase() === tag.toLowerCase() && item.attribute === attribute);
+// Grammar and conflicts: DefinitionAccessImpl.parseAccessItem / validate (not just the catalog's scope examples).
+// https://github.com/forcedotcom/aura/blob/779ffdcc715565d3b961becd28aa163d289557aa/aura-impl/src/main/java/org/auraframework/impl/DefinitionAccessImpl.java
+const accessScope = Schema.Literal('global', 'internal', 'private', 'privileged', 'public');
+const accessAuthentication = Schema.Literal('authenticated', 'unauthenticated');
+const publicDefinitionScope = accessScope.pipe(Schema.pickLiteral('global', 'internal', 'privileged', 'public'));
+const applicationAccessChoices = Schema.Literal(...publicDefinitionScope.literals, ...accessAuthentication.literals);
+// Java binary class names and public method names; reflection/existence requires the framework runtime.
+const javaIdentifier = '[\\p{L}\\p{Nl}\\p{Sc}\\p{Pc}][\\p{L}\\p{Nl}\\p{Sc}\\p{Pc}\\p{Nd}\\p{Mn}\\p{Mc}\\p{Cf}]*';
+const accessMethod = Schema.String.pipe(
+  Schema.pattern(new RegExp(`^(?:${javaIdentifier}\\.)+${javaIdentifier}$`, 'u'), {
+    message: () =>
+      'Expected a Java ClassName.methodName reference to a public static no-argument method returning AuraContext.Access.'
+  })
+);
+const accessSchema = <L extends readonly [string, ...string[]]>(choices: Schema.Literal<L>) =>
+  Schema.split(',').pipe(
+    Schema.compose(
+      Schema.Array(
+        Schema.Trim.pipe(
+          Schema.compose(
+            Schema.Union(Schema.Lowercase.pipe(Schema.compose(choices)), accessMethod).annotations({
+              message: () => ({
+                message: `Expected ${choices.literals.join(', ')} or a Java ClassName.methodName static method reference.`,
+                override: true
+              })
+            })
+          )
+        )
+      )
+    ),
+    Schema.filter(items => new Set(items.filter(Schema.is(accessScope))).size <= 1, {
+      message: () => 'Access may specify only one scope (repeating the same scope is allowed).'
+    }),
+    Schema.filter(items => new Set(items.filter(Schema.is(accessAuthentication))).size <= 1, {
+      message: () => 'Access cannot specify both authenticated and unauthenticated.'
+    }),
+    Schema.filter(items => items.filter(Schema.is(accessMethod)).length <= 1, {
+      message: () => 'Access may specify at most one static method.'
+    }),
+    Schema.filter(items => !items.some(Schema.is(accessMethod)) || !items.some(Schema.is(accessScope)), {
+      message: () => 'Access cannot combine a scope with a static method.'
+    }),
+    Schema.annotations({
+      description:
+        'Case-insensitive scope tokens. On applications, optionally comma-separate one authentication token. Repeated identical tokens are allowed. Alternatively use a Java ClassName.methodName static method reference, optionally with application authentication. Authentication, internal scope and static methods require an internal namespace; privileged scope also permits privileged namespaces. Private scope is supported on attributes, events and methods. Method existence, signature and namespace restrictions require framework validation. The default scope depends on the namespace.'
+    })
+  );
+
+// Aura's StringToBooleanConverter uses Boolean.valueOf (case-insensitive true; everything else becomes false).
+// Diagnose noncanonical true/false strings rather than silently allowing typos/numbers that coerce to false.
+// Documented Boolean vocabulary: https://developer.salesforce.com/docs/atlas.en-us.lightning.meta/lightning/ref_attr_types_basic.htm
+// https://github.com/forcedotcom/aura/blob/779ffdcc715565d3b961becd28aa163d289557aa/aura-util/src/main/java/org/auraframework/util/type/converter/StringToBooleanConverter.java
+const booleanChoices = Schema.BooleanFromString.from;
+const booleanSchema = Schema.Lowercase.pipe(Schema.compose(Schema.BooleanFromString)).annotations({
+  message: () => ({
+    message: `Expected ${booleanChoices.literals.join(', ')} (case-insensitive boolean literal).`,
+    override: true
+  })
+});
+
+export const attributeValueRules = [
+  ...attributeEnums,
+  // ContainerTagHandler defaults both flags false; Attribute/Event/Method allow private, Application allows auth.
+  // https://github.com/forcedotcom/aura/tree/779ffdcc715565d3b961becd28aa163d289557aa/aura-impl/src/main/java/org/auraframework/impl/root/parser/handler
+  ...['attribute', 'event', 'method'].map(name =>
+    attributeRule(`aura:${name}`, 'access', accessSchema(accessScope), accessScope)
+  ),
+  ...['component', 'interface'].map(name =>
+    attributeRule(`aura:${name}`, 'access', accessSchema(publicDefinitionScope), publicDefinitionScope)
+  ),
+  attributeRule('aura:application', 'access', accessSchema(applicationAccessChoices), applicationAccessChoices),
+  ...Object.entries({ ...standard, ...system }).flatMap(([tag, metadata]) =>
+    metadata.attributes
+      .filter(attribute => attribute.type.toLowerCase() === 'boolean')
+      .map(attribute =>
+        attributeRule(
+          tag,
+          attribute.name,
+          booleanSchema.annotations({ description: attribute.description ?? undefined }),
+          booleanChoices
+        )
+      )
+  )
+];
+
+export const attributeValueRule = (tag: string, attribute: string) =>
+  attributeValueRules.find(item => item.tag.toLowerCase() === tag.toLowerCase() && item.attribute === attribute);
 
 export const attributeValueDocumentation = (tag: string, attribute: string) =>
-  attributeEnum(tag, attribute)?.documentation;
+  attributeValueRule(tag, attribute)?.documentation;

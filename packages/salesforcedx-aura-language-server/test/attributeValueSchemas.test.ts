@@ -9,7 +9,7 @@ import { isString } from 'effect/Predicate';
 import * as AST from 'effect/SchemaAST';
 import { getLanguageService } from 'vscode-html-languageservice';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { attributeEnums, attributeEnum } from '../src/attributeValueSchemas';
+import { attributeEnums, attributeValueRule, attributeValueRules } from '../src/attributeValueSchemas';
 import { auraAttributeValues, markupDiagnostics } from '../src/markupDiagnostics';
 import standard from '../src/resources/aura-standard.json';
 import system from '../src/resources/transformed-aura-system.json';
@@ -20,21 +20,13 @@ const document = (text: string) => TextDocument.create('memfs://host/Test.cmp', 
 
 // These properties mention finite-looking choices but are not closed scalar strings.
 // Targets deliberately remain open: HTML also accepts a user-defined browsing-context name.
-// Access grammar: https://github.com/forcedotcom/aura/blob/master/aura-impl/src/main/java/org/auraframework/impl/DefinitionAccessImpl.java
 const exclusions = new Map([
-  ...['application', 'attribute', 'component', 'event', 'interface', 'method'].map(
-    name =>
-      [
-        `aura:${name}.access`,
-        'Composite grammar includes scope/authentication lists and static method references; defaults depend on namespace. See Aura DefinitionAccessImpl.'
-      ] as const
-  ),
   ...['button', 'buttonIcon'].flatMap(name =>
     ['ariaAtomic', 'ariaExpanded'].map(
       attribute =>
         [
           `lightning:${name}.${attribute}`,
-          'Boolean-valued ARIA attribute; boolean lexical validation is outside this string-enum audit.'
+          'String-valued ARIA tokens, not catalog-typed Boolean attributes; not implicitly retyped by primitive boolean validation.'
         ] as const
     )
   ),
@@ -96,11 +88,12 @@ describe('curated Aura attribute schemas', () => {
         )
         .map(attribute => `${tag}.${attribute.name}`)
     );
-    const modeled = new Set(attributeEnums.map(rule => `${rule.tag}.${rule.attribute}`));
+    const modeled = new Set(attributeValueRules.map(rule => `${rule.tag}.${rule.attribute}`));
     expect(candidates.filter(key => !modeled.has(key) && !exclusions.has(key))).toEqual([]);
     expect(candidates).toHaveLength(128);
-    expect(modeled.size).toBe(98);
-    expect(exclusions.size).toBe(41);
+    expect(attributeEnums).toHaveLength(98);
+    expect(modeled.size).toBe(298);
+    expect(exclusions.size).toBe(35);
     const catalogKeys = new Set(
       Object.entries(catalogs).flatMap(([tag, metadata]) =>
         metadata.attributes.map(attribute => `${tag}.${attribute.name}`)
@@ -108,8 +101,8 @@ describe('curated Aura attribute schemas', () => {
     );
     expect([...exclusions.keys()].filter(key => !catalogKeys.has(key))).toEqual([]);
     expect([...exclusions.keys()].filter(key => modeled.has(key))).toEqual([]);
-    expect(attributeEnum('lightning:icon', 'size')).toBeDefined();
-    expect(new Set(attributeEnums.map(rule => `${rule.tag}.${rule.attribute}`)).size).toBe(attributeEnums.length);
+    expect(attributeValueRule('lightning:icon', 'size')).toBeDefined();
+    expect(modeled.size).toBe(attributeValueRules.length);
     expect(Object.keys(standard)).toHaveLength(265);
     expect(Object.values(standard).reduce((count, tag) => count + tag.attributes.length, 0)).toBe(1499);
     expect(Object.keys(system)).toHaveLength(11);
@@ -206,12 +199,12 @@ describe('curated Aura attribute schemas', () => {
     expect(
       markupDiagnostics(html)(
         document(
-          '<aura:component access="global,AUTHENTICATED"/><aura:method access="SomeClass.someMethod"/><ui:menuItem type="custom:menuItem"/><lightning:formattedUrl target="namedWindow"/><lightning:layoutItem flexibility="auto,no-shrink"/><lightning:dynamicIcon type="strength" option="-3"/>'
+          '<aura:application access="global,AUTHENTICATED"/><aura:method access="SomeClass.someMethod"/><ui:menuItem type="custom:menuItem"/><lightning:formattedUrl target="namedWindow"/><lightning:layoutItem flexibility="auto,no-shrink"/><lightning:dynamicIcon type="strength" option="-3"/>'
         )
       )
     ).toEqual([]);
-    expect(attributeEnum('lightning:inputField', 'variant')?.documentation).not.toContain('Default:');
-    expect(attributeEnum('lightning:slider', 'size')?.documentation).not.toContain('Default:');
-    expect(attributeEnum('lightning:recordForm', 'mode')?.documentation).not.toContain('Default:');
+    expect(attributeValueRule('lightning:inputField', 'variant')?.documentation).not.toContain('Default:');
+    expect(attributeValueRule('lightning:slider', 'size')?.documentation).not.toContain('Default:');
+    expect(attributeValueRule('lightning:recordForm', 'mode')?.documentation).not.toContain('Default:');
   });
 });

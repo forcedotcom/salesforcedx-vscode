@@ -861,6 +861,81 @@ describe('Aura markup over real JSON-RPC streams', () => {
       )
     ));
 
+  it('uses access and boolean schemas for LSP diagnostics, hover and completion', () =>
+    Effect.runPromise(
+      withServer()(
+        Effect.fn('Test.accessAndBooleanPresentation')(function* (server) {
+          yield* start(server);
+          yield* Effect.forEach(
+            [
+              {
+                tag: 'aura:interface',
+                attribute: 'access',
+                invalid: 'corgi',
+                valid: 'public',
+                values: ['global', 'internal', 'privileged', 'public']
+              },
+              {
+                tag: 'lightning:layout',
+                attribute: 'multipleRows',
+                invalid: '6',
+                valid: 'true',
+                values: ['true', 'false']
+              }
+            ],
+            Effect.fn('Test.typedAttributePresentation')(function* ({ tag, attribute, invalid, valid, values }, index) {
+              const uri = componentUri.replace('.cmp', `Typed${index}.cmp`);
+              const text = `<${tag} ${attribute}="${invalid}"/>`;
+              const doc = TextDocument.create(uri, 'aura', 1, text);
+              yield* open(server.client, uri, text);
+              expect(yield* Queue.take(server.diagnostics)).toMatchObject({
+                diagnostics: [
+                  {
+                    source: 'Aura',
+                    severity: 1,
+                    range: {
+                      start: doc.positionAt(text.indexOf(invalid)),
+                      end: doc.positionAt(text.indexOf(invalid) + invalid.length)
+                    }
+                  }
+                ]
+              });
+              yield* Effect.forEach(
+                [3, text.indexOf(attribute) + 1],
+                Effect.fn('Test.typedAttributeHover')(function* (character) {
+                  const hover = yield* Effect.promise(() =>
+                    server.client.sendRequest(HoverRequest.type, {
+                      textDocument: { uri },
+                      position: { line: 0, character }
+                    })
+                  );
+                  const serialized = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
+                  expect(serialized).toContain('Allowed values:');
+                  values.forEach(value => expect(serialized).toContain(value));
+                })
+              );
+              const completion = yield* Effect.promise(() =>
+                server.client.sendRequest(CompletionRequest.type, {
+                  textDocument: { uri },
+                  position: doc.positionAt(text.indexOf(invalid) + 1)
+                })
+              );
+              expect(completion).toMatchObject({
+                items: expect.arrayContaining(values.map(label => expect.objectContaining({ label })))
+              });
+              yield* Effect.promise(() =>
+                server.client.sendNotification(DidChangeTextDocumentNotification.type, {
+                  textDocument: { uri, version: 2 },
+                  contentChanges: [{ text: text.replace(invalid, valid) }]
+                })
+              );
+              expect(yield* Queue.take(server.diagnostics)).toMatchObject({ version: 2, diagnostics: [] });
+            })
+          );
+        })
+      )
+    ));
+
   it('validates native HTML CSS with UTF16/CRLF ranges, not component style attributes, entities, or Aura bindings', () =>
     Effect.runPromise(
       withServer()(
