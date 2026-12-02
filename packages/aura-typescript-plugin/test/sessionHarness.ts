@@ -13,7 +13,7 @@ export const helperFile = '/workspace/aura/Demo/DemoHelper.js';
 export const rendererFile = '/workspace/aura/Demo/DemoRenderer.js';
 export const declarationsFile = '/resources/aura.d.ts';
 // Deliberately tiny host fixture, not a second maintained Aura schema.
-const declarations = `
+export const declarations = `
 export namespace Aura {
   interface Component { getGlobalId(): string; getEvent(name: string): Event; }
   interface Event { getParam(name: string): unknown; fire(): void; }
@@ -32,6 +32,9 @@ export const controllerText = `({
 export const helperText = '({ save: function(value) { return String(value); } });';
 
 type Settings = {
+  partialSemantic?: boolean;
+  readableFiles?: readonly string[];
+  controllerFileName?: string;
   canUseEvents?: boolean;
   configured?: boolean;
   enabled?: boolean;
@@ -103,8 +106,14 @@ export const makeSession = (settings: Settings = {}) => {
   });
   const host: ts.server.ServerHost = {
     ...ts.sys,
-    readFile: name => files.get(name) ?? ts.sys.readFile(name),
-    fileExists: name => files.has(name) || ts.sys.fileExists(name),
+    readFile: name =>
+      settings.partialSemantic === true && files.has(name) && settings.readableFiles?.includes(name) !== true
+        ? undefined
+        : (files.get(name) ?? ts.sys.readFile(name)),
+    fileExists: name =>
+      settings.partialSemantic === true && files.has(name) && settings.readableFiles?.includes(name) !== true
+        ? false
+        : files.has(name) || ts.sys.fileExists(name),
     directoryExists: name =>
       name === '/workspace' || name.startsWith('/workspace/') || name === '/resources' || ts.sys.directoryExists(name),
     getDirectories: path =>
@@ -160,6 +169,8 @@ export const makeSession = (settings: Settings = {}) => {
     require: () => ({ module: factory, error: undefined })
   };
   const session = new ts.server.Session({
+    serverMode:
+      settings.partialSemantic === true ? ts.LanguageServiceMode.PartialSemantic : ts.LanguageServiceMode.Semantic,
     host,
     cancellationToken: {
       isCancellationRequested: () => canceled.has(true),
@@ -196,7 +207,7 @@ export const makeSession = (settings: Settings = {}) => {
     session.executeCommand({ seq: 1, type: 'request', command, arguments: args }).response;
   const open = (file: string, text?: string) =>
     request('open', { file, ...(isNotUndefined(text) ? { fileContent: text } : {}) });
-  open(controllerFile);
+  open(settings.controllerFileName ?? controllerFile, settings.partialSemantic === true ? controllerText : undefined);
   const entry = loaded[0];
   assert(entry, logs.join('\n'));
   const notifyFile = (file: string, event: ts.FileWatcherEventKind) => {

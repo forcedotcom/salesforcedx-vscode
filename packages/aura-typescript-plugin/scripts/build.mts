@@ -12,10 +12,10 @@ const outputs = [
   { format: 'esm', outfile: 'dist/index.mjs' }
 ] as const;
 
-await Effect.forEach(outputs, options =>
+await Effect.forEach([...outputs, { format: 'esm', outfile: 'dist/configuration.mjs' }] as const, options =>
   Effect.tryPromise(() =>
     build({
-      entryPoints: ['src/plugin.ts'],
+      entryPoints: [options.outfile.endsWith('configuration.mjs') ? 'src/configuration.ts' : 'src/plugin.ts'],
       bundle: true,
       platform: 'neutral',
       target: 'es2022',

@@ -19,7 +19,7 @@ import { type URI, Utils } from 'vscode-uri';
 const ProjectConfig = Schema.Struct({ packageDirectories: Schema.Struct({ path: Schema.String }).pipe(Schema.Array) });
 const MissingFile = Schema.Struct({ code: Schema.Literal('FileNotFound') });
 
-const readOptional = Effect.fn('aura:readOptional')(function* (uri: URI) {
+export const readOptional = Effect.fn('aura:readOptional')(function* (uri: URI) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   return yield* (yield* api.services.FsService).readFile(uri).pipe(
     Effect.map(Option.some),

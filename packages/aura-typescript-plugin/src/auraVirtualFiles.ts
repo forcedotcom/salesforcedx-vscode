@@ -12,18 +12,10 @@ import { isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import type ts from 'typescript/lib/tsserverlibrary.js';
-import { createAuraVirtualFile, normalize, type AuraVirtualFile } from './createAuraVirtualFile.js';
+import { AuraPluginConfiguration, canonicalTypeScriptFileName } from './configuration.js';
+import { createAuraVirtualFile, normalize, virtualFileMarker, type AuraVirtualFile } from './createAuraVirtualFile.js';
 
-const Config = Schema.Union(
-  Schema.Struct({ enable: Schema.Literal(false) }),
-  Schema.Struct({
-    enable: Schema.Literal(true),
-    roots: Schema.Array(Schema.NonEmptyString),
-    declarationsPath: Schema.NonEmptyString,
-    activationMode: Schema.optional(Schema.Literal('always', 'configured', 'off'))
-  })
-);
-const decodeConfig = Schema.decodeUnknownOption(Config);
+const decodeConfig = Schema.decodeUnknownOption(AuraPluginConfiguration);
 
 export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(function* (
   typescript: typeof ts,
@@ -46,10 +38,39 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
   const descriptors = Object.getOwnPropertyDescriptors(host);
   const fileNamesDescriptor = Object.getOwnPropertyDescriptor(project, 'getFileNames');
   const config = yield* Ref.make(decodeConfig(info.config));
+  const includeVirtualFiles = yield* Ref.make(true);
+  const canonicalFileName = (file: string) =>
+    project.projectService.serverMode === typescript.LanguageServiceMode.PartialSemantic
+      ? canonicalTypeScriptFileName(file)
+      : file;
+  const fallbackSnapshot = (file: string) => {
+    // Project.fileExists can report an empty, closed ScriptInfo created by a failed
+    // native read. Only the real server filesystem or an open buffer takes priority.
+    if (
+      !includeVirtualFiles.pipe(Ref.get, Effect.runSync) ||
+      info.serverHost.fileExists(file) ||
+      project.projectService.getScriptInfo(file)?.isScriptOpen() === true
+    )
+      return undefined;
+    const settings = config.pipe(Ref.get, Effect.runSync);
+    if (Option.isNone(settings) || !settings.value.enable) return undefined;
+    const name = canonicalFileName(file);
+    const eligible =
+      name === settings.value.declarationsPath ||
+      (settings.value.roots.some(root => name.startsWith(`${normalize(root)}/`)) &&
+        /\/[^/]+\/[^/]+Helper\.js$/.test(name));
+    return eligible ? settings.value.auraFileSnapshots?.find(entry => entry.fileName === name) : undefined;
+  };
+  const readSnapshot = (file: string) => {
+    const fallback = fallbackSnapshot(file);
+    return isUndefined(fallback)
+      ? original.getScriptSnapshot(file)
+      : typescript.ScriptSnapshot.fromString(fallback.text);
+  };
+  const sourceVersion = (file: string) => fallbackSnapshot(file)?.version ?? original.getScriptVersion(file);
   const virtualFiles = yield* Ref.make<readonly AuraVirtualFile[]>([]);
   const knownVirtualFileNames = yield* Ref.make(HashSet.empty<string>());
   const revision = yield* Ref.make(0);
-  const includeVirtualFiles = yield* Ref.make(true);
   const projectId = String(Hash.string(project.getProjectName()) >>> 0);
   const markDirty = () => project.getRootScriptInfos()[0]?.markContainingProjectsAsDirty();
   const register = (virtualFile: AuraVirtualFile) => {
@@ -57,7 +78,7 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
       typescript.server.toNormalizedPath(virtualFile.fileName),
       false,
       undefined,
-      typescript.ScriptKind.JS,
+      virtualFile.fileName.endsWith('.d.ts') ? typescript.ScriptKind.TS : typescript.ScriptKind.JS,
       // Mixed-content ScriptInfos are excluded from tsserver compile-on-save.
       true,
       { fileExists: name => name === virtualFile.fileName || original.fileExists(name) }
@@ -78,23 +99,46 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
           settings.activationMode === 'off' ||
           (settings.activationMode === 'configured' &&
             project.projectKind !== typescript.server.ProjectKind.Configured) ||
-          !original.fileExists(settings.declarationsPath)
+          (!info.serverHost.fileExists(settings.declarationsPath) &&
+            isUndefined(fallbackSnapshot(settings.declarationsPath)))
         )
           return [];
         const eligible = (file: string) =>
-          settings.roots.some(root => normalize(file).startsWith(`${normalize(root)}/`)) &&
+          settings.roots.some(root => normalize(canonicalFileName(file)).startsWith(`${normalize(root)}/`)) &&
           /\/[^/]+\/[^/]+(?:Controller|Helper|Renderer)\.js$/.test(normalize(file));
         const roots = original.getScriptFileNames().filter(eligible);
+        if (roots.length === 0) return [];
         const sources = [
           ...new Set(roots.flatMap(file => [file, file.replace(/(?:Controller|Renderer)\.js$/, 'Helper.js')]))
         ];
-        return sources.flatMap(file => {
-          if (!info.serverHost.fileExists(file) && project.projectService.getScriptInfo(file)?.isScriptOpen() !== true)
+        const suppliedDeclaration = fallbackSnapshot(settings.declarationsPath);
+        const declarationFile: AuraVirtualFile | undefined = isUndefined(suppliedDeclaration)
+          ? undefined
+          : {
+              // PartialSemantic sets noResolve: this declaration must be an explicit,
+              // registered companion root, not a replacement for the original module.
+              fileName: `${settings.declarationsPath}${virtualFileMarker}${projectId}.d.ts`,
+              sourceFileName: settings.declarationsPath,
+              sourceText: suppliedDeclaration.text,
+              text: suppliedDeclaration.text,
+              version: suppliedDeclaration.version,
+              sourceStart: 0,
+              sourceEnd: suppliedDeclaration.text.length,
+              generatedStart: 0,
+              helperMemberNameSpans: [],
+              frameworkParameterNameSpans: []
+            };
+        const entries = sources.flatMap(file => {
+          if (
+            !info.serverHost.fileExists(file) &&
+            project.projectService.getScriptInfo(file)?.isScriptOpen() !== true &&
+            isUndefined(fallbackSnapshot(file))
+          )
             return [];
-          const snapshot = original.getScriptSnapshot(file);
+          const snapshot = readSnapshot(file);
           if (isUndefined(snapshot)) return [];
           const text = snapshot.getText(0, snapshot.getLength());
-          const version = `${original.getScriptVersion(file)}:${settings.declarationsPath}:${original.getScriptVersion(settings.declarationsPath)}`;
+          const version = `${sourceVersion(file)}:${settings.declarationsPath}:${sourceVersion(settings.declarationsPath)}`;
           const cached = previous.find(
             entry => entry.sourceFileName === file && entry.sourceText === text && entry.version === version
           );
@@ -102,10 +146,15 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
             !isUndefined(cached)
               ? [cached]
               : Option.toArray(
-                  createAuraVirtualFile(typescript, settings.declarationsPath, projectId)(file, text, version)
+                  createAuraVirtualFile(typescript, declarationFile?.fileName ?? settings.declarationsPath, projectId)(
+                    canonicalFileName(file),
+                    text,
+                    version
+                  ).pipe(Option.map(entry => ({ ...entry, sourceFileName: file })))
                 )
           ).filter(entry => !info.serverHost.fileExists(entry.fileName));
         });
+        return isUndefined(declarationFile) ? entries : [...entries, declarationFile];
       }
     });
     yield* Ref.update(knownVirtualFileNames, names => names.pipe(HashSet.union(next.map(entry => entry.fileName))));
@@ -144,6 +193,8 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
   host.getScriptSnapshot = file => {
     const entry = find(file);
     if (!isUndefined(entry)) return typescript.ScriptSnapshot.fromString(entry.text);
+    // Provided text feeds companions only. Original snapshots and all original-
+    // program reads stay native, including diagnostics, code actions and emission.
     return owns(file) ? undefined : original.getScriptSnapshot(file);
   };
   host.getScriptVersion = file => {
@@ -152,7 +203,11 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
     return owns(file) ? `removed:${revision.pipe(Ref.get, Effect.runSync)}` : original.getScriptVersion(file);
   };
   host.getScriptKind = file =>
-    owns(file) ? typescript.ScriptKind.JS : (original.getScriptKind?.(file) ?? typescript.ScriptKind.Unknown);
+    owns(file)
+      ? file.endsWith('.d.ts')
+        ? typescript.ScriptKind.TS
+        : typescript.ScriptKind.JS
+      : (original.getScriptKind?.(file) ?? typescript.ScriptKind.Unknown);
   host.getProjectVersion = () => {
     Effect.runSync(sync());
     return `${original.getProjectVersion?.() ?? ''}:aura:${revision.pipe(Ref.get, Effect.runSync)}:${includeVirtualFiles.pipe(Ref.get, Effect.runSync)}`;
@@ -161,9 +216,24 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
   host.readFile = file => (owns(file) ? find(file)?.text : original.readFile(file));
   host.resolveModuleNameLiterals = (literals, containingFile, redirectedReference, options, source, reusedNames) =>
     owns(containingFile)
-      ? literals.map(literal =>
-          typescript.resolveModuleName(literal.text, containingFile, options, host, undefined, redirectedReference)
-        )
+      ? literals.map(literal => {
+          const target = find(literal.text) ?? find(`${literal.text}.d.ts`);
+          if (!isUndefined(target))
+            return {
+              resolvedModule: {
+                resolvedFileName: target.fileName,
+                extension: target.fileName.endsWith('.d.ts') ? typescript.Extension.Dts : typescript.Extension.Js
+              }
+            };
+          return typescript.resolveModuleName(
+            literal.text,
+            containingFile,
+            options,
+            host,
+            undefined,
+            redirectedReference
+          );
+        })
       : (original.resolveModuleNameLiterals?.(
           literals,
           containingFile,
@@ -192,6 +262,7 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
   return {
     service,
     current,
+    fallbackSourceText: (file: string) => fallbackSnapshot(file)?.text,
     sync,
     excludeVirtualFiles: sync().pipe(
       Effect.flatMap(entries => {

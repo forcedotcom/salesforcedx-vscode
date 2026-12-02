@@ -21,6 +21,7 @@ declare const AURA_TEMPLATES: boolean;
 declare const AURA_LWC: boolean;
 declare const AURA_OFF: boolean;
 declare const AURA_DEVELOPMENT: boolean;
+declare const AURA_COLD_HELPER_ONLY: boolean;
 
 class HostAssertionError extends Schema.TaggedError<HostAssertionError>()('HostAssertionError', {
   message: Schema.String
@@ -222,6 +223,122 @@ const replaceDocument = Effect.fn('productionAuraHost.replaceDocument')(function
   );
 });
 
+const verifyColdHelperHover = Effect.fn('productionAuraHost.verifyColdHelperHover')(function* (folder: URI) {
+  const uri = vscode.Uri.joinPath(folder, 'force-app/main/default/aura/contactRow/contactRowController.js');
+  const helperUri = vscode.Uri.joinPath(folder, 'force-app/main/default/aura/contactRow/contactRowHelper.js');
+  const helperBytes = yield* Effect.tryPromise(() => vscode.workspace.fs.readFile(helperUri));
+  const helperText = new TextDecoder().decode(helperBytes);
+  const document = yield* Effect.tryPromise(() => vscode.workspace.openTextDocument(uri));
+  yield* Effect.tryPromise(() => vscode.window.showTextDocument(document));
+  const original = document.getText();
+  const position = document.positionAt(original.indexOf('fireSelection') + 4);
+  const helperOpened = () =>
+    vscode.workspace.textDocuments.some(candidate => candidate.uri.toString() === helperUri.toString());
+  const awaitHover = Effect.fn('productionAuraHost.awaitColdHelperHover')(function* (
+    accept: (text: string) => boolean
+  ) {
+    return yield* Effect.tryPromise(() =>
+      vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', uri, position)
+    ).pipe(
+      Effect.map(
+        result =>
+          result
+            ?.flatMap(item => item.contents.map(content => (typeof content === 'string' ? content : content.value)))
+            .join('\n') ?? ''
+      ),
+      Effect.filterOrFail(accept, text => new HostAssertionError({ message: `Unexpected helper hover: ${text}` })),
+      Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => '500 millis')))
+    );
+  });
+  yield* assert('Sibling helper initially unopened', !helperOpened());
+  // The first and every readiness retry query the method itself: no component/event warm-up.
+  const hover = yield* awaitHover(
+    text =>
+      text.includes('fireSelection: (component: any) => void') &&
+      text.includes('example text that should show up in hover')
+  );
+  const definitions = yield* Effect.tryPromise(() =>
+    vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+      'vscode.executeDefinitionProvider',
+      uri,
+      position
+    )
+  );
+  const locations = definitions?.map(definition =>
+    'targetUri' in definition
+      ? { uri: definition.targetUri.toString(), range: definition.targetSelectionRange ?? definition.targetRange }
+      : { uri: definition.uri.toString(), range: definition.range }
+  );
+  const checks: Record<string, boolean> = {
+    coldHelperMethodSignature: hover.includes('fireSelection: (component: any) => void'),
+    coldHelperDocumentation: hover.includes('example text that should show up in hover'),
+    coldHelperNeverOpened: !helperOpened(),
+    coldHelperNativeDefinition:
+      locations?.some(
+        location =>
+          location.uri === helperUri.toString() &&
+          location.range.start.line === 2 &&
+          location.range.start.character === 4 &&
+          location.range.end.line === 2 &&
+          location.range.end.character === 17
+      ) ?? false,
+    coldHelperControllerUnchanged: document.getText() === original,
+    coldHelperFileUnchanged:
+      new TextDecoder().decode(yield* Effect.tryPromise(() => vscode.workspace.fs.readFile(helperUri))) === helperText
+  };
+  yield* assert(yield* encode(checks), Object.values(checks).every(Boolean));
+  if (AURA_COLD_HELPER_ONLY) {
+    yield* Effect.acquireUseRelease(
+      Effect.tryPromise(() => vscode.workspace.fs.delete(helperUri)),
+      () =>
+        Effect.gen(function* () {
+          yield* awaitHover(text => text.includes('\nany\n'));
+          checks.deletedHelperRemovesSignature = true;
+          yield* Effect.tryPromise(() =>
+            vscode.workspace.fs.writeFile(
+              helperUri,
+              new TextEncoder().encode(
+                helperText.replace('example text that should show up in hover', 'Recreated helper documentation.')
+              )
+            )
+          );
+          yield* awaitHover(
+            text =>
+              text.includes('fireSelection: (component: any) => void') &&
+              text.includes('Recreated helper documentation.')
+          );
+          checks.recreatedHelperRefreshesDocumentation = true;
+        }),
+      () => Effect.tryPromise(() => vscode.workspace.fs.writeFile(helperUri, helperBytes)).pipe(Effect.orDie)
+    );
+    const helperDocument = yield* Effect.tryPromise(() => vscode.workspace.openTextDocument(helperUri));
+    yield* Effect.tryPromise(() => vscode.window.showTextDocument(helperDocument));
+    yield* Effect.acquireUseRelease(
+      replaceDocument(
+        helperDocument,
+        helperText
+          .replace('example text that should show up in hover', 'Dirty helper documentation.')
+          .replace('function(component)', 'function(component, dirtyCount)')
+      ),
+      () =>
+        awaitHover(text => text.includes('dirtyCount: any') && text.includes('Dirty helper documentation.')).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              checks.dirtyHelperWithoutControllerEdit = document.getText() === original;
+            })
+          )
+        ),
+      () =>
+        replaceDocument(helperDocument, helperText).pipe(
+          Effect.andThen(Effect.tryPromise(() => helperDocument.save())),
+          Effect.orDie
+        )
+    );
+  }
+  yield* assert(yield* encode(checks), Object.values(checks).every(Boolean));
+  return { checks, hover, locations };
+});
+
 const awaitDiagnostics = Effect.fn('productionAuraHost.awaitDiagnostics')(function* (
   document: vscode.TextDocument,
   predicate: (diagnostics: readonly vscode.Diagnostic[]) => boolean
@@ -255,9 +372,9 @@ const verifyQaRegressions = Effect.fn('productionAuraHost.verifyQaRegressions')(
   checks.localOpeningAndClosingTagDefinition = tagDefinitions.every(definitions =>
     definitions.some(definition => definition.uri.endsWith('/Demo/Demo.cmp'))
   );
-  const implemented = yield* requestLanguageFeatures(markup, 'implements="c:NamedEn');
+  const implemented = yield* requestLanguageFeatures(markup, 'implements="c:QaNamedEn');
   checks.interfaceDefinition = (yield* definitionTexts(implemented)).some(definition =>
-    definition.uri.endsWith('/NamedEntry.intf')
+    definition.uri.endsWith('/QaNamedEntry.intf')
   );
   checks.interfaceHover =
     implemented.hover?.some(hover => hover.contents.some(text => text.includes('Named interface documentation'))) ??
@@ -568,7 +685,9 @@ export const run = () =>
       );
     if (AURA_DEVELOPMENT) {
       const componentDocument = yield* Effect.tryPromise(() =>
-        vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, 'force-app/main/default/aura/Demo/Demo.cmp'))
+        vscode.workspace.openTextDocument(
+          vscode.Uri.joinPath(folder, 'force-app/main/default/aura/contactRow/contactRow.cmp')
+        )
       );
       yield* assert('cmp automatically uses Aura language', componentDocument.languageId === 'aura');
       yield* Effect.tryPromise(() => vscode.window.showTextDocument(componentDocument));
@@ -581,6 +700,11 @@ export const run = () =>
       );
       yield* assert('Aura activated naturally after opening cmp', extension!.isActive);
     } else yield* Effect.tryPromise(() => extension!.activate());
+    const coldHelper = AURA_OFF || AURA_COMMANDS_ONLY ? undefined : yield* verifyColdHelperHover(folder);
+    if (AURA_COLD_HELPER_ONLY) {
+      yield* logProductionEvidence('EVIDENCE', yield* encode({ ...environment(), ...coldHelper }));
+      return;
+    }
     if (AURA_DEVELOPMENT && vscode.env.uiKind === vscode.UIKind.Web && !globalThis.crossOriginIsolated) {
       const sourceWebMarkup = yield* requestLanguageFeatures(
         'force-app/main/default/aura/Demo/Demo.cmp',
@@ -594,6 +718,7 @@ export const run = () =>
       );
       const sourceWebQaRegressions = yield* verifyQaRegressions(folder);
       const sourceWebChecks = {
+        ...coldHelper?.checks,
         ...sourceWebQaRegressions.checks,
         markupCompletion: sourceWebMarkup.completion?.some(item => item.label === 'aura:application') ?? false,
         auraActive: extension!.isActive
@@ -603,7 +728,7 @@ export const run = () =>
         markup: sourceWebMarkup,
         qaRegressions: sourceWebQaRegressions,
         notRun: [
-          'JavaScript project semantics: source run:web is not cross-origin isolated; packaged web and source desktop retain these checks'
+          'Full JavaScript project diagnostics: source run:web is not cross-origin isolated; cold helper hover and native definitions are asserted above'
         ],
         ...environment()
       });
@@ -667,7 +792,7 @@ export const run = () =>
       );
     const original = yield* read(controller);
     const results: Record<string, LanguageFeatureResults> = {};
-    const checks: Record<string, boolean> = {};
+    const checks: Record<string, boolean> = { ...coldHelper?.checks };
     // Wait for the semantic server/plugin on a different document. This action has
     // no positional parameters or getType call, and never queries a tested file.
     const ready = yield* requestLanguageFeatures(

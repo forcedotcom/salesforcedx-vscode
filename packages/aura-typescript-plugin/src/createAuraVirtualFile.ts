@@ -9,7 +9,7 @@ import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import type ts from 'typescript/lib/tsserverlibrary.js';
 
-const virtualFileMarker = '.__aura_typescript_';
+export const virtualFileMarker = '.__aura_typescript_';
 export const contextFunctionName = '__auraContext';
 export const containsVirtualFileMarker = (file: string) => file.includes(virtualFileMarker);
 export const normalize = (file: string) => file.replaceAll('\\', '/').replace(/\/$/, '');

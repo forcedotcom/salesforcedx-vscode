@@ -80,6 +80,7 @@
       "clean": "if-file-deleted",
       "command": "tsc --pretty",
       "dependencies": [
+        "../aura-typescript-plugin:compile",
         "../effect-ext-utils:compile",
         "../salesforcedx-vscode-i18n:compile",
         "../salesforcedx-vscode-services:compile",

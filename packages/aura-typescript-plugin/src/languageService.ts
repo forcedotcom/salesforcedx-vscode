@@ -55,6 +55,7 @@ export const createLanguageService = (
   typescript: typeof ts
 ): ts.LanguageService => {
   const service = auraVirtualFiles.service;
+  const nativeLineColumnOffset = service.toLineColumnOffset?.bind(service);
   const withoutVirtualFiles = <A>(evaluate: () => A) => {
     // Keep raw TS cancellation/error identity. Running evaluate inside Effect.sync
     // would instead throw a FiberFailure that tsserver cannot recognize.
@@ -206,6 +207,18 @@ export const createLanguageService = (
   return {
     // Future TypeScript methods retain the injected implementation, not a stub.
     ...service,
+    ...(isUndefined(nativeLineColumnOffset)
+      ? {}
+      : {
+          toLineColumnOffset: (file: string, position: number) => {
+            const text = auraVirtualFiles.fallbackSourceText(file);
+            return isUndefined(text)
+              ? nativeLineColumnOffset(file, position)
+              : typescript
+                  .createSourceFile(file, text, typescript.ScriptTarget.Latest)
+                  .getLineAndCharacterOfPosition(position);
+          }
+        }),
     getCompletionsAtPosition: (file, position, options, formatting) => {
       const base = withoutVirtualFiles(() => service.getCompletionsAtPosition(file, position, options, formatting));
       return Option.match(prepareVirtualFileQuery(file, position), {

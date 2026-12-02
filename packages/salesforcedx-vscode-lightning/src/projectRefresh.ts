@@ -9,7 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import type { URI } from 'vscode-uri';
 import { discoverAuraProjects, writeAuraProjectConfiguration } from './projectSetup';
-import { configureAuraPlugin } from './typescriptPlugin';
+import { createAuraPluginConfiguration } from './typescriptPlugin';
 
 /** Serialize discovery and its consumers; optional TypeScript/config-file failures cannot block markup roots. */
 export const createAuraProjectRefresh = Effect.fn('aura:createProjectRefresh')(function* (
@@ -18,10 +18,11 @@ export const createAuraProjectRefresh = Effect.fn('aura:createProjectRefresh')(f
 ) {
   const channel = yield* (yield* (yield* ExtensionProviderService).getServicesApi).services.ChannelService;
   const semaphore = yield* Effect.makeSemaphore(1);
+  const configurePlugin = yield* createAuraPluginConfiguration(extensionUri, webHost);
   const configure = Effect.fn('aura:configureDiscoveredProjects')(function* (
     discovered: Effect.Effect.Success<ReturnType<typeof discoverAuraProjects>>
   ) {
-    yield* configureAuraPlugin(discovered.auraNamespaceRootUris, webHost).pipe(
+    yield* configurePlugin(discovered.auraNamespaceRootUris).pipe(
       Effect.matchEffect({
         onFailure: error =>
           channel.appendToChannel(

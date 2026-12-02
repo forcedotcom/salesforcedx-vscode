@@ -95,7 +95,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   // @effect-diagnostics-next-line effect/processEnvInEffect:off
   if (process.env.ESBUILD_PLATFORM === 'web' && !globalThis.crossOriginIsolated) {
     yield* channel.appendToChannel(
-      'Aura JavaScript semantic support requires a cross-origin-isolated web host. Use a COI-enabled host or desktop VS Code. Aura markup remains available.'
+      'Full Aura JavaScript project diagnostics require a cross-origin-isolated web host. Hover and navigation remain available through the built-in TypeScript partial-semantic server.'
     );
   }
   const projectWide =
@@ -104,7 +104,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   // @effect-diagnostics-next-line effect/processEnvInEffect:off
   if (process.env.ESBUILD_PLATFORM === 'web' && globalThis.crossOriginIsolated && projectWide === false) {
     yield* channel.appendToChannel(
-      'Aura JavaScript semantic support requires web project-wide IntelliSense. Enable js/ts.tsserver.web.projectWideIntellisense.enabled (typescript.tsserver.web.projectWideIntellisense.enabled on older hosts). Aura markup remains available.'
+      'Full Aura JavaScript project diagnostics require web project-wide IntelliSense. Hover and navigation remain available through the built-in TypeScript partial-semantic server.'
     );
   }
   const changes = yield* api.services.FileChangePubSub;
@@ -124,7 +124,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   const { projects, refresh: refreshProjects } = yield* createAuraProjectRefresh(
     URI.from(context.extensionUri),
     process.env.ESBUILD_PLATFORM === 'web'
-  );
+  ).pipe(Scope.extend(scope));
   const projectSetup = yield* SubscriptionRef.get(projects);
   yield* Deferred.succeed(refreshReady, refreshProjects);
   yield* Effect.addFinalizer(() =>

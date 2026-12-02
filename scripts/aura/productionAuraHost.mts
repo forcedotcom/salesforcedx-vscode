@@ -199,6 +199,46 @@ const program = Effect.gen(function* () {
   // Only this harness's generated fixture is recreated; never a caller workspace.
   yield* fs.remove(workspace, { recursive: true, force: true });
   yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/contactRow/contactRowController.js`,
+    `({
+    selectEntry: function(component, event, helper) { helper.fireSelection(component); }
+})`
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/contactRow/contactRowHelper.js`,
+    `({
+    /** example text that should show up in hover */
+    fireSelection: function(component) {
+        const name = component.get('v.name');
+        const selected = component.getEvent('entrySelected');
+        if (selected && typeof name === 'string') {
+            selected.setParams({name: name});
+            selected.fire();
+        }
+    }
+})`
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/contactRow/contactRow.cmp`,
+    `<aura:component implements="c:namedEntry">
+    <aura:attribute name="role" type="String" default=""/>
+    <aura:registerEvent name="entrySelected" type="c:entrySelected"/>
+    <div class="slds-box slds-m-bottom_x-small">
+        <lightning:icon iconName="standard:contact" size="large" alternativeText="Fictional contact"/>
+        <lightning:button label="{!v.name}" onclick="{!c.selectEntry}"/>
+        <lightning:badge label="{!v.role}"/>
+    </div>
+</aura:component>`
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/namedEntry/namedEntry.intf`,
+    '<aura:interface description="An entry with a display name"><aura:attribute name="name" type="String" access="public" default="Fictional contact"/></aura:interface>'
+  );
+  yield* writeFixtureFile(
+    `${workspace}/force-app/main/default/aura/entrySelected/entrySelected.evt`,
+    '<aura:event type="FOO" description="A fictional contact was selected"><aura:attribute name="name" type="String"/></aura:event>'
+  );
+  yield* writeFixtureFile(
     `${workspace}/sfdx-project.json`,
     yield* encode({
       packageDirectories: [{ path: 'force-app', default: true }, { path: 'extra-pkg' }],
@@ -274,12 +314,12 @@ const program = Effect.gen(function* () {
     '({ render: function(view, helpers) { view.getGlobalId(); helpers.save(view); } });\n'
   );
   yield* writeFixtureFile(
-    `${workspace}/force-app/main/default/aura/NamedEntry/NamedEntry.intf`,
+    `${workspace}/force-app/main/default/aura/QaNamedEntry/QaNamedEntry.intf`,
     '<aura:interface description="Named interface documentation"><aura:attribute name="entry" type="String"/></aura:interface>'
   );
   yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/Qa/Qa.cmp`,
-    '<aura:component implements="c:NamedEntry"><c:Demo></c:Demo><lightning:formattedNumber value="12" style="currency"/><div style="color red"></div></aura:component>'
+    '<aura:component implements="c:QaNamedEntry"><c:Demo></c:Demo><lightning:formattedNumber value="12" style="currency"/><div style="color red"></div></aura:component>'
   );
   yield* writeFixtureFile(
     `${workspace}/force-app/main/default/aura/QaEvent/QaEvent.evt`,
@@ -411,6 +451,7 @@ const program = Effect.gen(function* () {
       define: {
         AURA_WORKSPACE_FILES: workspaceFiles,
         AURA_DEVELOPMENT: String(development),
+        AURA_COLD_HELPER_ONLY: String(process.argv.includes('--cold-helper-only')),
         AURA_COMMANDS_ONLY: String(process.argv.includes('--commands-only')),
         AURA_TEMPLATES: String(process.argv.includes('--templates')),
         AURA_LWC: String(process.argv.includes('--lwc')),

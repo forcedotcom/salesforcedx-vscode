@@ -29,7 +29,14 @@ vi.mock('@salesforce/effect-ext-utils', importOriginal =>
   importOriginal<typeof ExtensionUtils>().then(original => ({ ...original, buildAllServicesLayer: vi.fn() }))
 );
 vi.mock('../../src/projectSetup', () => ({ discoverAuraProjects: vi.fn(), writeAuraProjectConfiguration: vi.fn() }));
-vi.mock('../../src/typescriptPlugin', () => ({ configureAuraPlugin: vi.fn() }));
+vi.mock('../../src/typescriptPlugin', () => {
+  const configurePlugin = vi.fn();
+  return {
+    configureAuraPlugin: configurePlugin,
+    createAuraPluginConfiguration: (_extensionUri: URI, webHost: boolean) =>
+      Effect.succeed((roots: readonly URI[]) => configurePlugin(roots, webHost))
+  };
+});
 
 describe('Aura activation failure resource ownership', () => {
   afterEach(() => {
