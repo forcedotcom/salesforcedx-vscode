@@ -165,6 +165,34 @@ describe('VscodeSoqlBuilderService', () => {
     );
   });
 
+  it('projects model scopes for structured-editor navigation', () => {
+    const query = parseSoqlBuilderQuery('SELECT Id, (SELECT Id FROM Cases), Name FROM Account');
+
+    expect(query.scopeNavigation.scopes).toEqual(
+      expect.arrayContaining([
+        { address: [{ clause: 'select' }], kind: 'fieldList' },
+        { address: [{ clause: 'select' }, { selectItem: 1 }], kind: 'selectItem' },
+        { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'subquery' },
+        { address: [{ clause: 'select' }, { selectItem: 2 }], kind: 'selectItem' }
+      ])
+    );
+  });
+
+  it('persists the focused structured-editor scope without publishing SOQL', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        const changesBefore = harness.messages.filter(message => message.type === MessageType.UI_SOQL_CHANGED).length;
+        yield* service.dispatch({ _tag: 'ScopeFocused', address: [{ clause: 'select' }] });
+        expect(harness.messages.filter(message => message.type === MessageType.UI_SOQL_CHANGED)).toHaveLength(
+          changesBefore
+        );
+      })
+    );
+
+    expect(lastSavedState(harness.states).query.scopeNavigation.focusedAddress).toEqual([{ clause: 'select' }]);
+  });
+
   it('publishes a recursive WHERE root without flattening its conjunctions', async () => {
     const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
     await runWithService(harness.layer, service =>

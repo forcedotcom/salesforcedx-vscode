@@ -133,6 +133,10 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
   const publishQuery = (current: SoqlBuilderState, query: SoqlBuilderQuery) =>
     Effect.fn('VscodeSoqlBuilderService.publishQuery')(function* () {
       const originalSoqlStatement = yield* serializeQuery(query);
+      const refreshed = parseSoqlBuilderQuery(originalSoqlStatement);
+      const scopeNavigation = {
+        ...refreshed.scopeNavigation
+      };
       const nextState: SoqlBuilderState = {
         ...current,
         errorMessage: undefined,
@@ -141,6 +145,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           ...query,
           originalSoqlStatement,
           parseErrors: [],
+          scopeNavigation,
           unsupportedSyntax: []
         }
       };
@@ -369,6 +374,16 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           ...query,
           where: { ...query.where, root: action.root }
         }))
+      ),
+      ScopeFocused: Effect.fn('VscodeSoqlBuilderService.dispatchScopeFocused')(action =>
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(({ query }) =>
+            saveQueryState({
+              ...query,
+              scopeNavigation: { ...query.scopeNavigation, focusedAddress: action.address }
+            })
+          )
+        )
       ),
       OrderByUpserted: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByUpserted')(action =>
         modifyQuery(({ query }) => {

@@ -8,6 +8,7 @@
 import type {
   SoqlBuilderQuery,
   SoqlLiteral,
+  SoqlScope,
   SoqlWhereCondition,
   SoqlWhereNode
 } from '@salesforce/soql-builder-ui/domain';
@@ -35,10 +36,13 @@ import {
   QueryImpl,
   SelectCountImpl,
   SelectExprsImpl,
+  SoqlScopes,
+  serializeScopeFormattedQuery,
   SoqlModelUtils,
   WhereImpl,
   type Condition,
-  type Query
+  type Query,
+  type Scope
 } from '@salesforce/soql-model';
 import * as Match from 'effect/Match';
 import * as Predicate from 'effect/Predicate';
@@ -131,8 +135,18 @@ const limitToTelemetry = Match.type<SoqlBuilderQuery['limit']>().pipe(
   })
 );
 
+const scopeFromModel = (scope: Scope): SoqlScope => ({
+  address: scope.address.map(segment => ({ ...segment })),
+  ...(scope.conjunction ? { conjunction: scope.conjunction } : {}),
+  kind: scope.kind,
+  ...(scope.negated ? { negated: true } : {}),
+  ...(scope.parenthesized ? { parenthesized: true } : {}),
+  ...(scope.source ? { source: scope.source } : {})
+});
+
 export const parseSoqlBuilderQuery = (statement: string): SoqlBuilderQuery => {
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const scopeFormatted = serializeScopeFormattedQuery(model);
   const fields =
     model.select instanceof SelectExprsImpl
       ? model.select.selectExpressions.flatMap(expression =>
@@ -180,6 +194,14 @@ export const parseSoqlBuilderQuery = (statement: string): SoqlBuilderQuery => {
     ),
     originalSoqlStatement: statement,
     parseErrors: (model.errors ?? []).filter(error => !error.isSecondaryRecovery).map(error => ({ ...error })),
+    scopeNavigation: {
+      scopes: SoqlScopes.collectScopes(model).map(scopeFromModel),
+      spans: scopeFormatted.spans.flatMap(span => {
+        const scope = SoqlScopes.scopeAt(model, span.address);
+        return scope ? [{ address: span.address.map(segment => ({ ...segment })), kind: scope.kind, range: span.range }] : [];
+      }),
+      text: scopeFormatted.text
+    },
     ...(model.from?.sobjectName ? { sObject: model.from.sobjectName } : {}),
     unsupportedSyntax,
     where: {

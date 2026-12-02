@@ -792,6 +792,7 @@
     ]
   },
   "activationEvents": [
-    "onLanguage:soql"
+    "onLanguage:soql",
+    "onCommand:soql.builder.toggle"
   ]
 }
