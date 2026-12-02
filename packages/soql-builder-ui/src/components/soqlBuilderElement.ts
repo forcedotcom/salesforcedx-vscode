@@ -165,6 +165,10 @@ export class SoqlBuilderElement extends LitElement {
                                 noResults: this.labels.noResults
                               }}
                               .objects=${state.metadata.objects}
+                              .childRelationships=${queryWorkspace?.parentSObject
+                                ? (state.metadata.byObjectName[queryWorkspace.parentSObject.toLocaleLowerCase()]
+                                    ?.childRelationships ?? [])
+                                : undefined}
                               .scopeAddress=${queryWorkspace
                                 ? queryWorkspace.queryAddress
                                 : editableScope?.queryAddress.length === 0
@@ -181,6 +185,7 @@ export class SoqlBuilderElement extends LitElement {
                             <soql-builder-fields
                               .canAddSubquery=${queryWorkspace?.canAddSubquery ?? false}
                               .canRemoveSubquery=${queryWorkspace?.canRemoveSubquery ?? false}
+                              .childRelationships=${state.metadata.childRelationships}
                               .hasChildSubqueries=${queryWorkspace?.hasChildSubqueries ?? false}
                               .objects=${state.metadata.objects}
                               .parentSObject=${queryWorkspace?.sObject ?? editableScope?.sObject ?? state.query.sObject}
