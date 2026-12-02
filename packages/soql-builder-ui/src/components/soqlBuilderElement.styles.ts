@@ -111,7 +111,7 @@ export const soqlBuilderElementStyles = css`
     align-items: end;
     display: grid;
     gap: 8px;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
+    grid-template-columns: 3rem auto auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto 3rem auto;
     min-width: 0;
   }
 
@@ -125,6 +125,34 @@ export const soqlBuilderElementStyles = css`
   soql-builder-where vscode-textfield {
     min-width: 0;
     width: 100%;
+  }
+
+  soql-builder-where .where-grouping {
+    width: 3rem;
+  }
+
+  soql-builder-where .grouping-preview {
+    display: inline-flex;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-weight: 700;
+    gap: 1px;
+    min-width: 0.8rem;
+  }
+
+  soql-builder-where .grouping-level-0 {
+    color: var(--vscode-charts-blue, #3794ff);
+  }
+
+  soql-builder-where .grouping-level-1 {
+    color: var(--vscode-charts-green, #89d185);
+  }
+
+  soql-builder-where .grouping-level-2 {
+    color: var(--vscode-charts-yellow, #cca700);
+  }
+
+  soql-builder-where .grouping-level-3 {
+    color: var(--vscode-charts-purple, #b180d7);
   }
 
   soql-builder-where .where-editor > vscode-button {

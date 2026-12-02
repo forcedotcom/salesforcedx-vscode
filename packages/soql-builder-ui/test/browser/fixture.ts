@@ -196,6 +196,7 @@ window.soqlBuilderHarness = {
       remove: 'Remove',
       removeFilter: 'Remove Filter',
       removeSubquery: 'Remove Subquery',
+      saveFilter: 'Save Filter',
       removeSubqueryConfirmation: 'This subquery contains nested subqueries. Remove all of them?',
       setDefaultOrg: 'Set a Default Org',
       scopeNavigation: 'Editor Scope',

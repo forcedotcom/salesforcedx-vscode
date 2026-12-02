@@ -5,13 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type {
-  SoqlBuilderState,
-  SoqlScopeAddress,
-  SoqlWhereCondition,
-  SoqlWhereLeaf,
-  SoqlWhereNode
-} from '../domain.js';
+import type { SoqlBuilderState, SoqlScopeAddress, SoqlWhereCondition, SoqlWhereNode } from '../domain.js';
 import type { UiOperatorValue } from '@salesforce/soql-model';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
@@ -41,28 +35,56 @@ export type SoqlWhereLabels = {
   readonly or: string;
   readonly remove: string;
   readonly removeFilter: string;
+  readonly saveFilter: string;
   readonly value: string;
 };
 
 type Draft = {
+  readonly closeGroups: string;
   readonly fieldName: string;
   readonly index: number;
+  readonly negated: boolean;
+  readonly openGroups: string;
   readonly operator: UiOperatorValue;
+  readonly connector: 'AND' | 'OR' | undefined;
   readonly value: string;
 };
 
-const blankDraft = (index: number): Draft => ({ fieldName: '', index, operator: 'EQ', value: '' });
+type WhereOperator = 'AND' | 'OR';
+type WhereExpressionOperator = WhereOperator | 'NOT' | '(';
+
+const precedence = (operator: WhereOperator): number => (operator === 'AND' ? 2 : 1);
+
+const isWhereOperator = (operator: WhereExpressionOperator | undefined): operator is WhereOperator =>
+  operator === 'AND' || operator === 'OR';
+
+const shouldReduceFor = (operator: WhereExpressionOperator | undefined, connector: WhereOperator): boolean =>
+  operator !== '(' &&
+  operator !== undefined &&
+  (operator === 'NOT' || (isWhereOperator(operator) && precedence(operator) >= precedence(connector)));
+
+const blankDraft = (index: number): Draft => ({
+  closeGroups: '',
+  fieldName: '',
+  index,
+  negated: false,
+  openGroups: '',
+  operator: 'EQ',
+  connector: undefined,
+  value: ''
+});
 
 const hasStringValue = (value: unknown): value is { readonly value: string } =>
   typeof value === 'object' && value !== null && 'value' in value && typeof value.value === 'string';
 
-const isWhereLeaf = (node: SoqlWhereNode): node is SoqlWhereLeaf =>
-  node.kind === 'fieldCompare' || node.kind === 'includes' || node.kind === 'inList';
-
 const draftForCondition = ({ condition, index }: SoqlWhereCondition): Draft => ({
+  closeGroups: '',
   fieldName: condition.field.fieldName,
   index,
+  negated: false,
+  openGroups: '',
   operator: operatorForCondition(condition),
+  connector: undefined,
   value: displayWhereValue(condition)
 });
 
@@ -100,6 +122,9 @@ export class SoqlWhereElement extends LitElement {
   @state()
   private accessor drafts: readonly Draft[] = [];
 
+  @state()
+  private accessor isDirty = false;
+
   private inputFiber: Fiber.RuntimeFiber<void, never> | undefined;
 
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
@@ -108,9 +133,11 @@ export class SoqlWhereElement extends LitElement {
   }
 
   protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
-    if (changed.has('conditions')) {
+    if (changed.has('conditions') || changed.has('root')) {
       this.cancelPendingInput();
-      this.drafts = this.conditions.map(draftForCondition);
+      this.drafts = this.root
+        ? this.draftsFromRoot(this.root)
+        : this.withConnectors(this.conditions.map(draftForCondition));
     }
   }
 
@@ -135,138 +162,33 @@ export class SoqlWhereElement extends LitElement {
   }
 
   protected override render() {
-    if (this.root) return this.renderTreeEditor(this.root);
     const last = this.drafts.at(-1);
     const canAdd = last === undefined || this.validate(last)._tag === 'Valid';
     return html`
       <fieldset class="where-editor" ?disabled=${this.isLoading} aria-label=${this.labels.filter}>
         <legend>${this.labels.filter}</legend>
         ${this.renderRemoveWhere()}
-        ${this.drafts.length > 1
-          ? html`<div class="where-conjunction" role="group" aria-label=${this.labels.filter}>
-              <vscode-button
-                type="button"
-                secondary
-                ?disabled=${!this.canChangeConjunction()}
-                @click=${() => this.changeConjunction('AND')}
-                >${this.labels.and}</vscode-button
-              >
-              <vscode-button
-                type="button"
-                secondary
-                ?disabled=${!this.canChangeConjunction()}
-                @click=${() => this.changeConjunction('OR')}
-                >${this.labels.or}</vscode-button
-              >
-            </div>`
-          : nothing}
         ${repeat(
           this.drafts,
           draft => draft.index,
-          draft => this.renderDraft(draft)
+          (draft, index) =>
+            html`${this.renderDraft(draft)}
+            ${draft.connector
+              ? html`<vscode-button type="button" secondary @click=${() => this.toggleConnector(index)}
+                  >${draft.connector}</vscode-button
+                >`
+              : nothing}`
         )}
+        ${this.isDirty
+          ? html`<vscode-button type="button" ?disabled=${this.rootFromDrafts() === undefined} @click=${this.saveFilter}
+              >${this.labels.saveFilter}</vscode-button
+            >`
+          : nothing}
         <vscode-button type="button" secondary ?disabled=${!canAdd} @click=${this.addDraft}
           >${this.labels.add}</vscode-button
         >
       </fieldset>
     `;
-  }
-
-  private renderTreeEditor(root: SoqlWhereNode) {
-    return html`
-      <fieldset class="where-editor" ?disabled=${this.isLoading} aria-label=${this.labels.filter}>
-        <legend>${this.labels.filter}</legend>
-        ${this.renderRemoveWhere()} ${this.renderWhereNode(root, [])}
-      </fieldset>
-    `;
-  }
-
-  private renderWhereNode(node: SoqlWhereNode, path: readonly ('left' | 'right' | 'condition')[]): TemplateResult {
-    if (node.kind === 'andOr') {
-      return html`<section class="where-group" data-path=${path.join('.')}>
-        ${this.renderWhereNode(node.left, [...path, 'left'])}
-        <div class="where-conjunction" role="group" aria-label=${this.labels.filter}>
-          <vscode-button type="button" secondary @click=${() => this.changeTreeConjunction(path, 'AND')}
-            >${this.labels.and}</vscode-button
-          >
-          <vscode-button type="button" secondary @click=${() => this.changeTreeConjunction(path, 'OR')}
-            >${this.labels.or}</vscode-button
-          >
-        </div>
-        ${this.renderWhereNode(node.right, [...path, 'right'])}
-      </section>`;
-    }
-    if (node.kind === 'nested') {
-      return html`<section class="where-group where-nested" aria-label="Parenthesized filter group">
-        ${this.renderWhereNode(node.condition, [...path, 'condition'])}
-      </section>`;
-    }
-    if (node.kind === 'not') {
-      return html`<section class="where-group where-not" aria-label="Negated filter group">
-        <strong>NOT</strong>
-        ${this.renderWhereNode(node.condition, [...path, 'condition'])}
-      </section>`;
-    }
-    return isWhereLeaf(node) ? this.renderTreeLeaf(node, path) : html``;
-  }
-
-  private renderTreeLeaf(node: SoqlWhereLeaf, path: readonly ('left' | 'right' | 'condition')[]): TemplateResult {
-    const fieldName = node.field.fieldName;
-    const operator = operatorForCondition(node);
-    const value = displayWhereValue(node);
-    return html`<div class="where-row" data-path=${path.join('.')}>
-      <label
-        >${this.labels.field}
-        <vscode-single-select
-          .value=${fieldName}
-          label=${this.labels.field}
-          @change=${(event: Event) =>
-            this.updateTreeLeaf(path, node, {
-              fieldName: hasStringValue(event.currentTarget) ? event.currentTarget.value : fieldName
-            })}
-        >
-          <vscode-option value="">${this.labels.field}</vscode-option>
-          ${this.fieldOptions(fieldName).map(
-            field => html`<vscode-option value=${field.name}>${field.label}</vscode-option>`
-          )}
-        </vscode-single-select>
-      </label>
-      <label
-        >${this.labels.operator}
-        <vscode-single-select
-          .value=${operator}
-          label=${this.labels.operator}
-          @change=${(event: Event) => {
-            if (hasStringValue(event.currentTarget) && isWhereOperatorValue(event.currentTarget.value)) {
-              this.updateTreeLeaf(path, node, { operator: event.currentTarget.value });
-            }
-          }}
-        >
-          ${whereOperatorOptions.map(
-            option => html`<vscode-option value=${option.value}>${option.displayValue}</vscode-option>`
-          )}
-        </vscode-single-select>
-      </label>
-      <label
-        >${this.labels.value}
-        <vscode-textfield
-          .value=${value}
-          label=${this.labels.value}
-          @change=${(event: Event) => {
-            if (hasStringValue(event.currentTarget))
-              this.updateTreeLeaf(path, node, { value: event.currentTarget.value });
-          }}
-        ></vscode-textfield>
-      </label>
-      <vscode-button
-        type="button"
-        secondary
-        data-remove
-        aria-label=${`${this.labels.remove} filter`}
-        @click=${() => this.removeTreeNode(path)}
-        >${this.labels.remove}</vscode-button
-      >
-    </div>`;
   }
 
   private renderRemoveWhere(): TemplateResult | typeof nothing {
@@ -282,6 +204,22 @@ export class SoqlWhereElement extends LitElement {
     const criteriaError = validation._tag === 'Invalid' ? validation.criteriaError : undefined;
     const operatorError = validation._tag === 'Invalid' ? validation.operatorError : undefined;
     return html`<div class="where-row" data-index=${draft.index}>
+      <vscode-textfield
+        class="where-grouping"
+        aria-label="Open groups"
+        placeholder="("
+        .value=${draft.openGroups}
+        @input=${(event: Event) => this.changeGrouping(draft.index, 'openGroups', event)}
+        @change=${(event: Event) => this.changeGrouping(draft.index, 'openGroups', event)}
+      ></vscode-textfield>
+      <span class="grouping-preview" aria-hidden="true">${this.groupingMarkers(draft, 'open')}</span>
+      <vscode-button
+        type="button"
+        secondary
+        ?aria-pressed=${draft.negated}
+        @click=${() => this.toggleNegation(draft.index)}
+        >NOT</vscode-button
+      >
       <label
         >${this.labels.field}
         <vscode-single-select
@@ -318,6 +256,7 @@ export class SoqlWhereElement extends LitElement {
       <label
         >${this.labels.value}
         <vscode-textfield
+          class="where-value"
           .value=${draft.value}
           label=${this.labels.value}
           .invalid=${criteriaError !== undefined}
@@ -338,6 +277,15 @@ export class SoqlWhereElement extends LitElement {
         @click=${() => this.removeDraft(draft.index)}
         >${this.labels.remove}</vscode-button
       >
+      <vscode-textfield
+        class="where-grouping"
+        aria-label="Close groups"
+        placeholder=")"
+        .value=${draft.closeGroups}
+        @input=${(event: Event) => this.changeGrouping(draft.index, 'closeGroups', event)}
+        @change=${(event: Event) => this.changeGrouping(draft.index, 'closeGroups', event)}
+      ></vscode-textfield>
+      <span class="grouping-preview" aria-hidden="true">${this.groupingMarkers(draft, 'close')}</span>
     </div>`;
   }
 
@@ -354,44 +302,7 @@ export class SoqlWhereElement extends LitElement {
       : fields;
   }
 
-  private changeTreeConjunction(path: readonly ('left' | 'right' | 'condition')[], andOr: 'AND' | 'OR'): void {
-    if (!this.root) return;
-    const node = this.nodeAtPath(this.root, path);
-    if (node?.kind !== 'andOr') return;
-    this.publishRoot(this.replaceAtPath(this.root, path, { ...node, andOr }));
-  }
-
-  private updateTreeLeaf(
-    path: readonly ('left' | 'right' | 'condition')[],
-    node: SoqlWhereLeaf,
-    next: { readonly fieldName?: string; readonly operator?: UiOperatorValue; readonly value?: string }
-  ): void {
-    if (!this.root) return;
-    const fieldName = next.fieldName ?? node.field.fieldName;
-    const operator = next.operator ?? operatorForCondition(node);
-    const value = next.value ?? displayWhereValue(node);
-    const validation = validateWhereCondition(this.fields, fieldName, operator, value);
-    if (validation._tag !== 'Valid') return;
-    const condition = validation.condition;
-    const replacement: SoqlWhereNode = condition.compareValue
-      ? { ...condition, kind: 'fieldCompare' }
-      : { ...condition, kind: operator === 'INCLUDES' || operator === 'EXCLUDES' ? 'includes' : 'inList' };
-    this.publishRoot(this.replaceAtPath(this.root, path, replacement));
-  }
-
-  private publishRoot(root: SoqlWhereNode): void {
-    this.dispatchEvent(
-      new SoqlBuilderActionEvent({
-        _tag: 'WhereRootChanged',
-        root,
-        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
-      })
-    );
-  }
-
-  private removeTreeNode(path: readonly ('left' | 'right' | 'condition')[]): void {
-    if (!this.root) return;
-    const root = this.removeAtPath(this.root, path);
+  private publishRoot(root: SoqlWhereNode | undefined): void {
     this.dispatchEvent(
       new SoqlBuilderActionEvent({
         _tag: 'WhereRootChanged',
@@ -399,63 +310,6 @@ export class SoqlWhereElement extends LitElement {
         ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
       })
     );
-  }
-
-  private nodeAtPath(
-    node: SoqlWhereNode,
-    path: readonly ('left' | 'right' | 'condition')[]
-  ): SoqlWhereNode | undefined {
-    if (path.length === 0) return node;
-    const [segment, ...rest] = path;
-    if (segment === 'condition' && (node.kind === 'nested' || node.kind === 'not')) {
-      return this.nodeAtPath(node.condition, rest);
-    }
-    if ((segment === 'left' || segment === 'right') && node.kind === 'andOr') {
-      return this.nodeAtPath(node[segment], rest);
-    }
-    return undefined;
-  }
-
-  private replaceAtPath(
-    node: SoqlWhereNode,
-    path: readonly ('left' | 'right' | 'condition')[],
-    replacement: SoqlWhereNode
-  ): SoqlWhereNode {
-    if (path.length === 0) return replacement;
-    const [segment, ...rest] = path;
-    if (segment === 'condition' && (node.kind === 'nested' || node.kind === 'not')) {
-      return { ...node, condition: this.replaceAtPath(node.condition, rest, replacement) };
-    }
-    if (segment === 'left' && node.kind === 'andOr') {
-      return { ...node, left: this.replaceAtPath(node.left, rest, replacement) };
-    }
-    if (segment === 'right' && node.kind === 'andOr') {
-      return { ...node, right: this.replaceAtPath(node.right, rest, replacement) };
-    }
-    return node;
-  }
-
-  private removeAtPath(
-    node: SoqlWhereNode,
-    path: readonly ('left' | 'right' | 'condition')[]
-  ): SoqlWhereNode | undefined {
-    if (path.length === 0) return undefined;
-    const [segment, ...rest] = path;
-    if (segment === 'condition' && (node.kind === 'nested' || node.kind === 'not')) {
-      const condition = this.removeAtPath(node.condition, rest);
-      return condition ? { ...node, condition } : undefined;
-    }
-    if (node.kind === 'andOr') {
-      if (segment === 'left') {
-        const left = this.removeAtPath(node.left, rest);
-        return left ? { ...node, left } : node.right;
-      }
-      if (segment === 'right') {
-        const right = this.removeAtPath(node.right, rest);
-        return right ? { ...node, right } : node.left;
-      }
-    }
-    return node;
   }
 
   private updateDraft(index: number, next: Partial<Draft>): void {
@@ -474,7 +328,7 @@ export class SoqlWhereElement extends LitElement {
     this.dispatchEvent(
       new SoqlBuilderActionEvent({ _tag: 'WhereDraftDiagnostic', index, stage, valueLength: updated.value.length })
     );
-    if (validation._tag === 'Valid') this.publish(index, validation.condition);
+    this.isDirty = true;
   }
 
   private changeField(index: number, event: Event): void {
@@ -507,33 +361,20 @@ export class SoqlWhereElement extends LitElement {
     );
   }
 
-  private publish(index: number, condition: SoqlWhereCondition['condition']): void {
-    this.dispatchEvent(
-      new SoqlBuilderActionEvent({
-        _tag: 'WhereConditionUpserted',
-        condition: { condition, index },
-        ...(this.andOr === undefined ? {} : { andOr: this.andOr }),
-        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
-      })
-    );
-  }
-
   private readonly addDraft = (): void => {
     const nextIndex = Math.max(-1, ...this.drafts.map(draft => draft.index)) + 1;
+    this.drafts = this.drafts.map((draft, index) =>
+      index === this.drafts.length - 1 ? { ...draft, connector: 'AND' } : draft
+    );
     this.drafts = [...this.drafts, blankDraft(nextIndex)];
+    this.isDirty = true;
   };
 
   private removeDraft(index: number): void {
     this.cancelPendingInput();
-    const remaining = this.drafts.filter(draft => draft.index !== index);
+    const remaining = this.withConnectors(this.drafts.filter(draft => draft.index !== index));
     this.drafts = remaining;
-    this.dispatchEvent(
-      new SoqlBuilderActionEvent({
-        _tag: 'WhereConditionRemoved',
-        index,
-        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
-      })
-    );
+    this.isDirty = true;
     void this.updateComplete.then(() =>
       this.removeButtons.item(Math.min(index, this.removeButtons.length - 1))?.focus()
     );
@@ -544,19 +385,119 @@ export class SoqlWhereElement extends LitElement {
       this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereRemoved', scopeAddress: this.scopeAddress }));
   };
 
-  private canChangeConjunction(): boolean {
-    return this.drafts.length > 1 && this.drafts.every(draft => this.validate(draft)._tag === 'Valid');
+  private withConnectors(drafts: readonly Draft[]): readonly Draft[] {
+    return drafts.map((draft, index) => ({
+      ...draft,
+      connector: index === drafts.length - 1 ? undefined : (draft.connector ?? this.andOr ?? 'AND')
+    }));
   }
 
-  private changeConjunction(andOr: 'AND' | 'OR'): void {
-    if (this.canChangeConjunction())
-      this.dispatchEvent(
-        new SoqlBuilderActionEvent({
-          _tag: 'WhereConjunctionChanged',
-          andOr,
-          ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
-        })
-      );
+  private changeGrouping(index: number, groupingProperty: 'openGroups' | 'closeGroups', event: Event): void {
+    const input = event.currentTarget;
+    if (!hasStringValue(input)) return;
+    const value = input.value.replace(groupingProperty === 'openGroups' ? /[^(]/gu : /[^)]/gu, '');
+    this.updateDraft(index, { [groupingProperty]: value });
+  }
+
+  private toggleNegation(index: number): void {
+    const draft = this.drafts.find(candidate => candidate.index === index);
+    if (draft) this.updateDraft(index, { negated: !draft.negated });
+  }
+
+  private toggleConnector(index: number): void {
+    const draft = this.drafts[index];
+    if (!draft?.connector) return;
+    this.drafts = this.drafts.map((candidate, candidateIndex) =>
+      candidateIndex === index ? { ...candidate, connector: candidate.connector === 'AND' ? 'OR' : 'AND' } : candidate
+    );
+    this.isDirty = true;
+  }
+
+  private readonly saveFilter = (): void => {
+    this.publishRoot(this.rootFromDrafts());
+    this.isDirty = false;
+  };
+
+  private rootFromDrafts(): SoqlWhereNode | undefined {
+    const operands: SoqlWhereNode[] = [];
+    const operators: WhereExpressionOperator[] = [];
+    const reduce = (): boolean => {
+      const operator = operators.pop();
+      if (operator === 'NOT') {
+        const condition = operands.pop();
+        if (!condition) return false;
+        operands.push({ kind: 'not', condition });
+        return true;
+      }
+      const right = operands.pop();
+      const left = operands.pop();
+      if ((operator !== 'AND' && operator !== 'OR') || !left || !right) return false;
+      operands.push({ kind: 'andOr', andOr: operator, left, right });
+      return true;
+    };
+    for (const draft of this.drafts) {
+      const validation = this.validate(draft);
+      if (validation._tag !== 'Valid') return undefined;
+      if (draft.negated) operators.push('NOT');
+      for (let count = draft.openGroups.length; count > 0; count -= 1) operators.push('(');
+      const leaf: SoqlWhereNode = validation.condition.compareValue
+        ? { ...validation.condition, kind: 'fieldCompare' }
+        : {
+            ...validation.condition,
+            kind: draft.operator === 'INCLUDES' || draft.operator === 'EXCLUDES' ? 'includes' : 'inList'
+          };
+      operands.push(leaf);
+      for (let count = draft.closeGroups.length; count > 0; count -= 1) {
+        while (operators.at(-1) !== '(') if (!reduce()) return undefined;
+        operators.pop();
+        const grouped = operands.pop();
+        if (!grouped) return undefined;
+        operands.push({ kind: 'nested', condition: grouped });
+        if (operators.at(-1) === 'NOT' && !reduce()) return undefined;
+      }
+      if (draft.connector) {
+        while (shouldReduceFor(operators.at(-1), draft.connector)) {
+          if (!reduce()) return undefined;
+        }
+        operators.push(draft.connector);
+      }
+    }
+    while (operators.length > 0) if (!reduce()) return undefined;
+    return operands.length === 1 ? operands[0] : undefined;
+  }
+
+  private groupingMarkers(draft: Draft, side: 'open' | 'close') {
+    const index = this.drafts.findIndex(candidate => candidate.index === draft.index);
+    const depthBefore = this.drafts
+      .slice(0, index)
+      .reduce((depth, candidate) => depth + candidate.openGroups.length - candidate.closeGroups.length, 0);
+    const count = side === 'open' ? draft.openGroups.length : draft.closeGroups.length;
+    const start = side === 'open' ? depthBefore : depthBefore + draft.openGroups.length - 1;
+    const character = side === 'open' ? '(' : ')';
+    return Array.from({ length: count }, (_, offset) => {
+      const level = side === 'open' ? start + offset : start - offset;
+      return html`<span class=${`grouping-level-${Math.abs(level) % 4}`}>${character}</span>`;
+    });
+  }
+
+  private draftsFromRoot(root: SoqlWhereNode): readonly Draft[] {
+    const drafts: Draft[] = [];
+    const append = (node: SoqlWhereNode, openGroups = '', closeGroups = '', negated = false): void => {
+      if (node.kind === 'andOr') {
+        append(node.left, openGroups, '', negated);
+        const last = drafts.at(-1);
+        if (last) drafts[drafts.length - 1] = { ...last, connector: node.andOr };
+        append(node.right, '', closeGroups, false);
+        return;
+      }
+      if (node.kind === 'nested') return append(node.condition, `${openGroups}(`, `)${closeGroups}`, negated);
+      if (node.kind === 'not') return append(node.condition, openGroups, closeGroups, !negated);
+      if (node.kind !== 'fieldCompare' && node.kind !== 'includes' && node.kind !== 'inList') return;
+      const condition: SoqlWhereCondition = { condition: node, index: drafts.length };
+      drafts.push({ ...draftForCondition(condition), closeGroups, negated, openGroups });
+    };
+    append(root);
+    return this.withConnectors(drafts);
   }
 
   private cancelPendingInput(): void {

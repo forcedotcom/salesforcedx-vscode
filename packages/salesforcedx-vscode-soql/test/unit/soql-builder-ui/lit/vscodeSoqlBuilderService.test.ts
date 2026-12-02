@@ -200,6 +200,35 @@ describe('VscodeSoqlBuilderService', () => {
     expect(lastSavedState(harness.states).query.scopeNavigation.focusedAddress).toEqual([{ clause: 'select' }]);
   });
 
+  it('retains the edited query workspace when the host echoes a saved WHERE clause', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account'
+    });
+    const queryAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true }];
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({ _tag: 'ScopeFocused', address: queryAddress });
+        yield* service.dispatch({
+          _tag: 'WhereRootChanged',
+          scopeAddress: queryAddress,
+          root: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Subject' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Escalated'" }
+          }
+        });
+        const statement = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+        if (typeof statement === 'string') harness.emit({ type: MessageType.TEXT_SOQL_CHANGED, payload: statement });
+        yield* Effect.sleep(Duration.millis(10));
+      })
+    );
+
+    const query = lastSavedState(harness.states).query;
+    expect(query.scopeNavigation.queryWorkspace?.queryAddress).toEqual(queryAddress);
+  });
+
   it('loads metadata for the SObject in a selected nested query workspace', async () => {
     const harness = makeMessageHarness({
       originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
@@ -492,6 +521,41 @@ describe('VscodeSoqlBuilderService', () => {
     );
     expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
       "WHERE Name = 'Acme' AND ( Industry = 'Technology' OR Industry = 'Media' )"
+    );
+  });
+
+  it('preserves sibling predicates when negating the first WHERE predicate', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: "SELECT Id FROM Account WHERE Name = 'Acme' AND Industry = 'Technology'"
+    });
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'WhereRootChanged',
+        scopeAddress: [],
+        root: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'not',
+            condition: {
+              kind: 'fieldCompare',
+              field: { fieldName: 'Name' },
+              operator: '=',
+              compareValue: { type: 'STRING', value: "'Acme'" }
+            }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Industry' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Technology'" }
+          }
+        }
+      })
+    );
+
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      "WHERE ( NOT ( Name = 'Acme' ) ) AND Industry = 'Technology'"
     );
   });
 

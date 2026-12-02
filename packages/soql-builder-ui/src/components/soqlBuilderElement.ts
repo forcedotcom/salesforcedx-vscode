@@ -49,6 +49,7 @@ export type SoqlBuilderLabels = {
   readonly removeFilter: string;
   readonly removeSubquery: string;
   readonly removeSubqueryConfirmation: string;
+  readonly saveFilter: string;
   readonly cancel: string;
   readonly confirmRemoveSubquery: string;
   readonly selectAllFields: string;
@@ -238,6 +239,7 @@ export class SoqlBuilderElement extends LitElement {
                                 field: this.labels.field,
                                 filter: this.labels.filter,
                                 removeFilter: this.labels.removeFilter,
+                                saveFilter: this.labels.saveFilter,
                                 operator: this.labels.operator,
                                 or: this.labels.or,
                                 remove: this.labels.remove,
