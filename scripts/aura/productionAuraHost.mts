@@ -82,8 +82,6 @@ const execute = Effect.fn('productionAuraHost.command')(function* (command: stri
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (development && process.argv.includes('--web'))
-    return yield* new HostDriverError({ message: '--development currently supports --desktop only' });
   const captureIndex = process.argv.indexOf('--capture');
   if (captureIndex !== -1) {
     const log = yield* fs.readFileString(process.argv[captureIndex + 1]);
@@ -352,9 +350,26 @@ const program = Effect.gen(function* () {
     `${workspace}/force-app/main/default/aura/LwcQuery/LwcQuery.cmp`,
     '<aura:component><c:productioncard recordid="hello"/></aura:component>'
   );
-  const unpackedExtensionDirectories = extensionNames.map(name =>
-    path.resolve(development ? `packages/salesforcedx-vscode-${name}` : `${generated}/installed/${name}/extension`)
+  // Source web tests must use run:web's actual extension selection, not the
+  // packaged fixture's explicit Aura list (which hid a missing launcher entry).
+  const runWeb = yield* fs.readFileString('package.json').pipe(
+    Effect.flatMap(
+      Schema.decodeUnknown(
+        Schema.parseJson(
+          Schema.Struct({ wireit: Schema.Struct({ 'run:web': Schema.Struct({ command: Schema.String }) }) })
+        )
+      )
+    ),
+    Effect.map(packageJson => packageJson.wireit['run:web'].command)
   );
+  const unpackedExtensionDirectories =
+    development && process.argv.includes('--web')
+      ? [...runWeb.matchAll(/--extension(?:Development)?Path(?:=|\s+)(\S+)/g)].map(match => path.resolve(match[1]))
+      : extensionNames.map(name =>
+          path.resolve(
+            development ? `packages/salesforcedx-vscode-${name}` : `${generated}/installed/${name}/extension`
+          )
+        );
   if (development) {
     const lightningPackage = path.resolve('packages/salesforcedx-vscode-lightning/package.json');
     const pluginEntry = yield* Effect.try(() =>
@@ -371,6 +386,7 @@ const program = Effect.gen(function* () {
         lightningPackage,
         pluginEntry,
         physicalPluginEntry,
+        runWebCommand: process.argv.includes('--web') ? runWeb : undefined,
         sha256: Encoding.encodeHex(new Uint8Array(pluginDigest)),
         extensionDevelopmentPaths: unpackedExtensionDirectories
       })
@@ -441,7 +457,8 @@ const program = Effect.gen(function* () {
     const args = [
       '--browser=chromium',
       '--headless',
-      '--coi',
+      '--port=3037',
+      ...(!development || runWeb.split(/\s+/).includes('--coi') ? ['--coi'] : []),
       '--quality=stable',
       '--commit=661626d0e72f97806550790a98fb87116c9db825',
       `--extensionDevelopmentPath=${path.resolve(generated)}`,
@@ -449,6 +466,12 @@ const program = Effect.gen(function* () {
       ...unpackedExtensionDirectories.map(extension => `--extensionPath=${extension}`),
       '--printServerLog',
       '--verbose',
+      ...(development
+        ? [...runWeb.matchAll(/--browserOption=(\S+)/g)]
+            .map(match => match[1])
+            .filter(option => !option.startsWith('--remote-debugging-port='))
+            .map(option => `--browserOption=${option}`)
+        : []),
       `--browserOption=--remote-debugging-port=${debugPort}`,
       ...(process.argv.includes('--web-mount') ? [path.resolve(workspace)] : ['--folder-uri=memfs:/aura-production'])
     ];

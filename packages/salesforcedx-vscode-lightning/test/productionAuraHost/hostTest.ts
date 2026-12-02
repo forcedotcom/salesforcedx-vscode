@@ -529,14 +529,30 @@ export const run = () =>
       );
     }
     const extension = vscode.extensions.getExtension('salesforce.salesforcedx-vscode-lightning');
-    yield* assert('Packaged Lightning extension installed', isNotUndefined(extension));
+    yield* assert('Lightning extension installed', isNotUndefined(extension));
     if (AURA_OFF)
       yield* Effect.tryPromise(() =>
         vscode.workspace
           .getConfiguration('salesforcedx-vscode-lightning')
           .update('activationMode', 'off', vscode.ConfigurationTarget.Workspace)
       );
-    yield* Effect.tryPromise(() => extension!.activate());
+    if (AURA_DEVELOPMENT) {
+      const componentDocument = yield* Effect.tryPromise(() =>
+        vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder, 'force-app/main/default/aura/Demo/Demo.cmp'))
+      );
+      yield* assert('cmp automatically uses Aura language', componentDocument.languageId === 'aura');
+      yield* Effect.tryPromise(() => vscode.window.showTextDocument(componentDocument));
+      yield* Effect.sync(() => extension!.isActive).pipe(
+        Effect.filterOrFail(
+          active => active,
+          () => new HostAssertionError({ message: 'Aura did not activate naturally' })
+        ),
+        Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => '1 second')))
+      );
+      yield* assert('Aura activated naturally after opening cmp', extension!.isActive);
+    } else yield* Effect.tryPromise(() => extension!.activate());
+    if (vscode.env.uiKind === vscode.UIKind.Web)
+      yield* assert('Web host enables cross-origin isolation for JavaScript semantics', globalThis.crossOriginIsolated);
     if (AURA_OFF) {
       const ordinary = yield* requestLanguageFeatures('unrelated/plain.js', 'ordinary.').pipe(
         Effect.filterOrFail(
