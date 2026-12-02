@@ -8,14 +8,15 @@
 import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import {
+  produceAnonymousApexDebugCodeLens,
   produceTestDebugCodeLens,
   registerTestDebugCodeLensProducer
 } from '../../../src/codelens/testDebugCodeLensProducer';
 
 const range = { start: { line: 2, character: 0 }, end: { line: 2, character: 10 } } as vscode.Range;
 
-const lens = (command: string, arguments_: unknown[] = ['ExampleTest']) =>
-  ({ range, command: { command, title: 'Debug Test', arguments: arguments_ } }) as vscode.CodeLens;
+const lens = (command: string, arguments_: unknown[] = ['ExampleTest'], title = 'Debug Test') =>
+  ({ range, command: { command, title, arguments: arguments_ } }) as vscode.CodeLens;
 
 describe('testDebugCodeLensProducer', () => {
   it.each([
@@ -39,17 +40,31 @@ describe('testDebugCodeLensProducer', () => {
     expect(produceTestDebugCodeLens(candidate)).toBeNull();
   });
 
-  it('registers class and method producers and suppresses them without a default org', async () => {
+  it('keeps the anonymous Apex Debug delegate and parser-confirmed range', () => {
+    const result = produceAnonymousApexDebugCodeLens(lens('sf.anon.apex.debug.delegate', [], 'Debug'));
+
+    expect(result).toMatchObject({
+      range,
+      command: { command: 'sf.anon.apex.debug.delegate', title: '$(debug) Debug', arguments: [] }
+    });
+  });
+
+  it('suppresses an unsupported anonymous Apex delegate', () => {
+    expect(produceAnonymousApexDebugCodeLens(lens('unsupported.command', []))).toBeNull();
+  });
+
+  it('registers class, method, and anonymous Apex Debug producers and suppresses them without a default org', async () => {
     const disposable = { dispose: vi.fn() };
-    let registeredCallback:
-      | ((candidate: vscode.CodeLens) => vscode.CodeLens | null | Promise<vscode.CodeLens | null>)
-      | undefined;
+    const callbacks = new Map<
+      string,
+      (candidate: vscode.CodeLens) => vscode.CodeLens | null | Promise<vscode.CodeLens | null>
+    >();
     const register = vi.fn(
       (
-        _: string,
+        descriptor: string,
         callback: (candidate: vscode.CodeLens) => vscode.CodeLens | null | Promise<vscode.CodeLens | null>
       ) => {
-        registeredCallback = callback;
+        callbacks.set(descriptor, callback);
         return disposable;
       }
     );
@@ -63,11 +78,17 @@ describe('testDebugCodeLensProducer', () => {
       )
     );
 
-    expect(register).toHaveBeenCalledTimes(2);
+    expect(register).toHaveBeenCalledTimes(3);
     expect(register).toHaveBeenNthCalledWith(1, 'sf.apex.debug.class.run.delegate', expect.any(Function));
     expect(register).toHaveBeenNthCalledWith(2, 'sf.apex.debug.method.run.delegate', expect.any(Function));
-    expect(context.subscriptions).toEqual([disposable, disposable]);
-    await expect(registeredCallback?.(lens('sf.apex.debug.class.run.delegate'))).resolves.toBeNull();
+    expect(register).toHaveBeenNthCalledWith(3, 'sf.anon.apex.debug.delegate', expect.any(Function));
+    expect(context.subscriptions).toEqual([disposable, disposable, disposable]);
+    await expect(
+      callbacks.get('sf.apex.debug.class.run.delegate')?.(lens('sf.apex.debug.class.run.delegate'))
+    ).resolves.toBeNull();
+    await expect(
+      callbacks.get('sf.anon.apex.debug.delegate')?.(lens('sf.anon.apex.debug.delegate', [], 'Debug'))
+    ).resolves.toBeNull();
   });
 
   it('does not register producers when the language server is unavailable', async () => {
