@@ -546,8 +546,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
               ...query,
               scopeNavigation: scoped ?? { ...query.scopeNavigation, focusedAddress: action.address }
             });
-            return sObject && !isSameSObject(current.metadata.selectedObjectName, sObject)
-              ? Effect.zipRight(save, loadMetadata(sObject))
+            const metadataSObject = sObject ? resolveRelationshipSObject(current.metadata, sObject) : undefined;
+            return metadataSObject && !isSameSObject(current.metadata.selectedObjectName, metadataSObject)
+              ? Effect.zipRight(save, loadMetadata(metadataSObject))
               : save;
           })
         )
