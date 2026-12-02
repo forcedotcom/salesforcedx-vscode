@@ -1449,6 +1449,40 @@ it('closes inactive org text/diff tabs on clear, keeps workspace tabs, and stops
   }
 });
 
+it.each([
+  { options: { userId: '005000000000001' }, condition: "LogUserId = '005000000000001'" },
+  { options: { userId: '005000000000001', userIds: [] }, condition: "LogUserId = '005000000000001'" },
+  {
+    options: { userId: '005000000000001', userIds: ['005000000000002'] },
+    condition: "LogUserId IN ('005000000000002')"
+  }
+])('preserves legacy log user filtering through the catalog bridge: $options', async ({ options, condition }) => {
+  const owner = await createCatalogRuntime(
+    catalogProviderLayers.pipe(Layer.provide(hostLayers), Layer.orDie),
+    text => text,
+    { orgOperationSuperseded: 'Org changed', viewSuggestions: 'View Suggestions' },
+    changedOrgId => `Org changed: ${changedOrgId}`
+  );
+  try {
+    const result = await owner.host.getConnection(undefined, new AbortController().signal);
+    assert.equal(result._tag, 'Success');
+    const request = vi
+      .spyOn(result.value, 'request')
+      .mockImplementation(() => jsonResponse(Promise.resolve({ totalSize: 0, done: true, records: [] })));
+    expect(await owner.host.listLogs(25, options, new AbortController().signal)).toEqual({
+      _tag: 'Success',
+      value: []
+    });
+    const queries = request.mock.calls
+      .map(([input]) => decodeURIComponent(typeof input === 'string' ? input : input.url).replaceAll('+', ' '))
+      .filter(url => url.includes('/tooling/query'));
+    expect(queries.length).toBeGreaterThan(0);
+    queries.forEach(url => expect(url).toContain(`FROM ApexLog WHERE ${condition} ORDER BY StartTime DESC LIMIT 25`));
+  } finally {
+    await owner.dispose();
+  }
+});
+
 it('projects only the explicit public keys from one owning graph and shares native SDK identity with its legacy host', async () => {
   const owner = await createCatalogRuntime(
     catalogProviderLayers.pipe(Layer.provide(hostLayers), Layer.orDie),

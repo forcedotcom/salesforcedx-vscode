@@ -55,6 +55,7 @@ export type CompatibilityLogItem = {
   readonly Status: string;
 };
 export type CompatibilityLogOptions = {
+  readonly userId?: string;
   readonly userIds?: readonly string[];
   readonly operationContains?: string;
   readonly startTimeAfter?: string;

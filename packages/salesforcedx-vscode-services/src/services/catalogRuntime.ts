@@ -86,6 +86,7 @@ export const createCatalogRuntime = async <R, E = never>(
             limit,
             options
               ? {
+                  ...(options.userId === undefined ? {} : { userId: options.userId }),
                   ...(options.userIds === undefined ? {} : { userIds: [...options.userIds] }),
                   ...(options.operationContains === undefined ? {} : { operationContains: options.operationContains }),
                   ...(options.startTimeAfter === undefined ? {} : { startTimeAfter: options.startTimeAfter })
