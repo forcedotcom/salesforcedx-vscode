@@ -55,7 +55,7 @@ const launchSession = Effect.gen(function* () {
   const userDataDir = yield* Effect.fromNullable(
     launch.mock.calls[0][0]?.args?.find(arg => arg.startsWith('--user-data-dir='))
   ).pipe(Effect.map(arg => arg.slice('--user-data-dir='.length)));
-  return { fs, session, userDataDir, consoleEvents, app, page };
+  return { fs, path, session, userDataDir, consoleEvents, app, page };
 });
 
 describe('SessionService shutdown', () => {
@@ -65,7 +65,7 @@ describe('SessionService shutdown', () => {
 
   test('drains console writes, removes resources, saves final artifacts and closes only once', async () => {
     await Effect.gen(function* () {
-      const { fs, session, userDataDir, consoleEvents, app, page } = yield* launchSession;
+      const { fs, path, session, userDataDir, consoleEvents, app, page } = yield* launchSession;
       expect(yield* fs.exists(session.workspaceDir)).toBe(true);
       expect(yield* fs.exists(userDataDir)).toBe(true);
       expect(consoleEvents.listenerCount('console')).toBe(1);
@@ -80,17 +80,21 @@ describe('SessionService shutdown', () => {
       expect(consoleEvents.listenerCount('console')).toBe(0);
       expect(yield* fs.exists(session.workspaceDir)).toBe(false);
       expect(yield* fs.exists(userDataDir)).toBe(false);
-      expect(JSON.parse(yield* fs.readFileString(`${session.artifactDir}/renderer-console.jsonl`))).toMatchObject({
+      expect(
+        JSON.parse(yield* fs.readFileString(path.join(session.artifactDir, 'renderer-console.jsonl')))
+      ).toMatchObject({
         text: 'last renderer entry'
       });
-      expect(JSON.parse(yield* fs.readFileString(`${session.artifactDir}/summary.json`))).toMatchObject({
+      expect(JSON.parse(yield* fs.readFileString(path.join(session.artifactDir, 'summary.json')))).toMatchObject({
         runId: session.runId,
         status: 'completed-with-limitations'
       });
-      expect(JSON.parse(yield* fs.readFileString(`${session.artifactDir}/actions.jsonl`))).toMatchObject({
+      expect(JSON.parse(yield* fs.readFileString(path.join(session.artifactDir, 'actions.jsonl')))).toMatchObject({
         kind: 'session-closing'
       });
-      expect(page.screenshot).toHaveBeenCalledWith({ path: `${session.artifactDir}/screenshots/final.png` });
+      expect(page.screenshot).toHaveBeenCalledWith({
+        path: path.join(session.artifactDir, 'screenshots', 'final.png')
+      });
 
       yield* session.close;
 
@@ -105,7 +109,7 @@ describe('SessionService shutdown', () => {
 
   test('reports failed directory cleanup while still closing Electron, removing the workspace and writing artifacts', async () => {
     await Effect.gen(function* () {
-      const { fs, session, userDataDir, consoleEvents, app } = yield* launchSession;
+      const { fs, path, session, userDataDir, consoleEvents, app } = yield* launchSession;
       const removeDirectory = fs.remove;
       const remove = vi.spyOn(fs, 'remove').mockImplementation((directory, options) =>
         directory === userDataDir
@@ -133,7 +137,7 @@ describe('SessionService shutdown', () => {
       expect(consoleEvents.listenerCount('console')).toBe(0);
       expect(yield* fs.exists(session.workspaceDir)).toBe(false);
       expect(yield* fs.exists(userDataDir)).toBe(true);
-      expect(JSON.parse(yield* fs.readFileString(`${session.artifactDir}/summary.json`))).toMatchObject({
+      expect(JSON.parse(yield* fs.readFileString(path.join(session.artifactDir, 'summary.json')))).toMatchObject({
         status: 'failed',
         limitations: expect.arrayContaining([expect.stringContaining('Failed to remove VS Code user data')])
       });
