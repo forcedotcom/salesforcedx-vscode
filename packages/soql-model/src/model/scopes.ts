@@ -436,18 +436,26 @@ const replaceFieldSelections = (
   );
 };
 
+/** SOQL permits four nested parent-to-child subqueries below the root (five levels total). */
+const MAX_SUBQUERY_DEPTH = 4;
+
+const canAppendSubquery = (query: Query, address: ScopeAddress): boolean => {
+  const target = resolveQueryTarget(query, address);
+  return Boolean(
+    target &&
+    target.target === target.query &&
+    !address.some(segment => 'clause' in segment && segment.clause === 'where') &&
+    target.query.select &&
+    isSelectExprs(target.query.select) &&
+    address.filter(segment => 'subquery' in segment).length < MAX_SUBQUERY_DEPTH
+  );
+};
+
 /** Appends a valid child relationship subquery, initially selecting Id. */
 const appendSubquery = (query: Query, address: ScopeAddress, relationshipName: string): Query | undefined => {
   const target = resolveQueryTarget(query, address);
   const select = target?.query.select;
-  if (
-    !target ||
-    target.target !== target.query ||
-    address.some(segment => 'clause' in segment && segment.clause === 'where') ||
-    !select ||
-    !isSelectExprs(select)
-  )
-    return undefined;
+  if (!canAppendSubquery(query, address) || !target || !select || !isSelectExprs(select)) return undefined;
   const childQuery = new QueryImpl(
     new SelectExprsImpl([new FieldSelectionImpl(new FieldRefImpl('Id'))]),
     new FromImpl(relationshipName)
@@ -528,6 +536,7 @@ export const SoqlScopes = {
   replaceQuery,
   replaceSelect,
   replaceFieldSelections,
+  canAppendSubquery,
   appendSubquery,
   replaceFrom,
   replaceWhere,

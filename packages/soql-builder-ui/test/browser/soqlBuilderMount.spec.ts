@@ -43,12 +43,44 @@ test('renders the focused field-list editor with accessible controls and form as
   await expect(builder(page).getByRole('button', { name: 'Run Query' })).toBeVisible();
 });
 
+test('offers queryable SObjects for a selected query workspace subquery', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: {
+      objects: [
+        { label: 'Account', name: 'Account', queryable: true },
+        { label: 'Case', name: 'Case', queryable: true }
+      ]
+    },
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        focusedAddress: [],
+        queryWorkspace: {
+          canAddSubquery: true,
+          fields: ['Id'],
+          limit: { _tag: 'Empty' },
+          queryAddress: [],
+          sObject: 'Account',
+          where: { conditions: [] }
+        },
+        scopes: [{ address: [], kind: 'query' }]
+      }
+    }
+  });
+
+  const picker = builder(page).locator('vscode-single-select[name="subquerySObject"]');
+  await expect(picker).toBeVisible();
+  await expect(picker).not.toHaveAttribute('disabled', '');
+  await expect(picker.locator('vscode-option')).toHaveCount(3);
+});
+
 test('does not fall back to the root filter in an empty nested query workspace', async ({ page }) => {
   await mountBuilder(page, {
     query: {
       scopeNavigation: {
         focusedAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
         queryWorkspace: {
+          canAddSubquery: false,
           fields: ['Subject'],
           limit: { _tag: 'Empty' },
           queryAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],

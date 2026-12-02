@@ -199,6 +199,7 @@ const queryWorkspaceFromModel = (model: Query, focusedAddress: ScopeAddress | un
   if (!resolution || (resolution.scope.kind !== 'query' && resolution.scope.kind !== 'subquery')) return undefined;
   const { query } = resolution;
   return {
+    canAddSubquery: SoqlScopes.canAppendSubquery(model, focusedAddress),
     fields: fieldsFromSelect(query.select) ?? [],
     limit: query.limit ? { _tag: 'Valid' as const, value: query.limit.limit } : { _tag: 'Empty' as const },
     queryAddress: focusedAddress.map(segment => ({ ...segment })),
@@ -282,6 +283,16 @@ export const replaceScopedFields = (
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
 };
 
+export const appendScopedSubquery = (
+  statement: string,
+  queryAddress: ScopeAddress,
+  relationshipName: string
+): SoqlBuilderQuery | undefined => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const updated = SoqlScopes.appendSubquery(model, queryAddress, relationshipName);
+  return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
+};
+
 /** Replaces the focused query scope's FROM object while preserving the surrounding query tree. */
 export const replaceScopedFrom = (
   statement: string,
@@ -360,6 +371,55 @@ const whereFromRoot = (root: SoqlWhereNode | undefined): WhereImpl | undefined =
   if (root === undefined) return undefined;
   const condition = conditionFromWhereNode(root);
   return condition ? new WhereImpl(condition) : undefined;
+};
+
+export const upsertScopedWhereCondition = (
+  statement: string,
+  queryAddress: ScopeAddress,
+  whereCondition: SoqlWhereCondition,
+  andOr: 'AND' | 'OR' | undefined
+): SoqlBuilderQuery | undefined => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const resolution = SoqlScopes.resolve(model, queryAddress);
+  const condition = conditionToModel(whereCondition);
+  if (!resolution || resolution.target !== resolution.query || !condition) return undefined;
+  const current = resolution.query.where?.condition
+    ? SoqlModelUtils.tryToSimpleGroup(resolution.query.where.condition)
+    : undefined;
+  if (resolution.query.where?.condition && !current) return undefined;
+  const conditions = [...(current?.conditions ?? []), condition];
+  const conjunction = andOr ?? current?.andOr;
+  const where = new WhereImpl(
+    SoqlModelUtils.arrayToSimpleGroup(
+      conditions,
+      conjunction === 'AND' ? AndOr.And : conjunction === 'OR' ? AndOr.Or : undefined
+    )
+  );
+  const updated = SoqlScopes.replaceWhere(model, queryAddress, where);
+  return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
+};
+
+export const removeScopedWhereCondition = (
+  statement: string,
+  queryAddress: ScopeAddress,
+  index: number
+): SoqlBuilderQuery | undefined => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const resolution = SoqlScopes.resolve(model, queryAddress);
+  const current = resolution?.query.where?.condition ? SoqlModelUtils.tryToSimpleGroup(resolution.query.where.condition) : undefined;
+  if (!resolution || resolution.target !== resolution.query || !current) return undefined;
+  const conditions = current.conditions.filter((_, conditionIndex) => conditionIndex !== index);
+  const where =
+    conditions.length === 0
+      ? undefined
+      : new WhereImpl(
+          SoqlModelUtils.arrayToSimpleGroup(
+            conditions,
+            current.andOr === AndOr.And ? AndOr.And : current.andOr === AndOr.Or ? AndOr.Or : undefined
+          )
+        );
+  const updated = SoqlScopes.replaceWhere(model, queryAddress, where);
+  return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
 };
 
 const buildQueryModel = (query: SoqlBuilderQuery): Query => {
