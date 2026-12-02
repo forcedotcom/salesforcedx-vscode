@@ -5,7 +5,13 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { SoqlBuilderState, SoqlWhereCondition, SoqlWhereLeaf, SoqlWhereNode } from '../domain.js';
+import type {
+  SoqlBuilderState,
+  SoqlScopeAddress,
+  SoqlWhereCondition,
+  SoqlWhereLeaf,
+  SoqlWhereNode
+} from '../domain.js';
 import type { UiOperatorValue } from '@salesforce/soql-model';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
@@ -65,6 +71,9 @@ export class SoqlWhereElement extends LitElement {
 
   @property({ attribute: false })
   public accessor root: SoqlWhereNode | undefined;
+
+  @property({ attribute: false })
+  public accessor scopeAddress: SoqlScopeAddress | undefined;
 
   @property({ attribute: false })
   public accessor fields: SoqlBuilderState['metadata']['fields'] = [];
@@ -358,13 +367,25 @@ export class SoqlWhereElement extends LitElement {
   }
 
   private publishRoot(root: SoqlWhereNode): void {
-    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereRootChanged', root }));
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'WhereRootChanged',
+        root,
+        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
+      })
+    );
   }
 
   private removeTreeNode(path: readonly ('left' | 'right' | 'condition')[]): void {
     if (!this.root) return;
     const root = this.removeAtPath(this.root, path);
-    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereRootChanged', ...(root ? { root } : {}) }));
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'WhereRootChanged',
+        ...(root ? { root } : {}),
+        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
+      })
+    );
   }
 
   private nodeAtPath(
@@ -478,7 +499,8 @@ export class SoqlWhereElement extends LitElement {
       new SoqlBuilderActionEvent({
         _tag: 'WhereConditionUpserted',
         condition: { condition, index },
-        ...(this.andOr === undefined ? {} : { andOr: this.andOr })
+        ...(this.andOr === undefined ? {} : { andOr: this.andOr }),
+        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
       })
     );
   }
@@ -492,7 +514,13 @@ export class SoqlWhereElement extends LitElement {
     this.cancelPendingInput();
     const remaining = this.drafts.filter(draft => draft.index !== index);
     this.drafts = remaining;
-    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereConditionRemoved', index }));
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'WhereConditionRemoved',
+        index,
+        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
+      })
+    );
     void this.updateComplete.then(() =>
       this.removeButtons.item(Math.min(index, this.removeButtons.length - 1))?.focus()
     );
@@ -504,7 +532,13 @@ export class SoqlWhereElement extends LitElement {
 
   private changeConjunction(andOr: 'AND' | 'OR'): void {
     if (this.canChangeConjunction())
-      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereConjunctionChanged', andOr }));
+      this.dispatchEvent(
+        new SoqlBuilderActionEvent({
+          _tag: 'WhereConjunctionChanged',
+          andOr,
+          ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
+        })
+      );
   }
 
   private cancelPendingInput(): void {

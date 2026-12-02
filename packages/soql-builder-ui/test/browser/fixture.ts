@@ -191,6 +191,7 @@ window.soqlBuilderHarness = {
       remove: 'Remove',
       setDefaultOrg: 'Set a Default Org',
       scopeNavigation: 'Editor Scope',
+      scopeNavigationHelp: 'Select a query region to open its structured editor.',
       syntaxErrorEditInfo: 'Edit Query Anyway can rewrite invalid syntax.',
       syntaxErrorTitle: "Your query contains syntax errors that SOQL Builder can't parse.",
       selectAllFields: 'Select All',

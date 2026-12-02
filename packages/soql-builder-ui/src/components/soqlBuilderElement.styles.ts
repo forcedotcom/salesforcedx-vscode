@@ -35,6 +35,11 @@ export const soqlBuilderElementStyles = css`
     margin-bottom: 24px;
   }
 
+  .scope-navigation-help {
+    color: var(--vscode-descriptionForeground, inherit);
+    margin: 4px 0 0;
+  }
+
   .scope-navigator pre {
     cursor: text;
   }

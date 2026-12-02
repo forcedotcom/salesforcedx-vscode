@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { expect, type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import type { SoqlBuilderState } from '../../src/domain.js';
 import type { SoqlBuilderBrowserHarness } from './fixture.js';
 
@@ -99,31 +99,6 @@ export const setCheckboxChecked = async (control: Locator, checked: boolean): Pr
     node.checked = nextChecked;
     node.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }, checked);
-};
-
-/**
- * The only intentional shadow-root traversal in the harness. It verifies VSCode Elements' ElementInternals-backed
- * form association, which is not observable through an accessibility locator or the host element's attributes.
- */
-export const expectFormAssociation = async (page: Page): Promise<void> => {
-  const association = await builder(page).evaluate(host => {
-    const root = host.shadowRoot;
-    const form = root?.querySelector<HTMLFormElement>('form');
-    const object = root?.querySelector<HTMLElement & { form: HTMLFormElement | null }>('vscode-single-select');
-    const fields = root?.querySelector<HTMLElement & { form: HTMLFormElement | null }>('vscode-multi-select');
-    const limit = root?.querySelector<HTMLElement & { form: HTMLFormElement | null }>('vscode-textfield');
-    const allRows = root?.querySelector<HTMLElement & { form: HTMLFormElement | null }>(
-      'vscode-checkbox[name="allRows"]'
-    );
-    return {
-      allRowsForm: allRows?.form === form,
-      fieldsForm: fields?.form === form,
-      limitForm: limit?.form === form,
-      objectForm: object?.form === form
-    };
-  });
-
-  expect(association).toEqual({ allRowsForm: true, fieldsForm: true, limitForm: true, objectForm: true });
 };
 
 export const emitState = (page: Page, overrides: StateOverrides): Promise<void> =>

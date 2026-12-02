@@ -136,14 +136,26 @@ const SoqlScopeSpanSchema = Schema.Struct({
   range: Schema.Struct({ end: Schema.NonNegativeInt, start: Schema.NonNegativeInt })
 });
 
-const SoqlScopeNavigationSchema = Schema.Struct({
-  focusedAddress: Schema.optional(SoqlScopeAddressSchema),
-  scopes: Schema.Array(SoqlScopeSchema),
-  text: Schema.optional(Schema.String),
-  spans: Schema.Array(SoqlScopeSpanSchema).pipe(Schema.optional)
+const SoqlEditableScopeSchema = Schema.Struct({
+  address: SoqlScopeAddressSchema,
+  fields: Schema.Array(Schema.NonEmptyTrimmedString).pipe(Schema.optional),
+  kind: Schema.Literal(
+    'query',
+    'fieldList',
+    'selectItem',
+    'from',
+    'conjunctionGroup',
+    'condition',
+    'orderBy',
+    'limit',
+    'subquery',
+    'passthrough'
+  ),
+  sObject: Schema.optional(Schema.NonEmptyTrimmedString),
+  queryAddress: SoqlScopeAddressSchema
 });
 
-export type SoqlScopeNavigation = typeof SoqlScopeNavigationSchema.Type;
+export type SoqlEditableScope = typeof SoqlEditableScopeSchema.Type;
 
 export const SoqlWhereNodeSchema: Schema.Schema<SoqlWhereNode> = Schema.suspend(() =>
   Schema.Union(
@@ -185,6 +197,29 @@ export const SoqlLimitSchema = Schema.Union([
 ]);
 
 export type SoqlLimit = typeof SoqlLimitSchema.Type;
+
+const SoqlQueryWorkspaceSchema = Schema.Struct({
+  fields: Schema.Array(Schema.NonEmptyTrimmedString),
+  limit: SoqlLimitSchema,
+  queryAddress: SoqlScopeAddressSchema,
+  sObject: Schema.optional(Schema.NonEmptyTrimmedString),
+  where: Schema.Struct({
+    root: Schema.optional(SoqlWhereNodeSchema),
+    andOr: Schema.optional(Schema.Literal('AND', 'OR')),
+    conditions: Schema.Array(SoqlWhereConditionSchema)
+  })
+});
+
+const SoqlScopeNavigationSchema = Schema.Struct({
+  editableScope: Schema.optional(SoqlEditableScopeSchema),
+  queryWorkspace: Schema.optional(SoqlQueryWorkspaceSchema),
+  focusedAddress: Schema.optional(SoqlScopeAddressSchema),
+  scopes: Schema.Array(SoqlScopeSchema),
+  text: Schema.optional(Schema.String),
+  spans: Schema.Array(SoqlScopeSpanSchema).pipe(Schema.optional)
+});
+
+export type SoqlScopeNavigation = typeof SoqlScopeNavigationSchema.Type;
 
 export const soqlLimitFromInput = (input: string): SoqlLimit => {
   if (input.length === 0) return { _tag: 'Empty' };
@@ -231,15 +266,18 @@ export type SoqlBuilderState = typeof SoqlBuilderStateSchema.Type;
 export const SoqlBuilderActionSchema = Schema.Union([
   Schema.TaggedStruct('ObjectSelected', {
     objectName: NonEmptyTrimmedString
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('FieldsSelected', {
-    fieldNames: Schema.Array(NonEmptyTrimmedString)
+    fieldNames: Schema.Array(NonEmptyTrimmedString),
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('AllFieldsSelected', {}),
   Schema.TaggedStruct('AllFieldsCleared', {}),
   Schema.TaggedStruct('WhereConditionUpserted', {
     condition: SoqlWhereConditionSchema,
     andOr: Schema.optional(Schema.Literals(['AND', 'OR']))
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('WhereDraftDiagnostic', {
     index: Schema.NonNegativeInt,
@@ -248,12 +286,15 @@ export const SoqlBuilderActionSchema = Schema.Union([
   }),
   Schema.TaggedStruct('WhereConditionRemoved', {
     index: NonNegativeInt
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('WhereConjunctionChanged', {
-    andOr: Schema.Literals(['AND', 'OR'])
+    andOr: Schema.Literals(['AND', 'OR']),
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('WhereRootChanged', {
-    root: Schema.optional(SoqlWhereNodeSchema)
+    root: Schema.optional(SoqlWhereNodeSchema),
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('ScopeFocused', {
     address: SoqlScopeAddressSchema
@@ -265,7 +306,8 @@ export const SoqlBuilderActionSchema = Schema.Union([
     fieldName: NonEmptyTrimmedString
   }),
   Schema.TaggedStruct('LimitChanged', {
-    limit: SoqlLimitSchema
+    limit: SoqlLimitSchema,
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('AllRowsChanged', {
     allRows: Schema.Boolean

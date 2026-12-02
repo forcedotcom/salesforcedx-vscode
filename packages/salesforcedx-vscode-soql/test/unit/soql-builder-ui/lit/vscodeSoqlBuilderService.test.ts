@@ -22,6 +22,8 @@ import * as Stream from 'effect/Stream';
 import {
   createSoqlBuilderTelemetry,
   parseSoqlBuilderQuery,
+  replaceScopedFrom,
+  replaceScopedFields,
   serializeSoqlBuilderQuery
 } from '../../../../src/soql-builder-ui/lit/soqlBuilderModelAdapter';
 import { VscodeSoqlBuilderServiceLive } from '../../../../src/soql-builder-ui/lit/vscodeSoqlBuilderService';
@@ -191,6 +193,65 @@ describe('VscodeSoqlBuilderService', () => {
     );
 
     expect(lastSavedState(harness.states).query.scopeNavigation.focusedAddress).toEqual([{ clause: 'select' }]);
+  });
+
+  it('projects a nested field list as the editable scope', () => {
+    const query = parseSoqlBuilderQuery(
+      'SELECT Id, (SELECT Subject, Status FROM Cases WHERE IsClosed = false) FROM Account',
+      [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]
+    );
+
+    expect(query.scopeNavigation.editableScope).toEqual({
+      address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'select' }],
+      fields: ['Subject', 'Status'],
+      kind: 'fieldList',
+      queryAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]
+    });
+  });
+
+  it('projects root and nested query workspaces from SELECT focus', () => {
+    const statement = 'SELECT Id, (SELECT Subject FROM Cases) FROM Account';
+    const root = parseSoqlBuilderQuery(statement, []);
+    const nested = parseSoqlBuilderQuery(statement, [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]);
+
+    expect(root.scopeNavigation.queryWorkspace).toMatchObject({
+      fields: ['Id'],
+      queryAddress: [],
+      sObject: 'Account'
+    });
+    expect(nested.scopeNavigation.queryWorkspace).toMatchObject({
+      fields: ['Subject'],
+      queryAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+      sObject: 'Cases'
+    });
+  });
+
+  it('updates nested fields without changing the outer query or nested filters', () => {
+    const query = replaceScopedFields(
+      'SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account',
+      [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+      ['Id', 'Status']
+    );
+
+    expect(query?.originalSoqlStatement).toContain('SELECT Id, ( SELECT Id, Status');
+    expect(query?.originalSoqlStatement).toContain('FROM Cases');
+    expect(query?.originalSoqlStatement).toContain('WHERE IsClosed = false');
+    expect(query?.originalSoqlStatement).toContain('FROM Account');
+  });
+
+  it('projects and updates nested FROM without changing the outer query', () => {
+    const focusedAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'from' }] as const;
+    const projected = parseSoqlBuilderQuery('SELECT Id, (SELECT Subject FROM Cases) FROM Account', focusedAddress);
+    const updated = replaceScopedFrom(
+      'SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account',
+      focusedAddress.slice(0, -1),
+      'Opportunities'
+    );
+
+    expect(projected.scopeNavigation.editableScope).toMatchObject({ kind: 'from', sObject: 'Cases' });
+    expect(updated?.originalSoqlStatement).toContain('FROM Opportunities');
+    expect(updated?.originalSoqlStatement).toContain('FROM Account');
+    expect(updated?.originalSoqlStatement).toContain('WHERE IsClosed = false');
   });
 
   it('publishes a recursive WHERE root without flattening its conjunctions', async () => {

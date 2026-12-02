@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { SoqlBuilderState } from '../domain.js';
+import type { SoqlBuilderState, SoqlScopeAddress } from '../domain.js';
 import { VscodeSingleSelect } from '@vscode-elements/elements/dist/vscode-single-select/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
 import { html, LitElement, nothing } from 'lit';
@@ -50,6 +50,9 @@ export class SoqlFromElement extends LitElement {
 
   @property({ attribute: false })
   public accessor selectedObjectName: string | undefined;
+
+  @property({ attribute: false })
+  public accessor scopeAddress: SoqlScopeAddress | undefined;
 
   @query('vscode-single-select')
   private accessor select: VscodeSingleSelect | null = null;
@@ -150,7 +153,8 @@ export class SoqlFromElement extends LitElement {
       this.dispatchEvent(
         new SoqlBuilderActionEvent({
           _tag: 'ObjectSelected',
-          objectName: select.value
+          objectName: select.value,
+          ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
         })
       );
     }

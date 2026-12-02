@@ -6,6 +6,7 @@
  */
 
 import '@vscode-elements/elements/dist/vscode-button/index.js';
+import '@vscode-elements/elements/dist/vscode-checkbox/index.js';
 import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
 import { scopeAddressAtOffset } from '@salesforce/soql-model';
 import { html, LitElement, nothing } from 'lit';
@@ -46,6 +47,7 @@ export type SoqlBuilderLabels = {
   readonly selectAllFields: string;
   readonly setDefaultOrg: string;
   readonly scopeNavigation: string;
+  readonly scopeNavigationHelp: string;
   readonly syntaxErrorEditInfo: string;
   readonly syntaxErrorTitle: string;
   readonly unsupportedQueryEditInfo: string;
@@ -104,10 +106,14 @@ export class SoqlBuilderElement extends LitElement {
       !state.notificationsDismissed && (hasUnrecoverableSyntaxError || unsupportedMessages.length > 0);
     const notificationMessages = [...unsupportedMessages, ...state.query.parseErrors.map(error => error.message)];
     const canRunQuery = !state.hasNoDefaultOrg && state.query.sObject !== undefined && state.query.fields.length > 0;
+    const editableScope = state.query.scopeNavigation.editableScope;
+    const queryWorkspace = state.query.scopeNavigation.queryWorkspace;
+    const editableFields = editableScope?.kind === 'fieldList' ? editableScope.fields : undefined;
+    const hasScopeModel = state.query.scopeNavigation.scopes.length > 0;
     return html`
       <main>
         ${state.errorMessage ? html`<p class="warning" role="alert">${state.errorMessage}</p>` : nothing}
-        ${this.renderScopeNavigator(state)}
+        ${this.renderScopeNavigator(state)} ${this.renderActions(state, canRunQuery)}
         <div class="content">
           <section class="form-container">
             ${state.hasNoDefaultOrg
@@ -133,97 +139,133 @@ export class SoqlBuilderElement extends LitElement {
                     </ol>
                     <vscode-button @click=${this.dismissNotifications}>${this.labels.editQueryAnyway}</vscode-button>
                   </section>`
-                : html`<form
-                    class="form"
-                    aria-label=${this.labels.inputs}
-                    aria-busy=${state.isObjectsLoading || state.isFieldsLoading ? 'true' : 'false'}
-                    @submit=${this.preventSubmit}
-                  >
-                    <div class="control">
-                      <soql-builder-from
-                        .invalid=${hasRecoverableFromError}
-                        .isLoading=${state.isObjectsLoading}
-                        .labels=${{
-                          from: this.labels.from,
-                          loading: this.labels.loading,
-                          noResults: this.labels.noResults
-                        }}
-                        .objects=${state.metadata.objects}
-                        .selectedObjectName=${state.query.sObject}
-                      ></soql-builder-from>
-                    </div>
-                    <div class="control">
-                      <soql-builder-fields
-                        .disabled=${state.query.sObject === undefined}
-                        .fields=${state.metadata.fields}
-                        .invalid=${hasRecoverableFieldsError}
-                        .isLoading=${state.isFieldsLoading}
-                        .labels=${{
-                          clearAll: this.labels.clearAllFields,
-                          count: this.labels.count,
-                          fields: this.labels.fields,
-                          loading: this.labels.loading,
-                          noResults: this.labels.noResults,
-                          selectAll: this.labels.selectAllFields
-                        }}
-                        .selectedFieldNames=${state.query.fields}
-                      ></soql-builder-fields>
-                    </div>
-                    <div class="control where-control">
-                      <soql-builder-where
-                        .andOr=${state.query.where.andOr}
-                        .conditions=${state.query.where.conditions}
-                        .root=${state.query.where.root}
-                        .fields=${state.metadata.fields}
-                        .isLoading=${state.isFieldsLoading}
-                        .labels=${{
-                          add: this.labels.add,
-                          and: this.labels.and,
-                          field: this.labels.field,
-                          filter: this.labels.filter,
-                          operator: this.labels.operator,
-                          or: this.labels.or,
-                          remove: this.labels.remove,
-                          value: this.labels.value
-                        }}
-                      ></soql-builder-where>
-                    </div>
-                    <div class="control">
-                      <soql-builder-limit
-                        .allRows=${state.query.allRows}
-                        .labels=${{
-                          allRows: this.labels.allRows,
-                          invalid: this.labels.invalidLimit,
-                          limit: this.labels.limit,
-                          placeholder: this.labels.limitPlaceholder
-                        }}
-                        .limit=${state.query.limit}
-                        .recoverableErrorMessage=${recoverableLimitError?.message}
-                      ></soql-builder-limit>
-                    </div>
-                  </form>`}
+                : editableScope === undefined && queryWorkspace === undefined && hasScopeModel
+                  ? nothing
+                  : html`<form
+                      class="form"
+                      aria-label=${this.labels.inputs}
+                      aria-busy=${state.isObjectsLoading || state.isFieldsLoading ? 'true' : 'false'}
+                      @submit=${this.preventSubmit}
+                    >
+                      ${queryWorkspace !== undefined || editableScope?.kind === 'from' || !hasScopeModel
+                        ? html`<div class="control">
+                            <soql-builder-from
+                              .invalid=${hasRecoverableFromError}
+                              .isLoading=${state.isObjectsLoading}
+                              .labels=${{
+                                from: this.labels.from,
+                                loading: this.labels.loading,
+                                noResults: this.labels.noResults
+                              }}
+                              .objects=${state.metadata.objects}
+                              .scopeAddress=${queryWorkspace
+                                ? queryWorkspace.queryAddress
+                                : editableScope?.queryAddress.length === 0
+                                  ? undefined
+                                  : editableScope?.queryAddress}
+                              .selectedObjectName=${queryWorkspace?.sObject ??
+                              editableScope?.sObject ??
+                              state.query.sObject}
+                            ></soql-builder-from>
+                          </div>`
+                        : nothing}
+                      ${queryWorkspace !== undefined || editableScope?.kind === 'fieldList' || !hasScopeModel
+                        ? html`<div class="control">
+                            <soql-builder-fields
+                              .disabled=${state.query.sObject === undefined}
+                              .fields=${state.metadata.fields}
+                              .invalid=${hasRecoverableFieldsError}
+                              .isLoading=${state.isFieldsLoading}
+                              .labels=${{
+                                clearAll: this.labels.clearAllFields,
+                                count: this.labels.count,
+                                fields: this.labels.fields,
+                                loading: this.labels.loading,
+                                noResults: this.labels.noResults,
+                                selectAll: this.labels.selectAllFields
+                              }}
+                              .scopeAddress=${queryWorkspace
+                                ? queryWorkspace.queryAddress
+                                : editableScope?.queryAddress.length === 0
+                                  ? undefined
+                                  : editableScope?.queryAddress}
+                              .selectedFieldNames=${queryWorkspace?.fields ?? editableFields ?? state.query.fields}
+                            ></soql-builder-fields>
+                          </div>`
+                        : nothing}
+                      ${queryWorkspace !== undefined ||
+                      editableScope?.kind === 'conjunctionGroup' ||
+                      editableScope?.kind === 'condition' ||
+                      !hasScopeModel
+                        ? html`<div class="control where-control">
+                            <soql-builder-where
+                              .andOr=${queryWorkspace ? queryWorkspace.where.andOr : state.query.where.andOr}
+                              .conditions=${queryWorkspace
+                                ? queryWorkspace.where.conditions
+                                : state.query.where.conditions}
+                              .root=${queryWorkspace ? queryWorkspace.where.root : state.query.where.root}
+                              .scopeAddress=${queryWorkspace?.queryAddress}
+                              .fields=${state.metadata.fields}
+                              .isLoading=${state.isFieldsLoading}
+                              .labels=${{
+                                add: this.labels.add,
+                                and: this.labels.and,
+                                field: this.labels.field,
+                                filter: this.labels.filter,
+                                operator: this.labels.operator,
+                                or: this.labels.or,
+                                remove: this.labels.remove,
+                                value: this.labels.value
+                              }}
+                            ></soql-builder-where>
+                          </div>`
+                        : nothing}
+                      ${queryWorkspace !== undefined || editableScope?.kind === 'limit' || !hasScopeModel
+                        ? html`<div class="control">
+                            <soql-builder-limit
+                              .allRows=${state.query.allRows}
+                              .labels=${{
+                                allRows: this.labels.allRows,
+                                invalid: this.labels.invalidLimit,
+                                limit: this.labels.limit,
+                                placeholder: this.labels.limitPlaceholder
+                              }}
+                              .limit=${queryWorkspace?.limit ?? state.query.limit}
+                              .recoverableErrorMessage=${recoverableLimitError?.message}
+                              .showAllRows=${false}
+                              .scopeAddress=${queryWorkspace?.queryAddress}
+                            ></soql-builder-limit>
+                          </div>`
+                        : nothing}
+                    </form>`}
           </section>
         </div>
-        <section class="actions" aria-label=${this.labels.query}>
-          <vscode-button ?disabled=${!canRunQuery || state.isQueryRunning} @click=${this.runQuery}
-            >${this.labels.runQuery}</vscode-button
-          >
-          <vscode-button ?disabled=${!canRunQuery || state.isQueryPlanRunning} @click=${this.getQueryPlan}
-            >${this.labels.queryPlan}</vscode-button
-          >
-          ${state.isQueryRunning
-            ? html`<span class="action-progress" role="status"
-                ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.runQueryRunning}</span
-              >`
-            : nothing}
-          ${state.isQueryPlanRunning
-            ? html`<span class="action-progress" role="status"
-                ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.queryPlanRunning}</span
-              >`
-            : nothing}
-        </section>
       </main>
     `;
+  }
+
+  private renderActions(state: SoqlBuilderState, canRunQuery: boolean) {
+    return html`<section class="actions" aria-label=${this.labels.query}>
+      <vscode-button ?disabled=${!canRunQuery || state.isQueryRunning} @click=${this.runQuery}
+        >${this.labels.runQuery}</vscode-button
+      >
+      <vscode-button ?disabled=${!canRunQuery || state.isQueryPlanRunning} @click=${this.getQueryPlan}
+        >${this.labels.queryPlan}</vscode-button
+      >
+      <vscode-checkbox name="allRows" .checked=${state.query.allRows} @change=${this.changeAllRows}
+        >${this.labels.allRows}</vscode-checkbox
+      >
+      ${state.isQueryRunning
+        ? html`<span class="action-progress" role="status"
+            ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.runQueryRunning}</span
+          >`
+        : nothing}
+      ${state.isQueryPlanRunning
+        ? html`<span class="action-progress" role="status"
+            ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.queryPlanRunning}</span
+          >`
+        : nothing}
+    </section>`;
   }
 
   private renderScopeNavigator(viewState: SoqlBuilderState) {
@@ -244,6 +286,7 @@ export class SoqlBuilderElement extends LitElement {
             .toSorted((left, right) => left.range.end - left.range.start - (right.range.end - right.range.start))[0];
     return html`<section class="scope-navigator preview" aria-label=${this.labels.scopeNavigation}>
       <div class="preview-title">${this.labels.query}</div>
+      <p class="scope-navigation-help">${this.labels.scopeNavigationHelp}</p>
       <pre
         data-testid="query-preview"
         tabindex="0"
@@ -313,9 +356,7 @@ ${this.renderScopeText(text, focusedScope)}</pre
     return prefix.toString().length;
   }
 
-  private hasCaretPositionFromPoint(
-    root: typeof this.renderRoot
-  ): root is typeof this.renderRoot & {
+  private hasCaretPositionFromPoint(root: typeof this.renderRoot): root is typeof this.renderRoot & {
     readonly caretPositionFromPoint: (x: number, y: number) => CaretPosition | null;
   } {
     return 'caretPositionFromPoint' in root && typeof root.caretPositionFromPoint === 'function';
@@ -364,6 +405,13 @@ ${this.renderScopeText(text, focusedScope)}</pre
 
   private readonly runQuery = (): void => {
     this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'RunQueryRequested' }));
+  };
+
+  private readonly changeAllRows = (event: Event): void => {
+    const checkbox = event.currentTarget;
+    if (checkbox !== null && 'checked' in checkbox && typeof checkbox.checked === 'boolean') {
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'AllRowsChanged', allRows: checkbox.checked }));
+    }
   };
 
   private readonly getQueryPlan = (): void => {

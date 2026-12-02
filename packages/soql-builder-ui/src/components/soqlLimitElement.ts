@@ -13,7 +13,7 @@ import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { query } from 'lit/decorators/query.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
-import { soqlLimitFromInput, type SoqlLimit } from '../domain.js';
+import { soqlLimitFromInput, type SoqlLimit, type SoqlScopeAddress } from '../domain.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 
 const LIMIT_ERROR_ID = 'soql-limit-error';
@@ -45,6 +45,12 @@ export class SoqlLimitElement extends LitElement {
 
   @property({ attribute: false })
   public accessor recoverableErrorMessage: string | undefined;
+
+  @property({ type: Boolean })
+  public accessor showAllRows = true;
+
+  @property({ attribute: false })
+  public accessor scopeAddress: SoqlScopeAddress | undefined;
 
   @query('vscode-textfield')
   private accessor textfield: VscodeTextfield | null = null;
@@ -90,11 +96,13 @@ export class SoqlLimitElement extends LitElement {
         ></vscode-textfield>
         ${invalid ? html`<span id=${LIMIT_ERROR_ID} class="validation-error">${errorMessage}</span>` : nothing}
       </div>
-      <div class="input all-rows-input">
-        <vscode-checkbox name="allRows" .checked=${this.allRows} @change=${this.handleAllRowsChange}
-          >${this.labels.allRows}</vscode-checkbox
-        >
-      </div>
+      ${this.showAllRows
+        ? html`<div class="input all-rows-input">
+            <vscode-checkbox name="allRows" .checked=${this.allRows} @change=${this.handleAllRowsChange}
+              >${this.labels.allRows}</vscode-checkbox
+            >
+          </div>`
+        : nothing}
     `;
   }
 
@@ -121,7 +129,8 @@ export class SoqlLimitElement extends LitElement {
       this.dispatchEvent(
         new SoqlBuilderActionEvent({
           _tag: 'LimitChanged',
-          limit: soqlLimitFromInput(textfield.value)
+          limit: soqlLimitFromInput(textfield.value),
+          ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
         })
       );
     }

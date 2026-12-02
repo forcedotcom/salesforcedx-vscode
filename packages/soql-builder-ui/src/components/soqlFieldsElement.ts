@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { SoqlBuilderState } from '../domain.js';
+import type { SoqlBuilderState, SoqlScopeAddress } from '../domain.js';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import { VscodeCheckbox } from '@vscode-elements/elements/dist/vscode-checkbox/index.js';
 import { VscodeMultiSelect } from '@vscode-elements/elements/dist/vscode-multi-select/index.js';
@@ -62,6 +62,9 @@ export class SoqlFieldsElement extends LitElement {
 
   @property({ attribute: false })
   public accessor selectedFieldNames: readonly string[] = [];
+
+  @property({ attribute: false })
+  public accessor scopeAddress: SoqlScopeAddress | undefined;
 
   @state()
   private accessor filterValue = '';
@@ -191,7 +194,8 @@ export class SoqlFieldsElement extends LitElement {
       this.dispatchEvent(
         new SoqlBuilderActionEvent({
           _tag: 'FieldsSelected',
-          fieldNames: [...select.value]
+          fieldNames: [...select.value],
+          ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
         })
       );
     }
@@ -203,7 +207,8 @@ export class SoqlFieldsElement extends LitElement {
       this.dispatchEvent(
         new SoqlBuilderActionEvent({
           _tag: 'FieldsSelected',
-          fieldNames: checkbox.checked ? [SELECT_COUNT] : []
+          fieldNames: checkbox.checked ? [SELECT_COUNT] : [],
+          ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
         })
       );
     }

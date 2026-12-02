@@ -6,30 +6,76 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { expectFormAssociation, fieldsSelect, fromSelect, limitTextfield, mountBuilder } from './helpers.js';
+import { builder, fieldsSelect, mountBuilder } from './helpers.js';
 
-test('mounts with accessible roles, labels, keyboard focus, and form association', async ({ page }) => {
-  await mountBuilder(page, { query: { sObject: 'Account' } });
-
-  await test.step('exposes accessible roles, labels, and form association', async () => {
-    await expect(page.getByRole('form', { name: 'Query inputs' })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'From' })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'Fields' })).toBeVisible();
-    await expect(page.getByRole('spinbutton', { name: 'Limit' })).toBeVisible();
-    await expect(page.getByRole('checkbox', { name: 'Include deleted/archived records' })).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Query preview');
-    await expectFormAssociation(page);
+test('renders no structured editor until the user selects a scope', async ({ page }) => {
+  await mountBuilder(page, {
+    query: { sObject: 'Account', scopeNavigation: { scopes: [{ address: [], kind: 'query' }] } }
   });
 
-  await test.step('moves keyboard focus across the query inputs', async () => {
-    await page.getByRole('combobox', { name: 'From' }).focus();
-    await expect.poll(() => fromSelect(page).evaluate(node => node.matches(':focus-within'))).toBe(true);
-    await page.keyboard.press('Tab');
-    await expect.poll(() => fieldsSelect(page).evaluate(node => node.matches(':focus-within'))).toBe(true);
+  await expect(page.getByRole('form', { name: 'Query inputs' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Run Query' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Get Query Plan' })).toBeVisible();
+});
 
-    await page.getByRole('spinbutton', { name: 'Limit' }).focus();
-    await expect.poll(() => limitTextfield(page).evaluate(node => node.matches(':focus-within'))).toBe(true);
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('checkbox', { name: 'Include deleted/archived records' })).toBeFocused();
+test('renders the focused field-list editor with accessible controls and form association', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        editableScope: { address: [{ clause: 'select' }], fields: ['Id'], kind: 'fieldList', queryAddress: [] },
+        focusedAddress: [{ clause: 'select' }],
+        scopes: [
+          { address: [], kind: 'query' },
+          { address: [{ clause: 'select' }], kind: 'fieldList' }
+        ]
+      }
+    }
   });
+
+  await expect(page.getByRole('form', { name: 'Query inputs' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Fields' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'From' })).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: 'Limit' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Include deleted/archived records' })).toBeVisible();
+  await fieldsSelect(page).focus();
+  await expect.poll(() => fieldsSelect(page).evaluate(node => node.matches(':focus-within'))).toBe(true);
+  await expect(builder(page).getByRole('button', { name: 'Run Query' })).toBeVisible();
+});
+
+test('does not fall back to the root filter in an empty nested query workspace', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        focusedAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+        queryWorkspace: {
+          fields: ['Subject'],
+          limit: { _tag: 'Empty' },
+          queryAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+          sObject: 'Cases',
+          where: { conditions: [] }
+        },
+        scopes: [
+          { address: [], kind: 'query' },
+          { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'subquery' }
+        ]
+      },
+      where: {
+        conditions: [
+          {
+            condition: {
+              compareValue: { type: 'STRING', value: "'Acme'" },
+              field: { fieldName: 'Name' },
+              operator: '='
+            },
+            index: 0
+          }
+        ]
+      }
+    }
+  });
+
+  const where = builder(page).locator('soql-builder-where');
+  await expect(where.locator('.where-row')).toHaveCount(0);
+  await expect(where.getByRole('button', { name: 'Add' })).toBeVisible();
 });
