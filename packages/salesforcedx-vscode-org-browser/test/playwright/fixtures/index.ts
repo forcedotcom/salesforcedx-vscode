@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { test as webTest } from '@playwright/test';
+import { flowTest as webTest } from '@salesforce/playwright-vscode-ext';
 import { containerTest } from './containerFixtures';
 import { test as desktopTest } from './desktopFixtures';
 
