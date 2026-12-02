@@ -69,3 +69,40 @@ type CompatibleFsService = {
 const FsServiceBase: ReturnType<typeof createFsTag<LegacyServiceInstance<'FsService'>, CompatibleFsService>> =
   createFsTag<LegacyServiceInstance<'FsService'>, CompatibleFsService>();
 export class FsService extends FsServiceBase {}
+
+const createMetadataDescribeTag: ReturnType<typeof Effect.Tag<'MetadataDescribeService'>> =
+  Effect.Tag('MetadataDescribeService');
+const MetadataDescribeServiceBase: ReturnType<
+  typeof createMetadataDescribeTag<
+    LegacyServiceInstance<'MetadataDescribeService'>,
+    Pick<LegacyServiceBody<'MetadataDescribeService'>, 'describeCustomObject'>
+  >
+> = createMetadataDescribeTag<
+  LegacyServiceInstance<'MetadataDescribeService'>,
+  Pick<LegacyServiceBody<'MetadataDescribeService'>, 'describeCustomObject'>
+>();
+export class MetadataDescribeService extends MetadataDescribeServiceBase {}
+
+const createComponentSetTag: ReturnType<typeof Effect.Tag<'ComponentSetService'>> = Effect.Tag('ComponentSetService');
+const ComponentSetServiceBase: ReturnType<
+  typeof createComponentSetTag<
+    LegacyServiceInstance<'ComponentSetService'>,
+    Pick<LegacyServiceBody<'ComponentSetService'>, 'getComponentSetFromProjectDirectories'>
+  >
+> = createComponentSetTag<
+  LegacyServiceInstance<'ComponentSetService'>,
+  Pick<LegacyServiceBody<'ComponentSetService'>, 'getComponentSetFromProjectDirectories'>
+>();
+export class ComponentSetService extends ComponentSetServiceBase {}
+
+const createProjectTag: ReturnType<typeof Effect.Tag<'ProjectService'>> = Effect.Tag('ProjectService');
+const ProjectServiceBase: ReturnType<
+  typeof createProjectTag<
+    LegacyServiceInstance<'ProjectService'>,
+    Pick<LegacyServiceBody<'ProjectService'>, 'getSfProject'>
+  >
+> = createProjectTag<
+  LegacyServiceInstance<'ProjectService'>,
+  Pick<LegacyServiceBody<'ProjectService'>, 'getSfProject'>
+>();
+export class ProjectService extends ProjectServiceBase {}

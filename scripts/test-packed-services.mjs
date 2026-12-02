@@ -41,7 +41,12 @@ try {
     const apex = packServicesPackage(path.join(root, 'packages/salesforcedx-apex'), directory, 'apex.tgz');
     const utils = packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), directory, 'utils.tgz');
     const i18n = packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), directory, 'i18n.tgz');
-    return { ...protocol, ...artifact, apex, utils, i18n };
+    const v3Types = packServicesPackage(
+      path.join(root, 'packages/vscode-services-effect-v3'),
+      directory,
+      'effect-v3-types.tgz'
+    );
+    return { ...protocol, ...artifact, apex, utils, i18n, v3Types };
   });
 
   const mixed = path.join(temp, 'packedMixed');
@@ -50,13 +55,22 @@ try {
   const mixedApex = packServicesPackage(path.join(root, 'packages/salesforcedx-apex'), mixed, 'apex.tgz');
   const mixedUtils = packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), mixed, 'utils.tgz');
   const mixedI18n = packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), mixed, 'i18n.tgz');
+  const mixedV3Types = packServicesPackage(
+    path.join(root, 'packages/vscode-services-effect-v3'),
+    mixed,
+    'effect-v3-types.tgz'
+  );
   await installAndCompileFixtures([
     ...artifacts.map(artifact => ({
       fixture: artifact.fixture,
       directory: artifact.directory,
-      packedPackages: [artifact, artifact.apex, artifact.utils, artifact.i18n]
+      packedPackages: [artifact, artifact.apex, artifact.utils, artifact.i18n, artifact.v3Types]
     })),
-    { fixture: 'packedMixed', directory: mixed, packedPackages: [artifacts[0], mixedApex, mixedUtils, mixedI18n] }
+    {
+      fixture: 'packedMixed',
+      directory: mixed,
+      packedPackages: [artifacts[0], mixedApex, mixedUtils, mixedI18n, mixedV3Types]
+    }
   ]);
 
   for (const artifact of artifacts) {

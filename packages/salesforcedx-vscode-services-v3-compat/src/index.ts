@@ -4,7 +4,16 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-export { AliasService, ApexLogService, ConfigService, ConnectionService, FsService } from './services.js';
+export {
+  AliasService,
+  ApexLogService,
+  ConfigService,
+  ConnectionService,
+  FsService,
+  ProjectService,
+  ComponentSetService,
+  MetadataDescribeService
+} from './services.js';
 export { createLegacyServices } from './createLegacyServices.js';
 export { createCompatibleConnectionServices } from './createCompatibleConnectionServices.js';
 export { DefaultOrgInfoSchema, type DefaultOrgInfo } from './defaultOrgInfo.js';

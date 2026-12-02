@@ -50,6 +50,7 @@
   },
   "dependencies": {
     "@effect/opentelemetry": "0.64.0",
+    "@salesforce/vscode-services-effect-v3": "*",
     "@effect/platform": "0.97.3",
     "@jsforce/jsforce-node": "^3.10.24",
     "@salesforce/core": "^9.3.6",
@@ -68,6 +69,9 @@
   },
   "wireit": {
     "compile": {
+      "dependencies": [
+        "../vscode-services-effect-v3:compile"
+      ],
       "command": "node scripts/prepareLegacyDeclarations.mjs && tsc --pretty && dts-bundle-generator --project tsconfig.json --export-referenced-types false --out-file out/externalServices.d.cts src/externalServices.cts",
       "files": [
         "src/**/*.{ts,cts}",

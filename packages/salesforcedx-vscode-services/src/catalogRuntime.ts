@@ -15,17 +15,15 @@ import {
   TraceFlagItemStruct,
   UserCancellationError,
   FsService,
+  ProjectService,
+  MetadataDescribeService,
+  ComponentSetService,
   publicServiceKeys,
   type SalesforceVSCodeServicesApiV2,
-  type OrgId,
+  OrgId,
   type PublicServices
 } from '@salesforce/vscode-services/v2';
-import type {
-  CompatibilityHost,
-  CompatibilityServiceFailure,
-  HostExit,
-  HostReason
-} from '@salesforce/vscode-services-v3-compat/host';
+import type { CompatibilityHost, HostExit, HostReason } from '@salesforce/vscode-services-v3-compat/host';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
@@ -33,12 +31,16 @@ import * as Exit from 'effect/Exit';
 import type * as Layer from 'effect/Layer';
 import * as OtlpExporter from 'effect/observability/OtlpExporter';
 import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 import { createConnectionRuntime, encodeCompatibilityExit } from './core/connectionRuntime.js';
 import { OrgChanges } from './core/defaultOrgRef.js';
 import { makePreventOrgChanges } from './core/targetOrgGuard.js';
 import { getLegacyTelemetrySender } from './observability/legacyTelemetrySender.js';
+import { getLocalLogsEndpoint, getLocalTracesEnabled, getLogLevel } from './observability/localTracing.js';
 import { getSdkLayerConfigFromContext } from './observability/sdkLayerConfig.js';
 import { SdkLayerFor } from './observability/spans.js';
+import { nodeSdkConfigurationFor } from './observability/spansNode.js';
+import { webSdkConfigurationFor } from './observability/spansWeb.js';
 import { ServiceOperations } from './serviceOperations.js';
 import { clearServicesRuntime } from './servicesRuntime.js';
 import { makeChannelServiceLayer } from './vscode/channelService.js';
@@ -71,11 +73,11 @@ export const createCatalogRuntime = async <R, E = never>(
   const owner = await createConnectionRuntime(layer, redact, signal, Object.values(publicServiceKeys), memoMap);
   const operations = owner.runtime.runSync(ServiceOperations);
   const changes = owner.runtime.runSync(OrgChanges);
-  const runCompatibility = <A, OperationError, Requirements extends PublicServices>(
+  const runCompatibility = <A, OperationError, D, Requirements extends PublicServices>(
     program: Effect.Effect<A, OperationError, Requirements>,
     input: AbortSignal,
-    encode: (error: OperationError) => CompatibilityServiceFailure
-  ): Promise<HostExit<A, CompatibilityServiceFailure>> =>
+    encode: (error: OperationError) => D
+  ): Promise<HostExit<A, D>> =>
     input.aborted
       ? Promise.resolve({ _tag: 'Failure', reasons: [{ _tag: 'Interrupt', fiberId: undefined }] })
       : owner.runtime
@@ -83,6 +85,42 @@ export const createCatalogRuntime = async <R, E = never>(
           .then(exit => encodeCompatibilityExit(exit, encode));
   const host: CompatibilityHost = {
     ...owner.host,
+    getSdkLayerConfigFromContext,
+    getSdkConfiguration: config => {
+      const minimumLogLevel = getLogLevel();
+      return {
+        // Build-time constant; esbuild removes the other platform's SDK/exporters.
+        // @effect-diagnostics-next-line effect/processEnv:off
+        ...(process.env.ESBUILD_PLATFORM === 'web'
+          ? owner.runtime.runSync(webSdkConfigurationFor(config))
+          : owner.runtime.runSync(nodeSdkConfigurationFor(config)).config),
+        minimumLogLevel: minimumLogLevel === 'Warn' ? 'Warning' : minimumLogLevel,
+        localLogsEndpoint: getLocalTracesEnabled() ? getLocalLogsEndpoint() : undefined
+      };
+    },
+    getSfProject: input =>
+      runCompatibility(
+        ProjectService.use(service => service.getSfProject()),
+        input,
+        error => error
+      ),
+    getComponentSetFromProjectDirectories: (options, input) =>
+      runCompatibility(
+        ComponentSetService.use(service => service.getComponentSetFromProjectDirectories(options)),
+        input,
+        error => error
+      ),
+    describeCustomObject: (name, expectedOrgId, input) =>
+      runCompatibility(
+        MetadataDescribeService.use(service =>
+          service.describeCustomObject(
+            name,
+            expectedOrgId === undefined ? undefined : Schema.decodeUnknownSync(OrgId)(expectedOrgId)
+          )
+        ),
+        input,
+        error => error
+      ),
     listLogs: (limit, options, input) =>
       runCompatibility(
         ApexLogService.use(service =>

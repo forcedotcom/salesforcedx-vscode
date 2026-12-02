@@ -17,6 +17,10 @@ import { SALESFORCE_DX_SECTION } from '../constants';
 export const getLocalTracesEnabled = (): boolean =>
   getOptionalBooleanConfiguration(SALESFORCE_DX_SECTION)('enableLocalTraces');
 
+/** Unlike OTLPTraceExporter, the Effect logger requires the complete logs URL. */
+export const getLocalLogsEndpoint = (): string =>
+  `${Config.String('OTEL_EXPORTER_OTLP_ENDPOINT').pipe(Config.withDefault('http://localhost:4318'), Effect.runSync)}/v1/logs`;
+
 /** export spans/traces to console (browser or nodejs) */
 export const getConsoleTracesEnabled = (): boolean =>
   getOptionalBooleanConfiguration(SALESFORCE_DX_SECTION)('enableConsoleTraces');

@@ -23,6 +23,7 @@
   "packages/salesforcedx-vscode-services-types/package.json": { "effect": "4.1.4", "effect-v3": "3.22.4" },
   "packages/salesforcedx-vscode-services/package.json": { "effect": "4.1.4" },
   "packages/salesforcedx-vscode-services-v3-compat/package.json": { "effect": "3.22.4" },
+  "packages/vscode-services-effect-v3/package.json": { "effect": "3.22.4" },
   "packages/salesforcedx-vscode-soql/package.json": { "effect": "4.1.4" },
   "packages/salesforcedx-vscode-visualforce/package.json": { "effect": "4.1.4" },
   "packages/opencode-decisions/package.json": { "effect": "4.1.0" },

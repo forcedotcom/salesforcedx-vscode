@@ -41,6 +41,7 @@ import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+import { makeSdkHost } from './sdkHost.js';
 
 export {
   createLegacyServices,
@@ -49,6 +50,7 @@ export {
 export type { Connection } from '@salesforce/core';
 export { Effect as V4Effect, Deferred as V4Deferred, Duration as V4Duration, Cause as V4Cause, Fiber as V4Fiber };
 export { NoTargetOrgConfiguredError };
+export { Resource } from '@salesforce/vscode-services-effect-v3';
 export {
   AccessTokenExpiredError,
   FailedToCreateAuthInfoError,
@@ -109,6 +111,7 @@ export const makeV4Host = async (
   connection?: Connection,
   testControl?: { readonly unsafeInterruptibleCommits: boolean }
 ) => {
+  const sdk = makeSdkHost();
   const stats = Effect.runSync(Ref.make<Stats>({ graphBuilds: 0, graphDisposals: 0, connectionCalls: 0 }));
   const callbacks = Effect.runSync(Ref.make<readonly OrgCallback[]>([]));
   const writes = Effect.runSync(Ref.make<readonly FileWrite[]>([]));
@@ -176,6 +179,10 @@ export const makeV4Host = async (
   const removeCallback = (callback: OrgCallback) =>
     Ref.update(callbacks, current => current.filter(value => value !== callback));
   const host: CompatibilityHost = {
+    ...sdk.host,
+    describeCustomObject: async () => ({ _tag: 'Failure', reasons: [{ _tag: 'Die', defect: new Error('Not installed in connection-only fixture') }] }),
+    getComponentSetFromProjectDirectories: async () => ({ _tag: 'Failure', reasons: [{ _tag: 'Die', defect: new Error('Not installed in connection-only fixture') }] }),
+    getSfProject: async () => ({ _tag: 'Failure', reasons: [{ _tag: 'Die', defect: new Error('Not installed in connection-only fixture') }] }),
     getConnection: (username, signal) =>
       run(
         ConnectionService.use(service => service.getConnection(username)),
@@ -250,6 +257,7 @@ export const makeV4Host = async (
 
   return {
     host,
+    sdk,
     runtime,
     run: <A>(
       program: Effect.Effect<

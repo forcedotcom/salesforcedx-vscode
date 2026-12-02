@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@salesforce/vscode-services-effect-v3": "file:./effect-v3-types.tgz",
     "@salesforce/apex-node": "file:./apex.tgz",
     "@salesforce/salesforcedx-utils": "file:./utils.tgz",
     "@salesforce/vscode-services": "file:./legacy.tgz",

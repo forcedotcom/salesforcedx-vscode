@@ -22,7 +22,7 @@ export const createCompatibleConnectionServices = async <V2>(
     readonly dispose: () => Promise<HostExit<void, never>>;
   }>,
   signal?: AbortSignal
-) => {
+): Promise<Awaited<ReturnType<typeof createLegacyServices>> & { readonly v2: V2 }> => {
   const owner = await createOwner(signal);
   const bridge = await createLegacyServices(owner.host, signal).catch(async error => {
     const cleanup = await owner.dispose();

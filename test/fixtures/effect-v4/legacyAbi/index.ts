@@ -7,6 +7,7 @@
 import type { FullLegacyServicesApi, PublicLegacyServicesApi } from '../bridgeHost/legacyClasses.js';
 import { AliasService, ApexLogService, bindLegacyAliasService, ConfigService, bindLegacyConfigService, ConnectionService,
   FsService,
+  ProjectService, ComponentSetService, MetadataDescribeService,
   bindLegacyConnectionService, WorkspaceService, bindLegacyWorkspaceService, QueryService, bindLegacyQueryService
 } from '../bridgeHost/legacyClasses.js';
 import { createAbiSdkValues } from '../bridgeHost/nodeConnection.js';
@@ -88,6 +89,11 @@ const apexLogs = ApexLogService.of({
   getLogBody: () => Effect.succeed('')
 });
 const fs = FsService.of({ safeWriteFile: () => Effect.void });
+const unavailable = () => Effect.die(new Error('Not covered by source facade fixture'));
+const project = ProjectService.of({ getSfProject: unavailable });
+class BoundProjectService extends ProjectService {
+  static readonly Default = Layer.succeed(ProjectService, project);
+}
 const constructors: Pick<Legacy, 'WorkspaceService' | 'ConnectionService' | 'ConfigService' | 'AliasService' | 'QueryService'> = {
   WorkspaceService: workspaceA.Service, ConnectionService: connection.Service, ConfigService: config.Service, AliasService: alias.Service,
   QueryService: query.Service
@@ -97,13 +103,19 @@ assert.equal(new constructors.ConnectionService(connectionBody).getConnection, c
 assert.equal(constructors.AliasService.make(aliasBody).getAllAliases, aliasBody.getAllAliases);
 const shared = Context.make(WorkspaceService, workspaceA.instance).pipe(
   Context.add(ConnectionService, connection.instance), Context.add(ConfigService, config.instance), Context.add(AliasService, alias.instance),
-  Context.add(QueryService, query.instance), Context.add(ApexLogService, apexLogs), Context.add(FsService, fs)
+  Context.add(QueryService, query.instance), Context.add(ApexLogService, apexLogs), Context.add(FsService, fs),
+  Context.add(ProjectService, project),
+  Context.add(ComponentSetService, ComponentSetService.of({ getComponentSetFromProjectDirectories: unavailable })),
+  Context.add(MetadataDescribeService, MetadataDescribeService.of({ describeCustomObject: unavailable }))
 );
 type OrgInfo = Effect.Effect.Success<ReturnType<Legacy['TargetOrgRef']>> extends SubscriptionRef.SubscriptionRef<infer A> ? A : never;
 const orgRef = await Effect.runPromise(SubscriptionRef.make<OrgInfo>({}));
 const publicApi: PublicLegacyServicesApi = { services: {
+  SdkLayerFor: () => { throw new Error('SDK runtime exercised by bridgeConsumer/sdk.ts'); },
+  getSdkLayerConfigFromContext: context => ({ extensionName: context.extension.packageJSON.name, extensionVersion: context.extension.packageJSON.version }),
   ConnectionService: connection.Service, AliasService: alias.Service, ConfigService: config.Service,
   ApexLogService, FsService,
+  ProjectService: BoundProjectService, ComponentSetService, MetadataDescribeService,
   TargetOrgRef: () => Effect.succeed(orgRef), prebuiltServicesDependencies: shared,
   prebuiltServicesLayer: Layer.succeedContext(shared)
 } };

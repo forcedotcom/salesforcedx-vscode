@@ -10,11 +10,17 @@ import type {
   ConfigService,
   ConnectionService,
   FsService,
-  getDefaultOrgRef
+  ProjectService,
+  ComponentSetService,
+  MetadataDescribeService,
+  getDefaultOrgRef,
+  SdkLayerFor,
+  getSdkLayerConfigFromContext
 } from './legacy/services.cjs';
 import type * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
+import type * as Unify from 'effect/Unify';
 
 type ApexLogListEffect = ReturnType<typeof ApexLogService.listLogs>;
 type ApexLogBodyEffect = ReturnType<typeof ApexLogService.getLogBody>;
@@ -23,6 +29,15 @@ type FsWriteEffect = ReturnType<typeof FsService.safeWriteFile>;
 /** External V3 subset; retain the frozen identifiers while restricting the public properties. */
 export type SalesforceVSCodeServicesApi = {
   readonly services: {
+    readonly SdkLayerFor: typeof SdkLayerFor;
+    readonly getSdkLayerConfigFromContext: typeof getSdkLayerConfigFromContext;
+    readonly ProjectService: Omit<
+      Context.Tag<ProjectService, Pick<Context.Tag.Service<typeof ProjectService>, 'getSfProject'>>,
+      typeof Unify.unifySymbol
+    > &
+      Pick<typeof ProjectService, 'getSfProject' | 'Default'>;
+    readonly MetadataDescribeService: Pick<typeof MetadataDescribeService, 'describeCustomObject'>;
+    readonly ComponentSetService: Pick<typeof ComponentSetService, 'getComponentSetFromProjectDirectories'>;
     readonly ConnectionService: Pick<typeof ConnectionService, 'getConnection'>;
     readonly AliasService: Pick<typeof AliasService, 'getAliasesFromUsername'>;
     readonly ConfigService: Pick<typeof ConfigService, 'getTargetOrg'>;
@@ -51,10 +66,24 @@ export type SalesforceVSCodeServicesApi = {
     };
     readonly TargetOrgRef: typeof getDefaultOrgRef;
     readonly prebuiltServicesDependencies: Context.Context<
-      ConnectionService | AliasService | ConfigService | ApexLogService | FsService
+      | ConnectionService
+      | AliasService
+      | ConfigService
+      | ApexLogService
+      | FsService
+      | ProjectService
+      | ComponentSetService
+      | MetadataDescribeService
     >;
     readonly prebuiltServicesLayer: Layer.Layer<
-      ConnectionService | AliasService | ConfigService | ApexLogService | FsService
+      | ConnectionService
+      | AliasService
+      | ConfigService
+      | ApexLogService
+      | FsService
+      | ProjectService
+      | ComponentSetService
+      | MetadataDescribeService
     >;
   };
 };

@@ -7,3 +7,5 @@
 export { basicConformance } from './basic.js';
 import { basicConformance } from './basic.js';
 export const observed = await basicConformance();
+import { sdkConformance } from './sdk.js';
+export const sdkObserved = await sdkConformance();

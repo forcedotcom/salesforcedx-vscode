@@ -4,7 +4,11 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import type { Connection } from '@salesforce/core';
+import type { LegacyServices } from './legacyTypes.js';
+import type { DescribeSObjectResult } from '@jsforce/jsforce-node';
+import type { Connection, SfProject } from '@salesforce/core';
+import type { ComponentSet, MetadataMember } from '@salesforce/source-deploy-retrieve';
+import type { SdkConfiguration } from '@salesforce/vscode-services-effect-v3';
 
 /** Effect-free wire shapes; independently checked against both majors' codecs. */
 export type OrgSnapshot = {
@@ -78,6 +82,21 @@ export type HostExit<A, E> =
 
 /** Operations enter the owned V4 runtime; only results and Cause payloads cross, never foreign runnable values. */
 export type CompatibilityHost = {
+  readonly getSdkLayerConfigFromContext: LegacyServices['getSdkLayerConfigFromContext'];
+  /** Native OpenTelemetry objects only; the V3 caller owns its provider and shutdown scope. */
+  readonly getSdkConfiguration: (
+    config: ReturnType<LegacyServices['getSdkLayerConfigFromContext']>
+  ) => SdkConfiguration;
+  readonly describeCustomObject: (
+    name: string,
+    expectedOrgId: string | undefined,
+    signal: AbortSignal
+  ) => Promise<HostExit<DescribeSObjectResult, unknown>>;
+  readonly getComponentSetFromProjectDirectories: (
+    options: { readonly metadataMembers?: readonly MetadataMember[] } | undefined,
+    signal: AbortSignal
+  ) => Promise<HostExit<ComponentSet, unknown>>;
+  readonly getSfProject: (signal: AbortSignal) => Promise<HostExit<SfProject, unknown>>;
   /** Check signal.aborted before starting V4; completion includes all operation finalizers. */
   readonly getConnection: (
     username: string | undefined,
@@ -106,4 +125,14 @@ export type CompatibilityHost = {
 };
 
 /** Connection-only owner; the catalog runtime attaches the public Apex Log and filesystem operations. */
-export type ConnectionRuntimeHost = Omit<CompatibilityHost, 'listLogs' | 'getLogBody' | 'safeWriteFile'>;
+export type ConnectionRuntimeHost = Omit<
+  CompatibilityHost,
+  | 'listLogs'
+  | 'getLogBody'
+  | 'safeWriteFile'
+  | 'describeCustomObject'
+  | 'getComponentSetFromProjectDirectories'
+  | 'getSfProject'
+  | 'getSdkLayerConfigFromContext'
+  | 'getSdkConfiguration'
+>;

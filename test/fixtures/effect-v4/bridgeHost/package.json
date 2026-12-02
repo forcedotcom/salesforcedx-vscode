@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@opentelemetry/sdk-trace-base": "2.10.0",
+    "@salesforce/vscode-services-effect-v3": "file:./effect-v3-types.tgz",
     "@salesforce/core": "^9.4.1",
     "@salesforce/apex-node": "file:./apex.tgz",
     "@salesforce/salesforcedx-utils": "file:./utils.tgz",

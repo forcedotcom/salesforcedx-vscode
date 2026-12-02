@@ -11,7 +11,22 @@ on:
         type: string
 
 jobs:
+  publish-effect-v3:
+    permissions:
+      id-token: write
+      contents: read
+    uses: salesforcecli/github-workflows/.github/workflows/npmPublish.yml@main
+    with:
+      githubTag: ${{ github.event.release.tag_name || inputs.githubTag }}
+      packageManager: pnpm
+      packageManagerVersion: 12.8.2
+      cacheDependencyPath: pnpm-lock.yaml
+      nodeVersion: ${{ vars.NODE_VERSION || 'lts/*' }}
+      packagePath: ./packages/vscode-services-effect-v3
+      prerelease: false
+      trustedPublishing: true
   publish:
+    needs: publish-effect-v3
     permissions:
       id-token: write
       contents: read

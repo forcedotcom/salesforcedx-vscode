@@ -12,7 +12,6 @@ import { SimpleLogRecordProcessor } from '@opentelemetry/sdk-logs';
 import { ConsoleSpanExporter, type ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { Global } from '@salesforce/core/global';
 import type { SdkLayerConfig } from '@salesforce/vscode-services/v2';
-import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
@@ -28,7 +27,13 @@ import { trackExportCallbacks } from './exportCallbacks';
 import { flushProcessors } from './flushProcessors';
 import { GatedSpanExporter } from './gatedSpanExporter';
 import { makeLocalEnvelopeSender } from './localEnvelopeSender';
-import { getConsoleTracesEnabled, getFileTracesEnabled, getLocalTracesEnabled, getLogLevel } from './localTracing';
+import {
+  getConsoleTracesEnabled,
+  getFileTracesEnabled,
+  getLocalTracesEnabled,
+  getLocalLogsEndpoint,
+  getLogLevel
+} from './localTracing';
 import { O11yRoutingExporter } from './o11yRoutingExporter';
 import { O11ySpanExporter } from './o11ySpanExporter';
 import { OtlpFileLogExporterNode } from './otlpFileLogExporterNode';
@@ -56,7 +61,8 @@ export class FilteredAzureMonitorTraceExporter extends AzureMonitorTraceExporter
   }
 }
 
-export const NodeSdkLayerFor = ({
+/** Plain OpenTelemetry configuration shared by the native V3 and V4 SDK layers. */
+export const nodeSdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')(function* ({
   extensionName,
   extensionVersion,
   o11yEndpoint,
@@ -64,7 +70,7 @@ export const NodeSdkLayerFor = ({
   enableCustomEventsFromSpans,
   connectionString,
   localIngestionEndpoint
-}: SdkLayerConfig) => {
+}: SdkLayerConfig) {
   // connectionString is normalized (otelConnectionString preferred over aiKey, bare UUIDs wrapped)
   // and defaulted by sdkLayerConfig.ts. This `?? DEFAULT` is a safety net for SdkLayerConfig
   // constructed directly (e.g. tests) without going through those helpers.
@@ -73,93 +79,99 @@ export const NodeSdkLayerFor = ({
   // localIngestionEndpoint is set in dev/test (sdkLayerConfig.resolveLocalIngestionEndpoint) and, when
   // present, diverts App Insights envelopes to the local span file server (see exporters below).
 
+  const getIdentitySnapshot = yield* spanIdentitySnapshot;
+  const fileLogExporter = getFileTracesEnabled() ? trackExportCallbacks(new OtlpFileLogExporterNode()) : undefined;
+  const config = {
+    resource: {
+      serviceName: extensionName,
+      //manually bump this to cause rebuilds/bust cache
+      serviceVersion: '2026-03-02T01:00.304Z',
+      attributes: {
+        'extension.name': extensionName,
+        'extension.version': extensionVersion
+      }
+    },
+    spanProcessor: [
+      // first and unconditional: rewrites sensitive-data-shaped text during onEnding, which MultiSpanProcessor
+      // runs on every processor before any onEnd, so every sink below receives redacted spans
+      new RedactingSpanProcessor(),
+      ...(getConsoleTracesEnabled()
+        ? [new SpanTransformProcessor({ exporter: new ConsoleSpanExporter(), getIdentitySnapshot })]
+        : []),
+      // AI processor always present; GatedSpanExporter re-checks the telemetry setting per export
+      // (mid-session toggle) and lazily constructs the delegate on first enabled export so a
+      // disabled session runs no delegate ctor (no Azure Statsbeat/network setup).
+      new SpanTransformProcessor({
+        getIdentitySnapshot,
+        exporter: new GatedSpanExporter({
+          // legacy spans (telemetrySource=legacy) route to per-caller keys inside the router
+          make: () =>
+            new AppInsightsRoutingExporter({
+              makeDefault: () =>
+                enableCustomEventsFromSpans
+                  ? // customEvents path (LogRecord-based); localIngestionEndpoint diverts to local server in dev/test
+                    new ApplicationInsightsNodeExporter(effectiveConnectionString, localIngestionEndpoint)
+                  : // dependencies path; localIngestionEndpoint diverts to local server in dev/test
+                    new FilteredAzureMonitorTraceExporter(
+                      {
+                        connectionString: effectiveConnectionString,
+                        storageDirectory: join(Global.SF_DIR, 'vscode-extensions-telemetry')
+                      },
+                      localIngestionEndpoint
+                    ),
+              makeLegacy: (legacyConnectionString: string) =>
+                new ApplicationInsightsNodeExporter(legacyConnectionString, localIngestionEndpoint)
+            }),
+          bypassGovernance: Boolean(localIngestionEndpoint)
+        }),
+        options:
+          enableCustomEventsFromSpans || localIngestionEndpoint
+            ? undefined
+            : {
+                exportTimeoutMillis: 15_000,
+                maxQueueSize: 1000
+              }
+      }),
+      // O11y processor always present; O11yRoutingExporter restores per-caller
+      // endpoint/PFT for legacy spans and drops rest spans when the host
+      // configured no endpoint. The gate (localhost bypass + telemetry
+      // setting) now lives in GatedSpanExporter and is re-checked per export.
+      new SpanTransformProcessor({
+        getIdentitySnapshot,
+        exporter: new GatedSpanExporter({
+          // localIngestionEndpoint (dev/test) diverts O11y events to the local span file server's
+          // /o11y route instead of uploading through the org connection — mirrors the AI divert.
+          make: () =>
+            new O11yRoutingExporter({
+              makeDefault: o11yEndpoint
+                ? () => new O11ySpanExporter(extensionName, o11yEndpoint, productFeatureId, localIngestionEndpoint)
+                : undefined,
+              makeLegacy: (endpoint, legacyProductFeatureId, legacyExtensionName) =>
+                new O11ySpanExporter(legacyExtensionName, endpoint, legacyProductFeatureId, localIngestionEndpoint)
+            }),
+          o11yEndpoint,
+          bypassGovernance: Boolean(localIngestionEndpoint)
+        })
+      }),
+      ...(getLocalTracesEnabled()
+        ? [new SpanTransformProcessor({ exporter: new OTLPTraceExporter(), getIdentitySnapshot })]
+        : []),
+      ...(getFileTracesEnabled()
+        ? [new SpanTransformProcessor({ exporter: new OtlpFileSpanExporterNode(), getIdentitySnapshot })]
+        : [])
+    ],
+    loggerMergeWithExisting: true,
+    logRecordProcessor: [...(fileLogExporter ? [new SimpleLogRecordProcessor(fileLogExporter)] : [])]
+  };
+  return { config, fileLogExporter };
+});
+
+export const NodeSdkLayerFor = (input: SdkLayerConfig) => {
+  const { extensionName, extensionVersion } = input;
   return Layer.unwrap(
     Effect.gen(function* () {
-      const getIdentitySnapshot = yield* spanIdentitySnapshot;
+      const { config, fileLogExporter } = yield* nodeSdkConfigurationFor(input);
       const flusher = yield* OtlpExporter.Flusher;
-      const fileLogExporter = getFileTracesEnabled() ? trackExportCallbacks(new OtlpFileLogExporterNode()) : undefined;
-      const config = {
-        resource: {
-          serviceName: extensionName,
-          //manually bump this to cause rebuilds/bust cache
-          serviceVersion: '2026-03-02T01:00.304Z',
-          attributes: {
-            'extension.name': extensionName,
-            'extension.version': extensionVersion
-          }
-        },
-        spanProcessor: [
-          // first and unconditional: rewrites sensitive-data-shaped text during onEnding, which MultiSpanProcessor
-          // runs on every processor before any onEnd, so every sink below receives redacted spans
-          new RedactingSpanProcessor(),
-          ...(getConsoleTracesEnabled()
-            ? [new SpanTransformProcessor({ exporter: new ConsoleSpanExporter(), getIdentitySnapshot })]
-            : []),
-          // AI processor always present; GatedSpanExporter re-checks the telemetry setting per export
-          // (mid-session toggle) and lazily constructs the delegate on first enabled export so a
-          // disabled session runs no delegate ctor (no Azure Statsbeat/network setup).
-          new SpanTransformProcessor({
-            getIdentitySnapshot,
-            exporter: new GatedSpanExporter({
-              // legacy spans (telemetrySource=legacy) route to per-caller keys inside the router
-              make: () =>
-                new AppInsightsRoutingExporter({
-                  makeDefault: () =>
-                    enableCustomEventsFromSpans
-                      ? // customEvents path (LogRecord-based); localIngestionEndpoint diverts to local server in dev/test
-                        new ApplicationInsightsNodeExporter(effectiveConnectionString, localIngestionEndpoint)
-                      : // dependencies path; localIngestionEndpoint diverts to local server in dev/test
-                        new FilteredAzureMonitorTraceExporter(
-                          {
-                            connectionString: effectiveConnectionString,
-                            storageDirectory: join(Global.SF_DIR, 'vscode-extensions-telemetry')
-                          },
-                          localIngestionEndpoint
-                        ),
-                  makeLegacy: (legacyConnectionString: string) =>
-                    new ApplicationInsightsNodeExporter(legacyConnectionString, localIngestionEndpoint)
-                }),
-              bypassGovernance: Boolean(localIngestionEndpoint)
-            }),
-            options:
-              enableCustomEventsFromSpans || localIngestionEndpoint
-                ? undefined
-                : {
-                    exportTimeoutMillis: 15_000,
-                    maxQueueSize: 1000
-                  }
-          }),
-          // O11y processor always present; O11yRoutingExporter restores per-caller
-          // endpoint/PFT for legacy spans and drops rest spans when the host
-          // configured no endpoint. The gate (localhost bypass + telemetry
-          // setting) now lives in GatedSpanExporter and is re-checked per export.
-          new SpanTransformProcessor({
-            getIdentitySnapshot,
-            exporter: new GatedSpanExporter({
-              // localIngestionEndpoint (dev/test) diverts O11y events to the local span file server's
-              // /o11y route instead of uploading through the org connection — mirrors the AI divert.
-              make: () =>
-                new O11yRoutingExporter({
-                  makeDefault: o11yEndpoint
-                    ? () => new O11ySpanExporter(extensionName, o11yEndpoint, productFeatureId, localIngestionEndpoint)
-                    : undefined,
-                  makeLegacy: (endpoint, legacyProductFeatureId, legacyExtensionName) =>
-                    new O11ySpanExporter(legacyExtensionName, endpoint, legacyProductFeatureId, localIngestionEndpoint)
-                }),
-              o11yEndpoint,
-              bypassGovernance: Boolean(localIngestionEndpoint)
-            })
-          }),
-          ...(getLocalTracesEnabled()
-            ? [new SpanTransformProcessor({ exporter: new OTLPTraceExporter(), getIdentitySnapshot })]
-            : []),
-          ...(getFileTracesEnabled()
-            ? [new SpanTransformProcessor({ exporter: new OtlpFileSpanExporterNode(), getIdentitySnapshot })]
-            : [])
-        ],
-        loggerMergeWithExisting: true,
-        logRecordProcessor: [...(fileLogExporter ? [new SimpleLogRecordProcessor(fileLogExporter)] : [])]
-      };
       return NodeSdk.layer(() => config).pipe(
         Layer.provideMerge(
           Layer.effectDiscard(
@@ -183,7 +195,7 @@ export const NodeSdkLayerFor = ({
       getLocalTracesEnabled()
         ? OtlpLogger.layer({
             // OTLPTraceExporter reads OTEL_EXPORTER_OTLP_ENDPOINT internally; OtlpLogger does not, so we resolve it here
-            url: `${Config.String('OTEL_EXPORTER_OTLP_ENDPOINT').pipe(Config.withDefault('http://localhost:4318'), Effect.runSync)}/v1/logs`,
+            url: getLocalLogsEndpoint(),
             resource: { serviceName: extensionName, serviceVersion: extensionVersion }
           }).pipe(
             Layer.provide(FetchHttpClient.layer),

@@ -19,6 +19,7 @@ import { OrgChanges, orgLayers } from '../../../src/core/defaultOrgRef';
 import * as appInsights from '../../../src/observability/appInsights';
 import { redactingConsoleLoggerLayer } from '../../../src/observability/redactingConsoleLogger';
 import { NodeSdkLayerFor } from '../../../src/observability/spansNode';
+import type * as LocalTracing from '../../../src/observability/localTracing';
 import { getSpanCreationIdentity } from '../../../src/observability/spanTransformProcessor';
 import { ServicesSdkLayer } from '../../../src/observability/spans';
 
@@ -27,7 +28,8 @@ const { exportedSpans, exportedLogs, localTraces } = vi.hoisted(() => ({
   exportedLogs: [] as ReadableLogRecord[],
   localTraces: { enabled: false }
 }));
-vi.mock('../../../src/observability/localTracing', () => ({
+vi.mock('../../../src/observability/localTracing', async importOriginal => ({
+  ...(await importOriginal<typeof LocalTracing>()),
   getConsoleTracesEnabled: () => false,
   getLocalTracesEnabled: () => localTraces.enabled,
   getFileTracesEnabled: () => true,

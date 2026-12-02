@@ -64,6 +64,11 @@ export const makeRealConnection = async () => {
   });
   const compatibilityHost: CompatibilityHost = {
     ...owner.host,
+    getSdkLayerConfigFromContext: context => ({ extensionName: context.extension.packageJSON.name, extensionVersion: context.extension.packageJSON.version }),
+    getSdkConfiguration: config => ({ resource: { serviceName: config.extensionName, serviceVersion: config.extensionVersion } }),
+    describeCustomObject: async () => unavailable(),
+    getComponentSetFromProjectDirectories: async () => unavailable(),
+    getSfProject: async () => unavailable(),
     listLogs: (_limit, _options, _signal) => Promise.resolve(unavailable<readonly CompatibilityLogItem[]>()),
     getLogBody: (_logId, _signal) => Promise.resolve(unavailable<string>()),
     safeWriteFile: (_filePath, _content, _signal) => Promise.resolve(unavailable<void>())

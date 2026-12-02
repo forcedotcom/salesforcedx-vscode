@@ -21,65 +21,76 @@ import { OtlpFileSpanExporterWeb } from './otlpFileSpanExporterWeb';
 import { RedactingSpanProcessor } from './redactingSpanProcessor';
 import { SpanTransformProcessor, spanIdentitySnapshot } from './spanTransformProcessor';
 
-export const WebSdkLayerFor = ({ extensionName, extensionVersion, o11yEndpoint, productFeatureId }: SdkLayerConfig) =>
+/** Plain OpenTelemetry configuration shared by the native V3 and V4 SDK layers. */
+export const webSdkConfigurationFor = Effect.fn('webSdkConfigurationFor')(function* ({
+  extensionName,
+  extensionVersion,
+  o11yEndpoint,
+  productFeatureId
+}: SdkLayerConfig) {
+  const getIdentitySnapshot = yield* spanIdentitySnapshot;
+  const config = {
+    resource: {
+      serviceName: extensionName,
+      //manually bump this to cause rebuilds/bust cache
+      serviceVersion: '2026-03-10T10:38.004Z',
+      attributes: {
+        'extension.name': extensionName,
+        'extension.version': extensionVersion,
+        'service.environment': 'vscode-extension',
+        'service.platform': 'web'
+      }
+    },
+    loggerMergeWithExisting: true,
+    spanProcessor: [
+      // first and unconditional: rewrites sensitive-data-shaped text during onEnding, which MultiSpanProcessor
+      // runs on every processor before any onEnd, so every sink below receives redacted spans
+      new RedactingSpanProcessor(),
+      ...(getConsoleTracesEnabled()
+        ? [new SpanTransformProcessor({ exporter: new ConsoleSpanExporter(), getIdentitySnapshot })]
+        : []),
+      // AI processor always present; GatedSpanExporter re-checks the telemetry setting per export (mid-session toggle)
+      new SpanTransformProcessor({
+        getIdentitySnapshot,
+        exporter: new GatedSpanExporter({
+          make: () => new ApplicationInsightsWebExporter(),
+          bypassGovernance: process.env.ESBUILD_WEB_LOCAL === '1'
+        })
+      }),
+      // O11y processor always present; O11yRoutingExporter restores per-caller
+      // endpoint/PFT for legacy spans and drops rest spans when the host
+      // configured no endpoint. Gate (localhost bypass + telemetry setting) lives in the wrapper.
+      new SpanTransformProcessor({
+        getIdentitySnapshot,
+        exporter: new GatedSpanExporter({
+          make: () =>
+            new O11yRoutingExporter({
+              makeDefault: o11yEndpoint
+                ? () => new O11ySpanExporter(extensionName, o11yEndpoint, productFeatureId)
+                : undefined,
+              makeLegacy: (endpoint, legacyProductFeatureId, legacyExtensionName) =>
+                new O11ySpanExporter(legacyExtensionName, endpoint, legacyProductFeatureId)
+            }),
+          o11yEndpoint,
+          bypassGovernance: process.env.ESBUILD_WEB_LOCAL === '1'
+        })
+      }),
+      ...(getLocalTracesEnabled()
+        ? [new SpanTransformProcessor({ exporter: new OTLPTraceExporter(), getIdentitySnapshot })]
+        : []),
+      ...(getFileTracesEnabled()
+        ? [new SpanTransformProcessor({ exporter: new OtlpFileSpanExporterWeb(), getIdentitySnapshot })]
+        : [])
+    ]
+  };
+  return config;
+});
+
+export const WebSdkLayerFor = (input: SdkLayerConfig) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const getIdentitySnapshot = yield* spanIdentitySnapshot;
+      const config = yield* webSdkConfigurationFor(input);
       const flusher = yield* OtlpExporter.Flusher;
-      const config = {
-        resource: {
-          serviceName: extensionName,
-          //manually bump this to cause rebuilds/bust cache
-          serviceVersion: '2026-03-10T10:38.004Z',
-          attributes: {
-            'extension.name': extensionName,
-            'extension.version': extensionVersion,
-            'service.environment': 'vscode-extension',
-            'service.platform': 'web'
-          }
-        },
-        loggerMergeWithExisting: true,
-        spanProcessor: [
-          // first and unconditional: rewrites sensitive-data-shaped text during onEnding, which MultiSpanProcessor
-          // runs on every processor before any onEnd, so every sink below receives redacted spans
-          new RedactingSpanProcessor(),
-          ...(getConsoleTracesEnabled()
-            ? [new SpanTransformProcessor({ exporter: new ConsoleSpanExporter(), getIdentitySnapshot })]
-            : []),
-          // AI processor always present; GatedSpanExporter re-checks the telemetry setting per export (mid-session toggle)
-          new SpanTransformProcessor({
-            getIdentitySnapshot,
-            exporter: new GatedSpanExporter({
-              make: () => new ApplicationInsightsWebExporter(),
-              bypassGovernance: process.env.ESBUILD_WEB_LOCAL === '1'
-            })
-          }),
-          // O11y processor always present; O11yRoutingExporter restores per-caller
-          // endpoint/PFT for legacy spans and drops rest spans when the host
-          // configured no endpoint. Gate (localhost bypass + telemetry setting) lives in the wrapper.
-          new SpanTransformProcessor({
-            getIdentitySnapshot,
-            exporter: new GatedSpanExporter({
-              make: () =>
-                new O11yRoutingExporter({
-                  makeDefault: o11yEndpoint
-                    ? () => new O11ySpanExporter(extensionName, o11yEndpoint, productFeatureId)
-                    : undefined,
-                  makeLegacy: (endpoint, legacyProductFeatureId, legacyExtensionName) =>
-                    new O11ySpanExporter(legacyExtensionName, endpoint, legacyProductFeatureId)
-                }),
-              o11yEndpoint,
-              bypassGovernance: process.env.ESBUILD_WEB_LOCAL === '1'
-            })
-          }),
-          ...(getLocalTracesEnabled()
-            ? [new SpanTransformProcessor({ exporter: new OTLPTraceExporter(), getIdentitySnapshot })]
-            : []),
-          ...(getFileTracesEnabled()
-            ? [new SpanTransformProcessor({ exporter: new OtlpFileSpanExporterWeb(), getIdentitySnapshot })]
-            : [])
-        ]
-      };
       return WebSdk.layer(() => config).pipe(
         Layer.provideMerge(
           Layer.effectDiscard(

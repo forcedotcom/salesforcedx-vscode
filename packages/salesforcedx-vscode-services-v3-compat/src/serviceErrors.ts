@@ -56,3 +56,37 @@ export const ConnectionFailureSchema = Schema.Union(
 );
 export type ConfigFailure = typeof ConfigFailureSchema.Type;
 export type ConnectionFailure = typeof ConnectionFailureSchema.Type;
+
+export class FailedToResolveSfProjectError extends Schema.TaggedError<FailedToResolveSfProjectError>()(
+  'FailedToResolveSfProjectError',
+  MessageWithCause
+) {}
+export class FailedToBuildComponentSetError extends Schema.TaggedError<FailedToBuildComponentSetError>()(
+  'FailedToBuildComponentSetError',
+  MessageWithCause
+) {}
+export class GetRegistryAccessError extends Schema.TaggedError<GetRegistryAccessError>()('GetRegistryAccessError', {
+  cause: Schema.Unknown
+}) {}
+export class InactiveOrgOperationError extends Schema.TaggedError<InactiveOrgOperationError>()(
+  'InactiveOrgOperationError',
+  { message: Schema.String, expectedOrgId: Schema.String, observedOrgId: Schema.optional(Schema.String) }
+) {}
+export class MetadataDescribeError extends Schema.TaggedError<MetadataDescribeError>()('MetadataDescribeError', {
+  message: Schema.String,
+  cause: Schema.Unknown,
+  function: Schema.String,
+  objectName: Schema.optional(Schema.String)
+}) {}
+export const ProjectFailureSchema = Schema.Union(NoWorkspaceOpenError, FailedToResolveSfProjectError);
+export const ComponentSetFailureSchema = Schema.Union(
+  ProjectFailureSchema,
+  FailedToCreateConfigAggregatorError,
+  GetRegistryAccessError,
+  FailedToBuildComponentSetError
+);
+export const MetadataDescribeFailureSchema = Schema.Union(
+  ConnectionFailureSchema,
+  InactiveOrgOperationError,
+  MetadataDescribeError
+);

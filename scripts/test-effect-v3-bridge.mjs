@@ -24,11 +24,13 @@ try {
     packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), host, 'utils.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), host, 'i18n.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-types'), host, 'legacy.tgz'),
+    packServicesPackage(path.join(root, 'packages/vscode-services-effect-v3'), host, 'effect-v3-types.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-v3-compat'), host, 'v3.tgz'),
     packServicesExtension(path.join(root, 'packages/salesforcedx-vscode-services'), host, 'services.tgz')
   ];
   fs.mkdirSync(consumer);
   const abiArtifacts = [
+    packServicesPackage(path.join(root, 'packages/vscode-services-effect-v3'), abi, 'effect-v3-types.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-v3-compat'), abi, 'compat.tgz')
   ];
   await installAndCompileFixtures([
@@ -121,7 +123,15 @@ try {
       platform,
       format: 'esm',
       write: false,
-      metafile: true
+      metafile: true,
+      // Native NodeSdk includes CJS OpenTelemetry providers; the real extension's Node ESM entry supplies this too.
+      banner:
+        platform === 'node'
+          ? {
+              js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(path.join(host, 'package.json'))});`
+            }
+          : undefined,
+      define: { 'process.env.ESBUILD_PLATFORM': JSON.stringify(platform === 'browser' ? 'web' : 'node') }
     });
     const inputs = Object.keys(bundle.metafile.inputs);
     assert.ok(
@@ -140,6 +150,14 @@ try {
       `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`
     );
     assert.equal(bundled.observed.failureTag, 'NoTargetOrgConfiguredError');
+    assert.deepEqual(bundled.sdkObserved, {
+      serviceName: 'apex-language-server',
+      connectionString: 'InstrumentationKey=fixture-key',
+      spanNames: ['child', 'main', 'worker'],
+      extensionNames: ['apex-language-server', 'apex-language-server', 'apex-language-server-worker'],
+      parentLinked: true,
+      sharedTrace: true
+    });
     assert.equal(bundled.observed.graphBuilds, 1);
     assert.equal(bundled.observed.graphDisposals, 1);
     assert.equal(bundled.observed.subscribersAfterClose, 0);
@@ -179,6 +197,10 @@ try {
         'process.env.ESBUILD_PLATFORM': JSON.stringify(platform === 'browser' ? 'web' : 'node')
       },
       external: platform === 'node' ? ['@salesforce/core', '@salesforce/core/*'] : [],
+      banner:
+        platform === 'node'
+          ? { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" }
+          : undefined,
       plugins: [
         ...(platform === 'browser' ? (commonConfigBrowser.plugins ?? []) : []),
         {

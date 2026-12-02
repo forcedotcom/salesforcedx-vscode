@@ -6,6 +6,7 @@
  */
 import type { CompatibilityHost } from './compatibilityHost.js';
 import type { LegacyServiceInstance, LegacyServices } from './legacyTypes.js';
+import { makeLegacySdkLayerFor } from '@salesforce/vscode-services-effect-v3';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
@@ -18,8 +19,23 @@ import * as Scope from 'effect/Scope';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { DefaultOrgInfoSchema, type DefaultOrgInfo } from './defaultOrgInfo.js';
 import { completeHost, fromHostExit, makeLegacyHostOperations } from './legacyHostOperations.js';
-import { ConfigFailureSchema, ConnectionFailureSchema } from './serviceErrors.js';
-import { AliasService, ApexLogService, ConfigService, ConnectionService, FsService } from './services.js';
+import {
+  ConfigFailureSchema,
+  ConnectionFailureSchema,
+  ProjectFailureSchema,
+  ComponentSetFailureSchema,
+  MetadataDescribeFailureSchema
+} from './serviceErrors.js';
+import {
+  AliasService,
+  ApexLogService,
+  ConfigService,
+  ConnectionService,
+  FsService,
+  ProjectService,
+  ComponentSetService,
+  MetadataDescribeService
+} from './services.js';
 
 class ApexLogBodyFetchError extends Schema.TaggedError<ApexLogBodyFetchError>()('ApexLogBodyFetchError', {
   message: Schema.String,
@@ -38,14 +54,24 @@ type LegacyBridgeServiceInstances =
   | LegacyServiceInstance<'AliasService'>
   | LegacyServiceInstance<'ConfigService'>
   | LegacyServiceInstance<'ApexLogService'>
-  | LegacyServiceInstance<'FsService'>;
+  | LegacyServiceInstance<'FsService'>
+  | LegacyServiceInstance<'ProjectService'>
+  | LegacyServiceInstance<'MetadataDescribeService'>
+  | LegacyServiceInstance<'ComponentSetService'>;
 type CreatedLegacyServices = {
   readonly services: {
+    readonly SdkLayerFor: LegacyServices['SdkLayerFor'];
+    readonly getSdkLayerConfigFromContext: LegacyServices['getSdkLayerConfigFromContext'];
     readonly ConnectionService: typeof ConnectionService;
     readonly AliasService: typeof AliasService;
     readonly ConfigService: typeof ConfigService;
     readonly ApexLogService: typeof ApexLogService;
     readonly FsService: typeof FsService;
+    readonly ProjectService: typeof ProjectService & {
+      readonly Default: Layer.Layer<LegacyServiceInstance<'ProjectService'>>;
+    };
+    readonly MetadataDescribeService: typeof MetadataDescribeService;
+    readonly ComponentSetService: typeof ComponentSetService;
     readonly TargetOrgRef: LegacyServices['TargetOrgRef'];
     readonly prebuiltServicesDependencies: Context.Context<LegacyBridgeServiceInstances>;
     readonly prebuiltServicesLayer: Layer.Layer<LegacyBridgeServiceInstances>;
@@ -100,6 +126,26 @@ const makeLegacyServices = Effect.fn('V3Compatibility.makeLegacyServices')(funct
           })
       )
   });
+  const projectService = ProjectService.of({
+    getSfProject: () => fromHost(signal => host.getSfProject(signal), Schema.decodeUnknownSync(ProjectFailureSchema))
+  });
+  class BoundProjectService extends ProjectService {
+    public static readonly Default = Layer.succeed(ProjectService, projectService);
+  }
+  const metadataDescribeService = MetadataDescribeService.of({
+    describeCustomObject: (name, expectedOrgId) =>
+      fromHost(
+        signal => host.describeCustomObject(name, expectedOrgId, signal),
+        Schema.decodeUnknownSync(MetadataDescribeFailureSchema)
+      )
+  });
+  const componentSetService = ComponentSetService.of({
+    getComponentSetFromProjectDirectories: options =>
+      fromHost(
+        signal => host.getComponentSetFromProjectDirectories(options, signal),
+        Schema.decodeUnknownSync(ComponentSetFailureSchema)
+      )
+  });
 
   // Acquisition stays masked until the stop handle is registered, including startup cancellation.
   yield* Effect.acquireRelease(
@@ -132,14 +178,22 @@ const makeLegacyServices = Effect.fn('V3Compatibility.makeLegacyServices')(funct
     Context.add(AliasService, AliasService.of({ getAliasesFromUsername })),
     Context.add(ConfigService, ConfigService.of({ getTargetOrg })),
     Context.add(ApexLogService, apexLogService),
-    Context.add(FsService, fsService)
+    Context.add(FsService, fsService),
+    Context.add(ProjectService, projectService),
+    Context.add(MetadataDescribeService, metadataDescribeService),
+    Context.add(ComponentSetService, componentSetService)
   );
   return {
+    SdkLayerFor: makeLegacySdkLayerFor(host),
+    getSdkLayerConfigFromContext: host.getSdkLayerConfigFromContext,
     ConnectionService,
     AliasService,
     ConfigService,
     ApexLogService,
     FsService,
+    ProjectService: BoundProjectService,
+    MetadataDescribeService,
+    ComponentSetService,
     TargetOrgRef,
     prebuiltServicesDependencies: context,
     prebuiltServicesLayer: Layer.succeedContext(context).pipe(

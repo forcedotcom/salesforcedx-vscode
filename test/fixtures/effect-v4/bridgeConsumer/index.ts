@@ -14,6 +14,18 @@ import { Connection as ConsumerConnection, Org } from '@salesforce/core';
 import { createOfflineConnection } from '../bridgeHost/nodeConnection.js';
 import { basicConformance } from './basic.js';
 import { advancedConformance } from './advanced.js';
+import { sdkConformance } from './sdk.js';
+
+assert.deepEqual(await sdkConformance(), {
+  serviceName: 'apex-language-server',
+  connectionString: 'InstrumentationKey=fixture-key',
+  spanNames: ['child', 'main', 'worker'],
+  extensionNames: ['apex-language-server', 'apex-language-server', 'apex-language-server-worker'],
+  parentLinked: true,
+  sharedTrace: true
+});
+console.log('PASS native V3 SDK Resource, ExtensionContext/config inputs, worker identity, real parent/child export and scoped flush/shutdown');
+import './restoredContracts.js';
 
 const requireConsumer = createRequire(import.meta.url);
 const requireHost = createRequire(new URL('../bridgeHost/package.json', import.meta.url));
