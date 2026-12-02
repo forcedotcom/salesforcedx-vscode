@@ -327,6 +327,13 @@ const editableContainer = (query: Query, address: ScopeAddress): Scope | undefin
 const replaceQuery = (query: Query, address: ScopeAddress, replacement: Query): Query | undefined =>
   replaceNestedQuery(query, address, replacement);
 
+/** Replaces the select clause at a query scope without changing its other clauses. */
+const replaceSelect = (query: Query, address: ScopeAddress, select: Select): Query | undefined => {
+  const target = resolveQueryTarget(query, address);
+  if (!target || target.target !== target.query) return undefined;
+  return replaceQuery(query, address, cloneWith(target.query, { select }));
+};
+
 export const SoqlScopes = {
   collectScopes,
   scopeAt,
@@ -334,6 +341,7 @@ export const SoqlScopes = {
   childScopes,
   editableContainer,
   replaceQuery,
+  replaceSelect,
   parentAddress,
   addressesEqual
 } as const;
