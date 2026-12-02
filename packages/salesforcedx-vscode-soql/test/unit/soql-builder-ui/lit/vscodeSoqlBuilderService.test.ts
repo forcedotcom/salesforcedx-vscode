@@ -239,6 +239,18 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain('FROM Account');
   });
 
+  it('retains child subqueries when changing fields in their parent query workspace', () => {
+    const query = replaceScopedFields(
+      'SELECT Id, (SELECT Subject FROM Cases), Name FROM Account',
+      [],
+      ['AccountNumber']
+    );
+
+    expect(query?.originalSoqlStatement).toContain('SELECT AccountNumber, ( SELECT Subject');
+    expect(query?.originalSoqlStatement).toContain('FROM Cases )');
+    expect(query?.originalSoqlStatement).toContain('FROM Account');
+  });
+
   it('projects and updates nested FROM without changing the outer query', () => {
     const focusedAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'from' }] as const;
     const projected = parseSoqlBuilderQuery('SELECT Id, (SELECT Subject FROM Cases) FROM Account', focusedAddress);
