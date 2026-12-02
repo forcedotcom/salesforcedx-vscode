@@ -148,9 +148,13 @@ const writeQuery = (writer: Writer, query: Query, base: ScopeAddress, indent: nu
   if (query.from)
     writer.scoped([...base, { clause: 'from' }], () => writer.write(`${padding}${query.from!.toSoqlSyntax()}\n`));
   if (query.where) {
-    writer.write(`${padding}WHERE `);
-    writeCondition(writer, query.where.condition, [...base, { clause: 'where' }], indent + 2);
-    writer.write('\n');
+    const where = query.where;
+    const address = [...base, { clause: 'where' }] as const;
+    writer.scoped(address, () => {
+      writer.write(`${padding}WHERE `);
+      writeCondition(writer, where.condition, address, indent + 2);
+      writer.write('\n');
+    });
   }
   if (query.orderBy)
     writer.scoped([...base, { clause: 'orderBy' }], () => writer.write(`${padding}${query.orderBy!.toSoqlSyntax()}\n`));
