@@ -204,6 +204,9 @@ export type SoqlLimit = typeof SoqlLimitSchema.Type;
 
 const SoqlQueryWorkspaceSchema = Schema.Struct({
   canAddSubquery: Schema.Boolean,
+  canRemoveSubquery: Schema.Boolean,
+  canRemoveWhere: Schema.Boolean,
+  hasChildSubqueries: Schema.Boolean,
   fields: Schema.Array(Schema.NonEmptyTrimmedString),
   limit: SoqlLimitSchema,
   queryAddress: SoqlScopeAddressSchema,
@@ -290,6 +293,9 @@ export const SoqlBuilderActionSchema = Schema.Union([
     parentSObject: Schema.NonEmptyTrimmedString,
     scopeAddress: SoqlScopeAddressSchema
   }),
+  Schema.TaggedStruct('SubqueryRemoved', {
+    scopeAddress: SoqlScopeAddressSchema
+  }),
   Schema.TaggedStruct('WhereConditionUpserted', {
     condition: SoqlWhereConditionSchema,
     andOr: Schema.optional(Schema.Literals(['AND', 'OR']))
@@ -303,6 +309,9 @@ export const SoqlBuilderActionSchema = Schema.Union([
   Schema.TaggedStruct('WhereConditionRemoved', {
     index: NonNegativeInt
     scopeAddress: Schema.optional(SoqlScopeAddressSchema)
+  }),
+  Schema.TaggedStruct('WhereRemoved', {
+    scopeAddress: SoqlScopeAddressSchema
   }),
   Schema.TaggedStruct('WhereConjunctionChanged', {
     andOr: Schema.Literals(['AND', 'OR']),

@@ -27,6 +27,18 @@ export const soqlBuilderElementStyles = css`
     gap: 16px;
   }
 
+  soql-builder-fields .subquery-actions,
+  soql-builder-fields .subquery-removal-confirmation {
+    align-items: end;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  soql-builder-fields .subquery-removal-confirmation {
+    align-items: center;
+  }
+
   .form-container {
     min-width: 0;
   }
@@ -119,6 +131,12 @@ export const soqlBuilderElementStyles = css`
     justify-self: start;
   }
 
+  soql-builder-where .where-actions {
+    border-bottom: 1px solid var(--vscode-widget-border, transparent);
+    margin-bottom: 4px;
+    padding-bottom: 12px;
+  }
+
   soql-builder-fields .input,
   soql-builder-from .input,
   soql-builder-limit .input {
@@ -203,6 +221,7 @@ export const soqlBuilderElementStyles = css`
     flex-wrap: wrap;
     gap: 8px;
     grid-column: 1 / -1;
+    margin-bottom: 16px;
   }
 
   .action-progress {

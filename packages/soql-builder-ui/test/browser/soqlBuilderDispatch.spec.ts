@@ -40,6 +40,9 @@ test('dispatches an SObject selection as an immediate subquery insertion', async
         focusedAddress: [],
         queryWorkspace: {
           canAddSubquery: true,
+          canRemoveSubquery: false,
+          canRemoveWhere: false,
+          hasChildSubqueries: false,
           fields: ['Id'],
           limit: { _tag: 'Empty' },
           queryAddress: [],
@@ -56,4 +59,72 @@ test('dispatches an SObject selection as an immediate subquery insertion', async
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toEqual([{ _tag: 'SubqueryAdded', childSObject: 'AccountFeed', parentSObject: 'Account', scopeAddress: [] }]);
+});
+
+test('dispatches removal actions for a selected nested query workspace', async ({ page }) => {
+  const address = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+  await mountBuilder(page, {
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        focusedAddress: address,
+        queryWorkspace: {
+          canAddSubquery: true,
+          canRemoveSubquery: true,
+          canRemoveWhere: true,
+          hasChildSubqueries: false,
+          fields: ['Id'],
+          limit: { _tag: 'Empty' },
+          queryAddress: address,
+          sObject: 'Cases',
+          where: { conditions: [] }
+        },
+        scopes: [{ address, kind: 'subquery' }]
+      }
+    }
+  });
+
+  await builder(page).getByRole('button', { name: 'Remove Subquery' }).click();
+  await builder(page).getByRole('button', { name: 'Remove Filter' }).click();
+
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([
+      { _tag: 'SubqueryRemoved', scopeAddress: address },
+      { _tag: 'WhereRemoved', scopeAddress: address }
+    ]);
+});
+
+test('confirms before removing a subquery that contains nested subqueries', async ({ page }) => {
+  const address = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+  await mountBuilder(page, {
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        focusedAddress: address,
+        queryWorkspace: {
+          canAddSubquery: true,
+          canRemoveSubquery: true,
+          canRemoveWhere: false,
+          fields: ['Id'],
+          hasChildSubqueries: true,
+          limit: { _tag: 'Empty' },
+          queryAddress: address,
+          sObject: 'Contacts',
+          where: { conditions: [] }
+        },
+        scopes: [{ address, kind: 'subquery' }]
+      }
+    }
+  });
+
+  await builder(page).getByRole('button', { name: 'Remove Subquery' }).click();
+  await expect(builder(page).getByRole('alert')).toContainText(
+    'This subquery contains nested subqueries. Remove all of them?'
+  );
+  await builder(page).getByRole('button', { name: 'Remove Nested Subqueries' }).click();
+
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([{ _tag: 'SubqueryRemoved', scopeAddress: address }]);
 });

@@ -200,6 +200,9 @@ const queryWorkspaceFromModel = (model: Query, focusedAddress: ScopeAddress | un
   const { query } = resolution;
   return {
     canAddSubquery: SoqlScopes.canAppendSubquery(model, focusedAddress),
+    canRemoveSubquery: SoqlScopes.canRemoveSubquery(model, focusedAddress),
+    canRemoveWhere: SoqlScopes.canRemoveWhere(model, focusedAddress),
+    hasChildSubqueries: SoqlScopes.hasChildSubqueries(model, focusedAddress),
     fields: fieldsFromSelect(query.select) ?? [],
     limit: query.limit ? { _tag: 'Valid' as const, value: query.limit.limit } : { _tag: 'Empty' as const },
     queryAddress: focusedAddress.map(segment => ({ ...segment })),
@@ -293,6 +296,12 @@ export const appendScopedSubquery = (
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
 };
 
+export const removeScopedSubquery = (statement: string, queryAddress: ScopeAddress): SoqlBuilderQuery | undefined => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const updated = SoqlScopes.removeSubquery(model, queryAddress);
+  return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress.slice(0, -3)) : undefined;
+};
+
 /** Replaces the focused query scope's FROM object while preserving the surrounding query tree. */
 export const replaceScopedFrom = (
   statement: string,
@@ -313,6 +322,12 @@ export const replaceScopedLimit = (statement: string, queryAddress: ScopeAddress
 export const replaceScopedWhere = (statement: string, queryAddress: ScopeAddress, root: SoqlWhereNode | undefined) => {
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
   const updated = SoqlScopes.replaceWhere(model, queryAddress, whereFromRoot(root));
+  return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
+};
+
+export const removeScopedWhere = (statement: string, queryAddress: ScopeAddress): SoqlBuilderQuery | undefined => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const updated = SoqlScopes.removeWhere(model, queryAddress);
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
 };
 

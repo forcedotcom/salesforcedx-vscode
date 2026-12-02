@@ -468,6 +468,60 @@ const appendSubquery = (query: Query, address: ScopeAddress, relationshipName: s
   );
 };
 
+const subqueryParentAddress = (address: ScopeAddress): ScopeAddress | undefined => {
+  const segments = address.slice(-3);
+  const [clause, selectItem, subquery] = segments;
+  return clause &&
+    'clause' in clause &&
+    clause.clause === 'select' &&
+    selectItem &&
+    'selectItem' in selectItem &&
+    subquery &&
+    'subquery' in subquery
+    ? address.slice(0, -3)
+    : undefined;
+};
+
+/** Removes a selected parent-to-child subquery without changing its parent query's remaining clauses. */
+const removeSubquery = (query: Query, address: ScopeAddress): Query | undefined => {
+  const parentQueryAddress = subqueryParentAddress(address);
+  const target = parentQueryAddress ? resolveQueryTarget(query, parentQueryAddress) : undefined;
+  const select = target?.query.select;
+  const selectItem = address.at(-2);
+  if (
+    !target ||
+    target.target !== target.query ||
+    !select ||
+    !isSelectExprs(select) ||
+    !selectItem ||
+    !('selectItem' in selectItem) ||
+    !isSubquerySelection(select.selectExpressions[selectItem.selectItem]!)
+  )
+    return undefined;
+  return replaceSelect(
+    query,
+    parentQueryAddress!,
+    cloneWith(select, {
+      selectExpressions: select.selectExpressions.filter((_, index) => index !== selectItem.selectItem)
+    })
+  );
+};
+
+const canRemoveSubquery = (query: Query, address: ScopeAddress): boolean =>
+  removeSubquery(query, address) !== undefined;
+
+/** Whether a selected subquery contains descendant parent-to-child subqueries. */
+const hasChildSubqueries = (query: Query, address: ScopeAddress): boolean => {
+  const target = resolveQueryTarget(query, address);
+  return Boolean(
+    target &&
+    target.target === target.query &&
+    target.query.select &&
+    isSelectExprs(target.query.select) &&
+    target.query.select.selectExpressions.some(isSubquerySelection)
+  );
+};
+
 /** Replaces the FROM clause at a query scope without changing its other clauses. */
 const replaceFrom = (query: Query, address: ScopeAddress, from: From): Query | undefined => {
   const target = resolveQueryTarget(query, address);
@@ -519,6 +573,14 @@ const replaceCondition = (query: Query, address: ScopeAddress, replacement: Cond
       )
     : undefined;
 };
+/** Removes the WHERE clause from a selected query scope. */
+const removeWhere = (query: Query, address: ScopeAddress): Query | undefined => {
+  const target = resolveQueryTarget(query, address);
+  if (!target || target.target !== target.query || !target.query.where) return undefined;
+  return replaceWhere(query, address, undefined);
+};
+
+const canRemoveWhere = (query: Query, address: ScopeAddress): boolean => removeWhere(query, address) !== undefined;
 
 /** Replaces the LIMIT clause at a query scope without changing its other clauses. */
 const replaceLimit = (query: Query, address: ScopeAddress, limit: Limit | undefined): Query | undefined => {
@@ -538,10 +600,15 @@ export const SoqlScopes = {
   replaceFieldSelections,
   canAppendSubquery,
   appendSubquery,
+  canRemoveSubquery,
+  hasChildSubqueries,
+  removeSubquery,
   replaceFrom,
   replaceWhere,
   conditionAtAddress,
   replaceCondition,
+  canRemoveWhere,
+  removeWhere,
   replaceLimit,
   parentAddress,
   addressesEqual

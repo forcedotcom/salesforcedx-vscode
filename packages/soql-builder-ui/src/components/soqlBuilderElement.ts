@@ -46,6 +46,11 @@ export type SoqlBuilderLabels = {
   readonly runQuery: string;
   readonly runQueryRunning: string;
   readonly remove: string;
+  readonly removeFilter: string;
+  readonly removeSubquery: string;
+  readonly removeSubqueryConfirmation: string;
+  readonly cancel: string;
+  readonly confirmRemoveSubquery: string;
   readonly selectAllFields: string;
   readonly setDefaultOrg: string;
   readonly scopeNavigation: string;
@@ -175,6 +180,8 @@ export class SoqlBuilderElement extends LitElement {
                         ? html`<div class="control">
                             <soql-builder-fields
                               .canAddSubquery=${queryWorkspace?.canAddSubquery ?? false}
+                              .canRemoveSubquery=${queryWorkspace?.canRemoveSubquery ?? false}
+                              .hasChildSubqueries=${queryWorkspace?.hasChildSubqueries ?? false}
                               .objects=${state.metadata.objects}
                               .parentSObject=${queryWorkspace?.sObject ?? editableScope?.sObject ?? state.query.sObject}
                               .subqueryValidation=${state.subqueryValidation}
@@ -184,6 +191,10 @@ export class SoqlBuilderElement extends LitElement {
                               .isLoading=${state.isFieldsLoading}
                               .labels=${{
                                 addSubquery: this.labels.addSubquery,
+                                cancel: this.labels.cancel,
+                                confirmRemoveSubquery: this.labels.confirmRemoveSubquery,
+                                removeSubquery: this.labels.removeSubquery,
+                                removeSubqueryConfirmation: this.labels.removeSubqueryConfirmation,
                                 subqueryDepthLimit: this.labels.subqueryDepthLimit,
                                 clearAll: this.labels.clearAllFields,
                                 count: this.labels.count,
@@ -213,6 +224,7 @@ export class SoqlBuilderElement extends LitElement {
                                 : state.query.where.conditions}
                               .root=${queryWorkspace ? queryWorkspace.where.root : state.query.where.root}
                               .scopeAddress=${queryWorkspace?.queryAddress}
+                              .canRemoveWhere=${queryWorkspace?.canRemoveWhere ?? false}
                               .fields=${state.metadata.fields}
                               .isLoading=${state.isFieldsLoading}
                               .labels=${{
@@ -220,6 +232,7 @@ export class SoqlBuilderElement extends LitElement {
                                 and: this.labels.and,
                                 field: this.labels.field,
                                 filter: this.labels.filter,
+                                removeFilter: this.labels.removeFilter,
                                 operator: this.labels.operator,
                                 or: this.labels.or,
                                 remove: this.labels.remove,
@@ -286,12 +299,7 @@ export class SoqlBuilderElement extends LitElement {
         <pre data-testid="query-preview">${previewText}</pre>
       </section>`;
     }
-    const focusedScope =
-      focusedAddress === undefined
-        ? undefined
-        : spans
-            .filter(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress))
-            .toSorted((left, right) => left.range.end - left.range.start - (right.range.end - right.range.start))[0];
+    const focusedScope = this.focusedSpan(spans, focusedAddress);
     return html`<section class="scope-navigator preview" aria-label=${this.labels.scopeNavigation}>
       <div class="preview-title">${this.labels.query}</div>
       <p class="scope-navigation-help">${this.labels.scopeNavigationHelp}</p>
@@ -317,6 +325,20 @@ ${this.renderScopeText(text, focusedScope)}</pre
     return html`${text.slice(0, start)}<mark class="scope-highlight" data-focused-scope-kind=${focusedScope.kind}
         >${text.slice(start, end)}</mark
       >${text.slice(end)}`;
+  }
+
+  private focusedSpan(
+    spans: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>,
+    focusedAddress: SoqlScopeAddress | undefined
+  ) {
+    if (focusedAddress === undefined) return undefined;
+    const matching = spans.filter(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress));
+    const lastSegment = focusedAddress.at(-1);
+    const isWhereClause = lastSegment !== undefined && 'clause' in lastSegment && lastSegment.clause === 'where';
+    return matching.toSorted((left, right) => {
+      const sizeDifference = left.range.end - left.range.start - (right.range.end - right.range.start);
+      return isWhereClause ? -sizeDifference : sizeDifference;
+    })[0];
   }
 
   private readonly focusScopeAtPoint = (

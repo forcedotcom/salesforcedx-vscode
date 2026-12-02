@@ -75,6 +75,11 @@ export const messages = {
   // all rows
   label_all_rows: 'Include deleted/archived records',
   action_add_subquery: 'Add Subquery',
+  action_cancel: 'Cancel',
+  action_confirm_remove_subquery: 'Remove Nested Subqueries',
+  action_remove_filter: 'Remove Filter',
+  action_remove_subquery: 'Remove Subquery',
+  label_remove_subquery_confirmation: 'This subquery contains nested subqueries. Remove all of them?',
   label_subquery_depth_limit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
 
   // customSelect / shared

@@ -213,6 +213,46 @@ describe('SoqlScopes', () => {
     expect(SoqlScopes.appendSubquery(query, semiJoinAddress, 'Cases')).toBeUndefined();
   });
 
+  it('removes a selected subquery while retaining the parent query and its other selections', () => {
+    const query = deserialize('SELECT Id, (SELECT Subject FROM Cases), Name FROM Account', {
+      preserveNestedSelectExpressions: true
+    });
+    const address = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+    const updated = SoqlScopes.removeSubquery(query, address);
+
+    expect(SoqlScopes.canRemoveSubquery(query, address)).toBe(true);
+    expect(updated?.toSoqlSyntax()).toMatch(/SELECT Id, Name\s+FROM Account/u);
+    expect(updated?.toSoqlSyntax()).not.toContain('FROM Cases');
+    expect(SoqlScopes.removeSubquery(query, [])).toBeUndefined();
+  });
+
+  it('identifies a selected subquery with nested child subqueries', () => {
+    const query = deserialize('SELECT Id, (SELECT Id, (SELECT Subject FROM Cases) FROM Contacts) FROM Account', {
+      preserveNestedSelectExpressions: true
+    });
+    const parentAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+    const childAddress = [...parentAddress, { clause: 'select' as const }, { selectItem: 1 }, { subquery: true }];
+
+    expect(SoqlScopes.hasChildSubqueries(query, parentAddress)).toBe(true);
+    expect(SoqlScopes.hasChildSubqueries(query, childAddress)).toBe(false);
+  });
+
+  it('removes a WHERE clause only from its selected query scope', () => {
+    const query = deserialize(
+      "SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account WHERE Name = 'Acme'",
+      {
+        preserveNestedSelectExpressions: true
+      }
+    );
+    const address = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+    const updated = SoqlScopes.removeWhere(query, address);
+
+    expect(SoqlScopes.canRemoveWhere(query, address)).toBe(true);
+    expect(updated?.toSoqlSyntax()).toContain('FROM Cases )');
+    expect(updated?.toSoqlSyntax()).not.toContain('IsClosed');
+    expect(updated?.toSoqlSyntax()).toContain("WHERE Name = 'Acme'");
+  });
+
   it('allows four nested subqueries below the root but not a fifth', () => {
     const query = deserialize(
       'SELECT Id, (SELECT Id, (SELECT Id, (SELECT Id FROM Cases) FROM Contacts) FROM Accounts) FROM Account',
