@@ -91,6 +91,11 @@ describe('scopeAddressAtOffset', () => {
     );
   });
 
+  it('prefers the more deeply nested scope when spans have equal ranges', () => {
+    const address = scopeAddressAtOffset(formatted.spans, formatted.text.indexOf('('));
+    expect(JSON.stringify(address)).toBe(JSON.stringify([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]));
+  });
+
   it('resolves a top-level field item offset to that item', () => {
     const address = scopeAddressAtOffset(formatted.spans, offsetOf('Name'));
     expect(JSON.stringify(address)).toBe(JSON.stringify([{ clause: 'select' }, { selectItem: 2 }]));

@@ -168,12 +168,12 @@ export const serializeScopeFormattedQuery = (query: Query): ScopeFormattedQuery 
 /**
  * The address of the smallest scope span whose range contains `offset`, or `undefined`
  * when no span contains it. The UI resolves a click's character offset through this so
- * it never classifies SOQL itself. Ties on size prefer the later (more deeply nested) span.
+ * it never classifies SOQL itself. Ties on size prefer the more deeply nested scope.
  */
 export const scopeAddressAtOffset = (spans: readonly ScopeSpan[], offset: number): ScopeAddress | undefined =>
   spans
     .filter(span => span.range.start <= offset && offset <= span.range.end)
     .reduce<
       ScopeSpan | undefined
-    >((smallest, span) => (smallest === undefined || span.range.end - span.range.start <= smallest.range.end - smallest.range.start ? span : smallest), undefined)
+    >((smallest, span) => (smallest === undefined || span.range.end - span.range.start < smallest.range.end - smallest.range.start || (span.range.end - span.range.start === smallest.range.end - smallest.range.start && span.address.length > smallest.address.length) ? span : smallest), undefined)
     ?.address;
