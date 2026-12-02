@@ -13,9 +13,7 @@ import { URI, Utils } from 'vscode-uri';
 import { soqlOpenScratchQuery } from '../../../src/commands/soqlScratchQuery';
 import { BUILDER_VIEW_TYPE, OPEN_WITH_COMMAND } from '../../../src/constants';
 
-const { applyEdit, createFile, documents } = vi.hoisted(() => ({
-  applyEdit: vi.fn<typeof vscode.workspace.applyEdit>(),
-  createFile: vi.fn<vscode.WorkspaceEdit['createFile']>(),
+const { documents } = vi.hoisted(() => ({
   documents: vi.fn<() => ReadonlyArray<Pick<vscode.TextDocument, 'uri' | 'isDirty'>>>()
 }));
 
@@ -25,13 +23,9 @@ vi.mock('vscode', async importOriginal => {
     ...api,
     workspace: {
       ...api.workspace,
-      applyEdit,
       get textDocuments() {
         return documents();
       }
-    },
-    WorkspaceEdit: class {
-      public readonly createFile = createFile;
     }
   };
 });
@@ -48,6 +42,8 @@ const workspaceInfo = Effect.succeed({
 });
 const fileStat = { type: vscode.FileType.File, ctime: 0, mtime: 0, size: 0 };
 const stat = vi.mocked(vscode.workspace.fs.stat);
+const writeFile = vi.mocked(vscode.workspace.fs.writeFile);
+const createDirectory = vi.mocked(vscode.workspace.fs.createDirectory);
 const openEditor = vi.mocked(vscode.commands.executeCommand);
 const run = () =>
   soqlOpenScratchQuery().pipe(
@@ -65,6 +61,8 @@ const run = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   documents.mockReturnValue([]);
+  createDirectory.mockResolvedValue(undefined);
+  writeFile.mockResolvedValue(undefined);
   openEditor.mockResolvedValue(undefined);
   vi.mocked(vscode.extensions.getExtension).mockReturnValue({
     isActive: true,
@@ -77,12 +75,11 @@ beforeEach(() => {
 describe('Open SOQL Builder scratch query', () => {
   it('creates a blank query once and opens it in the builder across concurrent launches', async () => {
     stat.mockRejectedValueOnce(vscode.FileSystemError.FileNotFound(queryUri)).mockResolvedValue(fileStat);
-    applyEdit.mockResolvedValue(true);
 
     await Promise.all([run(), run()]);
 
-    expect(createFile).toHaveBeenCalledExactlyOnceWith(queryUri, { ignoreIfExists: true });
-    expect(applyEdit).toHaveBeenCalledTimes(1);
+    expect(createDirectory).toHaveBeenCalledExactlyOnceWith(Utils.dirname(queryUri));
+    expect(writeFile).toHaveBeenCalledExactlyOnceWith(queryUri, new Uint8Array());
     expect(openEditor).toHaveBeenCalledTimes(2);
     expect(openEditor).toHaveBeenNthCalledWith(
       1,
@@ -104,25 +101,41 @@ describe('Open SOQL Builder scratch query', () => {
     await run();
 
     expect(stat).not.toHaveBeenCalled();
-    expect(applyEdit).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(createDirectory).not.toHaveBeenCalled();
     expect(openEditor).toHaveBeenCalledExactlyOnceWith(OPEN_WITH_COMMAND, queryUri, BUILDER_VIEW_TYPE);
-  });
-
-  it('preserves a folder that occupies the scratch query path', async () => {
-    stat.mockResolvedValue({ ...fileStat, type: vscode.FileType.Directory });
-
-    await expect(run()).rejects.toThrow('Could not create the SOQL query at /project/scripts/soql/query.soql.');
-
-    expect(applyEdit).not.toHaveBeenCalled();
-    expect(openEditor).not.toHaveBeenCalled();
   });
 
   it('does not open the builder if creating the query file fails', async () => {
     stat.mockRejectedValue(vscode.FileSystemError.FileNotFound(queryUri));
-    applyEdit.mockResolvedValue(false);
+    writeFile.mockRejectedValue(vscode.FileSystemError.NoPermissions('Cannot write query'));
 
-    await expect(run()).rejects.toThrow('Could not create the SOQL query at /project/scripts/soql/query.soql.');
+    await expect(run()).rejects.toThrow('Cannot write query');
 
+    expect(openEditor).not.toHaveBeenCalled();
+  });
+
+  it('preserves an existing query without writing it', async () => {
+    stat.mockResolvedValue(fileStat);
+
+    await run();
+
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(createDirectory).not.toHaveBeenCalled();
+    expect(openEditor).toHaveBeenCalledExactlyOnceWith(
+      OPEN_WITH_COMMAND,
+      expect.objectContaining({ scheme: queryUri.scheme, path: queryUri.path }),
+      BUILDER_VIEW_TYPE
+    );
+  });
+
+  it('reports a write failure after checking the query path fails', async () => {
+    stat.mockRejectedValue(vscode.FileSystemError.NoPermissions('Cannot stat query'));
+    writeFile.mockRejectedValue(vscode.FileSystemError.NoPermissions('Cannot write query'));
+
+    await expect(run()).rejects.toThrow('Cannot write query');
+
+    expect(writeFile).toHaveBeenCalledExactlyOnceWith(queryUri, new Uint8Array());
     expect(openEditor).not.toHaveBeenCalled();
   });
 });
