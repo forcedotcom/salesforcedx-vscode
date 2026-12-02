@@ -61,6 +61,25 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it.each(['type', 'org', 'workspace'] as const)('advances inventory snapshots after %s invalidation', async mode => {
+  const runtime = ManagedRuntime.make(graph);
+  try {
+    const state = await runtime.runPromise(OrgCatalogState);
+    const before = await runtime.runPromise(state.getInventorySnapshot(orgId, 'ApexClass'));
+    if (mode === 'type') await runtime.runPromise(state.invalidateTypes(orgId, new Set(['ApexClass'])));
+    else if (mode === 'org') await runtime.runPromise(state.invalidateOrgInventories(orgId));
+    else await runtime.runPromise(state.invalidateWorkspaceInventories(orgId));
+    expect(await runtime.runPromise(state.getInventoryGeneration(orgId, 'ApexClass'))).toBeGreaterThan(
+      before.generation
+    );
+    expect((await runtime.runPromise(state.getInventorySnapshot(orgId, 'ApexClass'))).generation).toBeGreaterThan(
+      before.generation
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('flushes one change at the existing debounce deadline without needing a second queue message', async () => {
   const runtime = ManagedRuntime.make(graph);
   const saved = Promise.withResolvers<void>();

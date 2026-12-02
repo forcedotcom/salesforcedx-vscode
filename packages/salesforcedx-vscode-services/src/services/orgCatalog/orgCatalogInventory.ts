@@ -87,7 +87,7 @@ const makeOrgCatalogInventory = Effect.gen(function* () {
     yield* state.withHierarchyCommit(
       orgs.commit(
         org,
-        state.getHierarchyGeneration(org.orgId).pipe(
+        state.getInventoryGeneration(org.orgId, xmlName).pipe(
           Effect.flatMap(current =>
             current === generation
               ? state

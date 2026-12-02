@@ -712,6 +712,32 @@ it('projects custom-field inventory and describe-only fields beneath their objec
   }
 });
 
+it('caches a successful in-flight inventory when another metadata type is invalidated', async () => {
+  const { runtime, connection, org, inventory, state } = await start();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const list = vi.spyOn(connection.metadata, 'list').mockImplementationOnce(async () => {
+    entered.resolve();
+    await release.promise;
+    return [{ type: 'ApexClass', fullName: 'Remote' }] as Awaited<ReturnType<typeof connection.metadata.list>>;
+  });
+  try {
+    const loading = runtime.runPromise(inventory.loadType(org, 'ApexClass'));
+    await entered.promise;
+    await runtime.runPromise(state.invalidateTypes(orgId, new Set(['CustomObject'])));
+    release.resolve();
+    const loaded = await loading;
+    expect(loaded.complete).toBe(true);
+    expect(loaded.componentIdentityOrder).toHaveLength(1);
+    expect(await runtime.runPromise(state.getInventory(orgId, 'ApexClass'))).toBe(loaded);
+    expect(await runtime.runPromise(inventory.loadType(org, 'ApexClass'))).toBe(loaded);
+    expect(list).toHaveBeenCalledTimes(1);
+  } finally {
+    release.resolve();
+    await runtime.dispose();
+  }
+});
+
 it('never invokes network-capable loadType from cache-only hierarchy, even when its earlier completeness check becomes stale', async () => {
   const { runtime, connection, org, inventory, tree, state } = await start();
   const list = vi

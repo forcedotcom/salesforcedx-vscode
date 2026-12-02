@@ -95,6 +95,7 @@ const makeOrgCatalogState = Effect.gen(function* () {
   const scopedFibers = yield* makeScopedFibers;
   const inventoryCache = yield* Ref.make<InventoryCache>(HashMap.empty());
   const hierarchyGenerations = yield* Ref.make<HashMap.HashMap<string, number>>(HashMap.empty());
+  const orgInventoryGenerations = yield* Ref.make<HashMap.HashMap<OrgId, number>>(HashMap.empty());
   const persistedInventoryCache = yield* Ref.make<PersistedInventoryCache>(HashMap.empty());
   const inventorySemaphores = yield* Ref.make<HashMap.HashMap<string, Semaphore.Semaphore>>(HashMap.empty());
   const remoteTrackingCache = yield* Ref.make<HashMap.HashMap<OrgId, RemoteTrackingObservations>>(HashMap.empty());
@@ -388,7 +389,26 @@ const makeOrgCatalogState = Effect.gen(function* () {
         (result, key) => HashMap.set(result, key, Option.getOrElse(HashMap.get(result, key), () => 0) + 1),
         current
       )
+    ).pipe(
+      Effect.andThen(
+        xmlNames
+          ? Effect.void
+          : Ref.update(orgInventoryGenerations, current =>
+              HashMap.set(current, orgId, Option.getOrElse(HashMap.get(current, orgId), () => 0) + 1)
+            )
+      )
     );
+  // Type invalidation also advances the hierarchy generation, but must not reject unrelated inventory reads.
+  const getInventoryGeneration = (orgId: OrgId, xmlName: string) =>
+    Effect.gen(function* () {
+      return (
+        Option.getOrElse(HashMap.get(yield* Ref.get(orgInventoryGenerations), orgId), () => 0) +
+        Option.getOrElse(
+          HashMap.get(yield* Ref.get(hierarchyGenerations), hierarchyGenerationKey(orgId, xmlName)),
+          () => 0
+        )
+      );
+    });
   const invalidateOrgInventoriesRaw = (orgId: OrgId) =>
     Effect.all(
       [
@@ -524,15 +544,13 @@ const makeOrgCatalogState = Effect.gen(function* () {
     withTypeInvalidation,
     withOrgInvalidation,
     withHierarchyCommit,
+    getInventoryGeneration: guardMethod(getInventoryGeneration),
     getInventorySnapshot: guardMethod(
       Effect.fn('OrgCatalogState.getInventorySnapshot')((orgId: OrgId, xmlName: string) =>
         hierarchyCommitPermit.withPermit(
           Effect.gen(function* () {
             return {
-              generation: Option.getOrElse(
-                HashMap.get(yield* Ref.get(hierarchyGenerations), hierarchyGenerationKey(orgId)),
-                () => 0
-              ),
+              generation: yield* getInventoryGeneration(orgId, xmlName),
               cached: Option.getOrUndefined(HashMap.get(yield* Ref.get(inventoryCache), typeCacheKey(orgId, xmlName))),
               restored: Option.getOrUndefined(
                 HashMap.get(yield* Ref.get(persistedInventoryCache), typeCacheKey(orgId, xmlName))
