@@ -82,6 +82,7 @@ export const messages = {
   // query preview
   label_soql_query: 'SOQL Query',
   label_soql_query_inputs: 'SOQL Query Inputs',
+  label_scope_navigation: 'Editor Scope',
 
   // placeholders
   placeholder_search_object: 'Search object...',
