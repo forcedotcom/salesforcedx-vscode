@@ -43,7 +43,7 @@ test('renders the focused field-list editor with accessible controls and form as
   await expect(builder(page).getByRole('button', { name: 'Run Query' })).toBeVisible();
 });
 
-test('offers queryable SObjects for a selected query workspace subquery', async ({ page }) => {
+test('disables subquery insertion when the selected workspace has no child relationships', async ({ page }) => {
   await mountBuilder(page, {
     metadata: {
       objects: [
@@ -73,8 +73,79 @@ test('offers queryable SObjects for a selected query workspace subquery', async 
 
   const picker = builder(page).locator('vscode-single-select[name="subquerySObject"]');
   await expect(picker).toBeVisible();
-  await expect(picker).not.toHaveAttribute('disabled', '');
-  await expect(picker.locator('vscode-option')).toHaveCount(3);
+  await expect(picker).toHaveAttribute('disabled', '');
+  await expect(picker.locator('vscode-option')).toHaveCount(1);
+});
+
+test('prioritizes child relationship names when offering a query workspace subquery', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: {
+      childRelationships: [{ childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }],
+      objects: [
+        { label: 'Account', name: 'Account', queryable: true },
+        { label: 'Case', name: 'Case', queryable: true }
+      ]
+    },
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        focusedAddress: [],
+        queryWorkspace: {
+          canAddSubquery: true,
+          canRemoveSubquery: false,
+          canRemoveWhere: false,
+          fields: ['Id'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Empty' },
+          queryAddress: [],
+          sObject: 'Account',
+          where: { conditions: [] }
+        },
+        scopes: [{ address: [], kind: 'query' }]
+      }
+    }
+  });
+
+  const picker = builder(page).locator('vscode-single-select[name="subquerySObject"]');
+  await expect(picker.locator('vscode-option').nth(1)).toHaveText('Cases — Case');
+});
+
+test('offers parent child relationship names when editing a nested query From clause', async ({ page }) => {
+  const nestedAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+  await mountBuilder(page, {
+    metadata: {
+      byObjectName: {
+        account: { childRelationships: [{ childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }] }
+      },
+      objects: [
+        { label: 'Account', name: 'Account', queryable: true },
+        { label: 'Case', name: 'Case', queryable: true }
+      ]
+    },
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        focusedAddress: nestedAddress,
+        queryWorkspace: {
+          canAddSubquery: true,
+          canRemoveSubquery: true,
+          canRemoveWhere: false,
+          fields: ['Id'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Empty' },
+          parentSObject: 'Account',
+          queryAddress: nestedAddress,
+          sObject: 'Cases',
+          where: { conditions: [] }
+        },
+        scopes: [{ address: nestedAddress, kind: 'subquery' }]
+      }
+    }
+  });
+
+  const from = builder(page).locator('vscode-single-select[name="sObject"]');
+  await expect(from.locator('vscode-option')).toHaveCount(1);
+  await expect(from.locator('vscode-option')).toHaveText('Cases — Case');
 });
 
 test('does not fall back to the root filter in an empty nested query workspace', async ({ page }) => {

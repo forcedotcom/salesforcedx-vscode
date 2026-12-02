@@ -55,6 +55,9 @@ export class SoqlFieldsElement extends LitElement {
   @property({ attribute: false })
   public accessor objects: SoqlBuilderState['metadata']['objects'] = [];
 
+  @property({ attribute: false })
+  public accessor childRelationships: SoqlBuilderState['metadata']['childRelationships'] = [];
+
   @property({ type: Boolean })
   public accessor canAddSubquery = false;
 
@@ -139,6 +142,16 @@ export class SoqlFieldsElement extends LitElement {
     const hasNoResults =
       !controlsDisabled && (fields.length === 0 || !fields.some(field => matchesFieldsFilter(field, this.filterValue)));
     const status = this.isLoading ? this.labels.loading : hasNoResults ? this.labels.noResults : nothing;
+    const relationships = this.childRelationships.flatMap(relationship =>
+      relationship.relationshipName === null
+        ? []
+        : [
+            {
+              label: `${relationship.relationshipName} — ${relationship.childSObject}`,
+              name: relationship.relationshipName
+            }
+          ]
+    );
 
     return html`
       <label class="label" for="soql-fields">
@@ -175,13 +188,14 @@ export class SoqlFieldsElement extends LitElement {
                 <vscode-single-select
                   name="subquerySObject"
                   label=${this.labels.addSubquery}
-                  ?disabled=${controlsDisabled || !this.canAddSubquery || this.objects.length === 0}
+                  ?disabled=${controlsDisabled || !this.canAddSubquery || relationships.length === 0}
                   @change=${this.handleSubqueryAdd}
                 >
                   <vscode-option value="">${this.labels.addSubquery}</vscode-option>
-                  ${this.objects
-                    .filter(object => object.queryable)
-                    .map(object => html`<vscode-option value=${object.name}>${object.label}</vscode-option>`)}
+                  ${relationships.map(
+                    relationship =>
+                      html`<vscode-option value=${relationship.name}>${relationship.label}</vscode-option>`
+                  )}
                 </vscode-single-select>
                 ${this.canRemoveSubquery
                   ? html`<vscode-button

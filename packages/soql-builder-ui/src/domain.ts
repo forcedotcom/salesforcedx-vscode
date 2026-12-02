@@ -209,6 +209,7 @@ const SoqlQueryWorkspaceSchema = Schema.Struct({
   hasChildSubqueries: Schema.Boolean,
   fields: Schema.Array(Schema.NonEmptyTrimmedString),
   limit: SoqlLimitSchema,
+  parentSObject: Schema.optional(Schema.NonEmptyTrimmedString),
   queryAddress: SoqlScopeAddressSchema,
   sObject: Schema.optional(Schema.NonEmptyTrimmedString),
   where: Schema.Struct({

@@ -198,6 +198,8 @@ const queryWorkspaceFromModel = (model: Query, focusedAddress: ScopeAddress | un
   const resolution = SoqlScopes.resolve(model, focusedAddress);
   if (!resolution || (resolution.scope.kind !== 'query' && resolution.scope.kind !== 'subquery')) return undefined;
   const { query } = resolution;
+  const parentAddress = focusedAddress.slice(0, -3);
+  const parent = focusedAddress.length >= 3 ? SoqlScopes.resolve(model, parentAddress)?.query.from?.sobjectName : undefined;
   return {
     canAddSubquery: SoqlScopes.canAppendSubquery(model, focusedAddress),
     canRemoveSubquery: SoqlScopes.canRemoveSubquery(model, focusedAddress),
@@ -205,6 +207,7 @@ const queryWorkspaceFromModel = (model: Query, focusedAddress: ScopeAddress | un
     hasChildSubqueries: SoqlScopes.hasChildSubqueries(model, focusedAddress),
     fields: fieldsFromSelect(query.select) ?? [],
     limit: query.limit ? { _tag: 'Valid' as const, value: query.limit.limit } : { _tag: 'Empty' as const },
+    ...(parent ? { parentSObject: parent } : {}),
     queryAddress: focusedAddress.map(segment => ({ ...segment })),
     ...(query.from ? { sObject: query.from.sobjectName } : {}),
     where: whereFromQuery(query)
