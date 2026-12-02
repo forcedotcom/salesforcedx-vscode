@@ -555,7 +555,7 @@ describe('VscodeSoqlBuilderService', () => {
     );
 
     expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
-      "WHERE ( NOT ( Name = 'Acme' ) ) AND Industry = 'Technology'"
+      "WHERE ( NOT Name = 'Acme' ) AND Industry = 'Technology'"
     );
   });
 

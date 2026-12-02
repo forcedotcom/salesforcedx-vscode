@@ -131,6 +131,16 @@ export const soqlBuilderElementStyles = css`
     width: 3rem;
   }
 
+  soql-builder-where .where-negation-active {
+    background-color: var(--vscode-button-background, #0e639c);
+    border-color: var(--vscode-focusBorder, #007fd4);
+    color: var(--vscode-button-foreground, #ffffff);
+  }
+
+  soql-builder-where .where-negation-active:hover {
+    background-color: var(--vscode-button-hoverBackground, #1177bb);
+  }
+
   soql-builder-where .grouping-preview {
     display: inline-flex;
     font-family: var(--vscode-editor-font-family, monospace);
