@@ -22,10 +22,10 @@ import { isUndefined } from 'effect/Predicate';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { unknownToErrorCause } from './errorCause.js';
+import { performMetadataOperation } from './metadataOperation.js';
 import { MetadataOperationMessages } from './metadataOperationMessages.js';
 import { MetadataOperationNotifications } from './metadataOperationNotifications.js';
 import { MetadataOperationOrg, MetadataOperationOrgLayer } from './metadataOperationOrg.js';
-import { performNativeMetadataOperation } from './nativeMetadataOperation.js';
 import { ServiceOperations, ServiceOperationsLayer } from './serviceOperations.js';
 import { SourceTrackingResultUpdates } from './sourceTrackingService.js';
 
@@ -77,7 +77,7 @@ export const MetadataDeployServiceLayer = Layer.effect(
                 ...(deleteCount ? [messages.deleting(deleteCount)] : [])
               ].join('; ');
               yield* orgs.validate(org);
-              return yield* performNativeMetadataOperation(
+              return yield* performMetadataOperation(
                 () => components.deploy({ usernameOrConnection: org.connection }),
                 {
                   title,

@@ -30,9 +30,9 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import type { URI } from 'vscode-uri';
 import { unknownToErrorCause } from './errorCause.js';
+import { performMetadataOperation } from './metadataOperation.js';
 import { MetadataOperationNotifications } from './metadataOperationNotifications.js';
 import { MetadataOperationOrg } from './metadataOperationOrg.js';
-import { performNativeMetadataOperation } from './nativeMetadataOperation.js';
 import { OrgMetadataCatalogRecorder } from './orgCatalog/orgMetadataCatalogRecorder.js';
 import { ServiceOperations, ServiceOperationsLayer } from './serviceOperations.js';
 import { SourceTrackingResultUpdates } from './sourceTrackingService.js';
@@ -48,7 +48,7 @@ const performRetrieve = Effect.fn('MetadataRetrieveService.performRetrieve')(
     title: string,
     location: vscode.ProgressLocation = vscode.ProgressLocation.Notification
   ) =>
-    performNativeMetadataOperation(
+    performMetadataOperation(
       async () => {
         const operation = new MetadataApiRetrieve(options);
         // SDK start resets its cancellation flag; the shared boundary replays a request only after this settles.

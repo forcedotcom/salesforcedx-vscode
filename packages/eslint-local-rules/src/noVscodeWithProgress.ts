@@ -28,7 +28,7 @@ export const noVscodeWithProgress = RuleCreator.withoutDocs({
     if (
       filename.endsWith('/salesforcedx-vscode-services/src/vscode/prompts/promptService.ts') ||
       filename.endsWith('/salesforcedx-vscode-services/src/services/promptProgress.ts') ||
-      filename.endsWith('/salesforcedx-vscode-services/src/services/nativeMetadataOperation.ts')
+      filename.endsWith('/salesforcedx-vscode-services/src/services/metadataOperation.ts')
     ) {
       return {};
     }

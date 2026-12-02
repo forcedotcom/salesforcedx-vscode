@@ -24,7 +24,7 @@ ruleTester.run('no-vscode-with-progress', noVscodeWithProgress, {
     },
     {
       code: 'vscode.window.withProgress(options, task);',
-      filename: '/repo/packages/salesforcedx-vscode-services/src/services/nativeMetadataOperation.ts'
+      filename: '/repo/packages/salesforcedx-vscode-services/src/services/metadataOperation.ts'
     }
   ],
   invalid: [

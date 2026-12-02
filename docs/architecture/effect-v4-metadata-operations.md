@@ -12,7 +12,7 @@ One SourceTracking layer construction emits both the public service and private 
 
 ## Native promises and cancellation
 
-`performNativeMetadataOperation` owns SDK start, polling/extraction, cancellation, the progress listener and result consumption in one bracket. Cancellation is registered before awaiting `ComponentSet.deploy()`, which starts deployment before returning its operation. A request is replayed only after the SDK operation has its ID. Every started public promise settles before dependencies are released.
+`performMetadataOperation` owns deployment/retrieval start, polling/extraction, cancellation, the progress listener and result consumption in one bracket. Cancellation is registered before awaiting `ComponentSet.deploy()`, which starts deployment before returning its operation. A request is replayed only after the deployment/retrieval operation has its ID. Every started public promise settles before dependencies are released.
 
 Native result and cancellation failure remain separate until the domain policy consumes them:
 

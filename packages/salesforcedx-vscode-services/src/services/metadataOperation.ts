@@ -10,13 +10,13 @@ import * as Exit from 'effect/Exit';
 import * as vscode from 'vscode';
 import { finalizerFailureCause } from './scopedFiber.js';
 
-/** SDK public promises only; cancellation failure never replaces the server's actual outcome. */
-const startNativeMetadataOperation = <A, E>(
+/** Uses deployment/retrieval promises; cancellation failure never replaces the server's actual outcome. */
+const startMetadataOperation = <A, E>(
   start: () => Promise<{ readonly pollStatus: () => Promise<A>; readonly cancel: () => Promise<unknown> }>,
   options: vscode.ProgressOptions,
   failure: (cause: unknown) => E
 ) => {
-  const native: {
+  const state: {
     operation?: Awaited<ReturnType<typeof start>>;
     cancelRequested: boolean;
     pollCompleted: boolean;
@@ -24,10 +24,10 @@ const startNativeMetadataOperation = <A, E>(
     cancellation?: Promise<Exit.Exit<void, E>>;
   } = { cancelRequested: false, pollCompleted: false, settled: false };
   const requestCancel = () => {
-    native.cancelRequested = true;
-    if (native.operation && !native.pollCompleted && !native.cancellation) {
-      const started = native.operation;
-      native.cancellation = Promise.resolve()
+    state.cancelRequested = true;
+    if (state.operation && !state.pollCompleted && !state.cancellation) {
+      const started = state.operation;
+      state.cancellation = Promise.resolve()
         .then(() => started.cancel())
         .then(
           () => Exit.succeed(undefined),
@@ -39,14 +39,14 @@ const startNativeMetadataOperation = <A, E>(
     vscode.window.withProgress(options, async (_progress, token) => {
       // ComponentSet.deploy starts before returning its operation; register first and replay after the ID exists.
       const listener = token.onCancellationRequested(requestCancel);
-      // eslint-disable-next-line functional/no-try-statements -- Native progress callback must dispose its listener after SDK rejection as well as success.
+      // eslint-disable-next-line functional/no-try-statements -- VS Code progress callback must dispose its listener after rejection as well as success.
       try {
         if (token.isCancellationRequested) requestCancel();
-        native.operation = await start();
-        if (native.cancelRequested) requestCancel();
-        return await native.operation.pollStatus();
+        state.operation = await start();
+        if (state.cancelRequested) requestCancel();
+        return await state.operation.pollStatus();
       } finally {
-        native.pollCompleted = true;
+        state.pollCompleted = true;
         listener.dispose();
       }
     })
@@ -56,33 +56,31 @@ const startNativeMetadataOperation = <A, E>(
       cause => Exit.fail(failure(cause))
     )
     .then(async result => {
-      const cancelExit = native.cancellation ? await native.cancellation : Exit.succeed(undefined);
-      native.settled = true;
-      return { result, cancellation: cancelExit, cancelRequested: native.cancelRequested };
+      const cancelExit = state.cancellation ? await state.cancellation : Exit.succeed(undefined);
+      state.settled = true;
+      return { result, cancellation: cancelExit, cancelRequested: state.cancelRequested };
     });
-  return { completed, requestCancel, isSettled: () => native.settled };
+  return { completed, requestCancel, isSettled: () => state.settled };
 };
 
-/** Bracket native start/poll/cancel through settlement, including cancellation before Effect consumes the result. */
-export const performNativeMetadataOperation = Effect.fn('performNativeMetadataOperation')(
+/** Own deployment/retrieval start, polling and cancellation until settlement, even if Effect has not consumed the result. */
+export const performMetadataOperation = Effect.fn('performMetadataOperation')(
   <A, E, B, E2, R>(
     start: () => Promise<{ readonly pollStatus: () => Promise<A>; readonly cancel: () => Promise<unknown> }>,
     options: vscode.ProgressOptions,
     failure: (cause: unknown) => E,
-    use: (
-      completed: Awaited<ReturnType<typeof startNativeMetadataOperation<A, E>>['completed']>
-    ) => Effect.Effect<B, E2, R>
+    use: (completed: Awaited<ReturnType<typeof startMetadataOperation<A, E>>['completed']>) => Effect.Effect<B, E2, R>
   ) =>
     Effect.acquireUseRelease(
-      Effect.try({ try: () => startNativeMetadataOperation(start, options, failure), catch: failure }),
-      native => Effect.promise(() => native.completed).pipe(Effect.flatMap(use)),
-      (native, useExit) => {
+      Effect.try({ try: () => startMetadataOperation(start, options, failure), catch: failure }),
+      operation => Effect.promise(() => operation.completed).pipe(Effect.flatMap(use)),
+      (operation, useExit) => {
         const interrupted = Exit.isFailure(useExit) && useExit.cause.reasons.some(Cause.isInterruptReason);
-        if (native.isSettled() && !interrupted) return Effect.void;
+        if (operation.isSettled() && !interrupted) return Effect.void;
         return Effect.sync(() => {
-          if (!native.isSettled()) native.requestCancel();
+          if (!operation.isSettled()) operation.requestCancel();
         }).pipe(
-          Effect.andThen(Effect.promise(() => native.completed)),
+          Effect.andThen(Effect.promise(() => operation.completed)),
           Effect.flatMap(({ result, cancellation }) => {
             const propagated = Exit.isFailure(useExit) ? useExit.cause.reasons : [];
             const cause = finalizerFailureCause(
