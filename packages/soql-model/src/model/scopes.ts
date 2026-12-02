@@ -5,6 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { FieldRefImpl } from './impl/fieldRefImpl';
+import { FieldSelectionImpl } from './impl/fieldSelectionImpl';
+import { FromImpl } from './impl/fromImpl';
+import { QueryImpl } from './impl/queryImpl';
+import { SelectExprsImpl } from './impl/selectExprsImpl';
+import { SubquerySelectionImpl } from './impl/subquerySelectionImpl';
 import {
   type AndOr,
   type AndOrCondition,
@@ -359,6 +365,23 @@ const replaceFieldSelections = (
   );
 };
 
+/** Appends a valid child relationship subquery, initially selecting Id. */
+const appendSubquery = (query: Query, address: ScopeAddress, relationshipName: string): Query | undefined => {
+  const target = resolveQueryTarget(query, address);
+  const select = target?.query.select;
+  if (!target || target.target !== target.query || !select || !isSelectExprs(select)) return undefined;
+  const childQuery = new QueryImpl(
+    new SelectExprsImpl([new FieldSelectionImpl(new FieldRefImpl('Id'))]),
+    new FromImpl(relationshipName)
+  );
+  const subquery = new SubquerySelectionImpl(childQuery);
+  return replaceSelect(
+    query,
+    address,
+    cloneWith(select, { selectExpressions: [...select.selectExpressions, subquery] })
+  );
+};
+
 /** Replaces the FROM clause at a query scope without changing its other clauses. */
 const replaceFrom = (query: Query, address: ScopeAddress, from: From): Query | undefined => {
   const target = resolveQueryTarget(query, address);
@@ -389,6 +412,7 @@ export const SoqlScopes = {
   replaceQuery,
   replaceSelect,
   replaceFieldSelections,
+  appendSubquery,
   replaceFrom,
   replaceWhere,
   replaceLimit,
