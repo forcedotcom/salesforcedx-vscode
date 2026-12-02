@@ -20,7 +20,8 @@ import {
   type SelectExprs,
   type SelectExpression,
   type SubquerySelection,
-  type UnmodeledSyntax
+  type UnmodeledSyntax,
+  type Where
 } from './model';
 
 /**
@@ -341,6 +342,20 @@ const replaceFrom = (query: Query, address: ScopeAddress, from: From): Query | u
   return replaceQuery(query, address, cloneWith(target.query, { from }));
 };
 
+/** Replaces the WHERE clause at a query scope without changing its other clauses. */
+const replaceWhere = (query: Query, address: ScopeAddress, where: Where | undefined): Query | undefined => {
+  const target = resolveQueryTarget(query, address);
+  if (!target || target.target !== target.query) return undefined;
+  return replaceQuery(query, address, cloneWith(target.query, { where }));
+};
+
+/** Replaces the LIMIT clause at a query scope without changing its other clauses. */
+const replaceLimit = (query: Query, address: ScopeAddress, limit: Limit | undefined): Query | undefined => {
+  const target = resolveQueryTarget(query, address);
+  if (!target || target.target !== target.query) return undefined;
+  return replaceQuery(query, address, cloneWith(target.query, { limit }));
+};
+
 export const SoqlScopes = {
   collectScopes,
   scopeAt,
@@ -350,6 +365,8 @@ export const SoqlScopes = {
   replaceQuery,
   replaceSelect,
   replaceFrom,
+  replaceWhere,
+  replaceLimit,
   parentAddress,
   addressesEqual
 } as const;

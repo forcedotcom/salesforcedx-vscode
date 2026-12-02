@@ -158,4 +158,19 @@ describe('SoqlScopes', () => {
     expect(updated?.toSoqlSyntax()).toContain('WHERE IsClosed = false');
     expect(updated?.toSoqlSyntax()).toContain('FROM Account');
   });
+
+  it('replaces WHERE and LIMIT at a nested query scope without changing its other clauses', () => {
+    const query = deserialize('SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false LIMIT 10) FROM Account', {
+      preserveNestedSelectExpressions: true
+    });
+    const replacement = deserialize("SELECT Id FROM Case WHERE Status = 'New' LIMIT 20");
+    const address = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+    const withWhere = SoqlScopes.replaceWhere(query, address, replacement.where);
+    const updated = withWhere ? SoqlScopes.replaceLimit(withWhere, address, replacement.limit) : undefined;
+
+    expect(updated?.toSoqlSyntax()).toContain("WHERE Status = 'New'");
+    expect(updated?.toSoqlSyntax()).toContain('LIMIT 20');
+    expect(updated?.toSoqlSyntax()).toContain('FROM Cases');
+    expect(updated?.toSoqlSyntax()).toContain('FROM Account');
+  });
 });
