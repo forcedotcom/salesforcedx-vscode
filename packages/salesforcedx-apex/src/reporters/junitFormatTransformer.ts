@@ -12,6 +12,7 @@ import { type TestResult } from '../tests/apiTypes';
 import { formatStartTime, msToSecond } from '../utils/dateUtil';
 import { elapsedTime } from '../utils/elapsedTime';
 import { HeapMonitor } from '../utils/heapMonitor';
+import { escapeXml, xmlCdata } from './escaping.js';
 
 // cli currently has spaces in multiples of four for junit format
 const tab = '    ';
@@ -63,8 +64,8 @@ export class JUnitFormatTransformer extends Readable {
     this.pushToBuffer('<?xml version="1.0" encoding="UTF-8"?>\n');
     this.pushToBuffer('<testsuites>\n');
     this.pushToBuffer(`${tab}<testsuite name="force.apex" `);
-    this.pushToBuffer(`timestamp="${summary.testStartTime}" `);
-    this.pushToBuffer(`hostname="${summary.hostname}" `);
+    this.pushToBuffer(`timestamp="${escapeXml(summary.testStartTime)}" `);
+    this.pushToBuffer(`hostname="${escapeXml(summary.hostname)}" `);
     this.pushToBuffer(`tests="${summary.testsRan}" `);
     this.pushToBuffer(`failures="${summary.failing}"  `);
     this.pushToBuffer('errors="0"  ');
@@ -99,7 +100,7 @@ export class JUnitFormatTransformer extends Readable {
         value = formatStartTime(value);
       }
 
-      this.pushToBuffer(`${tab}${tab}${tab}<property name="${key}" value="${value}"/>\n`);
+      this.pushToBuffer(`${tab}${tab}${tab}<property name="${escapeXml(key)}" value="${escapeXml(String(value))}"/>\n`);
       // this call to setImmediate will schedule the closure on the event loop
       // this action causing the current code to yield to the event loop
       // allowing other processes to get time on the event loop
@@ -114,18 +115,18 @@ export class JUnitFormatTransformer extends Readable {
     const testCases = this.testResult.tests;
 
     for (const testCase of testCases) {
-      const methodName = JUnitFormatTransformer.xmlEscape(testCase.methodName ?? testCase.apexClass.fullName);
+      const methodName = escapeXml(testCase.methodName ?? testCase.apexClass.fullName);
       this.pushToBuffer(
-        `${tab}${tab}<testcase name="${methodName}" classname="${
+        `${tab}${tab}<testcase name="${methodName}" classname="${escapeXml(
           testCase.apexClass.fullName
-        }" time="${msToSecond(testCase.runTime)}">\n`
+        )}" time="${msToSecond(testCase.runTime)}">\n`
       );
 
       if (testCase.outcome === 'Fail' || testCase.outcome === 'CompileFail') {
-        const message = JUnitFormatTransformer.xmlEscape(testCase.message ?? '');
+        const message = escapeXml(testCase.message ?? '');
         this.pushToBuffer(`${tab}${tab}${tab}<failure message="${message}">`);
         if (testCase.stackTrace) {
-          this.pushToBuffer(`<![CDATA[${testCase.stackTrace}]]>`);
+          this.pushToBuffer(xmlCdata(testCase.stackTrace));
         }
         this.pushToBuffer('</failure>\n');
       }
@@ -136,14 +137,5 @@ export class JUnitFormatTransformer extends Readable {
       // allowing other processes to get time on the event loop
       setImmediate(() => {});
     }
-  }
-
-  private static xmlEscape(value: string): string {
-    return value
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&apos;');
   }
 }

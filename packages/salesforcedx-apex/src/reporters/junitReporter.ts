@@ -4,13 +4,13 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { LoggerLevel } from '@salesforce/core';
 import { isNull, isString, isUndefined } from 'effect/Predicate';
 import { isEmpty } from 'effect/String';
 import { type ApexTestResultData, type TestResult } from '../tests/apiTypes';
 import { formatStartTime, msToSecond } from '../utils/dateUtil';
 import { elapsedTime } from '../utils/elapsedTime';
 import { HeapMonitor } from '../utils/heapMonitor';
+import { escapeXml, xmlCdata } from './escaping.js';
 
 // cli currently has spaces in multiples of four for junit format
 const tab = '    ';
@@ -29,8 +29,8 @@ export class JUnitReporter {
       let output = '<?xml version="1.0" encoding="UTF-8"?>\n';
       output += '<testsuites>\n';
       output += `${tab}<testsuite name="force.apex" `;
-      output += `timestamp="${summary.testStartTime}" `;
-      output += `hostname="${summary.hostname}" `;
+      output += `timestamp="${escapeXml(summary.testStartTime)}" `;
+      output += `hostname="${escapeXml(summary.hostname)}" `;
       output += `tests="${summary.testsRan}" `;
       output += `failures="${summary.failing}"  `;
       output += 'errors="0"  ';
@@ -69,7 +69,7 @@ export class JUnitReporter {
         value = formatStartTime(value);
       }
 
-      junitProperties += `${tab}${tab}${tab}<property name="${key}" value="${value}"/>\n`;
+      junitProperties += `${tab}${tab}${tab}<property name="${escapeXml(key)}" value="${escapeXml(String(value))}"/>\n`;
     });
 
     junitProperties += `${tab}${tab}</properties>\n`;
@@ -81,16 +81,16 @@ export class JUnitReporter {
     let junitTests = '';
 
     for (const testCase of tests) {
-      const methodName = this.xmlEscape(testCase.methodName ?? testCase.apexClass.fullName);
-      junitTests += `${tab}${tab}<testcase name="${methodName}" classname="${
+      const methodName = escapeXml(testCase.methodName ?? testCase.apexClass.fullName);
+      junitTests += `${tab}${tab}<testcase name="${methodName}" classname="${escapeXml(
         testCase.apexClass.fullName
-      }" time="${msToSecond(testCase.runTime)}">\n`;
+      )}" time="${msToSecond(testCase.runTime)}">\n`;
 
       if (testCase.outcome === 'Fail' || testCase.outcome === 'CompileFail') {
-        const message = this.xmlEscape(testCase.message ?? '');
+        const message = escapeXml(testCase.message ?? '');
         junitTests += `${tab}${tab}${tab}<failure message="${message}">`;
         if (testCase.stackTrace) {
-          junitTests += `<![CDATA[${testCase.stackTrace}]]>`;
+          junitTests += xmlCdata(testCase.stackTrace);
         }
         junitTests += '</failure>\n';
       }
@@ -98,15 +98,5 @@ export class JUnitReporter {
       junitTests += `${tab}${tab}</testcase>\n`;
     }
     return junitTests;
-  }
-
-  @elapsedTime('elapsedTime', LoggerLevel.TRACE)
-  private xmlEscape(value: string): string {
-    return value
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&apos;');
   }
 }
