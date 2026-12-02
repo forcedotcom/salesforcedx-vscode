@@ -7,6 +7,7 @@
 
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
+import { scopeAddressAtOffset } from '@salesforce/soql-model';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { createInitialSoqlBuilderState, type SoqlBuilderState, type SoqlScopeAddress } from '../domain.js';
@@ -235,71 +236,129 @@ export class SoqlBuilderElement extends LitElement {
         <pre data-testid="query-preview">${previewText}</pre>
       </section>`;
     }
-    const boundaries = [
-      ...new Set([0, text.length, ...spans.flatMap(scopeSpan => [scopeSpan.range.start, scopeSpan.range.end])])
-    ].toSorted((a, b) => a - b);
     const focusedScope =
       focusedAddress === undefined
         ? undefined
-        : spans.find(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress));
-    return html`<section
-      class="scope-navigator preview"
-      role="status"
-      aria-live="polite"
-      aria-label=${this.labels.scopeNavigation}
-    >
+        : spans
+            .filter(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress))
+            .toSorted((left, right) => left.range.end - left.range.start - (right.range.end - right.range.start))[0];
+    return html`<section class="scope-navigator preview" aria-label=${this.labels.scopeNavigation}>
       <div class="preview-title">${this.labels.query}</div>
-      <pre data-testid="query-preview">
-${boundaries.slice(0, -1).map((start, index) => {
-          const end = boundaries[index + 1];
-          const candidates = spans.filter(scopeSpan => scopeSpan.range.start <= start && scopeSpan.range.end >= end);
-          const selectedSpan = candidates.toSorted(
-            (left, right) => left.range.end - left.range.start - (right.range.end - right.range.start)
-          )[0];
-          const fragment = text.slice(start, end);
-          return selectedSpan === undefined
-            ? fragment
-            : html`<a
-                href="#${this.scopeHref(selectedSpan.address)}"
-                class="scope-fragment"
-                data-scope-kind=${selectedSpan.kind}
-                data-focused-scope-kind=${focusedScope?.kind ?? ''}
-                aria-current=${this.isWithinFocusedScope(selectedSpan.address, focusedAddress) ? 'true' : 'false'}
-                @click=${(event: MouseEvent) => this.focusScope(event, selectedSpan.address)}
-                >${fragment}</a
-              >`;
-        })}</pre
+      <pre
+        data-testid="query-preview"
+        tabindex="0"
+        aria-label=${this.labels.scopeNavigation}
+        aria-keyshortcuts="ArrowLeft ArrowRight"
+        @click=${(event: MouseEvent) => this.focusScopeAtPoint(event, spans)}
+        @keydown=${(event: KeyboardEvent) => this.focusAdjacentScope(event, spans, focusedAddress)}
+      >
+${this.renderScopeText(text, focusedScope)}</pre
       >
     </section>`;
   }
 
-  private readonly focusScope = (event: MouseEvent, address: SoqlScopeAddress): void => {
-    event.preventDefault();
+  private renderScopeText(
+    text: string,
+    focusedScope: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>[number] | undefined
+  ) {
+    if (focusedScope === undefined) return text;
+    const { start, end } = focusedScope.range;
+    return html`${text.slice(0, start)}<mark class="scope-highlight" data-focused-scope-kind=${focusedScope.kind}
+        >${text.slice(start, end)}</mark
+      >${text.slice(end)}`;
+  }
+
+  private readonly focusScopeAtPoint = (
+    event: MouseEvent,
+    spans: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>
+  ): void => {
+    const offset = this.caretOffsetAtPoint(event.clientX, event.clientY);
+    const address = offset === undefined ? undefined : scopeAddressAtOffset(spans, offset);
+    if (address === undefined) return;
     this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocused', address }));
   };
 
-  private scopeHref(address: SoqlScopeAddress): string {
-    return address
-      .map(segment => {
-        if ('clause' in segment) return segment.clause;
-        if ('selectItem' in segment) return `select-item-${segment.selectItem}`;
-        if ('member' in segment) return `member-${segment.member}`;
-        return 'subquery';
+  private readonly focusAdjacentScope = (
+    event: KeyboardEvent,
+    spans: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>,
+    focusedAddress: SoqlScopeAddress | undefined
+  ): void => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const currentIndex = spans.findIndex(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress));
+    const nextIndex =
+      event.key === 'ArrowLeft' ? Math.max(0, currentIndex - 1) : Math.min(spans.length - 1, currentIndex + 1);
+    const next = spans[nextIndex === -1 ? 0 : nextIndex];
+    if (next !== undefined)
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocused', address: next.address }));
+  };
+
+  private caretOffsetAtPoint(x: number, y: number): number | undefined {
+    const root = this.renderRoot;
+    const shadowPosition = this.hasCaretPositionFromPoint(root) ? root.caretPositionFromPoint(x, y) : undefined;
+    const documentPosition = document.caretPositionFromPoint?.(x, y);
+    const range =
+      (this.hasCaretRangeFromPoint(root) ? root.caretRangeFromPoint(x, y) : undefined) ??
+      document.caretRangeFromPoint?.(x, y);
+    const position =
+      shadowPosition ?? documentPosition ?? (range && { offset: range.startOffset, offsetNode: range.startContainer });
+    const preview = this.renderRoot.querySelector<HTMLElement>('[data-testid="query-preview"]');
+    if (preview === null) return undefined;
+    if (position === null || position === undefined || !preview.contains(position.offsetNode)) {
+      return this.caretOffsetFromTextGeometry(preview, x, y);
+    }
+    const prefix = document.createRange();
+    prefix.selectNodeContents(preview);
+    prefix.setEnd(position.offsetNode, position.offset);
+    return prefix.toString().length;
+  }
+
+  private hasCaretPositionFromPoint(
+    root: typeof this.renderRoot
+  ): root is typeof this.renderRoot & {
+    readonly caretPositionFromPoint: (x: number, y: number) => CaretPosition | null;
+  } {
+    return 'caretPositionFromPoint' in root && typeof root.caretPositionFromPoint === 'function';
+  }
+
+  private hasCaretRangeFromPoint(
+    root: typeof this.renderRoot
+  ): root is typeof this.renderRoot & { readonly caretRangeFromPoint: (x: number, y: number) => Range | null } {
+    return 'caretRangeFromPoint' in root && typeof root.caretRangeFromPoint === 'function';
+  }
+
+  private caretOffsetFromTextGeometry(preview: HTMLElement, x: number, y: number): number | undefined {
+    const textNodes = [...preview.childNodes].flatMap(node =>
+      node instanceof Text ? [node] : [...node.childNodes].filter((child): child is Text => child instanceof Text)
+    );
+    const candidates = textNodes.flatMap(node =>
+      Array.from({ length: node.length }, (_, offset) => {
+        const range = document.createRange();
+        range.setStart(node, offset);
+        range.setEnd(node, offset + 1);
+        const rect = range.getBoundingClientRect();
+        return { node, offset, rect };
       })
-      .join('-');
+    );
+    const closest = candidates.toSorted(
+      (left, right) => this.distanceFromRect(left.rect, x, y) - this.distanceFromRect(right.rect, x, y)
+    )[0];
+    if (closest === undefined) return undefined;
+    const prefix = document.createRange();
+    prefix.selectNodeContents(preview);
+    prefix.setEnd(closest.node, closest.offset + (x > closest.rect.x + closest.rect.width / 2 ? 1 : 0));
+    return prefix.toString().length;
+  }
+
+  private distanceFromRect(rect: DOMRect, x: number, y: number): number {
+    const horizontal = Math.max(rect.x - x, 0, x - rect.right);
+    const vertical = Math.max(rect.y - y, 0, y - rect.bottom);
+    return horizontal ** 2 + vertical ** 2;
   }
 
   private readonly addressesEqual = (left: SoqlScopeAddress, right: SoqlScopeAddress | undefined): boolean =>
     left.length === right?.length &&
     left.every((segment, index) => JSON.stringify(segment) === JSON.stringify(right?.[index]));
-
-  private readonly isWithinFocusedScope = (
-    address: SoqlScopeAddress,
-    focusedAddress: SoqlScopeAddress | undefined
-  ): boolean =>
-    focusedAddress !== undefined &&
-    focusedAddress.length <= address.length &&
-    focusedAddress.every((segment, index) => JSON.stringify(segment) === JSON.stringify(address[index]));
 
   private readonly preventSubmit = (event: SubmitEvent): void => event.preventDefault();
 

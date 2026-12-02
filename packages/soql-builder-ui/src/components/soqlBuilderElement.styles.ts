@@ -35,45 +35,33 @@ export const soqlBuilderElementStyles = css`
     margin-bottom: 24px;
   }
 
-  .scope-fragment {
-    background: transparent;
-    border: 0;
-    color: inherit;
-    cursor: pointer;
-    display: inline;
-    font: inherit;
-    line-height: inherit;
-    margin: 0;
-    padding: 0;
-    text-align: start;
-    text-decoration: none;
-    white-space: pre-wrap;
+  .scope-navigator pre {
+    cursor: text;
   }
 
-  .scope-fragment:hover,
-  .scope-fragment[aria-current='true'] {
+  .scope-navigator pre:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder, #007fd4);
+    outline-offset: 2px;
+  }
+
+  .scope-highlight {
     background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
     color: inherit;
     outline: 1px solid var(--vscode-focusBorder, transparent);
   }
 
-  .scope-fragment[data-focused-scope-kind='query'][aria-current='true'] {
+  .scope-highlight[data-focused-scope-kind='query'] {
     background: rgba(55, 148, 255, 0.28);
   }
 
-  .scope-fragment[data-focused-scope-kind='subquery'][aria-current='true'],
-  .scope-fragment[data-focused-scope-kind='conjunctionGroup'][aria-current='true'] {
+  .scope-highlight[data-focused-scope-kind='subquery'],
+  .scope-highlight[data-focused-scope-kind='conjunctionGroup'] {
     background: rgba(177, 128, 215, 0.28);
   }
 
-  .scope-fragment[data-focused-scope-kind='condition'][aria-current='true'],
-  .scope-fragment[data-focused-scope-kind='selectItem'][aria-current='true'] {
+  .scope-highlight[data-focused-scope-kind='condition'],
+  .scope-highlight[data-focused-scope-kind='selectItem'] {
     background: rgba(137, 209, 133, 0.24);
-  }
-
-  .scope-fragment:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder, #007fd4);
-    outline-offset: 1px;
   }
 
   .control {
