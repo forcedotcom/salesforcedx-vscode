@@ -22,6 +22,10 @@ const SELECT_COUNT = 'COUNT()';
 
 type SoqlFieldsLabels = {
   readonly addSubquery: string;
+  readonly cancel: string;
+  readonly confirmRemoveSubquery: string;
+  readonly removeSubquery: string;
+  readonly removeSubqueryConfirmation: string;
   readonly subqueryDepthLimit: string;
   readonly clearAll: string;
   readonly count: string;
@@ -54,6 +58,12 @@ export class SoqlFieldsElement extends LitElement {
   @property({ type: Boolean })
   public accessor canAddSubquery = false;
 
+  @property({ type: Boolean })
+  public accessor canRemoveSubquery = false;
+
+  @property({ type: Boolean })
+  public accessor hasChildSubqueries = false;
+
   @property({ attribute: false })
   public accessor parentSObject: string | undefined;
 
@@ -83,6 +93,9 @@ export class SoqlFieldsElement extends LitElement {
 
   @state()
   private accessor filterValue = '';
+
+  @state()
+  private accessor isConfirmingSubqueryRemoval = false;
 
   @query('vscode-multi-select')
   private accessor select: VscodeMultiSelect | null = null;
@@ -158,17 +171,39 @@ export class SoqlFieldsElement extends LitElement {
           )}
         </vscode-multi-select>
         ${this.scopeAddress
-          ? html`<vscode-single-select
-              name="subquerySObject"
-              label=${this.labels.addSubquery}
-              ?disabled=${controlsDisabled || !this.canAddSubquery || this.objects.length === 0}
-              @change=${this.handleSubqueryAdd}
-            >
-              <vscode-option value="">${this.labels.addSubquery}</vscode-option>
-              ${this.objects
-                .filter(object => object.queryable)
-                .map(object => html`<vscode-option value=${object.name}>${object.label}</vscode-option>`)}
-            </vscode-single-select>`
+          ? html`<div class="subquery-actions">
+                <vscode-single-select
+                  name="subquerySObject"
+                  label=${this.labels.addSubquery}
+                  ?disabled=${controlsDisabled || !this.canAddSubquery || this.objects.length === 0}
+                  @change=${this.handleSubqueryAdd}
+                >
+                  <vscode-option value="">${this.labels.addSubquery}</vscode-option>
+                  ${this.objects
+                    .filter(object => object.queryable)
+                    .map(object => html`<vscode-option value=${object.name}>${object.label}</vscode-option>`)}
+                </vscode-single-select>
+                ${this.canRemoveSubquery
+                  ? html`<vscode-button
+                      type="button"
+                      secondary
+                      ?disabled=${controlsDisabled}
+                      @click=${this.requestSubqueryRemoval}
+                      >${this.labels.removeSubquery}</vscode-button
+                    >`
+                  : nothing}
+              </div>
+              ${this.isConfirmingSubqueryRemoval
+                ? html`<div class="subquery-removal-confirmation" role="alert">
+                    <span>${this.labels.removeSubqueryConfirmation}</span>
+                    <vscode-button type="button" secondary @click=${this.cancelSubqueryRemoval}
+                      >${this.labels.cancel}</vscode-button
+                    >
+                    <vscode-button type="button" @click=${this.confirmSubqueryRemoval}
+                      >${this.labels.confirmRemoveSubquery}</vscode-button
+                    >
+                  </div>`
+                : nothing}`
           : nothing}
         ${this.scopeAddress && !this.canAddSubquery
           ? html`<span class="status" role="status">${this.labels.subqueryDepthLimit}</span>`
@@ -275,6 +310,28 @@ export class SoqlFieldsElement extends LitElement {
       })
     );
   };
+
+  private readonly requestSubqueryRemoval = (): void => {
+    if (this.hasChildSubqueries) {
+      this.isConfirmingSubqueryRemoval = true;
+      return;
+    }
+    this.removeSubquery();
+  };
+
+  private readonly cancelSubqueryRemoval = (): void => {
+    this.isConfirmingSubqueryRemoval = false;
+  };
+
+  private readonly confirmSubqueryRemoval = (): void => {
+    this.isConfirmingSubqueryRemoval = false;
+    this.removeSubquery();
+  };
+
+  private removeSubquery(): void {
+    if (this.scopeAddress)
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'SubqueryRemoved', scopeAddress: this.scopeAddress }));
+  }
 }
 
 declare global {

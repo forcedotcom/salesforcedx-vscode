@@ -43,6 +43,8 @@ import {
   createSoqlBuilderTelemetry,
   appendScopedSubquery,
   parseSoqlBuilderQuery,
+  removeScopedSubquery,
+  removeScopedWhere,
   replaceScopedFrom,
   replaceScopedFields,
   replaceScopedLimit,
@@ -147,6 +149,15 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
     )
   );
 
+  const loadMetadata = Effect.fn('VscodeSoqlBuilderService.loadMetadata')(function* (objectName: string) {
+    yield* SubscriptionRef.update(state, current => ({
+      ...current,
+      isFieldsLoading: true,
+      metadata: { ...current.metadata, fields: [], selectedObjectName: objectName }
+    }));
+    yield* requestMetadata(objectName);
+  });
+
   const publishQuery = (current: SoqlBuilderState, query: SoqlBuilderQuery) =>
     Effect.fn('VscodeSoqlBuilderService.publishQuery')(function* () {
       const originalSoqlStatement = yield* serializeQuery(query);
@@ -235,7 +246,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         'VscodeSoqlBuilderService.handleSObjectMetadataResponse'
       )(function* (response) {
         const current = yield* SubscriptionRef.get(state);
-        const isSelectedObject = isSameSObject(current.query.sObject, response.payload.name);
+        const isSelectedObject = isSameSObject(current.metadata.selectedObjectName, response.payload.name);
         const objectKey = sObjectKey(response.payload.name);
         if (!isSelectedObject) return;
         const byObjectName = {
@@ -268,7 +279,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           const nextState: SoqlBuilderState = {
             ...current,
             isFieldsLoading: Predicate.isNotUndefined(query.sObject) && objectChanged,
-            metadata: objectChanged ? clearedMetadata(current.metadata.objects) : current.metadata,
+            metadata: objectChanged
+              ? { ...clearedMetadata(current.metadata.objects), selectedObjectName: query.sObject }
+              : current.metadata,
             notificationsDismissed: false,
             query
           };
@@ -315,7 +328,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           yield* SubscriptionRef.set(state, nextState);
           yield* requestObjects();
           if (Predicate.isNotUndefined(current.query.sObject)) {
-            yield* requestMetadata(current.query.sObject);
+            yield* loadMetadata(current.query.sObject);
           }
         }
       ),
@@ -338,11 +351,10 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
     Effect.forkScoped
   );
 
-  yield* SubscriptionRef.update(state, current => ({ ...current, isObjectsLoading: true }));
+    yield* SubscriptionRef.update(state, current => ({ ...current, isObjectsLoading: true }));
   yield* requestObjects();
   if (Predicate.isNotUndefined(savedState.query.sObject)) {
-    yield* SubscriptionRef.update(state, current => ({ ...current, isFieldsLoading: true }));
-    yield* requestMetadata(savedState.query.sObject);
+    yield* loadMetadata(savedState.query.sObject);
   }
 
   const dispatchAction = Match.type<SoqlBuilderAction>().pipe(
@@ -353,6 +365,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           const scoped = replaceScopedFrom(current.query.originalSoqlStatement, action.scopeAddress, action.objectName);
           if (scoped) {
             yield* publishScopedQuery(current, scoped);
+            yield* loadMetadata(action.objectName);
             return;
           }
         }
@@ -368,7 +381,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           {
             ...current,
             isFieldsLoading: true,
-            metadata: clearedMetadata(current.metadata.objects)
+            metadata: { ...clearedMetadata(current.metadata.objects), selectedObjectName: action.objectName }
           },
           query
         );
@@ -415,6 +428,16 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
                     }))
               )
             );
+          })
+        )
+      ),
+      SubqueryRemoved: Effect.fn('VscodeSoqlBuilderService.dispatchSubqueryRemoved')(action =>
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current => {
+            const scoped = current.query.originalSoqlStatement
+              ? removeScopedSubquery(current.query.originalSoqlStatement, action.scopeAddress)
+              : undefined;
+            return scoped ? publishScopedQuery(current, scoped) : Effect.void;
           })
         )
       ),
@@ -479,6 +502,16 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           })
         )
       ),
+      WhereRemoved: Effect.fn('VscodeSoqlBuilderService.dispatchWhereRemoved')(action =>
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current => {
+            const scoped = current.query.originalSoqlStatement
+              ? removeScopedWhere(current.query.originalSoqlStatement, action.scopeAddress)
+              : undefined;
+            return scoped ? publishScopedQuery(current, scoped) : Effect.void;
+          })
+        )
+      ),
       WhereConjunctionChanged: Effect.fn('VscodeSoqlBuilderService.dispatchWhereConjunctionChanged')(action =>
         modifyQuery(({ query }) => ({
           ...query,
@@ -500,13 +533,19 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       ),
       ScopeFocused: Effect.fn('VscodeSoqlBuilderService.dispatchScopeFocused')(action =>
         SubscriptionRef.get(state).pipe(
-          Effect.flatMap(({ query }) => {
+          Effect.flatMap(current => {
+            const { query } = current;
             const statement = query.originalSoqlStatement;
-            const scoped = statement ? parseSoqlBuilderQuery(statement, action.address).scopeNavigation : undefined;
-            return saveQueryState({
+            const parsed = statement ? parseSoqlBuilderQuery(statement, action.address) : undefined;
+            const scoped = parsed?.scopeNavigation;
+            const sObject = scoped?.queryWorkspace?.sObject;
+            const save = saveQueryState({
               ...query,
               scopeNavigation: scoped ?? { ...query.scopeNavigation, focusedAddress: action.address }
             });
+            return sObject && !isSameSObject(current.metadata.selectedObjectName, sObject)
+              ? Effect.zipRight(save, loadMetadata(sObject))
+              : save;
           })
         )
       ),
