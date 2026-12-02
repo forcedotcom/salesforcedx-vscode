@@ -33,7 +33,7 @@ const test = isContainer ? containerTest : emptyWorkspaceTest;
       await verifyCommandDoesNotExist(page, packageNls.apex_generate_class_text);
       await verifyCommandDoesNotExist(page, packageNls.apex_generate_trigger_text);
 
-      // Create Anonymous Apex Script
+      // Open Anonymous Apex Script
       await verifyCommandDoesNotExist(page, packageNls['apexLog.command.createAnonymousApexScript']);
 
       // Get Apex Debug Logs

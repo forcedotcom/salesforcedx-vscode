@@ -10,13 +10,13 @@ import {
   clearOutputChannel,
   continueDebugSession,
   countOutputChannelOptions,
-  createAndOpenApexScript,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   NOTIFICATION_LIST_ITEM,
+  openAnonymousApexScript,
   openFileByName,
   removeAllDebugLevels,
   resetContainerWorkbench,
@@ -66,7 +66,6 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
   // Unique per-run name so the container's shared, persistent workbench never collides with a class
   // left by a prior run.
   const className = isContainer ? `AccountService_${Date.now().toString(36)}` : 'AccountService';
-  const runScript = isContainer ? `RunCheckpoint_${Date.now().toString(36)}` : 'RunCheckpoint';
 
   const accountServiceContent = [
     `public with sharing class ${className} {`,
@@ -173,10 +172,7 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
       await selectOutputChannel(page, 'Salesforce Apex Log');
       await clearOutputChannel(page);
 
-      await createAndOpenApexScript(page, {
-        name: runScript,
-        content: `new ${className}().createAccount('Acme', '123', 'ACME');`
-      });
+      await openAnonymousApexScript(page, `new ${className}().createAccount('Acme', '123', 'ACME');`);
 
       await page.keyboard.press('F1');
       await selectQuickInputOptionByTyping(page, apexLogNls['apexLog.command.executeDocument'] as string);
@@ -186,8 +182,7 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
         .filter({ hasText: /executed successfully/i })
         .first();
       await expect(successNotification).toBeVisible({ timeout: 30_000 });
-      await successNotification.getByRole('button', { name: /Open Log/i }).click();
-      const logTab = page.locator('.tab').filter({ hasText: /\.log$/ });
+      const logTab = page.getByRole('tab', { name: /debug\.log/, selected: true });
       await expect(logTab).toBeVisible({ timeout: 10_000 });
     });
 
