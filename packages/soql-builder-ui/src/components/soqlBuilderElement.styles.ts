@@ -28,6 +28,10 @@ export const soqlBuilderElementStyles = css`
     gap: 16px;
   }
 
+  .form-container {
+    min-width: 0;
+  }
+
   .control {
     display: grid;
     gap: 6px;
@@ -143,6 +147,21 @@ export const soqlBuilderElementStyles = css`
     border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500);
     color: var(--vscode-inputValidation-warningForeground, inherit);
     padding: 10px;
+  }
+
+  .notification {
+    max-width: 640px;
+    padding: 12px;
+  }
+
+  .notification p,
+  .notification ol {
+    margin: 0 0 12px;
+  }
+
+  .info {
+    background: var(--vscode-activityBarBadge-background, #007acc);
+    color: var(--vscode-activityBarBadge-foreground, #fff);
   }
 
   @media (max-width: 750px) {

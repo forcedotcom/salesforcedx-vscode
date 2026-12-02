@@ -6,7 +6,7 @@
  */
 import { test } from '../fixtures';
 import { expect } from '@playwright/test';
-import { OrgBrowserPage } from '../pages/orgBrowserPage';
+import { clickRetrieveButton, OrgBrowserPage } from '../pages/orgBrowserPage';
 import {
   closeWelcomeTabs,
   createDreamhouseOrg,
@@ -30,98 +30,101 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Org Browser - Foldered Report retrieval: foldered report headless: retrieve flow_screen_prebuilt_report from unfiled$public', async ({
-  page
+  page,
+  recordFlow
 }) => {
   const orgBrowserPage = new OrgBrowserPage(page);
   const reportType = 'Report';
   let reportName: string | undefined;
 
-  await test.step('open Org Browser', async () => {
-    await orgBrowserPage.openOrgBrowser();
-  });
+  await recordFlow('retrieve-report', async () => {
+    await test.step('open Org Browser', async () => {
+      await orgBrowserPage.openOrgBrowser();
+    });
 
-  await test.step('find Report type, download not available', async () => {
-    const locator = await orgBrowserPage.findMetadataType(reportType);
-    await locator.hover();
-    // Expected structure: treeitem at level 1 with accessible name containing "Report",
-    // toolbar containing Refresh Type button only (Retrieve Metadata button is hidden for folder types)
-    await expect(locator).toHaveRole('treeitem');
-    await expect(locator).toHaveAttribute('aria-level', '1');
-    await expect(locator).toHaveAccessibleName(/Report/);
-    await expect(locator.locator('[aria-label="Refresh Type"]')).toBeVisible();
-    await expect(locator.locator('.action-label[aria-label="Retrieve Metadata"]')).toBeHidden();
-  });
+    await test.step('find Report type, download not available', async () => {
+      const locator = await orgBrowserPage.findMetadataType(reportType);
+      await locator.hover();
+      // Expected structure: treeitem at level 1 with accessible name containing "Report",
+      // toolbar containing Refresh Type button only (Retrieve Metadata button is hidden for folder types)
+      await expect(locator).toHaveRole('treeitem');
+      await expect(locator).toHaveAttribute('aria-level', '1');
+      await expect(locator).toHaveAccessibleName(/Report/);
+      await expect(locator.locator('[aria-label="Refresh Type"]')).toBeVisible();
+      await expect(locator.locator('.action-label[aria-label="Retrieve Metadata"]')).toBeHidden();
+    });
 
-  const folderName = 'unfiled$public';
+    const folderName = 'unfiled$public';
 
-  await test.step('expand Report and locate unfiled$public folder, download not available', async () => {
-    await orgBrowserPage.findMetadataType(reportType);
-    await orgBrowserPage.expandFolder(reportType);
-    const folder = await orgBrowserPage.getMetadataItem('Report', folderName, 2);
-    await expect(folder).toBeVisible();
-    await expect(folder.locator('.action-label[aria-label="Retrieve Metadata"]')).toBeHidden();
-    await orgBrowserPage.expandFolder(folderName, 2);
-  });
+    await test.step('expand Report and locate unfiled$public folder, download not available', async () => {
+      await orgBrowserPage.findMetadataType(reportType);
+      await orgBrowserPage.expandFolder(reportType);
+      const folder = await orgBrowserPage.getMetadataItem('Report', folderName, 2);
+      await expect(folder).toBeVisible();
+      await expect(folder.locator('.action-label[aria-label="Retrieve Metadata"]')).toBeHidden();
+      await orgBrowserPage.expandFolder(folderName, 2);
+    });
 
-  await test.step('locate first report item in folder', async () => {
-    const level3 = await orgBrowserPage.getMetadataItem(
-      'unfiled$public',
-      'unfiled$public/flow_screen_prebuilt_report',
-      3
-    );
-    const txt = (await level3.textContent())?.trim() ?? '';
-    reportName = txt.split('/').pop();
-    await level3.hover();
-    // Expected structure: treeitem at level 3 (nested under folder) with toolbar containing Retrieve Metadata button
-    await expect(level3).toHaveRole('treeitem');
-    await expect(level3).toHaveAttribute('aria-level', '3');
-    await expect(level3.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
-    return level3;
-  });
+    await test.step('locate first report item in folder', async () => {
+      const level3 = await orgBrowserPage.getMetadataItem(
+        'unfiled$public',
+        'unfiled$public/flow_screen_prebuilt_report',
+        3
+      );
+      const txt = (await level3.textContent())?.trim() ?? '';
+      reportName = txt.split('/').pop();
+      await level3.hover();
+      // Expected structure: treeitem at level 3 (nested under folder) with toolbar containing Retrieve Metadata button
+      await expect(level3).toHaveRole('treeitem');
+      await expect(level3).toHaveAttribute('aria-level', '3');
+      await expect(level3.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
+      return level3;
+    });
 
-  await test.step('trigger retrieval on a single report and observe progress', async () => {
-    const reportItem = await orgBrowserPage.getMetadataItem(
-      'unfiled$public',
-      'unfiled$public/flow_screen_prebuilt_report',
-      3
-    );
-    const clicked = await retrieveAndHandleOverwrite(
-      page,
-      () => orgBrowserPage.clickRetrieveButton(reportItem),
-      /Overwrite\s+local\s+files\s+for\s+\d+\s+(Report|ReportFolder)s?\s*\?/i,
-      RETRIEVE_TIMEOUT_MS
-    );
-    expect(clicked).toBe(true);
-  });
+    await test.step('trigger retrieval on a single report and observe progress', async () => {
+      const reportItem = await orgBrowserPage.getMetadataItem(
+        'unfiled$public',
+        'unfiled$public/flow_screen_prebuilt_report',
+        3
+      );
+      const clicked = await retrieveAndHandleOverwrite(
+        page,
+        () => clickRetrieveButton(reportItem),
+        /Overwrite\s+local\s+files\s+for\s+\d+\s+(Report|ReportFolder)s?\s*\?/i,
+        RETRIEVE_TIMEOUT_MS
+      );
+      expect(clicked).toBe(true);
+    });
 
-  await test.step('wait for editor file to open (completion signal)', async () => {
-    await orgBrowserPage.waitForFileToOpenInEditor(RETRIEVE_TIMEOUT_MS);
-  });
+    await test.step('wait for editor file to open (completion signal)', async () => {
+      await orgBrowserPage.waitForFileToOpenInEditor(RETRIEVE_TIMEOUT_MS);
+    });
 
-  await test.step('verify editor shows the report tab and capture', async () => {
-    const editorPart = page.locator('#workbench\\.parts\\.editor');
-    await expect(editorPart).toBeVisible();
-    const safeName = (reportName ?? '').replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const reportTab = page.getByRole('tab', { name: new RegExp(safeName, 'i') }).first();
-    await expect(reportTab).toBeVisible();
-    // Expected structure: tab element that is selected, with accessible name containing ".report-meta.xml"
-    await expect(reportTab).toHaveRole('tab');
-    await expect(reportTab).toHaveAttribute('aria-selected', 'true');
-    // Dreamhouse unfiled$public has ReportFolders; other orgs may have Reports
-    await expect(reportTab).toHaveAccessibleName(/\.(report|reportFolder)-meta\.xml/);
-  });
+    await test.step('verify editor shows the report tab', async () => {
+      const editorPart = page.locator('#workbench\\.parts\\.editor');
+      await expect(editorPart).toBeVisible();
+      const safeName = (reportName ?? '').replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const reportTab = page.getByRole('tab', { name: new RegExp(safeName, 'i') }).first();
+      await expect(reportTab).toBeVisible();
+      // Expected structure: tab element that is selected, with accessible name containing ".report-meta.xml"
+      await expect(reportTab).toHaveRole('tab');
+      await expect(reportTab).toHaveAttribute('aria-selected', 'true');
+      // Dreamhouse unfiled$public has ReportFolders; other orgs may have Reports
+      await expect(reportTab).toHaveAccessibleName(/\.(report|reportFolder)-meta\.xml/);
+    });
 
-  await test.step('override confirmation for a single report (if prompted)', async () => {
-    const reportItem = await orgBrowserPage.getMetadataItem(
-      'unfiled$public',
-      'unfiled$public/flow_screen_prebuilt_report',
-      3
-    );
-    await overwriteAndWaitForCompletion(
-      page,
-      () => orgBrowserPage.clickRetrieveButton(reportItem),
-      /Overwrite\s+local\s+files\s+for\s+\d+\s+(Report|ReportFolder)s?\s*\?/i,
-      RETRIEVE_TIMEOUT_MS
-    );
+    await test.step('override confirmation for a single report (if prompted)', async () => {
+      const reportItem = await orgBrowserPage.getMetadataItem(
+        'unfiled$public',
+        'unfiled$public/flow_screen_prebuilt_report',
+        3
+      );
+      await overwriteAndWaitForCompletion(
+        page,
+        () => clickRetrieveButton(reportItem),
+        /Overwrite\s+local\s+files\s+for\s+\d+\s+(Report|ReportFolder)s?\s*\?/i,
+        RETRIEVE_TIMEOUT_MS
+      );
+    });
   });
 });
