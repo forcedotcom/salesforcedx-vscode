@@ -32,6 +32,11 @@
     "soql": {
       "label": "SOQL",
       "extensions": ["salesforcedx-vscode-soql"]
+    },
+    "soql-lit-migration-host": {
+      "label": "SOQL Lit Migration Host",
+      "extensions": [],
+      "includeRequiredOnly": true
     }
   }
 }

@@ -21,8 +21,10 @@ const main = document.querySelector('#main') ?? document.body.appendChild(docume
 const app = new SoqlBuilderElement();
 app.labels = {
   allRows: messages.label_all_rows,
+  canSetDefaultOrg: document.body.dataset.canSetDefaultOrg === 'true',
   clearAllFields: messages.action_clear_all_fields,
   count: messages.label_count,
+  editQueryAnyway: messages.action_edit_query_anyway,
   fields: messages.label_fields,
   from: messages.label_from,
   inputs: messages.label_soql_query_inputs,
@@ -36,7 +38,17 @@ app.labels = {
       : messages.label_no_default_org_without_org_extension,
   noResults: messages.label_no_results_found,
   query: messages.label_soql_query,
-  selectAllFields: messages.action_select_all_fields
+  queryPlan: messages.action_get_query_plan,
+  queryPlanRunning: messages.label_getting_plan,
+  runQuery: messages.action_run_query,
+  runQueryRunning: messages.label_running,
+  selectAllFields: messages.action_select_all_fields,
+  setDefaultOrg: messages.action_set_default_org,
+  syntaxErrorEditInfo: messages.label_syntax_error_edit_info,
+  syntaxErrorTitle: messages.label_syntax_error_title,
+  unsupportedQueryEditInfo: messages.label_unsupported_query_edit_info,
+  unsupportedQueryRunInfo: messages.label_unsupported_query_run_info,
+  unsupportedQueryTitle: messages.label_unsupported_query_title
 };
 app.lifecycle = new SoqlBuilderApplication(app, serviceLayer);
 main.append(app);

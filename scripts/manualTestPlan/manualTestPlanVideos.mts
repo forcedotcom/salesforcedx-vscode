@@ -26,6 +26,7 @@ import { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
+import { isSnykStatusContext } from '../shared/categoryGates.cjs';
 import { collectLane } from './playwrightVideos.mts';
 import { CommandFailed } from './schema.mts';
 import {
@@ -233,7 +234,13 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
   }
   const green = Effect.fn('manualTestPlanVideos.green')(function* () {
     return yield* GitHub.headChecks(owner, repo, input.sha).pipe(
-      Effect.map(checks => allGitHubChecksSuccessful(checks.filter(check => check.key !== `workflow:${updaterPath}`)))
+      Effect.map(checks =>
+        allGitHubChecksSuccessful(
+          checks.filter(
+            check => check.key !== `workflow:${updaterPath}` && !isSnykStatusContext(check.key.replace(/^status:/, ''))
+          )
+        )
+      )
     );
   });
   if (!(yield* green())) return;

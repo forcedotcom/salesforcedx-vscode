@@ -46,7 +46,6 @@ import {
   execAsync,
   MINIMAL_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   switchDefaultOrgViaPicker,
@@ -73,7 +72,10 @@ test.beforeEach(async ({ page }) => {
   await normalizeOrgBrowserFilters(new OrgBrowserPage(page));
 });
 
-test('Org Browser (Code Builder): surfaces the switched Dreamhouse org custom objects', async ({ page }) => {
+test('Org Browser (Code Builder): surfaces the switched Dreamhouse org custom objects', async ({
+  page,
+  recordFlow
+}) => {
   // Budget covers slow container startup, the async status-bar refresh after the switch, and a live
   // CustomObject listMetadata against the Dreamhouse org — not org creation (there is none here).
   test.setTimeout(4 * 60 * 1000);
@@ -94,40 +96,39 @@ test('Org Browser (Code Builder): surfaces the switched Dreamhouse org custom ob
   );
   const bootOrgLabel = bootOrgUsername!;
 
-  await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
-    // Opening FIRST, before the switch, is deliberate: it makes the switch below re-target an
-    // already-populated panel — the actual spike question — rather than a fresh open.
-    await orgBrowserPage.openOrgBrowser();
-    await saveScreenshot(page, 'orgBrowserCustomObject.container.01-boot-org-open.png');
-  });
-
   let switched = false;
   try {
-    await test.step('switch the default org to the Dreamhouse org', async () => {
-      await switchDefaultOrgViaPicker(page, {
-        fromLabel: bootOrgLabel,
-        filterText: DREAMHOUSE_ORG_ALIAS,
-        expectLabel: DREAMHOUSE_ORG_ALIAS,
-        assertListsOrg: DREAMHOUSE_ORG_ALIAS
+    await recordFlow('switch-object', async () => {
+      await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
+        // Opening FIRST, before the switch, is deliberate: it makes the switch below re-target an
+        // already-populated panel — the actual spike question — rather than a fresh open.
+        await orgBrowserPage.openOrgBrowser();
       });
-      switched = true;
-      await saveScreenshot(page, 'orgBrowserCustomObject.container.02-switched-to-dreamhouse.png');
-    });
 
-    await test.step('refresh CustomObject so the tree re-queries the switched (Dreamhouse) org', async () => {
-      // Force the new-org re-query rather than depending on the auto-refresh watcher's timing. If the
-      // Org Browser could NOT re-target the switched org without a window reload, this + the assertion
-      // below is where the spike fails in CI (see the file header risk note).
-      await orgBrowserPage.refreshMetadataType('CustomObject');
-    });
+      await test.step('switch the default org to the Dreamhouse org', async () => {
+        await switchDefaultOrgViaPicker(page, {
+          fromLabel: bootOrgLabel,
+          filterText: DREAMHOUSE_ORG_ALIAS,
+          expectLabel: DREAMHOUSE_ORG_ALIAS,
+          assertListsOrg: DREAMHOUSE_ORG_ALIAS
+        });
+        switched = true;
+      });
 
-    await test.step(`expand CustomObject and assert the Dreamhouse object ${DREAMHOUSE_CUSTOM_OBJECT} is listed`, async () => {
-      await orgBrowserPage.expandFolder('CustomObject');
-      const item = await orgBrowserPage.getMetadataItem('CustomObject', DREAMHOUSE_CUSTOM_OBJECT);
-      await expect(item).toHaveRole('treeitem');
-      await expect(item).toHaveAttribute('aria-level', '2');
-      await expect(item).toHaveAccessibleName(new RegExp(DREAMHOUSE_CUSTOM_OBJECT));
-      await saveScreenshot(page, 'orgBrowserCustomObject.container.03-dreamhouse-custom-object.png');
+      await test.step('refresh CustomObject so the tree re-queries the switched (Dreamhouse) org', async () => {
+        // Force the new-org re-query rather than depending on the auto-refresh watcher's timing. If the
+        // Org Browser could NOT re-target the switched org without a window reload, this + the assertion
+        // below is where the spike fails in CI (see the file header risk note).
+        await orgBrowserPage.refreshMetadataType('CustomObject');
+      });
+
+      await test.step(`expand CustomObject and assert the Dreamhouse object ${DREAMHOUSE_CUSTOM_OBJECT} is listed`, async () => {
+        await orgBrowserPage.expandFolder('CustomObject');
+        const item = await orgBrowserPage.getMetadataItem('CustomObject', DREAMHOUSE_CUSTOM_OBJECT);
+        await expect(item).toHaveRole('treeitem');
+        await expect(item).toHaveAttribute('aria-level', '2');
+        await expect(item).toHaveAccessibleName(new RegExp(DREAMHOUSE_CUSTOM_OBJECT));
+      });
     });
   } finally {
     // REQUIRED save/restore: this shared serial session must not be left with the Dreamhouse org as the
@@ -141,7 +142,6 @@ test('Org Browser (Code Builder): surfaces the switched Dreamhouse org custom ob
           filterText: bootOrgLabel,
           expectLabel: bootOrgLabel
         });
-        await saveScreenshot(page, 'orgBrowserCustomObject.container.04-restored-boot-org.png');
       });
     }
   }

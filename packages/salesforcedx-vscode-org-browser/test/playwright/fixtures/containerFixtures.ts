@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { createContainerTest } from '@salesforce/playwright-vscode-ext';
+import { mergeTests } from '@playwright/test';
+import { createContainerTest, flowTest } from '@salesforce/playwright-vscode-ext';
 
-export const containerTest = createContainerTest();
+export const containerTest = mergeTests(createContainerTest(), flowTest);

@@ -26,7 +26,7 @@ import { resolveRepoRoot } from '../utils/repoRoot';
 import { createEmptyTestWorkspace, createTestWorkspace } from './desktopWorkspace';
 import { prepareVsixExtensions } from './vsixExtensions';
 
-/** Close timeout before force-kill (non-macOS-CI path). */
+/** Close timeout before force-kill (outside macOS/Linux CI). */
 const CLOSE_TIMEOUT_MS = 5000;
 
 /** Per-fixture timeout (ms) for the `page` fixture setup — independent of the test-level timeout. */
@@ -394,15 +394,20 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
               Effect.runPromise
             );
           } catch {}
-          // Force-kill if close didn't work (Windows timeout fallback)
-          if (isNull(proc?.exitCode) && process.platform === 'win32') {
-            try {
-              process.kill(proc.pid!, 'SIGKILL');
-            } catch {}
-            // Wait for the process to actually exit before callers run fs.rm — a still-running
-            // VS Code holds file handles (e.g. @unrs/resolver-binding-wasm32-wasi) under userDataDir,
-            // causing EPERM on cleanup. Race a short timeout so teardown never hangs.
-            await awaitProcExit(proc, { event: 'exit', timeoutMs: 5000 });
+          // Force-kill only this launched app if graceful close failed or timed out.
+          if (isNull(proc?.exitCode)) {
+            if (process.platform === 'win32') {
+              try {
+                process.kill(proc.pid!, 'SIGKILL');
+              } catch {}
+              // Wait for the process to actually exit before callers run fs.rm — a still-running
+              // VS Code holds file handles (e.g. @unrs/resolver-binding-wasm32-wasi) under userDataDir,
+              // causing EPERM on cleanup. Race a short timeout so teardown never hangs.
+              await awaitProcExit(proc, { event: 'exit', timeoutMs: 5000 });
+            } else {
+              forceKillProcessGroup(proc);
+              await awaitProcExit(proc, { event: 'close', timeoutMs: 10_000 });
+            }
           }
         }
       };
