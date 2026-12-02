@@ -20,6 +20,8 @@ export { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 export type SoqlBuilderLabels = {
   readonly allRows: string;
   readonly add: string;
+  readonly addSubquery: string;
+  readonly subqueryDepthLimit: string;
   readonly and: string;
   readonly canSetDefaultOrg: boolean;
   readonly clearAllFields: string;
@@ -172,11 +174,17 @@ export class SoqlBuilderElement extends LitElement {
                       ${queryWorkspace !== undefined || editableScope?.kind === 'fieldList' || !hasScopeModel
                         ? html`<div class="control">
                             <soql-builder-fields
+                              .canAddSubquery=${queryWorkspace?.canAddSubquery ?? false}
+                              .objects=${state.metadata.objects}
+                              .parentSObject=${queryWorkspace?.sObject ?? editableScope?.sObject ?? state.query.sObject}
+                              .subqueryValidation=${state.subqueryValidation}
                               .disabled=${state.query.sObject === undefined}
                               .fields=${state.metadata.fields}
                               .invalid=${hasRecoverableFieldsError}
                               .isLoading=${state.isFieldsLoading}
                               .labels=${{
+                                addSubquery: this.labels.addSubquery,
+                                subqueryDepthLimit: this.labels.subqueryDepthLimit,
                                 clearAll: this.labels.clearAllFields,
                                 count: this.labels.count,
                                 fields: this.labels.fields,

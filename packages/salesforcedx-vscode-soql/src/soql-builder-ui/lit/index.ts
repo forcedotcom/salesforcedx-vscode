@@ -22,6 +22,8 @@ const app = new SoqlBuilderElement();
 app.labels = {
   allRows: messages.label_all_rows,
   add: messages.action_add,
+  addSubquery: messages.action_add_subquery,
+  subqueryDepthLimit: messages.label_subquery_depth_limit,
   and: 'AND',
   canSetDefaultOrg: document.body.dataset.canSetDefaultOrg === 'true',
   clearAllFields: messages.action_clear_all_fields,

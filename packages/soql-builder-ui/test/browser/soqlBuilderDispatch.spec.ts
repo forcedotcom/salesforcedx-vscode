@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { fieldsSelect, fromSelect, mountBuilder, selectValue } from './helpers.js';
+import { builder, fieldsSelect, fromSelect, mountBuilder, selectValue } from './helpers.js';
 
 test('dispatches typed actions through VSCode Elements public APIs', async ({ page }) => {
   await mountBuilder(page, { query: { sObject: 'Account' } });
@@ -24,4 +24,36 @@ test('dispatches typed actions through VSCode Elements public APIs', async ({ pa
         { _tag: 'FieldsSelected', fieldNames: ['Id', 'Name'] }
       ]);
   });
+});
+
+test('dispatches an SObject selection as an immediate subquery insertion', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: {
+      objects: [
+        { label: 'Account', name: 'Account', queryable: true },
+        { label: 'Account Feed', name: 'AccountFeed', queryable: true }
+      ]
+    },
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        focusedAddress: [],
+        queryWorkspace: {
+          canAddSubquery: true,
+          fields: ['Id'],
+          limit: { _tag: 'Empty' },
+          queryAddress: [],
+          sObject: 'Account',
+          where: { conditions: [] }
+        },
+        scopes: [{ address: [], kind: 'query' }]
+      }
+    }
+  });
+
+  await selectValue(builder(page).locator('vscode-single-select[name="subquerySObject"]'), 'AccountFeed');
+
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([{ _tag: 'SubqueryAdded', childSObject: 'AccountFeed', parentSObject: 'Account', scopeAddress: [] }]);
 });

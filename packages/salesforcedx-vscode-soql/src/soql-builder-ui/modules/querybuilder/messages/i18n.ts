@@ -74,6 +74,8 @@ export const messages = {
 
   // all rows
   label_all_rows: 'Include deleted/archived records',
+  action_add_subquery: 'Add Subquery',
+  label_subquery_depth_limit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
 
   // customSelect / shared
   label_no_results_found: 'No results found.',

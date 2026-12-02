@@ -21,9 +21,12 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import {
   createSoqlBuilderTelemetry,
+  appendScopedSubquery,
   parseSoqlBuilderQuery,
   replaceScopedFrom,
   replaceScopedFields,
+  removeScopedWhereCondition,
+  upsertScopedWhereCondition,
   serializeSoqlBuilderQuery
 } from '../../../../src/soql-builder-ui/lit/soqlBuilderModelAdapter';
 import { VscodeSoqlBuilderServiceLive } from '../../../../src/soql-builder-ui/lit/vscodeSoqlBuilderService';
@@ -249,6 +252,129 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain('SELECT AccountNumber, ( SELECT Subject');
     expect(query?.originalSoqlStatement).toContain('FROM Cases )');
     expect(query?.originalSoqlStatement).toContain('FROM Account');
+  });
+
+  it('appends a child relationship subquery with Id selected', () => {
+    const query = appendScopedSubquery('SELECT Id FROM Account', [], 'Cases');
+
+    expect(query?.originalSoqlStatement).toContain('SELECT Id, ( SELECT Id');
+    expect(query?.originalSoqlStatement).toContain('FROM Cases )');
+    expect(query?.scopeNavigation.scopes).toEqual(
+      expect.arrayContaining([
+        { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'subquery' }
+      ])
+    );
+  });
+
+  it('inserts a selected self-child SObject without waiting for relationship metadata', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+    const selfRelatedAccount = {
+      ...accountMetadata,
+      childRelationships: [{ childSObject: 'Account', field: 'ParentId', relationshipName: 'ChildAccounts' }]
+    };
+
+    const state = await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({
+          _tag: 'SubqueryAdded',
+          childSObject: 'Account',
+          parentSObject: 'Account',
+          scopeAddress: []
+        });
+        harness.emit({ type: MessageType.SOBJECT_METADATA_RESPONSE, payload: selfRelatedAccount });
+        yield* Effect.sleep(Duration.millis(10));
+      })
+    );
+
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      'FROM Account )'
+    );
+  });
+
+  it('uses the selected SObject when adding to a nested query workspace', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id, (SELECT Id FROM cases) FROM Account' });
+    const accountWithCases = {
+      ...accountMetadata,
+      childRelationships: [{ childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }]
+    };
+    const nestedCaseAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true }];
+
+    expect(
+      appendScopedSubquery('SELECT Id, (SELECT Id FROM cases) FROM Account', nestedCaseAddress, 'AccountFeed')
+        ?.originalSoqlStatement
+    ).toContain('FROM AccountFeed )');
+
+    const state = await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        harness.emit({ type: MessageType.SOBJECT_METADATA_RESPONSE, payload: accountWithCases });
+        yield* Effect.sleep(Duration.millis(10));
+        yield* service.dispatch({
+          _tag: 'SubqueryAdded',
+          childSObject: 'AccountFeed',
+          parentSObject: 'cases',
+          scopeAddress: nestedCaseAddress
+        });
+        return yield* service.initialState;
+      })
+    );
+
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      'FROM AccountFeed )'
+    );
+  });
+
+  it('reports a selected SObject when no relationship exists for the query scope', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+
+    const state = await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        harness.emit({ type: MessageType.SOBJECT_METADATA_RESPONSE, payload: accountMetadata });
+        yield* Effect.sleep(Duration.millis(10));
+        yield* service.dispatch({
+          _tag: 'SubqueryAdded',
+          childSObject: 'AccountFeed',
+          parentSObject: 'Account',
+          scopeAddress: []
+        });
+        return yield* service.initialState;
+      })
+    );
+
+    expect(state.subqueryValidation).toEqual({ childSObject: 'AccountFeed', parentSObject: 'Account' });
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      'FROM AccountFeed )'
+    );
+  });
+
+  it('creates a WHERE clause in the selected nested query workspace', () => {
+    const query = upsertScopedWhereCondition(
+      "SELECT Id, (SELECT Subject FROM Cases) FROM Account WHERE Name = 'Acme'",
+      [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+      {
+        condition: {
+          compareValue: { type: 'BOOLEAN', value: 'false' },
+          field: { fieldName: 'IsClosed' },
+          operator: '='
+        },
+        index: 0
+      },
+      undefined
+    );
+
+    expect(query?.originalSoqlStatement).toContain('FROM Cases');
+    expect(query?.originalSoqlStatement).toContain('WHERE IsClosed = false');
+    expect(query?.originalSoqlStatement).toContain("FROM Account\n  WHERE Name = 'Acme'");
+  });
+
+  it('removes the final WHERE condition from a nested query without removing its subquery', () => {
+    const query = removeScopedWhereCondition(
+      "SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account WHERE Name = 'Acme'",
+      [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+      0
+    );
+
+    expect(query?.originalSoqlStatement).toContain('SELECT Subject\n  FROM Cases )');
+    expect(query?.originalSoqlStatement).toContain("FROM Account\n  WHERE Name = 'Acme'");
   });
 
   it('projects and updates nested FROM without changing the outer query', () => {

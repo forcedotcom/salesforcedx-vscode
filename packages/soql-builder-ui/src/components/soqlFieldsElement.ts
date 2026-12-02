@@ -10,6 +10,7 @@ import '@vscode-elements/elements/dist/vscode-button/index.js';
 import { VscodeCheckbox } from '@vscode-elements/elements/dist/vscode-checkbox/index.js';
 import { VscodeMultiSelect } from '@vscode-elements/elements/dist/vscode-multi-select/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
+import { VscodeSingleSelect } from '@vscode-elements/elements/dist/vscode-single-select/index.js';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { query } from 'lit/decorators/query.js';
@@ -20,6 +21,8 @@ import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 const SELECT_COUNT = 'COUNT()';
 
 type SoqlFieldsLabels = {
+  readonly addSubquery: string;
+  readonly subqueryDepthLimit: string;
   readonly clearAll: string;
   readonly count: string;
   readonly fields: string;
@@ -45,6 +48,18 @@ const matchesFieldsFilter = (
 };
 
 export class SoqlFieldsElement extends LitElement {
+  @property({ attribute: false })
+  public accessor objects: SoqlBuilderState['metadata']['objects'] = [];
+
+  @property({ type: Boolean })
+  public accessor canAddSubquery = false;
+
+  @property({ attribute: false })
+  public accessor parentSObject: string | undefined;
+
+  @property({ attribute: false })
+  public accessor subqueryValidation: { readonly childSObject: string; readonly parentSObject: string } | undefined;
+
   @property({ type: Boolean })
   public accessor disabled = false;
 
@@ -95,13 +110,17 @@ export class SoqlFieldsElement extends LitElement {
     const ordinarySelections = this.selectedFieldNames.filter(
       fieldName => normalize(fieldName) !== normalize(SELECT_COUNT)
     );
+    const selectedFields = ordinarySelections.map(fieldName => {
+      const metadata = this.fields.find(field => normalize(field.name) === normalize(fieldName));
+      // VSCode Elements matches option values exactly. Keep a parsed field's spelling as a temporary option until
+      // the user explicitly chooses the canonical metadata spelling, rather than rewriting SOQL casing on hydrate.
+      return metadata ? { ...metadata, name: fieldName } : { name: fieldName, label: fieldName };
+    });
     const fields = [
-      ...this.fields,
-      ...ordinarySelections
-        // VSCode Elements matches option values exactly. Keep a parsed field's spelling as a temporary option until
-        // the user explicitly chooses the canonical metadata spelling, rather than rewriting SOQL casing on hydrate.
-        .filter(fieldName => !this.fields.some(field => field.name === fieldName))
-        .map(name => ({ name, label: name }))
+      ...selectedFields,
+      ...this.fields.filter(
+        field => !ordinarySelections.some(selected => normalize(selected) === normalize(field.name))
+      )
     ];
     const countSelected = this.selectedFieldNames.some(fieldName => normalize(fieldName) === normalize(SELECT_COUNT));
     const hasNoResults =
@@ -138,6 +157,22 @@ export class SoqlFieldsElement extends LitElement {
               >`
           )}
         </vscode-multi-select>
+        ${this.scopeAddress
+          ? html`<vscode-single-select
+              name="subquerySObject"
+              label=${this.labels.addSubquery}
+              ?disabled=${controlsDisabled || !this.canAddSubquery || this.objects.length === 0}
+              @change=${this.handleSubqueryAdd}
+            >
+              <vscode-option value="">${this.labels.addSubquery}</vscode-option>
+              ${this.objects
+                .filter(object => object.queryable)
+                .map(object => html`<vscode-option value=${object.name}>${object.label}</vscode-option>`)}
+            </vscode-single-select>`
+          : nothing}
+        ${this.scopeAddress && !this.canAddSubquery
+          ? html`<span class="status" role="status">${this.labels.subqueryDepthLimit}</span>`
+          : nothing}
         <div class="field-actions">
           <vscode-checkbox
             name="count"
@@ -161,6 +196,12 @@ export class SoqlFieldsElement extends LitElement {
             @click=${this.handleClearAll}
             >${this.labels.clearAll}</vscode-button
           >
+          ${this.subqueryValidation
+            ? html`<span class="validation-error" role="alert"
+                >Added ${this.subqueryValidation.childSObject} directly because no child relationship from
+                ${this.subqueryValidation.parentSObject} was found.</span
+              >`
+            : nothing}
         </div>
         ${status === nothing ? nothing : html`<span class="status" role="status" aria-live="polite">${status}</span>`}
       </div>
@@ -220,6 +261,19 @@ export class SoqlFieldsElement extends LitElement {
 
   private readonly handleClearAll = (): void => {
     this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'AllFieldsCleared' }));
+  };
+
+  private readonly handleSubqueryAdd = (event: Event): void => {
+    const select = event.currentTarget;
+    if (!(select instanceof VscodeSingleSelect) || !this.scopeAddress || !this.parentSObject || !select.value) return;
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'SubqueryAdded',
+        childSObject: select.value,
+        parentSObject: this.parentSObject,
+        scopeAddress: this.scopeAddress
+      })
+    );
   };
 }
 

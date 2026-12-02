@@ -61,6 +61,7 @@ const makeField = (name: string, label: string): SoqlBuilderState['metadata']['f
 const defaultState = (): SoqlBuilderState => ({
   ...createInitialSoqlBuilderState(),
   metadata: {
+    byObjectName: {},
     childRelationships: [],
     fields: [makeField('Id', 'Record ID'), makeField('Name', 'Account Name')],
     objects: [
@@ -166,6 +167,8 @@ window.soqlBuilderHarness = {
     element.labels = {
       allRows: 'Include deleted/archived records',
       add: 'Add',
+      addSubquery: 'Add Subquery',
+      subqueryDepthLimit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
       and: 'AND',
       canSetDefaultOrg: true,
       clearAllFields: 'Clear All',

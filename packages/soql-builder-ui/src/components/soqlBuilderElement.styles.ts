@@ -164,11 +164,22 @@ export const soqlBuilderElementStyles = css`
     font-size: 0.92em;
   }
 
+  soql-builder-fields .validation-error {
+    color: var(--vscode-inputValidation-errorForeground, var(--vscode-errorForeground, #f48771));
+    font-size: 0.92em;
+  }
+
   .field-actions {
     align-items: center;
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  soql-builder-fields vscode-multi-select,
+  soql-builder-from vscode-single-select {
+    max-inline-size: min(100%, 36rem);
+    width: fit-content;
   }
 
   label,
@@ -177,8 +188,8 @@ export const soqlBuilderElementStyles = css`
     padding-top: 4px;
   }
 
-  vscode-single-select,
-  vscode-multi-select {
+  soql-builder-where vscode-single-select,
+  soql-builder-where vscode-multi-select {
     width: 100%;
   }
 

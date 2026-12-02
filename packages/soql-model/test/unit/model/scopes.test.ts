@@ -213,6 +213,37 @@ describe('SoqlScopes', () => {
     expect(SoqlScopes.appendSubquery(query, semiJoinAddress, 'Cases')).toBeUndefined();
   });
 
+  it('allows four nested subqueries below the root but not a fifth', () => {
+    const query = deserialize(
+      'SELECT Id, (SELECT Id, (SELECT Id, (SELECT Id FROM Cases) FROM Contacts) FROM Accounts) FROM Account',
+      {
+        preserveNestedSelectExpressions: true
+      }
+    );
+    const thirdNestedAddress = [
+      { clause: 'select' as const },
+      { selectItem: 1 },
+      { subquery: true },
+      { clause: 'select' as const },
+      { selectItem: 1 },
+      { subquery: true },
+      { clause: 'select' as const },
+      { selectItem: 1 },
+      { subquery: true }
+    ];
+    expect(SoqlScopes.canAppendSubquery(query, [])).toBe(true);
+    expect(SoqlScopes.canAppendSubquery(query, thirdNestedAddress)).toBe(true);
+    const withFourthNestedSubquery = SoqlScopes.appendSubquery(query, thirdNestedAddress, 'CaseComments');
+    const fourthNestedAddress = [
+      ...thirdNestedAddress,
+      { clause: 'select' as const },
+      { selectItem: 1 },
+      { subquery: true }
+    ];
+    expect(SoqlScopes.canAppendSubquery(withFourthNestedSubquery!, fourthNestedAddress)).toBe(false);
+    expect(SoqlScopes.appendSubquery(withFourthNestedSubquery!, fourthNestedAddress, 'FeedComments')).toBeUndefined();
+  });
+
   it('replaces FROM at a nested query scope without changing its other clauses', () => {
     const query = deserialize('SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account', {
       preserveNestedSelectExpressions: true
