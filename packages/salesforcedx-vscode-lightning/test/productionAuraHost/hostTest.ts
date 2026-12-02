@@ -343,6 +343,32 @@ const verifyQaRegressions = Effect.fn('productionAuraHost.verifyQaRegressions')(
         );
         yield* awaitDiagnostics(document, diagnostics => !diagnostics.some(eventError));
         checks.schemaRepresentativeValuesAccepted = true;
+        yield* Effect.forEach(
+          [
+            ['integerFraction', '<lightning:layoutItem size="1.5"/>', '1.5'],
+            ['integerRange', '<lightning:layoutItem size="13"/>', '13'],
+            ['booleanLiteral', '<lightning:button disabled="6"/>', '6'],
+            ['attributeAccess', '<aura:attribute name="entry" type="String" access="corgi"/>', 'corgi'],
+            ['integerArray', '<aura:attribute name="entries" type="Integer[]" default="[\'oops\']"/>', "['oops']"]
+          ],
+          ([name, content, invalid]) =>
+            Effect.gen(function* () {
+              yield* replaceDocument(document, `<aura:component>${content}</aura:component>`);
+              yield* awaitDiagnostics(document, diagnostics =>
+                diagnostics.some(item => eventError(item) && document.getText(item.range) === invalid)
+              );
+              checks[`${name}Rejected`] = true;
+              yield* replaceDocument(document, '<aura:component/>');
+              yield* awaitDiagnostics(document, diagnostics => !diagnostics.some(eventError));
+              checks[`${name}CorrectionClears`] = true;
+            })
+        );
+        yield* replaceDocument(
+          document,
+          '<aura:component><lightning:formattedNumber style="percent-fixed"/><lightning:dualListbox messageWhenValueMissing="Choose an entry"/><lightning:formattedPhone value="+14255550155"/><lightning:layoutItem><aura:set attribute="size">6</aura:set></lightning:layoutItem></aura:component>'
+        );
+        yield* awaitDiagnostics(document, diagnostics => !diagnostics.some(eventError));
+        checks.catalogCorrectedVendorTypesAccepted = true;
       }),
     () => replaceDocument(document, originalMarkup).pipe(Effect.orDie)
   );
@@ -984,7 +1010,7 @@ export const run = () =>
     results.standardAttributeMetadata = yield* requestLanguageFeatures(markup, '<aura:attribute na');
     checks.standardAttributeMetadata =
       results.standardAttributeMetadata.hover?.some(hover =>
-        hover.contents.some(text => text.includes('String') && text.includes('Required. The name of the attribute.'))
+        hover.contents.some(text => text.includes('String') && text.includes('pinned framework attribute-name grammar'))
       ) ?? false;
     if (AURA_LWC) {
       yield* Effect.tryPromise(() => vscode.extensions.getExtension('salesforce.salesforcedx-vscode-lwc')!.activate());

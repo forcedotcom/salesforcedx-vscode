@@ -10,6 +10,7 @@ import { attributeValueRule } from '../src/attributeValueSchemas';
 import { auraAttributeValues, markupDiagnostics } from '../src/markupDiagnostics';
 import standard from '../src/resources/aura-standard.json';
 import system from '../src/resources/transformed-aura-system.json';
+import { catalogExampleContext } from './catalogExampleContext';
 
 const html = getLanguageService();
 const document = (text: string) => TextDocument.create('memfs://host/Test.cmp', 'aura', 1, text);
@@ -98,19 +99,30 @@ describe('catalog-declared Aura boolean attributes', () => {
   const booleans = Object.entries({ ...standard, ...system }).flatMap(([tag, info]) =>
     info.attributes
       .filter(attribute => attribute.type.toLowerCase() === 'boolean')
+      .filter(
+        attribute =>
+          tag !== 'lightning:dualListbox' ||
+          !['messageWhenRangeOverflow', 'messageWhenRangeUnderflow', 'messageWhenValueMissing'].includes(attribute.name)
+      )
       .map(attribute => ({ tag, attribute: attribute.name }))
   );
   it('covers every declared scalar boolean, including system metadata', () => {
-    expect(booleans).toHaveLength(194);
+    expect(booleans).toHaveLength(191);
     booleans.forEach(({ tag, attribute }) => {
       const rule = attributeValueRule(tag, attribute);
       expect(rule).toBeDefined();
       expect(auraAttributeValues(tag, attribute).map(value => value.name)).toEqual(['true', 'false']);
       expect(rule?.documentation).toContain('Allowed values: `true`, `false`.');
       ['true', 'false', 'TRUE', 'False', 'tru&#101;'].forEach(value =>
-        expect(markupDiagnostics(html)(document(`<${tag} ${attribute}="${value}"/>`))).toEqual([])
+        expect(
+          markupDiagnostics(html)(
+            document(`<${tag} ${attribute}="${value}" ${catalogExampleContext(tag, attribute, value)}/>`)
+          )
+        ).toEqual([])
       );
-      expect(markupDiagnostics(html)(document(`<${tag} ${attribute}="6"/>`))).toHaveLength(1);
+      expect(
+        markupDiagnostics(html)(document(`<${tag} ${attribute}="6" ${catalogExampleContext(tag, attribute, '6')}/>`))
+      ).toHaveLength(1);
     });
   });
   it.each([

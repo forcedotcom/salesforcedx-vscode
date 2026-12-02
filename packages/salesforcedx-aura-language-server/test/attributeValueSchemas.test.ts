@@ -13,6 +13,7 @@ import { attributeEnums, attributeValueRule, attributeValueRules } from '../src/
 import { auraAttributeValues, markupDiagnostics } from '../src/markupDiagnostics';
 import standard from '../src/resources/aura-standard.json';
 import system from '../src/resources/transformed-aura-system.json';
+import { catalogExampleContext } from './catalogExampleContext';
 
 const catalogs = { ...standard, ...system };
 const html = getLanguageService();
@@ -21,28 +22,13 @@ const document = (text: string) => TextDocument.create('memfs://host/Test.cmp', 
 // These properties mention finite-looking choices but are not closed scalar strings.
 // Targets deliberately remain open: HTML also accepts a user-defined browsing-context name.
 const exclusions = new Map([
-  ...['button', 'buttonIcon'].flatMap(name =>
-    ['ariaAtomic', 'ariaExpanded'].map(
-      attribute =>
-        [
-          `lightning:${name}.${attribute}`,
-          'String-valued ARIA tokens, not catalog-typed Boolean attributes; not implicitly retyped by primitive boolean validation.'
-        ] as const
-    )
-  ),
   [
     'forceChatter:fullFeed.type',
     'The catalog says include; service-dependent feed strategies are not proven exhaustive.'
   ],
   ['forceChatter:feed.type', 'The catalog says include; service-dependent feed strategies are not proven exhaustive.'],
   ['forceChatter:feed.feedDesign', 'The catalog says include; the published list is not proven exhaustive.'],
-  [
-    'lightning:avatar.variant',
-    'The word empty is ambiguous between absence and a literal; retain documentation until runtime semantics are verified.'
-  ],
   ['lightning:dynamicIcon.option', 'Conditional on icon type; no exhaustive options for ellie or waffle.'],
-  ['clients:hasItemContext.mode', 'Read-only framework-provided context, not a configurable markup enum.'],
-  ['clients:hasItemContext.source', 'Read-only framework-provided context, not a configurable markup enum.'],
   ['lightningcommunity:deflectionSignal.sourceType', 'Mentions supported types but never enumerates them.'],
   ['force:navigateToSObject.slideDevName', 'Only the default slides are listed, not an exhaustive set.'],
   ['lightning:combobox.dropdownAlignment', 'Documents selected alignments but does not establish an exhaustive set.'],
@@ -50,29 +36,10 @@ const exclusions = new Map([
     'lightning:messageChannel.scope',
     'APPLICATION is documented but active-area behavior has no proven literal spelling.'
   ],
-  ['lightning:inputRichText.formats', 'Array of formats with computed defaults; not a closed scalar.'],
-  ['lightning:inputRichText.disabledCategories', 'Comma-separated categories, not a closed scalar.'],
-  ['forceCommunity:routeLink.routeInput', 'Object of dynamic parameters, not a scalar.'],
-  [
-    'lightning:flexipageRegionInfo.width',
-    'Framework-provided information, not configurable; published capitalization differs.'
-  ],
   ['force:canvasApp.scrolling', 'No exhaustive Aura-specific list; do not import Visualforce scrolling values.'],
   ['aura:attribute.type', 'Accepts custom Apex, collection and component types, not a closed scalar.'],
-  ['ui:actionMenuItem.type', 'Also accepts arbitrary namespaced component descriptors.'],
-  ['ui:menuItem.type', 'Also accepts arbitrary namespaced component descriptors.'],
-  ['ui:radioMenuItem.type', 'Also accepts arbitrary namespaced component descriptors.'],
-  ['ui:checkboxMenuItem.type', 'Also accepts arbitrary namespaced component descriptors.'],
-  ['lightning:layoutItem.flexibility', 'Comma-separated combinations, not a scalar enum.'],
-  ['lightning:inputName.fieldsToDisplay', 'Array of field names, not a scalar enum.'],
-  ['lightning:availableForFlowScreens.availableActions', 'Read-only action array, not a scalar enum.'],
-  ['lightning:formattedNumber.currencyCode', 'Open external ISO 4217 vocabulary; catalog values are examples.'],
-  ['lightning:formattedNumber.maximumSignificantDigits', 'Numeric range, not a string enum.'],
-  ['lightning:formattedNumber.minimumIntegerDigits', 'Numeric range, not a string enum.'],
-  ['lightning:formattedNumber.minimumSignificantDigits', 'Numeric range, not a string enum.'],
   ['ui:outputURL.target', 'HTML target also supports arbitrary window names.'],
-  ['lightning:formattedUrl.target', 'HTML target also supports arbitrary window names.'],
-  ['aura:dependency.type', 'Comma-separated resource types and wildcard; most-common list is explicitly open.']
+  ['lightning:formattedUrl.target', 'HTML target also supports arbitrary window names.']
 ]);
 
 describe('curated Aura attribute schemas', () => {
@@ -91,9 +58,9 @@ describe('curated Aura attribute schemas', () => {
     const modeled = new Set(attributeValueRules.map(rule => `${rule.tag}.${rule.attribute}`));
     expect(candidates.filter(key => !modeled.has(key) && !exclusions.has(key))).toEqual([]);
     expect(candidates).toHaveLength(128);
-    expect(attributeEnums).toHaveLength(98);
-    expect(modeled.size).toBe(298);
-    expect(exclusions.size).toBe(35);
+    expect(attributeEnums).toHaveLength(101);
+    expect(modeled.size).toBe(483);
+    expect(exclusions.size).toBe(12);
     const catalogKeys = new Set(
       Object.entries(catalogs).flatMap(([tag, metadata]) =>
         metadata.attributes.map(attribute => `${tag}.${attribute.name}`)
@@ -122,13 +89,19 @@ describe('curated Aura attribute schemas', () => {
       rule.values.forEach(value => {
         expect(rule.isValid(value)).toBe(true);
         expect(rule.documentation).toContain(`\`${value}\``);
-        expect(markupDiagnostics(html)(document(`<${rule.tag} ${rule.attribute}="${value}"/>`))).toEqual([]);
+        expect(
+          markupDiagnostics(html)(
+            document(
+              `<${rule.tag} ${rule.attribute}="${value}" ${catalogExampleContext(rule.tag, rule.attribute, value)}/>`
+            )
+          )
+        ).toEqual([]);
       });
       Option.map(AST.getDefaultAnnotation(rule.schema.ast), value => {
         expect(rule.isValid(value)).toBe(true);
         expect(rule.documentation).toContain(`Default: \`${String(value)}\`.`);
       });
-      const text = `😀\r\n<${rule.tag} ${rule.attribute}='invalidEnumValue'/>`;
+      const text = `😀\r\n<${rule.tag} ${rule.attribute}='invalidEnumValue' ${catalogExampleContext(rule.tag, rule.attribute, 'invalidEnumValue')}/>`;
       const doc = document(text);
       expect(markupDiagnostics(html)(doc)).toMatchObject([
         {

@@ -8,6 +8,7 @@ import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Queue from 'effect/Queue';
+import * as Ref from 'effect/Ref';
 import * as Runtime from 'effect/Runtime';
 import * as Schema from 'effect/Schema';
 import { PassThrough } from 'node:stream';
@@ -25,6 +26,7 @@ import {
   DidChangeTextDocumentNotification,
   DidCloseTextDocumentNotification,
   DidChangeWatchedFilesNotification,
+  FileChangeType,
   DidChangeWorkspaceFoldersNotification,
   DidChangeConfigurationNotification,
   PublishDiagnosticsNotification,
@@ -873,6 +875,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
                 attribute: 'access',
                 invalid: 'corgi',
                 valid: 'public',
+                documentation: 'Allowed values:',
                 values: ['global', 'internal', 'privileged', 'public']
               },
               {
@@ -880,10 +883,30 @@ describe('Aura markup over real JSON-RPC streams', () => {
                 attribute: 'multipleRows',
                 invalid: '6',
                 valid: 'true',
+                documentation: 'Allowed values:',
                 values: ['true', 'false']
+              },
+              {
+                tag: 'lightning:layoutItem',
+                attribute: 'size',
+                invalid: '13',
+                valid: '12',
+                documentation: 'An integer from 1 through 12',
+                values: []
+              },
+              {
+                tag: 'lightning:layoutItem',
+                attribute: 'flexibility',
+                invalid: 'corgi',
+                valid: 'auto, no-shrink',
+                documentation: 'Allowed values:',
+                values: ['auto', 'shrink', 'no-shrink', 'grow', 'no-grow', 'no-flex']
               }
             ],
-            Effect.fn('Test.typedAttributePresentation')(function* ({ tag, attribute, invalid, valid, values }, index) {
+            Effect.fn('Test.typedAttributePresentation')(function* (
+              { tag, attribute, invalid, valid, values, documentation },
+              index
+            ) {
               const uri = componentUri.replace('.cmp', `Typed${index}.cmp`);
               const text = `<${tag} ${attribute}="${invalid}"/>`;
               const doc = TextDocument.create(uri, 'aura', 1, text);
@@ -910,7 +933,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
                     })
                   );
                   const serialized = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
-                  expect(serialized).toContain('Allowed values:');
+                  expect(serialized).toContain(documentation);
                   values.forEach(value => expect(serialized).toContain(value));
                 })
               );
@@ -935,6 +958,322 @@ describe('Aura markup over real JSON-RPC streams', () => {
         })
       )
     ));
+
+  it('corrects proven vendor types in LSP hover and validation, preserving free-form messages and phone numbers', () =>
+    Effect.runPromise(
+      withServer()(
+        Effect.fn('Test.correctedMetadata')(function* (server) {
+          yield* start(server);
+          yield* Effect.forEach(
+            [
+              ['lightning:dualListbox', 'messageWhenRangeOverflow', 'Choose fewer options.'],
+              ['lightning:dualListbox', 'messageWhenRangeUnderflow', 'Choose more options.'],
+              ['lightning:dualListbox', 'messageWhenValueMissing', 'Choose something.'],
+              ['lightning:formattedPhone', 'value', '+1 (425) 555-0155 ext 3']
+            ],
+            Effect.fn('Test.correctedAttribute')(function* ([tag, attribute, value], index) {
+              const uri = componentUri.replace('.cmp', `Correction${index}.cmp`);
+              const text = `<${tag} ${attribute}="${value}"/>`;
+              yield* open(server.client, uri, text);
+              expect(yield* Queue.take(server.diagnostics)).toMatchObject({ diagnostics: [] });
+              const hover = yield* Effect.promise(() =>
+                server.client.sendRequest(HoverRequest.type, {
+                  textDocument: { uri },
+                  position: { line: 0, character: text.indexOf(attribute) + 1 }
+                })
+              );
+              const serialized = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
+              expect(serialized).toContain('*string*');
+              expect(serialized).toContain('type corrected');
+            })
+          );
+        })
+      )
+    ));
+
+  it('checks aura:set values against a custom component declaration already indexed from the workspace', () =>
+    Effect.runPromise(
+      withServer(
+        new Map([
+          ...initialFiles(),
+          [
+            `${namespaceRoot}/main/default/aura/Numeric/Numeric.cmp`,
+            '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>'
+          ]
+        ])
+      )(
+        Effect.fn('Test.localSetType')(function* (server) {
+          yield* start(server);
+          yield* open(
+            server.client,
+            componentUri,
+            '<aura:component><c:Numeric><aura:set attribute="count" value="1.5"/></c:Numeric></aura:component>'
+          );
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({
+            diagnostics: [expect.objectContaining({ source: 'Aura', severity: 1 })]
+          });
+        })
+      )
+    ));
+
+  it('revalidates unchanged open consumers when an open declaration changes Integer -> String -> Integer', () =>
+    Effect.runPromise(
+      withServer(
+        new Map([
+          ...initialFiles(),
+          [
+            `${namespaceRoot}/main/default/aura/Numeric/Numeric.cmp`,
+            '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>'
+          ]
+        ])
+      )(
+        Effect.fn('Test.consumerTypeInvalidation')(function* (server) {
+          yield* start(server);
+          const declaration = `${namespaceRoot}/main/default/aura/Numeric/Numeric.cmp`;
+          yield* open(server.client, componentUri, '<c:Numeric count="plain text"/>');
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({
+            uri: componentUri,
+            version: 1,
+            diagnostics: [expect.anything()]
+          });
+          yield* open(
+            server.client,
+            declaration,
+            '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>'
+          );
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({ uri: declaration });
+          yield* Effect.forEach(
+            ['String', 'Integer'],
+            Effect.fn('Test.changeDeclarationType')(function* (type, index) {
+              yield* Effect.promise(() =>
+                server.client.sendNotification(DidChangeTextDocumentNotification.type, {
+                  textDocument: { uri: declaration, version: index + 2 },
+                  contentChanges: [
+                    { text: `<aura:component><aura:attribute name="count" type="${type}"/></aura:component>` }
+                  ]
+                })
+              );
+              const consumer = yield* Queue.take(server.diagnostics).pipe(
+                Effect.repeat({ until: params => params.uri === componentUri })
+              );
+              expect(consumer.version).toBe(1);
+              expect(consumer.diagnostics).toHaveLength(type === 'String' ? 0 : 1);
+            })
+          );
+        })
+      )
+    ));
+
+  it('revalidates open consumers for watched closed-definition changes, deletion and namespace removal', () => {
+    const declaration = `${namespaceRoot}/main/default/aura/Numeric/Numeric.cmp`;
+    const files = new Map([
+      ...initialFiles(),
+      [declaration, '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>']
+    ]);
+    return Effect.runPromise(
+      withServer(files)(
+        Effect.fn('Test.watchedConsumerInvalidation')(function* (server) {
+          yield* start(server);
+          yield* open(server.client, componentUri, '<c:Numeric count="plain text"/>');
+          expect((yield* Queue.take(server.diagnostics)).diagnostics).toHaveLength(1);
+          files.set(declaration, '<aura:component><aura:attribute name="count" type="String"/></aura:component>');
+          yield* Effect.promise(() =>
+            server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
+              changes: [{ uri: declaration, type: FileChangeType.Changed }]
+            })
+          );
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({
+            uri: componentUri,
+            version: 1,
+            diagnostics: []
+          });
+          files.set(declaration, '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>');
+          yield* Effect.promise(() =>
+            server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
+              changes: [{ uri: declaration, type: FileChangeType.Changed }]
+            })
+          );
+          expect((yield* Queue.take(server.diagnostics)).diagnostics).toHaveLength(1);
+          files.delete(declaration);
+          yield* Effect.promise(() =>
+            server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
+              changes: [{ uri: declaration, type: FileChangeType.Deleted }]
+            })
+          );
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({
+            uri: componentUri,
+            version: 1,
+            diagnostics: []
+          });
+          files.set(declaration, '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>');
+          yield* Effect.promise(() =>
+            server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
+              changes: [{ uri: declaration, type: FileChangeType.Created }]
+            })
+          );
+          expect((yield* Queue.take(server.diagnostics)).diagnostics).toHaveLength(1);
+          yield* Effect.promise(() =>
+            server.client.sendNotification(DidChangeConfigurationNotification.type, {
+              settings: { auraNamespaceRoots: [] }
+            })
+          );
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({
+            uri: componentUri,
+            version: 1,
+            diagnostics: []
+          });
+        })
+      )
+    );
+  });
+
+  it('cancels a stale consumer batch while scoped settings await and a newer declaration event is queued', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const runtime = yield* Effect.runtime();
+        const declaration = `${namespaceRoot}/main/default/aura/Numeric/Numeric.cmp`;
+        const files = new Map([
+          ...initialFiles(),
+          [declaration, '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>']
+        ]);
+        yield* withServer(
+          files,
+          configuration,
+          () => Effect.void,
+          () => Runtime.runPromise(runtime)(Deferred.await(release).pipe(Effect.as([])))
+        )(
+          Effect.fn('Test.staleConsumerBatch')(function* (server) {
+            yield* start(server);
+            yield* open(server.client, componentUri, '<c:Numeric count="plain text"/>');
+            yield* Queue.take(server.settingsRequests);
+            files.set(declaration, '<aura:component><aura:attribute name="count" type="String"/></aura:component>');
+            yield* Effect.promise(() =>
+              server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
+                changes: [{ uri: declaration, type: FileChangeType.Changed }]
+              })
+            );
+            // A request barrier proves the newer notification bumped the epoch before the old client response is released.
+            yield* Effect.promise(() => server.client.sendRequest('test/barrier'));
+            yield* Deferred.succeed(release, undefined);
+            expect(yield* Queue.take(server.diagnostics)).toMatchObject({
+              uri: componentUri,
+              version: 1,
+              diagnostics: []
+            });
+          })
+        );
+      })
+    ));
+
+  it.each(['open', 'rapid-edit', 'save', 'close', 'watched-delete', 'component-reversal'] as const)(
+    'does not strand consumer diagnostics when %s occurs during a declaration revalidation response',
+    action =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const release = yield* Deferred.make<void>();
+          const waiting = yield* Deferred.make<void>();
+          const hold = yield* Ref.make(false);
+          const runtime = yield* Effect.runtime();
+          const declaration = `${namespaceRoot}/main/default/aura/Numeric/Numeric.cmp`;
+          const design = componentUri.replace('.cmp', '.design');
+          const integer = '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>';
+          const files = new Map([...initialFiles(), [declaration, integer]]);
+          yield* withServer(
+            files,
+            configuration,
+            () => Effect.void,
+            items =>
+              Runtime.runPromise(runtime)(
+                Ref.get(hold).pipe(
+                  Effect.flatMap(block =>
+                    block && items.some(item => item.scopeUri === componentUri)
+                      ? Deferred.succeed(waiting, undefined).pipe(
+                          Effect.zipRight(Deferred.await(release)),
+                          Effect.as([])
+                        )
+                      : Effect.succeed([])
+                  )
+                )
+              )
+          )(
+            Effect.fn('Test.unrelatedDocumentDuringTypeBatch')(function* (server) {
+              yield* start(server);
+              yield* open(server.client, componentUri, '<c:Numeric count="plain text"/>');
+              expect((yield* Queue.take(server.diagnostics)).diagnostics).toHaveLength(1);
+              yield* open(server.client, declaration, integer);
+              expect(yield* Queue.take(server.diagnostics)).toMatchObject({ uri: declaration });
+              if (action !== 'open') {
+                yield* open(server.client, design, '<design:component/>');
+                expect(yield* Queue.take(server.diagnostics)).toMatchObject({ uri: design });
+              }
+              yield* Ref.set(hold, true);
+              yield* Effect.promise(() =>
+                server.client.sendNotification(DidChangeTextDocumentNotification.type, {
+                  textDocument: { uri: declaration, version: 2 },
+                  contentChanges: [{ text: integer.replace('Integer', 'String') }]
+                })
+              );
+              yield* Deferred.await(waiting);
+              if (action === 'open') yield* open(server.client, design, '<design:component/>');
+              if (action === 'rapid-edit')
+                yield* Effect.forEach([2, 3, 4, 5, 6, 7, 8], version =>
+                  Effect.promise(() =>
+                    server.client.sendNotification(DidChangeTextDocumentNotification.type, {
+                      textDocument: { uri: design, version },
+                      contentChanges: [{ text: `<design:component description="${version}"/>` }]
+                    })
+                  )
+                );
+              if (action === 'save')
+                yield* Effect.promise(() =>
+                  server.client.sendNotification('textDocument/didSave', { textDocument: { uri: design } })
+                );
+              if (action === 'close')
+                yield* Effect.promise(() =>
+                  server.client.sendNotification(DidCloseTextDocumentNotification.type, {
+                    textDocument: { uri: design }
+                  })
+                );
+              if (action === 'watched-delete')
+                yield* Effect.promise(() =>
+                  server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
+                    changes: [{ uri: design, type: FileChangeType.Deleted }]
+                  })
+                );
+              if (action === 'component-reversal')
+                yield* Effect.promise(() =>
+                  server.client.sendNotification(DidChangeTextDocumentNotification.type, {
+                    textDocument: { uri: declaration, version: 3 },
+                    contentChanges: [{ text: integer }]
+                  })
+                );
+              yield* Effect.promise(() => server.client.sendRequest('test/barrier'));
+              yield* Ref.set(hold, false);
+              yield* Deferred.succeed(release, undefined);
+              if (action === 'component-reversal') {
+                const staleClear = yield* Ref.make(false);
+                yield* Queue.take(server.diagnostics).pipe(
+                  Effect.tap(params =>
+                    params.uri === componentUri && params.diagnostics.length === 0
+                      ? Ref.set(staleClear, true)
+                      : Effect.void
+                  ),
+                  Effect.repeat({ until: params => params.uri === declaration && params.version === 3 })
+                );
+                expect(yield* Ref.get(staleClear)).toBe(false);
+              } else {
+                expect(
+                  yield* Queue.take(server.diagnostics).pipe(
+                    Effect.repeat({ until: params => params.uri === componentUri })
+                  )
+                ).toMatchObject({ uri: componentUri, version: 1, diagnostics: [] });
+              }
+            })
+          );
+        })
+      )
+  );
 
   it('validates native HTML CSS with UTF16/CRLF ranges, not component style attributes, entities, or Aura bindings', () =>
     Effect.runPromise(

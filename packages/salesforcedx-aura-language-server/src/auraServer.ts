@@ -45,8 +45,9 @@ import {
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI, Utils } from 'vscode-uri';
+import { attributeCatalog } from './attributeCatalog';
 import { decodeAttributeInfo, decodeTagInfo, tagDocumentation, type TagInfo } from './attributeInfo';
-import { attributeValueDocumentation } from './attributeValueSchemas';
+import { attributeValueDocumentation, declaredAttributeLiteralRule } from './attributeValueSchemas';
 import {
   auraReferenceAt,
   containsUri,
@@ -60,7 +61,6 @@ import { cssInMarkup } from './cssInMarkup';
 import { HTML_AUTO_INSERT_REQUEST, type HtmlAutoInsertParams } from './htmlAutoInsert';
 import { auraAttributeValues, markupDiagnostics } from './markupDiagnostics';
 import { decodeMarkupSettings, defaultMarkupSettings } from './markupSettings';
-import standard from './resources/aura-standard.json';
 import system from './resources/transformed-aura-system.json';
 
 class WorkspaceReadError extends Schema.TaggedError<WorkspaceReadError>()('WorkspaceReadError', {
@@ -105,7 +105,7 @@ const auraAttributeNameLocation =
   };
 const componentMarkupFile = (uri: string): boolean => /\.(cmp|app|evt|intf)$/i.test(URI.parse(uri).path);
 const markupFile = (uri: string): boolean => /\.(cmp|app|evt|intf|design|auradoc|tokens)$/i.test(URI.parse(uri).path);
-const staticTags = { ...standard, ...system };
+const staticTags = attributeCatalog;
 const builtinTags = HashMap.fromIterable<string, TagInfo>(
   Object.entries(staticTags).map(([name, tag]) => [
     name,
@@ -140,6 +140,7 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
         const documents = new TextDocuments(TextDocument);
         const html = getLanguageService();
         const scopedSettingsSupported = yield* Ref.make(false);
+        const publishedDiagnostics = yield* Ref.make(HashMap.empty<string, string>());
         const markupIndex = yield* Ref.make({
           customTagsByUri: HashMap.empty<string, CustomTag>(),
           workspaceDocumentsByUri: HashMap.empty<string, TextDocument>(),
@@ -292,7 +293,13 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
                 decodeAttributeInfo({
                   name: unquote(node.attributes?.name),
                   type: unquote(node.attributes?.type),
-                  documentation: unquote(node.attributes?.description),
+                  documentation: [
+                    unquote(node.attributes?.description),
+                    declaredAttributeLiteralRule(unquote(node.attributes?.type))(name, unquote(node.attributes?.name))
+                      ?.documentation
+                  ]
+                    .filter(Schema.is(Schema.NonEmptyString))
+                    .join('\n\n'),
                   location: auraAttributeNameLocation(html)(doc)(node)
                 })
               )
@@ -393,7 +400,10 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
           );
           return (yield* Ref.get(markupIndex)).revision === revision;
         });
-        const refresh = index().pipe(Effect.repeat({ until: settled => settled }), Effect.asVoid);
+        const refresh = index().pipe(
+          Effect.repeat({ until: settled => settled }),
+          Effect.zipRight(Effect.suspend(() => revalidateOpenDiagnostics()))
+        );
         const tagsForDocument = (snapshot: Effect.Effect.Success<typeof readIndex>) => (uri: string) => {
           const tags = configuredTags(snapshot).pipe(HashMap.values, Array.fromIterable);
           return HashMap.union(
@@ -432,7 +442,19 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
                 })),
               provideAttributes: tag =>
                 provider.provideTags().find(item => item.name.toLowerCase() === tag.toLowerCase())?.attributes ?? [],
-              provideValues: auraAttributeValues
+              provideValues: (tag, attribute) => {
+                const values = auraAttributeValues(tag, attribute);
+                return values.length > 0
+                  ? values
+                  : HashMap.get(tags, tag).pipe(
+                      Option.flatMap(info =>
+                        Option.fromNullable(info.attributes.find(item => item.name === attribute)?.type)
+                      ),
+                      Option.flatMap(type => Option.fromNullable(declaredAttributeLiteralRule(type)(tag, attribute))),
+                      Option.map(rule => rule.values.map(name => ({ name }))),
+                      Option.getOrElse(() => [])
+                    );
+              }
             };
             // Aura attributes (e.g. title) must win over HTML global attributes with the same name.
             html.setDataProviders(false, [provider, getDefaultHTMLDataProvider()]);
@@ -519,10 +541,12 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
             )
           )
         );
-        const filesChanged = (uris: readonly string[]) =>
+        // This epoch belongs to the component index/validation dependencies, not every document version.
+        // Non-component open/edit/close events have their own version guard and do not replace consumer batches.
+        const filesChanged = (uris: readonly string[], affectsIndex = uris.some(componentMarkupFile)) =>
           Ref.update(markupIndex, value => ({
             ...value,
-            revision: value.revision + 1,
+            revision: value.revision + (affectsIndex ? 1 : 0),
             generations: uris.reduce(
               (generations, uri) =>
                 HashMap.set(generations, uri, HashMap.get(generations, uri).pipe(Option.getOrElse(() => 0)) + 1),
@@ -530,7 +554,13 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
             )
           }));
         connection.onDidChangeWatchedFiles(params => {
-          runSync(filesChanged(params.changes.map(change => change.uri)));
+          // Every watched event schedules a complete refresh/revalidation, including directory deletion.
+          runSync(
+            filesChanged(
+              params.changes.map(change => change.uri),
+              true
+            )
+          );
           scheduleServerUpdate(refresh);
         });
         connection.onDidChangeConfiguration(params => {
@@ -546,42 +576,101 @@ class AuraMarkupServer extends Effect.Service<AuraMarkupServer>()(
             );
             return;
           }
-          documents.all().forEach(document => scheduleServerUpdate(publishDiagnostics(document)));
+          scheduleServerUpdate(revalidateOpenDiagnostics());
         });
-        const publishDiagnostics = (document: TextDocument) => {
+        const publishDiagnostics = (document: TextDocument, expectedRevision?: number) => {
           const version = document.version;
-          return Effect.suspend(() =>
-            documents.get(document.uri) !== document || document.version !== version
-              ? Effect.void
-              : documentSettings(document.uri).pipe(
-                  Effect.flatMap(settings =>
-                    Effect.suspend(() => {
-                      if (documents.get(document.uri) !== document || document.version !== version) return Effect.void;
-                      return Effect.promise(() =>
-                        connection.sendDiagnostics({
-                          uri: document.uri,
-                          version,
-                          diagnostics: markupFile(document.uri)
-                            ? [
-                                ...markupDiagnostics(html)(document),
-                                ...(settings.cssEnabled ? cssInMarkup(html)(document) : [])
-                              ]
-                            : []
-                        })
-                      );
-                    })
-                  )
-                )
+          return Ref.get(markupIndex).pipe(
+            Effect.flatMap(({ revision }) =>
+              Effect.suspend(() =>
+                documents.get(document.uri) !== document || document.version !== version
+                  ? Effect.void
+                  : documentSettings(document.uri).pipe(
+                      Effect.flatMap(settings =>
+                        Ref.get(markupIndex).pipe(
+                          Effect.flatMap(snapshot =>
+                            Effect.suspend(() => {
+                              if (
+                                snapshot.revision !== (expectedRevision ?? revision) ||
+                                documents.get(document.uri) !== document ||
+                                document.version !== version
+                              )
+                                return Effect.void;
+                              const tags = tagsForDocument(snapshot)(document.uri);
+                              const params = {
+                                uri: document.uri,
+                                version,
+                                diagnostics: markupFile(document.uri)
+                                  ? [
+                                      ...markupDiagnostics(html, (tag, attribute) =>
+                                        HashMap.get(tags, tag).pipe(
+                                          Option.flatMap(info =>
+                                            Option.fromNullable(
+                                              info.attributes.find(item => item.name === attribute)?.type
+                                            )
+                                          ),
+                                          Option.getOrUndefined
+                                        )
+                                      )(document),
+                                      ...(settings.cssEnabled ? cssInMarkup(html)(document) : [])
+                                    ]
+                                  : []
+                              };
+                              // LSP diagnostics contain only protocol JSON values; serialization failure is a server defect.
+                              return Schema.encode(Schema.parseJson(Schema.Unknown))(params).pipe(
+                                Effect.orDie,
+                                Effect.flatMap(signature =>
+                                  Ref.get(publishedDiagnostics).pipe(
+                                    Effect.flatMap(previous =>
+                                      HashMap.get(previous, document.uri).pipe(Option.contains(signature))
+                                        ? Effect.void
+                                        : Effect.promise(() => connection.sendDiagnostics(params)).pipe(
+                                            Effect.tap(() =>
+                                              documents.get(document.uri) === document && document.version === version
+                                                ? Ref.update(publishedDiagnostics, cache =>
+                                                    HashMap.set(cache, document.uri, signature)
+                                                  )
+                                                : Effect.void
+                                            )
+                                          )
+                                    )
+                                  )
+                                )
+                              );
+                            })
+                          )
+                        )
+                      )
+                    )
+              )
+            )
           );
         };
+        // One batch per committed definition/index update, not one batch per indexed file or completion request.
+        // A newer event invalidates the entire batch while scoped settings are awaiting client responses.
+        const revalidateOpenDiagnostics = Effect.fn('Aura.revalidateOpenDiagnostics')(function* () {
+          const { revision } = yield* Ref.get(markupIndex);
+          yield* Effect.forEach(
+            documents.all().filter(document => markupFile(document.uri)),
+            document => publishDiagnostics(document, revision),
+            { discard: true }
+          );
+        });
         documents.onDidChangeContent(({ document }) => {
           runSync(filesChanged([document.uri]));
-          if (componentMarkupFile(document.uri)) scheduleServerUpdate(updateCustomTagFromDocument(document.uri));
-          scheduleServerUpdate(publishDiagnostics(document));
+          scheduleServerUpdate(
+            componentMarkupFile(document.uri)
+              ? updateCustomTagFromDocument(document.uri).pipe(Effect.zipRight(revalidateOpenDiagnostics()))
+              : publishDiagnostics(document)
+          );
         });
         documents.onDidClose(({ document }) => {
           runSync(filesChanged([document.uri]));
-          if (componentMarkupFile(document.uri)) scheduleServerUpdate(reloadClosedMarkupDocument(document.uri));
+          runSync(Ref.update(publishedDiagnostics, cache => HashMap.remove(cache, document.uri)));
+          if (componentMarkupFile(document.uri))
+            scheduleServerUpdate(
+              reloadClosedMarkupDocument(document.uri).pipe(Effect.zipRight(revalidateOpenDiagnostics()))
+            );
           scheduleServerUpdate(
             Effect.suspend(() =>
               isUndefined(documents.get(document.uri))

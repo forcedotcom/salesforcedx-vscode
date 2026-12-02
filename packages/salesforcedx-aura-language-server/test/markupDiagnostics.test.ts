@@ -72,7 +72,7 @@ describe('Aura literal validation', () => {
 
   it('uses the same public number styles for validation and completion, with exact case', () => {
     const values = auraAttributeValues('lightning:formattedNumber', 'style').map(item => item.name);
-    expect(values).toEqual(['decimal', 'currency', 'percent']);
+    expect(values).toEqual(['decimal', 'currency', 'percent', 'percent-fixed']);
     values.forEach(value =>
       expect(markupDiagnostics(html)(doc(`<lightning:formattedNumber style="${value}"/>`))).toEqual([])
     );

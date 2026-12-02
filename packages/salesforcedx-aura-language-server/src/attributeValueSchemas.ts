@@ -7,29 +7,51 @@
 import * as Either from 'effect/Either';
 import * as Option from 'effect/Option';
 import * as ParseResult from 'effect/ParseResult';
-import { isString } from 'effect/Predicate';
+import { isNotUndefined, isNumber, isString, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as AST from 'effect/SchemaAST';
-import standard from './resources/aura-standard.json';
-import system from './resources/transformed-aura-system.json';
+import { attributeCatalog } from './attributeCatalog';
+import { auraBasicArraySchema, auraLiteralSchema, structuredAttributeSchemas } from './auraLiteralSchemas';
+import { auraDateLiteral, isoDateTimeLiteral } from './dateAttributeSchemas';
+import { definitionNameSchemas } from './definitionNameSchemas';
+import {
+  auraResourceTypeChoices,
+  auraResourceTypesSchema,
+  auraTimeLiteral,
+  avatarVariant,
+  formattedAttributeSchemas
+} from './formattedAttributeSchemas';
+import { refineLiteralRelations } from './literalAttributeRelations';
+import { mapAttributeSchemas, mapMarkersLiteral } from './mapAttributeSchemas';
+import {
+  auraNumericLiteralSchemas,
+  finiteDecimalLiteral,
+  integerLiteral,
+  numericAttributeSchema,
+  stepLiteral
+} from './numericAttributeSchemas';
+import { selectOptionsSchemas, selectOptionValueSchema } from './selectOptionsSchemas';
+import { tableColumnsSchema } from './tableColumnSchemas';
 
-const attributeRule = <A, I, L extends readonly [string, ...string[]]>(
+export const attributeRule = (
   tag: string,
   attribute: string,
-  schema: Schema.Schema<A, I>,
-  choices: Schema.Literal<L>
+  schema: Schema.Schema.AnyNoContext,
+  choices?: { readonly literals: readonly string[] }
 ) => ({
   tag,
   attribute,
   schema,
-  values: choices.literals,
+  values: choices?.literals ?? [],
   isValid: (value: unknown) => Option.isSome(Schema.decodeUnknownOption(schema)(value)),
   error: (value: string) =>
     Schema.decodeUnknownEither(schema)(value).pipe(
       Either.getLeft,
       Option.map(error =>
         ParseResult.ArrayFormatter.formatErrorSync(error)
-          .map(issue => issue.message)
+          .map(issue =>
+            issue.path.length > 0 ? `${issue.path.map(String).join('.')}: ${issue.message}` : issue.message
+          )
           .join('; ')
       )
     ),
@@ -41,7 +63,7 @@ const attributeRule = <A, I, L extends readonly [string, ...string[]]>(
         : 'aura-attribute-value',
   documentation: [
     Option.getOrUndefined(AST.getDescriptionAnnotation(schema.ast)),
-    `Allowed values: ${choices.literals.map(value => `\`${value}\``).join(', ')}.`,
+    choices && `Allowed values: ${choices.literals.map(value => `\`${value}\``).join(', ')}.`,
     Option.map(AST.getDefaultAnnotation(schema.ast), value => `Default: \`${String(value)}\`.`).pipe(
       Option.getOrUndefined
     )
@@ -135,10 +157,32 @@ export const attributeEnums = [
     'inputName',
     'inputAddress',
     'select',
-    'combobox',
     'radioGroup',
     'textarea'
   ].map(name => enumeration(`lightning:${name}`, 'variant', standardFieldVariant)),
+  enumeration(
+    'lightning:combobox',
+    'variant',
+    Schema.Literal(...standardFieldVariant.literals, 'button').annotations({
+      default: 'standard',
+      description:
+        'Field label placement, or button appearance with support for option icons. The Aura combobox reference documents the button variant.'
+    })
+  ),
+  enumeration('lightning:avatar', 'variant', avatarVariant),
+  // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/clients-has-item-context.html
+  enumeration(
+    'clients:hasItemContext',
+    'mode',
+    Schema.Literal('view', 'edit').annotations({ description: 'Read-only item mode supplied by the mail integration.' })
+  ),
+  enumeration(
+    'clients:hasItemContext',
+    'source',
+    Schema.Literal('email', 'event').annotations({
+      description: 'Read-only email or appointment source supplied by the mail integration.'
+    })
+  ),
   enumeration(
     'lightning:inputField',
     'variant',
@@ -481,7 +525,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:formattedNumber',
     'style',
-    Schema.Literal('decimal', 'currency', 'percent').annotations({
+    Schema.Literal('decimal', 'currency', 'percent', 'percent-fixed').annotations({
       default: 'decimal',
       description: 'The number formatting style.'
     })
@@ -673,6 +717,62 @@ const accessSchema = <L extends readonly [string, ...string[]]>(choices: Schema.
     })
   );
 
+// Aura references explicitly show comma strings and quoted array literals. Never evaluate JavaScript.
+// https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-rich-text.html
+const listSchema =
+  (commaSeparated: boolean) =>
+  <L extends readonly [string, ...string[]]>(choices: Schema.Literal<L>) => {
+    const item = Schema.Trim.pipe(Schema.compose(choices));
+    return Schema.Union(
+      choices.pipe(Schema.Array, auraLiteralSchema),
+      commaSeparated ? Schema.split(',').pipe(Schema.compose(Schema.Array(item))) : item
+    ).annotations({
+      message: () => ({
+        message: `Expected a ${commaSeparated ? 'comma-separated list or ' : ''}quoted array of ${choices.literals.join(', ')}.`,
+        override: true
+      }),
+      description: 'A comma-separated list or a quoted array literal. Each item uses the documented vocabulary.'
+    });
+  };
+const flexibility = Schema.Literal('auto', 'shrink', 'no-shrink', 'grow', 'no-grow', 'no-flex');
+const richTextCategories = Schema.Literal(
+  'FORMAT_FONT',
+  'FORMAT_TEXT',
+  'FORMAT_BODY',
+  'ALIGN_TEXT',
+  'INSERT_CONTENT',
+  'REMOVE_FORMATTING'
+);
+const richTextFormats = Schema.Literal(
+  'font',
+  'size',
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'list',
+  'indent',
+  'align',
+  'link',
+  'image',
+  'clean',
+  'table',
+  'header',
+  'color',
+  'background',
+  'code',
+  'code-block',
+  'script',
+  'blockquote',
+  'direction'
+);
+const nameFields = Schema.Literal('firstName', 'salutation', 'lastName', 'middleName', 'informalName', 'suffix');
+// Current Aura guide corrects the old catalog's PREVIOUS label and includes RESUME.
+// https://developer.salesforce.com/docs/platform/aura-platform/guide/components-config-for-flow-screens-navigate-actions.html
+const flowActions = Schema.Literal('NEXT', 'BACK', 'PAUSE', 'RESUME', 'FINISH');
+// https://developer.salesforce.com/docs/platform/aura-platform/guide/components-config-for-app-builder-width-aware.html
+const regionWidths = Schema.Literal('SMALL', 'MEDIUM', 'LARGE', 'XLARGE');
+
 // Aura's StringToBooleanConverter uses Boolean.valueOf (case-insensitive true; everything else becomes false).
 // Diagnose noncanonical true/false strings rather than silently allowing typos/numbers that coerce to false.
 // Documented Boolean vocabulary: https://developer.salesforce.com/docs/atlas.en-us.lightning.meta/lightning/ref_attr_types_basic.htm
@@ -696,7 +796,79 @@ export const attributeValueRules = [
     attributeRule(`aura:${name}`, 'access', accessSchema(publicDefinitionScope), publicDefinitionScope)
   ),
   attributeRule('aura:application', 'access', accessSchema(applicationAccessChoices), applicationAccessChoices),
-  ...Object.entries({ ...standard, ...system }).flatMap(([tag, metadata]) =>
+  ...['button', 'buttonIcon'].flatMap(name =>
+    ['ariaAtomic', 'ariaExpanded'].map(attribute => {
+      // Native ARIA explicitly includes undefined for expanded (unlike Boolean or aria-atomic).
+      // https://www.w3.org/TR/wai-aria-1.2/#aria-expanded
+      const choices = Schema.Literal(
+        ...booleanChoices.literals,
+        ...(attribute === 'ariaExpanded' ? (['undefined'] as const) : [])
+      );
+      const description =
+        attribute === 'ariaExpanded'
+          ? 'Indicates whether a controlled grouping element is expanded or collapsed. The native ARIA undefined state means this element does not control an expandable group.'
+          : 'Indicates whether assistive technology presents the entire changed region or only the updated parts.';
+      return attributeRule(
+        `lightning:${name}`,
+        attribute,
+        Schema.Lowercase.pipe(Schema.compose(choices)).annotations({ description }),
+        choices
+      );
+    })
+  ),
+  attributeRule('lightning:layoutItem', 'flexibility', listSchema(true)(flexibility), flexibility),
+  attributeRule(
+    'lightning:inputRichText',
+    'disabledCategories',
+    listSchema(true)(richTextCategories),
+    richTextCategories
+  ),
+  attributeRule('lightning:inputRichText', 'formats', listSchema(false)(richTextFormats), richTextFormats),
+  attributeRule('lightning:inputName', 'fieldsToDisplay', listSchema(false)(nameFields), nameFields),
+  attributeRule('lightning:availableForFlowScreens', 'availableActions', listSchema(true)(flowActions), flowActions),
+  attributeRule(
+    'lightning:flexipageRegionInfo',
+    'width',
+    Schema.Uppercase.pipe(Schema.compose(regionWidths)).annotations({
+      description:
+        'Read-only region width. Current Aura documentation includes Xlarge and uses both title-case descriptions and uppercase examples; both are accepted.'
+    }),
+    regionWidths
+  ),
+  ...formattedAttributeSchemas.map(item =>
+    attributeRule(item.tag, item.attribute, item.schema, 'choices' in item ? item.choices : undefined)
+  ),
+  ...definitionNameSchemas.map(({ tag, attribute, schema }) => attributeRule(tag, attribute, schema)),
+  attributeRule(
+    'lightning:openFiles',
+    'recordIds',
+    auraBasicArraySchema(Schema.String).pipe(
+      Schema.minItems(1, {
+        message: () => 'recordIds must contain at least one record ID.'
+      })
+    )
+  ),
+  ...structuredAttributeSchemas.map(({ tag, attribute, schema }) => attributeRule(tag, attribute, schema)),
+  ...mapAttributeSchemas.map(({ tag, attribute, schema }) => attributeRule(tag, attribute, schema)),
+  ...selectOptionsSchemas.map(({ tag, attribute, schema }) => attributeRule(tag, attribute, schema)),
+  ...['lightning:datatable', 'lightning:treeGrid'].map(tag =>
+    attributeRule(
+      tag,
+      'columns',
+      tableColumnsSchema(
+        (component, attribute, value, literals) =>
+          attributeValueRule(component, attribute, literals)?.error(value) ?? Option.none()
+      )(tag)
+    )
+  ),
+  attributeRule('aura:dependency', 'type', auraResourceTypesSchema, auraResourceTypeChoices),
+  ...Object.entries(attributeCatalog).flatMap(([tag, metadata]) =>
+    metadata.attributes.flatMap(attribute => {
+      const schema = attribute.type.toLowerCase() === 'date' ? auraDateLiteral : numericAttributeSchema(tag, attribute);
+      return isNotUndefined(schema) ? [attributeRule(tag, attribute.name, schema)] : [];
+    })
+  ),
+  ...Object.entries(attributeCatalog).flatMap(([tag, metadata]) =>
     metadata.attributes
       .filter(attribute => attribute.type.toLowerCase() === 'boolean')
       .map(attribute =>
@@ -710,8 +882,229 @@ export const attributeValueRules = [
   )
 ];
 
-export const attributeValueRule = (tag: string, attribute: string) =>
-  attributeValueRules.find(item => item.tag.toLowerCase() === tag.toLowerCase() && item.attribute === attribute);
+const attributeRulesByKey = new Map(
+  attributeValueRules.map(rule => [`${rule.tag.toLowerCase()}.${rule.attribute}`, rule])
+);
+
+// https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-dynamic-icon.html
+// The catalog documents no exhaustive option set for ellie/waffle: never invent one or reject their options.
+const dynamicIconOptions = [
+  { type: 'eq', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literal('play', 'stop')) },
+  { type: 'score', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literal('positive', 'negative')) },
+  {
+    type: 'strength',
+    rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literal('-3', '-2', '-1', '0', '1', '2', '3'))
+  },
+  { type: 'trend', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literal('neutral', 'up', 'down')) }
+];
+
+const numericValue = (value: unknown) => (isNumber(value) ? value : isString(value) ? Number(value) : Number.NaN);
+const withLiteralBounds =
+  (literals: ReadonlyMap<string, string | undefined> | undefined) => (rule: ReturnType<typeof attributeRule>) => {
+    const minimum = Schema.decodeUnknownOption(finiteDecimalLiteral)(literals?.get('min'));
+    const maximum = Schema.decodeUnknownOption(finiteDecimalLiteral)(literals?.get('max'));
+    if (Option.isNone(minimum) && Option.isNone(maximum)) return rule;
+    const schema = rule.schema.pipe(
+      Schema.filter(
+        (value: unknown) =>
+          (rule.attribute !== 'value' && rule.attribute !== 'max') ||
+          Option.isNone(minimum) ||
+          numericValue(value) >= minimum.value,
+        {
+          message: () => `Expected a value greater than or equal to literal min=${literals?.get('min')}.`
+        }
+      ),
+      Schema.filter(
+        (value: unknown) =>
+          rule.attribute !== 'value' || Option.isNone(maximum) || numericValue(value) <= maximum.value,
+        {
+          message: () => `Expected a value less than or equal to literal max=${literals?.get('max')}.`
+        }
+      ),
+      Schema.annotations({ description: rule.documentation })
+    );
+    return attributeRule(rule.tag, rule.attribute, schema);
+  };
+
+const withNumberFormatDigitBounds =
+  (literals: ReadonlyMap<string, string | undefined> | undefined) => (rule: ReturnType<typeof attributeRule>) => {
+    const minimumName =
+      rule.attribute === 'maximumSignificantDigits'
+        ? 'minimumSignificantDigits'
+        : rule.attribute === 'maximumFractionDigits' &&
+            literals?.has('minimumSignificantDigits') !== true &&
+            literals?.has('maximumSignificantDigits') !== true
+          ? 'minimumFractionDigits'
+          : undefined;
+    if (isUndefined(minimumName)) return rule;
+    const minimum = Schema.decodeUnknownOption(integerLiteral)(literals?.get(minimumName));
+    if (Option.isNone(minimum)) return rule;
+    return attributeRule(
+      rule.tag,
+      rule.attribute,
+      rule.schema.pipe(
+        Schema.filter((value: unknown) => numericValue(value) >= minimum.value, {
+          message: () => `Expected a value greater than or equal to literal ${minimumName}=${minimum.value}.`
+        }),
+        Schema.annotations({ description: rule.documentation })
+      )
+    );
+  };
+
+/** Reuse declared primitive contracts for defaults and locally resolved aura:set targets. */
+export const declaredAttributeLiteralRule =
+  (type: string | undefined) =>
+  (tag: string, attribute: string): ReturnType<typeof attributeRule> | undefined => {
+    const normalizedType = type?.toLowerCase();
+    if (isUndefined(normalizedType)) return undefined;
+    if (normalizedType.endsWith('[]')) {
+      const element = normalizedType.slice(0, -2);
+      const scalar =
+        element === 'string'
+          ? Schema.String
+          : element === 'object'
+            ? Schema.Unknown
+            : declaredAttributeLiteralRule(element)(tag, attribute)?.schema;
+      return isUndefined(scalar) ? undefined : attributeRule(tag, attribute, auraBasicArraySchema(scalar));
+    }
+    const schema =
+      normalizedType === 'boolean'
+        ? booleanSchema
+        : normalizedType === 'date' || normalizedType === 'datetime'
+          ? auraDateLiteral
+          : auraNumericLiteralSchemas.get(normalizedType);
+    return isNotUndefined(schema)
+      ? attributeRule(tag, attribute, schema, normalizedType === 'boolean' ? booleanChoices : undefined)
+      : undefined;
+  };
+
+const withLiteralRelations =
+  (literals: ReadonlyMap<string, string | undefined> | undefined, contextComplete = true) =>
+  (rule: ReturnType<typeof attributeRule>) => {
+    const variantSchema = attributeRulesByKey.get('lightning:buttonicon.variant');
+    const defaultVariant = isUndefined(variantSchema)
+      ? undefined
+      : AST.getDefaultAnnotation(variantSchema.schema.ast).pipe(Option.filter(isString), Option.getOrUndefined);
+    const variant = literals?.has('variant') === true ? literals.get('variant') : defaultVariant;
+    const validVariant = variantSchema?.isValid(variant) === true ? variant : undefined;
+    const schema = refineLiteralRelations(
+      rule.tag,
+      rule.attribute,
+      literals,
+      validVariant,
+      contextComplete
+    )(rule.schema);
+    return schema === rule.schema
+      ? rule
+      : attributeRule(rule.tag, rule.attribute, schema, rule.values.length > 0 ? { literals: rule.values } : undefined);
+  };
+
+export const attributeValueRule = (
+  tag: string,
+  attribute: string,
+  literals?: ReadonlyMap<string, string | undefined>,
+  parentTag?: string,
+  contextComplete = true
+): ReturnType<typeof attributeRule> | undefined => {
+  const normalizedTag = tag.toLowerCase();
+  const type = literals?.get('type')?.toLowerCase();
+  const targetAttribute = literals?.get('attribute');
+  if (
+    normalizedTag === 'force:showtoast' &&
+    attribute === 'messageTemplate' &&
+    isString(literals?.get('messageTemplate'))
+  )
+    return withLiteralRelations(literals, contextComplete)(attributeRule(tag, attribute, Schema.String));
+  if (
+    normalizedTag === 'forcecommunity:analyticsinteractiongtag' &&
+    attribute === 'event' &&
+    literals?.get('event') === 'timing_complete'
+  )
+    return withLiteralRelations(literals, contextComplete)(attributeRule(tag, attribute, Schema.String));
+  if (
+    ['lightning:datatable', 'lightning:treegrid'].includes(normalizedTag) &&
+    attribute === 'columns' &&
+    isNotUndefined(literals)
+  )
+    return attributeRule(
+      tag,
+      attribute,
+      tableColumnsSchema(
+        (component, name, value, typeLiterals) =>
+          attributeValueRule(component, name, typeLiterals)?.error(value) ?? Option.none()
+      )(tag, literals)
+    );
+  if (
+    ['forcecommunity:wavedashboard', 'wave:wavedashboard'].includes(normalizedTag) &&
+    attribute === 'developerName' &&
+    attributeRulesByKey.get(`${normalizedTag}.dashboardId`)?.isValid(literals?.get('dashboardId')) === true
+  )
+    return attributeRule(
+      tag,
+      attribute,
+      Schema.String.pipe(
+        Schema.filter(() => false, {
+          message: () => 'Supply dashboardId or developerName, not both as literal values.'
+        })
+      )
+    );
+  if (normalizedTag === 'lightning:map' && attribute === 'mapMarkers' && literals?.has('center') === true)
+    return attributeRule(tag, attribute, mapMarkersLiteral(literals.get('center')));
+  const selection = selectOptionValueSchema(tag, attribute, literals);
+  if (isNotUndefined(selection)) return attributeRule(tag, attribute, selection);
+  if (normalizedTag === 'lightning:dynamicicon' && attribute === 'option')
+    return dynamicIconOptions.find(item => item.type === literals?.get('type'))?.rule;
+  if (
+    normalizedTag === 'aura:set' &&
+    attribute === 'value' &&
+    isNotUndefined(parentTag) &&
+    isNotUndefined(targetAttribute)
+  )
+    return attributeValueRule(parentTag, targetAttribute);
+  if (normalizedTag === 'aura:attribute' && attribute === 'default' && isNotUndefined(type)) {
+    return declaredAttributeLiteralRule(type)(tag, attribute);
+  }
+  if (normalizedTag === 'lightning:input' && isNotUndefined(type)) {
+    const schema = ['number', 'range'].includes(type)
+      ? finiteDecimalLiteral
+      : ['date', 'datetime'].includes(type)
+        ? isoDateTimeLiteral
+        : type === 'time'
+          ? auraTimeLiteral
+          : undefined;
+    if (['min', 'max', 'value'].includes(attribute) && isNotUndefined(schema)) {
+      const inputRule = attributeRule(tag, attribute, schema);
+      return ['number', 'range'].includes(type)
+        ? withLiteralBounds(literals)(inputRule)
+        : withLiteralRelations(literals, contextComplete)(inputRule);
+    }
+    if (attribute === 'step' && ['number', 'range'].includes(type)) return attributeRule(tag, attribute, stepLiteral);
+  }
+  const rule = attributeRulesByKey.get(`${normalizedTag}.${attribute}`);
+  if (isNotUndefined(rule) && normalizedTag === 'lightning:formattednumber')
+    return withNumberFormatDigitBounds(literals)(rule);
+  if (
+    isNotUndefined(rule) &&
+    normalizedTag === 'lightning:layoutitem' &&
+    ['smallDeviceSize', 'mediumDeviceSize', 'largeDeviceSize'].includes(attribute)
+  )
+    return attributeRule(
+      tag,
+      attribute,
+      rule.schema.pipe(
+        Schema.filter(() => !contextComplete || isUndefined(literals) || literals.has('size'), {
+          message: () =>
+            'Device-specific sizes require size on the same layout item, directly or through its aura:set child.'
+        }),
+        Schema.annotations({ description: rule.documentation })
+      )
+    );
+  // Slider values outside min/max are explicitly documented to clamp, not become authoring errors.
+  return isUndefined(rule) ? undefined : withLiteralRelations(literals, contextComplete)(rule);
+};
 
 export const attributeValueDocumentation = (tag: string, attribute: string) =>
-  attributeValueRule(tag, attribute)?.documentation;
+  Option.fromNullable(attributeValueRule(tag, attribute)?.documentation).pipe(
+    Option.filter(Schema.is(Schema.NonEmptyString)),
+    Option.getOrUndefined
+  );
