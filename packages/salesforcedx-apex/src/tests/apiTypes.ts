@@ -176,7 +176,7 @@ export type ApexTestResultOutcome = 'Pass' | 'Fail' | 'CompileFail' | 'Skip';
 type FlowTestResultRecord = {
   Id: string;
   ApexTestQueueItemId: string;
-  Result: ApexTestResultOutcome;
+  Result: ApexTestResultOutcome | 'Error';
   FlowTest: {
     /**
      * Name of the Flow Test Method (up to 255 characters)

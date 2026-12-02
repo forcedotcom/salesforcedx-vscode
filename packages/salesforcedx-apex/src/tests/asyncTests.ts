@@ -489,7 +489,7 @@ export class AsyncTests {
         Message: '', // Default value
         AsyncApexJobId: record.ApexTestQueueItemId, // Assuming this maps from ApexTestQueueItem
         MethodName: record.FlowTest.DeveloperName,
-        Outcome: record.Result,
+        Outcome: record.Result === 'Error' ? 'Fail' : record.Result,
         ApexLogId: '', // Default value
         IsTestSetup: false,
         ApexClass: {
