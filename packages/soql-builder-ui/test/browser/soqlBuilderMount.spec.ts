@@ -115,7 +115,12 @@ test('offers parent child relationship names when editing a nested query From cl
   await mountBuilder(page, {
     metadata: {
       byObjectName: {
-        account: { childRelationships: [{ childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }] }
+        account: {
+          childRelationships: [
+            { childSObject: 'Contact', field: 'AccountId', relationshipName: 'Contacts' },
+            { childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }
+          ]
+        }
       },
       objects: [
         { label: 'Account', name: 'Account', queryable: true },
@@ -144,8 +149,45 @@ test('offers parent child relationship names when editing a nested query From cl
   });
 
   const from = builder(page).locator('vscode-single-select[name="sObject"]');
-  await expect(from.locator('vscode-option')).toHaveCount(1);
-  await expect(from.locator('vscode-option')).toHaveText('Cases — Case');
+  await expect(from.locator('vscode-option')).toHaveCount(2);
+  await expect(from.locator('vscode-option')).toHaveText(['Cases — Case', 'Contacts — Contact']);
+});
+
+test('retains relationship choices when a nested FROM clause is focused directly', async ({ page }) => {
+  const nestedAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+  await mountBuilder(page, {
+    metadata: {
+      byObjectName: {
+        account: {
+          childRelationships: [
+            { childSObject: 'Contact', field: 'AccountId', relationshipName: 'Contacts' },
+            { childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }
+          ]
+        }
+      },
+      objects: [
+        { label: 'Account', name: 'Account', queryable: true },
+        { label: 'Case', name: 'Case', queryable: true }
+      ]
+    },
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        editableScope: {
+          address: [...nestedAddress, { clause: 'from' }],
+          kind: 'from',
+          parentSObject: 'Account',
+          queryAddress: nestedAddress,
+          sObject: 'Cases'
+        },
+        focusedAddress: [...nestedAddress, { clause: 'from' }],
+        scopes: [{ address: [...nestedAddress, { clause: 'from' }], kind: 'from' }]
+      }
+    }
+  });
+
+  const from = builder(page).locator('vscode-single-select[name="sObject"]');
+  await expect(from.locator('vscode-option')).toHaveText(['Cases — Case', 'Contacts — Contact']);
 });
 
 test('does not fall back to the root filter in an empty nested query workspace', async ({ page }) => {
