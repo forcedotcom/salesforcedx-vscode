@@ -6,9 +6,10 @@
  */
 
 import type { DrivableVscodeExtension } from './schemas';
+import * as Command from '@effect/platform/Command';
 import * as FileSystem from '@effect/platform/FileSystem';
 import * as Path from '@effect/platform/Path';
-import { execAsync, prepareVsixExtensions } from '@salesforce/playwright-vscode-ext';
+import { executeCommand, prepareVsixExtensions } from '@salesforce/playwright-vscode-ext';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -61,22 +62,29 @@ export class ExtensionService extends Effect.Service<ExtensionService>()('Drivab
       repoRoot: string,
       vscodeExecutable: string
     ) {
-      const prepared = yield* Effect.tryPromise({
-        try: async signal => {
-          await execAsync('npm run vscode:package', { cwd: repoRoot, signal, maxBuffer: Infinity });
-          signal.throwIfAborted();
-          return await prepareVsixExtensions({
-            repoRoot,
-            packageDirs: [...DRIVABLE_VSCODE_EXTENSION_DIRS],
-            vscodeExecutable
-          });
-        },
-        catch: cause =>
-          new DrivableVscodeExtensionError({
-            message: 'Failed to prepare canonical VSIX extensions',
-            cause: getErrorMessage(cause)
+      const prepared = yield* executeCommand(
+        Command.make('npm run vscode:package').pipe(Command.runInShell(true), Command.workingDirectory(repoRoot)),
+        Infinity
+      ).pipe(
+        Effect.zipRight(
+          Effect.tryPromise({
+            try: () =>
+              prepareVsixExtensions({
+                repoRoot,
+                packageDirs: [...DRIVABLE_VSCODE_EXTENSION_DIRS],
+                vscodeExecutable
+              }),
+            catch: getErrorMessage
           })
-      });
+        ),
+        Effect.mapError(
+          cause =>
+            new DrivableVscodeExtensionError({
+              message: 'Failed to prepare canonical VSIX extensions',
+              cause: getErrorMessage(cause)
+            })
+        )
+      );
       const directoryById = new Map(
         DRIVABLE_VSCODE_EXTENSION_DIRS.map(directory => [directory.toLowerCase(), directory])
       );

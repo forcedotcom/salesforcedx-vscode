@@ -19,7 +19,7 @@ import { executeCommand, fileSystem, path, runFileSystem } from '../utils/platfo
 /** Shell-command compatibility boundary for existing Playwright setup callers. */
 export const execAsync = async (
   command: string,
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; maxBuffer?: number } = {}
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number } = {}
 ) => {
   const shellCommand = Command.make(command).pipe(Command.runInShell(true));
   const output = await executeCommand(
@@ -28,7 +28,7 @@ export const execAsync = async (
       Command.env(options.env ?? {})
     ),
     options.maxBuffer
-  ).pipe(effect => runFileSystem(effect, options.signal));
+  ).pipe(runFileSystem);
   return { stdout: output.stdout, stderr: output.stderr };
 };
 export const env = { ...process.env, NO_COLOR: '1' };

@@ -98,6 +98,7 @@ export {
 } from './orgs/nonTrackingScratchOrgSetup';
 export { getTargetDevHub } from './orgs/devHub';
 export { execAsync, env } from './orgs/shared';
+export { executeCommand } from './utils/platform';
 
 // Pages
 export { upsertScratchOrgAuthFieldsToSettings, openSettingsUI, upsertSettings } from './pages/settings';

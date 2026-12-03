@@ -38,17 +38,15 @@ export const path = Context.get(platform, Path.Path);
 export const commandExecutor = Context.get(platform, CommandExecutor.CommandExecutor);
 
 /** Promise compatibility boundary: retain Node error codes used by existing filesystem callers. */
-export const runFileSystem = <A, E>(operation: Effect.Effect<A, E>, signal?: AbortSignal): Promise<A> =>
-  operation
-    .pipe(Effect.either, effect => Effect.runPromise(effect, { signal }))
-    .then(
-      Either.match({
-        onLeft: error => {
-          throw error instanceof Error ? (error.cause ?? error) : error;
-        },
-        onRight: value => value
-      })
-    );
+export const runFileSystem = <A, E>(operation: Effect.Effect<A, E>): Promise<A> =>
+  operation.pipe(Effect.either, Effect.runPromise).then(
+    Either.match({
+      onLeft: error => {
+        throw error instanceof Error ? (error.cause ?? error) : error;
+      },
+      onRight: value => value
+    })
+  );
 
 const collectOutput = (maxBuffer: number) => (stream: Stream.Stream<Uint8Array, PlatformError>) =>
   stream.pipe(
