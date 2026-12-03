@@ -41,11 +41,19 @@ const row = (id = '7tf000000000001', entity: string | null = '005000000000001') 
   TracedEntityId: entity
 });
 const decodeFlag = Schema.decodeUnknownSync(TraceFlagItemSchema);
-const toolingCreate = vi.fn<(...args: unknown[]) => Promise<{ success: boolean; id?: string; errors: never[] }>>();
-const toolingUpdate = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+const toolingCreate = vi.fn<(type: string, payload: unknown) => Promise<unknown>>();
+const toolingUpdate = vi.fn<(type: string, payload: { Id: string }) => Promise<unknown>>();
 const toolingDelete = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+const toolingQuery = vi.fn<(soql: string) => Promise<unknown>>();
+const toolingQueryMore = vi.fn<(url: string) => Promise<unknown>>();
 const connection = {
-  tooling: { create: toolingCreate, update: toolingUpdate, delete: toolingDelete }
+  tooling: {
+    create: toolingCreate,
+    update: toolingUpdate,
+    delete: toolingDelete,
+    query: toolingQuery,
+    queryMore: toolingQueryMore
+  }
 } as unknown as Connection;
 let rows: unknown[];
 let nameRows: unknown[];
@@ -61,9 +69,23 @@ beforeEach(() => {
   queryFailure = undefined;
   queryDefect = undefined;
   queries.splice(0);
-  toolingCreate.mockResolvedValue({ success: true, id: 'created-id', errors: [] });
-  toolingUpdate.mockResolvedValue({ success: true });
-  toolingDelete.mockResolvedValue({ success: true });
+  toolingQuery.mockImplementation(async soql => {
+    queries.push({ soql, tooling: true });
+    if (queryFailure) throw queryFailure;
+    const records = soql.includes('FROM TraceFlag') ? rows : debugRows;
+    return { totalSize: records.length, records, done: true };
+  });
+  toolingCreate.mockImplementation(async type => ({
+    success: true,
+    id: type === 'TraceFlag' ? '7tf000000000002' : '7dl000000000002',
+    errors: []
+  }));
+  toolingUpdate.mockImplementation(async (_type, payload) => ({
+    success: true,
+    id: payload.Id,
+    errors: []
+  }));
+  toolingDelete.mockImplementation(async (_type, id) => ({ success: true, id, errors: [] }));
 });
 afterEach(() => vi.restoreAllMocks());
 const query: QueryService['Service']['query'] = (options, decodePage) => {
@@ -178,7 +200,12 @@ it('defaults null/missing categories to NONE and exposes camel-case DebugLevel f
   ).toThrow();
 });
 it('batches entity names by prefix, keeps warm hits, and does not cache misses', async () => {
-  rows = [row(), row('7tf2', '01p000000000001'), row('7tf3', '005000000000002'), row('7tf4', '999000000000001')];
+  rows = [
+    row(),
+    row('7tf000000000002', '01p000000000001'),
+    row('7tf000000000003', '005000000000002'),
+    row('7tf000000000004', '999000000000001')
+  ];
   nameRows = [
     { Id: '005000000000001', Name: 'Alice' },
     { Id: '01p000000000001', Name: 'ClassOne' }
@@ -242,7 +269,7 @@ it('uses the latest user ID and returns a typed missing-user error', async () =>
 });
 it('lists debug levels and finds the newest user/log-type trace flag', async () => {
   rows = [row()];
-  debugRows = [{ Id: '7dl1', DeveloperName: 'Level', MasterLabel: 'Label', Language: null }];
+  debugRows = [{ Id: '7dl000000000001', DeveloperName: 'Level', MasterLabel: 'Label', Language: null }];
   const { runtime, service } = await fixture();
   try {
     expect((await runtime.runPromise(service.getDebugLevels()))[0]?.developerName).toBe('Level');
@@ -261,7 +288,7 @@ it('lists debug levels and finds the newest user/log-type trace flag', async () 
 it('creates replay debug levels on demand and reuses a returned ID', async () => {
   const { runtime, service } = await fixture();
   try {
-    expect(await runtime.runPromise(service.getOrCreateDebugLevel())).toBe('created-id');
+    expect(await runtime.runPromise(service.getOrCreateDebugLevel())).toBe('7dl000000000002');
     expect(toolingCreate).toHaveBeenCalledWith(
       'DebugLevel',
       expect.objectContaining({
@@ -283,23 +310,32 @@ it('preserves create duration/log type and updates DebugLevel before TraceFlag',
   const { runtime, service } = await fixture();
   try {
     expect(
-      await runtime.runPromise(service.createTraceFlag('user-id', 'level-id', Duration.hours(1), 'CLASS_TRACING'))
-    ).toBe('created-id');
+      await runtime.runPromise(
+        service.createTraceFlag('01p000000000001', '7dl000000000001', Duration.hours(1), 'CLASS_TRACING')
+      )
+    ).toBe('7tf000000000002');
     expect(toolingCreate).toHaveBeenCalledWith('TraceFlag', {
-      TracedEntityId: 'user-id',
-      DebugLevelId: 'level-id',
+      TracedEntityId: '01p000000000001',
+      DebugLevelId: '7dl000000000001',
       LogType: 'CLASS_TRACING',
       StartDate: new Date(NOW).toISOString(),
       ExpirationDate: new Date(NOW + 3_600_000).toISOString()
     });
     await runtime.runPromise(
-      service.updateTraceFlag('flag-id', { debugLevelId: 'level-id', expirationDate: new Date(NOW + 1000) })
+      service.updateTraceFlag('7tf000000000001', {
+        debugLevelId: '7dl000000000001',
+        expirationDate: new Date(NOW + 1000)
+      })
     );
     expect(toolingUpdate.mock.calls).toEqual([
-      ['DebugLevel', { Id: 'level-id', ApexCode: 'FINEST', Visualforce: 'FINER' }],
+      ['DebugLevel', { Id: '7dl000000000001', ApexCode: 'FINEST', Visualforce: 'FINER' }],
       [
         'TraceFlag',
-        { Id: 'flag-id', StartDate: new Date(NOW).toISOString(), ExpirationDate: new Date(NOW + 1000).toISOString() }
+        {
+          Id: '7tf000000000001',
+          StartDate: new Date(NOW).toISOString(),
+          ExpirationDate: new Date(NOW + 1000).toISOString()
+        }
       ]
     ]);
   } finally {
@@ -318,17 +354,17 @@ it.each(['none', 'expired', 'valid', 'extend', 'change-level'] as const)(
               ExpirationDate: new Date(
                 state === 'expired' ? NOW - 1 : state === 'extend' ? NOW + 1 : NOW + 3_600_000
               ).toISOString(),
-              DebugLevelId: state === 'change-level' ? 'old-level' : 'level-id'
+              DebugLevelId: state === 'change-level' ? '7dl000000000002' : '7dl000000000001'
             }
           ];
     const { runtime, service } = await fixture();
     try {
       const result = await runtime.runPromise(
-        service.ensureTraceFlag('user-id', Duration.minutes(30), 'DEVELOPER_LOG', 'level-id')
+        service.ensureTraceFlag('005000000000001', Duration.minutes(30), 'DEVELOPER_LOG', '7dl000000000001')
       );
       expect(result).toEqual({
         created: state === 'none' || state === 'expired',
-        traceFlagId: state === 'none' || state === 'expired' ? 'created-id' : row().Id
+        traceFlagId: state === 'none' || state === 'expired' ? '7tf000000000002' : row().Id
       });
       expect(toolingCreate).toHaveBeenCalledTimes(state === 'none' || state === 'expired' ? 1 : 0);
       expect(toolingDelete).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
@@ -337,8 +373,8 @@ it.each(['none', 'expired', 'valid', 'extend', 'change-level'] as const)(
         expect(toolingCreate).toHaveBeenCalledWith(
           'TraceFlag',
           expect.objectContaining({
-            TracedEntityId: 'user-id',
-            DebugLevelId: 'level-id',
+            TracedEntityId: '005000000000001',
+            DebugLevelId: '7dl000000000001',
             LogType: 'DEVELOPER_LOG',
             ExpirationDate: new Date(NOW + 1_800_000).toISOString()
           })
@@ -351,7 +387,7 @@ it.each(['none', 'expired', 'valid', 'extend', 'change-level'] as const)(
           ExpirationDate: new Date(NOW + 1_800_000).toISOString()
         });
       if (state === 'change-level')
-        expect(toolingUpdate).toHaveBeenCalledWith('TraceFlag', { Id: row().Id, DebugLevelId: 'level-id' });
+        expect(toolingUpdate).toHaveBeenCalledWith('TraceFlag', { Id: row().Id, DebugLevelId: '7dl000000000001' });
     } finally {
       await runtime.dispose();
     }
@@ -361,18 +397,20 @@ it('keeps successful writes successful when optional refresh fails, but preserve
   queryFailure = new Error('query unavailable');
   const { runtime, service } = await fixture();
   try {
-    await runtime.runPromise(service.deleteTraceFlag('flag-id'));
+    await runtime.runPromise(service.deleteTraceFlag('7tf000000000001'));
     const cause = new Error('delete failed');
     toolingDelete.mockRejectedValueOnce(cause);
-    expect(await runtime.runPromise(service.deleteTraceFlag('flag-id').pipe(Effect.flip))).toMatchObject({
+    expect(await runtime.runPromise(service.deleteTraceFlag('7tf000000000001').pipe(Effect.flip))).toMatchObject({
       _tag: 'TraceFlagUpdateError',
       message: 'Failed to delete trace flag: delete failed',
-      cause
+      cause: { _tag: 'ApexOperationError', cause: cause.message }
     });
-    toolingCreate.mockResolvedValueOnce({ success: false, errors: [] });
-    expect(await runtime.runPromise(service.createTraceFlag('user-id', 'level-id').pipe(Effect.flip))).toMatchObject({
+    toolingCreate.mockResolvedValueOnce({ success: false, errors: [{ message: 'create rejected' }] });
+    expect(
+      await runtime.runPromise(service.createTraceFlag('005000000000001', '7dl000000000001').pipe(Effect.flip))
+    ).toMatchObject({
       _tag: 'TraceFlagCreateError',
-      message: 'Trace flag create returned no ID'
+      message: 'Failed to create trace flag: Tooling createTraceFlag returned errors: [object Object]'
     });
   } finally {
     await runtime.dispose();
@@ -386,7 +424,7 @@ it('holds admission through a native write during shutdown and does not refresh 
     return release.promise;
   });
   const { runtime, service } = await fixture();
-  const running = Effect.runPromiseExit(service.changeTraceFlagDebugLevel('flag-id', 'level-id'));
+  const running = Effect.runPromiseExit(service.changeTraceFlagDebugLevel('7tf000000000001', '7dl000000000001'));
   await started.promise;
   let closed = false;
   const closing = runtime.dispose().then(() => {
@@ -398,12 +436,36 @@ it('holds admission through a native write during shutdown and does not refresh 
     expect(Exit.isFailure(await Effect.runPromiseExit(service.deleteTraceFlag('late')))).toBe(true);
     expect(toolingDelete).not.toHaveBeenCalled();
   } finally {
-    release.resolve({ success: true });
+    release.resolve({ success: true, id: '7tf000000000001', errors: [] });
     await closing;
   }
   expect(Exit.isFailure(await running)).toBe(true);
   expect(queries).toHaveLength(0);
   expect(await Effect.runPromise(PubSub.isShutdown(service.traceFlagsChanged))).toBe(true);
+});
+
+it('interrupts an ensure query during shutdown without starting a write', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<unknown>();
+  toolingQuery.mockImplementationOnce(() => {
+    started.resolve();
+    return release.promise;
+  });
+  const { runtime, service } = await fixture();
+  const running = Effect.runPromiseExit(
+    service.ensureTraceFlag('005000000000001', Duration.minutes(30), 'DEVELOPER_LOG', '7dl000000000001')
+  );
+  try {
+    await started.promise;
+    await runtime.dispose();
+    expect(Exit.isFailure(await running)).toBe(true);
+    expect(toolingCreate).not.toHaveBeenCalled();
+    expect(toolingUpdate).not.toHaveBeenCalled();
+    expect(toolingDelete).not.toHaveBeenCalled();
+  } finally {
+    release.resolve({ totalSize: 0, done: true, records: [] });
+    await runtime.dispose();
+  }
 });
 
 it('publishes refreshed flags, publishes [] for typed read failures, and propagates defects without publishing', async () => {
@@ -413,15 +475,16 @@ it('publishes refreshed flags, publishes [] for typed read failures, and propaga
     await runtime.runPromise(
       Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(service.traceFlagsChanged);
-        rows = [row('flag', null)];
-        yield* service.deleteDebugLevel('level-id');
-        expect((yield* PubSub.take(subscription)).map(flag => flag.id)).toEqual(['flag']);
+        rows = [row('7tf000000000001', null)];
+        yield* service.deleteDebugLevel('7dl000000000001');
+        expect((yield* PubSub.take(subscription)).map(flag => flag.id)).toEqual(['7tf000000000001']);
         queryFailure = new Error('optional refresh failed');
-        yield* service.deleteTraceFlag('flag');
+        yield* service.deleteTraceFlag('7tf000000000001');
         expect(yield* PubSub.take(subscription)).toEqual([]);
         queryFailure = undefined;
         queryDefect = defect;
-        const exit = yield* service.deleteTraceFlag('flag').pipe(Effect.exit);
+        rows = [row()];
+        const exit = yield* service.deleteTraceFlag('7tf000000000001').pipe(Effect.exit);
         expect(Exit.isFailure(exit)).toBe(true);
         if (Exit.isFailure(exit))
           expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
@@ -433,29 +496,35 @@ it('publishes refreshed flags, publishes [] for typed read failures, and propaga
   }
 });
 
-it('retains typed wire/date failures and original non-Error SDK causes', async () => {
+it('retains typed wire/date failures and shared SDK error details', async () => {
   const { runtime, service } = await fixture();
   try {
     rows = [{ ...row(), Id: 1 }];
-    expect(await runtime.runPromise(service.getTraceFlags().pipe(Effect.flip))).toMatchObject({ _tag: 'SchemaError' });
+    expect(await runtime.runPromise(service.getTraceFlags().pipe(Effect.flip))).toMatchObject({
+      _tag: 'TraceFlagNotFoundError',
+      message: 'Invalid query response'
+    });
     rows = [{ ...row(), TracedEntityId: null, ExpirationDate: 'invalid date' }];
     expect(await runtime.runPromise(service.getTraceFlags().pipe(Effect.flip))).toMatchObject({
       _tag: 'TraceFlagNotFoundError'
     });
     const cause = { code: 'DENIED' };
     toolingCreate.mockRejectedValueOnce(cause);
-    const failure = await runtime.runPromise(service.createTraceFlag('user', 'level').pipe(Effect.flip));
+    const failure = await runtime.runPromise(
+      service.createTraceFlag('005000000000001', '7dl000000000001').pipe(Effect.flip)
+    );
     expect(failure).toMatchObject({
       _tag: 'TraceFlagCreateError',
       message: 'Failed to create trace flag: [object Object]'
     });
-    if (failure._tag === 'TraceFlagCreateError') expect(failure.cause).toBe(cause);
+    if (failure._tag === 'TraceFlagCreateError')
+      expect(failure.cause).toMatchObject({ _tag: 'ApexOperationError', cause: '[object Object]' });
   } finally {
     await runtime.dispose();
   }
 });
 
-it('captures TraceFlag StartDate before waiting for a DebugLevel update', async () => {
+it('sets TraceFlag StartDate after updating the DebugLevel', async () => {
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<unknown>();
   toolingUpdate.mockImplementationOnce(() => {
@@ -464,14 +533,201 @@ it('captures TraceFlag StartDate before waiting for a DebugLevel update', async 
   });
   const { runtime, service } = await fixture();
   try {
-    const updating = runtime.runPromise(service.updateTraceFlag('flag', { debugLevelId: 'level' }));
+    const updating = runtime.runPromise(
+      service.updateTraceFlag('7tf000000000001', { debugLevelId: '7dl000000000001' })
+    );
     await started.promise;
     await runtime.runPromise(TestClock.adjust(Duration.seconds(10)));
-    release.resolve({ success: true });
+    release.resolve({ success: true, id: '7dl000000000001', errors: [] });
     await updating;
-    expect(toolingUpdate.mock.calls[1]).toEqual(['TraceFlag', { Id: 'flag', StartDate: new Date(NOW).toISOString() }]);
+    expect(toolingUpdate.mock.calls[1]).toEqual([
+      'TraceFlag',
+      { Id: '7tf000000000001', StartDate: new Date(NOW + 10_000).toISOString() }
+    ]);
   } finally {
-    release.resolve({ success: true });
+    release.resolve({ success: true, id: '7dl000000000001', errors: [] });
+    await runtime.dispose();
+  }
+});
+
+it.each([
+  { entityId: '005000000000001', logType: 'DEVELOPER_LOG' },
+  { entityId: '005000000000001', logType: 'USER_DEBUG' },
+  { entityId: '01p000000000001', logType: 'CLASS_TRACING' },
+  { entityId: '01q000000000001', logType: 'CLASS_TRACING' }
+] as const)('creates and finds a $logType flag for $entityId through Apex', async ({ entityId, logType }) => {
+  rows = [row()];
+  const { runtime, service } = await fixture();
+  try {
+    expect(
+      await runtime.runPromise(service.createTraceFlag(entityId, '7dl000000000001', Duration.minutes(15), logType))
+    ).toBe('7tf000000000002');
+    expect(
+      Option.getOrUndefined(await runtime.runPromise(service.getTraceFlagForUser(entityId, logType)))
+    ).toMatchObject({
+      id: row().Id,
+      logType
+    });
+    expect(toolingCreate).toHaveBeenCalledWith(
+      'TraceFlag',
+      expect.objectContaining({
+        TracedEntityId: entityId,
+        LogType: logType,
+        ExpirationDate: new Date(NOW + 900_000).toISOString()
+      })
+    );
+    expect(toolingQuery).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `LogType='${logType}' AND TracedEntityId='${entityId}' ORDER BY ExpirationDate DESC LIMIT 1`
+      )
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('follows Tooling continuation URLs and retains all DebugLevel categories', async () => {
+  const categories = {
+    ApexCode: 'FINEST',
+    ApexProfiling: 'FINE',
+    Callout: 'DEBUG',
+    Database: 'INFO',
+    Nba: 'WARN',
+    System: 'ERROR',
+    Validation: 'FINER',
+    Visualforce: 'FINER',
+    Wave: 'NONE',
+    Workflow: 'FINEST'
+  } as const;
+  const payload = { DeveloperName: 'Custom', MasterLabel: 'Custom label', ...categories };
+  const record = { ...payload, Id: '7dl000000000001', Language: null };
+  toolingQuery.mockResolvedValueOnce({
+    totalSize: 2,
+    done: false,
+    nextRecordsUrl: '/debug-levels/next',
+    records: [record]
+  });
+  toolingQueryMore.mockResolvedValueOnce({ totalSize: 2, done: true, records: [{ ...record, Id: '7dl000000000002' }] });
+  const { runtime, service } = await fixture();
+  try {
+    await runtime.runPromise(service.createDebugLevel(payload));
+    const levels = await runtime.runPromise(service.getDebugLevels());
+    expect(toolingCreate).toHaveBeenCalledWith('DebugLevel', payload);
+    expect(toolingQueryMore).toHaveBeenCalledWith('/debug-levels/next');
+    expect(levels).toHaveLength(2);
+    expect(levels[0]).toEqual({
+      id: record.Id,
+      developerName: payload.DeveloperName,
+      masterLabel: payload.MasterLabel,
+      language: null,
+      apexCode: 'FINEST',
+      apexProfiling: 'FINE',
+      callout: 'DEBUG',
+      database: 'INFO',
+      nba: 'WARN',
+      system: 'ERROR',
+      validation: 'FINER',
+      visualforce: 'FINER',
+      wave: 'NONE',
+      workflow: 'FINEST'
+    });
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(
+  (
+    [
+      { operation: 'createDebugLevel', tag: 'DebugLevelCreateError' },
+      { operation: 'deleteDebugLevel', tag: 'DebugLevelDeleteError' },
+      { operation: 'updateDebugLevel', tag: 'TraceFlagUpdateError' },
+      { operation: 'createTraceFlag', tag: 'TraceFlagCreateError' },
+      { operation: 'updateTraceFlag', tag: 'TraceFlagUpdateError' },
+      { operation: 'deleteTraceFlag', tag: 'TraceFlagUpdateError' },
+      { operation: 'changeTraceFlagDebugLevel', tag: 'TraceFlagUpdateError' }
+    ] as const
+  ).flatMap(testCase =>
+    (['rejection', 'unsuccessful', 'malformed'] as const).map(failure => ({ ...testCase, failure }))
+  )
+)('maps $operation $failure writes to $tag without publication', async ({ operation, tag, failure }) => {
+  if (failure === 'rejection') {
+    toolingCreate.mockRejectedValue(new Error('write rejected'));
+    toolingUpdate.mockRejectedValue(new Error('write rejected'));
+    toolingDelete.mockRejectedValue(new Error('write rejected'));
+  } else {
+    const response =
+      failure === 'unsuccessful'
+        ? { success: false, errors: [{ message: 'write rejected' }] }
+        : { success: true, errors: [] };
+    toolingCreate.mockResolvedValue(response);
+    toolingUpdate.mockResolvedValue(response);
+    toolingDelete.mockResolvedValue(response);
+  }
+  const { runtime, service } = await fixture();
+  try {
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(service.traceFlagsChanged);
+        const writes = {
+          createDebugLevel: service.createDebugLevel({
+            DeveloperName: 'Custom',
+            MasterLabel: 'Custom',
+            ApexCode: 'FINEST',
+            Visualforce: 'FINER',
+            ApexProfiling: 'NONE',
+            Callout: 'NONE',
+            Database: 'NONE',
+            Nba: 'NONE',
+            System: 'NONE',
+            Validation: 'NONE',
+            Wave: 'NONE',
+            Workflow: 'NONE'
+          }),
+          deleteDebugLevel: service.deleteDebugLevel('7dl000000000001'),
+          updateDebugLevel: service.updateDebugLevel('7dl000000000001', { ApexCode: 'DEBUG' }),
+          createTraceFlag: service.createTraceFlag('005000000000001', '7dl000000000001'),
+          updateTraceFlag: service.updateTraceFlag('7tf000000000001'),
+          deleteTraceFlag: service.deleteTraceFlag('7tf000000000001'),
+          changeTraceFlagDebugLevel: service.changeTraceFlagDebugLevel('7tf000000000001', '7dl000000000001')
+        };
+        const error = yield* Effect.all([writes[operation]]).pipe(Effect.flip);
+        expect(error._tag).toBe(tag);
+        expect(error.message).toContain(
+          {
+            rejection: 'write rejected',
+            unsuccessful: 'returned errors',
+            malformed: 'Invalid Tooling mutation response'
+          }[failure]
+        );
+        expect(yield* PubSub.takeUpTo(subscription, 1)).toEqual([]);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('publishes a successful deletion even when expired-flag recreation fails', async () => {
+  toolingQuery.mockResolvedValueOnce({
+    totalSize: 1,
+    done: true,
+    records: [{ ...row(), ExpirationDate: new Date(NOW - 1).toISOString() }]
+  });
+  toolingCreate.mockRejectedValueOnce(new Error('create rejected'));
+  const { runtime, service } = await fixture();
+  try {
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(service.traceFlagsChanged);
+        const error = yield* service
+          .ensureTraceFlag('005000000000001', Duration.minutes(15), 'DEVELOPER_LOG', '7dl000000000001')
+          .pipe(Effect.flip);
+        expect(error._tag).toBe('TraceFlagCreateError');
+        expect(yield* PubSub.takeUpTo(subscription, 2)).toEqual([[]]);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
     await runtime.dispose();
   }
 });

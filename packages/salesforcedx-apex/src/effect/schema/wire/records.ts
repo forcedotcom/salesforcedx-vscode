@@ -6,10 +6,6 @@
  */
 
 import * as Schema from 'effect/Schema';
-import { SalesforceId } from '../salesforceId.js';
-
-/** A minimal Salesforce query record containing its record ID. */
-export const IdRecordSchema = Schema.Struct({ Id: SalesforceId });
 
 export const RecordSaveResultSchema = <A, R>(idSchema: Schema.Decoder<A, R>) =>
   Schema.Union([

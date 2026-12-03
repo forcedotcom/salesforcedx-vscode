@@ -83,15 +83,53 @@ export type { BuildSyncPayloadOptions, BuildAsyncPayloadOptions } from './schema
 export { TestSuiteSchema, TestSuiteMembershipSchema } from './schema/testSuites.js';
 export { retrieveAllSuites, retrieveSuiteId, getTestsInSuite, buildSuite } from './testSuites.js';
 export type { TestSuite, TestSuiteMembership } from './schema/testSuites.js';
+export { createRecord, deleteRecord, updateRecord } from './records.js';
 export {
   ApexClassId,
   ApexLogId,
   ApexTestSuiteId,
   ApexTriggerId,
+  DebugLevelId,
   SalesforceId,
   TestRunId,
+  TraceFlagEntityId,
+  TraceFlagId,
   UserId
 } from './schema/salesforceId.js';
+export {
+  changeTraceFlagDebugLevel,
+  createDebugLevel,
+  createTraceFlag,
+  deleteDebugLevel,
+  deleteTraceFlag,
+  ensureTraceFlag,
+  extendTraceFlag,
+  findDebugLevel,
+  getDebugLevels,
+  getOrCreateDebugLevel,
+  getTraceFlagForEntity,
+  getTraceFlags,
+  traceFlagExpirationDate,
+  updateDebugLevel,
+  updateTraceFlag
+} from './traceFlags.js';
+export type { EnsureTraceFlagOptions, UpdateTraceFlagOptions } from './traceFlags.js';
+export {
+  CreateDebugLevelSchema,
+  DebugLevelRecordSchema,
+  LogCategoryLevel,
+  TraceFlagForEntitySchema,
+  TraceFlagLogType,
+  TraceFlagRecordSchema,
+  UpdateDebugLevelSchema
+} from './schema/wire/traceFlags.js';
+export type {
+  CreateDebugLevel,
+  DebugLevelRecord,
+  TraceFlagForEntity,
+  TraceFlagRecord,
+  UpdateDebugLevel
+} from './schema/wire/traceFlags.js';
 export { AsyncTestOptionsSchema } from './schema/wire/asyncTests.js';
 export { AsyncTestProgressSchema, AsyncTestResultSchema, AsyncTestRunEventSchema } from './schema/asyncTests.js';
 export { runTestAsynchronous } from './asyncTests.js';

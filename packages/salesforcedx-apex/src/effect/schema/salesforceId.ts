@@ -42,6 +42,24 @@ export const ApexTriggerIdString = prefixedSalesforceIdString('01q', 'ApexTrigge
 export const ApexTriggerId = ApexTriggerIdString.pipe(Schema.brand('@salesforcedx-apex/ApexTriggerId'));
 export type ApexTriggerId = typeof ApexTriggerId.Type;
 
+/** Salesforce IDs that can be traced by a Tooling API TraceFlag. */
+export const TraceFlagEntityId = Schema.Union([UserId, ApexClassId, ApexTriggerId]).annotate({
+  identifier: 'TraceFlagEntityId'
+});
+export type TraceFlagEntityId = typeof TraceFlagEntityId.Type;
+
+/** Salesforce DebugLevel record ID. */
+export const DebugLevelId = SalesforceId.check(Schema.isStartingWith('7dl')).pipe(
+  Schema.brand('@salesforcedx-apex/DebugLevelId')
+);
+export type DebugLevelId = typeof DebugLevelId.Type;
+
+/** Salesforce TraceFlag record ID. */
+export const TraceFlagId = SalesforceId.check(Schema.isStartingWith('7tf')).pipe(
+  Schema.brand('@salesforcedx-apex/TraceFlagId')
+);
+export type TraceFlagId = typeof TraceFlagId.Type;
+
 /** Salesforce Tooling API ApexLog record ID. */
 export const ApexLogIdString = prefixedSalesforceIdString('07L', 'ApexLog');
 export const ApexLogId = ApexLogIdString.pipe(Schema.brand('@salesforcedx-apex/ApexLogId'));

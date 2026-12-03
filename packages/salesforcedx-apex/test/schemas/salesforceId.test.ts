@@ -6,7 +6,14 @@
  */
 
 import * as Schema from 'effect/Schema';
-import { ApexClassId, SalesforceId, TestRunId } from '../../src/effect/schema/salesforceId';
+import {
+  ApexClassId,
+  DebugLevelId,
+  SalesforceId,
+  TestRunId,
+  TraceFlagEntityId,
+  TraceFlagId
+} from '../../src/effect/schema/salesforceId';
 
 describe('Salesforce ID schemas', () => {
   it('accepts 15- and 18-character alphanumeric Salesforce IDs', () => {
@@ -24,5 +31,27 @@ describe('Salesforce ID schemas', () => {
   it('accepts only IDs with the test run prefix', () => {
     expect(Schema.is(TestRunId)('707xx0000AGQ3jbQQD')).toBe(true);
     expect(Schema.is(TestRunId)('01p2M00000O6tXZQAZ')).toBe(false);
+  });
+
+  it.each(['005000000000001', '01p000000000001', '01q000000000001'])(
+    'accepts User, ApexClass and ApexTrigger trace entities: %s',
+    id => {
+      expect(Schema.is(TraceFlagEntityId)(id)).toBe(true);
+      expect(Schema.is(TraceFlagEntityId)(`${id}AAA`)).toBe(true);
+    }
+  );
+
+  it.each(['001000000000001', '005short', '01p00000000000!', '01q000000000001AAAA'])(
+    'rejects invalid trace entities: %s',
+    id => expect(Schema.is(TraceFlagEntityId)(id)).toBe(false)
+  );
+
+  it('requires correctly sized DebugLevel and TraceFlag IDs with their own prefixes', () => {
+    expect(Schema.is(DebugLevelId)('7dl000000000001')).toBe(true);
+    expect(Schema.is(TraceFlagId)('7tf000000000001AAA')).toBe(true);
+    expect(Schema.is(DebugLevelId)('7tf000000000001')).toBe(false);
+    expect(Schema.is(TraceFlagId)('7dl000000000001')).toBe(false);
+    expect(Schema.is(DebugLevelId)('7dl1')).toBe(false);
+    expect(Schema.is(TraceFlagId)('7tf00000000000!')).toBe(false);
   });
 });

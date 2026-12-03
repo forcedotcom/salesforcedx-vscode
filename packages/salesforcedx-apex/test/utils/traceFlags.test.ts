@@ -9,15 +9,14 @@ import type { SinonStub } from 'sinon';
 import { AuthInfo, ConfigAggregator, Connection } from '@salesforce/core';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import { fail } from 'node:assert';
-import { TraceFlags } from '../../src/utils/traceFlags';
+import { ensureTraceFlags } from '../../src/utils/traceFlags';
 import { nls } from '../../src/i18n';
 
 describe('Trace Flags', () => {
   const $$ = new TestContext();
   const testData = new MockTestOrgData();
-  const USER_ID = 'abcd';
+  const USER_ID = '005000000000001';
   let mockConnection: Connection;
-  let flags: TraceFlags;
   let queryStub: SinonStub;
   let toolingCreateStub: SinonStub;
   let toolingQueryStub: SinonStub;
@@ -37,7 +36,6 @@ describe('Trace Flags', () => {
 
   it('should validate an existing trace flag', async () => {
     const currDate = Date.now();
-    flags = new TraceFlags(mockConnection);
     queryStub = $$.SANDBOX.stub(mockConnection, 'query');
     toolingCreateStub = $$.SANDBOX.stub(mockConnection.tooling, 'create');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
@@ -49,8 +47,8 @@ describe('Trace Flags', () => {
       totalSize: 1,
       records: [
         {
-          Id: '1234',
-          DebugLevelId: '00A123456',
+          Id: '7tf000000000001',
+          DebugLevelId: '7dl000000000001',
           LogType: 'developer_log',
           StartDate: null,
           ExpirationDate: null,
@@ -58,9 +56,13 @@ describe('Trace Flags', () => {
         }
       ]
     });
-    toolingUpdateStub.onFirstCall().resolves({ success: true }).onSecondCall().resolves({ success: true });
+    toolingUpdateStub
+      .onFirstCall()
+      .resolves({ success: true, id: '7dl000000000001', errors: [] })
+      .onSecondCall()
+      .resolves({ success: true, id: '7tf000000000001', errors: [] });
 
-    const ensure = await flags.ensureTraceFlags();
+    const ensure = await ensureTraceFlags(mockConnection);
 
     expect(ensure).toBe(true);
     expect(queryStub.callCount).toBe(1);
@@ -72,13 +74,13 @@ describe('Trace Flags', () => {
 
     let updateArgs = toolingUpdateStub.getCall(0).args;
     expect(updateArgs[0]).toBe('DebugLevel');
-    expect(updateArgs[1].Id).toBe('00A123456');
+    expect(updateArgs[1].Id).toBe('7dl000000000001');
     expect(updateArgs[1].ApexCode).toBe('FINEST');
     expect(updateArgs[1].Visualforce).toBe('FINER');
 
     updateArgs = toolingUpdateStub.getCall(1).args;
     expect(updateArgs[0]).toBe('TraceFlag');
-    expect(updateArgs[1].Id).toBe('1234');
+    expect(updateArgs[1].Id).toBe('7tf000000000001');
     expect(updateArgs[1].StartDate).not.toBe('');
     const expDate = new Date(updateArgs[1].ExpirationDate);
     expect(expDate.getTime() - currDate).toBeGreaterThan(60_000 * 29);
@@ -87,7 +89,6 @@ describe('Trace Flags', () => {
   });
 
   it('should return false if updating the debug level fails', async () => {
-    flags = new TraceFlags(mockConnection);
     queryStub = $$.SANDBOX.stub(mockConnection, 'query');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
     toolingUpdateStub = $$.SANDBOX.stub(mockConnection.tooling, 'update');
@@ -98,8 +99,8 @@ describe('Trace Flags', () => {
       totalSize: 1,
       records: [
         {
-          Id: '1234',
-          DebugLevelId: '00A123456',
+          Id: '7tf000000000001',
+          DebugLevelId: '7dl000000000001',
           LogType: 'developer_log',
           StartDate: null,
           ExpirationDate: null,
@@ -107,16 +108,15 @@ describe('Trace Flags', () => {
         }
       ]
     });
-    toolingUpdateStub.onFirstCall().resolves({ success: false });
+    toolingUpdateStub.onFirstCall().resolves({ success: false, errors: [{ message: 'update failed' }] });
 
-    const ensure = await flags.ensureTraceFlags();
+    const ensure = await ensureTraceFlags(mockConnection);
 
     expect(ensure).toBe(false);
   });
 
   it('should create a new trace flag', async () => {
     const currDate = Date.now();
-    flags = new TraceFlags(mockConnection);
     queryStub = $$.SANDBOX.stub(mockConnection, 'query');
     toolingCreateStub = $$.SANDBOX.stub(mockConnection.tooling, 'create');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
@@ -131,11 +131,11 @@ describe('Trace Flags', () => {
 
     toolingCreateStub
       .onFirstCall()
-      .resolves({ success: true, id: 'aBcDeF' })
+      .resolves({ success: true, id: '7dl000000000002', errors: [] })
       .onSecondCall()
-      .resolves({ success: true, id: '01020304' });
+      .resolves({ success: true, id: '7tf000000000002', errors: [] });
 
-    const ensure = await flags.ensureTraceFlags();
+    const ensure = await ensureTraceFlags(mockConnection);
 
     expect(ensure).toBe(true);
     expect(queryStub.callCount).toBe(1);
@@ -143,23 +143,22 @@ describe('Trace Flags', () => {
 
     let createArgs = toolingCreateStub.getCall(0).args;
     expect(createArgs[0]).toBe('DebugLevel');
-    expect(createArgs[1].developerName).toContain('SFDC_DevConsole');
+    expect(createArgs[1].DeveloperName).toContain('SFDC_DevConsole');
     expect(createArgs[1].MasterLabel).toContain('SFDC_DevConsole');
     expect(createArgs[1].ApexCode).toBe('FINEST');
     expect(createArgs[1].Visualforce).toBe('FINER');
 
     createArgs = toolingCreateStub.getCall(1).args;
     expect(createArgs[0]).toBe('TraceFlag');
-    expect(createArgs[1].tracedentityid).toBe(USER_ID);
-    expect(createArgs[1].logtype).toBe('DEVELOPER_LOG');
-    expect(createArgs[1].debuglevelid).toBe('aBcDeF');
+    expect(createArgs[1].TracedEntityId).toBe(USER_ID);
+    expect(createArgs[1].LogType).toBe('DEVELOPER_LOG');
+    expect(createArgs[1].DebugLevelId).toBe('7dl000000000002');
     expect(createArgs[1].StartDate).not.toBe('');
     const expDate = new Date(createArgs[1].ExpirationDate);
     expect(expDate.getTime() - currDate).toBeGreaterThan(60_000 * 29);
   });
 
   it('should return false if creating trace flag fails', async () => {
-    flags = new TraceFlags(mockConnection);
     queryStub = $$.SANDBOX.stub(mockConnection, 'query');
     toolingCreateStub = $$.SANDBOX.stub(mockConnection.tooling, 'create');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
@@ -173,21 +172,20 @@ describe('Trace Flags', () => {
 
     toolingCreateStub
       .onFirstCall()
-      .resolves({ success: true, id: 'debug123' })
+      .resolves({ success: true, id: '7dl000000000003', errors: [] })
       .onSecondCall()
-      .resolves({ success: false });
+      .resolves({ success: false, errors: [{ message: 'create failed' }] });
 
-    const ensure = await flags.ensureTraceFlags();
+    const ensure = await ensureTraceFlags(mockConnection);
 
     expect(ensure).toBe(false);
   });
 
   it('should raise error for missing username', async () => {
-    flags = new TraceFlags(mockConnection);
     $$.SANDBOX.stub(mockConnection, 'getUsername').returns(undefined);
 
     try {
-      await flags.ensureTraceFlags();
+      await ensureTraceFlags(mockConnection);
       fail('Expected an error');
     } catch (err) {
       expect(err.message).toBe(nls.localize('error_no_default_username'));
@@ -195,11 +193,10 @@ describe('Trace Flags', () => {
   });
 
   it('should raise error for unknown user', async () => {
-    flags = new TraceFlags(mockConnection);
     $$.SANDBOX.stub(mockConnection, 'query').onFirstCall().resolves({ done: true, totalSize: 0, records: [] });
 
     try {
-      await flags.ensureTraceFlags();
+      await ensureTraceFlags(mockConnection);
       fail('Expected an error');
     } catch (err) {
       expect(err.message).toBe(nls.localize('trace_flags_unknown_user'));
@@ -207,7 +204,6 @@ describe('Trace Flags', () => {
   });
 
   it('should raise error on failure to create debug level', async () => {
-    flags = new TraceFlags(mockConnection);
     queryStub = $$.SANDBOX.stub(mockConnection, 'query');
     toolingCreateStub = $$.SANDBOX.stub(mockConnection.tooling, 'create');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
@@ -218,10 +214,10 @@ describe('Trace Flags', () => {
       totalSize: 0,
       records: []
     });
-    toolingCreateStub.onFirstCall().resolves({ success: false, id: undefined });
+    toolingCreateStub.onFirstCall().resolves({ success: false, errors: [{ message: 'create failed' }] });
 
     try {
-      await flags.ensureTraceFlags();
+      await ensureTraceFlags(mockConnection);
       fail('Expected to raise an error');
     } catch (err) {
       expect(err.message).toBe(nls.localize('trace_flags_failed_to_create_debug_level'));
@@ -229,7 +225,6 @@ describe('Trace Flags', () => {
   });
 
   it('should raise error on failure to find debug level', async () => {
-    flags = new TraceFlags(mockConnection);
     queryStub = $$.SANDBOX.stub(mockConnection, 'query');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
     const debugLevelName = "'" + 'SFDC_Test';
@@ -242,10 +237,78 @@ describe('Trace Flags', () => {
       .resolves({ done: true, totalSize: 0, records: [] });
 
     try {
-      await flags.ensureTraceFlags(debugLevelName);
+      await ensureTraceFlags(mockConnection, debugLevelName);
       fail('Expected to raise an error');
     } catch (err) {
       expect(err.message).toBe(nls.localize('trace_flags_failed_to_find_debug_level', debugLevelName));
     }
+  });
+
+  it.each(['missing', 'expired', 'later'] as const)(
+    'renews the newest existing flag in place with %s expiry, retaining its debug level',
+    async expiration => {
+      const now = Date.now();
+      const expirationDate =
+        expiration === 'missing' ? undefined : new Date(now + (expiration === 'later' ? 3_600_000 : -1)).toISOString();
+      $$.SANDBOX.stub(mockConnection, 'query').resolves({
+        done: true,
+        totalSize: 1,
+        records: [{ Id: USER_ID }]
+      });
+      const query = $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+        done: true,
+        totalSize: 1,
+        records: [{ Id: '7tf000000000001', DebugLevelId: '7dl000000000001', ExpirationDate: expirationDate }]
+      });
+      const update: SinonStub = $$.SANDBOX.stub(mockConnection.tooling, 'update')
+        .onFirstCall()
+        .resolves({ success: true, id: '7dl000000000001', errors: [] })
+        .onSecondCall()
+        .resolves({ success: true, id: '7tf000000000001', errors: [] });
+      const create = $$.SANDBOX.stub(mockConnection.tooling, 'create');
+      const remove = $$.SANDBOX.stub(mockConnection.tooling, 'delete');
+
+      expect(await ensureTraceFlags(mockConnection, 'IgnoredForExistingFlag')).toBe(true);
+      expect(query.firstCall.args[0]).toContain('ORDER BY CreatedDate DESC LIMIT 1');
+      expect(update.firstCall.args).toEqual([
+        'DebugLevel',
+        {
+          Id: '7dl000000000001',
+          ApexCode: 'FINEST',
+          Visualforce: 'FINER'
+        }
+      ]);
+      const writtenExpiration = update.secondCall.args[1].ExpirationDate;
+      if (expiration === 'later') expect(writtenExpiration).toBe(expirationDate);
+      else expect(Date.parse(writtenExpiration) - now).toBeGreaterThanOrEqual(1_800_000);
+      expect(create.called).toBe(false);
+      expect(remove.called).toBe(false);
+    }
+  );
+
+  it('uses an explicitly named debug level for a new flag without changing its categories', async () => {
+    $$.SANDBOX.stub(mockConnection, 'query').resolves({ done: true, totalSize: 1, records: [{ Id: USER_ID }] });
+    const query = $$.SANDBOX.stub(mockConnection.tooling, 'query')
+      .onFirstCall()
+      .resolves({ done: true, totalSize: 0, records: [] })
+      .onSecondCall()
+      .resolves({ done: true, totalSize: 1, records: [{ Id: '7dl000000000001' }] });
+    const create = $$.SANDBOX.stub(mockConnection.tooling, 'create').resolves({
+      success: true,
+      id: '7tf000000000001',
+      errors: []
+    });
+    const update = $$.SANDBOX.stub(mockConnection.tooling, 'update');
+
+    expect(await ensureTraceFlags(mockConnection, "Custom'Level")).toBe(true);
+    expect(query.secondCall.args[0]).toContain("DeveloperName = 'Custom\\'Level'");
+    expect(create.firstCall.args).toEqual(['TraceFlag', expect.objectContaining({ DebugLevelId: '7dl000000000001' })]);
+    expect(create.callCount).toBe(1);
+    expect(update.called).toBe(false);
+  });
+
+  it('rejects query errors as normal Promise errors, without FiberFailure prefixes', async () => {
+    $$.SANDBOX.stub(mockConnection, 'query').rejects(new Error('query unavailable'));
+    await expect(ensureTraceFlags(mockConnection)).rejects.toEqual(new Error('query unavailable'));
   });
 });
