@@ -7,10 +7,8 @@
 
 import { expect } from '@playwright/test';
 import {
-  activeQuickInputWidget,
   closeEditor,
   ensureSecondarySideBarHidden,
-  executeCommandWithCommandPalette,
   hidePanel,
   saveFile,
   selectOutputChannel,
@@ -22,10 +20,9 @@ import {
   verifyCommandExists,
   waitForExtensionsActivated,
   waitForNotification,
-  waitForOutputChannelText,
-  waitForQuickInputFirstOption
+  waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
-import { test } from '../fixtures';
+import { openNamedQueryInBuilder, test } from '../fixtures';
 import packageNls from '../../../package.nls.json';
 
 // "Query plan retrieved successfully" comes from i18n key query_plan_complete
@@ -48,7 +45,7 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
     await setupMinimalOrgAndAuth(page);
     await waitForExtensionsActivated(page);
     await ensureSecondarySideBarHidden(page);
-    await verifyCommandExists(page, packageNls.soql_open_new_builder);
+    await verifyCommandExists(page, packageNls.soql_open_new_text_editor);
   });
 
   const videoName = [testInfo.project.name, ...testInfo.titlePath, 'query-builder', `retry-${testInfo.retry}`]
@@ -58,15 +55,7 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('open SOQL Builder', async () => {
-      await executeCommandWithCommandPalette(page, packageNls.soql_open_new_builder);
-
-      const quickInput = activeQuickInputWidget(page);
-      await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
-      await page.keyboard.type(SOQL_FILE);
-      await page.keyboard.press('Enter');
-
-      await waitForQuickInputFirstOption(page, { quickInputVisibleTimeout: 10_000, optionVisibleTimeout: 10_000 });
-      await page.keyboard.press('Enter');
+      await openNamedQueryInBuilder(page, SOQL_FILE);
 
       const soqlTab = page.locator('[role="tab"]').filter({ hasText: `${SOQL_FILE}.soql` });
       await expect(soqlTab, `${SOQL_FILE}.soql tab should be visible after opening SOQL Builder`).toBeVisible({

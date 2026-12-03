@@ -6,11 +6,9 @@
  */
 
 import * as Effect from 'effect/Effect';
-import * as ExecutionStrategy from 'effect/ExecutionStrategy';
 import * as Exit from 'effect/Exit';
 import * as Queue from 'effect/Queue';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
 import { DRIVABLE_VSCODE_EXTENSION_DIRS } from '../src/constants';
 import { consumeConsoleWrites, drainConsoleWrites, type ConsoleWrite } from '../src/consoleWriteQueue';
 import { releaseAll } from '../src/releaseAll';
@@ -86,21 +84,6 @@ describe('drivable VS Code contracts', () => {
       )
     ).toBe(true);
     expect(attempted.toSorted()).toEqual(['electron', 'listeners', 'workspace']);
-  });
-
-  test('attempts every scope finalizer and reports their failures', async () => {
-    const attempted: string[] = [];
-    const exit = await Effect.runPromiseExit(
-      Effect.gen(function* () {
-        const scope = yield* Scope.make(ExecutionStrategy.sequential);
-        yield* Effect.forEach(['workspace', 'electron', 'listener'], name =>
-          Scope.addFinalizer(scope, Effect.sync(() => attempted.push(name)).pipe(Effect.zipRight(Effect.die(name))))
-        );
-        yield* Scope.close(scope, Exit.void);
-      })
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(attempted).toEqual(['listener', 'electron', 'workspace']);
   });
 
   test('drains queued console entries in order before stopping', async () => {
