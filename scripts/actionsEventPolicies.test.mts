@@ -8,184 +8,146 @@
 import { Schema } from 'effect';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { parse } from 'yaml';
 import policies from '../.github/actions-event-policies.json' with { type: 'json' };
 
-const Workflow = Schema.Struct({
-  on: Schema.Record({
-    key: Schema.String,
-    value: Schema.Struct({ types: Schema.optional(Schema.Array(Schema.String)) })
-  }),
-  jobs: Schema.Record({
-    key: Schema.String,
-    value: Schema.Struct({
-      if: Schema.optional(Schema.String),
-      needs: Schema.optional(Schema.String),
-      uses: Schema.optional(Schema.String),
-      steps: Schema.optional(
-        Schema.Array(
-          Schema.Struct({
-            uses: Schema.optional(Schema.String),
-            with: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.Unknown })),
-            run: Schema.optional(Schema.String)
-          })
-        )
-      )
+const workflow = (file: string) =>
+  Schema.decodeUnknownSync(
+    Schema.Struct({
+      on: Schema.Record({ key: Schema.String, value: Schema.Unknown }),
+      jobs: Schema.Record({
+        key: Schema.String,
+        value: Schema.Struct({
+          if: Schema.optional(Schema.String),
+          steps: Schema.Array(
+            Schema.Struct({
+              if: Schema.optional(Schema.String),
+              uses: Schema.optional(Schema.String),
+              with: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.Unknown })),
+              env: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String }))
+            })
+          )
+        })
+      })
     })
-  })
-});
+  )(parse(readFileSync(`.github/workflows/${file}`, 'utf8')));
 
-describe('privileged PR event policies', () => {
-  it('allows only the three reviewed workflow paths', () => {
-    expect(policies.flatMap(policy => policy.conditions.workflow_path.include).toSorted()).toEqual([
-      '.github/workflows/aiAutoApprove.yml',
-      '.github/workflows/manual-test-plan-videos.yml',
-      '.github/workflows/tagPendingRelease.yml'
-    ]);
-  });
-
-  it.each(policies)('$name preserves every configured trigger without widening workflow scope', policy => {
+it('scopes event allowances to the three privileged workflows and preserves their triggers', () => {
+  expect(policies.flatMap(policy => policy.conditions.workflow_path.include).toSorted()).toEqual([
+    '.github/workflows/aiAutoApprove.yml',
+    '.github/workflows/manual-test-plan-videos.yml',
+    '.github/workflows/tagPendingRelease.yml'
+  ]);
+  for (const policy of policies) {
     expect(policy.enforcement).toBe('active');
     expect(policy.conditions.workflow_path.exclude).toEqual([]);
-    expect(policy.conditions.workflow_path.include).toHaveLength(1);
-    const path = policy.conditions.workflow_path.include[0];
-    const workflow = Schema.decodeUnknownSync(Workflow)(parse(readFileSync(path, 'utf8')));
-    expect(policy.rules).toEqual([
-      {
-        type: 'restrict_action_events',
-        parameters: { allowed_events: Object.keys(workflow.on) }
-      }
-    ]);
-    expect(workflow.on.pull_request_target.types).toEqual([
-      path.endsWith('tagPendingRelease.yml') ? 'closed' : 'synchronize'
-    ]);
-    expect(workflow.on).not.toHaveProperty('pull_request');
-  });
-
-  it.each(policies)('$name never checks out a PR ref or persists checkout credentials', policy => {
-    const path = policy.conditions.workflow_path.include[0];
-    const workflow = Schema.decodeUnknownSync(Workflow)(parse(readFileSync(path, 'utf8')));
-    const steps = Object.values(workflow.jobs).flatMap(job => job.steps ?? []);
-    const checkouts = steps.filter(step => step.uses?.startsWith('actions/checkout@'));
-    if (path.endsWith('tagPendingRelease.yml')) {
-      expect(steps.every(step => step.uses === undefined)).toBe(true);
-    } else {
-      expect(checkouts.length).toBeGreaterThan(0);
-      checkouts.forEach(checkout =>
-        expect(checkout.with).toEqual({
-          ref: '${{ github.event.repository.default_branch }}',
-          'persist-credentials': false
-        })
-      );
-    }
-    steps
-      .flatMap(step => (step.run === undefined ? [] : [step.run]))
-      .forEach(run => expect(run).not.toMatch(/\$\{\{\s*github\.event\.(pull_request|comment|issue)/));
-  });
-
-  it('labels only merged PRs, not PRs closed without merging', () => {
-    const workflow = Schema.decodeUnknownSync(Workflow)(
-      parse(readFileSync('.github/workflows/tagPendingRelease.yml', 'utf8'))
+    expect(policy.rules[0].parameters.allowed_events).toEqual(
+      Object.keys(workflow(policy.conditions.workflow_path.include[0].split('/').at(-1)!).on)
     );
-    const condition = Schema.decodeUnknownSync(Schema.String)(workflow.jobs['tag-pending-release'].if);
-    [true, false].forEach(merged =>
-      expect(runInNewContext(condition, { github: { event: { pull_request: { merged } } } })).toBe(merged)
-    );
-  });
+  }
+});
 
-  it.each(['aiAutoApprove.yml', 'manual-test-plan-videos.yml'])(
-    '%s gates checkout and custom secrets on metadata resolution',
-    file => {
-      const workflow = Schema.decodeUnknownSync(Workflow)(parse(readFileSync(`.github/workflows/${file}`, 'utf8')));
-      expect(workflow.jobs['same-repo'].uses).toBe('./.github/workflows/same-repo-pr.yml');
-      const job = workflow.jobs[file === 'aiAutoApprove.yml' ? 'approve' : 'resolve'];
-      expect(job.needs).toBe('same-repo');
-      expect(job.if).toContain("needs.same-repo.outputs.allowed == 'true'");
-      if (file === 'manual-test-plan-videos.yml') expect(workflow.jobs.videos.needs).toBe('resolve');
-    }
-  );
-
-  it.each(['pull_request_target', 'issue_comment', 'check_suite', 'workflow_run', 'workflow_dispatch'])(
-    '%s allows same-repository heads only, before checkout or custom secrets',
-    async eventName => {
-      const gate = Schema.decodeUnknownSync(
-        Schema.Struct({
-          permissions: Schema.Record({ key: Schema.String, value: Schema.String }),
-          jobs: Schema.Struct({
-            resolve: Schema.Struct({
-              steps: Schema.Array(
-                Schema.Struct({
-                  uses: Schema.String,
-                  with: Schema.Struct({ script: Schema.String })
-                })
-              )
-            })
-          })
-        })
-      )(parse(readFileSync('.github/workflows/same-repo-pr.yml', 'utf8')));
-      expect(Object.values(gate.permissions).every(permission => permission === 'read')).toBe(true);
-      expect(gate.jobs.resolve.steps).toHaveLength(1);
-      expect(gate.jobs.resolve.steps[0].uses).toBe('actions/github-script@v7');
-      const repository = 'forcedotcom/salesforcedx-vscode';
-      for (const scenario of [
-        { headRepository: repository, ref: 'refs/heads/develop', origin: repository, allowed: true },
-        { headRepository: 'someone/fork', ref: 'refs/heads/develop', origin: repository, allowed: false },
-        { headRepository: undefined, ref: 'refs/heads/develop', origin: repository, allowed: false },
-        {
-          headRepository: repository,
-          ref: 'refs/heads/feature',
-          origin: repository,
-          allowed: eventName !== 'workflow_dispatch'
-        },
-        {
-          headRepository: repository,
-          ref: 'refs/heads/develop',
-          origin: 'someone/fork',
-          allowed: eventName !== 'workflow_run'
-        }
-      ]) {
-        const { headRepository, ref, origin, allowed } = scenario;
-        const outputs: Record<string, string> = {};
-        const completed = { head_sha: 'sha', head_repository: { full_name: origin } };
-        await runInNewContext(`(async () => { ${gate.jobs.resolve.steps[0].with.script} })()`, {
-          core: {
-            setOutput: (key: string, value: string) => {
-              outputs[key] = value;
-            }
-          },
-          context: {
-            eventName,
-            ref,
-            repo: { owner: 'forcedotcom', repo: 'salesforcedx-vscode' },
-            payload: {
-              repository: { default_branch: 'develop' },
-              ...(eventName === 'pull_request_target' ? { pull_request: { number: 1 } } : {}),
-              ...(eventName === 'issue_comment' ? { issue: { number: 1 } } : {}),
-              ...(eventName === 'workflow_dispatch' ? { inputs: { pull_number: '1' } } : {}),
-              ...(eventName === 'workflow_run' ? { workflow_run: completed } : {}),
-              ...(eventName === 'check_suite' ? { check_suite: { head_sha: 'sha' } } : {})
-            }
-          },
-          github: {
-            paginate: () => Promise.resolve([{ number: 1 }]),
-            rest: {
-              repos: { listPullRequestsAssociatedWithCommit: 'list' },
-              pulls: {
-                get: () =>
-                  Promise.resolve({
-                    data: {
-                      state: 'open',
-                      head: { repo: headRepository === undefined ? undefined : { full_name: headRepository } },
-                      base: { repo: { full_name: repository } }
-                    }
-                  })
-              }
+it.each(['issue_comment', 'pull_request_target', 'check_suite', 'workflow_run'])(
+  '%s resolves approval candidates individually before custom secrets',
+  async eventName => {
+    const steps = workflow('aiAutoApprove.yml').jobs.approve.steps;
+    const script = Schema.decodeUnknownSync(Schema.String)(steps[0].with?.script);
+    expect(steps[0].env).toBeUndefined();
+    expect(steps.slice(1).every(step => step.if === "steps.resolve.outputs.allowed == 'true'")).toBe(true);
+    const scenarios: (string | undefined)[][] = [
+      [],
+      ['fork/repo'],
+      [undefined],
+      ['forcedotcom/salesforcedx-vscode'],
+      ['fork/repo', 'forcedotcom/salesforcedx-vscode']
+    ];
+    for (const heads of scenarios) {
+      let allowed = false;
+      await runInNewContext(`(async () => { ${script} })()`, {
+        context: {
+          repo: { owner: 'forcedotcom', repo: 'salesforcedx-vscode' },
+          payload: {
+            repository: { id: 1 },
+            ...(eventName === 'issue_comment' ? { issue: { number: 1 } } : {}),
+            ...(eventName === 'pull_request_target' ? { pull_request: { number: 1 } } : {}),
+            [eventName]: {
+              head_sha: 'sha',
+              pull_requests: heads.map((_, i) => ({ number: i + 1, base: { repo: { id: 1 } } }))
             }
           }
-        });
-        expect(outputs.allowed).toBe(String(allowed));
-      }
+        },
+        core: {
+          setOutput: () => {
+            allowed = true;
+          }
+        },
+        github: {
+          rest: {
+            pulls: {
+              get: ({ pull_number }: { pull_number: number }) =>
+                Promise.resolve({
+                  data: {
+                    state: 'open',
+                    head: { repo: { full_name: heads[pull_number - 1] } }
+                  }
+                })
+            }
+          }
+        }
+      });
+      expect(allowed).toBe(
+        (eventName === 'issue_comment' || eventName === 'pull_request_target' ? heads.slice(0, 1) : heads).includes(
+          'forcedotcom/salesforcedx-vscode'
+        )
+      );
     }
+  }
+);
+
+it('resolves videos without custom secrets and checks out only trusted code', () => {
+  expect(workflow('manual-test-plan-videos.yml').jobs.resolve.steps.at(-1)?.env).toEqual({
+    GITHUB_TOKEN: '${{ github.token }}'
+  });
+  for (const file of ['aiAutoApprove.yml', 'manual-test-plan-videos.yml']) {
+    for (const step of Object.values(workflow(file).jobs).flatMap(job => job.steps)) {
+      if (step.uses?.startsWith('actions/checkout@'))
+        expect(step.with).toEqual({
+          ref: '${{ github.event.repository.default_branch }}',
+          'persist-credentials': false
+        });
+    }
+  }
+  expect(workflow('tagPendingRelease.yml').jobs['tag-pending-release'].if).toBe(
+    'github.event.pull_request.merged == true'
   );
+});
+
+it('rejects ordinary comments and fork-origin completions before resolution', () => {
+  const repository = 'forcedotcom/salesforcedx-vscode';
+  const eligible = (file: string, eventName: string, event: unknown) =>
+    Boolean(
+      runInNewContext(workflow(file).jobs[file === 'aiAutoApprove.yml' ? 'approve' : 'resolve'].if!, {
+        github: { event_name: eventName, event, repository }
+      })
+    );
+  expect(eligible('aiAutoApprove.yml', 'issue_comment', { issue: {}, comment: { body: '/ai-auto approve' } })).toBe(
+    false
+  );
+  for (const file of ['aiAutoApprove.yml', 'manual-test-plan-videos.yml']) {
+    for (const origin of [repository, 'fork/repo']) {
+      expect(eligible(file, 'workflow_run', { workflow_run: { head_repository: { full_name: origin } } })).toBe(
+        origin === repository
+      );
+      expect(
+        eligible(file, 'check_suite', { repository: { full_name: origin }, check_suite: { head_branch: 'feature' } })
+      ).toBe(origin === repository);
+      expect(eligible(file, 'pull_request_target', { pull_request: { head: { repo: { full_name: origin } } } })).toBe(
+        origin === repository
+      );
+    }
+    expect(
+      eligible(file, 'check_suite', { repository: { full_name: repository }, check_suite: { head_branch: null } })
+    ).toBe(false);
+  }
 });

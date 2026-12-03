@@ -83,12 +83,8 @@ const approveIfDecided = Effect.fn('aiAutoApprove.approveIfDecided')(
     yield* logDecision(decision);
     if (decision.action !== 'approve') return;
     const latest = yield* github.pullRequest(owner, repo, pullNumber);
-    if (
-      isNullable(latest) ||
-      latest.headRepository?.nameWithOwner !== `${owner}/${repo}` ||
-      latest.headRefOid !== headSha
-    ) {
-      yield* Effect.log(`decision: skip (#${pullNumber} head moved or is not in ${owner}/${repo})`);
+    if (isNullable(latest) || latest.headRefOid !== headSha) {
+      yield* Effect.log(`decision: skip (#${pullNumber} head moved before approve)`);
       return;
     }
     yield* github.createReview(owner, repo, pullNumber, headSha, 'APPROVE', APPROVAL_BODY);

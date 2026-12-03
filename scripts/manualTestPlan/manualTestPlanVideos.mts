@@ -229,11 +229,7 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
     if (previousSection === undefined || previousSection.includes(`"sha":"${input.sha}"`)) return;
     // Reread immediately before writing, just as for publication.
     const current = yield* GitHub.pullRequest(owner, repo, input.pr);
-    if (
-      current?.state === 'OPEN' &&
-      current.headRepository?.nameWithOwner === repository &&
-      current.headRefOid === input.sha
-    ) {
+    if (current?.state === 'OPEN' && current.headRefOid === input.sha) {
       yield* GitHub.updatePullBody(owner, repo, input.pr, removeVideoSection(current.body ?? ''));
     }
     return;
@@ -367,12 +363,7 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
   const state = `<!-- manual-test-plan-videos-state ${JSON.stringify({ sha: input.sha, fingerprint })} -->`;
   if (!(yield* green())) return;
   const latest = yield* GitHub.pullRequest(owner, repo, input.pr);
-  if (
-    latest?.state !== 'OPEN' ||
-    latest.headRepository?.nameWithOwner !== repository ||
-    latest.headRefOid !== input.sha
-  )
-    return;
+  if (latest?.state !== 'OPEN' || latest.headRefOid !== input.sha) return;
   const latestBody = latest.body ?? '';
   // A plan regeneration or human edit during downloads must not be overwritten.
   if (JSON.stringify(readVideoManifest(latestBody)) !== JSON.stringify(manifest)) return;

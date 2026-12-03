@@ -58,31 +58,47 @@ permissions:
   pull-requests: read
 
 jobs:
-  same-repo:
-    uses: ./.github/workflows/same-repo-pr.yml
-
   approve:
-    needs: same-repo
     if: >-
-      needs.same-repo.outputs.allowed == 'true' && (
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.body == '/ai-auto approve')
-      || github.event_name == 'check_suite'
-      || github.event_name == 'workflow_run'
-      || (github.event_name == 'pull_request_target' && github.event.action == 'synchronize'))
+      || (github.event_name == 'check_suite' && github.event.repository.full_name == github.repository && github.event.check_suite.head_branch != null)
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Resolve only eligible events with the read-only workflow token, not IDEE_GH_TOKEN.
+      - uses: actions/github-script@v7
+        id: resolve
+        with:
+          script: |
+            const { payload, repo } = context;
+            const completed = payload.workflow_run ?? payload.check_suite;
+            const numbers = payload.issue ? [payload.issue.number]
+              : payload.pull_request ? [payload.pull_request.number]
+              : (completed?.pull_requests ?? []).filter(pull => pull.base.repo.id === payload.repository.id).map(pull => pull.number);
+            for (const pull_number of numbers) {
+              const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number });
+              if (pull.state === 'open' && pull.head.repo?.full_name === `${repo.owner}/${repo.repo}`) {
+                core.setOutput('allowed', 'true');
+                return;
+              }
+            }
       - name: Checkout default branch
+        if: steps.resolve.outputs.allowed == 'true'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
+        if: steps.resolve.outputs.allowed == 'true'
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
       - name: Compile effect-octokit
+        if: steps.resolve.outputs.allowed == 'true'
         run: pnpm --filter @salesforce/effect-octokit compile
       - name: Decide and approve
+        if: steps.resolve.outputs.allowed == 'true'
         env:
           IDEE_GH_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}

@@ -544,7 +544,7 @@ test('head moves between decision and approve POST: no approval on the stale SHA
   // read 1: onChecksComplete head match. read 2: pre-approve guard, head already moved.
   const output = runCli({ eventName: 'check_suite', event, headShas: ['abc123', 'new-sha'] });
   assert.equal(approvals(output).length, 0);
-  assert.match(output, /decision: skip \(#8303 head moved or is not in forcedotcom\/salesforcedx-vscode\)/);
+  assert.match(output, /decision: skip \(#8303 head moved before approve\)/);
 });
 
 test('check_suite: non-author comment or none on PR: skip, no approve, no hold', () => {
