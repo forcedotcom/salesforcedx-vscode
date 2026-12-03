@@ -5,9 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { FsService, WorkspaceService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import { FsService } from 'salesforcedx-vscode-services/src/vscode/fsService';
-import { WorkspaceService } from 'salesforcedx-vscode-services/src/vscode/workspaceService';
+import { FsServiceLayer } from 'salesforcedx-vscode-services/src/vscode/fsService';
+import { WebFileSystemProvider } from 'salesforcedx-vscode-services/src/virtualFsProvider/webFileSystemProvider';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { soqlOpenScratchQuery } from '../../../src/commands/soqlScratchQuery';
@@ -49,12 +50,13 @@ const run = () =>
   soqlOpenScratchQuery().pipe(
     Effect.provideService(
       WorkspaceService,
-      new WorkspaceService({
+      WorkspaceService.of({
         getWorkspaceInfo: () => workspaceInfo,
         getWorkspaceInfoOrThrow: () => workspaceInfo
       })
     ),
-    Effect.provide(FsService.Default),
+    Effect.provide(FsServiceLayer),
+    Effect.provideService(WebFileSystemProvider, { get: () => undefined }),
     Effect.runPromise
   );
 
@@ -67,7 +69,7 @@ beforeEach(() => {
   vi.mocked(vscode.extensions.getExtension).mockReturnValue({
     isActive: true,
     exports: {
-      services: { FsService, WorkspaceService }
+      v2: { services: { FsService, WorkspaceService } }
     }
   } as vscode.Extension<unknown>);
 });
