@@ -222,7 +222,7 @@ test('uses the selected nested WHERE projection instead of the root filter', asy
   });
 
   await expect(
-    builder(page).locator('soql-builder-where vscode-single-select[data-where-select="field"]')
+    builder(page).locator('soql-builder-where soql-search-select[data-where-select="field"]')
   ).toHaveJSProperty('value', 'IsClosed');
 });
 
