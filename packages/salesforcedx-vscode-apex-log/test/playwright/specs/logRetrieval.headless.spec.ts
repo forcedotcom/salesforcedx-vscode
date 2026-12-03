@@ -9,6 +9,7 @@ import { expect } from '@playwright/test';
 
 import {
   APEX_TRACE_FLAG_STATUS_BAR,
+  closeEditor,
   closeWelcomeTabs,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
@@ -25,8 +26,7 @@ import {
   showExplorer,
   TAB,
   validateNoCriticalErrors,
-  verifyCommandExists,
-  waitForQuickInputFirstOption
+  verifyCommandExists
 } from '@salesforce/playwright-vscode-ext';
 
 import packageNls from '../../../package.nls.json';
@@ -45,8 +45,6 @@ test('Log retrieval: get logs, open folder', async ({ page }) => {
   test.setTimeout(180_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
-
-  const scriptName = `LogRetrieval${Date.now()}`;
 
   await test.step('setup org auth', async () => {
     // Container boots with the org already authed by the orchestrator; desktop/web must create it
@@ -84,14 +82,7 @@ test('Log retrieval: get logs, open folder', async ({ page }) => {
   await test.step('generate log via execute anonymous apex', async () => {
     await verifyCommandExists(page, packageNls['apexLog.command.createAnonymousApexScript'], 30_000);
     await executeCommandWithCommandPalette(page, packageNls['apexLog.command.createAnonymousApexScript']);
-    const quickInput = page.locator(QUICK_INPUT_WIDGET);
-    await quickInput.waitFor({ state: 'visible', timeout: 10_000 });
-    await quickInput.getByText(/Enter script name/i).waitFor({ state: 'visible', timeout: 5000 });
-    await page.keyboard.type(scriptName);
-    await page.keyboard.press('Enter');
-    await waitForQuickInputFirstOption(page);
-    await page.keyboard.press('Enter');
-    const editor = page.locator(EDITOR_WITH_URI).first();
+    const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="/scripts/apex/anonymous.apex"]`);
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
     await editor.click();
     await editor.locator('.view-line').first().waitFor({ state: 'visible', timeout: 5000 });
@@ -104,9 +95,12 @@ test('Log retrieval: get logs, open folder', async ({ page }) => {
       .filter({ hasText: /executed successfully/i })
       .first();
     await expect(successNotification).toBeVisible({ timeout: 60_000 });
-    await successNotification.getByRole('button', { name: /Open Log/i }).click();
-    await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 10_000 });
+    const generatedLogTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
+    await expect(generatedLogTab).toBeVisible({ timeout: 10_000 });
+    await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
     await saveScreenshot(page, 'log-retrieval.executed.png');
+    await closeEditor(page);
+    await expect(generatedLogTab).toBeHidden();
   });
 
   await test.step('get apex debug log and verify quick pick shows entries', async () => {

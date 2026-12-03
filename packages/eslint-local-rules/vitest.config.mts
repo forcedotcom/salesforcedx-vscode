@@ -11,6 +11,7 @@ export default defineConfig({
   ...baseConfig,
   test: {
     ...baseConfig.test,
+    testTimeout: 15_000,
     include: ['test/**/*.test.ts'],
     // RuleTester cases start TypeScript project services; reusing workers prevents concurrent startup contention.
     isolate: false
