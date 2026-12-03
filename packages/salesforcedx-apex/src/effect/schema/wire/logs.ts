@@ -5,34 +5,27 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as SchemaGetter from 'effect/SchemaGetter';
 import { QueryPageSchema } from '../queryPage.js';
 import { ApexLogId, UserId } from '../salesforceId.js';
+import { optionalToolingField } from '../toolingFields.js';
 
 const LogUserSchema = Schema.Struct({
-  Name: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  attributes: Schema.optional(Schema.Record(Schema.String, Schema.String))
+  Name: optionalToolingField(Schema.String),
+  attributes: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
 });
-const OptionalLogUserSchema = Schema.NullOr(LogUserSchema).pipe(
-  Schema.decodeTo(Schema.UndefinedOr(LogUserSchema), {
-    decode: SchemaGetter.transform(value => (isNull(value) ? undefined : value)),
-    encode: SchemaGetter.transform(value => value ?? null)
-  })
-);
 
 /** ApexLog record from Tooling API query (Id, LogLength, StartTime, Status required per API reference). */
 export const ApexLogRecordSchema = Schema.Struct({
   Id: ApexLogId,
-  Application: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  DurationMilliseconds: Schema.Number.pipe(Schema.NullOr, Schema.optional),
-  Location: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  Application: optionalToolingField(Schema.String),
+  DurationMilliseconds: optionalToolingField(Schema.Number),
+  Location: optionalToolingField(Schema.String),
   LogLength: Schema.Number,
-  LogUserId: UserId.pipe(Schema.NullOr, Schema.optional),
-  LogUser: Schema.optional(OptionalLogUserSchema),
-  Operation: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  Request: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  LogUserId: optionalToolingField(UserId),
+  LogUser: optionalToolingField(LogUserSchema),
+  Operation: optionalToolingField(Schema.String),
+  Request: optionalToolingField(Schema.String),
   StartTime: Schema.String,
   Status: Schema.String
 }).annotate({ identifier: 'ApexLogRecord' });

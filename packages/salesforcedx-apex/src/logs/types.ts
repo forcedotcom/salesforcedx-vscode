@@ -21,7 +21,7 @@ export type LogRecord = {
   readonly LogUserId?: string | null;
   readonly LogUser?: {
     readonly Name?: string | null;
-    readonly attributes?: Readonly<Record<string, string>>;
+    readonly attributes?: Readonly<Record<string, unknown>>;
   };
   readonly Operation?: string | null;
   readonly Request?: string | null;

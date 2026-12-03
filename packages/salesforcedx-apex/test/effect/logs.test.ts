@@ -93,8 +93,58 @@ describe('Effect Apex logs', () => {
     const { connection, query, queryMore } = makeConnection();
     query.mockResolvedValue({ totalSize: 2, done: false, nextRecordsUrl: '/next', records: [log('1')] });
     queryMore.mockResolvedValue({ totalSize: 2, done: true, records: [{ ...log('2'), LogUser: null }] });
-    expect(await Effect.runPromise(listLogs(connection))).toEqual([log('1'), { ...log('2'), LogUser: undefined }]);
+    const records = await Effect.runPromise(listLogs(connection));
+    expect(records).toEqual([log('1'), log('2')]);
+    expect(records[1]).not.toHaveProperty('LogUser');
     expect(queryMore).toHaveBeenCalledWith('/next');
+  });
+
+  it('omits null log fields and preserves arbitrary LogUser attributes', async () => {
+    const { connection, query } = makeConnection();
+    const attributes = { type: 'User', retries: 2, active: true, optional: null, nested: { values: [1, 'two'] } };
+    query.mockResolvedValue({
+      totalSize: 1,
+      records: [
+        {
+          ...log('1'),
+          Application: null,
+          DurationMilliseconds: null,
+          Location: null,
+          LogUserId: null,
+          LogUser: { Name: null, attributes },
+          Operation: null,
+          Request: null
+        }
+      ]
+    });
+
+    const [record] = await Effect.runPromise(getLogRecords(connection));
+
+    expect(Object.keys(record).sort()).toEqual([...Object.keys(log('1')), 'LogUser'].sort());
+    expect(record.LogUser).toEqual({ attributes });
+    expect(record.LogUser).not.toHaveProperty('Name');
+  });
+
+  it.each(['not-a-date', '2026-99-99', 'Infinity', ''])(
+    'rejects invalid log filter dates %j before querying',
+    async date => {
+      const { connection, query } = makeConnection();
+      for (const options of [{ startTimeAfter: date }, { cursor: { startTime: date } }]) {
+        expect(await Effect.runPromise(Effect.flip(listLogs(connection, options)))).toMatchObject({
+          _tag: 'SchemaError'
+        });
+      }
+      expect(query).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['2026-10-23', '2026-10-23'],
+    ['October 23, 2026 12:00:00 GMT', '2026-10-23T12:00:00.000Z']
+  ])('preserves Date.parse-compatible log dates %s', async (date, expected) => {
+    const { connection, query } = makeConnection();
+    await Effect.runPromise(listLogs(connection, { startTimeAfter: date, cursor: { startTime: date } }));
+    expect(query).toHaveBeenCalledWith(expect.stringContaining(`StartTime >= ${expected}`));
   });
 
   it('fails decoding a continuing page without a nonempty nextRecordsUrl', async () => {

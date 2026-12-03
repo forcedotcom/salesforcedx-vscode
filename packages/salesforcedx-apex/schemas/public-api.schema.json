@@ -716,7 +716,7 @@
         "LogUser": {
           "type": "object",
           "properties": {
-            "attributes": { "type": "object", "additionalProperties": { "type": "string" } },
+            "attributes": { "type": "object" },
             "Name": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
           },
           "additionalProperties": false

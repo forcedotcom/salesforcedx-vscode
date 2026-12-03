@@ -173,28 +173,6 @@ export type SyncTestResult = {
 
 export type ApexTestResultOutcome = 'Pass' | 'Fail' | 'CompileFail' | 'Skip';
 
-type FlowTestResultRecord = {
-  Id: string;
-  ApexTestQueueItemId: string;
-  Result: ApexTestResultOutcome | 'Error';
-  FlowTest: {
-    /**
-     * Name of the Flow Test Method (up to 255 characters)
-     */
-    DeveloperName: string;
-  };
-  FlowDefinition: {
-    DeveloperName: string;
-    NamespacePrefix: string | null;
-  };
-
-  /**
-   * The start time of the test method.
-   */
-  TestStartDateTime: string;
-  TestEndDateTime: string;
-};
-
 export type ApexTestResultRecord = {
   Id: string;
   /**
@@ -216,7 +194,7 @@ export type ApexTestResultRecord = {
   /**
    * The name of the test method.
    */
-  MethodName: string;
+  MethodName?: string;
   /**
    * The result of the test
    */
@@ -259,12 +237,6 @@ export type ApexTestResult = {
   category?: TestCategory;
   totalSize: number;
   records: ApexTestResultRecord[];
-};
-
-export type FlowTestResult = {
-  done: boolean;
-  totalSize: number;
-  records: FlowTestResultRecord[];
 };
 
 export type ApexTestRunResultStatus =

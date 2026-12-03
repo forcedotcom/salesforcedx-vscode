@@ -22,10 +22,17 @@ import { CoreFileOutput } from '../effect/coreFileOutput';
 import { getDiagnostic } from '../effect/diagnostics';
 import { causeMessage } from '../effect/errors';
 import { FileOutput } from '../effect/fileOutput';
+import { queryRecords } from '../effect/records';
 import { ApexOperationError } from '../effect/schema/errors';
 import { ApexClassIdsSchema, ApexTestSuiteIdsSchema, TestRunId } from '../effect/schema/salesforceId';
+import { ApexTestQueueItemRecordSchema } from '../effect/schema/wire/asyncTests';
 import { calculatePercentage, transformTestResult } from '../effect/testResults';
 import { getTestRunProgress, isTestRunFinished } from '../effect/testRunProgress';
+import {
+  ApexTestResultQueryRecordSchema,
+  ApexTestResultOutcomeSchema,
+  FlowTestResultRecordSchema
+} from '../effect/testTypes';
 import { nls } from '../i18n';
 import { stringifyTestResultChunks } from '../streaming/testResultStringify';
 import { formatStartTime, getCurrentTime } from '../utils/dateUtil';
@@ -41,14 +48,13 @@ import {
   type TestResult,
   type TestResultRaw,
   type TestRunIdResult,
-  type FlowTestResult,
   type ApexTestResultRecord
 } from './apiTypes';
 import { type CancellationToken } from './cancellation';
 import { CodeCoverage } from './codeCoverage';
 import { QUERY_RECORD_LIMIT } from './constants';
 import { formatTestErrors } from './diagnosticUtil';
-import { queryAll, calculateCodeCoverage } from './utils';
+import { calculateCodeCoverage } from './utils';
 
 const writeAsyncResultsToFileEffect = Effect.fn('AsyncTests.writeAsyncResultsToFile')(function* (
   formattedResults: TestResult,
@@ -189,21 +195,25 @@ export class AsyncTests {
               classesEnqueued: summary.classesEnqueued
             });
 
-            // Query queue items to get detailed status (use queryAll to fetch all pages)
-            const queryResult = await queryAll<ApexTestQueueItemRecord>(
-              this.connection,
-              `SELECT Id, Status, ApexClassId, TestRunResultId, ParentJobId FROM ApexTestQueueItem WHERE ParentJobId = '${testRunId}'`,
-              true
+            // Query queue items to get detailed status; queryRecords follows all continuation pages.
+            const queueRecords = await Effect.runPromise(
+              queryRecords({
+                connection: this.connection,
+                operation: 'AsyncTests.runTests',
+                soql: `SELECT Id, Status, ApexClassId, TestRunResultId, ParentJobId FROM ApexTestQueueItem WHERE ParentJobId = '${testRunId}'`,
+                record: ApexTestQueueItemRecordSchema,
+                tooling: true
+              })
             );
 
-            if (!queryResult.records || queryResult.records.length === 0) {
+            if (queueRecords.length === 0) {
               throw new Error(`No test queue items found for test run ID: ${testRunId}`);
             }
 
             const queueItem: ApexTestQueueItem = {
               done: isCompleted,
-              totalSize: queryResult.records.length,
-              records: queryResult.records.map(record => ({
+              totalSize: queueRecords.length,
+              records: queueRecords.map(record => ({
                 Id: record.Id,
                 Status: record.Status,
                 ApexClassId: record.ApexClassId,
@@ -299,18 +309,22 @@ export class AsyncTests {
         throw new Error(nls.localize('testRunCancelled'));
       }
 
-      const queryResult = await queryAll<ApexTestQueueItemRecord>(
-        this.connection,
-        `SELECT Id, Status, ApexClassId, TestRunResultId FROM ApexTestQueueItem WHERE ParentJobId = '${testRunId}'`,
-        true
+      const queueRecords = await Effect.runPromise(
+        queryRecords({
+          connection: this.connection,
+          operation: 'AsyncTests.reportAsyncResults',
+          soql: `SELECT Id, Status, ApexClassId, TestRunResultId FROM ApexTestQueueItem WHERE ParentJobId = '${testRunId}'`,
+          record: ApexTestQueueItemRecordSchema,
+          tooling: true
+        })
       );
-      if (queryResult.records.length === 0) {
+      if (queueRecords.length === 0) {
         throw new Error(`No test queue items found for test run ID: ${testRunId}`);
       }
       const queueItem: ApexTestQueueItem = {
         done: true,
-        totalSize: queryResult.records.length,
-        records: queryResult.records.map(({ Id, Status, ApexClassId, TestRunResultId }) => ({
+        totalSize: queueRecords.length,
+        records: queueRecords.map(({ Id, Status, ApexClassId, TestRunResultId }) => ({
           Id,
           Status,
           ApexClassId,
@@ -480,41 +494,62 @@ export class AsyncTests {
    * @returns Convert FlowTest result to ApexTestResult type
    */
 
-  private convertFlowTestResult(flowtestResults: FlowTestResult[]): ApexTestResult[] {
-    return flowtestResults.map(flowtestResult => {
-      const tmpRecords: ApexTestResultRecord[] = flowtestResult.records.map(record => ({
-        Id: record.Id,
-        QueueItemId: record.ApexTestQueueItemId,
-        StackTrace: '', // Default value
-        Message: '', // Default value
-        AsyncApexJobId: record.ApexTestQueueItemId, // Assuming this maps from ApexTestQueueItem
-        MethodName: record.FlowTest.DeveloperName,
-        Outcome: record.Result === 'Error' ? 'Fail' : record.Result,
-        ApexLogId: '', // Default value
-        IsTestSetup: false,
-        ApexClass: {
-          Id: record.ApexTestQueueItemId,
-          Name: record.FlowDefinition.DeveloperName,
-          NamespacePrefix: record.FlowDefinition.NamespacePrefix,
-          FullName: record.FlowDefinition.NamespacePrefix
-            ? `${record.FlowDefinition.NamespacePrefix}.${record.FlowTest.DeveloperName}`
-            : record.FlowTest.DeveloperName
-        },
-        RunTime: Number.isNaN(Number(record.TestEndDateTime))
+  private convertFlowTestResult(records: readonly (typeof FlowTestResultRecordSchema.Type)[]): ApexTestResult {
+    const convertedRecords: ApexTestResultRecord[] = records.map(record => ({
+      Id: record.Id,
+      QueueItemId: record.ApexTestQueueItemId,
+      StackTrace: '', // Default value
+      Message: '', // Default value
+      AsyncApexJobId: record.ApexTestQueueItemId, // Assuming this maps from ApexTestQueueItem
+      MethodName: record.FlowTest.DeveloperName,
+      Outcome: Schema.decodeUnknownSync(ApexTestResultOutcomeSchema)(
+        record.Result === 'Error' ? 'Fail' : record.Result
+      ),
+      ApexLogId: '', // Default value
+      IsTestSetup: false,
+      ApexClass: {
+        Id: record.ApexTestQueueItemId,
+        Name: record.FlowDefinition.DeveloperName,
+        NamespacePrefix: record.FlowDefinition.NamespacePrefix ?? null,
+        FullName: record.FlowDefinition.NamespacePrefix
+          ? `${record.FlowDefinition.NamespacePrefix}.${record.FlowDefinition.DeveloperName}`
+          : record.FlowDefinition.DeveloperName
+      },
+      RunTime: Number.isNaN(Number(record.TestEndDateTime))
+        ? 0
+        : Number(record.TestEndDateTime) - Number(record.TestStartDateTime)
           ? 0
-          : Number(record.TestEndDateTime) - Number(record.TestStartDateTime)
-            ? 0
-            : Number(record.TestStartDateTime), // Default value, replace with actual runtime if available
-        TestTimestamp: record.TestStartDateTime
-      }));
+          : Number(record.TestStartDateTime), // Default value, replace with actual runtime if available
+      TestTimestamp: record.TestStartDateTime
+    }));
 
-      return {
-        done: flowtestResult.done,
-        totalSize: tmpRecords.length,
-        records: tmpRecords,
-        category: 'Flow'
-      };
-    });
+    return {
+      done: true,
+      totalSize: convertedRecords.length,
+      records: convertedRecords,
+      category: 'Flow'
+    };
+  }
+
+  private convertApexTestResult(records: readonly (typeof ApexTestResultQueryRecordSchema.Type)[]): ApexTestResult {
+    const convertedRecords: ApexTestResultRecord[] = records.map(record => ({
+      ...record,
+      RunTime: record.RunTime ?? 0,
+      ApexClass: {
+        ...record.ApexClass,
+        NamespacePrefix: record.ApexClass.NamespacePrefix ?? null,
+        FullName: record.ApexClass.NamespacePrefix
+          ? `${record.ApexClass.NamespacePrefix}.${record.ApexClass.Name}`
+          : record.ApexClass.Name
+      }
+    }));
+
+    return {
+      done: true,
+      totalSize: convertedRecords.length,
+      records: convertedRecords,
+      category: 'Apex'
+    };
   }
 
   private async buildAsyncTestResults(apexTestResults: ApexTestResult[]): Promise<{
@@ -549,11 +584,6 @@ export class AsyncTests {
         }
 
         if (isNotUndefined(item.ApexClass.Id)) apexTestClassIdSet.add(item.ApexClass.Id);
-        // Can only query the FullName field if a single record is returned, so manually build the field
-        item.ApexClass.FullName = item.ApexClass.NamespacePrefix
-          ? `${item.ApexClass.NamespacePrefix}.${item.ApexClass.Name}`
-          : item.ApexClass.Name;
-
         const diagnostic =
           item.Message || item.StackTrace
             ? getDiagnostic({ message: item.Message, stackTrace: item.StackTrace })
@@ -565,7 +595,7 @@ export class AsyncTests {
           ...(item.StackTrace ? { stackTrace: item.StackTrace } : {}),
           ...(item.Message ? { message: item.Message } : {}),
           ...(result.category !== 'Flow' && item.AsyncApexJobId ? { asyncApexJobId: item.AsyncApexJobId } : {}),
-          methodName: item.MethodName ?? undefined,
+          methodName: item.MethodName,
           outcome: item.Outcome,
           ...(result.category !== 'Flow' && item.ApexLogId !== undefined
             ? { apexLogId: item.ApexLogId }
@@ -727,10 +757,20 @@ export class AsyncTests {
     const queries = this.buildChunkedQueries(queryTemplate, recordIds);
 
     const connection = await this.defineApiVersion();
-    const queryPromises = queries.map(async query => queryAll(connection, query, true));
-
-    const testResults = await Promise.all(queryPromises);
-    return this.convertFlowTestResult(testResults as FlowTestResult[]);
+    return Effect.runPromise(
+      Effect.forEach(
+        queries,
+        query =>
+          queryRecords({
+            connection,
+            operation: 'getFlowTestResults',
+            soql: query,
+            record: FlowTestResultRecordSchema,
+            tooling: true
+          }).pipe(Effect.map(records => this.convertFlowTestResult(records))),
+        { concurrency: 'unbounded' }
+      )
+    );
   }
 
   public async getApexTestResults(recordIds: string[], isTestSetup: boolean): Promise<ApexTestResult[]> {
@@ -740,15 +780,19 @@ export class AsyncTests {
     const queries = this.buildChunkedQueries(queryTemplate, recordIds);
 
     const connection = await this.defineApiVersion();
-    const queryPromises = queries.map(async query => queryAll(connection, query, true));
-
-    const testResults = await Promise.all(queryPromises);
-    return testResults.map(
-      result =>
-        ({
-          ...result,
-          category: 'Apex'
-        }) as ApexTestResult
+    return Effect.runPromise(
+      Effect.forEach(
+        queries,
+        query =>
+          queryRecords({
+            connection,
+            operation: 'getApexTestResults',
+            soql: query,
+            record: ApexTestResultQueryRecordSchema,
+            tooling: true
+          }).pipe(Effect.map(records => this.convertApexTestResult(records))),
+        { concurrency: 'unbounded' }
+      )
     );
   }
 

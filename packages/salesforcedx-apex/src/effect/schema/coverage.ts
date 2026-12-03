@@ -6,7 +6,6 @@
  */
 
 import * as Schema from 'effect/Schema';
-import * as SchemaGetter from 'effect/SchemaGetter';
 import { ApexClassIdString, ApexTriggerIdString } from './salesforceId.js';
 
 export const ApexClassOrTriggerIdSchema = Schema.Union([ApexClassIdString, ApexTriggerIdString]);
@@ -29,13 +28,8 @@ const CoverageLineNumberSchema = Schema.Number.check(
 
 /** Tooling returns a number; older clients supply its string representation. */
 const CoveragePercentStringSchema = Schema.String.check(
-  Schema.isPattern(/^\s*(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/u, { message: coveragePercentMessage })
-).pipe(
-  Schema.decodeTo(Schema.Number, {
-    decode: SchemaGetter.transform(Number),
-    encode: SchemaGetter.transform(String)
-  })
-);
+  Schema.isPattern(/\S/u, { message: coveragePercentMessage })
+).pipe(Schema.decodeTo(Schema.NumberFromString));
 
 export const CoveragePercentSchema = Schema.Union([Schema.Number, CoveragePercentStringSchema])
   .check(

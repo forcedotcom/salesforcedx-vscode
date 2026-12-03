@@ -111,6 +111,18 @@ describe('coverage Effect API', () => {
   );
 
   it.each([
+    ['+1', '1%'],
+    ['0x10', '16%'],
+    ['-0', '0%'],
+    ['  +1  ', '1%'],
+    ['1e1', '10%']
+  ])('preserves numeric string coercion for org-wide coverage %j', async (PercentCovered, expected) => {
+    await expect(
+      Effect.runPromise(getOrgWideCoverage(makeConnection(vi.fn().mockResolvedValue(page([{ PercentCovered }])))))
+    ).resolves.toBe(expected);
+  });
+
+  it.each([
     { field: 'NumLinesCovered', value: -1 },
     { field: 'NumLinesUncovered', value: -1 },
     { field: 'NumLinesCovered', value: 1.5 },

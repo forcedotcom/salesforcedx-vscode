@@ -13,7 +13,6 @@ import { formatSyncResults, requestSyncTests } from '../effect/syncTests';
 import { nls } from '../i18n';
 import { getCurrentTime } from '../utils/dateUtil';
 import { elapsedTime } from '../utils/elapsedTime';
-import { HeapMonitor } from '../utils/heapMonitor';
 import { type SyncTestConfiguration, type TestResult } from './apiTypes';
 import { type CancellationToken } from './cancellation';
 import { CodeCoverage } from './codeCoverage';
@@ -41,7 +40,6 @@ export class SyncTests {
     codeCoverage = false,
     token?: CancellationToken
   ): Promise<TestResult> {
-    HeapMonitor.getInstance().checkHeapSize('synctests.runTests');
     try {
       const execution = await requestSyncTests(this.connection, options).pipe(Effect.result, Effect.runPromise);
       // Keep Promise rejections free of the Effect runtime's FiberFailure prefix.
@@ -54,24 +52,17 @@ export class SyncTests {
       return await this.formatSyncResults(execution.success, getCurrentTime(), codeCoverage);
     } catch (e) {
       throw formatTestErrors(e);
-    } finally {
-      HeapMonitor.getInstance().checkHeapSize('synctests.runTests');
     }
   }
 
   @elapsedTime()
   public async formatSyncResults(apiTestResult: unknown, startTime: number, codeCoverage = false): Promise<TestResult> {
-    HeapMonitor.getInstance().checkHeapSize('synctests.formatSyncResults');
-    try {
-      const formatted = await formatSyncResults(this.connection, apiTestResult, startTime).pipe(
-        Effect.result,
-        Effect.runPromise
-      );
-      if (Result.isFailure(formatted)) throw new Error(formatted.failure.message);
-      return await this.addCodeCoverage(formatted.success, codeCoverage);
-    } finally {
-      HeapMonitor.getInstance().checkHeapSize('synctests.formatSyncResults');
-    }
+    const formatted = await formatSyncResults(this.connection, apiTestResult, startTime).pipe(
+      Effect.result,
+      Effect.runPromise
+    );
+    if (Result.isFailure(formatted)) throw new Error(formatted.failure.message);
+    return this.addCodeCoverage(formatted.success, codeCoverage);
   }
 
   // Coverage retrieval retains its existing class implementation until its own migration.

@@ -10,6 +10,10 @@ import { ApexLogBodyFetchError, ApexLogQueryError } from './errors.js';
 import { ApexLogId, UserId } from './salesforceId.js';
 import { ApexLogListItem, ApexLogRecordSchema } from './wire/logs.js';
 
+const Timestamp = Schema.String.check(
+  Schema.makeFilter(value => Number.isFinite(Date.parse(value)), { toJsonSchema: () => ({ format: 'date-time' }) })
+);
+
 export const ListLogsOptionsSchema = Schema.Struct({
   /** Filter to logs for these users; pass one ID for a single user. */
   userId: Schema.optional(UserId),
@@ -17,9 +21,9 @@ export const ListLogsOptionsSchema = Schema.Struct({
   /** Filter to logs whose Operation contains this string (e.g. 'executeAnonymous'). */
   operationContains: Schema.optional(Schema.String),
   /** Inclusive ISO StartTime lower bound. */
-  startTimeAfter: Schema.optional(Schema.String),
+  startTimeAfter: Schema.optional(Timestamp),
   /** Cursor for incremental polling; omitting id includes all records at startTime. */
-  cursor: Schema.optional(Schema.Struct({ startTime: Schema.String, id: Schema.optional(ApexLogId) })),
+  cursor: Schema.optional(Schema.Struct({ startTime: Timestamp, id: Schema.optional(ApexLogId) })),
   /** Optional positive record limit. */
   limit: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
   /** Result ordering; defaults to descending, except cursor queries default to ascending. */

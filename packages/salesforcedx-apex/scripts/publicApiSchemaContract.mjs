@@ -70,8 +70,9 @@ export const publicApiSchemaHash = schema =>
 // Develop's streamed testing contract adds Holding/Preparing, optional method names for
 // class-level failures, and optional ApexTestRunResult references on queue items.
 // Progress statuses are Tooling statuses; computed Passed/Skipped outcomes belong only to results.
+// LogUser.attributes retains the develop contract's arbitrary values, not only strings.
 assert.equal(
   publicApiSchemaHash(JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'))),
-  '5bcba4a7d7ef7e263cc6772d781f815bf05e76877a6f89ba177e01eb6fb27692',
+  '8a4f054bf371c9948bf3b9d32e155ef135e1c4a1b60912d929422f38750a19b6',
   'Apex public JSON validation changed from the reviewed Effect V4 + Apex log contract'
 );

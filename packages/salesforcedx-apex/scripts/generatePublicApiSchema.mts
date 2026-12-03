@@ -125,7 +125,7 @@ const ApexLogGetOptionsSchema = Schema.Struct({
 }).annotate({ identifier: 'ApexLogGetOptions' });
 
 const LogUserSchema = Schema.Struct({
-  attributes: optional(Schema.Record(Schema.String, Schema.String)),
+  attributes: optional(Schema.Record(Schema.String, Schema.Unknown)),
   Name: optional(Schema.NullOr(Schema.String))
 });
 const LogRecordSchema = Schema.Struct({
