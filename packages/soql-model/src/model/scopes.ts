@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { FieldRefImpl } from './impl/fieldRefImpl';
 import { AndOrConditionImpl } from './impl/andOrConditionImpl';
+import { FieldRefImpl } from './impl/fieldRefImpl';
 import { FieldSelectionImpl } from './impl/fieldSelectionImpl';
 import { FromImpl } from './impl/fromImpl';
 import { QueryImpl } from './impl/queryImpl';
@@ -446,7 +446,9 @@ const replaceWhere = (query: Query, address: ScopeAddress, where: Where | undefi
 const conditionAtAddress = (query: Query, address: ScopeAddress): Condition | undefined => {
   const resolution = resolve(query, address);
   const queryScope = resolution
-    ? collectScopes(query).find(scope => scope.kind === 'query' && resolve(query, scope.address)?.query === resolution.query)
+    ? collectScopes(query).find(
+        scope => scope.kind === 'query' && resolve(query, scope.address)?.query === resolution.query
+      )
     : undefined;
   if (!resolution || !queryScope || !resolution.query.where) return undefined;
   const relative = address.slice(queryScope.address.length);
@@ -460,7 +462,9 @@ const conditionAtAddress = (query: Query, address: ScopeAddress): Condition | un
 const replaceCondition = (query: Query, address: ScopeAddress, replacement: Condition): Query | undefined => {
   const resolution = resolve(query, address);
   const queryScope = resolution
-    ? collectScopes(query).find(scope => scope.kind === 'query' && resolve(query, scope.address)?.query === resolution.query)
+    ? collectScopes(query).find(
+        scope => scope.kind === 'query' && resolve(query, scope.address)?.query === resolution.query
+      )
     : undefined;
   if (!resolution || !queryScope || !resolution.query.where) return undefined;
   const relative = address.slice(queryScope.address.length);
@@ -468,7 +472,11 @@ const replaceCondition = (query: Query, address: ScopeAddress, replacement: Cond
   if (!where || !('clause' in where) || where.clause !== 'where') return undefined;
   const condition = replaceConditionAt(resolution.query.where.condition, segments, replacement);
   return condition
-    ? replaceQuery(query, queryScope.address, cloneWith(resolution.query, { where: cloneWith(resolution.query.where, { condition }) }))
+    ? replaceQuery(
+        query,
+        queryScope.address,
+        cloneWith(resolution.query, { where: cloneWith(resolution.query.where, { condition }) })
+      )
     : undefined;
 };
 
