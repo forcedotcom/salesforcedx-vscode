@@ -24,7 +24,15 @@ jobs:
       - run: pnpm --filter @salesforce/eslint-plugin-vscode-extensions compile
         name: Compile ESLint rules
       - name: Lint
-        run: pnpm lint
+        env:
+          WIREIT_PARALLEL: '2'
+          WIREIT_LOGGER: simple
+        run: |
+          # Stream memory, swap, and runnable/blocked process counts even if the runner disappears.
+          vmstat -w -t 15 &
+          memory_monitor_pid=$!
+          trap 'kill "$memory_monitor_pid" 2>/dev/null || true; wait "$memory_monitor_pid" 2>/dev/null || true' EXIT
+          pnpm lint
   validate-actions:
     if: github.event.action != 'edited'
     runs-on: ubuntu-latest
