@@ -32,6 +32,20 @@ const matchesFromFilter = (objectLabel: string, filterValue: string): boolean =>
     .some(term => term.startsWith(pattern));
 };
 
+const relationshipOptions = (relationships: SoqlBuilderState['metadata']['childRelationships']) =>
+  relationships
+    .flatMap(relationship =>
+      relationship.relationshipName === null
+        ? []
+        : [
+            {
+              label: `${relationship.relationshipName} — ${relationship.childSObject}`,
+              name: relationship.relationshipName
+            }
+          ]
+    )
+    .toSorted((left, right) => left.label.localeCompare(right.label));
+
 export class SoqlFromElement extends LitElement {
   @state()
   private accessor filterValue = '';
@@ -87,16 +101,7 @@ export class SoqlFromElement extends LitElement {
   }
 
   protected override render() {
-    const relationshipObjects = this.childRelationships?.flatMap(relationship =>
-      relationship.relationshipName === null
-        ? []
-        : [
-            {
-              label: `${relationship.relationshipName} — ${relationship.childSObject}`,
-              name: relationship.relationshipName
-            }
-          ]
-    );
+    const relationshipObjects = this.childRelationships && relationshipOptions(this.childRelationships);
     const objects = relationshipObjects ?? this.objects;
     const options =
       this.selectedObjectName !== undefined && !objects.some(object => object.name === this.selectedObjectName)

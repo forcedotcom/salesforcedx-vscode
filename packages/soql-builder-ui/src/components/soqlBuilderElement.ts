@@ -116,6 +116,7 @@ export class SoqlBuilderElement extends LitElement {
     const canRunQuery = !state.hasNoDefaultOrg && state.query.sObject !== undefined && state.query.fields.length > 0;
     const editableScope = state.query.scopeNavigation.editableScope;
     const queryWorkspace = state.query.scopeNavigation.queryWorkspace;
+    const parentSObject = queryWorkspace?.parentSObject ?? editableScope?.parentSObject;
     const editableFields = editableScope?.kind === 'fieldList' ? editableScope.fields : undefined;
     const hasScopeModel = state.query.scopeNavigation.scopes.length > 0;
     return html`
@@ -166,9 +167,9 @@ export class SoqlBuilderElement extends LitElement {
                                 noResults: this.labels.noResults
                               }}
                               .objects=${state.metadata.objects}
-                              .childRelationships=${queryWorkspace?.parentSObject
-                                ? (state.metadata.byObjectName[queryWorkspace.parentSObject.toLocaleLowerCase()]
-                                    ?.childRelationships ?? [])
+                              .childRelationships=${parentSObject
+                                ? (state.metadata.byObjectName[parentSObject.toLocaleLowerCase()]?.childRelationships ??
+                                  [])
                                 : undefined}
                               .scopeAddress=${queryWorkspace
                                 ? queryWorkspace.queryAddress

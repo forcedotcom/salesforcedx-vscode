@@ -277,6 +277,7 @@ describe('VscodeSoqlBuilderService', () => {
       address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'select' }],
       fields: ['Subject', 'Status'],
       kind: 'fieldList',
+      parentSObject: 'Account',
       queryAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]
     });
   });
