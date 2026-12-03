@@ -11,8 +11,16 @@ import { SalesforceId } from '../salesforceId.js';
 /** A minimal Salesforce query record containing its record ID. */
 export const IdRecordSchema = Schema.Struct({ Id: SalesforceId });
 
-/** Builds the Tooling/REST query response schema for a caller-provided record schema. */
-export const queryRecordsResponseSchema = <S extends Schema.ConstraintDecoder<unknown, never>>(recordSchema: S) =>
-  Schema.Struct({ records: Schema.Array(recordSchema) });
-
-export const createRecordResponseSchema = Schema.Struct({ id: Schema.String });
+export const RecordSaveResultSchema = <A, R>(idSchema: Schema.Decoder<A, R>) =>
+  Schema.Union([
+    Schema.Struct({
+      success: Schema.Literal(true),
+      id: idSchema,
+      errors: Schema.Array(Schema.Unknown)
+    }),
+    Schema.Struct({
+      success: Schema.Literal(false),
+      id: Schema.optional(Schema.Never),
+      errors: Schema.NonEmptyArray(Schema.Unknown)
+    })
+  ]);

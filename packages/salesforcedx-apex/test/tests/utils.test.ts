@@ -29,7 +29,7 @@ describe('Query Namespaces', () => {
   it('should query for installed packages and namespaced orgs', async () => {
     const queryStub = $$.SANDBOX.stub(mockConnection, 'query')
       //@ts-ignore
-      .resolves({ records: [{ NamespacePrefix: 'myNamespace' }] });
+      .resolves({ done: true, totalSize: 1, records: [{ NamespacePrefix: 'myNamespace' }] });
     await utils.queryNamespaces(mockConnection);
     expect(queryStub.calledTwice).toBe(true);
   });
@@ -40,10 +40,14 @@ describe('Query Namespaces', () => {
       .onFirstCall()
       //@ts-ignore
       .resolves({
+        done: true,
+        totalSize: 2,
         records: [{ NamespacePrefix: 'myNamespace' }, { NamespacePrefix: 'otherNamespace' }]
       });
     //@ts-ignore
     queryStub.onSecondCall().resolves({
+      done: true,
+      totalSize: 1,
       records: [{ NamespacePrefix: 'otherNamespace' }]
     });
 

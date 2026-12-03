@@ -17,6 +17,7 @@ import { createRecord, queryRecords } from './records.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import {
   ApexTestSuiteId,
+  SalesforceId,
   type ApexTestSuiteId as ApexTestSuiteIdType,
   type ApexClassId
 } from './schema/salesforceId.js';
@@ -83,6 +84,7 @@ const updateSuiteMembership = Effect.fn('Apex.buildSuite.updateMembership')(func
     connection,
     operation: 'buildSuite',
     type: 'TestSuiteMembership',
+    idSchema: SalesforceId,
     fields: {
       ApexClassId: classId,
       ApexTestSuiteId: suiteId
@@ -105,6 +107,7 @@ export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
             connection,
             operation: 'buildSuite',
             type: 'ApexTestSuite',
+            idSchema: ApexTestSuiteId,
             fields: { TestSuiteName: suiteName }
           }).pipe(Effect.map(record => record.id)),
         onSome: Effect.succeed

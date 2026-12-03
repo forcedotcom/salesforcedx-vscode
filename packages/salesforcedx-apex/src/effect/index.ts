@@ -47,6 +47,7 @@ export {
   ApexLogBodyFetchError,
   ApexLogQueryError,
   ApexOperationError,
+  ApexToolingMutationError,
   ApexRequestError,
   ApexResponseDecodeError,
   InvalidSessionError

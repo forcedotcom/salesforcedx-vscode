@@ -7,6 +7,17 @@
 
 import * as Schema from 'effect/Schema';
 
+export class ApexToolingMutationError extends Schema.TaggedError<ApexToolingMutationError>()(
+  'ApexToolingMutationError',
+  { operation: Schema.String, message: Schema.String }
+) {}
+
+export class ApexQueryRequestError extends Schema.TaggedError<ApexQueryRequestError>()('ApexQueryRequestError', {
+  operation: Schema.NonEmptyString.check(Schema.isTrimmed()),
+  message: Schema.String,
+  cause: Schema.Unknown
+}) {}
+
 const OperationErrorFields = {
   operation: Schema.NonEmptyString.check(Schema.isTrimmed()),
   message: Schema.String,
