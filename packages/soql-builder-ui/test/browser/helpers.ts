@@ -23,8 +23,6 @@ export const fromSelect = (page: Page): Locator => builder(page).locator('vscode
 
 export const fieldsSelect = (page: Page): Locator => builder(page).locator('vscode-multi-select[name="fields"]');
 
-export const countCheckbox = (page: Page): Locator => builder(page).locator('vscode-checkbox[name="count"]');
-
 export const limitTextfield = (page: Page): Locator => builder(page).locator('vscode-textfield[name="limit"]');
 
 export const allRowsCheckbox = (page: Page): Locator => builder(page).locator('vscode-checkbox[name="allRows"]');

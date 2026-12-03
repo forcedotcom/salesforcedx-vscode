@@ -52,6 +52,24 @@ test('adds, publishes, and removes WHERE rows with predictable focus', async ({ 
   await expect(editor.getByRole('button', { name: 'Remove 2' })).toBeFocused();
 });
 
+test('enables Save Filter after selecting a field', async ({ page }) => {
+  await mountBuilder(page, { query: { sObject: 'Account' } });
+
+  await page.getByRole('button', { name: 'Add' }).click();
+  const field = page.getByRole('combobox', { name: 'Field', exact: true });
+  await field.fill('Name');
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await selectValue(page.locator('vscode-single-select[data-where-select="operator"]'), 'LIKE');
+  await page.locator('vscode-textfield.where-value').evaluate(control => {
+    if (!('value' in control)) throw new Error('Expected a value textfield');
+    control.value = 'Acme%';
+    control.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  });
+
+  await expect(page.getByRole('button', { name: 'Save Filter' })).toBeEnabled();
+});
+
 test('restores model conditions and updates a complete multi-condition conjunction', async ({ page }) => {
   await mountBuilder(page, {
     metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },

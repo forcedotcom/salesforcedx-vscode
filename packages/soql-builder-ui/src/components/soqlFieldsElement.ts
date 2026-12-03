@@ -7,7 +7,6 @@
 
 import type { SoqlBuilderState, SoqlScopeAddress } from '../domain.js';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
-import { VscodeCheckbox } from '@vscode-elements/elements/dist/vscode-checkbox/index.js';
 import { VscodeMultiSelect } from '@vscode-elements/elements/dist/vscode-multi-select/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
 import { VscodeSingleSelect } from '@vscode-elements/elements/dist/vscode-single-select/index.js';
@@ -16,9 +15,8 @@ import { property } from 'lit/decorators/property.js';
 import { query } from 'lit/decorators/query.js';
 import { state } from 'lit/decorators/state.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { relationshipOptions, selectedFirstOptions } from '../optionPresentation.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
-
-const SELECT_COUNT = 'COUNT()';
 
 type SoqlFieldsLabels = {
   readonly addSubquery: string;
@@ -28,7 +26,6 @@ type SoqlFieldsLabels = {
   readonly removeSubqueryConfirmation: string;
   readonly subqueryDepthLimit: string;
   readonly clearAll: string;
-  readonly count: string;
   readonly fields: string;
   readonly loading: string;
   readonly noResults: string;
@@ -94,11 +91,21 @@ export class SoqlFieldsElement extends LitElement {
   @property({ attribute: false })
   public accessor scopeAddress: SoqlScopeAddress | undefined;
 
+  // Do not make the filter text reactive. Re-rendering while vscode-multi-select is processing a filtered pointer
+  // click replaces its slotted options between pointer events and drops the selection.
+  private filterValue = '';
+
   @state()
-  private accessor filterValue = '';
+  private accessor hasNoFilterResults = false;
 
   @state()
   private accessor isConfirmingSubqueryRemoval = false;
+
+  private selectedFieldNamesSnapshot: readonly string[] = [];
+
+  private fieldsSnapshot: SoqlBuilderState['metadata']['fields'] = [];
+
+  private selectionSyncRevision = 0;
 
   @query('vscode-multi-select')
   private accessor select: VscodeMultiSelect | null = null;
@@ -113,45 +120,36 @@ export class SoqlFieldsElement extends LitElement {
     const select = this.select;
     if (!select) return;
 
-    // Option slot changes can clear vscode-multi-select's pending value when metadata and restored selections arrive
-    // together. Reapply the controlled value after the nested control has populated its option controller.
-    void select.updateComplete.then(() => {
-      select.value = this.selectedFieldNames.filter(fieldName => normalize(fieldName) !== normalize(SELECT_COUNT));
-      this.syncComboboxAriaState();
-    });
+    const selectedFieldNamesChanged =
+      this.selectedFieldNamesSnapshot.length !== this.selectedFieldNames.length ||
+      this.selectedFieldNamesSnapshot.some((name, index) => name !== this.selectedFieldNames[index]);
+    this.selectedFieldNamesSnapshot = this.selectedFieldNames;
+    const fieldsChanged = this.fieldsSnapshot !== this.fields;
+    this.fieldsSnapshot = this.fields;
+
+    // Reapply controlled selections after either an external selection update or an option-catalog update. A scope
+    // focus can select fields first and load its describe metadata second; vscode-multi-select rebuilds its slotted
+    // options in that second update and otherwise drops the already-selected values. Filter typing is non-reactive,
+    // so it cannot trigger this synchronization while the control handles an option click.
+    if (selectedFieldNamesChanged || fieldsChanged) {
+      const revision = ++this.selectionSyncRevision;
+      const fieldNames = [...this.selectedFieldNames];
+      void select.updateComplete.then(() => {
+        // A new nested scope can be selected before an earlier custom-element update completes. Only the newest scope
+        // projection may update the shared Fields control; otherwise an old root/child selection overwrites its count.
+        if (revision === this.selectionSyncRevision) select.value = fieldNames;
+      });
+    }
+    this.syncComboboxAriaState();
   }
 
   protected override render() {
     const controlsDisabled = this.disabled;
-    const ordinarySelections = this.selectedFieldNames.filter(
-      fieldName => normalize(fieldName) !== normalize(SELECT_COUNT)
-    );
-    const selectedFields = ordinarySelections.map(fieldName => {
-      const metadata = this.fields.find(field => normalize(field.name) === normalize(fieldName));
-      // VSCode Elements matches option values exactly. Keep a parsed field's spelling as a temporary option until
-      // the user explicitly chooses the canonical metadata spelling, rather than rewriting SOQL casing on hydrate.
-      return metadata ? { ...metadata, name: fieldName } : { name: fieldName, label: fieldName };
-    });
-    const fields = [
-      ...selectedFields,
-      ...this.fields.filter(
-        field => !ordinarySelections.some(selected => normalize(selected) === normalize(field.name))
-      )
-    ];
-    const countSelected = this.selectedFieldNames.some(fieldName => normalize(fieldName) === normalize(SELECT_COUNT));
-    const hasNoResults =
-      !controlsDisabled && (fields.length === 0 || !fields.some(field => matchesFieldsFilter(field, this.filterValue)));
+    // Preserve selected query order and spelling, then apply shared ordering to every other field.
+    const fields = selectedFirstOptions(this.selectedFieldNames, this.fields);
+    const hasNoResults = !controlsDisabled && (fields.length === 0 || this.hasNoFilterResults);
     const status = this.isLoading ? this.labels.loading : hasNoResults ? this.labels.noResults : nothing;
-    const relationships = this.childRelationships.flatMap(relationship =>
-      relationship.relationshipName === null
-        ? []
-        : [
-            {
-              label: `${relationship.relationshipName} — ${relationship.childSObject}`,
-              name: relationship.relationshipName
-            }
-          ]
-    );
+    const relationships = relationshipOptions(this.childRelationships);
 
     return html`
       <label class="label" for="soql-fields">
@@ -169,7 +167,7 @@ export class SoqlFieldsElement extends LitElement {
           aria-invalid=${this.invalid ? 'true' : 'false'}
           ?disabled=${controlsDisabled}
           .invalid=${this.invalid}
-          .value=${ordinarySelections}
+          .value=${this.selectedFieldNames}
           @change=${this.handleFieldsChange}
           @focusin=${this.handleFilterFocus}
           @input=${this.handleFilterInput}
@@ -187,6 +185,8 @@ export class SoqlFieldsElement extends LitElement {
           ? html`<div class="subquery-actions">
                 <vscode-single-select
                   name="subquerySObject"
+                  combobox
+                  filter="startsWithPerTerm"
                   label=${this.labels.addSubquery}
                   ?disabled=${controlsDisabled || !this.canAddSubquery || relationships.length === 0}
                   @change=${this.handleSubqueryAdd}
@@ -223,14 +223,6 @@ export class SoqlFieldsElement extends LitElement {
           ? html`<span class="status" role="status">${this.labels.subqueryDepthLimit}</span>`
           : nothing}
         <div class="field-actions">
-          <vscode-checkbox
-            name="count"
-            value=${SELECT_COUNT}
-            ?checked=${countSelected}
-            ?disabled=${controlsDisabled}
-            @change=${this.handleCountChange}
-            >${this.labels.count}</vscode-checkbox
-          >
           <vscode-button
             type="button"
             secondary
@@ -261,55 +253,66 @@ export class SoqlFieldsElement extends LitElement {
     // The public select does not expose its filter text. Native input events cross its shadow boundary,
     // so read the originating combobox while keeping the implementation detail inside this adapter.
     const [source] = event.composedPath();
-    if (source instanceof HTMLInputElement) this.filterValue = source.value;
+    if (source instanceof HTMLInputElement) {
+      this.filterValue = source.value;
+      this.hasNoFilterResults =
+        this.filterValue.length > 0 && !this.fields.some(field => matchesFieldsFilter(field, this.filterValue));
+    }
   };
 
   private readonly handleFilterFocus = (): void => {
     // VSCode Elements clears its private filter when the combobox regains focus without emitting input.
     this.filterValue = '';
+    this.hasNoFilterResults = false;
   };
 
   private syncComboboxAriaState(): void {
     const combobox = this.select?.shadowRoot?.querySelector('.combobox-input');
-    if (!(combobox instanceof HTMLInputElement)) return;
+    if (combobox instanceof HTMLInputElement) {
+      combobox.setAttribute('aria-busy', this.isLoading ? 'true' : 'false');
+      combobox.setAttribute('aria-invalid', this.invalid ? 'true' : 'false');
+    }
 
-    combobox.setAttribute('aria-busy', this.isLoading ? 'true' : 'false');
-    combobox.setAttribute('aria-invalid', this.invalid ? 'true' : 'false');
+    const subqueryPicker = this.querySelector<VscodeSingleSelect>('vscode-single-select[name="subquerySObject"]');
+    const subqueryInput = subqueryPicker?.shadowRoot?.querySelector('.combobox-input');
+    if (subqueryInput instanceof HTMLInputElement) subqueryInput.placeholder = this.labels.addSubquery;
   }
 
   private readonly handleFieldsChange = (event: Event): void => {
     const select = event.currentTarget;
     if (select instanceof VscodeMultiSelect) {
       this.filterValue = '';
-      this.dispatchEvent(
-        new SoqlBuilderActionEvent({
-          _tag: 'FieldsSelected',
-          fieldNames: [...select.value],
-          ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
-        })
-      );
+      this.hasNoFilterResults = false;
+      this.publishFieldsSelected(select.value);
     }
   };
 
-  private readonly handleCountChange = (event: Event): void => {
-    const checkbox = event.currentTarget;
-    if (checkbox instanceof VscodeCheckbox) {
-      this.dispatchEvent(
-        new SoqlBuilderActionEvent({
-          _tag: 'FieldsSelected',
-          fieldNames: checkbox.checked ? [SELECT_COUNT] : [],
-          ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
-        })
-      );
-    }
-  };
+  private publishFieldsSelected(fieldNames: readonly string[]): void {
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'FieldsSelected',
+        fieldNames: [...fieldNames],
+        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
+      })
+    );
+  }
 
   private readonly handleSelectAll = (): void => {
-    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'AllFieldsSelected' }));
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'AllFieldsSelected',
+        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
+      })
+    );
   };
 
   private readonly handleClearAll = (): void => {
-    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'AllFieldsCleared' }));
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'AllFieldsCleared',
+        ...(this.scopeAddress ? { scopeAddress: this.scopeAddress } : {})
+      })
+    );
   };
 
   private readonly handleSubqueryAdd = (event: Event): void => {

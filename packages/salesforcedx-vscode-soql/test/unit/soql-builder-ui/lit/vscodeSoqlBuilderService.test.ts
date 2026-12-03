@@ -134,6 +134,18 @@ describe('VscodeSoqlBuilderService', () => {
     expect(restored.allRows).toBe(true);
   });
 
+  it('blocks the Lit structured editor for COUNT() until SELECT-function support is implemented', () => {
+    const query = parseSoqlBuilderQuery('SELECT COUNT() FROM Account');
+
+    expect(query.fields).toEqual([]);
+    expect(query.unsupportedSyntax).toEqual([
+      {
+        reason: { message: 'Function expression', reasonCode: 'unmodeled:function-reference' },
+        unmodeledSyntax: 'COUNT()'
+      }
+    ]);
+  });
+
   it('preserves a mixed, parenthesized WHERE tree through the model adapter', () => {
     const statement = "SELECT Id FROM Account WHERE Name = 'Acme' AND (Industry = 'Technology' OR Industry = 'Media')";
     const parsed = parseSoqlBuilderQuery(statement);
@@ -198,6 +210,27 @@ describe('VscodeSoqlBuilderService', () => {
     );
 
     expect(lastSavedState(harness.states).query.scopeNavigation.focusedAddress).toEqual([{ clause: 'select' }]);
+  });
+
+  it('clears scope focus without publishing SOQL', async () => {
+    const statement = 'SELECT Id, (SELECT Subject FROM Cases) FROM Account';
+    const harness = makeMessageHarness({ originalSoqlStatement: statement });
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({
+          _tag: 'ScopeFocused',
+          address: [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true }]
+        });
+        yield* service.dispatch({ _tag: 'ScopeFocusCleared' });
+      })
+    );
+
+    const query = lastSavedState(harness.states).query;
+    expect(query.scopeNavigation.focusedAddress).toBeUndefined();
+    expect(query.scopeNavigation.editableScope).toBeUndefined();
+    expect(query.scopeNavigation.queryWorkspace).toBeUndefined();
+    expect(query.originalSoqlStatement).toBe(statement);
   });
 
   it('retains the edited query workspace when the host echoes a saved WHERE clause', async () => {
@@ -267,6 +300,86 @@ describe('VscodeSoqlBuilderService', () => {
     expect(state.metadata.selectedObjectName).toBe('Case');
   });
 
+  it('loads nested query metadata when selecting a nested field list directly', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
+    });
+    const nestedFieldListAddress = [
+      { clause: 'select' as const },
+      { selectItem: 1 },
+      { subquery: true },
+      { clause: 'select' as const }
+    ];
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        harness.emit({
+          type: MessageType.SOBJECT_METADATA_RESPONSE,
+          payload: {
+            ...accountMetadata,
+            childRelationships: [{ childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }]
+          }
+        });
+        yield* Effect.sleep(Duration.millis(10));
+        yield* service.dispatch({ _tag: 'ScopeFocused', address: nestedFieldListAddress });
+      })
+    );
+
+    expect(
+      harness.messages.findLast(
+        message => message.type === MessageType.SOBJECT_METADATA_REQUEST && message.payload === 'Case'
+      )
+    ).toBeDefined();
+  });
+
+  it('uses the owning nested query workspace when a nested condition is selected', async () => {
+    const nestedQueryAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true }];
+    const nestedConditionAddress = [...nestedQueryAddress, { clause: 'where' as const }];
+    const projected = parseSoqlBuilderQuery(
+      "SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account WHERE Name = 'Acme'",
+      nestedConditionAddress
+    );
+
+    expect(projected.scopeNavigation.queryWorkspace).toMatchObject({
+      queryAddress: nestedQueryAddress,
+      sObject: 'Cases',
+      where: {
+        conditions: [
+          {
+            condition: { field: { fieldName: 'IsClosed' } }
+          }
+        ]
+      }
+    });
+  });
+
+  it('replaces only a selected filter condition and retains its WHERE siblings', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: "SELECT Id FROM Account WHERE Name = 'Acme' AND Industry = 'Tech'"
+    });
+    const conditionAddress = [{ clause: 'where' as const }, { member: 1 }];
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({ _tag: 'ScopeFocused', address: conditionAddress });
+        yield* service.dispatch({
+          _tag: 'WhereRootChanged',
+          root: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Industry' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Media'" }
+          },
+          scopeAddress: conditionAddress
+        });
+      })
+    );
+
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      "WHERE Name = 'Acme' AND Industry = 'Media'"
+    );
+  });
+
   it('projects a nested field list as the editable scope', () => {
     const query = parseSoqlBuilderQuery(
       'SELECT Id, (SELECT Subject, Status FROM Cases WHERE IsClosed = false) FROM Account',
@@ -322,6 +435,23 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain('SELECT AccountNumber, ( SELECT Subject');
     expect(query?.originalSoqlStatement).toContain('FROM Cases )');
     expect(query?.originalSoqlStatement).toContain('FROM Account');
+  });
+
+  it('retains child subqueries when selecting all fields in a scoped workspace', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
+    });
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({ _tag: 'ScopeFocused', address: [{ clause: 'select' as const }] });
+        yield* service.dispatch({ _tag: 'AllFieldsSelected', scopeAddress: [] });
+      })
+    );
+
+    const statement = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(statement).toContain('( SELECT Subject');
+    expect(statement).toContain('FROM Cases');
   });
 
   it('appends a child relationship subquery with Id selected', () => {
@@ -672,7 +802,7 @@ describe('VscodeSoqlBuilderService', () => {
     expect(state.notificationsDismissed).toBe(true);
   });
 
-  it('publishes COUNT and bulk field-selection actions through the host contract', async () => {
+  it('publishes bulk field-selection actions through the host contract', async () => {
     const harness = makeMessageHarness();
     const metadata = {
       ...accountMetadata,
@@ -692,12 +822,6 @@ describe('VscodeSoqlBuilderService', () => {
         yield* service.dispatch({ _tag: 'ObjectSelected', objectName: 'Account' });
         harness.emit({ type: MessageType.SOBJECT_METADATA_RESPONSE, payload: metadata });
         yield* Effect.sleep(Duration.millis(10));
-
-        yield* service.dispatch({ _tag: 'FieldsSelected', fieldNames: ['COUNT()'] });
-        const countState = yield* service.initialState;
-        expect(countState.query.fields).toEqual(['COUNT()']);
-        const countQuery = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
-        expect(countQuery?.replace(/\s+/gu, ' ').trim()).toBe('SELECT COUNT() FROM Account');
 
         yield* service.dispatch({ _tag: 'AllFieldsSelected' });
         const allFieldsState = yield* service.initialState;

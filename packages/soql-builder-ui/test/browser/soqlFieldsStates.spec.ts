@@ -6,13 +6,12 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { countCheckbox, emitState, fieldsSelect, makeField, mountBuilder, selectAllFieldsButton } from './helpers.js';
+import { emitState, fieldsSelect, makeField, mountBuilder, selectAllFieldsButton } from './helpers.js';
 
 test('renders Fields loading, empty, recoverable-error, restored, and external-update states', async ({ page }) => {
   await test.step('disables Fields until an object is selected', async () => {
     await mountBuilder(page, { metadata: { fields: [] } });
     await expect(fieldsSelect(page)).toHaveAttribute('disabled', '');
-    await expect(countCheckbox(page)).toHaveAttribute('disabled', '');
     await expect(selectAllFieldsButton(page)).toHaveAttribute('disabled', '');
   });
 
@@ -23,14 +22,13 @@ test('renders Fields loading, empty, recoverable-error, restored, and external-u
     await expect(page.getByText('Loading...', { exact: true })).toBeVisible();
   });
 
-  await test.step('keeps COUNT() available when the ordinary field list is empty', async () => {
+  await test.step('shows the empty state when no ordinary fields are available', async () => {
     await emitState(page, {
       isFieldsLoading: false,
       metadata: { fields: [] },
       query: { sObject: 'Account' }
     });
     await expect(fieldsSelect(page)).not.toHaveAttribute('disabled', '');
-    await expect(countCheckbox(page)).not.toHaveAttribute('disabled', '');
     await expect(page.getByText('No results found.', { exact: true })).toBeVisible();
   });
 
@@ -54,7 +52,7 @@ test('renders Fields loading, empty, recoverable-error, restored, and external-u
     await expect(page.getByText('Fields*', { exact: true })).toBeVisible();
   });
 
-  await test.step('restores ordinary fields and reflects an external COUNT() update', async () => {
+  await test.step('restores ordinary field selections', async () => {
     await emitState(page, {
       metadata: { fields: [makeField('Id', 'Record ID'), makeField('Name', 'Account Name')] },
       query: { fields: ['Id', 'Name'], parseErrors: [], sObject: 'Account' }
@@ -63,9 +61,25 @@ test('renders Fields loading, empty, recoverable-error, restored, and external-u
 
     await emitState(page, { query: { fields: ['id', 'name'], sObject: 'Account' } });
     await expect(fieldsSelect(page)).toHaveJSProperty('value', ['id', 'name']);
+  });
 
-    await emitState(page, { query: { fields: ['COUNT()'], sObject: 'Account' } });
-    await expect(fieldsSelect(page)).toHaveJSProperty('value', []);
-    await expect(countCheckbox(page)).toHaveJSProperty('checked', true);
+  await test.step('keeps selected fields in query order and sorts the remaining fields by label', async () => {
+    await emitState(page, {
+      metadata: {
+        fields: [
+          makeField('Zulu__c', 'Zulu'),
+          makeField('Name', 'Account Name'),
+          makeField('Beta__c', 'Beta'),
+          makeField('Alpha__c', 'Alpha')
+        ]
+      },
+      query: { fields: ['Zulu__c', 'Name'], sObject: 'Account' }
+    });
+
+    await expect(
+      await fieldsSelect(page)
+        .locator('vscode-option')
+        .evaluateAll(options => options.map(option => option.getAttribute('value')))
+    ).toEqual(['Zulu__c', 'Name', 'Alpha__c', 'Beta__c']);
   });
 });
