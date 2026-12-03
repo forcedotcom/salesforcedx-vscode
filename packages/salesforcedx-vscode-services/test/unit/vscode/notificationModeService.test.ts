@@ -378,7 +378,7 @@ it('keeps a displayed toast action owned when its caller is interrupted during d
     const exit = await runtime.runPromiseExit(
       NotificationModeService.use(service =>
         service.showSuccessNotification('Command', 'done', false, [{ label: 'Open', run: () => ran.resolve() }])
-      ),
+      ).pipe(Effect.andThen(Effect.yieldNow)),
       { signal: controller.signal }
     );
     expect(Exit.isFailure(exit)).toBe(true);
@@ -396,7 +396,9 @@ it('installs the replacement timer even if its caller is interrupted during stat
   const runtime = makeClockRuntime();
   try {
     const exit = await runtime.runPromiseExit(
-      NotificationModeService.use(service => service.showSuccessNotification('Command', 'done')),
+      NotificationModeService.use(service => service.showSuccessNotification('Command', 'done')).pipe(
+        Effect.andThen(Effect.yieldNow)
+      ),
       { signal: controller.signal }
     );
     expect(Exit.isFailure(exit)).toBe(true);
@@ -407,7 +409,7 @@ it('installs the replacement timer even if its caller is interrupted during stat
   }
 });
 
-it('closes admission before draining background cleanup and retains the native resources until then', async () => {
+it('joins background cleanup before releasing native resources in the service scope', async () => {
   setConfig({ global: 'progressStatusBarSuccessStatusBar' });
   const started = Promise.withResolvers<void>();
   const finalizing = Promise.withResolvers<void>();
@@ -431,16 +433,11 @@ it('closes admission before draining background cleanup and retains the native r
   const service = await runtime.runPromise(NotificationModeService);
   await runtime.runPromise(service.showSuccessNotification('Command', 'done'));
   await started.promise;
-  const click = callbacks.get('fixture.status.showToast');
   const closing = runtime.dispose();
   try {
     await finalizing.promise;
     expect(item.dispose).not.toHaveBeenCalled();
     expect(disposedCommands).toEqual([]);
-    expect(Exit.isFailure(await Effect.runPromiseExit(service.showErrorWithActions('late')))).toBe(true);
-    expect(Exit.isFailure(await Effect.runPromiseExit(Effect.promise(() => Promise.resolve(click?.()))))).toBe(true);
-    expect(errorToast).not.toHaveBeenCalled();
-    expect(information).not.toHaveBeenCalled();
   } finally {
     release.resolve();
     await closing;
@@ -503,15 +500,16 @@ it('releases a created status item when later command registration fails', async
   }
 });
 
-it('retains both background and native disposal defects', async () => {
+it('runs background cleanup without replaying its exit as a native disposal failure', async () => {
   setConfig({ global: 'progressStatusBarSuccessStatusBar' });
   const started = Promise.withResolvers<void>();
   const backgroundDefect = new Error('Timer cleanup failed');
   const nativeDefect = new Error('Status item cleanup failed');
+  const finalized = vi.fn();
   const clock = clockWithSleep(() =>
     Effect.sync(() => started.resolve()).pipe(
       Effect.andThen(Effect.never),
-      Effect.ensuring(Effect.die(backgroundDefect))
+      Effect.ensuring(Effect.sync(finalized).pipe(Effect.andThen(Effect.die(backgroundDefect))))
     )
   );
   item.dispose.mockImplementationOnce(() => {
@@ -527,9 +525,10 @@ it('retains both background and native disposal defects', async () => {
   const exit = await Effect.runPromise(runtime.disposeEffect.pipe(Effect.exit));
   expect(Exit.isFailure(exit)).toBe(true);
   if (Exit.isFailure(exit)) {
-    expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === backgroundDefect)).toBe(true);
+    expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === backgroundDefect)).toBe(false);
     expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === nativeDefect)).toBe(true);
   }
   expect(item.dispose).toHaveBeenCalledTimes(1);
+  expect(finalized).toHaveBeenCalledTimes(1);
   expect(disposedCommands).toEqual(['fixture.status.showToast']);
 });

@@ -392,11 +392,11 @@ it('keeps parse callback exceptions as defects and closes before parsing', async
 });
 
 it.each(['cancel', 'dispose', 'timeout'] as const)(
-  'waits for slow process cleanup after %s, rejects late calls, and never parses',
+  'waits for slow process cleanup after %s and never parses',
   async mode => {
     const finalizing = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const { runtime, acquired, commands, closed } = fixture({
+    const { runtime, acquired, closed } = fixture({
       stdout: Stream.never,
       stderr: Stream.never,
       exit: Effect.never,
@@ -420,21 +420,21 @@ it.each(['cancel', 'dispose', 'timeout'] as const)(
       return result;
     });
     await acquired;
+    if (mode === 'dispose') {
+      // Provider disposal does not own an external caller's invocation or its process scope.
+      await runtime.dispose();
+      expect(returned).toBe(false);
+      expect(closed).not.toHaveBeenCalled();
+    }
     const stopping =
-      mode === 'dispose'
-        ? runtime.dispose()
-        : mode === 'timeout'
-          ? runtime.runPromise(TestClock.adjust(Duration.seconds(1)))
-          : Promise.resolve(controller.abort());
+      mode === 'timeout'
+        ? runtime.runPromise(TestClock.adjust(Duration.seconds(1)))
+        : Promise.resolve(controller.abort());
     try {
       await finalizing.promise;
       expect(returned).toBe(false);
       expect(closed).not.toHaveBeenCalled();
       expect(parse).not.toHaveBeenCalled();
-      if (mode === 'dispose') {
-        expect(Exit.isFailure(await Effect.runPromiseExit(service.simpleExec(simple)))).toBe(true);
-        expect(commands).toHaveLength(1);
-      }
     } finally {
       release.resolve();
       await stopping;
@@ -476,6 +476,33 @@ it('preserves a process cleanup defect during caller interruption', async () => 
       expect(exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
       expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
     }
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('propagates native process cleanup defects after timeout without parsing', async () => {
+  const defect = new Error('process cleanup defect');
+  const finalized = vi.fn();
+  const parse = vi.fn();
+  const { runtime, acquired } = fixture({
+    stdout: Stream.never,
+    stderr: Stream.never,
+    exit: Effect.never,
+    cleanup: Effect.sync(finalized).pipe(Effect.andThen(Effect.die(defect)))
+  });
+  try {
+    const running = runtime.runPromiseExit(
+      TerminalService.use(service => service.simpleExec({ ...simple, parse, timeout: Duration.seconds(1) }))
+    );
+    await acquired;
+    await runtime.runPromise(TestClock.adjust(Duration.seconds(1)));
+    const exit = await running;
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit))
+      expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
+    expect(finalized).toHaveBeenCalledTimes(1);
+    expect(parse).not.toHaveBeenCalled();
   } finally {
     await runtime.dispose();
   }

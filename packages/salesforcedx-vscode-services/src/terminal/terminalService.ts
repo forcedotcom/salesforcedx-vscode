@@ -23,8 +23,6 @@ import * as ChildProcess from 'effect/process/ChildProcess';
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner';
 import * as Stream from 'effect/Stream';
 import * as String from 'effect/String';
-import { runInterruptibleWorker } from '../interruptibleWorker.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 
 /** 100MB per-stream cap, matching the existing spawn-based CLI execution contract. */
 const MAX_BUFFER = 100 * 1024 * 1024;
@@ -94,7 +92,6 @@ export const TerminalServiceLayer = Layer.effect(
     const spawner = yield* ChildProcessSpawner;
     const config = yield* ConfigService;
     const settings = yield* SettingsService;
-    const operations = yield* ServiceOperations;
     const sfCliSettingsEnv = Effect.fn('TerminalService.sfCliSettingsEnv')(
       function* () {
         const logLevel = yield* settings.getValueOrElse(coreSection, 'SF_LOG_LEVEL', 'fatal');
@@ -148,7 +145,6 @@ export const TerminalServiceLayer = Layer.effect(
               stderrBytes: byteLength(stderr)
             });
       },
-      Effect.scoped,
       Effect.catchTag('PlatformError', platformToExecFailure)
     );
     return TerminalService.of({
@@ -177,11 +173,13 @@ export const TerminalServiceLayer = Layer.effect(
             : undefined;
         const mergedEnv = sfEnv || env ? { ...sfEnv, ...env } : undefined;
         if (isNotUndefined(mergedEnv)) yield* Effect.annotateCurrentSpan('envKeys', Object.keys(mergedEnv));
-        // Racing the worker itself would discard its finalizer failures on timeout/interruption.
-        return yield* runInterruptibleWorker(
-          execute(executable, args, mergedEnv, cwd),
-          Effect.sleep(timeout).pipe(Effect.andThen(execError({ errorType: 'timeout', message: 'Command failed' })))
-        ).pipe(
+        return yield* execute(executable, args, mergedEnv, cwd).pipe(
+          Effect.timeoutOrElse({
+            duration: timeout,
+            orElse: () => execError({ errorType: 'timeout', message: 'Command failed' })
+          }),
+          // Resource cleanup stays outside the timeout race, so native finalizer failures propagate.
+          Effect.scoped,
           Effect.tap(result =>
             Effect.annotateCurrentSpan({
               'process.exit.code': 0,
@@ -201,23 +199,20 @@ export const TerminalServiceLayer = Layer.effect(
           Effect.map(String.trim),
           Effect.map(parse)
         );
-      }, operations.run)
+      })
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);
 
-export const TerminalServiceWebLayer = Layer.effect(
+export const TerminalServiceWebLayer = Layer.succeed(
   TerminalService,
-  Effect.gen(function* () {
-    const operations = yield* ServiceOperations;
-    return TerminalService.of({
-      simpleExec: Effect.fn('TerminalService.simpleExec')(function* <A>(_: SimpleExecInput<A>) {
-        yield* Effect.annotateCurrentSpan('error.type', 'unsupported_platform');
-        return yield* execError({ errorType: 'unsupported_platform', message: 'Not available on web' });
-      }, operations.run)
-    });
+  TerminalService.of({
+    simpleExec: Effect.fn('TerminalService.simpleExec')(function* <A>(_: SimpleExecInput<A>) {
+      yield* Effect.annotateCurrentSpan('error.type', 'unsupported_platform');
+      return yield* execError({ errorType: 'unsupported_platform', message: 'Not available on web' });
+    })
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);
 
 // The web define removes this import and all native process code from browser bundles.
 export const terminalPlatformLayer =

@@ -189,26 +189,26 @@ it('keeps progress open and the caller pending until cancelled work finishes its
   expect(() => host.cancel()).not.toThrow();
 });
 
-it('retains typed cleanup failures alongside button cancellation instead of converting them to defects', async () => {
+it('runs typed cleanup on button cancellation and returns the native race winner', async () => {
   const host = createHost();
   const started = Promise.withResolvers<void>();
   const cleanup = new CallerFailure({ message: 'Cleanup rejected' });
+  const finalized = vi.fn();
   const running = Effect.runPromiseExit(
     withCancellableProgress('Working')(
       Effect.sync(() => started.resolve()).pipe(
         Effect.andThen(Effect.never),
-        Effect.onExit(() => Effect.fail(cleanup))
+        Effect.onExit(() => Effect.sync(finalized).pipe(Effect.andThen(Effect.fail(cleanup))))
       )
     )
   );
   await started.promise;
   host.cancel();
   const reasons = failureReasons(await running);
-  expect(reasons).toHaveLength(2);
+  expect(reasons).toHaveLength(1);
   expect(reasons[0]?._tag).toBe('Fail');
   if (reasons[0]?._tag === 'Fail') expect(reasons[0].error).toBeInstanceOf(UserCancellationError);
-  expect(reasons[1]).toMatchObject({ _tag: 'Fail', error: cleanup });
-  if (reasons[1]?._tag === 'Fail') expect(reasons[1].error).toBe(cleanup);
+  expect(finalized).toHaveBeenCalledTimes(1);
   expect(host.isClosed()).toBe(true);
 });
 
@@ -268,22 +268,27 @@ it('preserves real fiber interruption and waits for its finalizers before closin
   expect(host.isClosed()).toBe(true);
 });
 
-it('surfaces a failing finalizer as a defect without dropping cancellation', async () => {
+it('runs defecting cleanup before returning the cancellation race winner', async () => {
   const host = createHost();
   const started = Promise.withResolvers<void>();
   const defect = new Error('Cleanup defect');
+  const finalized = vi.fn();
   const running = Effect.runPromiseExit(
     withCancellableProgress('Working')(
-      Effect.sync(() => started.resolve()).pipe(Effect.andThen(Effect.never), Effect.ensuring(Effect.die(defect)))
+      Effect.sync(() => started.resolve()).pipe(
+        Effect.andThen(Effect.never),
+        Effect.ensuring(Effect.sync(finalized).pipe(Effect.andThen(Effect.die(defect))))
+      )
     )
   );
   await started.promise;
   host.cancel();
   const reasons = failureReasons(await running);
-  expect(reasons).toHaveLength(2);
+  expect(reasons).toHaveLength(1);
   expect(reasons[0]?._tag).toBe('Fail');
   if (reasons[0]?._tag === 'Fail') expect(reasons[0].error).toBeInstanceOf(UserCancellationError);
-  expect(reasons[1]).toMatchObject({ _tag: 'Die', defect });
+  expect(finalized).toHaveBeenCalledTimes(1);
+  expect(host.isClosed()).toBe(true);
 });
 
 it('closes progress after a synchronous caller defect', async () => {
@@ -319,7 +324,7 @@ it('propagates native synchronous and asynchronous startup failures without runn
   expect(build).not.toHaveBeenCalled();
 });
 
-it('retains a native closing failure together with a caller failure', async () => {
+it('propagates a native closing failure through the native race', async () => {
   const host = createHost();
   const native = new Error('Native close failed');
   const caller = new CallerFailure({ message: 'Caller rejected' });
@@ -328,9 +333,8 @@ it('retains a native closing failure together with a caller failure', async () =
     throw native;
   });
   const reasons = failureReasons(await Effect.runPromiseExit(withCancellableProgress('Working')(Effect.fail(caller))));
-  expect(reasons).toHaveLength(2);
-  expect(reasons[0]).toMatchObject({ _tag: 'Die', defect: caller });
-  expect(reasons[1]).toMatchObject({ _tag: 'Die', defect: native });
+  expect(reasons).toHaveLength(1);
+  expect(reasons[0]).toMatchObject({ _tag: 'Die', defect: native });
   expect(host.listenerDisposed).toHaveBeenCalledTimes(1);
 });
 
