@@ -5,6 +5,16 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Schema from 'effect/Schema';
+
+const RegistrationProviderType = Schema.Literal('Custom', 'ApexRest', 'AuraEnabled');
+
+export const ExternalServiceRegistrationXml = Schema.Struct({
+  ExternalServiceRegistration: Schema.Struct({
+    registrationProviderType: RegistrationProviderType
+  })
+});
+
 export type ApexOASInfo = {
   description: string;
 };

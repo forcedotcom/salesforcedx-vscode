@@ -96,8 +96,12 @@ export default {
     alias({
       entries: [
         { find: 'os', replacement: 'os-browserify/browser' },
-        // The published services API is CommonJS. Resolve its browser-safe schema from the canonical ESM source
-        // so Rollup can tree-shake Effect instead of retaining the complete Schema module through a CJS require.
+        // Resolve browser-safe sources as ESM so Rollup can tree-shake Effect instead of retaining
+        // the complete Schema module through the packages' CommonJS output.
+        {
+          find: '@salesforce/soql-model',
+          replacement: path.resolve(__dirname, '../../../soql-model/src/index.ts')
+        },
         {
           find: '@salesforce/vscode-services',
           replacement: path.resolve(
@@ -117,8 +121,8 @@ export default {
     //
     // We use Babel (not @rollup/plugin-typescript) because @lwc/compiler v9
     // dropped @babel/preset-typescript, so LWC component files must have types
-    // stripped before the LWC plugin sees them. (@salesforce/soql-model resolves
-    // to its own compiled, type-free out/ — node-resolve picks it up directly.)
+    // stripped before the LWC plugin sees them. This also strips types from the
+    // browser-safe package sources resolved by the aliases above.
     //
     // Babel does purely syntactic type erasure (no cross-file type checking),
     // which is fine here — we're only building, not type-checking. Type-only

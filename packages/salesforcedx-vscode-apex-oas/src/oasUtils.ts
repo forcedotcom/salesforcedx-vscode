@@ -9,7 +9,6 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import { isNotUndefined } from 'effect/Predicate';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
@@ -111,13 +110,3 @@ export const getCurrentTimestamp = Effect.fn('ApexOas.getCurrentTimestamp')(func
     .replaceAll(/[^\p{L}\p{N}]+/gu, '-')
     .replaceAll(/^-|-$/g, '');
 });
-
-/**
- * Validates if a registration provider type is one of the allowed values.
- * @param {string | undefined} providerType - The provider type to validate.
- * @returns {boolean} - True if the provider type is valid, false otherwise.
- */
-export const isValidRegistrationProviderType = (providerType: string | undefined): boolean => {
-  const validProviderTypes = ['Custom', 'ApexRest', 'AuraEnabled'];
-  return isNotUndefined(providerType) && validProviderTypes.includes(providerType);
-};

@@ -7,7 +7,12 @@
 // TODO: clean up the types for all of this
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 
-import { annotateRootSpan, code2ProtocolConverter, ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import {
+  annotateRootSpan,
+  code2ProtocolConverter,
+  ExtensionProviderService,
+  getMessageFromError
+} from '@salesforce/effect-ext-utils';
 import {
   canSetLineBreakpoint,
   createBreakpointMappings,
@@ -18,7 +23,7 @@ import * as Arr from 'effect/Array';
 import * as Chunk from 'effect/Chunk';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { isError, isUndefined } from 'effect/Predicate';
+import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
@@ -687,9 +692,9 @@ export const annotateCheckpointUpload = (succeeded: boolean) =>
 export const sfCreateCheckpointsCommand = Effect.fn('sfCreateCheckpointsCommand')(function* () {
   const result = yield* checkpointOperationSemaphore.withPermitsIfAvailable(1)(
     createCheckpoints().pipe(
-      Effect.mapError(error => new CreateCheckpointsError({ message: isError(error) ? error.message : String(error) })),
+      Effect.mapError(error => new CreateCheckpointsError({ message: getMessageFromError(error) })),
       Effect.catchAllDefect(defect =>
-        Effect.fail(new CreateCheckpointsError({ message: isError(defect) ? defect.message : String(defect) }))
+        Effect.fail(new CreateCheckpointsError({ message: getMessageFromError(defect) }))
       ),
       Effect.tapBoth({
         onFailure: error => annotateRootSpan({ errorMessage: error.message }),

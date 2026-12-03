@@ -20,7 +20,17 @@ const CheckEventSchema = Schema.Struct({
   action: Schema.optional(Schema.String),
   check_run: Schema.optional(CheckPayload),
   check_suite: Schema.optional(CheckPayload),
-  pull_request: Schema.optional(PullRequestNumber)
+  workflow_run: Schema.optional(
+    Schema.Struct({
+      ...CheckPayload.fields,
+      name: Schema.String,
+      head_sha: Schema.String,
+      head_repository: Schema.optionalWith(Schema.Struct({ full_name: Schema.String }), { nullable: true })
+    })
+  ),
+  pull_request: Schema.optional(
+    Schema.Struct({ ...PullRequestNumber.fields, head: Schema.optional(Schema.Struct({ sha: Schema.String })) })
+  )
 });
 
 const IssueCommentEventSchema = Schema.Struct({
