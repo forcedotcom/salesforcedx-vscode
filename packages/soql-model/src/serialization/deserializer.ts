@@ -29,6 +29,7 @@ import { FromImpl } from '../model/impl/fromImpl';
 import { HeaderCommentsImpl } from '../model/impl/headerCommentsImpl';
 import { IncludesConditionImpl } from '../model/impl/includesConditionImpl';
 import { InListConditionImpl } from '../model/impl/inListConditionImpl';
+import { InSubqueryConditionImpl } from '../model/impl/inSubqueryConditionImpl';
 import { LimitImpl } from '../model/impl/limitImpl';
 import { LiteralImpl } from '../model/impl/literalImpl';
 import { NestedConditionImpl } from '../model/impl/nestedConditionImpl';
@@ -38,6 +39,8 @@ import { OrderByImpl } from '../model/impl/orderByImpl';
 import { QueryImpl } from '../model/impl/queryImpl';
 import { SelectCountImpl } from '../model/impl/selectCountImpl';
 import { SelectExprsImpl } from '../model/impl/selectExprsImpl';
+import { SubquerySelectionImpl } from '../model/impl/subquerySelectionImpl';
+import { TypeofSelectionImpl } from '../model/impl/typeofSelectionImpl';
 import { UnmodeledSyntaxImpl } from '../model/impl/unmodeledSyntaxImpl';
 import { WhereImpl } from '../model/impl/whereImpl';
 import {
@@ -94,7 +97,18 @@ import {
 import { SoqlModelUtils } from '../model/util';
 import { stripAllRows } from './allRows';
 
-export const deserialize = (soqlSyntax: string): Query => {
+/**
+ * Opt-in deserialization features. Defaults (all false/absent) keep the output
+ * byte-identical for the legacy SOQL builder; new consumers opt into richer trees.
+ */
+export type DeserializeOptions = {
+  /** Keep mixed AND/OR, NOT, and parenthesized WHERE groups as a typed condition tree instead of `unmodeled:complex-group`. */
+  preserveComplexWhereGroups?: boolean;
+  /** Keep SELECT expressions that contain nested or polymorphic query structures as typed nodes instead of unmodeled syntax. */
+  preserveNestedSelectExpressions?: boolean;
+};
+
+export const deserialize = (soqlSyntax: string, options: DeserializeOptions = {}): Query => {
   let query: Query | undefined;
 
   const parser = SOQLParser({
@@ -112,7 +126,7 @@ export const deserialize = (soqlSyntax: string): Query => {
   const parseTree = result.getParseTree();
   const errors = result.getParserErrors();
   if (parseTree) {
-    const queryListener = new QueryListener();
+    const queryListener = new QueryListener(options);
     parseTree.enterRule(queryListener as ParseTreeListener);
     query = queryListener.getQuery();
     if (query && headerComments) {
@@ -515,6 +529,8 @@ class QueryListener implements SoqlParserListener {
   public recordTrackingType?: RecordTrackingType;
   public update?: Update;
 
+  constructor(private readonly options: DeserializeOptions = {}) {}
+
   public enterSoqlFromExpr(ctx: Parser.SoqlFromExprContext): void {
     const sobjectName = ctx.identifier().text;
     const alias = ctx.soqlIdentifier();
@@ -570,6 +586,35 @@ class QueryListener implements SoqlParserListener {
           }
           this.selectExpressions.push(new FieldSelectionImpl(field, alias));
         }
+      } else if (
+        exprContext instanceof Parser.SoqlSelectInnerQueryExprContext &&
+        this.options.preserveNestedSelectExpressions
+      ) {
+        const aliasCtx = exprContext.soqlAlias();
+        const alias = aliasCtx
+          ? this.toUnmodeledSyntax(aliasCtx.start, aliasCtx.stop as Token, REASON_UNMODELED_ALIAS)
+          : undefined;
+        this.selectExpressions.push(new SubquerySelectionImpl(this.toInnerQuery(exprContext.soqlInnerQuery()), alias));
+      } else if (
+        exprContext instanceof Parser.SoqlSelectTypeofExprContext &&
+        this.options.preserveNestedSelectExpressions
+      ) {
+        const typeOfCtx = exprContext.soqlTypeofExpr();
+        const aliasCtx = exprContext.soqlAlias();
+        const alias = aliasCtx
+          ? this.toUnmodeledSyntax(aliasCtx.start, aliasCtx.stop as Token, REASON_UNMODELED_ALIAS)
+          : undefined;
+        const whens = typeOfCtx.soqlWhenExpr().map(when => ({
+          typeName: when.soqlWhenOperand().identifier().text,
+          fields: when.soqlResultExpr().map(result => result.soqlIdentifier().text)
+        }));
+        const elseFields = typeOfCtx
+          .soqlElseExpr()
+          ?.soqlResultExpr()
+          .map(result => result.soqlIdentifier().text);
+        this.selectExpressions.push(
+          new TypeofSelectionImpl(typeOfCtx.soqlTypeofOperand().soqlIdentifier().text, whens, elseFields, alias)
+        );
       } else {
         // not a modeled case
         const reason =
@@ -617,7 +662,10 @@ class QueryListener implements SoqlParserListener {
 
   public enterSoqlWhereClause(ctx: Parser.SoqlWhereClauseContext): void {
     let condition = this.exprsToCondition(ctx.soqlWhereExprs());
-    if (!SoqlModelUtils.isSimpleGroup(condition)) {
+    // The listener already builds the full condition tree. By default we collapse
+    // anything that isn't a simple AND/OR group to unmodeled syntax so the legacy
+    // builder keeps its flat shape; opt-in callers keep the real tree.
+    if (!this.options.preserveComplexWhereGroups && !SoqlModelUtils.isSimpleGroup(condition)) {
       condition = this.toUnmodeledSyntax(
         ctx.soqlWhereExprs().start,
         ctx.soqlWhereExprs().stop as Token,
@@ -904,8 +952,51 @@ class QueryListener implements SoqlParserListener {
     } else if (ctx instanceof Parser.InWhereExprForColonExprContext) {
       reason = REASON_UNMODELED_INCOLONEXPRESSIONCONDITION;
     } else if (ctx instanceof Parser.InWhereExprWithSemiJoinContext) {
+      if (this.options.preserveNestedSelectExpressions) {
+        const operator = ctx.soqlInOperator().NOT() ? ConditionOperator.NotIn : ConditionOperator.In;
+        return new InSubqueryConditionImpl(
+          this.toField(ctx.soqlField()),
+          operator,
+          this.toSemiJoinQuery(ctx.soqlSemiJoin())
+        );
+      }
       reason = REASON_UNMODELED_INSEMIJOINCONDITION;
     }
     return this.toUnmodeledSyntax(ctx.start, ctx.stop as Token, reason);
+  }
+
+  protected toInnerQuery(ctx: Parser.SoqlInnerQueryContext): Query {
+    const listener = new QueryListener(this.options);
+    ctx.enterRule(listener);
+    return listener.toQuery();
+  }
+
+  protected toSemiJoinQuery(ctx: Parser.SoqlSemiJoinContext): Query {
+    const listener = new QueryListener(this.options);
+    const field = listener.toField(ctx.soqlField());
+    listener.select = new SelectExprsImpl([new FieldSelectionImpl(field)]);
+    ctx.soqlFromClause().enterRule(listener);
+    const whereCtx = ctx.soqlWhereClause();
+    if (whereCtx) whereCtx.enterRule(listener);
+    const withCtx = ctx.soqlWithClause();
+    if (withCtx)
+      listener.with = listener.toUnmodeledSyntax(withCtx.start, withCtx.stop as Token, REASON_UNMODELED_WITH);
+    return listener.toQuery();
+  }
+
+  protected toQuery(): Query {
+    return new QueryImpl(
+      this.select,
+      this.from,
+      this.where,
+      this.with,
+      this.groupBy,
+      this.orderBy,
+      this.limit,
+      this.offset,
+      this.bind,
+      this.recordTrackingType,
+      this.update
+    );
   }
 }

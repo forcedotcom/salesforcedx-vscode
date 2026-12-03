@@ -129,15 +129,32 @@ export type SelectExprs = Select & {
 
 export type SelectExpression = SoqlModelObject & {
   // field => FieldSelection
-  // subquery => UnmodeledSyntax
-  // typeof => UnmodeledSyntax
-  kind: 'fieldSelection' | 'unmodeled';
+  // subquery => SubquerySelection
+  // typeof => TypeofSelection
+  kind: 'fieldSelection' | 'subquery' | 'typeof' | 'unmodeled';
   alias?: UnmodeledSyntax;
 };
 
 export type FieldSelection = SelectExpression & {
   kind: 'fieldSelection';
   field: Field;
+};
+
+export type SubquerySelection = SelectExpression & {
+  kind: 'subquery';
+  query: Query;
+};
+
+export type TypeofWhen = {
+  typeName: string;
+  fields: string[];
+};
+
+export type TypeofSelection = SelectExpression & {
+  kind: 'typeof';
+  operand: string;
+  whens: TypeofWhen[];
+  elseFields?: string[];
 };
 
 export type Field = SoqlModelObject & {
@@ -218,9 +235,9 @@ export type Condition = SoqlModelObject & {
   // calculation ConditionOperator value => UnmodeledSyntax
   // distance ConditionOperator value => UnmodeledSyntax
   // field [Includes|Excludes] ( values ) => IncludesCondition
-  // field [In|NotIn] ( semi-join ) => UnmodeledSyntax
+  // field [In|NotIn] ( semi-join ) => InSubqueryCondition
   // field [In|NotIn] ( values ) => InListCondition
-  kind: 'nested' | 'not' | 'andOr' | 'fieldCompare' | 'includes' | 'inList' | 'unmodeled';
+  kind: 'nested' | 'not' | 'andOr' | 'fieldCompare' | 'includes' | 'inList' | 'inSubquery' | 'unmodeled';
 };
 
 export type NestedCondition = Condition & {
@@ -259,6 +276,13 @@ export type InListCondition = Condition & {
   field: Field;
   operator: ConditionOperator;
   values: CompareValue[];
+};
+
+export type InSubqueryCondition = Condition & {
+  kind: 'inSubquery';
+  field: Field;
+  operator: ConditionOperator;
+  query: Query;
 };
 
 export type Where = SoqlModelObject & {
