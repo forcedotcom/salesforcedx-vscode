@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { type CompletionItem, CompletionItemKind, InsertTextFormat } from 'vscode-languageserver';
-import { completionsFor, type SoqlItemContext } from '../../sr../../src/completion';
-import { soqlDateRangeLiterals, soqlParametricDateRangeLiterals } from '../../sr../../sr../../src/completion/soqlFunctions';
+import { completionsFor, type SoqlItemContext } from '../../src/completion';
+import { soqlDateRangeLiterals, soqlParametricDateRangeLiterals } from '../../src/completion/soqlFunctions';
 
 const SELECT_SNIPPET = {
   kind: CompletionItemKind.Snippet,
@@ -47,50 +47,48 @@ const expectedSoqlContextByKeyword: {
   LIKE: { onlyTypes: ['string', 'textarea', 'time'] }
 };
 
-function newLiteralItem(
+const newLiteralItem = (
   soqlItemContext: SoqlItemContext,
   kind: CompletionItemKind,
   label: string,
   extraOptions: Partial<CompletionItem> = {}
-): CompletionItem {
-  return {
+): CompletionItem => ({
     label,
     kind,
     ...extraOptions,
     data: {
       soqlContext: soqlItemContext
     }
-  };
-}
-function expectedItemsForLiterals(soqlContext: SoqlItemContext, nillableOperator: boolean): CompletionItem[] {
+});
+const expectedItemsForLiterals = (soqlContext: SoqlItemContext, nillableOperator: boolean): CompletionItem[] => {
   const items: CompletionItem[] = [
     newLiteralItem(soqlContext, CompletionItemKind.Constant, '__LITERAL_VALUES_FOR_FIELD'),
-    newLiteralItem({ ...soqlContext,  onlyTypes: ['boolean']  }, CompletionItemKind.Value, 'TRUE'),
-    newLiteralItem({ ...soqlContext,  onlyTypes: ['boolean']  }, CompletionItemKind.Value, 'FALSE'),
-    newLiteralItem({ ...soqlContext,  onlyTypes: ['int']  }, CompletionItemKind.Snippet, 'nnn', {
+    newLiteralItem({ ...soqlContext, onlyTypes: ['boolean'] }, CompletionItemKind.Value, 'TRUE'),
+    newLiteralItem({ ...soqlContext, onlyTypes: ['boolean'] }, CompletionItemKind.Value, 'FALSE'),
+    newLiteralItem({ ...soqlContext, onlyTypes: ['int'] }, CompletionItemKind.Snippet, 'nnn', {
       insertText: '${1:123}',
       insertTextFormat: InsertTextFormat.Snippet
     }),
-    newLiteralItem({ ...soqlContext,  onlyTypes: ['double']  }, CompletionItemKind.Snippet, 'nnn.nnn', {
+    newLiteralItem({ ...soqlContext, onlyTypes: ['double'] }, CompletionItemKind.Snippet, 'nnn.nnn', {
       insertText: '${1:123.456}',
       insertTextFormat: InsertTextFormat.Snippet
     }),
-    newLiteralItem({ ...soqlContext,  onlyTypes: ['currency']  }, CompletionItemKind.Snippet, 'ISOCODEnnn.nn', {
+    newLiteralItem({ ...soqlContext, onlyTypes: ['currency'] }, CompletionItemKind.Snippet, 'ISOCODEnnn.nn', {
       insertText: '${1|USD,EUR,JPY,CNY,CHF|}${2:999.99}',
       insertTextFormat: InsertTextFormat.Snippet
     }),
-    newLiteralItem({ ...soqlContext,  onlyTypes: ['string']  }, CompletionItemKind.Snippet, 'abc123', {
+    newLiteralItem({ ...soqlContext, onlyTypes: ['string'] }, CompletionItemKind.Snippet, 'abc123', {
       insertText: "'${1:abc123}'",
       insertTextFormat: InsertTextFormat.Snippet
     }),
-    newLiteralItem({ ...soqlContext,  onlyTypes: ['date']  }, CompletionItemKind.Snippet, 'YYYY-MM-DD', {
+    newLiteralItem({ ...soqlContext, onlyTypes: ['date'] }, CompletionItemKind.Snippet, 'YYYY-MM-DD', {
       insertText: '${1:${CURRENT_YEAR}}-${2:${CURRENT_MONTH}}-${3:${CURRENT_DATE}}$0',
       insertTextFormat: InsertTextFormat.Snippet,
       preselect: true,
       sortText: ' YYYY-MM-DD'
     }),
     newLiteralItem(
-      { ...soqlContext,  onlyTypes: ['datetime']  },
+      { ...soqlContext, onlyTypes: ['datetime'] },
       CompletionItemKind.Snippet,
       'YYYY-MM-DDThh:mm:ssZ',
       {
@@ -102,40 +100,38 @@ function expectedItemsForLiterals(soqlContext: SoqlItemContext, nillableOperator
       }
     ),
     ...soqlDateRangeLiterals.map(k =>
-      newLiteralItem({ ...soqlContext,  onlyTypes: ['date', 'datetime']  }, CompletionItemKind.Value, k)
+      newLiteralItem({ ...soqlContext, onlyTypes: ['date', 'datetime'] }, CompletionItemKind.Value, k)
     ),
     ...soqlParametricDateRangeLiterals.map(k =>
-      newLiteralItem({ ...soqlContext,  onlyTypes: ['date', 'datetime']  }, CompletionItemKind.Snippet, k, {
-        insertText: `${k.replace(':n', ':${1:nn}')  }$0`,
+      newLiteralItem({ ...soqlContext, onlyTypes: ['date', 'datetime'] }, CompletionItemKind.Snippet, k, {
+        insertText: `${k.replace(':n', ':${1:nn}')}$0`,
         insertTextFormat: InsertTextFormat.Snippet
       })
     )
   ];
 
   if (nillableOperator) {
-    items.push(newLiteralItem({ ...soqlContext,  onlyNillable: true  }, CompletionItemKind.Keyword, 'NULL'));
+    items.push(newLiteralItem({ ...soqlContext, onlyNillable: true }, CompletionItemKind.Keyword, 'NULL'));
   }
 
   return items;
-}
+};
 
-function newKeywordItem(word: string, extraOptions: Partial<CompletionItem> = {}): CompletionItem {
-  return {
+const newKeywordItem = (word: string, extraOptions: Partial<CompletionItem> = {}): CompletionItem =>
+  ({
     kind: CompletionItemKind.Keyword,
-      label: word,
+    label: word,
     ...extraOptions
-  };
-}
+  });
 
-function newKeywordItems(...words: string[]): CompletionItem[] {
-  return words.map(s => ({
+const newKeywordItems = (...words: string[]): CompletionItem[] =>
+  words.map(s => ({
     kind: CompletionItemKind.Keyword,
     label: s
   }));
-}
 
-function newKeywordItemsWithContext(sobjectName: string, fieldName: string, words: string[]): CompletionItem[] {
-  return words.map(s => ({
+const newKeywordItemsWithContext = (sobjectName: string, fieldName: string, words: string[]): CompletionItem[] =>
+  words.map(s => ({
     kind: CompletionItemKind.Keyword,
     label: s,
     data: {
@@ -146,17 +142,14 @@ function newKeywordItemsWithContext(sobjectName: string, fieldName: string, word
       }
     }
   }));
-}
 
-function newFunctionCallItem(name: string, soqlItemContext?: SoqlItemContext): CompletionItem {
-  return {
+const newFunctionCallItem = (name: string, soqlItemContext?: SoqlItemContext): CompletionItem => ({
     kind: CompletionItemKind.Function,
-      label: `${name  }(...)`,
-      insertText: `${name  }($1)`,
-      insertTextFormat: InsertTextFormat.Snippet,
+    label: `${name}(...)`,
+    insertText: `${name}($1)`,
+    insertTextFormat: InsertTextFormat.Snippet,
     ...(soqlItemContext ? { data: { soqlContext: soqlItemContext } } : {})
-  };
-}
+});
 const expectedSObjectCompletions: CompletionItem[] = [
   {
     kind: CompletionItemKind.Class,
@@ -404,7 +397,7 @@ describe('Code Completion for GROUP BY', () => {
   ]);
 
   validateCompletionsFor('SELECT id FROM Account GROUP BY id |', [
-    ...newKeywordItems('FOR', 'OFFSET', 'HAVING', 'LIMIT', 'ORDER BY', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
+    ...newKeywordItems('FOR', 'OFFSET', 'HAVING', 'LIMIT', 'ORDER BY', 'SET OPTIONS', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
   ]);
 
   // When there are aggregated fields on SELECT, the GROUP BY clause
@@ -477,7 +470,7 @@ describe('Code Completion for GROUP BY', () => {
 describe('Some keyword candidates after FROM clause', () => {
   validateCompletionsFor('SELECT id FROM Account |', [
     newKeywordItem('WHERE', { preselect: true }),
-    ...newKeywordItems('FOR', 'OFFSET', 'LIMIT', 'ORDER BY', 'GROUP BY', 'WITH', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
+    ...newKeywordItems('FOR', 'OFFSET', 'LIMIT', 'ORDER BY', 'GROUP BY', 'WITH', 'SET OPTIONS', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
   ]);
 
   validateCompletionsFor('SELECT id FROM Account FOR |', newKeywordItems('VIEW', 'REFERENCE'));
@@ -487,7 +480,7 @@ describe('Some keyword candidates after FROM clause', () => {
   // NOTE: GROUP BY not supported on nested (parent-child relationship) SELECTs
   validateCompletionsFor('SELECT Account.Name, (SELECT FirstName, LastName FROM Contacts |) FROM Account', [
     newKeywordItem('WHERE', { preselect: true }),
-    ...newKeywordItems('FOR', 'OFFSET', 'LIMIT', 'ORDER BY', 'WITH', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
+    ...newKeywordItems('FOR', 'OFFSET', 'LIMIT', 'ORDER BY', 'WITH', 'SET OPTIONS', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
   ]);
 
   validateCompletionsFor('SELECT id FROM Account LIMIT |', []);
@@ -813,7 +806,7 @@ function validateCompletionsFor(
   options: { skip?: boolean; only?: boolean; cursorChar?: string } = {}
 ): void {
   const itFn = options.skip ? it.skip : options.only ? it.only : it;
-  const cursorChar = options.cursorChar || '|';
+  const cursorChar = options.cursorChar ?? '|';
   itFn(text, () => {
     if (text.indexOf(cursorChar) !== text.lastIndexOf(cursorChar)) {
       throw new Error(`Test text must have 1 and only 1 cursor (char: ${cursorChar})`);

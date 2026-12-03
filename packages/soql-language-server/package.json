@@ -1,6 +1,7 @@
 {
   "name": "@salesforce/soql-language-server",
   "version": "1.1.0",
+  "private": true,
   "description": "SOQL Language Server",
   "engines": {
     "node": ">=24.18.0"
@@ -25,9 +26,9 @@
   },
   "homepage": "https://github.com/forcedotcom/salesforcedx-vscode/tree/main/packages/soql-language-server#readme",
   "files": [
-    "out/src/**/*.js",
-    "out/src/**/*.d.ts",
-    "out/src/**/*.js.map",
+    "out/**/*.js",
+    "out/**/*.d.ts",
+    "out/**/*.js.map",
     "LICENSE.txt",
     "README.md"
   ],
@@ -39,7 +40,8 @@
     "clean": "shx rm -rf node_modules out coverage .wireit .eslintcache .circular-deps.json",
     "compile": "wireit",
     "lint": "wireit",
-    "test": "wireit"
+    "test": "wireit",
+    "package": "pnpm pack"
   },
   "wireit": {
     "compile": {

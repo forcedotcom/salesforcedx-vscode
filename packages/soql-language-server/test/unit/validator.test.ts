@@ -5,34 +5,38 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { TextDocument } from 'vscode-languageserver-textdocument';
 import { type Connection, type RemoteConsole } from 'vscode-languageserver';
+import { TextDocument } from 'vscode-languageserver-textdocument';
 import { Validator, type RunQueryErrorResponse, type RunQuerySuccessResponse } from '../../src/validator';
 
-function mockSOQLDoc(content: string): TextDocument {
-  return TextDocument.create('some-uri', 'soql', 0.1, content);
-}
+const mockSOQLDoc = (content: string): TextDocument => TextDocument.create('some-uri', 'soql', 0.1, content);
 
-function createMockClientConnection(
+const createMockClientConnection = (
   response: { result: RunQuerySuccessResponse } | { error: RunQueryErrorResponse }
-): Connection {
-  return {
-    // @ts-expect-error: just for testing
+): Connection =>
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  ({
     sendRequest: (
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       method: string,
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      params: any
+      params: unknown
     ): { result: RunQuerySuccessResponse } | { error: RunQueryErrorResponse } => response,
-     
+    // The test only invokes console.log and sendRequest.
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     console: { log: console.log } as RemoteConsole
-  };
-}
+  }) as unknown as Connection;
 
 describe('Validator', () => {
   describe('validateSoqlText', () => {
     it('empty diagnostics for a valid SOQL query', () => {
       const diagnostics = Validator.validateSoqlText(mockSOQLDoc('SeLeCt Id FrOm Account Ac'));
+      expect(diagnostics.length).toEqual(0);
+    });
+    it('empty diagnostics for a valid FORMULA predicate', () => {
+      const diagnostics = Validator.validateSoqlText(
+        mockSOQLDoc("SELECT Id FROM Account WHERE FORMULA('Amount > 100') = TRUE")
+      );
       expect(diagnostics.length).toEqual(0);
     });
     it('populated diagnostics for a SOQL query with errors', () => {

@@ -17,7 +17,7 @@ export default class QueryValidationFeature implements StaticFeature {
     const customCapabilities: ClientCapabilities & {
       soql?: { runQuery: boolean };
     } = capabilities;
-    return customCapabilities?.soql?.runQuery || false;
+    return customCapabilities.soql?.runQuery ?? false;
   }
 
   public fillClientCapabilities(capabilities: ClientCapabilities): void {

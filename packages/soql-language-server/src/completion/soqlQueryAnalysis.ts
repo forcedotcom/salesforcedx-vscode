@@ -12,7 +12,7 @@ import {
   InWhereExprWithSemiJoinContext,
   LikeWhereExprContext,
   SimpleWhereExprContext,
-  type SoqlFieldContext,
+  SoqlFieldContext,
   type SoqlFromExprsContext,
   type SoqlGroupByExprsContext,
   type SoqlInnerQueryContext,
@@ -22,11 +22,11 @@ import {
   type SoqlSemiJoinContext
 } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParser';
 import { type SoqlParserListener } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParserListener';
-import { type ParserRuleContext, type Token } from 'antlr4ts';
-import { ParseTreeWalker, type RuleNode } from 'antlr4ts/tree';
+import { ParserRuleContext, type Token } from 'antlr4ts';
+import { ParseTreeWalker } from 'antlr4ts/tree';
 
 interface InnerSoqlQueryInfo {
-  soqlInnerQueryNode: RuleNode;
+  soqlInnerQueryNode: ParserRuleContext;
   select: Token;
   from?: Token;
   sobjectName?: string;
@@ -47,8 +47,7 @@ export class SoqlQueryAnalyzer {
   }
 
   public innermostQueryInfoAt(cursorTokenIndex: number): InnerSoqlQueryInfo | undefined {
-    const queries = this.queryInfosAt(cursorTokenIndex);
-    return queries.length > 0 ? queries[0] : undefined;
+    return this.queryInfosAt(cursorTokenIndex).at(0);
   }
 
   public queryInfosAt(cursorTokenIndex: number): InnerSoqlQueryInfo[] {
@@ -58,13 +57,13 @@ export class SoqlQueryAnalyzer {
   public extractWhereField(cursorTokenIndex: number): ParsedSoqlField | undefined {
     const sobject = this.innermostQueryInfoAt(cursorTokenIndex)?.sobjectName;
 
-    if (sobject) {
-      const whereFieldListener = new SoqlWhereFieldListener(cursorTokenIndex, sobject);
-      ParseTreeWalker.DEFAULT.walk<SoqlParserListener>(whereFieldListener, this.parsedQueryTree);
-      return whereFieldListener.result;
-    } else {
+    if (!sobject) {
       return undefined;
     }
+
+    const whereFieldListener = new SoqlWhereFieldListener(cursorTokenIndex, sobject);
+    ParseTreeWalker.DEFAULT.walk<SoqlParserListener>(whereFieldListener, this.parsedQueryTree);
+    return whereFieldListener.result;
   }
 }
 
@@ -89,33 +88,32 @@ class SoqlInnerQueriesListener implements SoqlParserListener {
     // NOTE: We use the parent node to take into account the enclosing
     // parentheses (in the case of inner SELECTs), and the whole text until EOF
     // (for the top-level SELECT). BTW: soqlInnerQueryNode always has a parent.
-    const queryNode = innerQuery.soqlInnerQueryNode.parent ?? innerQuery.soqlInnerQueryNode;
+    const queryNode =
+      innerQuery.soqlInnerQueryNode.parent instanceof ParserRuleContext
+        ? innerQuery.soqlInnerQueryNode.parent
+        : innerQuery.soqlInnerQueryNode;
 
-    const startIndex = queryNode.ruleContext.start.tokenIndex;
-    const stopIndex = queryNode.ruleContext.stop?.tokenIndex;
+    const startIndex = queryNode.start.tokenIndex;
+    const stopIndex = queryNode.stop?.tokenIndex;
 
     return atTokenIndex > startIndex && !!stopIndex && atTokenIndex <= stopIndex;
   }
 
-  private findAncestorSoqlInnerQueryContext(node: RuleNode | undefined): RuleNode | undefined {
+  private findAncestorSoqlInnerQueryContext(node: ParserRuleContext | undefined): ParserRuleContext | undefined {
     let soqlInnerQueryNode = node;
     while (
       soqlInnerQueryNode &&
       ![SoqlParser.RULE_soqlInnerQuery, SoqlParser.RULE_soqlSemiJoin].includes(soqlInnerQueryNode.ruleContext.ruleIndex)
     ) {
-      soqlInnerQueryNode = soqlInnerQueryNode.parent;
+      soqlInnerQueryNode = soqlInnerQueryNode.parent instanceof ParserRuleContext ? soqlInnerQueryNode.parent : undefined;
     }
 
     return soqlInnerQueryNode;
   }
 
-  private innerQueryForContext(ctx: RuleNode): InnerSoqlQueryInfo | undefined {
+  private innerQueryForContext(ctx: ParserRuleContext): InnerSoqlQueryInfo | undefined {
     const soqlInnerQueryNode = this.findAncestorSoqlInnerQueryContext(ctx);
-    if (soqlInnerQueryNode) {
-      const selectFromPair = this.innerSoqlQueries.get(soqlInnerQueryNode.ruleContext.start.tokenIndex);
-      return selectFromPair;
-    }
-    return undefined;
+    return soqlInnerQueryNode ? this.innerSoqlQueries.get(soqlInnerQueryNode.start.tokenIndex) : undefined;
   }
 
   public enterSoqlInnerQuery(ctx: SoqlInnerQueryContext): void {
@@ -138,8 +136,8 @@ class SoqlInnerQueriesListener implements SoqlParserListener {
 
     const fromExpression = ctx.soqlFromExpr().at(0);
     if (fromExpression && selectFromPair) {
-      selectFromPair.from = ctx.parent?.ruleContext.start;
-      selectFromPair.sobjectName = fromExpression.identifier().text;
+      selectFromPair.from = ctx.parent instanceof ParserRuleContext ? ctx.parent.start : undefined;
+      selectFromPair.sobjectName = fromExpression.soqlIdentifier()?.text ?? fromExpression.identifier().text;
     }
   }
 
@@ -155,9 +153,13 @@ class SoqlInnerQueriesListener implements SoqlParserListener {
   }
 
   public enterSoqlGroupByExprs(ctx: SoqlGroupByExprsContext): void {
-    const groupByFields: string[] = [];
-
-    ctx.soqlField().forEach((soqlField: SoqlFieldContext) => groupByFields.push(soqlField.soqlIdentifier().text));
+    // Recovery for `GROUP BY field, |` may leave an incomplete child that is
+    // not a SoqlFieldContext. The generated accessor assumes every child is complete.
+    const groupByFields =
+      ctx.children
+        ?.filter((child): child is SoqlFieldContext => child instanceof SoqlFieldContext)
+        .filter(soqlField => soqlField.childCount > 0)
+        .map(soqlField => soqlField.soqlIdentifier().text) ?? [];
 
     if (groupByFields.length > 0) {
       const selectFromPair = this.innerQueryForContext(ctx);

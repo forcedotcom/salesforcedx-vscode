@@ -7,8 +7,7 @@
 
 import { type ParserError, SOQLParser } from '@salesforce/soql-common/soql-parser.lib';
 import { parseHeaderComments } from '@salesforce/soql-common/soqlComments';
-import { type Diagnostic, DiagnosticSeverity, type Range } from 'vscode-languageserver';
-import { type Connection } from 'vscode-languageserver';
+import { type Connection, type Diagnostic, DiagnosticSeverity, type Range } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 
 /** Return type of parseHeaderComments - SoqlWithComments is not exported from the package */
@@ -21,8 +20,7 @@ const findCauseRegex = new RegExp(/'(?<cause>\S+)'/);
 
 export interface RunQuerySuccessResponse {
   done: boolean;
-   
-  records: any[];
+  records: unknown[];
   totalSize: number;
 }
 export interface RunQueryErrorResponse {
@@ -42,11 +40,14 @@ export class Validator {
     const result = parser.parseQuery(parseHeaderComments(textDocument.getText()).headerPaddedSoqlText);
     if (!result.getSuccess()) {
       result.getParserErrors().forEach((error: ParserError) => {
+        const token = error.getToken();
+        const errorOffset = token?.startIndex ?? 0;
+        const errorEndOffset = token?.stopIndex ?? errorOffset;
         diagnostics.push({
           severity: DiagnosticSeverity.Error,
           range: {
-            start: textDocument.positionAt(error.getToken()?.startIndex as number),
-            end: textDocument.positionAt(error.getToken()?.stopIndex as number)
+            start: textDocument.positionAt(errorOffset),
+            end: textDocument.positionAt(errorEndOffset)
           },
           message: error.getMessage(),
           source: 'soql'
@@ -71,7 +72,7 @@ export class Validator {
       const { errorMessage, errorRange } = extractErrorRange(soqlWithHeaderComments, response.error.message);
       diagnostics.push({
         severity: DiagnosticSeverity.Error,
-        range: errorRange || documentRange(textDocument),
+        range: errorRange ?? documentRange(textDocument),
         message: errorMessage,
         source: 'soql'
       });
@@ -80,10 +81,8 @@ export class Validator {
   }
 }
 
-function appendLimit0(query: string): string {
-  query = findLimitRegex.test(query) ? query.replace(findLimitRegex, 'LIMIT 0') : `${query} LIMIT 0`;
-  return query;
-}
+const appendLimit0 = (query: string): string =>
+  findLimitRegex.test(query) ? query.replace(findLimitRegex, 'LIMIT 0') : `${query} LIMIT 0`;
 
 function extractErrorRange(
   soqlWithComments: SoqlWithComments,
@@ -94,7 +93,7 @@ function extractErrorRange(
     const line = Number(posMatch.groups.row) - 1 + soqlWithComments.commentLineCount;
     const character = Number(posMatch.groups.column) - 1;
     const causeMatch = findCauseRegex.exec(errorMessage);
-    const cause = (causeMatch?.groups?.cause) || ' ';
+    const cause = causeMatch?.groups?.cause ?? ' ';
     return {
       // Strip out the line and column information from the error message
       errorMessage: errorMessage.replace(findPositionRegex, 'Error:'),

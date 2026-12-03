@@ -8,11 +8,9 @@
 import { SoqlLexer } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlLexer';
 import { SoqlParser } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParser';
 import { DefaultErrorStrategy } from 'antlr4ts/DefaultErrorStrategy';
-// import { DefaultErrorStrategy } from './DefaultErrorStrategy';
 import { IntervalSet } from 'antlr4ts/misc/IntervalSet';
 import { type Parser } from 'antlr4ts/Parser';
 import { type Token } from 'antlr4ts/Token';
-
 
 export class SoqlCompletionErrorStrategy extends DefaultErrorStrategy {
   /**

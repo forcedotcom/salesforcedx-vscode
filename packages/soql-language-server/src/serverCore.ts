@@ -22,7 +22,7 @@ import { completionsFor } from './completion';
 import QueryValidationFeature from './queryValidationFeature';
 import { Validator } from './validator';
 
-export function setupServerConnection(connection: Connection): void {
+export const setupServerConnection = (connection: Connection): void => {
   void connection.sendNotification('soql/validate', 'createConnection');
 
   let runQueryValidation: boolean;
@@ -43,9 +43,7 @@ export function setupServerConnection(connection: Connection): void {
     return result;
   });
 
-  function clearDiagnostics(uri: DocumentUri): void {
-    void connection.sendDiagnostics({ uri, diagnostics: [] });
-  }
+  const clearDiagnostics = (uri: DocumentUri): void => void connection.sendDiagnostics({ uri, diagnostics: [] });
 
   documents.onDidClose(change => {
     clearDiagnostics(change.document.uri);
@@ -87,4 +85,4 @@ export function setupServerConnection(connection: Connection): void {
   });
 
   documents.listen(connection);
-}
+};

@@ -128,13 +128,7 @@ export const soqlFunctions: SOQLFunction[] = [
   }
 ];
 
-export const soqlFunctionsByName = soqlFunctions.reduce(
-  (result, soqlFn) => {
-    result[soqlFn.name] = soqlFn;
-    return result;
-  },
-  {} as Record<string, SOQLFunction>
-);
+export const soqlFunctionsByName = Object.fromEntries(soqlFunctions.map(soqlFn => [soqlFn.name, soqlFn]));
 
 const typesForLTGTOperators = [
   'anyType',
@@ -154,9 +148,7 @@ const typesForLTGTOperators = [
 // SOQL operators semantics.
 // Operators not listed here (i.e. equality operators) are allowed on all types
 // and allow nulls
-export const soqlOperators: {
-  [key: string]: { types: string[]; notNullable: boolean };
-} = {
+export const soqlOperators: Record<string, { types: string[]; notNullable: boolean }> = {
   '<': { types: typesForLTGTOperators, notNullable: true },
   '<=': { types: typesForLTGTOperators, notNullable: true },
   '>': { types: typesForLTGTOperators, notNullable: true },

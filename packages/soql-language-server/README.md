@@ -2,7 +2,7 @@
 
 The SOQL Language Server provides diagnostics and completions for SOQL queries in the Salesforce SOQL VS Code extension and other LSP-compatible editors.
 
-The Salesforce SOQL VS Code extension bundles its node server and web worker from this package. The package is also published to npm for other editor integrations.
+The Salesforce SOQL VS Code extension bundles its node server and web worker from this package. npm publication for other editor integrations is coordinated separately.
 
 ## Development
 
