@@ -26,7 +26,6 @@ type PayloadBuildResult = {
  */
 export const buildTestPayload = Effect.fn('buildTestPayload')(function* (
   testsToRun: vscode.TestItem[],
-  testNames: string[],
   codeCoverage: boolean
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
@@ -72,10 +71,7 @@ export const buildTestPayload = Effect.fn('buildTestPayload')(function* (
     return { payload, hasSuite: false, hasClass: false } satisfies PayloadBuildResult;
   }
 
-  const classNames = testNames.filter(name => {
-    const matchingItem = testsToRun.find(item => getTestName(item) === name);
-    return !matchingItem || !isSuite(matchingItem.id);
-  });
+  const classNames = testsToRun.filter(item => !isSuite(item.id)).map(getTestName);
   if (classNames.length > 0) {
     const hasClass = classNames.length === 1;
     const classParam = hasClass ? classNames[0] : classNames.join(',');

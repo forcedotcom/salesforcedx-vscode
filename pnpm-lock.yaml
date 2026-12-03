@@ -538,6 +538,9 @@ importers:
 
   packages/effect-ext-utils:
     dependencies:
+      '@salesforce/salesforcedx-utils':
+        specifier: workspace:*
+        version: link:../salesforcedx-utils
       '@types/vscode':
         specifier: ^1.90.0
         version: 1.146.0
@@ -597,7 +600,7 @@ importers:
         specifier: '>=9.0.0'
         version: 10.16.0(jiti@2.7.0)(supports-color@8.1.1)
       minimatch:
-        specifier: ^11.0.1
+        specifier: ^11.0.8
         version: 11.0.10
       typescript:
         specifier: 6.0.3
@@ -817,7 +820,7 @@ importers:
         specifier: ^1.0.2
         version: 1.0.2
       minimatch:
-        specifier: ^11.0.1
+        specifier: ^11.0.8
         version: 11.0.10
       vscode-html-languageservice:
         specifier: ^5.0.0
@@ -850,7 +853,7 @@ importers:
         specifier: ^3.1.10
         version: 3.1.10
       minimatch:
-        specifier: ^11.0.1
+        specifier: ^11.0.8
         version: 11.0.10
       tiny-jsonc:
         specifier: ^1.0.2
@@ -932,7 +935,7 @@ importers:
         specifier: ^3.1.10
         version: 3.1.10
       minimatch:
-        specifier: ^11.0.1
+        specifier: ^11.0.8
         version: 11.0.10
       vscode-html-languageservice:
         specifier: ^5.5.1
@@ -1136,7 +1139,7 @@ importers:
         specifier: 3.1.10
         version: 3.1.10
       fast-xml-parser:
-        specifier: ^5.7.1
+        specifier: ^5.12.1
         version: 5.12.1
       jsonpath-plus:
         specifier: 10.4.0
@@ -1274,7 +1277,7 @@ importers:
         specifier: ^3.22.5
         version: 3.22.5
       fast-xml-parser:
-        specifier: ^5.7.1
+        specifier: ^5.12.1
         version: 5.12.1
       vscode-uri:
         specifier: ^3.1.0
@@ -1813,6 +1816,9 @@ importers:
       antlr4ts:
         specifier: ^0.5.0-alpha.3
         version: 0.5.0-alpha.4
+      effect:
+        specifier: ^3.22.5
+        version: 3.22.5
 
 packages:
 

@@ -6,7 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 
-import { annotateRootSpan, ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { annotateRootSpan, ExtensionProviderService, getExtensionExports } from '@salesforce/effect-ext-utils';
 import {
   type MetricError,
   type MetricGeneral,
@@ -211,6 +211,10 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-rep
     }
   });
 
+  // Activate Salesforce Apex Extension before replay debug commands need its API.
+  yield* getExtensionExports({
+    extId: 'salesforce.salesforcedx-vscode-apex'
+  }).pipe(Effect.asVoid);
   yield* registerTestDebugCodeLensProducer(extensionContext);
 
   extensionContext.subscriptions.push(

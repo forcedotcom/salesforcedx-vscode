@@ -15,7 +15,7 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.17.0",
+  "version": "68.19.0",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
@@ -71,7 +71,7 @@
     "compile": "wireit",
     "lint": "wireit",
     "check:circular-deps": "wireit",
-    "lint:fix": "pnpm --dir ../.. --filter ./packages/salesforcedx-vscode-apex-testing lint --fix",
+    "lint:fix": "eslint --color --fix .",
     "clean": "shx rm -rf node_modules out dist coverage .nyc_output .wireit .eslintcache *.vsix .circular-deps.json",
     "test": "wireit",
     "test:compile": "wireit",

@@ -27,7 +27,6 @@ import {
   DREAMHOUSE_ORG_ALIAS,
   MINIMAL_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors
@@ -54,7 +53,10 @@ test.beforeEach(async ({ page }) => {
   await normalizeOrgBrowserFilters(new OrgBrowserPage(page));
 });
 
-test('Org Browser (Code Builder): surfaces a foldered Report against the switched Dreamhouse org', async ({ page }) => {
+test('Org Browser (Code Builder): surfaces a foldered Report against the switched Dreamhouse org', async ({
+  page,
+  recordFlow
+}) => {
   test.setTimeout(4 * 60 * 1000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -67,37 +69,35 @@ test('Org Browser (Code Builder): surfaces a foldered Report against the switche
   );
   const bootOrgLabel = bootOrgUsername!;
 
-  await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
-    await orgBrowserPage.openOrgBrowser();
-    await saveScreenshot(page, 'orgBrowserFolderedReport.container.01-boot-org-open.png');
-  });
-
   let switched = false;
   try {
-    await test.step('switch the default org to the Dreamhouse org', async () => {
-      await switchToDreamhouseOrg(page, bootOrgLabel);
-      switched = true;
-      await saveScreenshot(page, 'orgBrowserFolderedReport.container.02-switched-to-dreamhouse.png');
-    });
+    await recordFlow('switch-report', async () => {
+      await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
+        await orgBrowserPage.openOrgBrowser();
+      });
 
-    await test.step('refresh Report so the tree re-queries the switched (Dreamhouse) org', async () => {
-      await orgBrowserPage.refreshMetadataType(REPORT_TYPE);
-    });
+      await test.step('switch the default org to the Dreamhouse org', async () => {
+        await switchToDreamhouseOrg(page, bootOrgLabel);
+        switched = true;
+      });
 
-    await test.step(`expand ${REPORT_TYPE} and locate the ${REPORT_FOLDER} folder`, async () => {
-      await orgBrowserPage.expandFolder(REPORT_TYPE);
-      const folder = await orgBrowserPage.getMetadataItem(REPORT_TYPE, REPORT_FOLDER, 2);
-      await expect(folder).toHaveRole('treeitem');
-      await expect(folder).toHaveAttribute('aria-level', '2');
-      await orgBrowserPage.expandFolder(REPORT_FOLDER, 2);
-      await saveScreenshot(page, 'orgBrowserFolderedReport.container.03-report-folder.png');
-    });
+      await test.step('refresh Report so the tree re-queries the switched (Dreamhouse) org', async () => {
+        await orgBrowserPage.refreshMetadataType(REPORT_TYPE);
+      });
 
-    await test.step(`assert the foldered report ${REPORT_ITEM} is listed at level 3`, async () => {
-      const item = await orgBrowserPage.getMetadataItem(REPORT_FOLDER, REPORT_ITEM, 3);
-      await expect(item).toHaveRole('treeitem');
-      await expect(item).toHaveAttribute('aria-level', '3');
-      await saveScreenshot(page, 'orgBrowserFolderedReport.container.04-foldered-report.png');
+      await test.step(`expand ${REPORT_TYPE} and locate the ${REPORT_FOLDER} folder`, async () => {
+        await orgBrowserPage.expandFolder(REPORT_TYPE);
+        const folder = await orgBrowserPage.getMetadataItem(REPORT_TYPE, REPORT_FOLDER, 2);
+        await expect(folder).toHaveRole('treeitem');
+        await expect(folder).toHaveAttribute('aria-level', '2');
+        await orgBrowserPage.expandFolder(REPORT_FOLDER, 2);
+      });
+
+      await test.step(`assert the foldered report ${REPORT_ITEM} is listed at level 3`, async () => {
+        const item = await orgBrowserPage.getMetadataItem(REPORT_FOLDER, REPORT_ITEM, 3);
+        await expect(item).toHaveRole('treeitem');
+        await expect(item).toHaveAttribute('aria-level', '3');
+      });
     });
   } finally {
     // Defensive Escape closes any picker left open by a failed assertion.
@@ -105,7 +105,6 @@ test('Org Browser (Code Builder): surfaces a foldered Report against the switche
     if (switched) {
       await test.step('restore the default org back to the boot org', async () => {
         await restoreBootOrg(page, bootOrgLabel);
-        await saveScreenshot(page, 'orgBrowserFolderedReport.container.05-restored-boot-org.png');
       });
     }
   }
