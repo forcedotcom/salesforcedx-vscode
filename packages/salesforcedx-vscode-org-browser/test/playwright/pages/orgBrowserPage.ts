@@ -8,7 +8,6 @@ import { isNull } from 'effect/Predicate';
 import { type Page, type Locator, expect } from '@playwright/test';
 import {
   activeQuickInputTextField,
-  saveScreenshot,
   showExplorer,
   typingSpeed,
   waitForWorkspaceReady,
@@ -21,6 +20,21 @@ import {
  */
 const exactTreeItemName = (name: string): RegExp =>
   new RegExp(`^${name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:,| \\||$)`);
+
+/** Click the retrieve metadata button for a tree item, returning true after a successful click. */
+export const clickRetrieveButton = async (item: Locator): Promise<boolean> => {
+  // First hover over the row to make action buttons visible
+  await item.hover();
+
+  // Find the retrieve button within this specific row
+  const retrieveButton = item.locator('.action-label[aria-label="Retrieve Metadata"]').first();
+
+  await expect(retrieveButton, 'Retrieve button should be visible').toBeVisible({ timeout: 3000 });
+  // Keep Playwright's actionability checks: a forced click can target a row while VS Code is replacing
+  // it during a tree refresh, causing the menu command to be invoked without its tree-item argument.
+  await retrieveButton.click();
+  return true;
+};
 
 /**
  * Page Object Model for the Org Browser extension in VS Code web
@@ -70,8 +84,6 @@ export class OrgBrowserPage {
         'Sidebar should have at least 5 metadata types'
       ).toBeVisible({ timeout: 60_000 })
     ]);
-
-    await saveScreenshot(this.page, 'orgBrowserPage.openOrgBrowser.metadataTypesLoaded.png', true);
   }
 
   /**
@@ -119,7 +131,7 @@ export class OrgBrowserPage {
         await filterButton.click();
       }
 
-      await input.fill(value);
+      await input.fill(value, { timeout: 3000 });
       await expect(input).toHaveValue(value, { timeout: 5000 });
     }).toPass({ timeout: 30_000, intervals: [250, 500, 1000] });
   }
@@ -130,7 +142,7 @@ export class OrgBrowserPage {
 
     await expect(async () => {
       await this.fillTextFilter(value);
-      await this.page.keyboard.press('Enter');
+      await input.press('Enter', { timeout: 3000 });
       await expect(input).toBeHidden({ timeout: 5000 });
     }).toPass({ timeout: 30_000, intervals: [250, 500, 1000] });
   }
@@ -158,8 +170,6 @@ export class OrgBrowserPage {
         { timeout: 10_000 }
       );
     }).toPass({ timeout: 60_000, intervals: [1000, 2000, 3000] });
-
-    await saveScreenshot(this.page, `expandFolder.${await folderItem.textContent()}.png`, true);
   }
 
   /**
@@ -187,15 +197,16 @@ export class OrgBrowserPage {
       .nth(1)
       .click();
 
-    await this.page.waitForTimeout(700);
-    await this.page.keyboard.type(typeName, { delay: typingSpeed });
-
-    // Check if the target element is now visible
-    if (await metadataTypeLocator.first().isVisible({ timeout: 3000 })) {
-      await saveScreenshot(this.page, `orgBrowserPage.findMetadataType.${typeName}.png`, true);
-      return metadataTypeLocator.first();
-    }
-    throw new Error(`❌ "${typeName}" not found even with type-to-search`);
+    const tree = this.sidebar.getByRole('tree', { name: 'Salesforce Org Browser', exact: true });
+    // Page through the virtualized tree: incremental search can retain a previous lookup's prefix.
+    await tree.press('Home');
+    await expect(async () => {
+      if (!(await metadataTypeLocator.first().isVisible())) {
+        await tree.press('PageDown');
+      }
+      await expect(metadataTypeLocator.first()).toBeVisible({ timeout: 250 });
+    }).toPass({ timeout: 15_000, intervals: [100] });
+    return metadataTypeLocator.first();
   }
 
   /**
@@ -230,29 +241,7 @@ export class OrgBrowserPage {
         `Metadata item "${itemName}" should be available under "${metadataType}" after discovery`
       ).toBeVisible({ timeout: 5000 });
     }).toPass({ timeout: 60_000, intervals: [1000, 2000, 3000] });
-    await saveScreenshot(this.page, `getMetadataItem.${metadataType}.${itemName}.png`, true);
     return metadataItem.first();
-  }
-
-  /**
-   * Click the retrieve metadata button for a tree item
-   * @param item The locator for the tree item
-   * @returns True if the button was clicked successfully, false otherwise
-   */
-
-  public async clickRetrieveButton(item: Locator): Promise<boolean> {
-    // First hover over the row to make action buttons visible
-    await item.hover();
-
-    // Find the retrieve button within this specific row
-    const retrieveButton = item.locator('.action-label[aria-label="Retrieve Metadata"]').first();
-
-    await expect(retrieveButton, 'Retrieve button should be visible').toBeVisible({ timeout: 3000 });
-    await saveScreenshot(this.page, 'clickRetrieveButton.png', true);
-    // Keep Playwright's actionability checks: a forced click can target a row while VS Code is replacing
-    // it during a tree refresh, causing the menu command to be invoked without its tree-item argument.
-    await retrieveButton.click();
-    return true;
   }
 
   /**
@@ -267,7 +256,6 @@ export class OrgBrowserPage {
     const refreshButton = typeItem.locator('.action-label[aria-label="Refresh Type"]').first();
     await expect(refreshButton, 'Refresh Type button should be visible').toBeVisible({ timeout: 5000 });
     await refreshButton.click();
-    await saveScreenshot(this.page, `orgBrowserPage.refreshMetadataType.${typeName}.png`, true);
   }
 
   // TODO: pass in a file name you expect.  Or have a new method that just waits for that element to be visible
@@ -284,6 +272,5 @@ export class OrgBrowserPage {
       })
       .first()
       .waitFor({ state: 'visible', timeout });
-    await saveScreenshot(this.page, 'waitForFileToOpenInEditor.png', true);
   }
 }

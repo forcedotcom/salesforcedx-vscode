@@ -15,7 +15,7 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.17.6",
+  "version": "68.19.1",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
@@ -37,7 +37,7 @@
     "@stoplight/spectral-functions": "1.10.5",
     "@stoplight/spectral-rulesets": "1.22.6",
     "ejs": "3.1.10",
-    "fast-xml-parser": "^5.7.1",
+    "fast-xml-parser": "^5.12.1",
     "jsonpath-plus": "10.4.0",
     "vscode-uri": "^3.1.0",
     "yaml": "^2.9.0"

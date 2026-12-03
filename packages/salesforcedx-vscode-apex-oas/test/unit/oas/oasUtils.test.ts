@@ -15,7 +15,6 @@ import {
   hasValidRestAnnotations,
   hasAuraFrameworkCapability,
   hasMixedFrameworks,
-  isValidRegistrationProviderType,
   hasNoClassAnnotations,
   summarizeDiagnostics,
   getCurrentTimestamp,
@@ -573,23 +572,6 @@ describe('hasMixedFrameworks', () => {
       properties: []
     };
     expect(hasMixedFrameworks(context)).toBe(false);
-  });
-});
-
-describe('isValidRegistrationProviderType', () => {
-  it('should return true for valid provider types', () => {
-    expect(isValidRegistrationProviderType('Custom')).toBe(true);
-    expect(isValidRegistrationProviderType('ApexRest')).toBe(true);
-    expect(isValidRegistrationProviderType('AuraEnabled')).toBe(true);
-  });
-
-  it('should return false for invalid provider types', () => {
-    expect(isValidRegistrationProviderType('Invalid')).toBe(false);
-    expect(isValidRegistrationProviderType('')).toBe(false);
-  });
-
-  it('should return false for undefined input', () => {
-    expect(isValidRegistrationProviderType(undefined)).toBe(false);
   });
 });
 

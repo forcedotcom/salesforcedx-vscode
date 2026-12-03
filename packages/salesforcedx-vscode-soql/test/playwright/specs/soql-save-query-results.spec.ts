@@ -10,7 +10,6 @@ import {
   clearAllNotifications,
   EDITOR,
   ensureSecondarySideBarHidden,
-  executeCommandWithCommandPalette,
   hasContent,
   hasTitle,
   isDesktop,
@@ -26,8 +25,7 @@ import {
   waitForQuickInputFirstOption,
   webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
-import { test } from '../fixtures';
-import packageNls from '../../../package.nls.json';
+import { openNamedQueryInBuilder, test } from '../fixtures';
 import { messages } from '../../../src/messages/i18n';
 
 const SOQL_FILE = 'MySoqlSaveFile';
@@ -107,15 +105,7 @@ test('SOQL Builder: save query results to CSV and JSON', async ({ page }, testIn
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('open SOQL Builder and build query', async () => {
-      await executeCommandWithCommandPalette(page, packageNls.soql_open_new_builder);
-
-      const quickInput = page.locator(QUICK_INPUT_WIDGET);
-      await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
-      await page.keyboard.type(SOQL_FILE);
-      await page.keyboard.press('Enter');
-
-      await waitForQuickInputFirstOption(page, { quickInputVisibleTimeout: 10_000, optionVisibleTimeout: 10_000 });
-      await page.keyboard.press('Enter');
+      await openNamedQueryInBuilder(page, SOQL_FILE);
 
       const soqlTab = page.locator('[role="tab"]').filter({ hasText: `${SOQL_FILE}.soql` });
       await expect(soqlTab, `${SOQL_FILE}.soql tab should be visible`).toBeVisible({ timeout: 20_000 });

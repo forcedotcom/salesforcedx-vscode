@@ -19,8 +19,6 @@ declare global {
 
 export const getWindow = (): Window => window;
 
-export const getBodyClass = (): string | null => window.document.body.getAttribute('class');
-
 let vsCode: VSCodeWebviewApi | undefined;
 
 export const getVscode = (): VSCodeWebviewApi => {

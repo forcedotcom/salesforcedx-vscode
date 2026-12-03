@@ -1,28 +1,26 @@
-# 68.15.7 - December 2, 2026
+# 68.17.7 - December 9, 2026
+
+## Added
+
+#### salesforcedx-vscode-apex-log
+
+- We added an **Edit Levels…** CodeLens beside **Remove** so you can edit existing **DebugLevel** categories in the trace-flags JSON. ([PR #8686](https://github.com/forcedotcom/salesforcedx-vscode/pull/8686))
+
+#### salesforcedx-vscode-metadata
+
+- We added **Vue External App** to **SFDX: Create Project** under **External Apps** for users signing in outside your org. ([PR #8681](https://github.com/forcedotcom/salesforcedx-vscode/pull/8681))
 
 ## Under the Hood
 
-- We made some under the hood changes. ([PR #8653](https://github.com/forcedotcom/salesforcedx-vscode/pull/8653), [PR #8102](https://github.com/forcedotcom/salesforcedx-vscode/pull/8102))
+- We made some under the hood changes. ([PR #8641](https://github.com/forcedotcom/salesforcedx-vscode/pull/8641), [PR #8703](https://github.com/forcedotcom/salesforcedx-vscode/pull/8703), [PR #8704](https://github.com/forcedotcom/salesforcedx-vscode/pull/8704), [PR #8716](https://github.com/forcedotcom/salesforcedx-vscode/pull/8716))
 
-# 68.13.7 - November 25, 2026
-
-## Fixed
-
-#### salesforcedx-vscode-services
-
-- We fixed a bug where **Org Browser** skipped Classic email folders when discovering email templates. ([PR #8623](https://github.com/forcedotcom/salesforcedx-vscode/pull/8623))
-
-## Changed
-
-#### salesforcedx-vscode-services
-
-- We improved **Org Browser** remote tracking so large orgs compare and refresh much faster. ([PR #8628](https://github.com/forcedotcom/salesforcedx-vscode/pull/8628))
+# 68.16.0 - December 2, 2026
 
 ## Under the Hood
 
-- We made some under the hood changes. ([PR #8541](https://github.com/forcedotcom/salesforcedx-vscode/pull/8541), [PR #8624](https://github.com/forcedotcom/salesforcedx-vscode/pull/8624))
+- We made some under the hood changes. ([PR #8102](https://github.com/forcedotcom/salesforcedx-vscode/pull/8102), [PR #8653](https://github.com/forcedotcom/salesforcedx-vscode/pull/8653))
 
-# 68.11.7 - November 18, 2026
+# 68.14.1 - November 25, 2026
 
 ## Added
 
@@ -30,9 +28,21 @@
 
 - We added the **Vue Internal App** template to **SFDX: Create Project**. The command now loads project templates from `@salesforce/templates`, so new templates appear without a hard-coded list update. ([PR #8561](https://github.com/forcedotcom/salesforcedx-vscode/pull/8561))
 
+## Changed
+
+#### salesforcedx-vscode-services
+
+- We improved **Org Browser** remote tracking so large orgs compare and refresh much faster. ([PR #8628](https://github.com/forcedotcom/salesforcedx-vscode/pull/8628))
+
+## Fixed
+
+#### salesforcedx-vscode-services
+
+- We fixed a bug where **Org Browser** skipped Classic email folders when discovering email templates. ([PR #8623](https://github.com/forcedotcom/salesforcedx-vscode/pull/8623))
+
 ## Under the Hood
 
-- We made some under the hood changes. ([PR #8592](https://github.com/forcedotcom/salesforcedx-vscode/pull/8592), [PR #8591](https://github.com/forcedotcom/salesforcedx-vscode/pull/8591), [PR #8537](https://github.com/forcedotcom/salesforcedx-vscode/pull/8537))
+- We made some under the hood changes. ([PR #8537](https://github.com/forcedotcom/salesforcedx-vscode/pull/8537), [PR #8541](https://github.com/forcedotcom/salesforcedx-vscode/pull/8541), [PR #8591](https://github.com/forcedotcom/salesforcedx-vscode/pull/8591), [PR #8592](https://github.com/forcedotcom/salesforcedx-vscode/pull/8592), [PR #8624](https://github.com/forcedotcom/salesforcedx-vscode/pull/8624))
 
 # 68.10.0 - November 11, 2026
 

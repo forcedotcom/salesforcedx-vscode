@@ -16,7 +16,7 @@ import {
 } from '@salesforce/playwright-vscode-ext';
 import { test } from '../fixtures';
 import { RETRIEVE_TIMEOUT_MS } from '../constants';
-import { OrgBrowserPage } from '../pages/orgBrowserPage';
+import { clickRetrieveButton, OrgBrowserPage } from '../pages/orgBrowserPage';
 
 const templates = [
   { folder: 'OrgBrowserClassicEmail', name: 'ClassicEmailProbe', uiType: 'Aloha', type: 'text' },
@@ -26,7 +26,8 @@ const templates = [
 test.setTimeout(RETRIEVE_TIMEOUT_MS);
 
 test('Org Browser discovers and retrieves Classic and Lightning email templates without local files', async ({
-  page
+  page,
+  recordFlow
 }) => {
   const org = await createDreamhouseOrg();
   const connection = await Connection.create({
@@ -79,42 +80,44 @@ test('Org Browser discovers and retrieves Classic and Lightning email templates 
   await closeWelcomeTabs(page);
   await upsertScratchOrgAuthFieldsToSettings(page, org, () => browser.waitForProject());
   await ensureSecondarySideBarHidden(page);
-  await browser.openOrgBrowser();
-  await browser.applyTextFilter('EmailTemplate:');
-  await browser.expandFolder('EmailTemplate', 1);
+  await recordFlow('retrieve-email', async () => {
+    await browser.openOrgBrowser();
+    await browser.applyTextFilter('EmailTemplate:');
+    await browser.expandFolder('EmailTemplate', 1);
 
-  await test.step('discover both org-only folders before retrieving either template', async () => {
-    for (const template of templates) {
-      const folder = await browser.getMetadataItem('EmailTemplate', template.folder, 2);
-      await expect(folder, `${template.folder} should be discoverable without local email files`).toBeVisible();
-    }
-  });
-
-  for (const template of templates) {
-    await test.step(`retrieve ${template.uiType} template through Org Browser`, async () => {
-      await browser.expandFolder(template.folder, 2);
-      const item = await browser.getMetadataItem(template.folder, `${template.folder}/${template.name}`, 3);
-      await expect(
-        item.locator('.codicon-circle-large-outline'),
-        'Template should initially exist only in the org'
-      ).toBeVisible();
-      await browser.clickRetrieveButton(item);
-      await expect(page.getByRole('tab', { name: new RegExp(`${template.name}\\.email`) })).toBeVisible({
-        timeout: RETRIEVE_TIMEOUT_MS
-      });
-      await expect(
-        item.locator('.codicon-pass-filled'),
-        'Retrieved template should be marked present locally'
-      ).toBeVisible();
+    await test.step('discover both org-only folders before retrieving either template', async () => {
+      for (const template of templates) {
+        const folder = await browser.getMetadataItem('EmailTemplate', template.folder, 2);
+        await expect(folder, `${template.folder} should be discoverable without local email files`).toBeVisible();
+      }
     });
-  }
 
-  await test.step('refresh preserves both folders after retrieval', async () => {
-    const type = await browser.findMetadataType('EmailTemplate');
-    await type.hover();
-    await type.locator('[aria-label="Refresh Type"]').click();
     for (const template of templates) {
-      await expect(await browser.getMetadataItem('EmailTemplate', template.folder, 2)).toBeVisible();
+      await test.step(`retrieve ${template.uiType} template through Org Browser`, async () => {
+        await browser.expandFolder(template.folder, 2);
+        const item = await browser.getMetadataItem(template.folder, `${template.folder}/${template.name}`, 3);
+        await expect(
+          item.locator('.codicon-circle-large-outline'),
+          'Template should initially exist only in the org'
+        ).toBeVisible();
+        await clickRetrieveButton(item);
+        await expect(page.getByRole('tab', { name: new RegExp(`${template.name}\\.email`) })).toBeVisible({
+          timeout: RETRIEVE_TIMEOUT_MS
+        });
+        await expect(
+          item.locator('.codicon-pass-filled'),
+          'Retrieved template should be marked present locally'
+        ).toBeVisible();
+      });
     }
+
+    await test.step('refresh preserves both folders after retrieval', async () => {
+      const type = await browser.findMetadataType('EmailTemplate');
+      await type.hover();
+      await type.locator('[aria-label="Refresh Type"]').click();
+      for (const template of templates) {
+        await expect(await browser.getMetadataItem('EmailTemplate', template.folder, 2)).toBeVisible();
+      }
+    });
   });
 });

@@ -152,7 +152,8 @@ export class ExecuteAnonymousService extends Effect.Service<ExecuteAnonymousServ
       result: ExecuteAnonymousResult,
       documentUri: URI,
       selectionStartLine?: number,
-      logBody?: string
+      logBody?: string,
+      { revealOutput = true }: { revealOutput?: boolean } = {}
     ) {
       const channelService = yield* ChannelService;
       yield* channelService.clearChannel;
@@ -160,8 +161,9 @@ export class ExecuteAnonymousService extends Effect.Service<ExecuteAnonymousServ
       if (logBody) {
         yield* channelService.appendToChannel(logBody);
       }
-      const channel = yield* channelService.getChannel;
-      yield* Effect.sync(() => channel.show());
+      if (revealOutput) {
+        yield* channelService.showChannel;
+      }
       yield* Effect.sync(() => setDiagnostics(result, documentUri, selectionStartLine));
     });
 
