@@ -136,7 +136,7 @@ The package is automatically published by the Services extension publication flo
 **Workflow Steps:**
 
 1. **Version Validation**: Confirms the immutable release tag represents the Services VSIX version
-2. **Pre-publish**: Runs `prepublishOnly` script which:
+2. **Pre-publish**: Explicitly compiles the Services extension and declarations package, which:
    - Syncs dependencies and version from parent package
    - Generates source entry point
    - Compiles all TypeScript declarations
