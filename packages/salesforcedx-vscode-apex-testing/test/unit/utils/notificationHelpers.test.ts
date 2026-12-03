@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { NotificationModeService, type TestResult } from '@salesforce/vscode-services/v2';
+import { FsService, NotificationModeService, type TestResult } from '@salesforce/vscode-services/v2';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -17,15 +17,17 @@ import { showRunOutcomeNotification } from '../../../src/utils/notificationHelpe
 
 const showSuccessNotification = vi.fn((..._a: unknown[]) => Effect.void);
 const showErrorWithActions = vi.fn((..._a: unknown[]) => Effect.void);
+const showTextDocument = vi.fn(() => Effect.void);
 const notificationMode = {
   showSuccessNotification,
   showErrorWithActions
 } as unknown as NotificationModeService['Service'];
 const ExtProviderLayer = Layer.mergeAll(
   Layer.succeed(ExtensionProviderService, {
-    getServicesApi: Effect.succeed({ v2: { services: { NotificationModeService } } })
+    getServicesApi: Effect.succeed({ v2: { services: { NotificationModeService, FsService } } })
   } as unknown as ExtensionProviderService['Service']),
-  Layer.succeed(NotificationModeService, notificationMode)
+  Layer.succeed(NotificationModeService, notificationMode),
+  Layer.succeed(FsService, { showTextDocument } as unknown as FsService['Service'])
 );
 const reportUri = URI.file('/tmp/test-result-RID.md');
 const resultWith = (outcome: string, failing = 0) =>
@@ -33,7 +35,10 @@ const resultWith = (outcome: string, failing = 0) =>
 
 // The notification-mode and FS services are yielded from the mocked services API (ExtProviderLayer), not
 // the Effect context, so erase their requirements at the boundary.
-const notify = (result: TestResult | undefined, { uri = reportUri }: { uri?: URI | null } = {}) =>
+const notify = (
+  result: TestResult | undefined,
+  { uri = reportUri, format = 'markdown' }: { uri?: URI | null; format?: 'markdown' | 'text' } = {}
+) =>
   Effect.runPromise(
     Effect.provide(
       showRunOutcomeNotification(
@@ -41,7 +46,7 @@ const notify = (result: TestResult | undefined, { uri = reportUri }: { uri?: URI
         'SFDX: Run Apex Tests',
         result,
         uri ?? undefined,
-        'markdown'
+        format
       ) as Effect.Effect<void, unknown, ExtensionProviderService>,
       ExtProviderLayer
     )
@@ -85,6 +90,19 @@ describe('showRunOutcomeNotification', () => {
       'SFDX: Run Apex Tests completed with 1 failing test(s). Check the output for details.',
       []
     );
+  });
+
+  it('still previews markdown when refreshing an existing preview fails', async () => {
+    (vscode.commands.executeCommand as VitestMock).mockRejectedValueOnce(new Error('refresh failed'));
+    await notify(resultWith('Failed', 1));
+    await errorActions()[0].run();
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('markdown.showPreview', reportUri);
+  });
+
+  it('opens text reports in a focused, non-preview editor', async () => {
+    await notify(resultWith('Failed', 1), { format: 'text' });
+    await errorActions()[0].run();
+    expect(showTextDocument).toHaveBeenCalledWith(reportUri, { preview: false, preserveFocus: false });
   });
 
   it('shows the failed-to-run error when the run produced no result', async () => {

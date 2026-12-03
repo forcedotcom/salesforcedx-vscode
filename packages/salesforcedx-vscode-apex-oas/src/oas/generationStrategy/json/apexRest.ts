@@ -170,7 +170,7 @@ const prevalidateLLMResponse = Effect.fn('ApexOas.ApexRest.prevalidateLLMRespons
 
 // Retry up to 5 times with exponential backoff (1s base, doubling), capped at 30s between attempts.
 const LLM_RETRY_SCHEDULE = Schedule.exponential(Duration.seconds(1), 2.0).pipe(
-  Schedule.upTo({ duration: Duration.seconds(30) })
+  Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.seconds(30))))
 );
 
 export const callLLMWithRetry = Effect.fn('ApexOas.ApexRest.callLLMWithRetry')(function* (

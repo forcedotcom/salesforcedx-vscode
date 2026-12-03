@@ -11,16 +11,16 @@ import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { nls } from '../messages';
-import { type DiscoverTestsOptions, type TestDiscoveryResult, ToolingTestClass } from './schemas';
+import {
+  type DiscoverTestsOptions,
+  type TestDiscoveryResult,
+  type ToolingTestsPage,
+  ToolingTestClass
+} from './schemas';
 
 export class TestDiscoveryFetchError extends Schema.TaggedError<TestDiscoveryFetchError>()('TestDiscoveryFetchError', {
   message: Schema.String
 }) {}
-
-const ToolingTestsPageSchema = Schema.Struct({
-  apexTestClasses: Schema.Unknown.pipe(Schema.Array, Schema.optional),
-  nextRecordsUrl: Schema.String.pipe(Schema.NullOr, Schema.optional)
-});
 
 /**
  * Discover Apex test classes and methods using the Tooling REST Test Discovery API.
@@ -72,8 +72,8 @@ export const discoverTests = (options: DiscoverTestsOptions = {}) =>
 
       const pageResult = yield* Effect.result(
         Effect.tryPromise({
-          try: (): Promise<unknown> =>
-            connection.request<unknown>({ method: 'GET', url: urlToFetch, headers: requestHeaders }),
+          try: (): Promise<ToolingTestsPage> =>
+            connection.request<ToolingTestsPage>({ method: 'GET', url: urlToFetch, headers: requestHeaders }),
           catch: (error): TestDiscoveryFetchError =>
             new TestDiscoveryFetchError({
               message: nls.localize('apex_test_discovery_fetch_failed_message', getMessageFromError(error))
@@ -90,19 +90,14 @@ export const discoverTests = (options: DiscoverTestsOptions = {}) =>
         return yield* pageResult.failure;
       }
 
-      const decodedPage = yield* Effect.result(Schema.decodeUnknownEffect(ToolingTestsPageSchema)(pageResult.success));
-      if (Result.isFailure(decodedPage)) {
-        return { ...pageState, nextUrl: undefined, partialResult: true };
-      }
-      const page = decodedPage.success;
-      const apexTestClasses = page.apexTestClasses ?? [];
-      if (apexTestClasses.length === 0) {
-        return { ...pageState, nextUrl: page.nextRecordsUrl ?? undefined };
+      const page = pageResult.success;
+      if (!page?.apexTestClasses?.length) {
+        return { ...pageState, nextUrl: page?.nextRecordsUrl ?? undefined };
       }
       // Decode the wire `""` sentinel to Option.none() at the parse boundary. Decode per-record so a
       // single malformed record degrades to a partial result (mirroring the 431 path) instead of
       // aborting the entire discovery.
-      const results = yield* Effect.forEach(apexTestClasses, record =>
+      const results = yield* Effect.forEach(page.apexTestClasses, record =>
         Effect.result(Schema.decodeUnknownEffect(ToolingTestClass)(record))
       );
       const failures = results.filter(Result.isFailure).map(result => result.failure);

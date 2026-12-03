@@ -19,6 +19,7 @@ import * as Match from 'effect/Match';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
+import { openTestReport } from './testReportGenerator';
 
 /**
  * Simple notification service wrapper that uses vscode.window directly.
@@ -53,18 +54,12 @@ export const showRunOutcomeNotification = Effect.fn('ApexTesting.showRunOutcomeN
 ) {
   const notificationMode = yield* (yield* (yield* ExtensionProviderService).getServicesApi).v2.services
     .NotificationModeService;
+  const context = yield* Effect.context<Effect.Services<ReturnType<typeof openTestReport>>>();
   const openReportActions = reportUri
     ? [
         {
           label: nls.localize('apex_test_report_open_action'),
-          run: async () => {
-            if (outputFormat === 'markdown') {
-              await vscode.commands.executeCommand('markdown.preview.refresh');
-              await vscode.commands.executeCommand('markdown.showPreview', reportUri);
-            } else {
-              await vscode.commands.executeCommand('vscode.open', reportUri);
-            }
-          }
+          run: () => Effect.runPromiseWith(context)(openTestReport(reportUri, outputFormat))
         }
       ]
     : [];

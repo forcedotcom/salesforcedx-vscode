@@ -146,13 +146,20 @@ const submitInstallRequest = Effect.fn('packageInstall.submitInstallRequest')(fu
 
 const fetchInstallStatus = Effect.fn('packageInstall.fetchInstallStatus')(function* (requestId: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const query = yield* api.v2.services.QueryService.use(service =>
+  const records = yield* api.v2.services.QueryService.use(service =>
     service.query(
       { soql: `SELECT Id, Status, Errors FROM PackageInstallRequest WHERE Id = '${requestId}'`, tooling: true },
       decodePackageInstallPage
     )
+  ).pipe(
+    Effect.flatMap(query => Stream.runCollect(query.records)),
+    Effect.retry({
+      schedule: Schedule.exponential(Duration.seconds(1), 2.0).pipe(
+        Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.seconds(30))))
+      ),
+      times: 5
+    })
   );
-  const records = yield* Stream.runCollect(query.records);
   return yield* Option.match(Arr.head(records), {
     onNone: () => Effect.fail(new PackageInstallFailedError({ message: `Request ${requestId} not found` })),
     onSome: Effect.succeed

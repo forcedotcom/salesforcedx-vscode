@@ -185,4 +185,12 @@ describe('TestDiscovery', () => {
     const result = await extensionProvider.getApexTestingRuntime().runPromise(discoverTests());
     expect(result.classes).toEqual([]);
   });
+
+  it('follows pagination when an empty page has null apexTestClasses', async () => {
+    mockConnection.request.mockResolvedValueOnce({ apexTestClasses: null, nextRecordsUrl: '/next' });
+    mockConnection.request.mockResolvedValueOnce({ apexTestClasses: [], nextRecordsUrl: null });
+    const result = await extensionProvider.getApexTestingRuntime().runPromise(discoverTests());
+    expect(mockConnection.request).toHaveBeenCalledTimes(2);
+    expect(result.classes).toEqual([]);
+  });
 });

@@ -17,9 +17,10 @@ const VF_NAME_MAX_LENGTH = 40;
 // no consecutive underscores. Stricter than Apex class names.
 // Reference: https://salesforce.stackexchange.com/questions/155078/name-error-in-visualforce-page
 const validateVfTypeName = (value: string): string | undefined => {
-  if (!value || value.trim().length === 0) return nls.localize('name_empty_error');
-  if (value.length > VF_NAME_MAX_LENGTH) return nls.localize('name_max_length_error', VF_NAME_MAX_LENGTH);
-  if (!/^[A-Za-z]([A-Za-z0-9]*(_[A-Za-z0-9]+)*)?$/.test(value)) return nls.localize('name_format_error');
+  const name = value.trim();
+  if (name.length === 0) return nls.localize('name_empty_error');
+  if (name.length > VF_NAME_MAX_LENGTH) return nls.localize('name_max_length_error', VF_NAME_MAX_LENGTH);
+  if (!/^[A-Za-z]([A-Za-z0-9]*(_[A-Za-z0-9]+)*)?$/.test(name)) return nls.localize('name_format_error');
   return undefined;
 };
 
