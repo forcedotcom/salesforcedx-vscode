@@ -595,18 +595,23 @@ describe('MarkdownTextFormatTransformer', () => {
   });
 
   describe('timestamp formatting', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 10, 30, 16, 45, 12));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it('should use provided timestamp', async () => {
-      const timestamp = new Date('2025-01-15T10:30:00Z');
+      const timestamp = new Date(2025, 0, 15, 10, 30, 0);
       const reporter = new MarkdownTextFormatTransformer(testResults, {
         format: 'markdown',
         timestamp
       });
       await createWritableAndPipeline(reporter, result => {
-        // Should contain the timestamp
-        expect(result).toContain('**Run completed:**');
-        // The exact format may vary, but should contain date/time info
-        const timestampStr = result.match(/\*\*Run completed:\*\* (.+)/)?.[1];
-        expect(timestampStr).toBeDefined();
+        expect(result.split('\n')).toContain('**Run completed:** 01/15/2025, 10:30:00');
       });
     });
 
@@ -615,11 +620,7 @@ describe('MarkdownTextFormatTransformer', () => {
         format: 'markdown'
       });
       await createWritableAndPipeline(reporter, result => {
-        // Should contain timestamp
-        expect(result).toContain('**Run completed:**');
-        // Extract and verify it's within reasonable range
-        const timestampMatch = result.match(/\*\*Run completed:\*\* (.+)/);
-        expect(timestampMatch).not.toBeNull();
+        expect(result.split('\n')).toContain('**Run completed:** 11/30/2026, 16:45:12');
       });
     });
   });

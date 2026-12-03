@@ -1,3 +1,12 @@
+# [1.9.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/playwright-vscode-ext-v1.8.0...playwright-vscode-ext-v1.9.0) (2026-12-02)
+
+
+### Features
+
+* streamline anonymous Apex workflow - W-24936025 ([#8712](https://github.com/forcedotcom/salesforcedx-vscode/issues/8712)) ([4660b70](https://github.com/forcedotcom/salesforcedx-vscode/commit/4660b703b9333d0eb7c15c384a3b1123ac6eae9a))
+
+
+
 # [1.8.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/playwright-vscode-ext-v1.7.2...playwright-vscode-ext-v1.8.0) (2026-11-24)
 
 

@@ -6,13 +6,10 @@
  *
  */
 
-import { getBodyClass, getWindow } from '../../../../../../src/soql-builder-ui/modules/querybuilder/services/globals';
+import { getWindow } from '../../../../../../src/soql-builder-ui/modules/querybuilder/services/globals';
 
 describe('Globals should', () => {
   it('expose window', () => {
     expect(getWindow()).toBeTruthy();
-  });
-  it('expose getBodyClass', () => {
-    expect(getBodyClass).toBeTruthy();
   });
 });
