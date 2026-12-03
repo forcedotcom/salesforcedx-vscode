@@ -66,7 +66,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
-      - run: pnpm --filter @salesforce/effect-octokit compile
+      - run: pnpm --filter @salesforce/octokit-effect compile
       - name: Resolve current open PR heads
         id: resolve
         env:
@@ -96,7 +96,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
-      - run: pnpm --filter @salesforce/effect-octokit compile
+      - run: pnpm --filter @salesforce/octokit-effect compile
       - name: Confirm GitHub CLI attachment support
         run: gh pr edit --help | grep -- --attach
       - name: Update generated videos

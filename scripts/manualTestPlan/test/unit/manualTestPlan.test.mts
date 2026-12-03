@@ -6,7 +6,7 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { GitHubLayer } from '@salesforce/effect-octokit';
+import { GitHubLayer } from '@salesforce/octokit-effect';
 import { ConfigProvider, Effect, Layer, Schema } from 'effect';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -369,7 +369,7 @@ test('workflow uses the OpenCode secret and model variable with the actions toke
   assert.equal(workflow.includes('GH_TOKEN'), false);
   assert.equal(workflow.includes('PR_NUMBER'), false);
   assert.equal(workflow.includes('BASE_REF'), false);
-  assert.match(workflow, /pnpm --filter @salesforce\/effect-octokit compile/);
+  assert.match(workflow, /pnpm --filter @salesforce\/octokit-effect compile/);
   assert.match(workflow, /uses: \.\/\.github\/actions\/setup-pnpm/);
   assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
   assert.match(workflow, /fetch-depth: 0/);

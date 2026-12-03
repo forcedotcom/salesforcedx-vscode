@@ -1,0 +1,70 @@
+name: Verify and publish octokit-effect
+
+on:
+  pull_request:
+    paths:
+      - 'packages/effect-octokit/**'
+      - 'scripts/testPackedOctokit.mts'
+      - 'scripts/commandOutput.mts'
+      - '.github/workflows/publishOctokitEffect.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.common.json'
+  push:
+    tags:
+      - 'octokit-effect-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @salesforce/octokit-effect test
+      - run: pnpm --filter @salesforce/octokit-effect test:packed
+      - run: pnpm --filter @salesforce/octokit-effect lint
+      - run: pnpm --filter @salesforce/octokit-effect check:effect-diagnostics
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'forcedotcom/salesforcedx-vscode'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+          registry-url: 'https://registry.npmjs.org'
+      - uses: pnpm/action-setup@v4
+      - name: Check npm OIDC support and release tag
+        run: |
+          npm --version
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import assert from "node:assert/strict";
+            import manifest from "./packages/effect-octokit/package.json" with { type: "json" };
+            const [major, minor, patch] = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim().split(".").map(Number);
+            assert.ok(major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))), "npm >=11.5.1 required");
+            assert.equal(manifest.name, "@salesforce/octokit-effect");
+            assert.equal(process.env.GITHUB_REF_NAME, `octokit-effect-v${manifest.version}`);
+          '
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @salesforce/octokit-effect compile
+      - run: npm publish ./packages/effect-octokit --access public

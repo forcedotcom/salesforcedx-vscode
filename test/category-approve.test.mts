@@ -7,7 +7,7 @@ import * as ChildProcess from 'effect/process/ChildProcess';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import { ConfigProvider, Effect, Layer } from 'effect';
 import * as Option from 'effect/Option';
-import { withoutWorkflowRun, type PullFile } from '@salesforce/effect-octokit';
+import { withoutWorkflowRun, type PullFile } from '@salesforce/octokit-effect';
 import { preClassifyDecision, REQUIRED_CHECKS } from '../scripts/shared/categoryGates.cjs';
 import {
   BOT_LOGIN,

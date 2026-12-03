@@ -6,7 +6,7 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { GitHub, GitHubLayer } from '@salesforce/effect-octokit';
+import { GitHub, GitHubLayer } from '@salesforce/octokit-effect';
 import { ConfigProvider, Effect, Layer, Option, Schema } from 'effect';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

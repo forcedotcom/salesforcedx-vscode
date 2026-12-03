@@ -4,7 +4,7 @@ import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { allGitHubChecksSuccessful as allChecksGreen, findApprovedReviewOnHead } from '@salesforce/effect-octokit';
+import { allGitHubChecksSuccessful as allChecksGreen, findApprovedReviewOnHead } from '@salesforce/octokit-effect';
 import {
   authorStandaloneAiAutoComments,
   decideAiAutoApprove,
