@@ -25,7 +25,6 @@ export type SoqlBuilderLabels = {
   readonly and: string;
   readonly canSetDefaultOrg: boolean;
   readonly clearAllFields: string;
-  readonly count: string;
   readonly editQueryAnyway: string;
   readonly fields: string;
   readonly field: string;
@@ -116,7 +115,18 @@ export class SoqlBuilderElement extends LitElement {
     const canRunQuery = !state.hasNoDefaultOrg && state.query.sObject !== undefined && state.query.fields.length > 0;
     const editableScope = state.query.scopeNavigation.editableScope;
     const queryWorkspace = state.query.scopeNavigation.queryWorkspace;
-    const parentSObject = queryWorkspace?.parentSObject ?? editableScope?.parentSObject;
+    const workspace =
+      queryWorkspace && this.addressesEqual(queryWorkspace.queryAddress, state.query.scopeNavigation.focusedAddress)
+        ? queryWorkspace
+        : undefined;
+    // A direct field-list selection is still constrained by its owning query workspace. Keep this separate from
+    // `workspace`, which controls whether all clause editors render.
+    const owningWorkspace = queryWorkspace;
+    const selectedWhere =
+      editableScope?.kind === 'condition' || editableScope?.kind === 'conjunctionGroup'
+        ? queryWorkspace?.where
+        : undefined;
+    const parentSObject = workspace?.parentSObject ?? editableScope?.parentSObject;
     const editableFields = editableScope?.kind === 'fieldList' ? editableScope.fields : undefined;
     const hasScopeModel = state.query.scopeNavigation.scopes.length > 0;
     return html`
@@ -148,7 +158,7 @@ export class SoqlBuilderElement extends LitElement {
                     </ol>
                     <vscode-button @click=${this.dismissNotifications}>${this.labels.editQueryAnyway}</vscode-button>
                   </section>`
-                : editableScope === undefined && queryWorkspace === undefined && hasScopeModel
+                : editableScope === undefined && workspace === undefined && hasScopeModel
                   ? nothing
                   : html`<form
                       class="form"
@@ -156,7 +166,7 @@ export class SoqlBuilderElement extends LitElement {
                       aria-busy=${state.isObjectsLoading || state.isFieldsLoading ? 'true' : 'false'}
                       @submit=${this.preventSubmit}
                     >
-                      ${queryWorkspace !== undefined || editableScope?.kind === 'from' || !hasScopeModel
+                      ${workspace !== undefined || editableScope?.kind === 'from' || !hasScopeModel
                         ? html`<div class="control">
                             <soql-builder-from
                               .invalid=${hasRecoverableFromError}
@@ -171,26 +181,26 @@ export class SoqlBuilderElement extends LitElement {
                                 ? (state.metadata.byObjectName[parentSObject.toLocaleLowerCase()]?.childRelationships ??
                                   [])
                                 : undefined}
-                              .scopeAddress=${queryWorkspace
-                                ? queryWorkspace.queryAddress
+                              .scopeAddress=${workspace
+                                ? workspace.queryAddress
                                 : editableScope?.queryAddress.length === 0
                                   ? undefined
                                   : editableScope?.queryAddress}
-                              .selectedObjectName=${queryWorkspace?.sObject ??
-                              editableScope?.sObject ??
-                              state.query.sObject}
+                              .selectedObjectName=${workspace?.sObject ?? editableScope?.sObject ?? state.query.sObject}
                             ></soql-builder-from>
                           </div>`
                         : nothing}
-                      ${queryWorkspace !== undefined || editableScope?.kind === 'fieldList' || !hasScopeModel
+                      ${workspace !== undefined || editableScope?.kind === 'fieldList' || !hasScopeModel
                         ? html`<div class="control">
                             <soql-builder-fields
-                              .canAddSubquery=${queryWorkspace?.canAddSubquery ?? false}
-                              .canRemoveSubquery=${queryWorkspace?.canRemoveSubquery ?? false}
+                              .canAddSubquery=${owningWorkspace?.canAddSubquery ?? false}
+                              .canRemoveSubquery=${owningWorkspace?.canRemoveSubquery ?? false}
                               .childRelationships=${state.metadata.childRelationships}
-                              .hasChildSubqueries=${queryWorkspace?.hasChildSubqueries ?? false}
+                              .hasChildSubqueries=${owningWorkspace?.hasChildSubqueries ?? false}
                               .objects=${state.metadata.objects}
-                              .parentSObject=${queryWorkspace?.sObject ?? editableScope?.sObject ?? state.query.sObject}
+                              .parentSObject=${owningWorkspace?.sObject ??
+                              editableScope?.sObject ??
+                              state.query.sObject}
                               .subqueryValidation=${state.subqueryValidation}
                               .disabled=${state.query.sObject === undefined}
                               .fields=${state.metadata.fields}
@@ -204,34 +214,43 @@ export class SoqlBuilderElement extends LitElement {
                                 removeSubqueryConfirmation: this.labels.removeSubqueryConfirmation,
                                 subqueryDepthLimit: this.labels.subqueryDepthLimit,
                                 clearAll: this.labels.clearAllFields,
-                                count: this.labels.count,
                                 fields: this.labels.fields,
                                 loading: this.labels.loading,
                                 noResults: this.labels.noResults,
                                 selectAll: this.labels.selectAllFields
                               }}
-                              .scopeAddress=${queryWorkspace
-                                ? queryWorkspace.queryAddress
+                              .scopeAddress=${owningWorkspace
+                                ? owningWorkspace.queryAddress
                                 : editableScope?.queryAddress.length === 0
                                   ? undefined
                                   : editableScope?.queryAddress}
-                              .selectedFieldNames=${queryWorkspace?.fields ?? editableFields ?? state.query.fields}
+                              .selectedFieldNames=${workspace?.fields ?? editableFields ?? state.query.fields}
                             ></soql-builder-fields>
                           </div>`
                         : nothing}
-                      ${queryWorkspace !== undefined ||
+                      ${workspace !== undefined ||
                       editableScope?.kind === 'conjunctionGroup' ||
                       editableScope?.kind === 'condition' ||
                       !hasScopeModel
                         ? html`<div class="control where-control">
                             <soql-builder-where
-                              .andOr=${queryWorkspace ? queryWorkspace.where.andOr : state.query.where.andOr}
-                              .conditions=${queryWorkspace
-                                ? queryWorkspace.where.conditions
-                                : state.query.where.conditions}
-                              .root=${queryWorkspace ? queryWorkspace.where.root : state.query.where.root}
-                              .scopeAddress=${queryWorkspace?.queryAddress}
-                              .canRemoveWhere=${queryWorkspace?.canRemoveWhere ?? false}
+                              .andOr=${workspace
+                                ? workspace.where.andOr
+                                : selectedWhere
+                                  ? selectedWhere.andOr
+                                  : state.query.where.andOr}
+                              .conditions=${workspace
+                                ? workspace.where.conditions
+                                : selectedWhere
+                                  ? selectedWhere.conditions
+                                  : state.query.where.conditions}
+                              .root=${workspace
+                                ? workspace.where.root
+                                : selectedWhere
+                                  ? selectedWhere.root
+                                  : state.query.where.root}
+                              .scopeAddress=${workspace?.queryAddress ?? editableScope?.address}
+                              .canRemoveWhere=${workspace?.canRemoveWhere ?? false}
                               .fields=${state.metadata.fields}
                               .isLoading=${state.isFieldsLoading}
                               .labels=${{
@@ -249,7 +268,7 @@ export class SoqlBuilderElement extends LitElement {
                             ></soql-builder-where>
                           </div>`
                         : nothing}
-                      ${queryWorkspace !== undefined || editableScope?.kind === 'limit' || !hasScopeModel
+                      ${workspace !== undefined || editableScope?.kind === 'limit' || !hasScopeModel
                         ? html`<div class="control">
                             <soql-builder-limit
                               .allRows=${state.query.allRows}
@@ -259,10 +278,12 @@ export class SoqlBuilderElement extends LitElement {
                                 limit: this.labels.limit,
                                 placeholder: this.labels.limitPlaceholder
                               }}
-                              .limit=${queryWorkspace?.limit ?? state.query.limit}
+                              .limit=${workspace?.limit ?? owningWorkspace?.limit ?? state.query.limit}
                               .recoverableErrorMessage=${recoverableLimitError?.message}
                               .showAllRows=${false}
-                              .scopeAddress=${queryWorkspace?.queryAddress}
+                              .scopeAddress=${workspace?.queryAddress ??
+                              owningWorkspace?.queryAddress ??
+                              editableScope?.queryAddress}
                             ></soql-builder-limit>
                           </div>`
                         : nothing}
@@ -354,8 +375,15 @@ ${this.renderScopeText(text, focusedScope)}</pre
     spans: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>
   ): void => {
     const offset = this.caretOffsetAtPoint(event.clientX, event.clientY);
-    const address = offset === undefined ? undefined : scopeAddressAtOffset(spans, offset);
-    if (address === undefined) return;
+    if (offset === undefined) {
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocusCleared' }));
+      return;
+    }
+    const address = scopeAddressAtOffset(spans, offset);
+    if (address === undefined) {
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocusCleared' }));
+      return;
+    }
     this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocused', address }));
   };
 
@@ -364,6 +392,11 @@ ${this.renderScopeText(text, focusedScope)}</pre
     spans: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>,
     focusedAddress: SoqlScopeAddress | undefined
   ): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocusCleared' }));
+      return;
+    }
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     const currentIndex = spans.findIndex(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress));
@@ -375,6 +408,12 @@ ${this.renderScopeText(text, focusedScope)}</pre
   };
 
   private caretOffsetAtPoint(x: number, y: number): number | undefined {
+    const preview = this.renderRoot.querySelector<HTMLElement>('[data-testid="query-preview"]');
+    if (preview === null) return undefined;
+    // Browser caret APIs return a position in the <pre> even for clicks in its empty gutter. Resolve through a
+    // rendered character instead so a blank-area click cannot select the nearest clause.
+    const characterOffset = this.caretOffsetFromTextGeometry(preview, x, y);
+    if (characterOffset === undefined) return undefined;
     const root = this.renderRoot;
     const shadowPosition = this.hasCaretPositionFromPoint(root) ? root.caretPositionFromPoint(x, y) : undefined;
     const documentPosition = document.caretPositionFromPoint?.(x, y);
@@ -383,15 +422,13 @@ ${this.renderScopeText(text, focusedScope)}</pre
       document.caretRangeFromPoint?.(x, y);
     const position =
       shadowPosition ?? documentPosition ?? (range && { offset: range.startOffset, offsetNode: range.startContainer });
-    const preview = this.renderRoot.querySelector<HTMLElement>('[data-testid="query-preview"]');
-    if (preview === null) return undefined;
     if (position === null || position === undefined || !preview.contains(position.offsetNode)) {
-      return this.caretOffsetFromTextGeometry(preview, x, y);
+      return characterOffset;
     }
     const prefix = document.createRange();
     prefix.selectNodeContents(preview);
     prefix.setEnd(position.offsetNode, position.offset);
-    return prefix.toString().length;
+    return characterOffset;
   }
 
   private hasCaretPositionFromPoint(root: typeof this.renderRoot): root is typeof this.renderRoot & {
@@ -422,7 +459,7 @@ ${this.renderScopeText(text, focusedScope)}</pre
     const closest = candidates.toSorted(
       (left, right) => this.distanceFromRect(left.rect, x, y) - this.distanceFromRect(right.rect, x, y)
     )[0];
-    if (closest === undefined) return undefined;
+    if (closest === undefined || this.distanceFromRect(closest.rect, x, y) > 0) return undefined;
     const prefix = document.createRange();
     prefix.selectNodeContents(preview);
     prefix.setEnd(closest.node, closest.offset + (x > closest.rect.x + closest.rect.width / 2 ? 1 : 0));

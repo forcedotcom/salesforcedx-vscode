@@ -280,8 +280,8 @@ export const SoqlBuilderActionSchema = Schema.Union(
     fieldNames: Schema.Array(Schema.NonEmptyTrimmedString),
     scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
-  Schema.TaggedStruct('AllFieldsSelected', {}),
-  Schema.TaggedStruct('AllFieldsCleared', {}),
+  Schema.TaggedStruct('AllFieldsSelected', { scopeAddress: Schema.optional(SoqlScopeAddressSchema) }),
+  Schema.TaggedStruct('AllFieldsCleared', { scopeAddress: Schema.optional(SoqlScopeAddressSchema) }),
   Schema.TaggedStruct('SubqueryAdded', {
     childSObject: Schema.NonEmptyTrimmedString,
     parentSObject: Schema.NonEmptyTrimmedString,
@@ -318,6 +318,7 @@ export const SoqlBuilderActionSchema = Schema.Union(
   Schema.TaggedStruct('ScopeFocused', {
     address: SoqlScopeAddressSchema
   }),
+  Schema.TaggedStruct('ScopeFocusCleared', {}),
   Schema.TaggedStruct('OrderByUpserted', {
     orderBy: SoqlOrderBySchema
   }),

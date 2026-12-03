@@ -232,7 +232,11 @@ export const soqlBuilderElementStyles = css`
     gap: 8px;
   }
 
-  soql-builder-fields vscode-multi-select,
+  soql-builder-fields vscode-multi-select {
+    max-inline-size: min(100%, 36rem);
+    width: min(100%, 36rem);
+  }
+
   soql-builder-from vscode-single-select {
     max-inline-size: min(100%, 36rem);
     width: fit-content;

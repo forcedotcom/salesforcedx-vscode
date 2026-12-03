@@ -49,6 +49,7 @@ import {
   replaceScopedFields,
   replaceScopedLimit,
   replaceScopedWhere,
+  replaceScopedWhereCondition,
   removeScopedWhereCondition,
   upsertScopedWhereCondition,
   serializeSoqlBuilderQuery
@@ -400,11 +401,28 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           })
         )
       ),
-      AllFieldsSelected: Effect.fn('VscodeSoqlBuilderService.dispatchAllFieldsSelected')(() =>
-        modifyQuery(({ metadata, query }) => ({ ...query, fields: metadata.fields.map(field => field.name) }))
+      AllFieldsSelected: Effect.fn('VscodeSoqlBuilderService.dispatchAllFieldsSelected')(action =>
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current => {
+            const fieldNames = current.metadata.fields.map(field => field.name);
+            const scoped =
+              action.scopeAddress && current.query.originalSoqlStatement
+                ? replaceScopedFields(current.query.originalSoqlStatement, action.scopeAddress, fieldNames)
+                : undefined;
+            return scoped ? publishScopedQuery(current, scoped) : modifyQuery(({ query }) => ({ ...query, fields: fieldNames }));
+          })
+        )
       ),
-      AllFieldsCleared: Effect.fn('VscodeSoqlBuilderService.dispatchAllFieldsCleared')(() =>
-        modifyQuery(({ query }) => ({ ...query, fields: [] }))
+      AllFieldsCleared: Effect.fn('VscodeSoqlBuilderService.dispatchAllFieldsCleared')(action =>
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current => {
+            const scoped =
+              action.scopeAddress && current.query.originalSoqlStatement
+                ? replaceScopedFields(current.query.originalSoqlStatement, action.scopeAddress, [])
+                : undefined;
+            return scoped ? publishScopedQuery(current, scoped) : modifyQuery(({ query }) => ({ ...query, fields: [] }));
+          })
+        )
       ),
       SubqueryAdded: Effect.fn('VscodeSoqlBuilderService.dispatchSubqueryAdded')(action =>
         SubscriptionRef.get(state).pipe(
@@ -526,9 +544,15 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       WhereRootChanged: Effect.fn('VscodeSoqlBuilderService.dispatchWhereRootChanged')(action =>
         SubscriptionRef.get(state).pipe(
           Effect.flatMap(current => {
+            const focusedKind = current.query.scopeNavigation.editableScope?.kind;
+            const replacesSelectedCondition = focusedKind === 'condition' || focusedKind === 'conjunctionGroup';
             const scoped =
               action.scopeAddress && current.query.originalSoqlStatement
-                ? replaceScopedWhere(current.query.originalSoqlStatement, action.scopeAddress, action.root)
+                ? action.root
+                  ? replacesSelectedCondition
+                    ? replaceScopedWhereCondition(current.query.originalSoqlStatement, action.scopeAddress, action.root)
+                    : replaceScopedWhere(current.query.originalSoqlStatement, action.scopeAddress, action.root)
+                  : replaceScopedWhere(current.query.originalSoqlStatement, action.scopeAddress, action.root)
                 : undefined;
             return scoped
               ? publishScopedQuery(current, scoped)
@@ -553,6 +577,21 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
               ? Effect.zipRight(save, loadMetadata(metadataSObject))
               : save;
           })
+        )
+      ),
+      ScopeFocusCleared: Effect.fn('VscodeSoqlBuilderService.dispatchScopeFocusCleared')(() =>
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current =>
+            saveQueryState({
+              ...current.query,
+              scopeNavigation: {
+                ...current.query.scopeNavigation,
+                editableScope: undefined,
+                focusedAddress: undefined,
+                queryWorkspace: undefined
+              }
+            })
+          )
         )
       ),
       OrderByUpserted: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByUpserted')(action =>

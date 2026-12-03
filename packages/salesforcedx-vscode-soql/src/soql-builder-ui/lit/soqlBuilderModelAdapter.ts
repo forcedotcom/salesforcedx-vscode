@@ -34,7 +34,6 @@ import {
   OrderByExpressionImpl,
   OrderByImpl,
   QueryImpl,
-  SelectCountImpl,
   SelectExprsImpl,
   SoqlScopes,
   serializeScopeFormattedQuery,
@@ -152,9 +151,7 @@ const fieldsFromSelect = (select: Query['select']): readonly string[] | undefine
           ? [expression.field.fieldName]
           : []
       )
-    : select?.kind === 'selectCount'
-      ? ['COUNT()']
-      : undefined;
+    : undefined;
 
 const editableScopeFromModel = (model: Query, focusedAddress: ScopeAddress | undefined) => {
   if (!focusedAddress) return undefined;
@@ -178,42 +175,52 @@ const editableScopeFromModel = (model: Query, focusedAddress: ScopeAddress | und
   };
 };
 
-const whereFromQuery = (query: Query): SoqlBuilderQuery['where'] => {
+const whereFromCondition = (condition: Condition | undefined): SoqlBuilderQuery['where'] => {
   const root =
-    query.where?.condition && !SoqlModelUtils.containsUnmodeledSyntax(query.where.condition)
-      ? SoqlModelUtils.isSimpleGroup(query.where.condition)
+    condition && !SoqlModelUtils.containsUnmodeledSyntax(condition)
+      ? SoqlModelUtils.isSimpleGroup(condition)
         ? undefined
-        : whereNodeFromModel(query.where.condition)
+        : whereNodeFromModel(condition)
       : undefined;
-  const group = query.where?.condition ? SoqlModelUtils.tryToSimpleGroup(query.where.condition) : undefined;
+  const group = condition ? SoqlModelUtils.tryToSimpleGroup(condition) : undefined;
   return {
     ...(root ? { root } : {}),
     ...(group?.andOr ? { andOr: group.andOr } : {}),
-    conditions: (group?.conditions ?? []).flatMap((condition, index) => {
-      const mapped = conditionFromModel(condition, index);
+    conditions: (group?.conditions ?? []).flatMap((groupCondition, index) => {
+      const mapped = conditionFromModel(groupCondition, index);
       return mapped ? [mapped] : [];
     })
   };
 };
 
+const whereFromQuery = (query: Query): SoqlBuilderQuery['where'] => whereFromCondition(query.where?.condition);
+
 const queryWorkspaceFromModel = (model: Query, focusedAddress: ScopeAddress | undefined) => {
   if (!focusedAddress) return undefined;
   const resolution = SoqlScopes.resolve(model, focusedAddress);
-  if (!resolution || (resolution.scope.kind !== 'query' && resolution.scope.kind !== 'subquery')) return undefined;
+  if (!resolution) return undefined;
   const { query } = resolution;
-  const parentAddress = focusedAddress.slice(0, -3);
-  const parent = focusedAddress.length >= 3 ? SoqlScopes.resolve(model, parentAddress)?.query.from?.sobjectName : undefined;
+  const queryScope = SoqlScopes.collectScopes(model).find(
+    scope => scope.kind === 'query' && SoqlScopes.resolve(model, scope.address)?.target === query
+  );
+  if (!queryScope) return undefined;
+  const parentAddress = queryScope.address.slice(0, -3);
+  const parent = queryScope.address.length >= 3 ? SoqlScopes.resolve(model, parentAddress)?.query.from?.sobjectName : undefined;
+  const selectedCondition =
+    resolution.scope.kind === 'condition' || resolution.scope.kind === 'conjunctionGroup'
+      ? SoqlScopes.conditionAtAddress(model, focusedAddress)
+      : undefined;
   return {
-    canAddSubquery: SoqlScopes.canAppendSubquery(model, focusedAddress),
-    canRemoveSubquery: SoqlScopes.canRemoveSubquery(model, focusedAddress),
-    canRemoveWhere: SoqlScopes.canRemoveWhere(model, focusedAddress),
-    hasChildSubqueries: SoqlScopes.hasChildSubqueries(model, focusedAddress),
+    canAddSubquery: SoqlScopes.canAppendSubquery(model, queryScope.address),
+    canRemoveSubquery: SoqlScopes.canRemoveSubquery(model, queryScope.address),
+    canRemoveWhere: SoqlScopes.canRemoveWhere(model, queryScope.address),
+    hasChildSubqueries: SoqlScopes.hasChildSubqueries(model, queryScope.address),
     fields: fieldsFromSelect(query.select) ?? [],
     limit: query.limit ? { _tag: 'Valid' as const, value: query.limit.limit } : { _tag: 'Empty' as const },
     ...(parent ? { parentSObject: parent } : {}),
-    queryAddress: focusedAddress.map(segment => ({ ...segment })),
+    queryAddress: queryScope.address.map(segment => ({ ...segment })),
     ...(query.from ? { sObject: query.from.sobjectName } : {}),
-    where: whereFromQuery(query)
+    where: selectedCondition ? whereFromCondition(selectedCondition) : whereFromQuery(query)
   };
 };
 
@@ -227,17 +234,25 @@ export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeA
             ? [expression.field.fieldName]
             : []
         )
-      : model.select?.kind === 'selectCount'
-        ? ['COUNT()']
-        : [];
+      : [];
   const where = whereFromQuery(model);
-  const unsupportedSyntax = SoqlModelUtils.getUnmodeledSyntax(model).map(unsupported => ({
-    reason: {
-      message: unsupported.reason.message,
-      reasonCode: unsupported.reason.reasonCode
-    },
-    unmodeledSyntax: unsupported.unmodeledSyntax
-  }));
+  const unsupportedSyntax = [
+    ...SoqlModelUtils.getUnmodeledSyntax(model).map(unsupported => ({
+      reason: {
+        message: unsupported.reason.message,
+        reasonCode: unsupported.reason.reasonCode
+      },
+      unmodeledSyntax: unsupported.unmodeledSyntax
+    })),
+    ...(model.select?.kind === 'selectCount'
+      ? [
+          {
+            reason: { message: 'Function expression', reasonCode: 'unmodeled:function-reference' },
+            unmodeledSyntax: 'COUNT()'
+          }
+        ]
+      : [])
+  ];
 
   return {
     ...(model.headerComments ? { headerComments: model.headerComments.text } : {}),
@@ -281,14 +296,11 @@ export const replaceScopedFields = (
   fieldNames: readonly string[]
 ): SoqlBuilderQuery | undefined => {
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
-  const updated =
-    fieldNames.length === 1 && fieldNames[0]?.toUpperCase() === 'COUNT()'
-      ? SoqlScopes.replaceSelect(model, queryAddress, new SelectCountImpl())
-      : SoqlScopes.replaceFieldSelections(
-          model,
-          queryAddress,
-          fieldNames.map(field => new FieldSelectionImpl(new FieldRefImpl(field)))
-        );
+  const updated = SoqlScopes.replaceFieldSelections(
+    model,
+    queryAddress,
+    fieldNames.map(field => new FieldSelectionImpl(new FieldRefImpl(field)))
+  );
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
 };
 
@@ -329,6 +341,18 @@ export const replaceScopedWhere = (statement: string, queryAddress: ScopeAddress
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
   const updated = SoqlScopes.replaceWhere(model, queryAddress, whereFromRoot(root));
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
+};
+
+/** Replaces the filter selected by a condition or conjunction-group scope without changing WHERE siblings. */
+export const replaceScopedWhereCondition = (
+  statement: string,
+  conditionAddress: ScopeAddress,
+  root: SoqlWhereNode
+): SoqlBuilderQuery | undefined => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const condition = conditionFromWhereNode(root);
+  const updated = condition ? SoqlScopes.replaceCondition(model, conditionAddress, condition) : undefined;
+  return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), conditionAddress) : undefined;
 };
 
 export const removeScopedWhere = (statement: string, queryAddress: ScopeAddress): SoqlBuilderQuery | undefined => {
@@ -444,10 +468,7 @@ export const removeScopedWhereCondition = (
 };
 
 const buildQueryModel = (query: SoqlBuilderQuery): Query => {
-  const isCount = query.fields.length === 1 && query.fields[0].toUpperCase() === 'COUNT()';
-  const select = isCount
-    ? new SelectCountImpl()
-    : new SelectExprsImpl(query.fields.map(field => new FieldSelectionImpl(new FieldRefImpl(field))));
+  const select = new SelectExprsImpl(query.fields.map(field => new FieldSelectionImpl(new FieldRefImpl(field))));
   const conditions = query.where.conditions.flatMap(condition => {
     const mapped = conditionToModel(condition);
     return mapped ? [mapped] : [];
