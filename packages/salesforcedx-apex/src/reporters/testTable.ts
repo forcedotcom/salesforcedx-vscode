@@ -6,7 +6,7 @@
  */
 
 import { nls } from '../i18n';
-import { createTable, type Row } from '../utils/createTable';
+import { createTable, type Row } from '../utils/table';
 
 export const formatTestTable = (
   rows: Row[],

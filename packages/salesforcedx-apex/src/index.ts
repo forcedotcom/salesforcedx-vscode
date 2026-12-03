@@ -12,12 +12,13 @@ export type { ExecuteAnonymousResponse, ApexExecuteOptions } from './execute/typ
 export { ExecuteService } from './execute/executeService';
 export { LogService } from './logs/logService';
 export type { ApexLogGetOptions, LogRecord, LogResult } from './logs/types';
-export { JUnitReporter } from './reporters/junitReporter';
-export { TapReporter } from './reporters/tapReporter';
-export { HumanReporter } from './reporters/humanReporter';
-export { CoverageReporter, DefaultReportOptions, DefaultWatermarks } from './reporters/coverageReporter';
+export { formatJUnit } from './reporters/junitFormatting';
+export { formatTap } from './reporters/tapFormatting';
+export { formatHuman } from './reporters/humanFormatting';
+export { CoverageReporter } from './reporters/coverageReporter';
+export { DefaultReportOptions, DefaultWatermarks } from './reporters/coverageOptions';
 export { MarkdownTextFormatTransformer } from './reporters/markdownTextFormatTransformer';
-export type { CoverageReporterOptions, CoverageReportFormats } from './reporters/coverageReporter';
+export type { CoverageReporterOptions, CoverageReportFormats } from './reporters/coverageOptions';
 export type { MarkdownTextFormatTransformerOptions } from './reporters/markdownTextFormatTransformer';
 export type { MarkdownTextReporterOptions, OutputFormat, TestSortOrder } from './reporters/markdownTextReporter';
 export { TestService } from './tests/testService';

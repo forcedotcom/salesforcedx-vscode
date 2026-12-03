@@ -16,7 +16,7 @@ import { splitLines } from '../utils/splitLines.js';
     ]);
     so it has been left as is
  */
-const startsWithNewlineRegex = new RegExp(/^[/\r\n|\r|\n][\w]*/gim);
+const startsWithNewlineRegex = new RegExp(/^[/\r\n|\r|\n][\w]*/im);
 
 export const buildTapDiagnostics = (testResult: ApexTestResultData, lineEnding: ReportLineEnding = '\n'): string[] => {
   if (testResult.outcome === 'Pass') {

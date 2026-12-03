@@ -52,11 +52,11 @@ describe('@salesforce/apex-node public API', () => {
       'DefaultReportOptions',
       'DefaultWatermarks',
       'ExecuteService',
-      'HumanReporter',
-      'JUnitReporter',
       'LogService',
-      'TapReporter',
-      'TestService'
+      'TestService',
+      'formatHuman',
+      'formatJUnit',
+      'formatTap'
     ]);
   });
 

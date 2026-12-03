@@ -10,7 +10,7 @@ import { buildTapDiagnostics } from './buildTapDiagnostics.js';
 
 const formatComments = (comments: string[]): string => comments.map(comment => `# ${comment}\n`).join('');
 
-const buildTapResults = (testResult: TestResult) =>
+export const buildTapResults = (testResult: TestResult) =>
   testResult.tests.map((test, index) => ({
     testNumber: index + 1,
     description: test.fullName,
@@ -18,7 +18,7 @@ const buildTapResults = (testResult: TestResult) =>
     outcome: test.outcome === 'Pass' ? 'ok' : 'not ok'
   }));
 
-const formatTapResults = (results: ReturnType<typeof buildTapResults>): string =>
+export const formatTapResults = (results: ReturnType<typeof buildTapResults>): string =>
   results
     .map(test => `${test.outcome} ${test.testNumber} ${test.description}\n${formatComments(test.diagnostics)}`)
     .join('');
