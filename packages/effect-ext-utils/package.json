@@ -141,6 +141,7 @@
     }
   },
   "dependencies": {
+    "@salesforce/salesforcedx-utils": "workspace:*",
     "effect": "^4.1.4",
     "@types/vscode": "^1.90.0",
     "vscode-uri": "^3.1.0"

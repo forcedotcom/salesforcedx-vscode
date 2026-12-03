@@ -13,7 +13,8 @@ import { dataQuery, dataQueryDocument } from './commands/dataQuery';
 import { queryPlan, queryPlanDocument } from './commands/queryPlan';
 import { soqlBuilderToggle } from './commands/soqlBuilderToggle';
 import { registerSoqlCodeLensProvider } from './commands/soqlCodeLensProvider';
-import { soqlOpenNewBuilder, soqlOpenNewTextEditor } from './commands/soqlFileCreate';
+import { soqlOpenNewTextEditor } from './commands/soqlFileCreate';
+import { soqlOpenScratchQuery } from './commands/soqlScratchQuery';
 import { SOQL_CONFIGURATION_NAME } from './constants';
 import { SOQLEditorProvider } from './editor/soqlEditorProvider';
 import { startLanguageClient, stopLanguageClient } from './lspClient/client';
@@ -51,7 +52,7 @@ export const activateEffect = Effect.fn(`activation:${SOQL_CONFIGURATION_NAME}`)
   const registerCommand = api.v2.services.registerCommandWithRuntime(getSoqlRuntime());
   yield* Effect.all(
     [
-      registerCommand('soql.open.new.builder', soqlOpenNewBuilder),
+      registerCommand('soql.open.new.builder', soqlOpenScratchQuery),
       registerCommand('soql.open.new.text.editor', soqlOpenNewTextEditor),
       registerCommand('soql.builder.toggle', soqlBuilderToggle),
       registerCommand('soql.walkthrough.open', () =>

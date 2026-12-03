@@ -150,6 +150,7 @@ export const PullRequest = Schema.Struct({
   reviewDecision: Schema.NullOr(Schema.String),
   isDraft: Schema.Boolean,
   state: PullRequestState,
+  title: Schema.optional(Schema.String),
   body: Schema.NullOr(Schema.String).pipe(Schema.optional),
   baseRefName: Schema.String,
   headRefOid: Schema.String,
@@ -165,7 +166,7 @@ const PullRequestQuery = Schema.Struct({
 const pullQuery = `query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){
     pullRequest(number:$number){
-      reviewDecision isDraft state body baseRefName headRefOid
+      reviewDecision isDraft state title body baseRefName headRefOid
       author { login }
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }

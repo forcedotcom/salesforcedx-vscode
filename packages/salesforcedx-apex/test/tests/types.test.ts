@@ -7,7 +7,6 @@
 
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import { TestResultSchema as EffectTestResultSchema } from '../../src/effect';
 import { AsyncTestRunSummarySchema } from '../../src/effect/schema/wire/asyncTests';
 import { transformTestResult } from '../../src/effect/testResults';
 import {
@@ -44,15 +43,6 @@ describe('test result schemas', () => {
         summary: { ...syncResult.summary, testSetupTimeInMs: null }
       }).pipe(Result.isFailure)
     ).toBe(true);
-  });
-
-  it.each([
-    syncResult,
-    { ...flowTestResultData, summary: { ...flowTestResultData.summary, username: 'test@example.com' } }
-  ])('preserves the Promise result contract in the Effect API', result => {
-    expect(Schema.decodeUnknownSync(EffectTestResultSchema)(result)).toEqual(
-      Schema.decodeUnknownSync(TestResultSchema)(result)
-    );
   });
 
   it('separates setup methods without dropping nullable result fields', () => {

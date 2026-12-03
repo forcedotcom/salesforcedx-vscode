@@ -5,9 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { defineConfig } from '@playwright/test';
 import { createContainerConfig } from '@salesforce/playwright-vscode-ext';
 
-export default createContainerConfig({
+const config = createContainerConfig({
   testDir: './specs',
   // orgBrowser (no twin), orgBrowserCustomObject/CustomTab/FolderedReport, and
   // orgBrowserTextFilterDreamhouse stay separate: each either has no desktop twin, or drops
@@ -27,3 +28,5 @@ export default createContainerConfig({
     'orgBrowser.textFilter.headless.spec.ts'
   ]
 });
+
+export default defineConfig({ ...config, use: { ...config.use, video: 'off' } });

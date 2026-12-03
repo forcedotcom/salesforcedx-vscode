@@ -335,7 +335,7 @@
       ]
     },
     "test:ai-safeguards": {
-      "command": "node --test test/ai-safeguards.test.mjs test/ai-auto-approve.test.mjs test/category-approve.test.mts test/category-approve-preflight.test.cjs test/jev-decisions.test.mts",
+      "command": "node --test test/ai-safeguards.test.mjs test/ai-auto-approve.test.mjs test/category-approve.test.mts test/categoryApproveCompletion.test.mts test/category-approve-preflight.test.cjs test/jev-decisions.test.mts",
       "dependencies": [
         "./packages/effect-octokit:compile",
         "./packages/opencode-decisions:compile"
@@ -365,6 +365,9 @@
         "test/ai-safeguards.test.mjs",
         "test/ai-auto-approve.test.mjs",
         "test/category-approve.test.mts",
+        "test/categoryApproveCompletion.test.mts",
+        "test/categoryApproveFixtures.mts",
+        "test/ciAiFixtures.mts",
         "test/jev-decisions.test.mts",
         "test/category-approve-preflight.test.cjs"
       ],
@@ -744,6 +747,8 @@
         "check:effect-diagnostics:scripts",
         "check:effect-diagnostics:github-actions",
         "./packages/eslint-local-rules:test",
+        "./packages/salesforcedx-utils:check:effect-diagnostics",
+        "./packages/soql-model:check:effect-diagnostics",
         "./packages/soql-builder-ui:check:effect-diagnostics",
         "./packages/salesforcedx-apex:check:effect-diagnostics",
         "./packages/salesforcedx-apex-debugger:check:effect-diagnostics",

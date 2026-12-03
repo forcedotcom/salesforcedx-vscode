@@ -1,6 +1,6 @@
 {
   "name": "@salesforce/vscode-services-effect-v3",
-  "version": "68.17.6",
+  "version": "68.19.1",
   "description": "Native Effect 3 telemetry and type dependency boundary for the Salesforce VS Code services API",
   "license": "BSD-3-Clause",
   "repository": {

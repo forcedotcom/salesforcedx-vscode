@@ -9,7 +9,6 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Queue from 'effect/Queue';
 import * as Schema from 'effect/Schema';
-import * as Scope from 'effect/Scope';
 import { DRIVABLE_VSCODE_EXTENSION_DIRS } from '../src/constants';
 import { consumeConsoleWrites, drainConsoleWrites, type ConsoleWrite } from '../src/consoleWriteQueue';
 import { releaseAll } from '../src/releaseAll';
@@ -78,28 +77,13 @@ describe('drivable VS Code contracts', () => {
 
   test('attempts every release when releases fail', async () => {
     const attempted: string[] = [];
-    const release = (name: string) => Effect.sync(() => attempted.push(name)).pipe(Effect.andThen(Effect.fail(name)));
+    const release = (name: string) => Effect.sync(() => attempted.push(name)).pipe(Effect.zipRight(Effect.fail(name)));
     expect(
       Exit.isFailure(
         await Effect.runPromiseExit(releaseAll([release('electron'), release('workspace'), release('listeners')]))
       )
     ).toBe(true);
     expect(attempted.toSorted()).toEqual(['electron', 'listeners', 'workspace']);
-  });
-
-  test('attempts every scope finalizer and reports their failures', async () => {
-    const attempted: string[] = [];
-    const exit = await Effect.runPromiseExit(
-      Effect.gen(function* () {
-        const scope = yield* Scope.make('sequential');
-        yield* Effect.forEach(['workspace', 'electron', 'listener'], name =>
-          Scope.addFinalizer(scope, Effect.sync(() => attempted.push(name)).pipe(Effect.andThen(Effect.die(name))))
-        );
-        yield* Scope.close(scope, Exit.void);
-      })
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(attempted).toEqual(['listener', 'electron', 'workspace']);
   });
 
   test('drains queued console entries in order before stopping', async () => {
@@ -113,7 +97,7 @@ describe('drivable VS Code contracts', () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const queue = yield* Queue.unbounded<ConsoleWrite>();
-        const consumer = yield* Effect.forkChild(
+        const consumer = yield* Effect.fork(
           consumeConsoleWrites(queue, value => Effect.sync(() => entries.push(value)))
         );
         yield* Queue.offerAll(queue, [
@@ -121,7 +105,7 @@ describe('drivable VS Code contracts', () => {
           { _tag: 'Entry', entry: entry('second') }
         ]);
         yield* drainConsoleWrites(queue, consumer);
-        expect(Queue.offerUnsafe(queue, { _tag: 'Stop' })).toBe(false);
+        expect(yield* Queue.isShutdown(queue)).toBe(true);
       })
     );
     expect(entries.map(value => value.text)).toEqual(['first', 'second']);

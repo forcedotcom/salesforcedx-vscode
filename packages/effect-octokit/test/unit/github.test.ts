@@ -113,6 +113,7 @@ describe('GitHub', () => {
         }
       });
     const pull = await run(GitHub.use(github => github.pullRequest('o', 'r', 12)));
+    expect(pull?.title).toBe('docs [skip-validate-pr]');
     expect(pull?.body).toBe('manual plan');
   });
 

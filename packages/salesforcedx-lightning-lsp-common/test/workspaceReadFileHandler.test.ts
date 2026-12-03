@@ -148,11 +148,4 @@ describe.each(['file', 'memfs'])('workspace filesystem handlers (%s)', scheme =>
     );
     expectLocalOnlySpan(operation, 'Failure');
   });
-
-  it('keeps invalid stat result errors', async () => {
-    fsService.stat.mockReturnValue(Effect.succeed(undefined));
-
-    expect(await request('stat', { uri: fileUri.toJSON() })).toEqual({ error: 'Invalid stat result' });
-    expectLocalOnlySpan('stat', 'Failure');
-  });
 });

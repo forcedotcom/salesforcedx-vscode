@@ -2,12 +2,19 @@
 // Direct-Octokit exception: use actions/github-script's injected client because
 // effect-octokit and its workspace dependencies are not installed or compiled yet.
 // Only skips decided pre-classify gates; the approver rechecks them before acting.
-const { BOT_LOGIN, preClassifyPull, preClassifyFiles, preClassifyDecision } = require('./shared/categoryGates.cjs');
+const {
+  BOT_LOGIN,
+  categoryEventHeadSha,
+  categoryEventGate,
+  preClassifyPull,
+  preClassifyFiles,
+  preClassifyDecision
+} = require('./shared/categoryGates.cjs');
 
 const pullQuery = `query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){
     pullRequest(number:$number){
-      reviewDecision isDraft state baseRefName headRefOid
+      reviewDecision isDraft state title body baseRefName headRefOid
       author { login }
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
@@ -25,11 +32,14 @@ const pullNumbers = async (github, context) => {
   if (payload.pull_request && pullActions.has(payload.action)) {
     return [payload.pull_request.number];
   }
-  const listed = (payload.check_run?.pull_requests ?? payload.check_suite?.pull_requests ?? []).map(
-    pull => pull.number
-  );
+  const listed = (
+    payload.workflow_run?.pull_requests ??
+    payload.check_run?.pull_requests ??
+    payload.check_suite?.pull_requests ??
+    []
+  ).map(pull => pull.number);
   if (listed.length > 0) return listed;
-  const sha = payload.check_run?.head_sha ?? payload.check_suite?.head_sha;
+  const sha = categoryEventHeadSha(payload);
   if (sha === undefined) return [];
   const pulls = await github.paginate('GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls', {
     owner,
@@ -54,14 +64,14 @@ const membershipState = async (github, owner, login) => {
   }
 };
 
-const shouldRunForPull = async (github, owner, repo, number, runId) => {
+const shouldRunForPull = async (github, owner, repo, number, runId, expectedHeadSha) => {
   const { repository } = await github.graphql(pullQuery, { owner, name: repo, number });
   const pull = repository?.pullRequest;
   const logDecision = decision => {
     if (decision._tag === 'Skip') console.log(`#${number} skip (${decision.reason})`);
     return decision._tag !== 'Skip';
   };
-  const pullGate = preClassifyPull(pull, 'active');
+  const pullGate = preClassifyPull(pull, 'active', expectedHeadSha);
   if (pullGate) return logDecision(pullGate);
   const membership = pull.author?.login ? await membershipState(github, owner, pull.author.login) : 'none';
   const membershipGate = preClassifyPull(pull, membership);
@@ -104,21 +114,28 @@ const shouldRunForPull = async (github, owner, repo, number, runId) => {
       statuses: status.statuses,
       checkRuns,
       reviews,
-      botLogin: BOT_LOGIN
+      botLogin: BOT_LOGIN,
+      expectedHeadSha
     })
   );
 };
 
 module.exports = async ({ github, context }) => {
-  if (context.payload.check_run?.name === 'category-approve') return false;
-  const numbers = await pullNumbers(github, context);
-  if (numbers.length === 0) {
-    console.log('skip: no pull request for this check suite');
+  const { owner, repo } = context.repo;
+  const eventGate = categoryEventGate(context.payload, `${owner}/${repo}`);
+  if (eventGate) {
+    console.log(`skip: ${eventGate.reason}`);
     return false;
   }
-  const { owner, repo } = context.repo;
+  const numbers = await pullNumbers(github, context);
+  if (numbers.length === 0) {
+    console.log('skip: no pull request for this completion');
+    return false;
+  }
   const decisions = await Promise.all(
-    numbers.map(number => shouldRunForPull(github, owner, repo, number, String(context.runId)))
+    numbers.map(number =>
+      shouldRunForPull(github, owner, repo, number, String(context.runId), categoryEventHeadSha(context.payload))
+    )
   );
   return decisions.some(Boolean);
 };

@@ -8,6 +8,7 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { ActiveEditorContext } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import { ExecAnonCompileError } from '../errors/commandErrors';
 import { saveExecResult } from '../logs/logStorage';
 import { nls } from '../messages';
@@ -18,15 +19,12 @@ type EditorContext = ActiveEditorContext;
 
 const executeAnonymous = Effect.fn('ApexLog.ExecuteAnonymous.executeAnonymous')(function* (context: EditorContext) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  yield* api.v2.services.ExecuteAnonymousService.use(service => service.clearDiagnostics(context.documentUri));
-  const { result, logBody, logId } = yield* api.v2.services.ExecuteAnonymousService.use(service =>
-    service.executeAndRetrieveLog(context.text)
-  );
+  const executeAnonymousService = yield* api.v2.services.ExecuteAnonymousService;
+  yield* executeAnonymousService.clearDiagnostics(context.documentUri);
+  const { result, logBody, logId } = yield* executeAnonymousService.executeAndRetrieveLog(context.text);
   // Compile error: skip log save, fail with a tagged error so the standard command error handler shows the notification
   if (!result.compiled) {
-    yield* api.v2.services.ExecuteAnonymousService.use(service =>
-      service.reportExecResult(result, context.documentUri, context.selectionRange?.startLine)
-    );
+    yield* executeAnonymousService.reportExecResult(result, context.documentUri, context.selectionRange?.startLine);
     return yield* new ExecAnonCompileError({
       message: nls.localize(
         'exec_anon_compile_error',
@@ -37,10 +35,19 @@ const executeAnonymous = Effect.fn('ApexLog.ExecuteAnonymous.executeAnonymous')(
     });
   }
 
-  yield* api.v2.services.ExecuteAnonymousService.use(service =>
-    service.reportExecResult(result, context.documentUri, context.selectionRange?.startLine, logBody)
+  const revealOutput = logBody.length === 0;
+  yield* executeAnonymousService.reportExecResult(
+    result,
+    context.documentUri,
+    context.selectionRange?.startLine,
+    logBody,
+    { revealOutput }
   );
-  const logUri = yield* saveExecResult(context.text, result, logBody, logId);
+  const logUri = yield* saveExecResult(context.text, result, logBody, logId).pipe(
+    Effect.tapError(() =>
+      revealOutput ? Effect.void : Effect.flatMap(api.v2.services.ChannelService, channel => channel.showChannel)
+    )
+  );
   return { result, logUri };
 });
 
@@ -55,24 +62,43 @@ export const executeAnonymousCommand = Effect.fn('ApexLog.Command.executeAnonymo
     ? "SFDX: Execute Anonymous Apex with Editor's Selected Text"
     : 'SFDX: Execute Anonymous Apex with Currently Open Editor';
   const progressLocation = yield* notificationMode.getProgressLocation(command);
-  // progress dismisses once execution+save resolve; the success toast (with its open-log action) follows
+  // progress dismisses once execution+save resolve; the result notification follows
   yield* api.v2.services.EditorService.use(service => service.getActiveEditorContext(selectionOnly)).pipe(
     Effect.flatMap(executeAnonymous),
     promptService.withProgress(nls.localize('exec_anon_progress_title'), progressLocation),
-    Effect.tap(({ result, logUri }) => {
-      const openLogAction = {
-        label: nls.localize('open_log'),
-        run: () =>
-          getRuntime()
-            .runPromise(api.v2.services.FsService.use(service => service.showTextDocument(logUri)))
-            .then(() => undefined)
-      };
-      return result.success
-        ? notificationMode.showSuccessNotification(command, nls.localize('exec_anon_success'), false, [openLogAction])
-        : notificationMode.showErrorWithActions(result.exceptionMessage ?? nls.localize('exec_anon_runtime_unknown'), [
-            openLogAction
-          ]);
-    }),
+    Effect.tap(({ result, logUri }) =>
+      Effect.gen(function* () {
+        const logUriForToast = yield* api.v2.services.FsService.use(service =>
+          service.showTextDocument(logUri, { preview: false })
+        ).pipe(
+          Effect.as(Option.none()),
+          Effect.catch(error =>
+            Effect.logWarning('Failed to open anonymous Apex log', error).pipe(
+              Effect.andThen(Effect.flatMap(api.v2.services.ChannelService, channel => channel.showChannel)),
+              Effect.as(Option.some(logUri))
+            )
+          )
+        );
+        const openLogActions = Option.match(logUriForToast, {
+          onNone: () => [],
+          onSome: uri => [
+            {
+              label: nls.localize('open_log'),
+              run: () =>
+                getRuntime()
+                  .runPromise(api.v2.services.FsService.use(service => service.showTextDocument(uri)))
+                  .then(() => undefined)
+            }
+          ]
+        });
+        return yield* result.success
+          ? notificationMode.showSuccessNotification(command, nls.localize('exec_anon_success'), false, openLogActions)
+          : notificationMode.showErrorWithActions(
+              result.exceptionMessage ?? nls.localize('exec_anon_runtime_unknown'),
+              openLogActions
+            );
+      })
+    ),
     Effect.map(({ logUri }) => logUri)
   );
 });

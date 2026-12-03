@@ -7,6 +7,7 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import { isString } from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 import { XMLParser } from 'fast-xml-parser';
 import * as path from 'node:path';
 import type { URI } from 'vscode-uri';
@@ -14,12 +15,8 @@ import { OasValidationFailed } from '../errors';
 import { messages } from '../messages/i18n';
 import { nls } from '../messages/nls';
 import { processOasDocument } from '../oas/documentProcessorPipeline/oasProcessor';
-import {
-  checkIfESRIsDecomposed,
-  createProblemTabEntriesForOasDocument,
-  isValidRegistrationProviderType,
-  parseOASDocFromYaml
-} from '../oasUtils';
+import { ExternalServiceRegistrationXml } from '../oas/schemas';
+import { checkIfESRIsDecomposed, createProblemTabEntriesForOasDocument, parseOASDocFromYaml } from '../oasUtils';
 import { type SuccessOnlyCommandKey } from '../utils/notificationMode';
 
 const COMMAND: SuccessOnlyCommandKey = messages.validate_oas_document;
@@ -27,18 +24,11 @@ const COMMAND: SuccessOnlyCommandKey = messages.validate_oas_document;
 const ensureValidRegistrationProviderType = Effect.fn('ApexOas.OasChecker.ensureValidRegistrationProviderType')(
   function* (xmlFilePath: string) {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
-    const xmlContent = yield* api.v2.services.FsService.use(service => service.readFile(xmlFilePath)).pipe(
-      Effect.catch(() => Effect.void)
+    yield* api.v2.services.FsService.use(service => service.readFile(xmlFilePath)).pipe(
+      Effect.flatMap(xmlContent => Effect.try(() => new XMLParser().parse(xmlContent))),
+      Effect.flatMap(Schema.decodeUnknownEffect(ExternalServiceRegistrationXml)),
+      Effect.mapError(() => new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') }))
     );
-    if (!xmlContent) {
-      return yield* new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') });
-    }
-    const parser = new XMLParser();
-    const jsonObj = parser.parse(xmlContent);
-    const registrationProviderType = jsonObj.ExternalServiceRegistration?.registrationProviderType;
-    if (!isValidRegistrationProviderType(isString(registrationProviderType) ? registrationProviderType : undefined)) {
-      return yield* new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') });
-    }
   }
 );
 

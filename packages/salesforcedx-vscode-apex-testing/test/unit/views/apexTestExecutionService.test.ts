@@ -88,6 +88,7 @@ import {
   TargetOrgRef,
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
+import { nls } from '../../../src/messages';
 import { ApexTestRunCacheService } from '../../../src/testRunCache/apexTestRunCacheService';
 import { runApexTests } from '../../../src/commands/apexTestRunUtils';
 import { ApexTestExecutionService, type ExecutionContext } from '../../../src/views/apexTestExecutionService';
@@ -365,7 +366,6 @@ describe('ApexTestExecutionService', () => {
           (yield* ApexTestTreeService.use(service => service.getClassItems())).set('MyClass', classItem);
           const fiber = yield* executionService
             .executeTests({
-              testNames: ['MyClass.testA'],
               outputDir: URI.file('/tmp'),
               codeCoverage: true,
               token: cancellationToken,
@@ -406,7 +406,6 @@ describe('ApexTestExecutionService', () => {
       setTestService(makeTestService());
       await runEff(
         executionService.executeTests({
-          testNames: ['MyClass.testA'],
           outputDir: URI.file('/tmp'),
           codeCoverage: false,
           token: cancellationToken,
@@ -435,7 +434,6 @@ describe('ApexTestExecutionService', () => {
       );
       return runEff(
         executionService.executeTests({
-          testNames: ['MyClass.testA'],
           outputDir: URI.file('/tmp'),
           codeCoverage: false,
           token: cancellationToken,
@@ -468,7 +466,6 @@ describe('ApexTestExecutionService', () => {
       const { run } = fakeRun();
       await runEff(
         executionService.executeTests({
-          testNames: [],
           outputDir: URI.file('/tmp'),
           codeCoverage: false,
           token: cancellationToken,
@@ -519,7 +516,6 @@ describe('ApexTestExecutionService', () => {
       await runEff(
         Effect.gen(function* () {
           yield* executionService.executeTests({
-            testNames: ['MyClass.testA'],
             outputDir: URI.file('/tmp'),
             codeCoverage: false,
             token: cancellationToken,
@@ -547,7 +543,6 @@ describe('ApexTestExecutionService', () => {
           const methods = yield* treeService.getMethodItems();
           methods.set('MyClass.testA', method);
           yield* executionService.executeTests({
-            testNames: ['MyClass.testA'],
             outputDir: URI.file('/tmp'),
             codeCoverage: false,
             token: cancellationToken,
@@ -562,20 +557,17 @@ describe('ApexTestExecutionService', () => {
 
     it('surfaces payload construction failures as PayloadBuildError', async () => {
       const class1 = fakeItem('class:A', 'A');
-      const suite1 = fakeItem('suite:S', 'S');
       const { run } = fakeRun();
       setTestService(
         makeTestService({ buildAsyncPayload: vi.fn().mockReturnValue(Effect.fail(new Error('No payload'))) })
       );
-      // Mixed suite+class with no methods -> buildTestPayload reaches the no-payload branch.
       const exit = await runExit(
         executionService.executeTests({
-          testNames: ['A'],
           outputDir: URI.file('/tmp'),
           codeCoverage: false,
           token: cancellationToken,
           run,
-          testsToRun: [suite1, class1],
+          testsToRun: [class1],
           runAllTestsInOrg: false
         })
       );
@@ -806,12 +798,15 @@ describe('ApexTestExecutionService', () => {
       expect(end).toHaveBeenCalled();
     });
 
-    it('rejects an explicit mix of suites and individual tests without running anything', async () => {
+    it.each([
+      ['class', 'class:MyClass'],
+      ['method', 'method:MyClass.testA']
+    ])('rejects an explicit mix of suites and a %s before building a payload', async (_type, id) => {
       const suite = fakeItem('suite:S', 'S');
-      const method = fakeItem('method:MyClass.testA', 'testA');
+      const individualTest = fakeItem(id, 'MyClass');
       const { run, errored, end } = fakeRun();
-      const runTestAsynchronous = vi.fn();
-      setTestService(makeTestService({ runTestAsynchronous }));
+      const testService = makeTestService();
+      setTestService(testService);
       (vscode.window.showErrorMessage as VitestMock).mockClear();
       const ctx = makeCtx({
         controller: {
@@ -822,18 +817,21 @@ describe('ApexTestExecutionService', () => {
       await runEff(
         executionService.runTests(
           ctx,
-          { include: [suite, method] } as unknown as vscode.TestRunRequest,
+          { include: [suite, individualTest] } as unknown as vscode.TestRunRequest,
           cancellationToken,
           false,
           'workspace-first'
         )
       );
-      expect(errored.map(e => e.test)).toEqual([suite, method]);
-      expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
-        'Running a mix of individual Apex tests and Apex test suites is not supported. Select either individual tests or test suites, not both.'
-      );
-      expect(runTestAsynchronous).not.toHaveBeenCalled();
-      expect(end).toHaveBeenCalled();
+      const message = nls.localize('apex_test_mixed_selection_not_supported_message');
+      expect(errored).toEqual([
+        { test: suite, message: expect.objectContaining({ message }) },
+        { test: individualTest, message: expect.objectContaining({ message }) }
+      ]);
+      expect(vscode.window.showErrorMessage).toHaveBeenCalledExactlyOnceWith(message);
+      expect(testService.buildAsyncPayload).not.toHaveBeenCalled();
+      expect(testService.runTestAsynchronous).not.toHaveBeenCalled();
+      expect(end).toHaveBeenCalledOnce();
     });
   });
 

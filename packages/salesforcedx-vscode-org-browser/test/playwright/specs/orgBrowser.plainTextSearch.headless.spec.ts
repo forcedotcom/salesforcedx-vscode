@@ -28,27 +28,30 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Org Browser retains an expanded custom object when a plain search matches one of its fields', async ({
-  page
+  page,
+  recordFlow
 }) => {
   const orgBrowserPage = new OrgBrowserPage(page);
-  await orgBrowserPage.openOrgBrowser();
+  await recordFlow('search-fields', async () => {
+    await orgBrowserPage.openOrgBrowser();
 
-  await orgBrowserPage.applyTextFilter('CustomObject:');
-  await acceptNotification(page, /Search all \d+ metadata types in the org\?/, 'Use Loaded Results');
-  const customObjects = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^CustomObject(,|$)/, level: 1 });
-  await expect(customObjects).toBeVisible();
-  await customObjects.locator('.monaco-tl-twistie').click();
-  await orgBrowserPage.getMetadataItem('CustomObject', 'Broker__c');
-  const email = await orgBrowserPage.getMetadataItem('Broker__c', 'Email__c', 3);
-  const fields = orgBrowserPage.sidebar.getByRole('treeitem', { level: 3 });
-  // Siblings below Email can be outside the virtualized viewport; aria-setsize covers the full field list.
-  await expect(email).toHaveAttribute('aria-setsize', '7');
-  await orgBrowserPage.applyTextFilter('Email');
+    await orgBrowserPage.applyTextFilter('CustomObject:');
+    await acceptNotification(page, /Search all \d+ metadata types in the org\?/, 'Use Loaded Results');
+    const customObjects = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^CustomObject(,|$)/, level: 1 });
+    await expect(customObjects).toBeVisible();
+    await customObjects.locator('.monaco-tl-twistie').click();
+    await orgBrowserPage.getMetadataItem('CustomObject', 'Broker__c');
+    const email = await orgBrowserPage.getMetadataItem('Broker__c', 'Email__c', 3);
+    const fields = orgBrowserPage.sidebar.getByRole('treeitem', { level: 3 });
+    // The virtualized viewport may omit siblings; aria-setsize covers the full field list.
+    await expect(email).toHaveAttribute('aria-setsize', '7');
+    await orgBrowserPage.applyTextFilter('Email');
 
-  // Ancestors and Email already existed before filtering; wait for the filtered children to commit first.
-  await expect(fields.filter({ hasText: 'Email__c' })).toHaveAttribute('aria-setsize', '1');
-  await expect(fields.filter({ hasText: /Mobile_Phone__c|Phone__c|Picture__c/ })).toHaveCount(0);
-  await expect(customObjects).toBeVisible();
-  await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /Broker__c/i, level: 2 })).toBeVisible();
-  await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /Email/i, level: 3 })).toBeVisible();
+    // Wait for filtered children to commit, rather than matching the pre-existing ancestors.
+    await expect(fields.filter({ hasText: 'Email__c' })).toHaveAttribute('aria-setsize', '1');
+    await expect(fields.filter({ hasText: /Mobile_Phone__c|Phone__c|Picture__c/ })).toHaveCount(0);
+    await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /CustomObject/i, level: 1 })).toBeVisible();
+    await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /Broker__c/i, level: 2 })).toBeVisible();
+    await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /Email/i, level: 3 })).toBeVisible();
+  });
 });

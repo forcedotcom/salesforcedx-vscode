@@ -48,7 +48,8 @@ export class ExecuteAnonymousService extends Context.Service<
       result: ExecuteAnonymousResult,
       documentUri: URI,
       selectionStartLine?: number,
-      logBody?: string
+      logBody?: string,
+      options?: { revealOutput?: boolean }
     ) => Effect.Effect<void, never, ChannelService>;
     readonly clearDiagnostics: (documentUri: URI) => Effect.Effect<void>;
   }

@@ -108,7 +108,8 @@ export const ExecuteAnonymousServiceLayer = Layer.effect(
         result: ExecuteAnonymousResult,
         documentUri: URI,
         selectionStartLine?: number,
-        logBody?: string
+        logBody?: string,
+        { revealOutput = true }: { revealOutput?: boolean } = {}
       ) {
         // The caller's channel stays a requirement; do not capture the provider's default channel.
         const channel = yield* ChannelService;
@@ -120,7 +121,7 @@ export const ExecuteAnonymousServiceLayer = Layer.effect(
         yield* channel.clearChannel;
         yield* channel.appendToChannel(text);
         if (logBody) yield* channel.appendToChannel(logBody);
-        yield* channel.getChannel.pipe(Effect.tap(output => Effect.sync(() => output.show())));
+        if (revealOutput) yield* channel.showChannel;
         yield* Effect.sync(() => setDiagnostics(result, documentUri, selectionStartLine));
       }),
       clearDiagnostics: Effect.fn('ExecuteAnonymousService.clearDiagnostics', {

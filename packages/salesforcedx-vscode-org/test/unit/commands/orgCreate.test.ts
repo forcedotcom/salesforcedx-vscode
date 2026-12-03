@@ -32,6 +32,7 @@ vi.mock('../../../src/util/orgUtil', () => ({
 // imported after mocks so the command picks up the mocked org utility
 import { orgCreateCommand } from '../../../src/commands/orgCreate';
 import { nls } from '../../../src/messages';
+import { validateRequiredAliasInput } from '../../../src/util/orgAlias';
 
 const SUCCESS_STDOUT = JSON.stringify({ status: 0, result: { orgId: '00Dxx', username: 'me@scratch.org' } });
 
@@ -229,17 +230,13 @@ describe('orgCreateCommand', () => {
     );
   });
 
-  it('wires alias validateInput that accepts hyphens/alphanumerics and rejects shell metachars', async () => {
-    showInputBox.mockResolvedValueOnce('my-scratch-org').mockResolvedValueOnce('7');
-
+  it('wires the required alias validator to the alias prompt', async () => {
     await run({ devHub: 'devhub@org', simpleExec, appendToChannel, show });
 
-    // first prompt = alias
-    const aliasOptions = showInputBox.mock.calls[0][0] as vscode.InputBoxOptions | undefined;
-    const validateAlias = aliasOptions?.validateInput?.bind(undefined);
-    expect(validateAlias?.('my-scratch-org')).toBeUndefined();
-    expect(validateAlias?.('GoodAlias')).toBeUndefined();
-    expect(validateAlias?.('bad;alias')).toBe(nls.localize('error_invalid_org_alias'));
+    expect(showInputBox).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ validateInput: validateRequiredAliasInput })
+    );
   });
 
   it('validates expiration-day boundaries and NumberFromString forms', async () => {

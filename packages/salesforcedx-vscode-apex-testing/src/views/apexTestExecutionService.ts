@@ -56,7 +56,6 @@ export type ExecutionContext = {
 
 /** Params for executeTests (run the resolved tests, write + claim the result, push into the live run). */
 type ExecuteTestsParams = {
-  testNames: string[];
   outputDir: URI;
   codeCoverage: boolean;
   token: vscode.CancellationToken;
@@ -290,7 +289,6 @@ const makeApexTestExecutionService = Effect.gen(function* () {
    * sentinel on success so e2e can gate run completion (run path only; debug emits no sentinel).
    */
   const executeTests = Effect.fn('ApexTestExecutionService.executeTests')(function* ({
-    testNames,
     outputDir,
     codeCoverage,
     token,
@@ -306,7 +304,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
           hasSuite: false,
           hasClass: false
         }
-      : yield* buildTestPayload(testsToRun, testNames, codeCoverage);
+      : yield* buildTestPayload(testsToRun, codeCoverage);
 
     const result = yield* streamTestRun({ payload, codeCoverage, run, testsToRun, token }).pipe(
       Effect.mapError(e => new TestExecutionError({ message: toUserFriendlyApexTestError(e) }))
@@ -502,7 +500,6 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       if (isDebug) {
         yield* debugTests(ctx, finalTests, run);
       } else {
-        const testNames = finalTests.map(test => getTestName(test));
         const tmpFolder = yield* getTempFolder();
         const api = yield* (yield* ExtensionProviderService).getServicesApi;
         const settings = yield* api.v2.services.SettingsService;
@@ -510,7 +507,6 @@ const makeApexTestExecutionService = Effect.gen(function* () {
         const runAllTestsInOrg =
           runScope === 'all-org' && isImplicitFullRun && (!request.exclude || request.exclude.length === 0);
         yield* executeTests({
-          testNames,
           outputDir: tmpFolder,
           codeCoverage,
           token,
