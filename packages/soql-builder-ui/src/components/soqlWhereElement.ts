@@ -27,6 +27,7 @@ import {
   type WhereConditionValidation
 } from '../wherePresentation.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
+import './soqlSearchSelectElement.js';
 
 export type SoqlWhereLabels = {
   readonly add: string;
@@ -229,20 +230,18 @@ export class SoqlWhereElement extends LitElement {
       >
       <label
         >${this.labels.field}
-        <vscode-single-select
+        <soql-search-select
           data-index=${draft.index}
           data-where-select="field"
-          combobox
-          filter="startsWithPerTerm"
           .value=${draft.fieldName}
           label=${this.labels.field}
+          .invalid=${criteriaError !== undefined}
+          .options=${this.fieldOptions(draft.fieldName).map(field => ({
+            label: field.name === field.label ? field.name : `${field.name} — ${field.label}`,
+            value: field.name
+          }))}
           @change=${(event: Event) => this.changeField(draft.index, event)}
-        >
-          <vscode-option value="">${this.labels.field}</vscode-option>
-          ${this.fieldOptions(draft.fieldName).map(
-            field => html`<vscode-option value=${field.name}>${field.label}</vscode-option>`
-          )}
-        </vscode-single-select>
+        ></soql-search-select>
       </label>
       <label
         >${this.labels.operator}
