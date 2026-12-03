@@ -55,7 +55,7 @@ test('dispatches an SObject selection as an immediate subquery insertion', async
     }
   });
 
-  await selectValue(builder(page).locator('vscode-single-select[name="subquerySObject"]'), 'AccountFeeds');
+  await selectValue(builder(page).locator('soql-search-select[name="subquerySObject"]'), 'AccountFeeds');
 
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))

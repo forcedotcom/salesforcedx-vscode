@@ -316,7 +316,10 @@ test('renders parsed field and WHERE selections before org metadata arrives', as
     }
   });
 
-  await expect(builder(page).locator('vscode-multi-select[name="fields"]')).toHaveJSProperty('value', ['Id', 'Name']);
+  await expect(builder(page).locator('soql-search-multi-select[name="fields"]')).toHaveJSProperty('value', [
+    'Id',
+    'Name'
+  ]);
   await expect(fieldSelect(page)).toHaveJSProperty('value', 'Name');
   await expect(whereEditor(page).locator('vscode-textfield.where-value')).toHaveJSProperty('value', 'Acme');
 

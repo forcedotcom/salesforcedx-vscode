@@ -63,7 +63,7 @@ test('renders Fields loading, empty, recoverable-error, restored, and external-u
     await expect(fieldsSelect(page)).toHaveJSProperty('value', ['id', 'name']);
   });
 
-  await test.step('keeps selected fields in query order and sorts the remaining fields by label', async () => {
+  await test.step('keeps selected fields in query order and sorts the remaining fields by API name', async () => {
     await emitState(page, {
       metadata: {
         fields: [
@@ -76,10 +76,14 @@ test('renders Fields loading, empty, recoverable-error, restored, and external-u
       query: { fields: ['Zulu__c', 'Name'], sObject: 'Account' }
     });
 
-    await expect(
-      await fieldsSelect(page)
-        .locator('vscode-option')
-        .evaluateAll(options => options.map(option => option.getAttribute('value')))
-    ).toEqual(['Zulu__c', 'Name', 'Alpha__c', 'Beta__c']);
+    await fieldsSelect(page).getByRole('combobox').focus();
+    await expect(page.getByRole('option')).toHaveText([
+      'Zulu__c — Zulu',
+      'Name — Account Name',
+      'Alpha__c — Alpha',
+      'Beta__c — Beta'
+    ]);
+    await expect(page.getByRole('option').nth(0).locator('input[type="checkbox"]')).toBeChecked();
+    await expect(page.getByRole('option').nth(1).locator('input[type="checkbox"]')).toBeChecked();
   });
 });
