@@ -38,7 +38,7 @@ test('renders the focused field-list editor with accessible controls and form as
   await expect(page.getByRole('combobox', { name: 'From' })).toHaveCount(0);
   await expect(page.getByRole('spinbutton', { name: 'Limit' })).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: 'Include deleted/archived records' })).toBeVisible();
-  await fieldsSelect(page).focus();
+  await page.getByRole('combobox', { name: 'Fields' }).focus();
   await expect.poll(() => fieldsSelect(page).evaluate(node => node.matches(':focus-within'))).toBe(true);
   await expect(builder(page).getByRole('button', { name: 'Run Query' })).toBeVisible();
 });
@@ -317,10 +317,9 @@ test('disables subquery insertion when the selected workspace has no child relat
     }
   });
 
-  const picker = builder(page).locator('vscode-single-select[name="subquerySObject"]');
+  const picker = builder(page).locator('soql-search-select[name="subquerySObject"]');
   await expect(picker).toBeVisible();
   await expect(picker).toHaveAttribute('disabled', '');
-  await expect(picker.locator('vscode-option')).toHaveCount(1);
 });
 
 test('prioritizes child relationship names when offering a query workspace subquery', async ({ page }) => {
@@ -352,11 +351,10 @@ test('prioritizes child relationship names when offering a query workspace subqu
     }
   });
 
-  const picker = builder(page).locator('vscode-single-select[name="subquerySObject"]');
-  await expect(picker).toHaveAttribute('combobox', '');
-  await expect(picker).toHaveAttribute('filter', 'startsWithPerTerm');
+  const picker = builder(page).locator('soql-search-select[name="subquerySObject"]');
   await expect(picker).toHaveAttribute('label', 'Add Subquery');
-  await expect(picker.locator('vscode-option').nth(1)).toHaveText('Cases — Case');
+  await picker.getByRole('combobox').focus();
+  await expect(picker.getByRole('option')).toHaveText(['Cases — Case']);
 });
 
 test('offers parent child relationship names when editing a nested query From clause', async ({ page }) => {
@@ -397,9 +395,9 @@ test('offers parent child relationship names when editing a nested query From cl
     }
   });
 
-  const from = builder(page).locator('vscode-single-select[name="sObject"]');
-  await expect(from.locator('vscode-option')).toHaveCount(2);
-  await expect(from.locator('vscode-option')).toHaveText(['Cases — Case', 'Contacts — Contact']);
+  const from = builder(page).locator('soql-search-select[name="sObject"]');
+  await from.getByRole('combobox').focus();
+  await expect(from.getByRole('option')).toHaveText(['Cases — Case', 'Contacts — Contact']);
 });
 
 test('retains relationship choices when a nested FROM clause is focused directly', async ({ page }) => {
@@ -435,8 +433,9 @@ test('retains relationship choices when a nested FROM clause is focused directly
     }
   });
 
-  const from = builder(page).locator('vscode-single-select[name="sObject"]');
-  await expect(from.locator('vscode-option')).toHaveText(['Cases — Case', 'Contacts — Contact']);
+  const from = builder(page).locator('soql-search-select[name="sObject"]');
+  await from.getByRole('combobox').focus();
+  await expect(from.getByRole('option')).toHaveText(['Cases — Case', 'Contacts — Contact']);
 });
 
 test('does not fall back to the root filter in an empty nested query workspace', async ({ page }) => {

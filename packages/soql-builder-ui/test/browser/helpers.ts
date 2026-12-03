@@ -19,9 +19,9 @@ export const mountBuilder = async (page: Page, overrides?: StateOverrides): Prom
 
 export const builder = (page: Page): Locator => page.locator('soql-builder-app');
 
-export const fromSelect = (page: Page): Locator => builder(page).locator('vscode-single-select[name="sObject"]');
+export const fromSelect = (page: Page): Locator => builder(page).locator('soql-search-select[name="sObject"]');
 
-export const fieldsSelect = (page: Page): Locator => builder(page).locator('vscode-multi-select[name="fields"]');
+export const fieldsSelect = (page: Page): Locator => builder(page).locator('soql-search-multi-select[name="fields"]');
 
 export const limitTextfield = (page: Page): Locator => builder(page).locator('vscode-textfield[name="limit"]');
 

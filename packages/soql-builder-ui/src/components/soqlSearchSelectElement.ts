@@ -16,7 +16,17 @@ const normalize = (value: string): string => value.trim().toLocaleLowerCase();
 
 const matches = (option: SoqlSearchSelectOption, filter: string): boolean => {
   const terms = normalize(filter).split(/\s+/u).filter(Boolean);
-  return terms.every(term => [option.label, option.value].some(value => normalize(value).includes(term)));
+  return terms.every(term => normalize(option.label).includes(term));
+};
+
+const highlightedLabel = (label: string, filter: string) => {
+  const match = normalize(filter);
+  const index = match ? normalize(label).indexOf(match) : -1;
+  return index < 0
+    ? label
+    : html`${label.slice(0, index)}<mark>${label.slice(index, index + match.length)}</mark>${label.slice(
+        index + match.length
+      )}`;
 };
 
 export class SoqlSearchSelectElement extends LitElement {
@@ -72,6 +82,7 @@ export class SoqlSearchSelectElement extends LitElement {
       color: var(--vscode-settings-dropdownForeground, var(--vscode-input-foreground));
       cursor: pointer;
       padding: 3px 6px;
+      white-space: nowrap;
     }
     li:hover,
     li[data-active] {
@@ -82,6 +93,11 @@ export class SoqlSearchSelectElement extends LitElement {
       background: var(--vscode-list-activeSelectionBackground);
       color: var(--vscode-list-activeSelectionForeground);
     }
+    mark {
+      background: transparent;
+      color: var(--vscode-list-highlightForeground, #2aaaff);
+      font-weight: 700;
+    }
     .empty {
       color: var(--vscode-descriptionForeground);
       cursor: default;
@@ -91,6 +107,7 @@ export class SoqlSearchSelectElement extends LitElement {
   @property({ type: Boolean }) public accessor invalid = false;
   @property({ attribute: false }) public accessor options: readonly SoqlSearchSelectOption[] = [];
   @property() public accessor label = '';
+  @property() public accessor placeholder = '';
   @property() public accessor value = '';
 
   @state() private accessor filter = '';
@@ -108,12 +125,14 @@ export class SoqlSearchSelectElement extends LitElement {
       <input
         aria-activedescendant=${this.activeIndex >= 0 ? `option-${this.activeIndex}` : nothing}
         aria-autocomplete="list"
+        aria-busy=${this.getAttribute('aria-busy') ?? 'false'}
         aria-controls="options"
         aria-expanded=${String(this.isOpen)}
         aria-haspopup="listbox"
         aria-invalid=${String(this.invalid)}
         aria-label=${this.label}
         autocomplete="off"
+        placeholder=${this.placeholder}
         role="combobox"
         .value=${display}
         @focus=${this.open}
@@ -137,7 +156,7 @@ export class SoqlSearchSelectElement extends LitElement {
                       @mousedown=${(event: MouseEvent) => event.preventDefault()}
                       @click=${() => this.select(option)}
                     >
-                      ${option.label}
+                      ${highlightedLabel(option.label, this.filter)}
                     </li>`
                 )}
           </ul>`

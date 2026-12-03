@@ -20,8 +20,13 @@ test('sorts unselected fields by their displayed API name', async ({ page }) => 
     query: { sObject: 'Account' }
   });
 
-  const fieldOptions = page.locator('vscode-multi-select vscode-option');
-  await expect(fieldOptions).toHaveText(['Alpha__c — Zulu Label', 'Middle__c — Middle Label', 'Zulu__c — Alpha Label']);
+  const fieldsCombobox = page.getByRole('combobox', { name: 'Fields' });
+  await fieldsCombobox.focus();
+  await expect(page.getByRole('option')).toHaveText([
+    'Alpha__c — Zulu Label',
+    'Middle__c — Middle Label',
+    'Zulu__c — Alpha Label'
+  ]);
 });
 
 test('searches and keyboard-selects a field from a large catalog', async ({ page }) => {
@@ -50,11 +55,7 @@ test('searches and keyboard-selects a field from a large catalog', async ({ page
   });
 
   await test.step('selects the filtered field with its checkbox', async () => {
-    await page.locator('vscode-multi-select').evaluate(select => {
-      const option = select.shadowRoot?.querySelector<HTMLElement>('li.option[data-index="3000"]');
-      if (!option) throw new Error('Expected filtered TargetField option');
-      option.click();
-    });
+    await page.getByRole('option', { name: 'TargetField__c — Target Field' }).click();
     await expect
       .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
       .toEqual([{ _tag: 'FieldsSelected', fieldNames: ['TargetField__c'] }]);
