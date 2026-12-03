@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { createCompatibleConnectionServices, makeRealConnection } from '../bridgeHost/realConnection.js';
 
@@ -26,6 +27,11 @@ export const realConnectionConformance = async () => {
     const localWriteRepaired = (await Effect.runPromise(SubscriptionRef.get(ref))).orgId === authoritative.orgId;
     await fixture.setTarget('AliasB');
     const switched = await fixture.direct();
+    await Effect.runPromise(ref.changes.pipe(
+      Stream.filter(org => org.username === switched.getUsername()),
+      Stream.take(1),
+      Stream.runDrain
+    ));
     const acknowledged = await Effect.runPromise(SubscriptionRef.get(ref));
     const current = await fixture.readOrg();
     await Promise.all([api.dispose(), api.dispose()]);

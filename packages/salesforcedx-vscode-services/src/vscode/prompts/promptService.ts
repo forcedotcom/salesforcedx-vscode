@@ -24,7 +24,12 @@ import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { toUri } from '../uriUtils.js';
 import { PromptMessages } from './promptMessages.js';
-import { withCancellableProgress, withCancellableProgressReporting, withProgress } from './promptProgress.js';
+import {
+  withCancellableProgress,
+  withCancellableProgressReporting,
+  withProgress,
+  withProgressReporting
+} from './promptProgress.js';
 
 const normalizeDrivePrefix = (path: string) =>
   path.replace(/^\/?([a-z]):/iu, (_match, drive: string) => `/${drive.toLowerCase()}:`);
@@ -163,6 +168,7 @@ export const PromptServiceLayer = Layer.effect(
       considerEmptySelectionAsCancellation,
       promptForOutputDir,
       withProgress,
+      withProgressReporting,
       withCancellableProgress,
       withCancellableProgressReporting
     });

@@ -13,7 +13,6 @@ import * as Stream from 'effect/Stream';
 import { Utils } from 'vscode-uri';
 import { MetadataRegistryWorkspaceLayer } from '../bootstrapLayers.js';
 import { foundationalLayers } from '../foundationalLayers.js';
-import { makeScopedFibers } from '../scopedFiber.js';
 import { ChannelServiceLayer } from '../vscode/channelService.js';
 import { ComponentSetServiceLayer } from './componentSetService.js';
 import { ProjectFileChanges, ProjectServiceLayer } from './projectService.js';
@@ -23,7 +22,6 @@ export const ProjectFileWatcherLayer = Layer.effectDiscard(
     const files = yield* FileChangePubSub.pipe(Effect.flatMap(PubSub.subscribe));
     const changes = yield* ProjectFileChanges;
     const workspace = yield* WorkspaceService;
-    const scopedFibers = yield* makeScopedFibers;
     // The subscription exists before layer readiness; no sleep or first-event startup race.
     yield* Stream.fromSubscription(files).pipe(
       Stream.filterEffect(event =>
@@ -37,7 +35,7 @@ export const ProjectFileWatcherLayer = Layer.effectDiscard(
       ),
       Stream.debounce(Duration.millis(5)),
       Stream.runForEach(changes.handle),
-      scopedFibers.fork
+      Effect.forkScoped
     );
   })
 );

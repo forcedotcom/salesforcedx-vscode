@@ -12,5 +12,6 @@ export class OrgCatalogMessages extends Context.Service<
   {
     readonly workspaceMissingContent: (metadataType: string, metadataXmlPath: string, contentPath: string) => string;
     readonly workspaceScanFailed: (metadataType: string, description: string) => string;
+    readonly documentOpenFailed: (description: string) => string;
   }
 >()('@salesforce/vscode-services/internal/OrgCatalogMessages') {}

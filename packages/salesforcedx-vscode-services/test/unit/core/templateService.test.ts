@@ -375,47 +375,34 @@ it('retries a failed manifest but preserves warning-only partial-copy behavior',
   }
 });
 
-it.each(['cancel', 'dispose'] as const)(
-  'joins a started native create before %s completes and rejects late calls after shutdown',
-  async mode => {
-    const started = Promise.withResolvers<void>();
-    const completed = Promise.withResolvers<SfTemplates.CreateOutput>();
-    vi.mocked(sdk.create).mockImplementationOnce(() => {
-      started.resolve();
-      return completed.promise;
-    });
-    const runtime = makeRuntime();
-    const service = await runtime.runPromise(TemplateService);
-    const controller = new AbortController();
-    let returned = false;
-    const running = Effect.runPromiseExit(service.create(params), { signal: controller.signal }).then(value => {
-      returned = true;
-      return value;
-    });
-    await started.promise;
-    let disposed = false;
-    const closing =
-      mode === 'dispose'
-        ? runtime.dispose().then(() => {
-            disposed = true;
-          })
-        : Promise.resolve(controller.abort());
-    try {
-      await setImmediate();
-      expect(returned).toBe(false);
-      if (mode === 'dispose') {
-        expect(disposed).toBe(false);
-        expect(Exit.isFailure(await Effect.runPromiseExit(service.create(params)))).toBe(true);
-      }
-    } finally {
-      completed.resolve(output);
-      await closing;
-    }
-    expect(Exit.isFailure(await running)).toBe(true);
-    expect(sdk.create).toHaveBeenCalledTimes(1);
-    await runtime.dispose();
+it.each(['cancel'] as const)('joins a started native create before %s completes', async mode => {
+  const started = Promise.withResolvers<void>();
+  const completed = Promise.withResolvers<SfTemplates.CreateOutput>();
+  vi.mocked(sdk.create).mockImplementationOnce(() => {
+    started.resolve();
+    return completed.promise;
+  });
+  const runtime = makeRuntime();
+  const service = await runtime.runPromise(TemplateService);
+  const controller = new AbortController();
+  let returned = false;
+  const running = Effect.runPromiseExit(service.create(params), { signal: controller.signal }).then(value => {
+    returned = true;
+    return value;
+  });
+  await started.promise;
+  const closing = Promise.resolve(controller.abort());
+  try {
+    await setImmediate();
+    expect(returned).toBe(false);
+  } finally {
+    completed.resolve(output);
+    await closing;
   }
-);
+  expect(Exit.isFailure(await running)).toBe(true);
+  expect(sdk.create).toHaveBeenCalledTimes(1);
+  await runtime.dispose();
+});
 
 it('keeps a typed native create rejection and does not duplicate successful staging', async () => {
   const failure = new Error('native template error');

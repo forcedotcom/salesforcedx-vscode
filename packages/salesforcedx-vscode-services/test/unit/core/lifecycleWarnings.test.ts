@@ -10,13 +10,11 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import * as Scheduler from 'effect/Scheduler';
 import * as vscode from 'vscode';
 import type { MockInstance } from 'vitest';
 import { setImmediate } from 'node:timers/promises';
 import { LifecycleWarningsLayer } from '../../../src/core/lifecycleWarningListener';
 import { ChannelServiceLayer } from '../../../src/vscode/channelService';
-import { ServiceOperations, ServiceOperationsLayer } from '../../../src/serviceOperations';
 
 const makeChannel = () =>
   ({
@@ -44,8 +42,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
-const makeLayer = () =>
-  LifecycleWarningsLayer.pipe(Layer.provideMerge(Layer.merge(ChannelServiceLayer, ServiceOperationsLayer)));
+const makeLayer = () => LifecycleWarningsLayer.pipe(Layer.provideMerge(ChannelServiceLayer));
 const makeRuntime = () => ManagedRuntime.make(makeLayer());
 
 it('does not install native warning dispatch on desktop', async () => {
@@ -92,53 +89,9 @@ it('releases the old graph and reuses one native bridge on cached-module reactiv
   }
 });
 
-it('rejects an overlapping independent owner without disconnecting the first', async () => {
-  const first = makeRuntime();
-  const second = makeRuntime();
-  try {
-    await first.runPromise(Effect.void);
-    const result = await second.runPromiseExit(Effect.void);
-    expect(result._tag).toBe('Failure');
-    if (result._tag === 'Failure')
-      expect(
-        result.cause.reasons.some(
-          reason => reason._tag === 'Fail' && reason.error._tag === 'LifecycleWarningOwnerError'
-        )
-      ).toBe(true);
-    await second.dispose();
-    await Lifecycle.getInstance().emitWarning('first remains');
-    expect(channels[0]?.appendLine).toHaveBeenCalledExactlyOnceWith('[SFDX_CORE WARNING] first remains');
-  } finally {
-    await second.dispose();
-    await first.dispose();
-  }
-});
-
-it('admits only one concurrent independent owner with scheduler yielding forced between Effect steps', async () => {
-  const layer = makeLayer().pipe(Layer.provide(Layer.succeed(Scheduler.MaxOpsBeforeYield, 8)));
-  const first = ManagedRuntime.make(layer);
-  const second = ManagedRuntime.make(layer);
-  try {
-    const results = await Promise.all([first.runPromiseExit(Effect.void), second.runPromiseExit(Effect.void)]);
-    expect(results.filter(result => result._tag === 'Success')).toHaveLength(1);
-    expect(results.filter(result => result._tag === 'Failure')).toHaveLength(1);
-    await Lifecycle.getInstance().emitWarning('one concurrent owner');
-    expect(channels.flatMap(channel => channel.appendLine.mock.calls)).toEqual([
-      ['[SFDX_CORE WARNING] one concurrent owner']
-    ]);
-  } finally {
-    await first.dispose();
-    await second.dispose();
-  }
-});
-
-it('ignores only owner-shutdown interruption and releases late native warnings without touching the channel', async () => {
+it('releases late native warnings without touching the disposed channel', async () => {
   const runtime = makeRuntime();
   await runtime.runPromise(Effect.void);
-  const operations = await runtime.runPromise(ServiceOperations);
-  await Effect.runPromise(operations.close);
-  await Lifecycle.getInstance().emitWarning('admission closed');
-  expect(channels[0]?.appendLine).not.toHaveBeenCalled();
   await runtime.dispose();
   await Lifecycle.getInstance().emitWarning('scope closed');
   expect(channels[0]?.appendLine).not.toHaveBeenCalled();
@@ -149,13 +102,10 @@ it.each([false, true])('does not swallow a channel defect, including mixed inter
   const runtime = ManagedRuntime.make(
     LifecycleWarningsLayer.pipe(
       Layer.provideMerge(
-        Layer.merge(
-          Layer.mock(ChannelService, {
-            appendToChannel: () =>
-              Effect.failCause(mixed ? Cause.combine(Cause.die(defect), Cause.interrupt()) : Cause.die(defect))
-          }),
-          ServiceOperationsLayer
-        )
+        Layer.mock(ChannelService, {
+          appendToChannel: () =>
+            Effect.failCause(mixed ? Cause.combine(Cause.die(defect), Cause.interrupt()) : Cause.die(defect))
+        })
       )
     )
   );
@@ -174,21 +124,18 @@ it('attaches native warning dispatch to the owner scope and joins slow cleanup d
   const runtime = ManagedRuntime.make(
     LifecycleWarningsLayer.pipe(
       Layer.provideMerge(
-        Layer.merge(
-          Layer.mock(ChannelService, {
-            appendToChannel: () =>
-              Effect.sync(() => started.resolve()).pipe(
-                Effect.andThen(Effect.never),
-                Effect.ensuring(
-                  Effect.promise(() => {
-                    finalizing.resolve();
-                    return release.promise;
-                  })
-                )
+        Layer.mock(ChannelService, {
+          appendToChannel: () =>
+            Effect.sync(() => started.resolve()).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(
+                Effect.promise(() => {
+                  finalizing.resolve();
+                  return release.promise;
+                })
               )
-          }),
-          ServiceOperationsLayer
-        )
+            )
+        })
       )
     )
   );

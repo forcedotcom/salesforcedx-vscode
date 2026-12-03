@@ -14,7 +14,6 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
 import { type URI, Utils } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 
 const bundleFilePattern = (name: string, kind: LightningComponentKind): RegExp => {
   const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -27,7 +26,6 @@ export const LightningComponentServiceLayer = Layer.effect(
   LightningComponentService,
   Effect.gen(function* () {
     const fs = yield* FsService;
-    const operations = yield* ServiceOperations;
     const bundleEntries = (bundleUri: URI) =>
       Stream.unwrap(
         fs
@@ -69,8 +67,8 @@ export const LightningComponentServiceLayer = Layer.effect(
       const renamed = Utils.joinPath(Utils.dirname(bundleUri), newName);
       yield* fs.rename(bundleUri.toString(), renamed.toString()).pipe(Effect.uninterruptible);
       return renamed;
-    }, operations.run);
-    yield* Effect.addFinalizer(() => operations.close);
+    });
+
     return LightningComponentService.of({ renameBundle });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

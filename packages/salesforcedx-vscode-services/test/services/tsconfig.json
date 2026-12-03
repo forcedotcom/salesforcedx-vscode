@@ -10,7 +10,6 @@
     "../unit/observability/**/*.ts",
     "../unit/virtualFsProvider/**/*.ts",
     "../unit/activationWatchers.test.ts",
-    "../unit/scopedFiber.test.ts",
     "../unit/index.test.ts"
   ]
 }

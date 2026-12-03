@@ -25,12 +25,13 @@ const withNativeProgress =
           readonly progress: vscode.Progress<{ increment?: number; message?: string }>;
           readonly token: vscode.CancellationToken;
         }>();
-        const closed = Promise.withResolvers<void>();
+        const closed = yield* Deferred.make<void>();
+        const context = yield* Effect.context<never>();
         const host = yield* Effect.promise(() =>
           Promise.resolve(
             vscode.window.withProgress(options, (progress, token) => {
               Deferred.doneUnsafe(ready, Effect.succeed({ progress, token }));
-              return closed.promise;
+              return closed.pipe(Deferred.await, Effect.runPromiseWith(context));
             })
           )
         ).pipe(Effect.interruptible, Effect.forkChild);
@@ -38,7 +39,7 @@ const withNativeProgress =
           Effect.raceFirst(
             Deferred.await(ready).pipe(
               Effect.flatMap(({ progress, token }) => build(progress, token)),
-              Effect.onExit(() => Effect.sync(() => closed.resolve()).pipe(Effect.andThen(Fiber.join(host))))
+              Effect.onExit(() => Deferred.succeed(closed, undefined).pipe(Effect.andThen(Fiber.join(host))))
             ),
             // A host failure interrupts work; successful closure must not race away the work's value.
             Fiber.join(host).pipe(Effect.andThen(Effect.never))
@@ -63,25 +64,32 @@ export const withProgress =
   <A, E, R>(self: Effect.Effect<A, E, R>) =>
     withNativeProgress({ title, location, cancellable: false })(() => self);
 
-export const withCancellableProgressReporting: PromptService['Service']['withCancellableProgressReporting'] =
-  (title, location = vscode.ProgressLocation.Notification) =>
+export const withProgressReporting: PromptService['Service']['withProgressReporting'] =
+  (title, { location = vscode.ProgressLocation.Notification, cancellable, interruptOnCancel = true }) =>
   build =>
-    withNativeProgress({ title, location, cancellable: true })((progress, token) =>
-      Effect.acquireUseRelease(
-        Effect.sync(() => listenForCancellation(token)),
-        cancellation =>
-          Deferred.isDoneUnsafe(cancellation.cancelled)
-            ? Deferred.await(cancellation.cancelled)
-            : Effect.raceFirst(
-                Effect.suspend(() => build(progress, token)),
-                Deferred.await(cancellation.cancelled)
-              ),
-        cancellation =>
-          Effect.sync(() => {
-            cancellation.listener.dispose();
-          })
-      )
+    withNativeProgress({ title, location, cancellable })((progress, token) =>
+      !cancellable || !interruptOnCancel
+        ? Effect.suspend(() => build(progress, token))
+        : Effect.acquireUseRelease(
+            Effect.sync(() => listenForCancellation(token)),
+            cancellation =>
+              Deferred.isDoneUnsafe(cancellation.cancelled)
+                ? Deferred.await(cancellation.cancelled)
+                : Effect.raceFirst(
+                    Effect.suspend(() => build(progress, token)),
+                    Deferred.await(cancellation.cancelled)
+                  ),
+            cancellation =>
+              Effect.sync(() => {
+                cancellation.listener.dispose();
+              })
+          )
     );
+
+export const withCancellableProgressReporting: PromptService['Service']['withCancellableProgressReporting'] = (
+  title,
+  location = vscode.ProgressLocation.Notification
+) => withProgressReporting(title, { location, cancellable: true });
 
 export const withCancellableProgress =
   (title: string, location: vscode.ProgressLocation = vscode.ProgressLocation.Notification) =>

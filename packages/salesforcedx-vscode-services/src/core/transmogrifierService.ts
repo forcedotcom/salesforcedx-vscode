@@ -28,7 +28,6 @@ import * as Rec from 'effect/Record';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 import type { URI } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 
 type SemanticEncoded = typeof SObjectSemanticModelSchema.Encoded;
 type SemanticField = SemanticEncoded['value']['fields'][number];
@@ -351,14 +350,11 @@ const workspaceModel = (input: typeof WorkspaceInput.Type) => {
 export const TransmogrifierServiceLayer = Layer.effect(
   TransmogrifierService,
   Effect.gen(function* () {
-    const operations = yield* ServiceOperations;
-    const toMinimalSObject = Effect.fn('TransmogrifierService.toMinimalSObject')(
-      (raw: DescribeSObjectResult) => decodeMinimal(raw),
-      operations.run
+    const toMinimalSObject = Effect.fn('TransmogrifierService.toMinimalSObject')((raw: DescribeSObjectResult) =>
+      decodeMinimal(raw)
     );
-    const decodeSObject = Effect.fn('TransmogrifierService.decodeSObject')(
-      (input: unknown) => Schema.decodeUnknownEffect(SObjectSchema)(input),
-      operations.run
+    const decodeSObject = Effect.fn('TransmogrifierService.decodeSObject')((input: unknown) =>
+      Schema.decodeUnknownEffect(SObjectSchema)(input)
     );
     const toSemanticModel = Effect.fn('TransmogrifierService.toSemanticModel')(
       function* (input: TransmogrifierInput) {
@@ -427,9 +423,8 @@ export const TransmogrifierServiceLayer = Layer.effect(
               })
             )
           )
-        ),
-      operations.run
+        )
     );
     return TransmogrifierService.of({ toMinimalSObject, decodeSObject, toSemanticModel, SObjectSchema });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

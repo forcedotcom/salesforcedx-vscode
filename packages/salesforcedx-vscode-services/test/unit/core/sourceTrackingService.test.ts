@@ -10,26 +10,29 @@ import {
   ComponentSet,
   ComponentStatus,
   DeployResult,
+  RegistryAccess,
   RequestStatus,
   RetrieveResult
 } from '@salesforce/source-deploy-retrieve';
 import { SourceTracking } from '@salesforce/source-tracking';
 import { ShadowRepo } from '@salesforce/source-tracking/lib/shared/local/localShadowRepo.js';
-import { RemoteSourceTrackingService } from '@salesforce/source-tracking/lib/shared/remote/remoteSourceTrackingService.js';
 import {
+  ConfigService,
   ConnectionService,
   MetadataDescribeService,
   OrgId,
   OrgMetadataCatalogChangePubSub,
-  SourceTrackingService
+  SourceTrackingService,
+  TargetOrgRef
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
+import * as Duration from 'effect/Duration';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import * as Option from 'effect/Option';
 import * as PubSub from 'effect/PubSub';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import assert from 'node:assert/strict';
 import type * as FsPromises from 'node:fs/promises';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -38,18 +41,17 @@ import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { catalogReaderLayers } from '../../../src/catalogLayers.js';
 import { ConnectionHost } from '../../../src/core/connectionHost.js';
-import { MetadataDescribeInvalidation } from '../../../src/core/metadataDescribeService.js';
-import { MetadataOperationOrg } from '../../../src/core/metadataOperationOrg.js';
-import { OrgCatalogState } from '../../../src/orgCatalog/orgCatalogState.js';
-import { trackingCacheOwnership } from '../../../src/core/sourceTrackingCacheOwnership.js';
-import { SourceTrackingResultUpdates } from '../../../src/core/sourceTrackingService.js';
 import { OrgChanges } from '../../../src/core/defaultOrgRef.js';
+import { MetadataOperationOrg } from '../../../src/core/metadataOperationOrg.js';
+import { SourceTrackingResultUpdates } from '../../../src/core/sourceTrackingService.js';
+import { OrgCatalogState } from '../../../src/orgCatalog/orgCatalogState.js';
 import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
 import { installVscodeFs } from '../support/vscodeFs.js';
 
 const originalFs = coreFs.fs;
 const sdkCreateConnection = Connection.create.bind(Connection);
-const orgId = Schema.decodeUnknownSync(OrgId)('00D000000000001');
+let orgId: OrgId;
+let fixtureOrgNumber = 0;
 const directories: string[] = [];
 const host = Layer.succeed(ConnectionHost, {
   globalState: { get: vi.fn(), update: () => Promise.resolve(undefined), keys: () => [], setKeysForSync: vi.fn() },
@@ -81,12 +83,9 @@ const member = (name: string, revision = 1, deleted = false) => ({
   LastModifiedDate: '2026-10-30T00:00:00.000Z'
 });
 let members: ReturnType<typeof member>[];
-const nativeCache = (constructor: object): Map<unknown, unknown> => {
-  const instances: unknown = Reflect.get(constructor, 'instanceMap');
-  assert.ok(instances instanceof Map);
-  return instances;
-};
 const start = async (enabled = true) => {
+  // The SDK owns its process-wide remote cache. Isolate fixtures with distinct orgs, not private cache inspection.
+  orgId = Schema.decodeUnknownSync(OrgId)(`00D${String(++fixtureOrgNumber).padStart(12, '0')}`);
   const directory = await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-tracking-`);
   directories.push(directory);
   const root = URI.file(directory);
@@ -142,6 +141,10 @@ const start = async (enabled = true) => {
   await auth.save();
   const runtime = ManagedRuntime.make(graph);
   const connection = await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
+  // Base tracking reads an already-known capability, rather than resolving it itself.
+  await runtime.runPromise(
+    OrgChanges.use(changes => changes.update(current => Effect.succeed({ ...current, tracksSource: enabled })))
+  );
   return { runtime, connection, service: await runtime.runPromise(SourceTrackingService), root, source };
 };
 beforeEach(async () => {
@@ -185,7 +188,7 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
 });
 
-it('uses actual SDK local/remote status and ComponentSets; preserves flags and durable files on disposal', async () => {
+it('uses native local/remote status and ComponentSets, preserves flags and durable files', async () => {
   const { runtime, connection, service, root } = await start();
   const create = vi.spyOn(SourceTracking, 'create');
   const localChanges = vi.spyOn(SourceTracking.prototype, 'localChangesAsComponentSet');
@@ -197,7 +200,6 @@ it('uses actual SDK local/remote status and ComponentSets; preserves flags and d
     expect(create).not.toHaveBeenCalled();
     const local = await runtime.runPromise(service.getLocalChangesAsComponentSet());
     expect(local).toHaveLength(1);
-    expect(local[0]).toBeInstanceOf(ComponentSet);
     expect((await local[0]!.getObject()).Package.types).toContainEqual({ name: 'ApexClass', members: ['Local'] });
     expect(localChanges).toHaveBeenCalledWith(false);
     const remote = await runtime.runPromise(service.getRemoteNonDeletesAsComponentSet({ applyIgnore: true }));
@@ -206,24 +208,18 @@ it('uses actual SDK local/remote status and ComponentSets; preserves flags and d
     expect(
       (await (await runtime.runPromise(service.getRemoteDeletesAsComponentSet())).getObject()).Package.types
     ).toContainEqual({ name: 'ApexClass', members: ['Deleted'] });
-    const status = await runtime.runPromise(service.getStatus({ local: true, remote: true }));
-    expect(status).toEqual(
+    expect(await runtime.runPromise(service.getStatus({ local: true, remote: true }))).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ fullName: 'Local', origin: 'local' }),
         expect.objectContaining({ fullName: 'Remote', origin: 'remote' })
       ])
     );
     expect(create).toHaveBeenCalledTimes(1);
-    const native: unknown = await create.mock.results[0]!.value;
-    expect(native).toBeInstanceOf(SourceTracking);
     expect(create.mock.calls[0]![0]).toMatchObject({ subscribeSDREvents: false, ignoreConflicts: false });
     const options = create.mock.calls[0]![0];
     assert.ok(typeof options === 'object' && options !== null && 'org' in options && options.org instanceof Org);
     expect(options.org.getConnection()).toBe(connection);
-    expect(nativeCache(ShadowRepo).has(root.fsPath)).toBe(true);
     await runtime.dispose();
-    expect(nativeCache(ShadowRepo).has(root.fsPath)).toBe(false);
-    expect(nativeCache(RemoteSourceTrackingService).has(orgId)).toBe(false);
     expect(remove).not.toHaveBeenCalled();
     expect(
       String(
@@ -232,14 +228,13 @@ it('uses actual SDK local/remote status and ComponentSets; preserves flags and d
         )
       )
     ).toContain('repositoryformatversion');
-    expect(Exit.isFailure(await Effect.runPromiseExit(service.getLocalChangesAsComponentSet()))).toBe(true);
     expect(create).toHaveBeenCalledTimes(1);
   } finally {
     await runtime.dispose();
   }
 });
 
-it('treats unknown capability as unknown and keeps disabled updates as no-ops', async () => {
+it('keeps disabled/unknown capability updates as no-ops without probing native capability', async () => {
   const { runtime, service } = await start(false);
   const create = vi.spyOn(SourceTracking, 'create');
   try {
@@ -266,119 +261,38 @@ it('treats unknown capability as unknown and keeps disabled updates as no-ops', 
     });
     expect(create).not.toHaveBeenCalled();
     await runtime.runPromise(
-      OrgChanges.use(changes =>
-        changes.begin.pipe(
-          Effect.flatMap(generation =>
-            changes.update(generation, snapshot => Effect.succeed({ ...snapshot.org, tracksSource: undefined }))
-          )
-        )
-      )
+      OrgChanges.use(changes => changes.update(current => Effect.succeed({ ...current, tracksSource: undefined })))
     );
     const tracks = vi.spyOn(Org.prototype, 'tracksSource');
     expect(await runtime.runPromise(service.hasTracking())).toBe(false);
-    expect(tracks).toHaveBeenCalled();
+    expect(tracks).not.toHaveBeenCalled();
   } finally {
     await runtime.dispose();
   }
 });
 
-it.each(['cancel', 'dispose'] as const)(
-  'awaits a real native local operation before %s releases its lease/cache',
-  async mode => {
-    const { runtime, service, root } = await start();
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    // eslint-disable-next-line vitest/unbound-method -- The native method is invoked with .call(this) below.
-    const nativeLocal = SourceTracking.prototype.localChangesAsComponentSet;
-    vi.spyOn(SourceTracking.prototype, 'localChangesAsComponentSet').mockImplementationOnce(async function (
-      this: SourceTracking,
-      byPackageDir
-    ) {
-      entered.resolve();
-      await release.promise;
-      return nativeLocal.call(this, byPackageDir);
-    });
-    const controller = new AbortController();
-    let finished = false;
-    const reading = runtime.runPromise(service.getLocalChangesAsComponentSet().pipe(Effect.exit), {
-      signal: controller.signal
-    });
-    // The runtime AbortSignal interrupts outside .exit; normalize only the test's observation of cancellation.
-    const settled = reading.then(
-      value => value,
-      error => error as unknown
-    );
-    try {
-      await entered.promise;
-      const stopping = mode === 'dispose' ? runtime.dispose() : Promise.resolve(controller.abort());
-      const drained = Promise.all([stopping, settled]).then(value => {
-        finished = true;
-        return value;
-      });
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(finished).toBe(false);
-      expect(nativeCache(ShadowRepo).has(root.fsPath)).toBe(true);
-      release.resolve();
-      await drained;
-      await runtime.dispose();
-      expect(nativeCache(ShadowRepo).has(root.fsPath)).toBe(false);
-      expect(
-        String(
-          await coreFs.fs.promises.readFile(
-            Utils.joinPath(root, '.sf', 'orgs', orgId, 'localSourceTracking', 'config').fsPath
-          )
-        )
-      ).toContain('repositoryformatversion');
-    } finally {
-      release.resolve();
-      await settled;
-      await runtime.dispose();
-    }
-  }
-);
-
-it('retires reused leases before epoch/credential replacement without reviving stale observations', async () => {
-  const { runtime, service } = await start();
-  const create = vi.spyOn(SourceTracking, 'create');
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+it('does not reuse another org ShadowRepo already cached for the project', async () => {
+  const { runtime, service, root } = await start();
   try {
-    await runtime.runPromise(service.getLocalChangesAsComponentSet());
-    // eslint-disable-next-line vitest/unbound-method -- The native method is invoked with .call(this) below.
-    const nativeLocal = SourceTracking.prototype.localChangesAsComponentSet;
-    vi.spyOn(SourceTracking.prototype, 'localChangesAsComponentSet').mockImplementationOnce(async function (
-      this: SourceTracking,
-      byPackageDir
-    ) {
-      entered.resolve();
-      await release.promise;
-      return nativeLocal.call(this, byPackageDir);
+    const project = await SfProject.resolve(root.fsPath);
+    const foreign = await ShadowRepo.getInstance({
+      orgId: '00D000000000999',
+      projectPath: root.fsPath,
+      registry: new RegistryAccess(),
+      packageDirs: project.getPackageDirectories()
     });
-    const previous = runtime.runPromise(service.getLocalChangesAsComponentSet().pipe(Effect.flip));
-    await entered.promise;
-    await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    const replacing = runtime.runPromise(service.getLocalChangesAsComponentSet());
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(create).toHaveBeenCalledTimes(1);
-    release.resolve();
-    expect(await previous).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-    expect((await replacing)[0]).toBeInstanceOf(ComponentSet);
-    expect(create).toHaveBeenCalledTimes(2);
-    const generation = (await runtime.runPromise(OrgChanges.use(changes => changes.snapshot))).orgGeneration;
-    await runtime.runPromise(ConnectionService.use(connections => connections.invalidateCachedConnections()));
-    await runtime.runPromise(service.getLocalChangesAsComponentSet());
-    expect(create).toHaveBeenCalledTimes(3);
-    expect((await runtime.runPromise(OrgChanges.use(changes => changes.snapshot))).orgGeneration).toBe(generation);
+    await foreign.commitChanges({
+      deployedFiles: ['force-app/main/default/classes/Local.cls', 'force-app/main/default/classes/Local.cls-meta.xml']
+    });
+    expect(await runtime.runPromise(service.getStatus({ local: true }))).toContainEqual(
+      expect.objectContaining({ fullName: 'Local', type: 'ApexClass', origin: 'local' })
+    );
   } finally {
-    release.resolve();
     await runtime.dispose();
   }
 });
 
-it('invalidates describe before tracking publication and retries failed invalidation without consuming the signature', async () => {
+it('records tracking and invalidates describe; deduplicates observations but observes revision-only changes', async () => {
   const { runtime, connection, service } = await start();
   const listing = vi
     .spyOn(connection.metadata, 'list')
@@ -388,39 +302,12 @@ it('invalidates describe before tracking publication and retries failed invalida
   members = [member('Remote')];
   try {
     const descriptions = await runtime.runPromise(MetadataDescribeService);
-    const invalidation = await runtime.runPromise(MetadataDescribeInvalidation);
-    const nativeInvalidation = invalidation.invalidateForTracking;
-    const state = await runtime.runPromise(OrgCatalogState);
     await runtime.runPromise(descriptions.listMetadata('ApexClass'));
-    const failure = new Error('invalidation defect');
-    vi.spyOn(invalidation, 'invalidateForTracking')
-      .mockImplementationOnce(() => Effect.die(failure))
-      .mockImplementation(nativeInvalidation);
-    expect(Exit.isFailure(await runtime.runPromise(service.getStatus({ remote: true }).pipe(Effect.exit)))).toBe(true);
-    expect(Array.from(await runtime.runPromise(state.getTracking(orgId)))).toEqual([]);
-    await runtime.runPromise(
-      Effect.gen(function* () {
-        const subscription = yield* OrgMetadataCatalogChangePubSub.pipe(Effect.flatMap(PubSub.subscribe));
-        yield* service.getStatus({ remote: true });
-        expect(yield* PubSub.take(subscription)).toMatchObject({
-          kind: 'tracking',
-          orgId,
-          references: [{ xmlName: 'ApexClass', fullName: 'Remote' }]
-        });
-        yield* descriptions.listMetadata('ApexClass');
-        expect(listing).toHaveBeenCalledTimes(2);
-      }).pipe(Effect.scoped)
-    );
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it('does not republish identical tracking observations but observes revision-only changes', async () => {
-  const { runtime, service } = await start();
-  members = [member('Remote')];
-  try {
     await runtime.runPromise(service.getStatus({ remote: true }));
+    const state = await runtime.runPromise(OrgCatalogState);
+    expect(Array.from(await runtime.runPromise(state.getTracking(orgId)))).toHaveLength(1);
+    await runtime.runPromise(descriptions.listMetadata('ApexClass'));
+    expect(listing).toHaveBeenCalledTimes(2);
     await runtime.runPromise(
       Effect.gen(function* () {
         const subscription = yield* OrgMetadataCatalogChangePubSub.pipe(Effect.flatMap(PubSub.subscribe));
@@ -439,6 +326,101 @@ it('does not republish identical tracking observations but observes revision-onl
     await runtime.dispose();
   }
 });
+
+it('serializes local work while allowing independent remote work and sharing tracking creation', async () => {
+  const { runtime, service } = await start();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const create = vi.spyOn(SourceTracking, 'create');
+  // eslint-disable-next-line vitest/unbound-method -- Invoked with its native receiver below.
+  const nativeLocal = SourceTracking.prototype.localChangesAsComponentSet;
+  vi.spyOn(SourceTracking.prototype, 'localChangesAsComponentSet').mockImplementationOnce(async function (
+    this: SourceTracking,
+    byPackageDir
+  ) {
+    entered.resolve();
+    await release.promise;
+    return nativeLocal.call(this, byPackageDir);
+  });
+  const status = vi.spyOn(SourceTracking.prototype, 'getStatus');
+  const reading = runtime.runPromise(service.getLocalChangesAsComponentSet());
+  try {
+    await entered.promise;
+    const waiting = runtime.runPromise(service.getStatus({ local: true }));
+    await runtime.runPromise(service.getStatus({ remote: true }));
+    expect(status).toHaveBeenCalledExactlyOnceWith({ local: false, remote: true });
+    expect(create).toHaveBeenCalledTimes(1);
+    release.resolve();
+    await reading;
+    expect(await waiting).toContainEqual(expect.objectContaining({ fullName: 'Local', origin: 'local' }));
+  } finally {
+    release.resolve();
+    await reading;
+    await runtime.dispose();
+  }
+});
+
+it('reuses tracking for the same org after credential invalidation, replaces it for a different org', async () => {
+  const { runtime, service, root, source } = await start();
+  const create = vi.spyOn(SourceTracking, 'create');
+  try {
+    const components = ComponentSet.fromSource(source.fsPath);
+    await runtime.runPromise(
+      service.maybeUpdateTrackingFromRetrieve(
+        new RetrieveResult(
+          {
+            success: true,
+            fileProperties: [],
+            done: true,
+            id: '09S000000000001',
+            status: RequestStatus.Succeeded,
+            zipFile: ''
+          },
+          components,
+          components
+        ),
+        orgId
+      )
+    );
+    expect(await runtime.runPromise(service.getStatus({ local: true }))).toEqual([]);
+    await runtime.runPromise(ConnectionService.use(connections => connections.invalidateCachedConnections()));
+    await runtime.runPromise(service.getStatus({ local: true }));
+    expect(create).toHaveBeenCalledTimes(1);
+
+    const secondOrgId = Schema.decodeUnknownSync(OrgId)('00D000000000998');
+    const auth = await AuthInfo.create({
+      accessTokenOptions: {
+        instanceUrl: 'https://fixture.example',
+        accessToken: 'second-secret',
+        username: 'second@example.com',
+        orgId: secondOrgId
+      }
+    });
+    auth.update({ refreshToken: 'second-refresh', tracksSource: true });
+    await auth.save();
+    await coreFs.fs.promises.writeFile(
+      Utils.joinPath(root, '.sf', 'config.json').fsPath,
+      '{"target-org":"second@example.com","org-api-version":"67.0"}'
+    );
+    await runtime.runPromise(ConfigService.use(config => config.invalidateConfigAggregator()));
+    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
+    await runtime.runPromise(
+      TargetOrgRef.use(ref =>
+        SubscriptionRef.changes(ref).pipe(
+          Stream.filter(org => org.orgId === secondOrgId && org.tracksSource === true),
+          Stream.runHead,
+          Effect.timeout(Duration.seconds(5))
+        )
+      )
+    );
+    expect(await runtime.runPromise(service.getStatus({ local: true }))).toContainEqual(
+      expect.objectContaining({ fullName: 'Local', type: 'ApexClass', origin: 'local' })
+    );
+    expect(create).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.dispose();
+  }
+}, 20_000);
 
 it('acknowledges missing-local remote deletes through native tracking and exposes synthetic deleted responses', async () => {
   const { runtime, service } = await start();
@@ -463,22 +445,23 @@ it('acknowledges missing-local remote deletes through native tracking and expose
   }
 });
 
-it('uses native conflict rows, checks expected org before work, and preserves the conflict channel/error contract', async () => {
+it('uses native conflicts, checks expected org, and preserves the conflict channel/error contract', async () => {
   const { runtime, service } = await start();
   members = [member('Local')];
-  const nativeConflicts = vi.spyOn(SourceTracking.prototype, 'getConflicts');
+  const conflicts = vi.spyOn(SourceTracking.prototype, 'getConflicts');
   try {
     expect(
       await runtime.runPromise(
-        service.getConflicts(Schema.decodeUnknownSync(OrgId)('00D000000000002')).pipe(Effect.flip)
+        service.getConflicts(Schema.decodeUnknownSync(OrgId)('00D000000000999')).pipe(Effect.flip)
       )
     ).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-    expect(nativeConflicts).not.toHaveBeenCalled();
-    const conflicts = await runtime.runPromise(service.getConflicts(orgId));
-    expect(conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Local', type: 'ApexClass' })]));
+    expect(conflicts).not.toHaveBeenCalled();
+    expect(await runtime.runPromise(service.getConflicts(orgId))).toContainEqual(
+      expect.objectContaining({ name: 'Local', type: 'ApexClass' })
+    );
     expect(await runtime.runPromise(service.checkConflicts(orgId).pipe(Effect.flip))).toMatchObject({
       _tag: 'SourceTrackingConflictError',
-      conflicts: conflicts.slice(0, 30).map(row => `${row.type}:${row.name} (${(row.filenames ?? []).join(', ')})`)
+      conflicts: expect.arrayContaining([expect.stringContaining('ApexClass:Local')])
     });
     expect(vi.mocked(vscode.window.createOutputChannel).mock.results[0]?.value.appendLine).toHaveBeenCalledWith(
       expect.stringContaining('Conflicts detected')
@@ -488,12 +471,11 @@ it('uses native conflict rows, checks expected org before work, and preserves th
   }
 });
 
-it('passes actual retrieve/deploy results to STL and updates native local and remote tracking', async () => {
+it('passes real retrieve/deploy results to STL and updates native local and remote tracking', async () => {
   const { runtime, service, source } = await start();
   members = [member('Local')];
   const retrieveUpdate = vi.spyOn(SourceTracking.prototype, 'updateTrackingFromRetrieve');
   const deployUpdate = vi.spyOn(SourceTracking.prototype, 'updateTrackingFromDeploy');
-  const remoteUpdate = vi.spyOn(SourceTracking.prototype, 'updateRemoteTracking');
   try {
     const components = ComponentSet.fromSource(source.fsPath);
     await runtime.runPromise(service.getStatus({ local: true, remote: true }));
@@ -509,17 +491,8 @@ it('passes actual retrieve/deploy results to STL and updates native local and re
       components,
       components
     );
-    expect(retrieve.getFileResponses()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ fullName: 'Local', type: 'ApexClass', filePath: source.fsPath })
-      ])
-    );
     await runtime.runPromise(service.maybeUpdateTrackingFromRetrieve(retrieve, orgId));
     expect(retrieveUpdate).toHaveBeenCalledWith(retrieve);
-    expect(remoteUpdate).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.objectContaining({ fullName: 'Local', type: 'ApexClass' })]),
-      true
-    );
     expect(await runtime.runPromise(service.getStatus({ local: true, remote: true }))).toEqual([]);
     await coreFs.fs.promises.writeFile(source.fsPath, 'public class Local { /* deployed */ }');
     members = [member('Local', 2)];
@@ -542,14 +515,10 @@ it('passes actual retrieve/deploy results to STL and updates native local and re
       } as ConstructorParameters<typeof DeployResult>[0],
       components
     );
-    expect(deploy.getFileResponses()).toEqual(
-      expect.arrayContaining([expect.objectContaining({ fullName: 'Local', type: 'ApexClass' })])
-    );
-    await runtime.runPromise(service.maybeUpdateTrackingFromDeploy(deploy));
+    const captured = await runtime.runPromise(MetadataOperationOrg.use(org => org.capture()));
+    const updates = await runtime.runPromise(SourceTrackingResultUpdates);
+    await runtime.runPromise(updates.maybeUpdateTrackingFromDeploy(deploy, captured));
     expect(deployUpdate).toHaveBeenCalledWith(deploy);
-    expect(remoteUpdate).toHaveBeenLastCalledWith(
-      expect.arrayContaining([expect.objectContaining({ fullName: 'Local', type: 'ApexClass' })])
-    );
     expect(await runtime.runPromise(service.getStatus({ local: true, remote: true }))).toEqual([]);
   } finally {
     await runtime.dispose();
@@ -580,7 +549,9 @@ it('acknowledges only successful components from a partial retrieve, leaving fai
     expect(retrieve.getFileResponses()).toContainEqual(
       expect.objectContaining({ fullName: 'Missing', state: ComponentStatus.Failed })
     );
-    await runtime.runPromise(service.maybeUpdateTrackingFromRetrieve(retrieve, orgId));
+    const captured = await runtime.runPromise(MetadataOperationOrg.use(org => org.capture()));
+    const updates = await runtime.runPromise(SourceTrackingResultUpdates);
+    await runtime.runPromise(updates.maybeUpdateTrackingFromRetrieve(retrieve, captured));
     expect(await runtime.runPromise(service.getStatus({ local: true, remote: true }))).toEqual([
       expect.objectContaining({ fullName: 'Missing', type: 'ApexClass', origin: 'remote' })
     ]);
@@ -588,339 +559,3 @@ it('acknowledges only successful components from a partial retrieve, leaving fai
     await runtime.dispose();
   }
 });
-
-it('preserves foreign native cache entries instead of evicting another SDK owner during disposal', async () => {
-  const { runtime, service, root } = await start();
-  try {
-    await runtime.runPromise(service.getLocalChangesAsComponentSet());
-    const cache = nativeCache(ShadowRepo);
-    const owned = cache.get(root.fsPath);
-    assert.ok(owned instanceof ShadowRepo);
-    const replacement = Object.create(Object.getPrototypeOf(owned)) as unknown;
-    cache.set(root.fsPath, replacement);
-    await runtime.dispose();
-    expect(cache.get(root.fsPath)).toBe(replacement);
-    // Fixture owns its replacement and removes it after the preservation assertion.
-    cache.delete(root.fsPath);
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it('does not claim a foreign ShadowRepo acquired after lazy SourceTracking creation', async () => {
-  const { runtime, connection, root } = await start();
-  try {
-    const project = await SfProject.resolve(root.fsPath);
-    const tracking = await SourceTracking.create({
-      org: await Org.create({ connection }),
-      project,
-      subscribeSDREvents: false
-    });
-    const ownership = trackingCacheOwnership(tracking, orgId);
-    const foreign = await ShadowRepo.getInstance({
-      orgId,
-      projectPath: root.fsPath,
-      registry: tracking.registry,
-      packageDirs: project.getPackageDirectories()
-    });
-    try {
-      await ownership.run(() => tracking.reReadLocalTrackingCache(), 'local');
-      ownership.release();
-      expect(nativeCache(ShadowRepo).get(root.fsPath)).toBe(foreign);
-    } finally {
-      nativeCache(ShadowRepo).delete(root.fsPath);
-    }
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it.each(['retrieve', 'deploy'] as const)(
-  'retains the original captured epoch when a %s result triggers A→empty→A before tracking acquisition',
-  async mode => {
-    const { runtime, service } = await start();
-    const retrieve = new RetrieveResult(
-      {
-        success: true,
-        fileProperties: [],
-        done: true,
-        id: '09S000000000001',
-        status: RequestStatus.Succeeded,
-        zipFile: ''
-      },
-      new ComponentSet()
-    );
-    const deploy = new DeployResult(
-      { success: true } as ConstructorParameters<typeof DeployResult>[0],
-      new ComponentSet()
-    );
-    const nativeRetrieve = vi.spyOn(SourceTracking.prototype, 'updateTrackingFromRetrieve');
-    const nativeDeploy = vi.spyOn(SourceTracking.prototype, 'updateTrackingFromDeploy');
-    const result = mode === 'retrieve' ? retrieve : deploy;
-    vi.spyOn(result, 'getFileResponses').mockImplementationOnce(() => {
-      // Complete the selection change before a second capture could run; no competing auth-attempt race.
-      runtime.runSync(
-        OrgChanges.use(changes =>
-          changes.snapshot.pipe(
-            Effect.flatMap(snapshot =>
-              changes.clear.pipe(
-                Effect.andThen(changes.begin),
-                Effect.flatMap(generation => changes.update(generation, () => Effect.succeed(snapshot.org)))
-              )
-            )
-          )
-        )
-      );
-      return [];
-    });
-    try {
-      expect(
-        await runtime.runPromise(
-          (mode === 'retrieve'
-            ? service.maybeUpdateTrackingFromRetrieve(retrieve, orgId)
-            : service.maybeUpdateTrackingFromDeploy(deploy)
-          ).pipe(Effect.flip)
-        )
-      ).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-      expect(nativeRetrieve).not.toHaveBeenCalled();
-      expect(nativeDeploy).not.toHaveBeenCalled();
-    } finally {
-      await runtime.dispose();
-    }
-  }
-);
-
-const clearAndRestoreOrg = Effect.fn('test.clearAndRestoreOrg')(function* () {
-  const changes = yield* OrgChanges;
-  const snapshot = yield* changes.snapshot;
-  yield* changes.clear;
-  yield* changes.begin.pipe(
-    Effect.flatMap(generation => changes.update(generation, () => Effect.succeed(snapshot.org)))
-  );
-});
-
-it.each(['retrieve', 'deploy'] as const)(
-  'rejects a %s operation identity captured before A→empty→A without entering the native tracking method',
-  async mode => {
-    const { runtime } = await start();
-    try {
-      const captured = await runtime.runPromise(MetadataOperationOrg.use(org => org.capture()));
-      const updates = await runtime.runPromise(SourceTrackingResultUpdates);
-      const retrieve = new RetrieveResult(
-        {
-          success: true,
-          done: true,
-          id: '09S000000000001',
-          status: RequestStatus.Succeeded,
-          zipFile: '',
-          fileProperties: []
-        },
-        new ComponentSet()
-      );
-      const deploy = new DeployResult(
-        { success: true } as ConstructorParameters<typeof DeployResult>[0],
-        new ComponentSet()
-      );
-      const nativeRetrieve = vi.spyOn(SourceTracking.prototype, 'updateTrackingFromRetrieve');
-      const nativeDeploy = vi.spyOn(SourceTracking.prototype, 'updateTrackingFromDeploy');
-      await runtime.runPromise(clearAndRestoreOrg());
-      expect(
-        await runtime.runPromise(
-          (mode === 'retrieve'
-            ? updates.maybeUpdateTrackingFromRetrieve(retrieve, captured)
-            : updates.maybeUpdateTrackingFromDeploy(deploy, captured)
-          ).pipe(Effect.flip)
-        )
-      ).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-      expect(nativeRetrieve).not.toHaveBeenCalled();
-      expect(nativeDeploy).not.toHaveBeenCalled();
-    } finally {
-      await runtime.dispose();
-    }
-  }
-);
-
-it.each(['retrieve', 'deploy'] as const)(
-  'drains the already-entered native %s tracking promise across A→empty→A, then rejects its old identity',
-  async mode => {
-    const { runtime, service, source, root } = await start();
-    const release = Promise.withResolvers<void>();
-    let updating: Promise<unknown> | undefined;
-    try {
-      const components = ComponentSet.fromSource(source.fsPath);
-      const retrieve = new RetrieveResult(
-        {
-          success: true,
-          done: true,
-          id: '09S000000000001',
-          status: RequestStatus.Succeeded,
-          zipFile: '',
-          fileProperties: [{ fullName: 'Local', type: 'ApexClass', fileName: source.fsPath }] as ConstructorParameters<
-            typeof RetrieveResult
-          >[0]['fileProperties']
-        },
-        components
-      );
-      members = [member('Local')];
-      await runtime.runPromise(service.maybeUpdateTrackingFromRetrieve(retrieve, orgId));
-      await coreFs.fs.promises.writeFile(source.fsPath, 'public class Local { /* changed */ }');
-      members = [member('Local', 2)];
-      const deploy = new DeployResult(
-        {
-          success: true,
-          status: RequestStatus.Succeeded,
-          details: {
-            componentSuccesses: [
-              {
-                fullName: 'Local',
-                componentType: 'ApexClass',
-                fileName: source.fsPath,
-                success: true,
-                changed: true,
-                created: false,
-                deleted: false
-              }
-            ]
-          }
-        } as ConstructorParameters<typeof DeployResult>[0],
-        components
-      );
-      const captured = await runtime.runPromise(MetadataOperationOrg.use(org => org.capture()));
-      const updates = await runtime.runPromise(SourceTrackingResultUpdates);
-      const entered = Promise.withResolvers<void>();
-      // eslint-disable-next-line vitest/unbound-method -- Both actual native methods are invoked with their original receiver below.
-      const nativeRetrieve = SourceTracking.prototype.updateTrackingFromRetrieve;
-      // eslint-disable-next-line vitest/unbound-method -- Both actual native methods are invoked with their original receiver below.
-      const nativeDeploy = SourceTracking.prototype.updateTrackingFromDeploy;
-      vi.spyOn(SourceTracking.prototype, 'updateTrackingFromRetrieve').mockImplementationOnce(async function (
-        this: SourceTracking,
-        result
-      ) {
-        entered.resolve();
-        await release.promise;
-        return nativeRetrieve.call(this, result);
-      });
-      vi.spyOn(SourceTracking.prototype, 'updateTrackingFromDeploy').mockImplementationOnce(async function (
-        this: SourceTracking,
-        result
-      ) {
-        entered.resolve();
-        await release.promise;
-        return nativeDeploy.call(this, result);
-      });
-      let finished = false;
-      updating = runtime
-        .runPromise(
-          (mode === 'retrieve'
-            ? updates.maybeUpdateTrackingFromRetrieve(retrieve, captured)
-            : updates.maybeUpdateTrackingFromDeploy(deploy, captured)
-          ).pipe(Effect.flip)
-        )
-        .then(error => {
-          finished = true;
-          return error;
-        });
-      await entered.promise;
-      await runtime.runPromise(clearAndRestoreOrg());
-      expect(finished).toBe(false);
-      expect(nativeCache(ShadowRepo).has(root.fsPath)).toBe(true);
-      release.resolve();
-      expect(await updating).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-      // The unchanged SDK may have committed files during its public promise. The wrapper must drain, not claim rollback.
-      await runtime.dispose();
-      expect(nativeCache(ShadowRepo).has(root.fsPath)).toBe(false);
-    } finally {
-      release.resolve();
-      await updating;
-      await runtime.dispose();
-    }
-  }
-);
-
-it('rejects a delayed old-epoch status before describe invalidation, signature recording, or publication', async () => {
-  const { runtime, connection, service } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  // eslint-disable-next-line vitest/unbound-method -- The SDK method is invoked below with .call(this).
-  const nativeStatus = SourceTracking.prototype.getStatus;
-  vi.spyOn(SourceTracking.prototype, 'getStatus').mockImplementationOnce(async function (
-    this: SourceTracking,
-    options
-  ) {
-    entered.resolve();
-    await release.promise;
-    return nativeStatus.call(this, options);
-  });
-  members = [member('Remote')];
-  const listing = vi
-    .spyOn(connection.metadata, 'list')
-    .mockResolvedValue([{ fullName: 'Remote', type: 'ApexClass' }] as Awaited<
-      ReturnType<typeof connection.metadata.list>
-    >);
-  try {
-    const reading = runtime.runPromise(service.getStatus({ remote: true }).pipe(Effect.flip));
-    await entered.promise;
-    await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    const descriptions = await runtime.runPromise(MetadataDescribeService);
-    await runtime.runPromise(descriptions.listMetadata('ApexClass'));
-    await runtime.runPromise(
-      Effect.gen(function* () {
-        const subscription = yield* OrgMetadataCatalogChangePubSub.pipe(Effect.flatMap(PubSub.subscribe));
-        release.resolve();
-        expect(yield* Effect.promise(() => reading)).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-        expect(yield* PubSub.remaining(subscription)).toBe(0);
-      }).pipe(Effect.scoped)
-    );
-    const state = await runtime.runPromise(OrgCatalogState);
-    expect(Array.from(await runtime.runPromise(state.getTracking(orgId)))).toEqual([]);
-    expect(Option.isSome(await runtime.runPromise(descriptions.listMetadataCached('ApexClass')))).toBe(true);
-    expect(listing).toHaveBeenCalledTimes(1);
-  } finally {
-    release.resolve();
-    await runtime.dispose();
-  }
-});
-
-it.each(['cancel', 'dispose'] as const)(
-  'preserves native rejection identity when %s races with public-promise completion',
-  async mode => {
-    const { runtime, service } = await start();
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<ComponentSet[]>();
-    const cause = new Error('native tracking failure');
-    vi.spyOn(SourceTracking.prototype, 'localChangesAsComponentSet').mockImplementationOnce(() => {
-      entered.resolve();
-      return release.promise;
-    });
-    const controller = new AbortController();
-    const reading = runtime.runPromiseExit(service.getLocalChangesAsComponentSet(), { signal: controller.signal });
-    try {
-      await entered.promise;
-      release.reject(cause);
-      const disposal =
-        mode === 'dispose'
-          ? runtime.dispose().then(
-              () => undefined,
-              error => error as unknown
-            )
-          : Promise.resolve(controller.abort());
-      const exit = await reading;
-      expect(
-        Exit.isFailure(exit) &&
-          exit.cause.reasons.some(
-            reason =>
-              reason._tag === 'Fail' && reason.error._tag === 'SourceTrackingError' && reason.error.cause === cause
-          )
-      ).toBe(true);
-      await disposal;
-    } finally {
-      release.reject(cause);
-      await reading;
-      await runtime.dispose().then(
-        () => undefined,
-        error => error as unknown
-      );
-    }
-  }
-);

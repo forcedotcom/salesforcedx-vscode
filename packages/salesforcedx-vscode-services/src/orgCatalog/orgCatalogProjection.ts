@@ -4,23 +4,36 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+
 import type { ListedMetadataComponent, TypeInventory } from './orgCatalogInternalTypes.js';
 import {
-  documentUri,
-  isOrgMetadataComponentReference,
-  type ArtifactNamespace,
   type OrgId,
-  type OrgMetadataCatalogInternalEntry
+  type OrgMetadataCatalogInternalEntry as OrgMetadataCatalogEntry,
+  type ArtifactNamespace,
+  documentUri,
+  OrgMetadataComponentReference
 } from '@salesforce/vscode-services/v2';
+
 import * as Arr from 'effect/Array';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
-import type { URI } from 'vscode-uri';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import { type URI } from 'vscode-uri';
 import { componentIdentity, findInventoryComponent } from './orgCatalogKeys.js';
 
-export const mergeInventory = Effect.fn('OrgCatalogProjection.mergeInventory')(function* (input: {
+export const mergeInventory = Effect.fn('mergeInventory')(function* ({
+  orgId,
+  xmlName,
+  orgComponents,
+  workspaceUris,
+  workspacePresenceAvailable = true,
+  workspaceNamespace = null,
+  observedAt
+}: {
   readonly orgId: OrgId;
   readonly xmlName: string;
   readonly orgComponents: readonly ListedMetadataComponent[];
@@ -29,28 +42,19 @@ export const mergeInventory = Effect.fn('OrgCatalogProjection.mergeInventory')(f
   readonly workspaceNamespace?: ArtifactNamespace;
   readonly observedAt: string;
 }) {
-  const {
-    orgId,
-    xmlName,
-    orgComponents,
-    workspaceUris,
-    workspacePresenceAvailable = true,
-    workspaceNamespace = null,
-    observedAt
-  } = input;
-  const uri = (fullName: string) => documentUri({ orgId, xmlName, fullName: fullName || '__type__' });
+  const componentDocumentUri = (fullName: string) => documentUri({ orgId, xmlName, fullName: fullName || '__type__' });
   const orgInventory = yield* Effect.forEach(orgComponents, component =>
-    uri(component.fullName).pipe(
+    componentDocumentUri(component.fullName).pipe(
       Effect.map(
-        document =>
+        uri =>
           [
             componentIdentity({ xmlName, fullName: component.fullName }, component.namespacePrefix ?? null),
             {
               orgId,
               observedAt,
-              provenance: 'metadata-api',
+              provenance: component.provenance ?? ('metadata-api' as const),
               reference: { xmlName, fullName: component.fullName },
-              documentUri: document,
+              documentUri: uri,
               name: component.fullName.split('/').at(-1) ?? component.fullName,
               kind: 'component',
               namespacePrefix: component.namespacePrefix,
@@ -62,30 +66,32 @@ export const mergeInventory = Effect.fn('OrgCatalogProjection.mergeInventory')(f
               inOrg: true,
               inWorkspace: false,
               ...(workspacePresenceAvailable ? {} : { workspacePresenceAvailable: false })
-            } satisfies OrgMetadataCatalogInternalEntry
+            } satisfies OrgMetadataCatalogEntry
           ] as const
       )
     )
   ).pipe(Effect.map(HashMap.fromIterable));
-  const workspaceObservedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
   return yield* Effect.forEach(HashMap.toEntries(workspaceUris), ([fullName, workspaceUri]) => {
     const reference = { xmlName, fullName };
     const key = componentIdentity(reference, workspaceNamespace);
     const existing = Option.getOrUndefined(HashMap.get(orgInventory, key));
-    return (existing ? Effect.succeed(existing.documentUri) : uri(fullName)).pipe(
-      Effect.map(
-        document =>
+    return (existing ? Effect.succeed(existing.documentUri) : componentDocumentUri(fullName)).pipe(
+      Effect.zipWith(
+        DateTime.now,
+        (uri, now) =>
           [
             key,
             {
               orgId,
-              observedAt: existing?.observedAt ?? workspaceObservedAt,
-              provenance: existing ? 'metadata-api+workspace' : 'workspace',
+              observedAt: existing?.observedAt ?? DateTime.formatIso(now),
+              provenance: existing ? ('metadata-api+workspace' as const) : ('workspace' as const),
               reference:
-                existing && isOrgMetadataComponentReference(existing.reference) ? existing.reference : reference,
-              documentUri: document,
+                existing && Schema.is(OrgMetadataComponentReference)(existing.reference)
+                  ? existing.reference
+                  : reference,
+              documentUri: uri,
               name: existing?.name ?? fullName.split('/').at(-1) ?? fullName,
-              kind: 'component',
+              kind: 'component' as const,
               namespacePrefix: existing?.namespacePrefix ?? workspaceNamespace ?? undefined,
               manageableState: existing?.manageableState,
               fileName: existing?.fileName,
@@ -95,68 +101,77 @@ export const mergeInventory = Effect.fn('OrgCatalogProjection.mergeInventory')(f
               inOrg: existing?.inOrg ?? false,
               inWorkspace: true,
               workspaceUri
-            } satisfies OrgMetadataCatalogInternalEntry
+            } satisfies OrgMetadataCatalogEntry
           ] as const
       )
     );
   }).pipe(
     Effect.map(HashMap.fromIterable),
-    Effect.map(workspace => HashMap.union(orgInventory, workspace))
+    Effect.map(workspaceInventory => HashMap.union(orgInventory, workspaceInventory))
   );
 });
 
-export const projectChildren = Effect.fn('OrgCatalogProjection.projectChildren')(function* (
+export const projectChildren = Effect.fn('projectChildren')(function* (
   orgId: OrgId,
   xmlName: string,
   parentFullName: string | undefined,
   inventory: TypeInventory
 ) {
   const prefix = parentFullName ? `${parentFullName}/` : '';
-  const fullNames = [
-    ...HashMap.toValues(inventory.components).flatMap(component =>
-      isOrgMetadataComponentReference(component.reference) ? [component.reference.fullName] : []
+  const inventoryFullNames = pipe(
+    HashMap.toValues(inventory.components),
+    Arr.filterMap(component =>
+      Schema.is(OrgMetadataComponentReference)(component.reference)
+        ? Result.succeed(component.reference.fullName)
+        : Result.fail(undefined)
     ),
-    ...HashMap.keys(inventory.folders)
-  ];
-  const names = Arr.dedupe(
-    fullNames.flatMap(fullName => {
-      const name = fullName.startsWith(prefix) ? fullName.slice(prefix.length).split('/')[0] : undefined;
-      return name ? [name] : [];
-    })
+    Arr.appendAll(HashMap.keys(inventory.folders))
   );
-  return yield* Effect.forEach(
-    names,
-    name =>
-      Effect.gen(function* () {
-        const fullName = `${prefix}${name}`;
-        const component = findInventoryComponent(inventory.components, { xmlName, fullName });
-        const folder = Option.getOrUndefined(HashMap.get(inventory.folders, fullName));
-        if (!folder && !fullNames.some(candidate => candidate.startsWith(`${fullName}/`)) && component)
-          return { ...component, name };
-        const descendants = HashMap.toValues(inventory.components).filter(
-          entry =>
-            isOrgMetadataComponentReference(entry.reference) && entry.reference.fullName.startsWith(`${fullName}/`)
-        );
-        const inOrg = folder !== undefined || descendants.some(entry => entry.inOrg);
-        const inWorkspace = descendants.some(entry => entry.inWorkspace);
-        return {
-          orgId,
-          observedAt: inventory.observedAt,
-          provenance: inOrg ? (inWorkspace ? 'metadata-api+workspace' : 'metadata-api') : 'workspace',
-          reference: { xmlName, fullName },
-          documentUri: yield* documentUri({ orgId, xmlName, fullName: fullName || '__type__' }),
-          name,
-          kind: 'folder',
-          namespacePrefix: folder?.namespacePrefix,
-          manageableState: folder?.manageableState,
-          lastModifiedByName: folder?.lastModifiedByName,
-          lastModifiedDate: folder?.lastModifiedDate,
-          remoteLastModifiedDate: folder?.lastModifiedDate,
-          inOrg,
-          inWorkspace,
-          ...(inventory.workspacePresenceAvailable === false ? { workspacePresenceAvailable: false } : {})
-        } satisfies OrgMetadataCatalogInternalEntry;
-      }),
-    { concurrency: 'unbounded' }
-  ).pipe(Effect.map(children => children.toSorted((left, right) => left.name.localeCompare(right.name))));
+  return yield* pipe(
+    inventoryFullNames,
+    Arr.filterMap(fullName => {
+      const name = fullName.startsWith(prefix) ? fullName.slice(prefix.length).split('/')[0] : undefined;
+      return name ? Result.succeed(name) : Result.fail(undefined);
+    }),
+    Arr.dedupe,
+    Effect.forEach(
+      name =>
+        Effect.gen(function* () {
+          const fullName = `${prefix}${name}`;
+          const component = findInventoryComponent(inventory.components, { xmlName, fullName });
+          const folder = Option.getOrUndefined(HashMap.get(inventory.folders, fullName));
+          if (!folder && !inventoryFullNames.some(candidate => candidate.startsWith(`${fullName}/`)) && component)
+            return { ...component, name };
+          const descendants = HashMap.toValues(inventory.components).filter(
+            entry =>
+              Schema.is(OrgMetadataComponentReference)(entry.reference) &&
+              entry.reference.fullName.startsWith(`${fullName}/`)
+          );
+          return {
+            orgId,
+            observedAt: inventory.observedAt,
+            provenance:
+              folder !== undefined || descendants.some(entry => entry.inOrg)
+                ? descendants.some(entry => entry.inWorkspace)
+                  ? ('metadata-api+workspace' as const)
+                  : ('metadata-api' as const)
+                : ('workspace' as const),
+            reference: { xmlName, fullName },
+            documentUri: yield* documentUri({ orgId, xmlName, fullName: fullName || '__type__' }),
+            name,
+            kind: 'folder' as const,
+            namespacePrefix: folder?.namespacePrefix,
+            manageableState: folder?.manageableState,
+            lastModifiedByName: folder?.lastModifiedByName,
+            lastModifiedDate: folder?.lastModifiedDate,
+            remoteLastModifiedDate: folder?.lastModifiedDate,
+            inOrg: folder !== undefined || descendants.some(entry => entry.inOrg),
+            inWorkspace: descendants.some(entry => entry.inWorkspace),
+            ...(inventory.workspacePresenceAvailable === false ? { workspacePresenceAvailable: false } : {})
+          };
+        }),
+      { concurrency: 'unbounded' }
+    ),
+    Effect.map(children => children.toSorted((left, right) => left.name.localeCompare(right.name)))
+  );
 });

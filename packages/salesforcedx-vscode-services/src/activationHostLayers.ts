@@ -42,6 +42,7 @@ export const makeActivationHostLayers = (context: ExtensionContext) => {
   const catalogMessages = Layer.succeed(
     OrgCatalogMessages,
     OrgCatalogMessages.of({
+      documentOpenFailed: description => nls.localize('org_metadata_catalog_document_open_failed', description),
       workspaceMissingContent: (type, metaXml, content) =>
         nls.localize('org_metadata_catalog_workspace_presence_missing_content', type, metaXml, content),
       workspaceScanFailed: (type, description) =>

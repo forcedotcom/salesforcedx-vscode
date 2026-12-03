@@ -55,6 +55,5 @@ export const seedTelemetryIdentities = Effect.fn('seedTelemetryIdentities')(func
   }
 
   const changes = yield* OrgChanges;
-  const generation = yield* changes.begin;
-  yield* changes.update(generation, current => Effect.succeed({ ...current.org, cliId, webUserId }));
+  yield* changes.update(current => Effect.succeed({ ...current, cliId, webUserId }));
 });

@@ -19,7 +19,6 @@ import * as Layer from 'effect/Layer';
 import { isNull } from 'effect/Predicate';
 import * as vscode from 'vscode';
 import type { URI } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 
 const diagnosticMessage = (message: string | null) =>
   isNull(message) || message === '' ? 'Unexpected error during anonymous Apex execution' : message;
@@ -77,7 +76,6 @@ export const ExecuteAnonymousServiceLayer = Layer.effect(
   ExecuteAnonymousService,
   Effect.gen(function* () {
     const connections = yield* ConnectionService;
-    const operations = yield* ServiceOperations;
     const diagnostics = yield* Effect.acquireRelease(
       Effect.sync(() => vscode.languages.createDiagnosticCollection('apex-anon-errors')),
       collection =>
@@ -86,7 +84,6 @@ export const ExecuteAnonymousServiceLayer = Layer.effect(
         })
     );
     // Reject/drain consumer-owned calls before disposing their diagnostic collection.
-    yield* Effect.addFinalizer(() => operations.close);
     const setDiagnostics = (result: ExecuteAnonymousResult, uri: URI, selectionStartLine?: number) => {
       diagnostics.delete(uri);
       if (result.success) return;
@@ -104,12 +101,8 @@ export const ExecuteAnonymousServiceLayer = Layer.effect(
       ]);
     };
     return ExecuteAnonymousService.of({
-      executeAndRetrieveLog: Effect.fn('ExecuteAnonymousService.executeAndRetrieveLog')(
-        (code: string) =>
-          connections
-            .getConnection()
-            .pipe(Effect.flatMap(connection => executeAnonymousWithConnection(connection, code))),
-        operations.run
+      executeAndRetrieveLog: Effect.fn('ExecuteAnonymousService.executeAndRetrieveLog')((code: string) =>
+        connections.getConnection().pipe(Effect.flatMap(connection => executeAnonymousWithConnection(connection, code)))
       ),
       reportExecResult: Effect.fn('ExecuteAnonymousService.reportExecResult')(function* (
         result: ExecuteAnonymousResult,
@@ -129,10 +122,10 @@ export const ExecuteAnonymousServiceLayer = Layer.effect(
         if (logBody) yield* channel.appendToChannel(logBody);
         yield* channel.getChannel.pipe(Effect.tap(output => Effect.sync(() => output.show())));
         yield* Effect.sync(() => setDiagnostics(result, documentUri, selectionStartLine));
-      }, operations.run),
+      }),
       clearDiagnostics: Effect.fn('ExecuteAnonymousService.clearDiagnostics', {
         attributes: { telemetryIgnore: true }
-      })((uri: URI) => Effect.sync(() => diagnostics.delete(uri)), operations.run)
+      })((uri: URI) => Effect.sync(() => diagnostics.delete(uri)))
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

@@ -19,6 +19,7 @@ import { OrgChanges, orgLayers } from '../../../src/core/defaultOrgRef';
 import * as appInsights from '../../../src/observability/appInsights';
 import { redactingConsoleLoggerLayer } from '../../../src/observability/redactingConsoleLogger';
 import { NodeSdkLayerFor } from '../../../src/observability/spansNode';
+import { WebSdkLayerFor } from '../../../src/observability/spansWeb';
 import type * as LocalTracing from '../../../src/observability/localTracing';
 import { getSpanCreationIdentity } from '../../../src/observability/spanTransformProcessor';
 import { ServicesSdkLayer } from '../../../src/observability/spans';
@@ -74,6 +75,46 @@ vi.mock('../../../src/observability/otlpFileLogExporterNode', () => ({
     };
   })
 }));
+vi.mock('../../../src/observability/otlpFileSpanExporterWeb', () => ({
+  // eslint-disable-next-line prefer-arrow/prefer-arrow-functions -- The SDK calls this mock with new; arrows are not constructors.
+  OtlpFileSpanExporterWeb: vi.fn(function () {
+    return {
+      export: (spans: ReadableSpan[], callback: (result: { code: number }) => void) => {
+        exportedSpans.push(...spans);
+        callback({ code: 0 });
+      },
+      shutdown: () => Promise.resolve()
+    };
+  })
+}));
+
+it.each([
+  ['node', NodeSdkLayerFor],
+  ['web', WebSdkLayerFor]
+] as const)('flushes queued %s SDK spans through the V4 Flusher before disposal', async (_platform, sdkLayerFor) => {
+  vi.spyOn(appInsights, 'isProductionTelemetryExportEnabled').mockReturnValue(false);
+  const owner = ManagedRuntime.make(orgLayers);
+  const ref = await owner.runPromise(TargetOrgRef);
+  const sdk = ManagedRuntime.make(
+    sdkLayerFor({ extensionName: 'explicit-flush', extensionVersion: '1.0.0' }).pipe(
+      Layer.provide(Layer.succeed(TargetOrgRef, ref))
+    )
+  );
+  try {
+    await sdk.runPromise(Effect.void.pipe(Effect.withSpan('queued.command')));
+    expect(exportedSpans).toHaveLength(0);
+    await sdk.runPromise(OtlpExporter.Flusher.use(flusher => flusher.flush));
+    expect(
+      exportedSpans
+        .filter(span => span.name === 'queued.command')
+        .map(span => span.resource.attributes['extension.name'])
+    ).toEqual(['explicit-flush']);
+  } finally {
+    await sdk.dispose();
+    await owner.dispose();
+    vi.restoreAllMocks();
+  }
+});
 
 it('uses one authoritative org ref before runtime publication, freezes span identity and retains per-extension SDK/console loggers', async () => {
   const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -84,12 +125,7 @@ it('uses one authoritative org ref before runtime publication, freezes span iden
   const orgA = Schema.decodeUnknownSync(OrgId)('00D000000000001');
   const orgB = Schema.decodeUnknownSync(OrgId)('00D000000000002');
   const cliId = Schema.decodeUnknownSync(CliId)('00000000-0000-4000-8000-000000000001');
-  const updateOrg = (orgId: typeof orgA) =>
-    changes.begin.pipe(
-      Effect.flatMap(generation =>
-        changes.update(generation, () => Effect.succeed({ orgId, cliId, instanceName: 'NA1' }))
-      )
-    );
+  const updateOrg = (orgId: typeof orgA) => changes.update(() => Effect.succeed({ orgId, cliId, instanceName: 'NA1' }));
   const sdkFor = (extensionName: string) =>
     ManagedRuntime.make(
       NodeSdkLayerFor({ extensionName, extensionVersion: '1.0.0' }).pipe(

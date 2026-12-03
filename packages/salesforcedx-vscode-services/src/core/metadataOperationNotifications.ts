@@ -7,7 +7,6 @@
 import type { MetadataOperationOrgSnapshot } from './metadataOperationOrg.js';
 import type { DeployResult, RetrieveResult } from '@salesforce/source-deploy-retrieve';
 import {
-  InactiveOrgOperationError,
   MetadataChangeNotificationService,
   dedupeMetadataChanges,
   isSDRSuccess,
@@ -21,10 +20,7 @@ import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import { OrgCatalogState } from '../orgCatalog/orgCatalogState.js';
 import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { toUri } from '../vscode/uriUtils.js';
-import { ConnectionHost } from './connectionHost.js';
-import { OrgChanges } from './defaultOrgRef.js';
 import { MetadataDescribeInvalidation } from './metadataDescribeService.js';
 
 const makeMetadataOperationNotifications = Effect.gen(function* () {
@@ -32,9 +28,6 @@ const makeMetadataOperationNotifications = Effect.gen(function* () {
   const descriptions = yield* MetadataDescribeInvalidation;
   const recorder = yield* OrgMetadataCatalogRecorder;
   const state = yield* OrgCatalogState;
-  const orgChanges = yield* OrgChanges;
-  const host = yield* ConnectionHost;
-  const operations = yield* ServiceOperations;
   const publish = Effect.fn('MetadataOperationNotifications.publish')(function* (
     result: Pick<DeployResult | RetrieveResult, 'getFileResponses'>,
     org: MetadataOperationOrgSnapshot,
@@ -62,27 +55,18 @@ const makeMetadataOperationNotifications = Effect.gen(function* () {
       completedAt: yield* DateTime.now.pipe(Effect.map(DateTime.formatIso)),
       changes
     };
-    const changedError = new InactiveOrgOperationError({
-      expectedOrgId: org.orgId,
-      message: host.messages.orgChanged(org.orgId)
-    });
-    if (operation === 'retrieve')
-      yield* state.withOrgInvalidation(org.orgId, 'workspace', invalidate =>
-        orgChanges.commitIfCurrent(org.orgGeneration, changedError, invalidate)
-      );
-    // These services own their permits/commits. Never put either call under an outer org commit.
+    if (operation === 'retrieve') yield* state.invalidateWorkspaceInventories(org.orgId);
     yield* descriptions.invalidateForTracking(
       org.orgId,
-      org.orgGeneration,
       changes.map(change => ({
         xmlName: change.metadataType,
         fullName: change.fullName
       }))
     );
-    yield* recorder.recordOperation(event, org.orgGeneration);
-    yield* orgChanges.commitIfCurrent(org.orgGeneration, changedError, notifications.publishOperation(event));
-  }, operations.run);
-  yield* Effect.addFinalizer(() => operations.close);
+    yield* recorder.recordOperation(event);
+    yield* notifications.publishOperation(event);
+  });
+
   return { publish };
 });
 
@@ -94,4 +78,4 @@ export class MetadataOperationNotifications extends Context.Service<
 export const MetadataOperationNotificationsLayer = Layer.effect(
   MetadataOperationNotifications,
   makeMetadataOperationNotifications
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

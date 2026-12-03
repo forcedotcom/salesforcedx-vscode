@@ -353,7 +353,6 @@ try {
       assert.equal(project.inPackageDirectories, true);
       assert.equal(project.outsideError, 'NotInPackageDirectoryError');
       assert.deepEqual(project.outsideUris, project.expectedOutsideUris);
-      assert.equal(project.closedAdmission, true);
       assert.equal(project.createdChannels, 1);
       assert.equal(project.disposedChannels, 1);
       console.log(`PASS actual packed ${platform}-target native project/registry/ComponentSet discovery and teardown`);
@@ -547,7 +546,6 @@ try {
       assert.equal(catalog.unchangedSource, 'public class Local { /* unchanged */ }');
       assert.equal(catalog.active, 0);
       assert(!catalog.staging.some(name => name.endsWith('.__staging__')));
-      assert.equal(catalog.closedAdmission, true);
       assert.equal(catalog.createdChannels, 1);
       assert.equal(catalog.disposedChannels, 1);
       assert.equal(catalog.progressListeners, 6);

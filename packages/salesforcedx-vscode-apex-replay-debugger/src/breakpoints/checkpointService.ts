@@ -30,7 +30,6 @@ import {
   MAX_ALLOWED_CHECKPOINTS
 } from '../debuggerConstants';
 import { nls } from '../messages';
-import { getRuntime } from '../services/runtime';
 import { type ProgressOnlyCommandKey } from '../utils/notificationMode';
 
 const COMMAND: ProgressOnlyCommandKey = 'Update Checkpoints in Org';
@@ -629,6 +628,7 @@ const createCheckpoints = Effect.fn('createCheckpoints')(function* () {
 
   // The status message isn't changing, localize it once and reuse it in the progress report.
   const localizedProgressMessage = nls.localize('sf_update_checkpoints_in_org');
+  const prompt = yield* (yield* (yield* ExtensionProviderService).getServicesApi).v2.services.PromptService;
   const progressLocation = yield* (yield* ExtensionProviderService).getServicesApi.pipe(
     Effect.flatMap(api => api.v2.services.NotificationModeService),
     Effect.flatMap(notificationMode => notificationMode.getProgressLocation(COMMAND))
@@ -636,20 +636,12 @@ const createCheckpoints = Effect.fn('createCheckpoints')(function* () {
 
   const succeeded = yield* Effect.andThen(
     Effect.sync(() => writeToDebuggerOutputWindow(`${nls.localize('long_command_start')} ${localizedProgressMessage}`)),
-    Effect.promise(() =>
-      // eslint-disable-next-line local/no-vscode-with-progress -- Checkpoint upload is non-cancellable but reports per-step status.
-      vscode.window.withProgress(
-        {
-          location: progressLocation,
-          title: localizedProgressMessage,
-          cancellable: false
-        },
-        (progress, _token) =>
-          getRuntime().runPromise(
-            uploadCheckpoints(progress, localizedProgressMessage).pipe(
-              Effect.catchTag('CheckpointOperationError', error => reportCheckpointError(error).pipe(Effect.as(false)))
-            )
-          )
+    prompt.withProgressReporting(localizedProgressMessage, {
+      location: progressLocation,
+      cancellable: false
+    })(progress =>
+      uploadCheckpoints(progress, localizedProgressMessage).pipe(
+        Effect.catchTag('CheckpointOperationError', error => reportCheckpointError(error).pipe(Effect.as(false)))
       )
     )
   ).pipe(

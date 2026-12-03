@@ -7,14 +7,12 @@
 import { Config, OrgConfigProperties, SfConfigProperties } from '@salesforce/core';
 import type * as SalesforceCore from '@salesforce/core';
 import { ConfigAggregator } from '@salesforce/core/configAggregator';
-import { CliId, ConfigService, TargetOrgRef, type DefaultOrgInfo } from '@salesforce/vscode-services/v2';
+import { CliId, ConfigService, TargetOrgRef } from '@salesforce/vscode-services/v2';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Duration from 'effect/Duration';
-import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import * as PubSub from 'effect/PubSub';
 import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as Tracer from 'effect/Tracer';
@@ -22,7 +20,7 @@ import * as TestClock from 'effect/testing/TestClock';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { ConfigServiceLayer } from '../../../src/core/configService.js';
-import { OrgChanges, OrgChangesLayer, orgLayers } from '../../../src/core/defaultOrgRef.js';
+import { orgLayers } from '../../../src/core/defaultOrgRef.js';
 import { WorkspaceServiceLayer } from '../../../src/vscode/workspaceService.js';
 
 vi.mock('@salesforce/core', async () => ({
@@ -185,22 +183,6 @@ it('writes before invalidating and preserves CLI/web identity when clearing org 
   }
 });
 
-it('does not hang startup when the supplied org-state subscription is already closed', async () => {
-  const ref = await Effect.runPromise(SubscriptionRef.make<DefaultOrgInfo>({}));
-  await Effect.runPromise(PubSub.shutdown(ref.pubsub));
-  const layer = ConfigServiceLayer.pipe(
-    Layer.provide(
-      Layer.mergeAll(WorkspaceServiceLayer, OrgChangesLayer.pipe(Layer.provideMerge(Layer.succeed(TargetOrgRef, ref))))
-    )
-  );
-  const exit = await Effect.runPromiseExit(
-    Effect.void.pipe(Effect.provide(layer), Effect.timeout(Duration.millis(200)))
-  );
-  expect(Exit.isFailure(exit)).toBe(true);
-  if (Exit.isFailure(exit)) expect(exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
-  expect(ConfigAggregator.create).not.toHaveBeenCalled();
-});
-
 it('keeps cache entries until the existing 30-minute TTL expires', async () => {
   vi.stubEnv('ESBUILD_PLATFORM', 'web');
   await Effect.runPromise(
@@ -215,35 +197,4 @@ it('keeps cache entries until the existing 30-minute TTL expires', async () => {
       expect(ConfigAggregator.create).toHaveBeenCalledTimes(2);
     }).pipe(Effect.provide(configGraph), Effect.provide(TestClock.layer()))
   );
-});
-
-it('does not let a delayed unset clear a newer acknowledged selection', async () => {
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  write.mockImplementationOnce(async () => {
-    entered.resolve();
-    await release.promise;
-  });
-  const runtime = ManagedRuntime.make(configGraph);
-  try {
-    const clearing = runtime.runPromise(ConfigService.use(service => service.unsetTargetOrg()));
-    await entered.promise;
-    await runtime.runPromise(
-      OrgChanges.use(changes =>
-        changes.begin.pipe(
-          Effect.flatMap(generation =>
-            changes.update(generation, () => Effect.succeed({ username: 'newer-selection' }))
-          )
-        )
-      )
-    );
-    release.resolve();
-    await clearing;
-    expect((await runtime.runPromise(OrgChanges.use(changes => changes.snapshot))).org.username).toBe(
-      'newer-selection'
-    );
-  } finally {
-    release.resolve();
-    await runtime.dispose();
-  }
 });

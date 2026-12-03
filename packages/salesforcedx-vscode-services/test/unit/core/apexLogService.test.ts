@@ -14,7 +14,6 @@ import {
   type QueryOptions
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Schema from 'effect/Schema';
@@ -212,19 +211,8 @@ it('retains a native body failure cause and preserves connection failures', asyn
     await runtime.dispose();
   }
 });
-it('rejects lazy public calls after owner shutdown without starting query or HTTP work', async () => {
-  const runtime = makeRuntime();
-  const service = await runtime.runPromise(ApexLogService);
-  const logs = service.listLogs();
-  const body = service.getLogBody(required.Id);
-  await runtime.dispose();
-  expect(Exit.isFailure(await Effect.runPromiseExit(logs))).toBe(true);
-  expect(Exit.isFailure(await Effect.runPromiseExit(body))).toBe(true);
-  expect(queries).toEqual([]);
-  expect(request).not.toHaveBeenCalled();
-});
 
-it.each(['body', 'later-page'] as const)('interrupts pending %s work during owner shutdown', async method => {
+it.each(['body', 'later-page'] as const)('interrupts pending %s work when the caller cancels', async method => {
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const runtime = makeRuntime();
@@ -239,14 +227,16 @@ it.each(['body', 'later-page'] as const)('interrupts pending %s work during owne
     laterPageWait = release.promise;
     laterPageStarted = started.resolve;
   }
+  const controller = new AbortController();
   const running =
     method === 'body'
-      ? Effect.runPromiseExit(service.getLogBody(required.Id).pipe(Effect.asVoid))
-      : Effect.runPromiseExit(service.listLogs().pipe(Effect.asVoid));
+      ? Effect.runPromiseExit(service.getLogBody(required.Id).pipe(Effect.asVoid), { signal: controller.signal })
+      : Effect.runPromiseExit(service.listLogs().pipe(Effect.asVoid), { signal: controller.signal });
   await started.promise;
   try {
-    await runtime.dispose();
+    controller.abort();
     const exit = await running;
+    await runtime.dispose();
     expect(exit._tag).toBe('Failure');
     if (exit._tag === 'Failure') expect(exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
   } finally {

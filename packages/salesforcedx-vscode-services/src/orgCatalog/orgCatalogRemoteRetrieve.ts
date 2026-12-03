@@ -4,219 +4,248 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+
 import {
+  type OrgId,
   ComponentSetService,
-  ConnectionService,
-  FsService,
-  HashableUri,
-  InactiveOrgOperationError,
   MetadataRegistryService,
   MetadataRetrieveService,
+  FsService,
+  HashableUri,
   OrgMetadataCatalogError,
-  authFieldsFromConnection,
   documentUri,
   getTypeSuffix,
-  type FsServiceError,
-  type OrgId,
   type OrgMetadataComponentReference
 } from '@salesforce/vscode-services/v2';
-import { isUriEqualOrWithin, pathSuffixWithin } from '@salesforce/vscode-services/v2/uriComparison';
+
+import { pathSuffixWithin } from '@salesforce/vscode-services/v2/uriComparison';
+
 import * as Arr from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as Ref from 'effect/Ref';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { ConnectionHost } from '../core/connectionHost.js';
-import { OrgChanges } from '../core/defaultOrgRef.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { OrgMetadataShadowStore } from './orgMetadataShadowStore.js';
 
 type RetrieveRequest = {
   readonly reference: OrgMetadataComponentReference;
   readonly expectedRemoteLastModifiedDate?: string;
 };
+
+type NonEmptyRetrieveRequests = readonly [RetrieveRequest, ...RetrieveRequest[]];
+
+const uniqueHashableUris = (uris: readonly URI[]): readonly HashableUri[] => Arr.dedupe(uris.map(HashableUri.fromUri));
 const sameMember = (left: { readonly type: string; readonly fullName: string }, right: OrgMetadataComponentReference) =>
   left.type.toLowerCase() === right.xmlName.toLowerCase() &&
   left.fullName.toLowerCase() === right.fullName.toLowerCase();
+
+const sourceComponentFilePaths = (sourceComponent?: {
+  readonly content?: string;
+  readonly xml?: string;
+  readonly walkContent: () => string[];
+}): readonly string[] => [
+  ...(sourceComponent?.content ? [sourceComponent.content] : []),
+  ...(sourceComponent?.xml ? [sourceComponent.xml] : []),
+  ...(sourceComponent ? [...sourceComponent.walkContent()] : [])
+];
+
 const makeOrgCatalogRemoteRetrieve = Effect.gen(function* () {
-  const componentsService = yield* ComponentSetService;
-  const fs = yield* FsService;
-  const retrieve = yield* MetadataRetrieveService;
-  const registry = yield* MetadataRegistryService;
-  const shadow = yield* OrgMetadataShadowStore;
-  const changes = yield* OrgChanges;
-  const connections = yield* ConnectionService;
-  const host = yield* ConnectionHost;
-  const operations = yield* ServiceOperations;
-  const listStagedFiles = Effect.fn('OrgCatalogRemoteRetrieve.listStagedFiles')(function* (
-    root: URI
-  ): Effect.fn.Return<URI[], FsServiceError> {
-    const entries = yield* fs.readDirectoryWithTypes(root);
-    const nested = yield* Effect.forEach(
-      entries.filter(entry => (entry.type & vscode.FileType.Directory) !== 0),
-      entry => listStagedFiles(entry.uri),
-      { concurrency: 10 }
+  const [componentSetService, fsService, metadataRetrieveService, registry, shadowStore] = yield* Effect.all([
+    ComponentSetService,
+    FsService,
+    MetadataRetrieveService,
+    MetadataRegistryService,
+    OrgMetadataShadowStore
+  ]);
+  const listStagedFiles = Effect.fn('OrgCatalogRemoteRetrieve.listStagedFiles')(function* (rootUri: URI) {
+    const initial: { readonly pending: readonly URI[]; readonly files: readonly URI[] } = {
+      pending: [rootUri],
+      files: []
+    };
+    const traversal = yield* Ref.make(initial);
+    yield* Ref.get(traversal).pipe(
+      Effect.flatMap(current =>
+        fsService.readDirectoryWithTypes(current.pending[0]!).pipe(
+          Effect.map(entries => ({
+            pending: [
+              ...current.pending.slice(1),
+              ...entries.filter(entry => (entry.type & vscode.FileType.Directory) !== 0).map(entry => entry.uri)
+            ],
+            files: [
+              ...current.files,
+              ...entries.filter(entry => (entry.type & vscode.FileType.File) !== 0).map(entry => entry.uri)
+            ]
+          }))
+        )
+      ),
+      Effect.tap(next => Ref.set(traversal, next)),
+      Effect.repeat({ while: next => next.pending.length > 0 })
     );
-    return [
-      ...entries.filter(entry => (entry.type & vscode.FileType.File) !== 0).map(entry => entry.uri),
-      ...nested.flat()
-    ];
+    const result = yield* Ref.get(traversal);
+    yield* Effect.annotateCurrentSpan('stagedFileCount', result.files.length);
+    return result.files;
   });
+
   const sourceBasenames = Effect.fn('OrgCatalogRemoteRetrieve.sourceBasenames')(function* (
     orgId: OrgId,
     reference: OrgMetadataComponentReference
   ) {
-    const logicalName = Utils.basename(
+    const logicalBasename = Utils.basename(
       yield* documentUri({ orgId, ...reference }).pipe(Effect.provideService(MetadataRegistryService, registry))
     );
-    const leaf = reference.fullName.split(/[/.]/).at(-1) ?? reference.fullName;
+    const leafName = reference.fullName.split(/[/.]/).at(-1) ?? reference.fullName;
     const suffix = yield* getTypeSuffix(reference.xmlName).pipe(
       Effect.provideService(MetadataRegistryService, registry)
     );
-    return new Set([
-      logicalName,
-      `${logicalName}-meta.xml`,
-      ...(suffix ? [`${leaf}.${suffix}`, `${leaf}.${suffix}-meta.xml`] : [])
+    return new Set<string>([
+      logicalBasename,
+      `${logicalBasename}-meta.xml`,
+      ...(suffix ? [`${leafName}.${suffix}`, `${leafName}.${suffix}-meta.xml`] : [])
     ]);
   });
+
+  const materializeBatch = Effect.fn('OrgCatalogRemoteRetrieve.materializeBatch')(function* (
+    orgId: OrgId,
+    requests: readonly RetrieveRequest[]
+  ) {
+    const stagingUri = yield* shadowStore.prepareBatch(orgId);
+    const members = requests.map(({ reference }) => ({ type: reference.xmlName, fullName: reference.fullName }));
+    const componentSet = yield* metadataRetrieveService.buildComponentSet(members);
+    const nonEmptyComponentSet = yield* componentSetService.ensureNonEmptyComponentSet(componentSet);
+    return yield* metadataRetrieveService
+      .retrieveComponentSetToDirectory(nonEmptyComponentSet, stagingUri, { expectedOrgId: orgId })
+      .pipe(
+        Effect.flatMap(result =>
+          Effect.gen(function* () {
+            const sourceComponents = [...result.components.getSourceComponents()];
+            const responses = result.getFileResponses();
+            const stagedFiles = yield* listStagedFiles(stagingUri);
+            const fileProperties = Arr.ensure(result.response.fileProperties);
+            return yield* Effect.forEach(
+              requests,
+              request =>
+                Effect.gen(function* () {
+                  const { reference } = request;
+                  const member = { type: reference.xmlName, fullName: reference.fullName };
+                  const sourceComponent = sourceComponents.find(component =>
+                    sameMember({ type: component.type.name, fullName: component.fullName }, reference)
+                  );
+                  const responsePaths = responses.flatMap(response =>
+                    sameMember(response, reference) && response.filePath ? [response.filePath] : []
+                  );
+                  const reportedUris = yield* Effect.forEach(
+                    Arr.dedupe([...result.components.getComponentFilenamesByNameAndType(member), ...responsePaths]),
+                    path => fsService.toUri(path),
+                    { concurrency: 'unbounded' }
+                  );
+                  const basenames = yield* sourceBasenames(orgId, reference);
+                  const discoveredUris = stagedFiles.filter(uri => basenames.has(Utils.basename(uri)));
+                  const sourceComponentUris = yield* Effect.forEach(
+                    sourceComponentFilePaths(sourceComponent),
+                    path => fsService.toUri(path),
+                    { concurrency: 'unbounded' }
+                  );
+                  const fileUris = uniqueHashableUris([...reportedUris, ...discoveredUris, ...sourceComponentUris]);
+                  const sourceContentUri = sourceComponent?.content
+                    ? yield* fsService.toUri(sourceComponent.content)
+                    : undefined;
+                  const primaryUri =
+                    (sourceContentUri
+                      ? fileUris.find(uri => uri.uri.toString() === sourceContentUri.toString())
+                      : undefined) ??
+                    fileUris.find(
+                      uri => basenames.has(Utils.basename(uri.uri)) && !uri.uri.path.endsWith('-meta.xml')
+                    ) ??
+                    fileUris.find(uri => !uri.uri.path.endsWith('-meta.xml')) ??
+                    fileUris.find(uri => basenames.has(Utils.basename(uri.uri))) ??
+                    fileUris[0];
+                  if (!primaryUri) {
+                    return yield* new OrgMetadataCatalogError({
+                      cause: new Error('Retrieve completed without a readable source file'),
+                      message: `Retrieved ${reference.xmlName} '${reference.fullName}', but no source file was produced`,
+                      reference
+                    });
+                  }
+                  const remoteLastModifiedDate =
+                    request.expectedRemoteLastModifiedDate ??
+                    fileProperties.find(property => property && sameMember(property, reference))?.lastModifiedDate;
+                  const { stagingUri: componentStagingUri } = yield* shadowStore.prepare(
+                    orgId,
+                    reference,
+                    remoteLastModifiedDate
+                  );
+                  return yield* Effect.gen(function* () {
+                    const copiedUris = yield* Effect.forEach(
+                      fileUris,
+                      hashable => {
+                        const uri = hashable.uri;
+                        const relative = pathSuffixWithin(stagingUri, uri) ?? Utils.basename(uri);
+                        const targetUri = Utils.joinPath(componentStagingUri, ...relative.split('/'));
+                        return fsService
+                          .createDirectory(Utils.dirname(targetUri))
+                          .pipe(
+                            Effect.andThen(fsService.copy(uri, targetUri)),
+                            Effect.uninterruptible,
+                            Effect.as([hashable, targetUri] as const)
+                          );
+                      },
+                      { concurrency: 10 }
+                    );
+                    const copiedPrimaryUri = yield* Option.match(
+                      HashMap.get(HashMap.fromIterable(copiedUris), primaryUri),
+                      {
+                        onNone: () =>
+                          new OrgMetadataCatalogError({
+                            cause: new Error(`Failed to stage ${reference.xmlName} '${reference.fullName}'`),
+                            message: `Failed to stage ${reference.xmlName} '${reference.fullName}'`,
+                            reference
+                          }),
+                        onSome: Effect.succeed
+                      }
+                    );
+                    const artifact = yield* shadowStore.publish({
+                      orgId,
+                      reference,
+                      stagingUri: componentStagingUri,
+                      primaryUri: copiedPrimaryUri,
+                      fileUris: copiedUris.map(([, targetUri]) => targetUri),
+                      remoteLastModifiedDate
+                    });
+                    return artifact
+                      ? { reference, artifact }
+                      : yield* new OrgMetadataCatalogError({
+                          cause: new Error('Published shadow artifact could not be resolved'),
+                          message: `Failed to publish ${reference.xmlName} '${reference.fullName}'`,
+                          reference
+                        });
+                  }).pipe(Effect.ensuring(fsService.safeDelete(componentStagingUri, { recursive: true })));
+                }),
+              { concurrency: 1 }
+            );
+          })
+        ),
+        Effect.ensuring(fsService.safeDelete(stagingUri, { recursive: true }))
+      );
+  });
+
   const materializeRetrievedComponents = Effect.fn('OrgCatalogRemoteRetrieve.materializeComponents')(function* (
     orgId: OrgId,
-    requests: readonly RetrieveRequest[],
-    expectedOrgGeneration?: number
+    requests: NonEmptyRetrieveRequests
   ) {
-    if (requests.length === 0) return [];
-    const connection = yield* connections.getConnectionForOrg(orgId);
-    const snapshot = yield* changes.snapshot;
-    const username =
-      connection.getUsername() ??
-      Option.getOrUndefined(Option.flatMap(authFieldsFromConnection(connection), fields => fields.username));
-    const changed = new InactiveOrgOperationError({ expectedOrgId: orgId, message: host.messages.orgChanged(orgId) });
-    if (
-      snapshot.org.orgId !== orgId ||
-      snapshot.org.username?.toLowerCase() !== username?.toLowerCase() ||
-      (expectedOrgGeneration !== undefined && expectedOrgGeneration !== snapshot.orgGeneration)
-    )
-      return yield* changed;
-    const staging = yield* shadow.prepareBatch(orgId);
-    return yield* Effect.gen(function* () {
-      const members = requests.map(({ reference }) => ({ type: reference.xmlName, fullName: reference.fullName }));
-      const components = yield* retrieve
-        .buildComponentSet(members)
-        .pipe(Effect.flatMap(componentsService.ensureNonEmptyComponentSet));
-      const result = yield* retrieve.retrieveComponentSetToDirectory(components, staging, { expectedOrgId: orgId });
-      const sources = [...result.components.getSourceComponents()];
-      const responses = result.getFileResponses();
-      const files = yield* listStagedFiles(staging);
-      const properties = Arr.ensure(result.response.fileProperties);
-      const artifacts = yield* Effect.forEach(
-        requests,
-        request =>
-          Effect.gen(function* () {
-            const { reference } = request;
-            const member = { type: reference.xmlName, fullName: reference.fullName };
-            const source = sources.find(value =>
-              sameMember({ type: value.type.name, fullName: value.fullName }, reference)
-            );
-            const responsePaths = responses.flatMap(value =>
-              sameMember(value, reference) && value.filePath ? [value.filePath] : []
-            );
-            const sourcePaths = source
-              ? [
-                  ...(source.content ? [source.content] : []),
-                  ...(source.xml ? [source.xml] : []),
-                  ...source.walkContent()
-                ]
-              : [];
-            const reported = yield* Effect.forEach(
-              Arr.dedupe([
-                ...result.components.getComponentFilenamesByNameAndType(member),
-                ...responsePaths,
-                ...sourcePaths
-              ]),
-              fs.toUri
-            );
-            const basenames = yield* sourceBasenames(orgId, reference);
-            const candidates = Arr.dedupe(
-              [
-                ...reported.filter(uri => isUriEqualOrWithin(staging, uri)),
-                ...files.filter(uri => basenames.has(Utils.basename(uri)))
-              ].map(HashableUri.fromUri)
-            );
-            const fileUris = (yield* Effect.forEach(candidates, value =>
-              fs
-                .stat(value.uri)
-                .pipe(
-                  Effect.map(stat =>
-                    (stat.type & vscode.FileType.File) !== 0 ? Option.some(value.uri) : Option.none()
-                  )
-                )
-            )).flatMap(Option.toArray);
-            const sourceContent = source?.content ? yield* fs.toUri(source.content) : undefined;
-            const primary =
-              fileUris.find(uri => uri.toString() === sourceContent?.toString()) ??
-              fileUris.find(uri => basenames.has(Utils.basename(uri)) && !uri.path.endsWith('-meta.xml')) ??
-              fileUris.find(uri => !uri.path.endsWith('-meta.xml')) ??
-              fileUris.find(uri => basenames.has(Utils.basename(uri))) ??
-              fileUris[0];
-            if (!primary)
-              return yield* new OrgMetadataCatalogError({
-                reference,
-                cause: 'Retrieve produced no readable source file',
-                message: `Retrieved ${reference.xmlName} '${reference.fullName}', but no source file was produced`
-              });
-            const revision =
-              request.expectedRemoteLastModifiedDate ??
-              properties.find(property => property && sameMember(property, reference))?.lastModifiedDate;
-            const prepared = yield* shadow.prepare(orgId, reference, revision);
-            return yield* Effect.gen(function* () {
-              const copied = yield* Effect.forEach(
-                fileUris,
-                uri => {
-                  const suffix = pathSuffixWithin(staging, uri);
-                  const target = Utils.joinPath(prepared.stagingUri, ...(suffix ?? Utils.basename(uri)).split('/'));
-                  // Copy native bytes, including binary metadata; text decoding would corrupt source artifacts.
-                  return fs
-                    .createDirectory(Utils.dirname(target))
-                    .pipe(Effect.andThen(fs.copy(uri, target)), Effect.uninterruptible, Effect.as({ uri, target }));
-                },
-                { concurrency: 10 }
-              );
-              const primaryCopy = copied.find(value => value.uri.toString() === primary.toString());
-              if (!primaryCopy)
-                return yield* new OrgMetadataCatalogError({
-                  reference,
-                  cause: 'Primary source file was not staged',
-                  message: 'Failed to stage metadata primary file'
-                });
-              const artifact = yield* changes.commitIfCurrent(
-                snapshot.orgGeneration,
-                changed,
-                shadow.publish({
-                  orgId,
-                  reference,
-                  stagingUri: prepared.stagingUri,
-                  primaryUri: primaryCopy.target,
-                  fileUris: copied.map(value => value.target),
-                  remoteLastModifiedDate: revision
-                })
-              );
-              return { reference, artifact };
-            }).pipe(Effect.ensuring(fs.safeDelete(prepared.stagingUri, { recursive: true })));
-          }),
-        { concurrency: 1 }
-      );
-      return yield* changes.commitIfCurrent(snapshot.orgGeneration, changed, Effect.succeed(artifacts));
-    }).pipe(Effect.ensuring(fs.safeDelete(staging, { recursive: true })));
-  }, operations.run);
-  yield* Effect.addFinalizer(() => operations.close);
-  return { materializeRetrievedComponents };
+    // Keep SDK extraction outside revision-encoded paths, including for one member: the browser SDK decodes URI escapes.
+    return yield* materializeBatch(orgId, requests);
+  });
+
+  return {
+    materializeRetrievedComponents
+  } as const;
 });
 export class OrgCatalogRemoteRetrieve extends Context.Service<
   OrgCatalogRemoteRetrieve,
   Effect.Success<typeof makeOrgCatalogRemoteRetrieve>
 >()('@salesforce/vscode-services/internal/OrgCatalogRemoteRetrieve') {}
-export const OrgCatalogRemoteRetrieveLayer = Layer.effect(OrgCatalogRemoteRetrieve, makeOrgCatalogRemoteRetrieve).pipe(
-  Layer.provideMerge(ServiceOperationsLayer)
-);
+export const OrgCatalogRemoteRetrieveLayer = Layer.effect(OrgCatalogRemoteRetrieve, makeOrgCatalogRemoteRetrieve);

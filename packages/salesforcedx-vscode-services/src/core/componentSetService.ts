@@ -28,7 +28,6 @@ import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import type { URI } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { uriToPath } from '../vscode/uriUtils.js';
 import { unknownToErrorCause } from './shared.js';
 
@@ -45,7 +44,6 @@ export const ComponentSetServiceLayer = Layer.effect(
     const registry = yield* MetadataRegistryService;
     const projects = yield* ProjectService;
     const config = yield* ConfigService;
-    const operations = yield* ServiceOperations;
     const ensureNonEmptyComponentSet = Effect.fn('ComponentSetService.ensureNonEmptyComponentSet')(function* (
       components: ComponentSet
     ) {
@@ -56,7 +54,7 @@ export const ComponentSetServiceLayer = Layer.effect(
           size: components.size
         });
       return nonEmptyComponents.value;
-    }, operations.run);
+    });
     const setComponentSetProperties = Effect.fn('ComponentSetService.setComponentSetProperties')(function* (
       components: ComponentSet,
       directory?: URI
@@ -77,7 +75,7 @@ export const ComponentSetServiceLayer = Layer.effect(
         apiVersion: apiVersion ?? 'unset',
         sourceApiVersion: sourceApiVersion ? String(sourceApiVersion) : 'unset'
       });
-    }, operations.run);
+    });
     const getComponentSetFromUris = Effect.fn('ComponentSetService.getComponentSetFromUris')(function* (
       uris: readonly URI[]
     ) {
@@ -92,7 +90,7 @@ export const ComponentSetServiceLayer = Layer.effect(
       yield* setComponentSetProperties(components);
       yield* Effect.annotateCurrentSpan({ paths, size: components.size });
       return components;
-    }, operations.run);
+    });
     const getComponentSetFromManifest = Effect.fn('ComponentSetService.getComponentSetFromManifest')(function* (
       manifestUri: URI
     ) {
@@ -112,7 +110,7 @@ export const ComponentSetServiceLayer = Layer.effect(
       yield* setComponentSetProperties(components);
       yield* Effect.annotateCurrentSpan({ manifestUri: manifestUri.toString(), size: components.size });
       return components;
-    }, operations.run);
+    });
     const getComponentSetFromProjectDirectories = Effect.fn(
       'ComponentSetService.getComponentSetFromProjectDirectories'
     )(function* (options?: { readonly metadataMembers?: readonly MetadataMember[] }) {
@@ -131,8 +129,8 @@ export const ComponentSetServiceLayer = Layer.effect(
       yield* setComponentSetProperties(components);
       yield* Effect.annotateCurrentSpan('size', components.size);
       return components;
-    }, operations.run);
-    yield* Effect.addFinalizer(() => operations.close);
+    });
+
     return ComponentSetService.of({
       getComponentState: response => toComponentStatusChangeType(response.state),
       isSDRSuccess,
@@ -146,4 +144,4 @@ export const ComponentSetServiceLayer = Layer.effect(
       getComponentSetFromProjectDirectories
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

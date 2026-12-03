@@ -145,38 +145,34 @@ const launchAndAwaitEnd = Effect.fn('ApexReplayDebugger.launchAndAwaitEnd')(func
  * which stops before the next log.
  */
 export const replayInOrder = (logs: readonly ReplayLog[]) =>
-  Effect.promise(() =>
-    // eslint-disable-next-line local/no-vscode-with-progress -- Cancel stops between logs; it must not interrupt an active replay session.
-    vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: nls.localize('debug_test_replay_progress_title'),
-        cancellable: true
-      },
-      (progress, token) =>
-        Effect.runPromise(
-          Effect.forEach(
-            logs,
-            ({ label, logPath }, index) =>
-              token.isCancellationRequested
-                ? Effect.void
-                : Effect.sync(() =>
-                    progress.report({
-                      message: nls.localize('debug_test_replay_progress_message', index + 1, logs.length, label)
-                    })
-                  ).pipe(
-                    Effect.andThen(awaitNoActiveSession(token)),
-                    Effect.andThen(
-                      Effect.suspend(() =>
-                        token.isCancellationRequested ? Effect.void : launchAndAwaitEnd(logPath, token)
-                      )
-                    )
-                  ),
-            { concurrency: 1, discard: true }
-          )
-        )
-    )
-  ).pipe(
+  Effect.gen(function* () {
+    const prompt = yield* (yield* (yield* ExtensionProviderService).getServicesApi).v2.services.PromptService;
+    return yield* prompt.withProgressReporting(nls.localize('debug_test_replay_progress_title'), {
+      location: vscode.ProgressLocation.Notification,
+      cancellable: true,
+      interruptOnCancel: false
+    })((progress, token) =>
+      Effect.forEach(
+        logs,
+        ({ label, logPath }, index) =>
+          token.isCancellationRequested
+            ? Effect.void
+            : Effect.sync(() =>
+                progress.report({
+                  message: nls.localize('debug_test_replay_progress_message', index + 1, logs.length, label)
+                })
+              ).pipe(
+                Effect.andThen(awaitNoActiveSession(token)),
+                Effect.andThen(
+                  Effect.suspend(() =>
+                    token.isCancellationRequested ? Effect.void : launchAndAwaitEnd(logPath, token)
+                  )
+                )
+              ),
+        { concurrency: 1, discard: true }
+      )
+    );
+  }).pipe(
     Effect.catchDefect(defect =>
       Effect.sync(() => void vscode.window.showErrorMessage(nls.localize('debug_test_failed', String(defect))))
     )

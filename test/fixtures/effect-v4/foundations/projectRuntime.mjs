@@ -11,7 +11,6 @@ import { projectLayers } from 'salesforcedx-vscode-services/out/src/core/project
 import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/virtualFsProvider/webFileSystemProvider.js';
 import { ComponentSetService, MetadataRegistryService, ProjectService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import { tmpdir } from 'node:os';
@@ -83,7 +82,6 @@ try {
     inPackageDirectories: await runtime.runPromise(ProjectService.use(project => project.isInPackageDirectories(Utils.joinPath(classes, 'One.cls')))),
     outsideError: outsideError._tag, outsideUris: outsideError.uris.map(uri => uri.toString()), expectedOutsideUris: [outside.toString()] };
   await runtime.dispose();
-  observed.closedAdmission = Exit.isFailure(await Effect.runPromiseExit(service.getComponentSetFromUris([classes])));
 } finally {
   await runtime.dispose();
   await fs.promises.rm(path(root), { recursive: true, force: true });

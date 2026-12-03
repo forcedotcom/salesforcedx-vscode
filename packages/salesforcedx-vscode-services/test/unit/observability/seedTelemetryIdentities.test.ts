@@ -118,13 +118,12 @@ describe('seedTelemetryIdentities', () => {
   it('preserves the already populated org while seeding telemetry through its writer', async () => {
     const orgId = Schema.decodeUnknownSync(OrgId)('00D000000000001');
     const changes = await runtime.runPromise(OrgChanges);
-    const generation = await runtime.runPromise(changes.begin);
     await runtime.runPromise(
-      changes.update(generation, () => Effect.succeed({ orgId, username: 'existing-user', alias: 'existing-alias' }))
+      changes.update(() => Effect.succeed({ orgId, username: 'existing-user', alias: 'existing-alias' }))
     );
     const { layer } = buildContextService(new Map([['telemetryUserId', PERSISTED_CLI_ID]]));
     await runtime.runPromise(seedTelemetryIdentities().pipe(Effect.provide(layer)));
-    expect((await runtime.runPromise(changes.snapshot)).org).toEqual({
+    expect(await runtime.runPromise(changes.snapshot)).toEqual({
       orgId,
       username: 'existing-user',
       alias: 'existing-alias',

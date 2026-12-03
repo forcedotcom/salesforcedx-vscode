@@ -19,7 +19,6 @@ import {
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { unknownToErrorCause } from './shared.js';
 
 const isNonDecomposedCustomLabel = (component: MetadataComponent): boolean =>
@@ -30,7 +29,6 @@ export const MetadataDeleteServiceLayer = Layer.effect(
   Effect.gen(function* () {
     const registry = yield* MetadataRegistryService;
     const fs = yield* FsService;
-    const operations = yield* ServiceOperations;
     const markComponentsForDeletion = Effect.fn('MetadataDeleteService.markComponentsForDeletion')(function* (
       components: ComponentSet
     ) {
@@ -48,7 +46,7 @@ export const MetadataDeleteServiceLayer = Layer.effect(
       deleted.sourceApiVersion = components.sourceApiVersion;
       yield* Effect.annotateCurrentSpan({ componentCount: deleted.size });
       return deleted;
-    }, operations.run);
+    });
     const deleteLocalFiles = Effect.fn('MetadataDeleteService.deleteLocalFiles')(function* (components: ComponentSet) {
       const source = components.getSourceComponents().toArray();
       const labels = source.filter(isNonDecomposedCustomLabel);
@@ -70,8 +68,8 @@ export const MetadataDeleteServiceLayer = Layer.effect(
         mutation => mutation.pipe(Effect.uninterruptible),
         { concurrency: 'unbounded', discard: true }
       );
-    }, operations.run);
-    yield* Effect.addFinalizer(() => operations.close);
+    });
+
     return MetadataDeleteService.of({ markComponentsForDeletion, deleteLocalFiles });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

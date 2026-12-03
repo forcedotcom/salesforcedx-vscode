@@ -30,7 +30,6 @@ import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { fileExists } from '../vscode/fsService.js';
 
 const SHADOW_DIRECTORY = 'metadata-shadow';
@@ -72,7 +71,6 @@ type PublishInput = {
 const makeOrgMetadataShadowStore = Effect.gen(function* () {
   const fs = yield* FsService;
   const workspace = yield* WorkspaceService;
-  const operations = yield* ServiceOperations;
   const permit = yield* Semaphore.make(1);
   const lastMaterializedAt = yield* Ref.make(0);
   const stagingSequence = yield* Ref.make(0);
@@ -144,8 +142,7 @@ const makeOrgMetadataShadowStore = Effect.gen(function* () {
             return undefined;
           return yield* toArtifact(root, manifest.value);
         })
-      ),
-    operations.run
+      )
   );
   const prepare = Effect.fn('OrgMetadataShadowStore.prepare')(function* (
     orgId: OrgId,
@@ -171,7 +168,7 @@ const makeOrgMetadataShadowStore = Effect.gen(function* () {
     );
     yield* fs.createDirectory(stagingUri).pipe(Effect.uninterruptible);
     return { rootUri, stagingUri };
-  }, operations.run);
+  });
   const prepareBatch = Effect.fn('OrgMetadataShadowStore.prepareBatch')(function* (orgId: OrgId) {
     const info = yield* workspace.getWorkspaceInfoOrThrow();
     const uri = yield* getUnusedSiblingUri(
@@ -180,7 +177,7 @@ const makeOrgMetadataShadowStore = Effect.gen(function* () {
     );
     yield* fs.createDirectory(uri).pipe(Effect.uninterruptible);
     return uri;
-  }, operations.run);
+  });
   const pruneRevisions = Effect.fn('OrgMetadataShadowStore.pruneRevisions')(function* (currentRoot: URI) {
     const roots = (yield* fs.readDirectory(Utils.dirname(currentRoot))).filter(
       uri => !Utils.basename(uri).endsWith('.__staging__') && !Utils.basename(uri).endsWith('.__backup__')
@@ -226,88 +223,83 @@ const makeOrgMetadataShadowStore = Effect.gen(function* () {
       deletedRevisionCount: stale.length
     });
   });
-  const publish = Effect.fn('OrgMetadataShadowStore.publish')(
-    (input: PublishInput) =>
-      permit.withPermit(
-        Effect.gen(function* () {
-          const root = yield* getRootUri(input.orgId, input.reference, input.remoteLastModifiedDate);
-          const primaryPath = pathSuffixWithin(input.stagingUri, input.primaryUri);
-          const files = input.fileUris.map(uri => pathSuffixWithin(input.stagingUri, uri));
-          if (
-            !isUriEqualOrWithin(input.stagingUri, input.primaryUri) ||
-            input.fileUris.some(uri => !isUriEqualOrWithin(input.stagingUri, uri)) ||
-            !primaryPath ||
-            files.some(path => !path)
+  const publish = Effect.fn('OrgMetadataShadowStore.publish')((input: PublishInput) =>
+    permit.withPermit(
+      Effect.gen(function* () {
+        const root = yield* getRootUri(input.orgId, input.reference, input.remoteLastModifiedDate);
+        const primaryPath = pathSuffixWithin(input.stagingUri, input.primaryUri);
+        const files = input.fileUris.map(uri => pathSuffixWithin(input.stagingUri, uri));
+        if (
+          !isUriEqualOrWithin(input.stagingUri, input.primaryUri) ||
+          input.fileUris.some(uri => !isUriEqualOrWithin(input.stagingUri, uri)) ||
+          !primaryPath ||
+          files.some(path => !path)
+        )
+          return yield* new OrgMetadataCatalogError({
+            reference: input.reference,
+            message: 'Retrieved source file is outside its staging directory',
+            cause: input.primaryUri.toString()
+          });
+        // A successful rename alone does not prove a readable replacement. Never discard an old revision for missing output.
+        yield* Effect.forEach([input.primaryUri, ...input.fileUris], uri => fs.stat(uri), { discard: true });
+        const now = yield* Clock.currentTimeMillis;
+        const manifest: ShadowManifest = {
+          version: 1,
+          ...input.reference,
+          primaryPath,
+          files: files.filter((path): path is string => Boolean(path)),
+          remoteLastModifiedDate: input.remoteLastModifiedDate,
+          materializedAt: DateTime.formatIso(
+            DateTime.makeUnsafe(yield* Ref.updateAndGet(lastMaterializedAt, previous => Math.max(now, previous + 1)))
           )
-            return yield* new OrgMetadataCatalogError({
-              reference: input.reference,
-              message: 'Retrieved source file is outside its staging directory',
-              cause: input.primaryUri.toString()
-            });
-          // A successful rename alone does not prove a readable replacement. Never discard an old revision for missing output.
-          yield* Effect.forEach([input.primaryUri, ...input.fileUris], uri => fs.stat(uri), { discard: true });
-          const now = yield* Clock.currentTimeMillis;
-          const manifest: ShadowManifest = {
-            version: 1,
-            ...input.reference,
-            primaryPath,
-            files: files.filter((path): path is string => Boolean(path)),
-            remoteLastModifiedDate: input.remoteLastModifiedDate,
-            materializedAt: DateTime.formatIso(
-              DateTime.makeUnsafe(yield* Ref.updateAndGet(lastMaterializedAt, previous => Math.max(now, previous + 1)))
-            )
-          };
-          const content = JSON.stringify(yield* Schema.encodeEffect(Manifest)(manifest), null, 2);
-          const backup = yield* getUnusedSiblingUri(root, '.__backup__');
-          // Readers share the publication permit; failed replacement restores the previous complete revision.
-          const artifact = yield* Effect.gen(function* () {
-            yield* fs.safeWriteFile(Utils.joinPath(input.stagingUri, MANIFEST_FILE), content);
-            yield* fs.createDirectory(Utils.dirname(root));
-            const existing = yield* fileExists(fs, root);
-            if (existing) yield* fs.rename(root.toString(), backup.toString());
-            const published = yield* fs.rename(input.stagingUri.toString(), root.toString()).pipe(
-              Effect.andThen(toArtifact(root, manifest)),
-              Effect.flatMap(value =>
-                value
-                  ? Effect.succeed(value)
-                  : Effect.fail(
-                      new OrgMetadataCatalogError({
-                        reference: input.reference,
-                        message: 'Published metadata shadow has no readable primary file',
-                        cause: input.primaryUri.toString()
-                      })
-                    )
-              ),
-              Effect.onError(() =>
-                fs
-                  .safeDelete(root, { recursive: true })
-                  .pipe(
-                    Effect.andThen(
-                      existing ? fs.rename(backup.toString(), root.toString()).pipe(Effect.orDie) : Effect.void
-                    )
+        };
+        const content = JSON.stringify(yield* Schema.encodeEffect(Manifest)(manifest), null, 2);
+        const backup = yield* getUnusedSiblingUri(root, '.__backup__');
+        // Readers share the publication permit; failed replacement restores the previous complete revision.
+        const artifact = yield* Effect.gen(function* () {
+          yield* fs.safeWriteFile(Utils.joinPath(input.stagingUri, MANIFEST_FILE), content);
+          yield* fs.createDirectory(Utils.dirname(root));
+          const existing = yield* fileExists(fs, root);
+          if (existing) yield* fs.rename(root.toString(), backup.toString());
+          const published = yield* fs.rename(input.stagingUri.toString(), root.toString()).pipe(
+            Effect.andThen(toArtifact(root, manifest)),
+            Effect.flatMap(value =>
+              value
+                ? Effect.succeed(value)
+                : Effect.fail(
+                    new OrgMetadataCatalogError({
+                      reference: input.reference,
+                      message: 'Published metadata shadow has no readable primary file',
+                      cause: input.primaryUri.toString()
+                    })
                   )
-              )
-            );
-            yield* fs.safeDelete(backup, { recursive: true });
-            return published;
-          }).pipe(Effect.uninterruptible);
-          yield* pruneRevisions(root).pipe(
-            Effect.catchTag('FsServiceError', error =>
-              Effect.logWarning('Failed to prune metadata shadow revisions', error)
+            ),
+            Effect.onError(() =>
+              fs
+                .safeDelete(root, { recursive: true })
+                .pipe(
+                  Effect.andThen(
+                    existing ? fs.rename(backup.toString(), root.toString()).pipe(Effect.orDie) : Effect.void
+                  )
+                )
             )
           );
-          return artifact;
-        })
-      ),
-    operations.run
+          yield* fs.safeDelete(backup, { recursive: true });
+          return published;
+        }).pipe(Effect.uninterruptible);
+        yield* pruneRevisions(root).pipe(
+          Effect.catchTag('FsServiceError', error =>
+            Effect.logWarning('Failed to prune metadata shadow revisions', error)
+          )
+        );
+        return artifact;
+      })
+    )
   );
-  yield* Effect.addFinalizer(() => operations.close);
   return { get, prepare, prepareBatch, publish };
 });
 export class OrgMetadataShadowStore extends Context.Service<
   OrgMetadataShadowStore,
   Effect.Success<typeof makeOrgMetadataShadowStore>
 >()('@salesforce/vscode-services/internal/OrgMetadataShadowStore') {}
-export const OrgMetadataShadowStoreLayer = Layer.effect(OrgMetadataShadowStore, makeOrgMetadataShadowStore).pipe(
-  Layer.provideMerge(ServiceOperationsLayer)
-);
+export const OrgMetadataShadowStoreLayer = Layer.effect(OrgMetadataShadowStore, makeOrgMetadataShadowStore);

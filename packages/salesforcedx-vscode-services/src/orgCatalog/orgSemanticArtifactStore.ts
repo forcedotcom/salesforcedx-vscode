@@ -27,7 +27,6 @@ import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import { URI, Utils } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { fileExists, safeWriteFileAtomically } from '../vscode/fsService.js';
 
 const STAGING_SUFFIX = '.__staging__';
@@ -90,7 +89,6 @@ const identitySegments = (key: SemanticArtifactStoreKey) =>
 const makeOrgSemanticArtifactStore = Effect.gen(function* () {
   const fs = yield* FsService;
   const workspace = yield* WorkspaceService;
-  const operations = yield* ServiceOperations;
   const publishPermit = yield* Semaphore.make(1);
   const lastWrittenAt = yield* Ref.make(0);
   const getUri = Effect.fn('OrgSemanticArtifactStore.getUri')(function* (key: SemanticArtifactStoreKey) {
@@ -113,7 +111,7 @@ const makeOrgSemanticArtifactStore = Effect.gen(function* () {
     const exists = yield* fileExists(fs, uri);
     if (!exists) return undefined;
     return { ...(yield* loadManifest(uri, key)), uri };
-  }, operations.run);
+  });
   const pruneRevisions = Effect.fn('OrgSemanticArtifactStore.pruneRevisions')(function* (currentUri: URI) {
     const uris = (yield* fs.readDirectory(Utils.dirname(currentUri))).filter(uri =>
       Utils.basename(uri).endsWith('.json')
@@ -150,55 +148,50 @@ const makeOrgSemanticArtifactStore = Effect.gen(function* () {
       deletedRevisionCount: stale.length
     });
   });
-  const save = Effect.fn('OrgSemanticArtifactStore.save')(
-    (key: SemanticArtifactStoreKey, value: unknown) =>
-      publishPermit.withPermit(
-        Effect.gen(function* () {
-          const decodedKey = yield* Schema.decodeUnknownEffect(SemanticArtifactStoreKeySchema)(key);
-          const uri = yield* getUri(decodedKey);
-          const now = yield* Clock.currentTimeMillis;
-          const writtenAt = DateTime.formatIso(
-            DateTime.makeUnsafe(yield* Ref.updateAndGet(lastWrittenAt, previous => Math.max(now, previous + 1)))
-          );
-          const manifest = { version: 1 as const, key: decodedKey, writtenAt, value };
-          const content = yield* Effect.try({
-            try: () => JSON.stringify(manifest, null, 2),
-            catch: cause =>
-              new SemanticArtifactSerializationError({ message: 'Failed to serialize semantic artifact', cause })
-          });
-          const staging = URI.parse(`${uri.toString()}${STAGING_SUFFIX}`);
-          // No native write may outlive its permit or service owner, including caller cancellation.
-          yield* safeWriteFileAtomically(fs, staging, uri, content);
-          yield* pruneRevisions(uri).pipe(
-            Effect.catchTag('FsServiceError', error =>
-              Effect.logWarning('Failed to prune semantic artifact revisions', error)
-            )
-          );
-          yield* Effect.annotateCurrentSpan({
-            orgId: key.orgId,
-            name: key.identity.name,
-            namespace: key.identity.namespace ?? '',
-            projection: key.projection.model,
-            capabilityVersion: key.capabilityVersion,
-            revision: key.revision ?? ''
-          });
-          return { key: decodedKey, writtenAt, value, uri };
-        })
-      ),
-    operations.run
+  const save = Effect.fn('OrgSemanticArtifactStore.save')((key: SemanticArtifactStoreKey, value: unknown) =>
+    publishPermit.withPermit(
+      Effect.gen(function* () {
+        const decodedKey = yield* Schema.decodeUnknownEffect(SemanticArtifactStoreKeySchema)(key);
+        const uri = yield* getUri(decodedKey);
+        const now = yield* Clock.currentTimeMillis;
+        const writtenAt = DateTime.formatIso(
+          DateTime.makeUnsafe(yield* Ref.updateAndGet(lastWrittenAt, previous => Math.max(now, previous + 1)))
+        );
+        const manifest = { version: 1 as const, key: decodedKey, writtenAt, value };
+        const content = yield* Effect.try({
+          try: () => JSON.stringify(manifest, null, 2),
+          catch: cause =>
+            new SemanticArtifactSerializationError({ message: 'Failed to serialize semantic artifact', cause })
+        });
+        const staging = URI.parse(`${uri.toString()}${STAGING_SUFFIX}`);
+        // Keep the atomic write within the publication permit, including caller cancellation.
+        yield* safeWriteFileAtomically(fs, staging, uri, content);
+        yield* pruneRevisions(uri).pipe(
+          Effect.catchTag('FsServiceError', error =>
+            Effect.logWarning('Failed to prune semantic artifact revisions', error)
+          )
+        );
+        yield* Effect.annotateCurrentSpan({
+          orgId: key.orgId,
+          name: key.identity.name,
+          namespace: key.identity.namespace ?? '',
+          projection: key.projection.model,
+          capabilityVersion: key.capabilityVersion,
+          revision: key.revision ?? ''
+        });
+        return { key: decodedKey, writtenAt, value, uri };
+      })
+    )
   );
-  yield* Effect.addFinalizer(() => operations.close);
   return {
-    getUri: (key: SemanticArtifactStoreKey) => operations.run(getUri(key)),
+    getUri,
     load,
     save,
-    pruneRevisions: (uri: URI) => operations.run(publishPermit.withPermit(pruneRevisions(uri)))
+    pruneRevisions: (uri: URI) => publishPermit.withPermit(pruneRevisions(uri))
   };
 });
 export class OrgSemanticArtifactStore extends Context.Service<
   OrgSemanticArtifactStore,
   Effect.Success<typeof makeOrgSemanticArtifactStore>
 >()('@salesforce/vscode-services/internal/OrgSemanticArtifactStore') {}
-export const OrgSemanticArtifactStoreLayer = Layer.effect(OrgSemanticArtifactStore, makeOrgSemanticArtifactStore).pipe(
-  Layer.provideMerge(ServiceOperationsLayer)
-);
+export const OrgSemanticArtifactStoreLayer = Layer.effect(OrgSemanticArtifactStore, makeOrgSemanticArtifactStore);

@@ -7,7 +7,6 @@
 import coreFs from '@salesforce/core/fs';
 import { OrgId } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -143,38 +142,6 @@ it('settles an already-started native write/rename before cancellation releases 
     release.resolve();
     await cancelled;
     expect((await runtime.runPromise(store.load(a)))?.generation).toBe(2);
-  } finally {
-    release.resolve();
-    await runtime.dispose();
-  }
-});
-
-it('drains an external ordinary save before owner disposal and rejects retained store calls afterward', async () => {
-  const runtime = await setup('memfs');
-  const writeFile = vi.spyOn(vscode.workspace.fs, 'writeFile');
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const fs = coreFs.fs.promises as typeof FsPromises;
-  vi.mocked(vscode.workspace.fs.rename).mockImplementationOnce(async (source, target) => {
-    entered.resolve();
-    await release.promise;
-    await fs.rename(source.path, target.path);
-  });
-  try {
-    const store = await runtime.runPromise(OrgMetadataCatalogStore);
-    const saving = Effect.runPromiseExit(store.save(snapshot()));
-    await entered.promise;
-    const closed = vi.fn<() => void>();
-    const disposing = runtime.dispose().then(closed);
-    await Promise.resolve();
-    expect(closed).not.toHaveBeenCalled();
-    release.resolve();
-    await disposing;
-    await saving;
-    const writes = writeFile.mock.calls.length;
-    expect(Exit.isFailure(await Effect.runPromiseExit(store.save(snapshot(a, 2))))).toBe(true);
-    expect(Exit.isFailure(await Effect.runPromiseExit(store.load(a)))).toBe(true);
-    expect(writeFile).toHaveBeenCalledTimes(writes);
   } finally {
     release.resolve();
     await runtime.dispose();

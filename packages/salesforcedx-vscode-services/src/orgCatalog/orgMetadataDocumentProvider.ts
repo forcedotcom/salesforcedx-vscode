@@ -4,6 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+
+import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import {
   ActiveMetadataOperationRef,
   FileChangePubSub,
@@ -13,7 +15,8 @@ import {
   TargetOrgRef,
   WorkspaceService,
   orgIdFromOrgMetadataUri,
-  type FileChangeEvent
+  type FileChangeEvent,
+  type OrgId
 } from '@salesforce/vscode-services/v2';
 import { isUriEqualOrWithin } from '@salesforce/vscode-services/v2/uriComparison';
 import type * as Context from 'effect/Context';
@@ -22,6 +25,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as HashMap from 'effect/HashMap';
+import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as PubSub from 'effect/PubSub';
@@ -30,11 +34,8 @@ import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { OrgChanges } from '../core/defaultOrgRef.js';
-import { makeScopedFibers } from '../scopedFiber.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { OrgCatalogDocuments } from './orgCatalogDocuments.js';
-import { makeOrgCatalogOrg, type CatalogOrg } from './orgCatalogOrg.js';
+import { OrgCatalogMessages } from './orgCatalogMessages.js';
 import { OrgCatalogState } from './orgCatalogState.js';
 
 /** Internal Salesforce state must not invalidate the catalog that produced it. */
@@ -86,15 +87,11 @@ const registerOrgMetadataDocumentProvider = Effect.gen(function* () {
   const orgRef = yield* TargetOrgRef;
   const active = yield* ActiveMetadataOperationRef;
   const workspace = yield* WorkspaceService;
-  const changes = yield* OrgChanges;
-  const orgs = yield* makeOrgCatalogOrg;
-  const operations = yield* ServiceOperations;
-  const fibers = yield* makeScopedFibers;
+  const messages = yield* OrgCatalogMessages;
   const context = yield* Effect.context<never>();
   const requested = yield* Ref.make(HashMap.empty<string, URI>());
-  const pending = yield* Ref.make<readonly { readonly event: FileChangeEvent; readonly org: CatalogOrg | undefined }[]>(
-    []
-  );
+  const pending = yield* Ref.make<readonly FileChangeEvent[]>([]);
+  const reportedErrors = yield* Ref.make(HashSet.empty<string>());
   const ready = yield* Deferred.make<void>();
   const emitter = yield* Effect.acquireRelease(
     Effect.sync(() => new vscode.EventEmitter<URI>()),
@@ -102,12 +99,25 @@ const registerOrgMetadataDocumentProvider = Effect.gen(function* () {
   );
   yield* Effect.addFinalizer(() => Ref.set(requested, HashMap.empty()));
   const readDocument = Effect.fn('OrgMetadataDocumentProvider.readDocument')(function* (uri: URI) {
-    const snapshot = yield* changes.snapshot;
-    const orgId = snapshot.org.orgId;
+    const { orgId } = yield* SubscriptionRef.get(orgRef);
     if (!orgId) return yield* Effect.fail(vscode.FileSystemError.FileNotFound(uri));
     yield* Ref.update(requested, current => HashMap.set(current, uri.toString(), uri));
-    return yield* documents.readDocumentUri(orgId, uri);
-  }, operations.run);
+    return yield* documents.readDocumentUri(orgId, uri).pipe(
+      Effect.tapError(error =>
+        Effect.gen(function* () {
+          const message = messages.documentOpenFailed(getErrorMessage(error));
+          const first = yield* Ref.modify(
+            reportedErrors,
+            current => [!HashSet.has(current, message), HashSet.add(current, message)] as const
+          );
+          if (first)
+            yield* Effect.sync(() => {
+              void vscode.window.showErrorMessage(message);
+            });
+        })
+      )
+    );
+  });
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       vscode.workspace.registerTextDocumentContentProvider(
@@ -126,7 +136,7 @@ const registerOrgMetadataDocumentProvider = Effect.gen(function* () {
   yield* Stream.fromSubscription(catalogSubscription).pipe(
     Stream.runForEach(change =>
       Effect.gen(function* () {
-        const orgId = (yield* changes.snapshot).org.orgId;
+        const { orgId } = yield* SubscriptionRef.get(orgRef);
         const changedOrg =
           change.kind === 'org' || change.kind === 'tracking'
             ? change.orgId
@@ -145,49 +155,40 @@ const registerOrgMetadataDocumentProvider = Effect.gen(function* () {
         );
       })
     ),
-    fibers.fork
+    Effect.forkScoped
   );
   const invalidate = Effect.fn('OrgMetadataDocumentProvider.invalidate')(function* (
-    org: CatalogOrg,
+    orgId: OrgId,
     mode: 'org' | 'workspace'
   ) {
-    yield* state.ensureHydrated(org.orgId);
-    yield* state.withOrgInvalidation(org.orgId, mode, program => orgs.commit(org, program));
-    yield* state.persistOrg(org.orgId);
+    yield* state.ensureHydrated(orgId);
+    yield* mode === 'workspace' ? state.invalidateWorkspaceInventories(orgId) : state.invalidateOrgInventories(orgId);
+    yield* state.persistOrg(orgId);
   });
   yield* SubscriptionRef.changes(orgRef).pipe(
-    Stream.mapEffect(() => changes.snapshot),
-    Stream.changesWith((left, right) => left.orgGeneration === right.orgGeneration),
-    Stream.runForEach(snapshot =>
+    Stream.map(org => org.orgId),
+    Stream.changes,
+    Stream.runForEach(orgId =>
       Effect.gen(function* () {
-        const orgId = snapshot.org.orgId;
         yield* Ref.update(requested, current => HashMap.filter(current, uri => orgIdFromOrgMetadataUri(uri) === orgId));
         yield* closeInactiveOrgDocuments(orgId);
-        if (orgId)
-          yield* invalidate({ orgId, orgGeneration: snapshot.orgGeneration }, 'org').pipe(
-            Effect.catchTag('InactiveOrgOperationError', () => Effect.void)
-          );
+        if (orgId) yield* invalidate(orgId, 'org');
         yield* PubSub.publish(catalogChanges, { kind: 'org', orgId });
         yield* Deferred.succeed(ready, undefined);
       })
     ),
     Effect.onExit(exit => (Exit.isFailure(exit) ? Deferred.done(ready, exit) : Deferred.interrupt(ready))),
-    fibers.fork
+    Effect.forkScoped
   );
   const applyWorkspaceChanges = Effect.fn('OrgMetadataDocumentProvider.applyWorkspaceChanges')(function* (
-    events: readonly { readonly event: FileChangeEvent; readonly org: CatalogOrg | undefined }[]
+    events: readonly FileChangeEvent[]
   ) {
-    const current = yield* changes.snapshot;
-    const matching = events
-      .filter(value => value.org?.orgGeneration === current.orgGeneration && value.org.orgId === current.org.orgId)
-      .map(value => value.event);
-    if (!current.org.orgId || matching.length === 0) return;
-    const unmatched = yield* metadataChanges.dedupeWorkspaceEvents(matching);
+    const { orgId } = yield* SubscriptionRef.get(orgRef);
+    if (!orgId || events.length === 0) return;
+    const unmatched = yield* metadataChanges.dedupeWorkspaceEvents(events);
     if (unmatched.length === 0) return;
-    yield* invalidate({ orgId: current.org.orgId, orgGeneration: current.orgGeneration }, 'workspace').pipe(
-      Effect.andThen(PubSub.publish(catalogChanges, { kind: 'workspace', events: unmatched })),
-      Effect.catchTag('InactiveOrgOperationError', () => Effect.void)
-    );
+    yield* invalidate(orgId, 'workspace');
+    yield* PubSub.publish(catalogChanges, { kind: 'workspace', events: unmatched });
   });
   yield* Stream.fromSubscription(fileSubscription).pipe(
     Stream.filterEffect(event =>
@@ -197,10 +198,8 @@ const registerOrgMetadataDocumentProvider = Effect.gen(function* () {
     ),
     Stream.mapEffect(event =>
       Effect.gen(function* () {
-        const snapshot = yield* changes.snapshot;
         return {
           event,
-          org: snapshot.org.orgId ? { orgId: snapshot.org.orgId, orgGeneration: snapshot.orgGeneration } : undefined,
           activeOperations: yield* SubscriptionRef.get(active)
         };
       })
@@ -208,18 +207,20 @@ const registerOrgMetadataDocumentProvider = Effect.gen(function* () {
     Stream.groupedWithin(1000, Duration.millis(100)),
     Stream.runForEach(batch =>
       Effect.gen(function* () {
-        yield* Ref.update(pending, current => [...current, ...batch.filter(value => value.activeOperations > 0)]);
-        yield* applyWorkspaceChanges(batch.filter(value => value.activeOperations === 0));
+        yield* Ref.update(pending, current => [
+          ...current,
+          ...batch.filter(value => value.activeOperations > 0).map(value => value.event)
+        ]);
+        yield* applyWorkspaceChanges(batch.filter(value => value.activeOperations === 0).map(value => value.event));
       })
     ),
-    fibers.fork
+    Effect.forkScoped
   );
   yield* SubscriptionRef.changes(active).pipe(
     Stream.filter(count => count === 0),
     Stream.runForEach(() =>
       Effect.sleep(Duration.millis(125)).pipe(
-        // The initial zero (or a previous operation's zero) may be followed by a new active operation during the delay.
-        // Drain under the existing ref permit without publishing another zero to this same stream.
+        // V4's initial zero can be followed by a new operation during this delay; only drain while still idle.
         Effect.andThen(
           SubscriptionRef.modifySomeEffect(active, count =>
             (count === 0 ? Ref.getAndSet(pending, []) : Effect.succeed([])).pipe(
@@ -230,11 +231,8 @@ const registerOrgMetadataDocumentProvider = Effect.gen(function* () {
         Effect.flatMap(applyWorkspaceChanges)
       )
     ),
-    fibers.fork
+    Effect.forkScoped
   );
   yield* Deferred.await(ready);
-  yield* Effect.addFinalizer(() => operations.close);
 });
-export const OrgMetadataDocumentProviderLayer = Layer.effectDiscard(registerOrgMetadataDocumentProvider).pipe(
-  Layer.provideMerge(ServiceOperationsLayer)
-);
+export const OrgMetadataDocumentProviderLayer = Layer.effectDiscard(registerOrgMetadataDocumentProvider);

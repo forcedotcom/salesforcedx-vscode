@@ -10,7 +10,6 @@ import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { makeScopedFibers } from '../scopedFiber.js';
 import { OrgCatalogState } from './orgCatalogState.js';
 
 export const flushPreviousOrgOnChanges = <E, R>(
@@ -42,7 +41,6 @@ export const flushPreviousOrgOnChanges = <E, R>(
 /** Flush the previous org's catalog before the active org changes its writer. */
 export const OrgCatalogCloseWatcherLayer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const fibers = yield* makeScopedFibers;
     const catalogState = yield* OrgCatalogState;
     const orgRef = yield* TargetOrgRef;
     const channel = yield* ChannelService;
@@ -50,6 +48,6 @@ export const OrgCatalogCloseWatcherLayer = Layer.effectDiscard(
       SubscriptionRef.changes(orgRef).pipe(Stream.map(org => org.orgId)),
       orgId => catalogState.flushOrg(orgId).pipe(Effect.asVoid),
       message => channel.appendToChannel(message)
-    ).pipe(fibers.fork);
+    ).pipe(Effect.forkScoped);
   })
 );

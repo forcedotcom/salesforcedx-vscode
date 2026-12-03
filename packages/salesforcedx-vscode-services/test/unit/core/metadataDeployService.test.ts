@@ -11,7 +11,6 @@ import {
   ActiveMetadataOperationRef,
   MetadataChangeNotificationService,
   MetadataDeployService,
-  ConnectionService,
   UserCancellationError
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
@@ -19,7 +18,6 @@ import * as Exit from 'effect/Exit';
 import * as PubSub from 'effect/PubSub';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
-import { OrgChanges } from '../../../src/core/defaultOrgRef.js';
 import { MetadataDescribeInvalidation } from '../../../src/core/metadataDescribeService.js';
 import { createMetadataOperationTest } from '../support/metadataOperation.js';
 
@@ -286,47 +284,6 @@ it('preserves the actual SDK public poll rejection without publishing a successf
     expect(publish).not.toHaveBeenCalled();
     expect(fixture.listenerDisposals()).toBe(1);
   } finally {
-    await fixture.dispose();
-  }
-});
-
-it('rejects a stale result without replacing it with an ignored cancel failure', async () => {
-  const fixture = await createMetadataOperationTest();
-  const release = Promise.withResolvers<ReturnType<typeof deployResponse>>();
-  let result: Promise<Exit.Exit<DeployResult, unknown>> | undefined;
-  try {
-    const fault = new Error('server cancel rejected');
-    vi.spyOn(fixture.connection.metadata, 'deploy').mockResolvedValue({ id, done: false, state: 'Queued' });
-    const entered = Promise.withResolvers<void>();
-    vi.spyOn(fixture.connection.metadata, 'checkDeployStatus').mockImplementationOnce(() => {
-      entered.resolve();
-      return release.promise;
-    });
-    const cancelEntered = Promise.withResolvers<void>();
-    vi.spyOn(fixture.connection.metadata, 'cancelDeploy').mockImplementation(() => {
-      cancelEntered.resolve();
-      return Promise.reject(fault);
-    });
-    const notifications = await fixture.runtime.runPromise(MetadataChangeNotificationService);
-    const publish = vi.spyOn(notifications, 'publishOperation');
-    result = fixture.runtime.runPromiseExit(MetadataDeployService.use(service => service.deploy(fixture.components)));
-    await entered.promise;
-    fixture.requestCancel();
-    await cancelEntered.promise;
-    await fixture.runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await fixture.runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    release.resolve(deployResponse(RequestStatus.Succeeded));
-    const exit = await result;
-    const errors = Exit.isFailure(exit)
-      ? exit.cause.reasons.flatMap(reason => (reason._tag === 'Fail' ? [reason.error] : []))
-      : [];
-    expect(errors).toMatchObject([{ _tag: 'InactiveOrgOperationError' }]);
-    expect(errors).toHaveLength(1);
-    expect(publish).not.toHaveBeenCalled();
-    expect(fixture.listenerDisposals()).toBe(1);
-  } finally {
-    release.resolve(deployResponse(RequestStatus.Succeeded));
-    await result;
     await fixture.dispose();
   }
 });

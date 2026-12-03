@@ -49,7 +49,8 @@ const run = (options: PromptForLwcNameOptions = { existingNames: new Set() }) =>
             () =>
             <A, E, R>(self: Effect.Effect<A, E, R>) =>
               self,
-          withCancellableProgressReporting: () => () => Effect.die(new Error('unused in this test'))
+          withCancellableProgressReporting: () => () => Effect.die(new Error('unused in this test')),
+          withProgressReporting: () => () => Effect.die(new Error('unused in this test'))
         })
       )
     )

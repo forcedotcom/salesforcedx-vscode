@@ -14,15 +14,11 @@ import {
   WorkspaceService
 } from '@salesforce/vscode-services/v2';
 import * as Cache from 'effect/Cache';
-import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import * as PubSub from 'effect/PubSub';
 import * as Stream from 'effect/Stream';
-import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { makeScopedFibers } from '../scopedFiber.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { uriToPath } from '../vscode/uriUtils.js';
 import { OrgChanges } from './defaultOrgRef.js';
 import { unknownToErrorCause } from './shared.js';
@@ -58,20 +54,14 @@ export const ConfigServiceLayer = Layer.effect(
     const workspace = yield* WorkspaceService;
     const orgRef = yield* TargetOrgRef;
     const orgChanges = yield* OrgChanges;
-    const operations = yield* ServiceOperations;
-    const scopedFibers = yield* makeScopedFibers;
     const cache = yield* Cache.make({ capacity: 5, timeToLive: Duration.minutes(30), lookup: createAggregator });
     yield* Effect.addFinalizer(() => Cache.invalidateAll(cache));
-    const subscribed = yield* Deferred.make<void>();
-    yield* SubscriptionRef.changes(orgRef).pipe(
-      Stream.runForEach(() => Cache.invalidateAll(cache).pipe(Effect.andThen(Deferred.succeed(subscribed, undefined)))),
-      // An empty, already-closed subscription is not successful initialization.
-      // Deferred.done is a no-op after the first snapshot acknowledged readiness.
-      Effect.onExit(exit => Deferred.done(subscribed, Exit.isSuccess(exit) ? Exit.interrupt() : exit)),
-      scopedFibers.fork
+    const changes = yield* PubSub.subscribe(orgRef.pubsub);
+    yield* Stream.fromSubscription(changes).pipe(
+      Stream.drop(1),
+      Stream.runForEach(() => Cache.invalidateAll(cache)),
+      Effect.forkScoped
     );
-    // Publish the service only after its initial snapshot/invalidation and subscription are established.
-    yield* Deferred.await(subscribed);
 
     const getConfigAggregator = Effect.fn('ConfigService.getConfigAggregator')(function* () {
       const workspaceInfo = yield* workspace.getWorkspaceInfoOrThrow();
@@ -83,7 +73,7 @@ export const ConfigServiceLayer = Layer.effect(
         : Effect.promise(() => aggregator.reload());
       yield* Effect.annotateCurrentSpan(spanSafeConfig(reloaded.getConfig()));
       return reloaded;
-    }, operations.run);
+    });
     const invalidateConfigAggregator = Effect.fn('ConfigService.invalidateConfigAggregator')(() =>
       Cache.invalidateAll(cache)
     );
@@ -119,21 +109,20 @@ export const ConfigServiceLayer = Layer.effect(
         config.set(OrgConfigProperties.TARGET_ORG, usernameOrAlias);
         yield* Effect.tryPromise({ try: () => config.write(), catch: writeError });
         yield* invalidateConfigAggregator();
-      }, operations.run),
+      }),
       unsetTargetOrg: Effect.fn('ConfigService.unsetTargetOrg')(function* () {
-        const generation = yield* orgChanges.begin;
         const config = yield* Effect.promise(() => Config.create(Config.getDefaultOptions()));
         config.unset(OrgConfigProperties.TARGET_ORG);
         yield* Effect.promise(() => config.write());
         yield* invalidateConfigAggregator();
-        yield* orgChanges.clearIfCurrent(generation);
-      }, operations.run),
+        yield* orgChanges.clear;
+      }),
       unsetTargetDevHub: Effect.fn('ConfigService.unsetTargetDevHub')(function* () {
         const config = yield* Effect.promise(() => Config.create(Config.getDefaultOptions()));
         config.unset(OrgConfigProperties.TARGET_DEV_HUB);
         yield* Effect.promise(() => config.write());
         yield* invalidateConfigAggregator();
-      }, operations.run)
+      })
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

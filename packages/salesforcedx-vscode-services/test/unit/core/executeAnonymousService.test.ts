@@ -227,13 +227,7 @@ it('clears stale diagnostics on success, omits an empty log, and keeps caller ch
     await runtime.runPromise(service.clearDiagnostics(uri));
     expect(diagnostics.delete).toHaveBeenCalledTimes(2);
     await runtime.dispose();
-    expect(
-      Exit.isFailure(
-        await caller.runPromiseExit(
-          service.reportExecResult({ compiled: true, success: true, line: 1, column: 1 }, uri)
-        )
-      )
-    ).toBe(true);
+
     await caller.runPromise(ChannelService.use(channel => channel.appendToChannel('still active')));
     expect(output.appendLine).toHaveBeenLastCalledWith('still active');
     expect(output.dispose).not.toHaveBeenCalled();
@@ -242,30 +236,7 @@ it('clears stale diagnostics on success, omits an empty log, and keeps caller ch
     await caller.dispose();
   }
 });
-it('keeps genuine cancellation and closes diagnostics only after admitted work stops', async () => {
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<unknown>();
-  request.mockImplementationOnce(() => {
-    started.resolve();
-    return release.promise;
-  });
-  const runtime = makeRuntime();
-  const service = await runtime.runPromise(ExecuteAnonymousService);
-  const running = Effect.runPromiseExit(service.executeAndRetrieveLog('System.debug(1);'));
-  await started.promise;
-  try {
-    await runtime.dispose();
-    const exit = await running;
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) expect(exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
-    expect(diagnostics.dispose).toHaveBeenCalledTimes(1);
-    expect(Exit.isFailure(await Effect.runPromiseExit(service.clearDiagnostics(URI.file('/late.apex'))))).toBe(true);
-    expect(diagnostics.delete).not.toHaveBeenCalled();
-  } finally {
-    release.resolve(soap());
-    await runtime.dispose();
-  }
-});
+
 it('retains native diagnostic cleanup defects', async () => {
   const defect = new Error('diagnostic cleanup failed');
   diagnostics.dispose.mockImplementationOnce(() => {
@@ -277,4 +248,32 @@ it('retains native diagnostic cleanup defects', async () => {
   expect(Exit.isFailure(exit)).toBe(true);
   if (Exit.isFailure(exit))
     expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
+});
+
+it('keeps genuine caller cancellation and closes diagnostics', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<unknown>();
+  request.mockImplementationOnce(() => {
+    started.resolve();
+    return release.promise;
+  });
+  const runtime = makeRuntime();
+  const service = await runtime.runPromise(ExecuteAnonymousService);
+  const controller = new AbortController();
+  const running = Effect.runPromiseExit(service.executeAndRetrieveLog('System.debug(1);'), {
+    signal: controller.signal
+  });
+  await started.promise;
+  try {
+    controller.abort();
+    const exit = await running;
+    await runtime.dispose();
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) expect(exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
+    expect(diagnostics.dispose).toHaveBeenCalledTimes(1);
+    expect(diagnostics.delete).not.toHaveBeenCalled();
+  } finally {
+    release.resolve(soap());
+    await runtime.dispose();
+  }
 });

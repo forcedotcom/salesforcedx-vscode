@@ -7,7 +7,6 @@
 import coreFs from '@salesforce/core/fs';
 import { OrgId } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -162,38 +161,6 @@ it('hydrates canonical semantic payloads and rejects semantic identity not match
   }
 });
 
-it('awaits external native publication on disposal and rejects retained store calls', async () => {
-  const runtime = await setup('memfs');
-  const writeFile = vi.spyOn(vscode.workspace.fs, 'writeFile');
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  try {
-    const store = await runtime.runPromise(OrgSemanticArtifactStore);
-    const fs = coreFs.fs.promises as typeof FsPromises;
-    vi.mocked(vscode.workspace.fs.rename).mockImplementationOnce(async (source, target) => {
-      entered.resolve();
-      await release.promise;
-      await fs.rename(source.path, target.path);
-    });
-    const saving = Effect.runPromiseExit(store.save(key, 'accepted'));
-    await entered.promise;
-    const closed = vi.fn<() => void>();
-    const disposing = runtime.dispose().then(closed);
-    await Promise.resolve();
-    expect(closed).not.toHaveBeenCalled();
-    release.resolve();
-    await disposing;
-    await saving;
-    const writes = writeFile.mock.calls.length;
-    expect(Exit.isFailure(await Effect.runPromiseExit(store.save(key, 'late')))).toBe(true);
-    expect(Exit.isFailure(await Effect.runPromiseExit(store.load(key)))).toBe(true);
-    expect(writeFile).toHaveBeenCalledTimes(writes);
-  } finally {
-    release.resolve();
-    await runtime.dispose();
-  }
-});
-
 it('keeps dot-segment namespace/name keys in separate durable partitions', async () => {
   const runtime = await setup('memfs');
   try {
@@ -210,46 +177,37 @@ it('keeps dot-segment namespace/name keys in separate durable partitions', async
   }
 });
 
-it.each(['cancel', 'dispose'] as const)(
-  'settles native pruning before %s releases publication ownership',
-  async action => {
-    const runtime = await setup('memfs');
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    try {
-      const store = await runtime.runPromise(OrgSemanticArtifactStore);
-      for (const revision of ['1', '2', '3']) await runtime.runPromise(store.save({ ...key, revision }, revision));
-      const fs = coreFs.fs.promises as typeof FsPromises;
-      vi.spyOn(vscode.workspace.fs, 'delete').mockImplementation(async (uri, options) => {
-        if (uri.path.endsWith('revision-1.json')) {
-          entered.resolve();
-          await release.promise;
-        }
-        await fs.rm(uri.path, { recursive: options?.recursive ?? false });
-      });
-      const publishing = Effect.runFork(store.save({ ...key, revision: '4' }, 'fourth'));
-      await entered.promise;
-      const stopped = vi.fn<() => void>();
-      const stopping = (action === 'cancel' ? Effect.runPromise(Fiber.interrupt(publishing)) : runtime.dispose()).then(
-        stopped
-      );
-      await Effect.runPromise(Effect.yieldNow);
-      expect(stopped).not.toHaveBeenCalled();
-      const replaced = vi.fn<() => void>();
-      const replacing =
-        action === 'cancel'
-          ? Effect.runPromise(store.save({ ...key, revision: '1' }, 'replacement')).then(replaced)
-          : undefined;
-      await Effect.runPromise(Effect.yieldNow);
-      expect(replaced).not.toHaveBeenCalled();
-      release.resolve();
-      await stopping;
-      await replacing;
-      if (action === 'cancel')
-        expect((await runtime.runPromise(store.load({ ...key, revision: '1' })))?.value).toBe('replacement');
-    } finally {
-      release.resolve();
-      await runtime.dispose();
-    }
+it('settles native pruning before cancellation releases publication ownership', async () => {
+  const runtime = await setup('memfs');
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  try {
+    const store = await runtime.runPromise(OrgSemanticArtifactStore);
+    for (const revision of ['1', '2', '3']) await runtime.runPromise(store.save({ ...key, revision }, revision));
+    const fs = coreFs.fs.promises as typeof FsPromises;
+    vi.spyOn(vscode.workspace.fs, 'delete').mockImplementation(async (uri, options) => {
+      if (uri.path.endsWith('revision-1.json')) {
+        entered.resolve();
+        await release.promise;
+      }
+      await fs.rm(uri.path, { recursive: options?.recursive ?? false });
+    });
+    const publishing = Effect.runFork(store.save({ ...key, revision: '4' }, 'fourth'));
+    await entered.promise;
+    const stopped = vi.fn<() => void>();
+    const stopping = Effect.runPromise(Fiber.interrupt(publishing)).then(stopped);
+    await Effect.runPromise(Effect.yieldNow);
+    expect(stopped).not.toHaveBeenCalled();
+    const replaced = vi.fn<() => void>();
+    const replacing = Effect.runPromise(store.save({ ...key, revision: '1' }, 'replacement')).then(replaced);
+    await Effect.runPromise(Effect.yieldNow);
+    expect(replaced).not.toHaveBeenCalled();
+    release.resolve();
+    await stopping;
+    await replacing;
+    expect((await runtime.runPromise(store.load({ ...key, revision: '1' })))?.value).toBe('replacement');
+  } finally {
+    release.resolve();
+    await runtime.dispose();
   }
-);
+});

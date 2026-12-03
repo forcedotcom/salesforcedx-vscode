@@ -10,7 +10,6 @@ import {
   type DescribeSObjectResult
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Schema from 'effect/Schema';
 import { URI } from 'vscode-uri';
@@ -219,13 +218,6 @@ it('normalizes SDR workspace metadata, separate field precedence, native URIs, a
     );
     expect(restored.value.definitionUri?.toString()).toBe(objectUri.toString());
     await runtime.dispose();
-    expect(
-      Exit.isFailure(
-        await Effect.runPromiseExit(
-          service.toSemanticModel({ source: 'persisted-semantic-model', identity, value: stored })
-        )
-      )
-    ).toBe(true);
   } finally {
     await runtime.dispose();
   }

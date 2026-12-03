@@ -7,8 +7,6 @@
 import coreFs from '@salesforce/core/fs';
 import { ComponentSet, DestructiveChangesType, SourceComponent } from '@salesforce/source-deploy-retrieve';
 import { MetadataDeleteService } from '@salesforce/vscode-services/v2';
-import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { Utils } from 'vscode-uri';
@@ -34,7 +32,6 @@ it('marks real source for post-deploy deletion, preserves ComponentSet propertie
       code: 'ENOENT'
     });
     await fixture.runtime.dispose();
-    expect(Exit.isFailure(await Effect.runPromiseExit(service.deleteLocalFiles(deleted)))).toBe(true);
   } finally {
     await fixture.dispose();
   }

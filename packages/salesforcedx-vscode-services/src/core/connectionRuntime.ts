@@ -27,7 +27,6 @@ import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Schema from 'effect/Schema';
 import { makeRedactingConsoleLoggerLayer } from '../observability/redactingConsoleLogger.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { OrgChanges } from './defaultOrgRef.js';
 
 const ConfigErrors = Schema.Union([NoWorkspaceOpenError, FailedToCreateConfigAggregatorError]);
@@ -72,34 +71,19 @@ export const createConnectionRuntime = async <
   memoMap?: Layer.MemoMap
 ) => {
   const logging = makeRedactingConsoleLoggerLayer(redact);
-  const runtime = ManagedRuntime.make(
-    layer.pipe(Layer.orDie, Layer.provideMerge(ServiceOperationsLayer), Layer.provideMerge(logging)),
-    { memoMap }
-  );
+  const runtime = ManagedRuntime.make(layer.pipe(Layer.orDie, Layer.provideMerge(logging)), { memoMap });
   // eslint-disable-next-line functional/no-try-statements -- Promise-facing owner must await cleanup before rejecting startup.
   try {
-    if (signal?.aborted) return await Effect.runPromise(Effect.interrupt);
-    const [connection, config, alias, , orgChanges, operations] = await runtime.runPromise(
-      Effect.all([ConnectionService, ConfigService, AliasService, TargetOrgRef, OrgChanges, ServiceOperations]),
+    const [connection, config, alias, orgChanges] = await runtime.runPromise(
+      Effect.all([ConnectionService, ConfigService, AliasService, OrgChanges]),
       { signal }
-    );
-    // Cache the entire outcome; ManagedRuntime's repeated disposal alone does not replay its first defect.
-    const dispose = operations.close.pipe(
-      Effect.ensuring(runtime.disposeEffect),
-      Effect.exit,
-      Effect.cached,
-      Effect.runSync
     );
     const run = <A, OperationError, D>(
       program: Effect.Effect<A, OperationError, ConnectionGraph>,
       encode: (error: OperationError) => D,
       input?: AbortSignal
     ): Promise<HostExit<A, D>> =>
-      input?.aborted
-        ? Promise.resolve({ _tag: 'Failure', reasons: [{ _tag: 'Interrupt', fiberId: undefined }] })
-        : runtime
-            .runPromiseExit(operations.run(program), { signal: input })
-            .then(exit => encodeCompatibilityExit(exit, encode));
+      runtime.runPromiseExit(program, { signal: input }).then(exit => encodeCompatibilityExit(exit, encode));
     const context = (await runtime.runPromise(Effect.context<ConnectionGraph | R>(), { signal })).pipe(
       Context.pick(ConnectionService, ConfigService, AliasService, TargetOrgRef, ...(additionalServiceKeys ?? []))
     );
@@ -113,7 +97,6 @@ export const createConnectionRuntime = async <
           orgChanges.subscribe(callback).pipe(
             Effect.map(
               ({ stop }) =>
-                // Unsubscription is privileged cleanup after admission has closed, before runtime disposal.
                 () =>
                   runtime.runPromiseExit(stop).then(exit => encodeCompatibilityExit(exit, identity<never>))
             )
@@ -135,14 +118,12 @@ export const createConnectionRuntime = async <
       },
       host,
       runtime,
-      close: () => Effect.runPromiseExit(operations.close).then(exit => encodeCompatibilityExit(exit, identity<never>)),
-      dispose: () => Effect.runPromise(dispose).then(exit => encodeCompatibilityExit(exit, identity<never>))
+      close: (): Promise<HostExit<void, never>> => Promise.resolve({ _tag: 'Success', value: undefined }),
+      dispose: () =>
+        Effect.runPromiseExit(runtime.disposeEffect).then(exit => encodeCompatibilityExit(exit, identity<never>))
     };
   } catch (error) {
-    const cleanup = await Effect.runPromise(runtime.disposeEffect.pipe(Effect.exit));
-    if (Exit.isFailure(cleanup))
-      // eslint-disable-next-line functional/no-throw-statements -- Preserve startup and disposal failures at the native Promise boundary.
-      throw new AggregateError([error, cleanup.cause], 'Connection runtime startup and cleanup failed');
+    await runtime.dispose();
     // eslint-disable-next-line functional/no-throw-statements -- Rejection must retain the original startup failure identity.
     throw error;
   }

@@ -18,7 +18,6 @@ import * as Layer from 'effect/Layer';
 import { isUndefined } from 'effect/Predicate';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { pollDeploy } from './metadataOperation.js';
 import { MetadataOperationMessages } from './metadataOperationMessages.js';
 import { MetadataOperationNotifications } from './metadataOperationNotifications.js';
@@ -36,7 +35,6 @@ export const MetadataDeployServiceLayer = Layer.effect(
     const notifications = yield* MetadataOperationNotifications;
     const messages = yield* MetadataOperationMessages;
     const active = yield* ActiveMetadataOperationRef;
-    const operations = yield* ServiceOperations;
     const getComponentSetForDeploy = Effect.fn('MetadataDeployService.getComponentSetForDeploy')(function* () {
       const local = yield* tracking.getLocalChangesAsComponentSet();
       yield* Effect.annotateCurrentSpan({
@@ -45,7 +43,7 @@ export const MetadataDeployServiceLayer = Layer.effect(
         projectDirectory: local[0]?.projectDirectory
       });
       return local[0] ?? new ComponentSet();
-    }, operations.run);
+    });
     const deploy = Effect.fn('MetadataDeployService.deploy')(
       (components: ComponentSet, options?: { readonly progressLocation?: vscode.ProgressLocation }) =>
         Effect.acquireUseRelease(
@@ -94,10 +92,8 @@ export const MetadataDeployServiceLayer = Layer.effect(
               return outcome;
             }),
           () => SubscriptionRef.update(active, count => count - 1)
-        ),
-      operations.run
+        )
     );
-    yield* Effect.addFinalizer(() => operations.close);
     return MetadataDeployService.of({ deploy, getComponentSetForDeploy });
   })
-).pipe(Layer.provideMerge(MetadataOperationOrgLayer), Layer.provideMerge(ServiceOperationsLayer));
+).pipe(Layer.provideMerge(MetadataOperationOrgLayer));

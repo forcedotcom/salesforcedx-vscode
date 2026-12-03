@@ -250,7 +250,6 @@ it('invalidates names for org-ID changes, not alias-only changes, and closes own
     expect(queries.filter(value => value.soql.includes('FROM User'))).toHaveLength(2);
     await runtime.dispose();
     expect(await Effect.runPromise(PubSub.isShutdown(service.traceFlagsChanged))).toBe(true);
-    expect(Exit.isFailure(await Effect.runPromiseExit(service.getTraceFlags()))).toBe(true);
   } finally {
     await runtime.dispose();
   }
@@ -413,57 +412,6 @@ it('keeps successful writes successful when optional refresh fails, but preserve
       message: 'Failed to create trace flag: Tooling createTraceFlag returned errors: [object Object]'
     });
   } finally {
-    await runtime.dispose();
-  }
-});
-it('holds admission through a native write during shutdown and does not refresh after cancellation', async () => {
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<unknown>();
-  toolingUpdate.mockImplementationOnce(() => {
-    started.resolve();
-    return release.promise;
-  });
-  const { runtime, service } = await fixture();
-  const running = Effect.runPromiseExit(service.changeTraceFlagDebugLevel('7tf000000000001', '7dl000000000001'));
-  await started.promise;
-  let closed = false;
-  const closing = runtime.dispose().then(() => {
-    closed = true;
-  });
-  try {
-    await setImmediate();
-    expect(closed).toBe(false);
-    expect(Exit.isFailure(await Effect.runPromiseExit(service.deleteTraceFlag('late')))).toBe(true);
-    expect(toolingDelete).not.toHaveBeenCalled();
-  } finally {
-    release.resolve({ success: true, id: '7tf000000000001', errors: [] });
-    await closing;
-  }
-  expect(Exit.isFailure(await running)).toBe(true);
-  expect(queries).toHaveLength(0);
-  expect(await Effect.runPromise(PubSub.isShutdown(service.traceFlagsChanged))).toBe(true);
-});
-
-it('interrupts an ensure query during shutdown without starting a write', async () => {
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<unknown>();
-  toolingQuery.mockImplementationOnce(() => {
-    started.resolve();
-    return release.promise;
-  });
-  const { runtime, service } = await fixture();
-  const running = Effect.runPromiseExit(
-    service.ensureTraceFlag('005000000000001', Duration.minutes(30), 'DEVELOPER_LOG', '7dl000000000001')
-  );
-  try {
-    await started.promise;
-    await runtime.dispose();
-    expect(Exit.isFailure(await running)).toBe(true);
-    expect(toolingCreate).not.toHaveBeenCalled();
-    expect(toolingUpdate).not.toHaveBeenCalled();
-    expect(toolingDelete).not.toHaveBeenCalled();
-  } finally {
-    release.resolve({ totalSize: 0, done: true, records: [] });
     await runtime.dispose();
   }
 });
@@ -754,3 +702,56 @@ it.each(['missing', 'valid', 'expired', 'exact-expiry'] as const)(
     }
   }
 );
+
+it('settles a native write before returning caller cancellation without refreshing', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<unknown>();
+  toolingUpdate.mockImplementationOnce(() => {
+    started.resolve();
+    return release.promise;
+  });
+  const { runtime, service } = await fixture();
+  const controller = new AbortController();
+  const running = Effect.runPromiseExit(service.changeTraceFlagDebugLevel('7tf000000000001', '7dl000000000001'), {
+    signal: controller.signal
+  });
+  await started.promise;
+  controller.abort();
+  try {
+    await setImmediate();
+    expect(toolingDelete).not.toHaveBeenCalled();
+  } finally {
+    release.resolve({ success: true, id: '7tf000000000001', errors: [] });
+    await running;
+    await runtime.dispose();
+  }
+  expect(Exit.isFailure(await running)).toBe(true);
+  expect(queries).toHaveLength(0);
+  expect(await Effect.runPromise(PubSub.isShutdown(service.traceFlagsChanged))).toBe(true);
+});
+
+it('interrupts a cancelled ensure query without starting a write', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<unknown>();
+  toolingQuery.mockImplementationOnce(() => {
+    started.resolve();
+    return release.promise;
+  });
+  const { runtime, service } = await fixture();
+  const controller = new AbortController();
+  const running = Effect.runPromiseExit(
+    service.ensureTraceFlag('005000000000001', Duration.minutes(30), 'DEVELOPER_LOG', '7dl000000000001'),
+    { signal: controller.signal }
+  );
+  try {
+    await started.promise;
+    controller.abort();
+    expect(Exit.isFailure(await running)).toBe(true);
+    expect(toolingCreate).not.toHaveBeenCalled();
+    expect(toolingUpdate).not.toHaveBeenCalled();
+    expect(toolingDelete).not.toHaveBeenCalled();
+  } finally {
+    release.resolve({ totalSize: 0, done: true, records: [] });
+    await runtime.dispose();
+  }
+});

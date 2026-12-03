@@ -34,7 +34,7 @@ import { seedTelemetryIdentities } from './observability/seedTelemetryIdentities
 import { ServicesSdkLayer } from './observability/spans.js';
 import { OrgCatalogCloseWatcherLayer } from './orgCatalog/orgCatalogCloseWatcher.js';
 import { OrgMetadataCatalogStore } from './orgCatalog/orgMetadataCatalogStore.js';
-import { clearServicesRuntime, getServicesRuntime, setServicesRuntime } from './servicesRuntime.js';
+import { getServicesRuntime, setServicesRuntime } from './servicesRuntime.js';
 import { WebFileSystemProviderLayer } from './virtualFsProvider/fileSystemSetup.js';
 import { WebFileSystemProvider, WebFileSystemProviderNoopLayer } from './virtualFsProvider/webFileSystemProvider.js';
 import { getErrorMessage, makeErrorHandlerServiceLayer } from './vscode/errorHandlerService.js';
@@ -167,13 +167,7 @@ export const activate = async (context: vscode.ExtensionContext): Promise<Salesf
         startRuntimeWork(runtime);
         return owner;
       } catch (error) {
-        const close = await owner.close();
-        clearServicesRuntime(runtime);
-        const disposal = await owner.dispose();
-        if (close._tag === 'Failure' || disposal._tag === 'Failure') {
-          // eslint-disable-next-line functional/no-throw-statements -- Preserve both activation and native owner cleanup failures.
-          throw new AggregateError([error, close, disposal], 'Services activation and V4 owner cleanup failed');
-        }
+        await owner.dispose();
         // eslint-disable-next-line functional/no-throw-statements -- Preserve the original activation rejection.
         throw error;
       }
@@ -196,13 +190,7 @@ export const activate = async (context: vscode.ExtensionContext): Promise<Salesf
     const api: SalesforceVSCodeServicesApi = compatible;
     return api;
   } catch (error) {
-    // eslint-disable-next-line functional/no-try-statements -- Preserve startup failure while awaiting bootstrap-scope cleanup.
-    try {
-      await bootstrapRuntime.dispose();
-    } catch (cleanup) {
-      // eslint-disable-next-line functional/no-throw-statements -- Report startup and cleanup failures together at the native boundary.
-      throw new AggregateError([error, cleanup], 'Services activation and bootstrap cleanup failed');
-    }
+    await bootstrapRuntime.dispose();
     // eslint-disable-next-line functional/no-throw-statements -- Preserve the original activation rejection.
     throw error;
   }

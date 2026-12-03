@@ -11,7 +11,6 @@ import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import { URI, Utils } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { fileExists, safeWriteFileAtomically } from '../vscode/fsService.js';
 
 const CATALOG_DIRECTORY = 'metadata-catalog';
@@ -32,6 +31,7 @@ const Provenance = Schema.Literals([
 ]);
 const ListedComponent = Schema.Struct({
   fullName: Schema.String,
+  provenance: Schema.optional(Schema.Literals(['metadata-api', 'data-api', 'tooling-api'])),
   namespacePrefix: Schema.optional(Schema.String),
   manageableState: Schema.optional(Schema.String),
   fileName: Schema.optional(Schema.String),
@@ -116,7 +116,6 @@ const attributes = (snapshot: OrgMetadataCatalogSnapshot) => ({
 const makeOrgMetadataCatalogStore = Effect.gen(function* () {
   const fs = yield* FsService;
   const workspace = yield* WorkspaceService;
-  const operations = yield* ServiceOperations;
   const savePermit = yield* Semaphore.make(1);
   const getRootUri = Effect.fn('OrgMetadataCatalogStore.getRootUri')(function* (orgId: OrgId) {
     // Canonical Salesforce IDs are already path-safe; no potentially failing URI encoding is necessary.
@@ -152,7 +151,6 @@ const makeOrgMetadataCatalogStore = Effect.gen(function* () {
         const staging = URI.parse(`${uri.toString()}.__staging__`);
         const encoded = yield* Schema.encodeEffect(Snapshot)(snapshot);
         const content = JSON.stringify(encoded, null, 2);
-        // The caller may be a privileged shutdown flush. Settle native writes/rename before releasing ownership.
         yield* safeWriteFileAtomically(fs, staging, uri, content);
         yield* Effect.annotateCurrentSpan({
           ...attributes(snapshot),
@@ -162,30 +160,10 @@ const makeOrgMetadataCatalogStore = Effect.gen(function* () {
       })
     )
   );
-  yield* Effect.addFinalizer(() => operations.close);
-  return {
-    service: {
-      getSnapshotUri: (orgId: OrgId) => operations.run(getSnapshotUri(orgId)),
-      load: (orgId: OrgId) => operations.run(load(orgId)),
-      save: (snapshot: OrgMetadataCatalogSnapshot) => operations.run(save(snapshot))
-    },
-    // Only the scope-owned persistence worker/finalizer uses this after ordinary admission closes.
-    cleanup: { load, save }
-  };
+  return { getSnapshotUri, load, save };
 });
 export class OrgMetadataCatalogStore extends Context.Service<
   OrgMetadataCatalogStore,
-  Effect.Success<typeof makeOrgMetadataCatalogStore>['service']
+  Effect.Success<typeof makeOrgMetadataCatalogStore>
 >()('@salesforce/vscode-services/internal/OrgMetadataCatalogStore') {}
-export class OrgMetadataCatalogStoreCleanup extends Context.Service<
-  OrgMetadataCatalogStoreCleanup,
-  Effect.Success<typeof makeOrgMetadataCatalogStore>['cleanup']
->()('@salesforce/vscode-services/internal/OrgMetadataCatalogStoreCleanup') {}
-export const OrgMetadataCatalogStoreLayer = Layer.effectContext(
-  Effect.gen(function* () {
-    const store = yield* makeOrgMetadataCatalogStore;
-    return Context.make(OrgMetadataCatalogStore, store.service).pipe(
-      Context.add(OrgMetadataCatalogStoreCleanup, store.cleanup)
-    );
-  })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+export const OrgMetadataCatalogStoreLayer = Layer.effect(OrgMetadataCatalogStore, makeOrgMetadataCatalogStore);

@@ -12,12 +12,10 @@ import * as PubSub from 'effect/PubSub';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
-import { makeScopedFibers } from '../scopedFiber.js';
 
 /** Channel comes from the owning graph; never create another output channel for a watcher. */
 export const FileWatcherLayer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const scopedFibers = yield* makeScopedFibers;
     const events = yield* FileChangePubSub;
     const channel = yield* ChannelService;
     const watcher = yield* Effect.acquireRelease(
@@ -54,7 +52,7 @@ export const FileWatcherLayer = Layer.effectDiscard(
       ).pipe(Effect.onExit(exit => Deferred.done(subscribed, exit)))
     ).pipe(
       Stream.runForEach(event => PubSub.publish(events, event)),
-      scopedFibers.fork
+      Effect.forkScoped
     );
     yield* Deferred.await(subscribed);
     yield* channel.appendToChannel('FileWatcherService started successfully');

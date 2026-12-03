@@ -5,9 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
+import { PromptService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import type { Mock as VitestMock } from 'vitest';
 import * as vscode from 'vscode';
+import { withProgressReporting } from 'salesforcedx-vscode-services/out/src/vscode/prompts/promptProgress.js';
 
 // quickLaunch does not exercise Apex extension exports.
 vi.mock('../../../src/apexExtension', () => ({ retrieveLineBreakpointInfo: () => Effect.void }));
@@ -60,7 +63,19 @@ const makeEvent = <T>() => {
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-const runReplay = (logs: Parameters<typeof replayInOrder>[0]) => Effect.runPromise(replayInOrder(logs));
+const runReplay = (logs: Parameters<typeof replayInOrder>[0]) =>
+  Effect.runPromise(
+    replayInOrder(logs).pipe(
+      Effect.provideService(ExtensionProviderService, {
+        getServicesApi: Effect.succeed({
+          v2: { services: { PromptService } }
+        } as unknown as SalesforceVSCodeServicesApiV2)
+      }),
+      Effect.provideService(PromptService, {
+        withProgressReporting
+      } as PromptService['Service'])
+    )
+  );
 
 describe('replayInOrder', () => {
   const launch = launchFromLogFile as VitestMock;

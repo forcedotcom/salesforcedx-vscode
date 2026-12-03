@@ -4,28 +4,31 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+
 import type {
   InventoryCache,
   MetadataListingObservation,
   MetadataTypeObservation,
   PersistedInventoryCache,
+  RemoteTrackingObservation,
   RemoteTrackingObservations,
   TypeInventory,
   WorkspaceTypeInventory
 } from './orgCatalogInternalTypes.js';
 import {
-  isOrgMetadataComponentReference,
   type OrgId,
   type OrgSObjectDescription,
-  type OrgSObjectSummary
+  type OrgSObjectSummary,
+  OrgMetadataComponentReference
 } from '@salesforce/vscode-services/v2';
-import * as Cause from 'effect/Cause';
-import * as Clock from 'effect/Clock';
+
+import * as Arr from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
+import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
@@ -33,47 +36,47 @@ import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
+import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
-import { finalizerFailureCause, makeScopedFibers } from '../scopedFiber.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { componentIdentity, metadataListingKey, sobjectDescriptionKey, typeCacheKey } from './orgCatalogKeys.js';
 import {
-  OrgMetadataCatalogStoreCleanup,
+  OrgMetadataCatalogStore,
   type OrgMetadataCatalogSnapshot,
   type PersistedTypeInventory
 } from './orgMetadataCatalogStore.js';
 
-const hierarchyGenerationKey = (orgId: OrgId, xmlName?: string) => `${orgId}\0${xmlName ?? ''}`;
-const emptyTracking = (): RemoteTrackingObservations => HashMap.empty();
-const setIfChanged = <K, V>(cache: Ref.Ref<HashMap.HashMap<K, V>>, key: K, value: V) =>
-  Ref.modify(cache, current => {
-    const changed = JSON.stringify(Option.getOrUndefined(HashMap.get(current, key))) !== JSON.stringify(value);
-    return [changed, changed ? HashMap.set(current, key, value) : current] as const;
-  });
+type PersistedTrackingObservation = OrgMetadataCatalogSnapshot['tracking'][number];
+type PersistedMetadataListingObservation = OrgMetadataCatalogSnapshot['metadataListings'][number];
+
 const byXmlName = Order.mapInput(Order.String, (value: PersistedTypeInventory) => value.xmlName);
-const bySObjectName = Order.mapInput(Order.String, (value: OrgSObjectDescription) => value.name);
-const byTrackingIdentity = Order.combine(
-  Order.mapInput(Order.String, (value: OrgMetadataCatalogSnapshot['tracking'][number]) => value.xmlName),
-  Order.mapInput(Order.String, (value: OrgMetadataCatalogSnapshot['tracking'][number]) => value.fullName)
+const byName = Order.mapInput(Order.String, (value: OrgSObjectDescription) => value.name);
+const byMetadataIdentity = Order.combine(
+  Order.mapInput(Order.String, (value: PersistedTrackingObservation) => value.xmlName),
+  Order.mapInput(Order.String, (value: PersistedTrackingObservation) => value.fullName)
 );
-const byListing = Order.combine(
-  Order.mapInput(Order.String, (value: OrgMetadataCatalogSnapshot['metadataListings'][number]) => value.xmlName),
-  Order.mapInput(Order.String, (value: OrgMetadataCatalogSnapshot['metadataListings'][number]) => value.folder ?? '')
+const byMetadataListing = Order.combine(
+  Order.mapInput(Order.String, (value: PersistedMetadataListingObservation) => value.xmlName),
+  Order.mapInput(Order.String, (value: PersistedMetadataListingObservation) => value.folder ?? '')
 );
-const toPersistedInventory = (xmlName: string, inventory: TypeInventory): PersistedTypeInventory => ({
+const hierarchyGenerationKey = (orgId: OrgId, xmlName?: string): string => `${orgId}\0${xmlName ?? ''}`;
+
+const toPersistedInventory = (xmlName: string, value: TypeInventory): PersistedTypeInventory => ({
   xmlName,
-  observedAt: inventory.observedAt,
-  complete: inventory.complete,
-  components: inventory.componentIdentityOrder.flatMap(identity =>
-    Option.match(HashMap.get(inventory.components, identity), {
+  observedAt: value.observedAt,
+  complete: value.complete,
+  components: value.componentIdentityOrder.flatMap(identity =>
+    Option.match(HashMap.get(value.components, identity), {
       onNone: () => [],
       onSome: component =>
         component.inOrg
           ? [
               {
-                fullName: isOrgMetadataComponentReference(component.reference)
+                fullName: Schema.is(OrgMetadataComponentReference)(component.reference)
                   ? component.reference.fullName
                   : component.name,
+                ...(component.provenance === 'data-api' || component.provenance === 'tooling-api'
+                  ? { provenance: component.provenance }
+                  : {}),
                 namespacePrefix: component.namespacePrefix,
                 manageableState: component.manageableState,
                 fileName: component.fileName,
@@ -84,625 +87,512 @@ const toPersistedInventory = (xmlName: string, inventory: TypeInventory): Persis
           : []
     })
   ),
-  folders: inventory.folderFullNameOrder.flatMap(name =>
-    Option.match(HashMap.get(inventory.folders, name), { onNone: () => [], onSome: folder => [folder] })
+  folders: value.folderFullNameOrder.flatMap(fullName =>
+    Option.match(HashMap.get(value.folders, fullName), {
+      onNone: () => [],
+      onSome: folder => [folder]
+    })
   )
 });
 
 const makeOrgCatalogState = Effect.gen(function* () {
-  const cleanupStore = yield* OrgMetadataCatalogStoreCleanup;
-  const operations = yield* ServiceOperations;
-  const scopedFibers = yield* makeScopedFibers;
+  const catalogStore = yield* OrgMetadataCatalogStore;
   const inventoryCache = yield* Ref.make<InventoryCache>(HashMap.empty());
   const hierarchyGenerations = yield* Ref.make<HashMap.HashMap<string, number>>(HashMap.empty());
-  const orgInventoryGenerations = yield* Ref.make<HashMap.HashMap<OrgId, number>>(HashMap.empty());
   const persistedInventoryCache = yield* Ref.make<PersistedInventoryCache>(HashMap.empty());
   const inventorySemaphores = yield* Ref.make<HashMap.HashMap<string, Semaphore.Semaphore>>(HashMap.empty());
-  const remoteTrackingCache = yield* Ref.make<HashMap.HashMap<OrgId, RemoteTrackingObservations>>(HashMap.empty());
-  const metadataTypeCache = yield* Ref.make<HashMap.HashMap<OrgId, readonly MetadataTypeObservation[]>>(
+  const remoteTrackingCache = yield* Ref.make<HashMap.HashMap<string, RemoteTrackingObservations>>(HashMap.empty());
+  const metadataTypeCache = yield* Ref.make<HashMap.HashMap<string, readonly MetadataTypeObservation[]>>(
     HashMap.empty()
   );
   const metadataListingCache = yield* Ref.make<HashMap.HashMap<string, MetadataListingObservation>>(HashMap.empty());
-  const workspaceTypeCache = yield* Ref.make<HashMap.HashMap<OrgId, WorkspaceTypeInventory>>(HashMap.empty());
-  const sobjectListCache = yield* Ref.make<HashMap.HashMap<OrgId, readonly OrgSObjectSummary[]>>(HashMap.empty());
+  const workspaceTypeCache = yield* Ref.make<HashMap.HashMap<string, WorkspaceTypeInventory>>(HashMap.empty());
+  const sobjectListCache = yield* Ref.make<HashMap.HashMap<string, readonly OrgSObjectSummary[]>>(HashMap.empty());
   const sobjectDescriptionCache = yield* Ref.make<HashMap.HashMap<string, OrgSObjectDescription>>(HashMap.empty());
-  const hydratedOrgIds = yield* Ref.make<HashSet.HashSet<OrgId>>(HashSet.empty());
-  // Deletions before the first successful hydration are newer evidence, just like present volatile values.
-  const invalidatedInventories = yield* Ref.make<HashSet.HashSet<string>>(HashSet.empty());
-  const invalidatedSObjectLists = yield* Ref.make<HashSet.HashSet<OrgId>>(HashSet.empty());
-  const invalidatedSObjectDescriptions = yield* Ref.make<HashSet.HashSet<string>>(HashSet.empty());
-  const removedTracking = yield* Ref.make<HashSet.HashSet<string>>(HashSet.empty());
-  const persistedGenerations = yield* Ref.make<HashMap.HashMap<OrgId, number>>(HashMap.empty());
-  const hydratePermit = yield* Semaphore.make(1);
-  const persistPermit = yield* Semaphore.make(1);
-  // Generation comparisons and bounded cache publication share the same permit as every hierarchy invalidator.
-  // Acquire after inventory permits, before the org permit; never hold it across SDK/network work.
-  const hierarchyCommitPermit = yield* Semaphore.make(1);
-  const requests = yield* Effect.acquireRelease(Queue.unbounded<void>(), Queue.shutdown);
-  // Keep a version until its native save settles. New changes during a save must survive its acknowledgment.
-  const dirtyVersions = yield* Ref.make<HashMap.HashMap<OrgId, number>>(HashMap.empty());
-  const markDirty = (orgId: OrgId) =>
-    Ref.update(dirtyVersions, current =>
-      HashMap.set(current, orgId, Option.getOrElse(HashMap.get(current, orgId), () => 0) + 1)
-    );
+  const hydratedOrgIds = yield* Ref.make<HashSet.HashSet<string>>(HashSet.empty());
+  const persistedGenerations = yield* Ref.make<HashMap.HashMap<string, number>>(HashMap.empty());
+  const hydrateSemaphore = yield* Semaphore.make(1);
+  const persistenceRequests = yield* Queue.unbounded<void>();
+  const dirtyOrgIds = yield* Ref.make<HashSet.HashSet<OrgId>>(HashSet.empty());
 
-  const persistOrgRaw = Effect.fn('OrgCatalogState.persistOrg')((orgId: OrgId) =>
-    persistPermit.withPermit(
-      Effect.gen(function* () {
-        // Also required during shutdown: an org can become writable before another reader hydrates it.
-        yield* ensureHydratedRaw(orgId);
-        const dirtyVersion = Option.getOrUndefined(HashMap.get(yield* Ref.get(dirtyVersions), orgId));
-        const [loaded, restored, lists, descriptions, tracking, metadataTypes, listings] = yield* Effect.all([
-          Ref.get(inventoryCache),
-          Ref.get(persistedInventoryCache),
-          Ref.get(sobjectListCache),
-          Ref.get(sobjectDescriptionCache),
-          Ref.get(remoteTrackingCache),
-          Ref.get(metadataTypeCache),
-          Ref.get(metadataListingCache)
-        ]);
-        const inventories = HashMap.reduce(
-          loaded,
-          HashMap.reduce(restored, HashMap.empty<string, PersistedTypeInventory>(), (result, value, key) =>
-            key.startsWith(`${orgId}\0`) ? HashMap.set(result, value.xmlName, value) : result
-          ),
-          (result, value, key) =>
-            key.startsWith(`${orgId}\0`)
-              ? HashMap.set(
-                  result,
-                  key.slice(orgId.length + 1),
-                  toPersistedInventory(key.slice(orgId.length + 1), value)
-                )
-              : result
-        );
-        const generation = yield* Ref.modify(persistedGenerations, current => {
-          const next = Option.getOrElse(HashMap.get(current, orgId), () => 0) + 1;
-          return [next, HashMap.set(current, orgId, next)] as const;
-        });
-        const snapshot: OrgMetadataCatalogSnapshot = {
-          version: 2,
-          orgId,
-          generation,
-          writtenAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
-          inventory: HashMap.toValues(inventories).toSorted(byXmlName),
-          sobjects: {
-            list: Option.getOrUndefined(HashMap.get(lists, orgId)),
-            descriptions: HashMap.toEntries(descriptions)
-              .filter(([key]) => key.startsWith(`${orgId}\0`))
-              .map(([, value]) => value)
-              .toSorted(bySObjectName)
-          },
-          tracking: HashMap.toValues(Option.getOrElse(HashMap.get(tracking, orgId), emptyTracking))
-            .map(value => ({
-              xmlName: value.reference.xmlName,
-              fullName: value.reference.fullName,
-              signature: value.signature
-            }))
-            .toSorted(byTrackingIdentity),
-          metadataTypes: [...Option.getOrElse(HashMap.get(metadataTypes, orgId), () => [])],
-          metadataListings: HashMap.toEntries(listings)
-            .filter(([key]) => key.startsWith(`${orgId}\0`))
-            .map(([, value]) => value)
-            .toSorted(byListing)
-        };
-        yield* cleanupStore.save(snapshot);
-        yield* Ref.update(dirtyVersions, current =>
-          Option.getOrUndefined(HashMap.get(current, orgId)) === dirtyVersion ? HashMap.remove(current, orgId) : current
-        );
-        return true;
-      }).pipe(
-        Effect.onError(() => markDirty(orgId)),
-        Effect.uninterruptible
-      )
-    )
-  );
-  const persistOrg = Effect.fn('OrgCatalogState.persistOrg.bestEffort')((orgId: OrgId) =>
-    persistOrgRaw(orgId).pipe(
-      Effect.catchTag('NoWorkspaceOpenError', () => Effect.succeed(false)),
-      Effect.catchTag(['FsServiceError', 'SchemaError', 'OrgMetadataCatalogSnapshotOrgMismatchError'], error =>
-        Effect.logWarning('Failed to persist org metadata catalog', error).pipe(Effect.as(false))
+  const persistOrg = Effect.fn('OrgCatalogState.persistOrg')(function* (orgId: OrgId) {
+    const [
+      loadedInventory,
+      restoredInventory,
+      sobjectLists,
+      sobjectDescriptions,
+      trackingByOrg,
+      metadataTypesByOrg,
+      metadataListings
+    ] = yield* Effect.all([
+      Ref.get(inventoryCache),
+      Ref.get(persistedInventoryCache),
+      Ref.get(sobjectListCache),
+      Ref.get(sobjectDescriptionCache),
+      Ref.get(remoteTrackingCache),
+      Ref.get(metadataTypeCache),
+      Ref.get(metadataListingCache)
+    ]);
+    const inventory = HashMap.reduce(
+      loadedInventory,
+      HashMap.reduce(restoredInventory, HashMap.empty<string, PersistedTypeInventory>(), (restoredCache, value, key) =>
+        key.startsWith(`${orgId}\0`) ? HashMap.set(restoredCache, value.xmlName, value) : restoredCache
       ),
-      Effect.uninterruptible
-    )
-  );
-  const queuePersist = Effect.fn('OrgCatalogState.queuePersist')((orgId: OrgId) =>
-    markDirty(orgId).pipe(
-      Effect.andThen(Queue.offer(requests, undefined)),
-      Effect.flatMap(offered => (offered ? Effect.void : Effect.interrupt)),
-      Effect.uninterruptible
-    )
-  );
-  const flushOrg = Effect.fn('OrgCatalogState.flushOrg')(function* (orgId: OrgId) {
-    const dirty = HashMap.has(yield* Ref.get(dirtyVersions), orgId);
-    const persisted = dirty ? yield* persistOrg(orgId) : false;
-    yield* Effect.annotateCurrentSpan({ orgId, dirty, persisted });
-    return persisted;
-  });
-  const pendingOrgIds = Ref.get(dirtyVersions).pipe(Effect.map(current => [...HashMap.keys(current)].toSorted()));
-  yield* Effect.addFinalizer(() =>
-    pendingOrgIds.pipe(
-      Effect.flatMap(ids =>
-        Effect.forEach(
-          ids,
-          orgId =>
-            persistOrgRaw(orgId).pipe(
-              Effect.catchTag('NoWorkspaceOpenError', () => Effect.void),
-              Effect.exit
-            ),
-          { concurrency: 1 }
-        )
-      ),
-      Effect.flatMap(exits => {
-        const cause = finalizerFailureCause(
-          Cause.fromReasons(exits.flatMap(exit => (Exit.isFailure(exit) ? exit.cause.reasons : [])))
+      (current, value, key) => {
+        if (!key.startsWith(`${orgId}\0`)) return current;
+        const xmlName = key.slice(orgId.length + 1);
+        const next = toPersistedInventory(xmlName, value);
+        const previous = Option.getOrUndefined(HashMap.get(current, xmlName));
+        if (!previous || value.complete) return HashMap.set(current, xmlName, next);
+        const nextIdentities = new Set(
+          next.components.map(component =>
+            componentIdentity(
+              { xmlName, fullName: component.fullName },
+              'namespacePrefix' in component ? (component.namespacePrefix ?? null) : null
+            )
+          )
         );
-        return cause.reasons.length > 0 ? Effect.failCause(cause) : Effect.void;
-      })
-    )
-  );
-  yield* Effect.forever(
-    Effect.gen(function* () {
-      yield* Queue.take(requests);
-      yield* Effect.sleep(Duration.millis(250));
-      // V4 takeAll waits on empty queues. Clearing must not require a second change to flush the first.
-      yield* Queue.clear(requests);
-      yield* pendingOrgIds.pipe(
-        Effect.flatMap(ids => Effect.forEach(ids, persistOrg, { concurrency: 1, discard: true }))
-      );
-    })
-  ).pipe(scopedFibers.fork);
-
-  const ensureHydratedRaw = Effect.fn('OrgCatalogState.ensureHydratedRaw')((orgId: OrgId) =>
-    hydratePermit.withPermit(
-      Effect.gen(function* () {
-        if (HashSet.has(yield* Ref.get(hydratedOrgIds), orgId)) return;
-        // The scope-owned shutdown flush is allowed to load after ordinary service admission closes.
-        const snapshot = yield* cleanupStore.load(orgId);
-        if (snapshot) {
-          const inventoriesRemoved = yield* Ref.get(invalidatedInventories);
-          const listsRemoved = yield* Ref.get(invalidatedSObjectLists);
-          const descriptionsRemoved = yield* Ref.get(invalidatedSObjectDescriptions);
-          const trackingRemoved = yield* Ref.get(removedTracking);
-          const inventory = snapshot.inventory.filter(
-            value =>
-              !HashSet.has(inventoriesRemoved, hierarchyGenerationKey(orgId)) &&
-              !HashSet.has(inventoriesRemoved, typeCacheKey(orgId, value.xmlName))
-          );
-          const descriptions = snapshot.sobjects.descriptions.filter(
-            value =>
-              !HashSet.has(descriptionsRemoved, hierarchyGenerationKey(orgId)) &&
-              !HashSet.has(descriptionsRemoved, sobjectDescriptionKey(orgId, value.name))
-          );
-          const tracking = snapshot.tracking.filter(
-            value =>
-              !HashSet.has(
-                trackingRemoved,
-                `${orgId}\0${componentIdentity({ xmlName: value.xmlName, fullName: value.fullName })}`
-              )
-          );
-          // Volatile observations learned before mounting are newer than the restored on-disk snapshot.
-          yield* Ref.update(persistedInventoryCache, current =>
-            HashMap.union(
-              HashMap.fromIterable(inventory.map(value => [typeCacheKey(orgId, value.xmlName), value] as const)),
-              current
-            )
-          );
-          if (snapshot.sobjects.list && !HashSet.has(listsRemoved, orgId))
-            yield* Ref.update(sobjectListCache, current =>
-              HashMap.has(current, orgId) ? current : HashMap.set(current, orgId, snapshot.sobjects.list ?? [])
-            );
-          yield* Ref.update(sobjectDescriptionCache, current =>
-            HashMap.union(
-              HashMap.fromIterable(
-                descriptions.map(value => [sobjectDescriptionKey(orgId, value.name), value] as const)
-              ),
-              current
-            )
-          );
-          yield* Ref.update(remoteTrackingCache, current =>
-            HashMap.has(current, orgId)
-              ? current
-              : HashMap.set(
-                  current,
-                  orgId,
-                  HashMap.fromIterable(
-                    tracking.map(
-                      value =>
-                        [
-                          componentIdentity({ xmlName: value.xmlName, fullName: value.fullName }),
-                          {
-                            reference: { xmlName: value.xmlName, fullName: value.fullName },
-                            signature: value.signature
-                          }
-                        ] as const
-                    )
+        return HashMap.set(current, xmlName, {
+          ...next,
+          complete: previous.complete !== false || next.complete,
+          components: [
+            ...previous.components.filter(
+              component =>
+                !nextIdentities.has(
+                  componentIdentity(
+                    { xmlName, fullName: component.fullName },
+                    'namespacePrefix' in component ? (component.namespacePrefix ?? null) : null
                   )
                 )
-          );
-          yield* Ref.update(metadataTypeCache, current =>
-            HashMap.has(current, orgId) ? current : HashMap.set(current, orgId, snapshot.metadataTypes)
-          );
-          yield* Ref.update(metadataListingCache, current =>
-            HashMap.union(
-              HashMap.fromIterable(
-                snapshot.metadataListings.map(
-                  value => [metadataListingKey(orgId, value.xmlName, value.folder), value] as const
-                )
-              ),
-              current
+            ),
+            ...next.components
+          ],
+          folders: previous.folders
+        });
+      }
+    );
+    const generation = yield* Ref.modify(persistedGenerations, generations => {
+      const next = Option.getOrElse(HashMap.get(generations, orgId), () => 0) + 1;
+      return [next, HashMap.set(generations, orgId, next)];
+    });
+    const snapshot: OrgMetadataCatalogSnapshot = {
+      version: 2,
+      orgId,
+      writtenAt: DateTime.formatIso(yield* DateTime.now),
+      generation,
+      inventory: pipe(inventory, HashMap.toValues, Arr.sort(byXmlName)),
+      sobjects: {
+        list: Option.getOrUndefined(HashMap.get(sobjectLists, orgId)),
+        descriptions: pipe(
+          sobjectDescriptions,
+          HashMap.toEntries,
+          Arr.filter(([key]) => key.startsWith(`${orgId}\0`)),
+          Arr.map(([, description]) => description),
+          Arr.sort(byName)
+        )
+      },
+      tracking: pipe(
+        Option.getOrElse(HashMap.get(trackingByOrg, orgId), () => HashMap.empty()),
+        HashMap.toValues,
+        Arr.map(observation => ({
+          xmlName: observation.reference.xmlName,
+          fullName: observation.reference.fullName,
+          signature: observation.signature
+        })),
+        Arr.sort(byMetadataIdentity)
+      ),
+      metadataTypes: [...Option.getOrElse(HashMap.get(metadataTypesByOrg, orgId), () => [])],
+      metadataListings: pipe(
+        metadataListings,
+        HashMap.toEntries,
+        Arr.filter(([key]) => key.startsWith(`${orgId}\0`)),
+        Arr.map(([, observation]) => observation),
+        Arr.sort(byMetadataListing)
+      )
+    };
+    yield* catalogStore
+      .save(snapshot)
+      .pipe(Effect.catch(error => Effect.logWarning('Failed to persist org metadata catalog', error)));
+  });
+
+  const queuePersist = Effect.fn('OrgCatalogState.queuePersist')(function* (orgId: OrgId) {
+    yield* Ref.update(dirtyOrgIds, current => HashSet.add(current, orgId));
+    yield* Queue.offer(persistenceRequests, undefined);
+  });
+
+  /** Atomically claims and persists an org only when it has pending catalog changes. */
+  const flushOrg = Effect.fn('OrgCatalogState.flushOrg')(function* (orgId: OrgId) {
+    const dirty = yield* Ref.modify(dirtyOrgIds, current =>
+      HashSet.has(current, orgId) ? [true, HashSet.remove(current, orgId)] : [false, current]
+    );
+    if (dirty) yield* persistOrg(orgId);
+    yield* Effect.annotateCurrentSpan({ orgId, dirty, persisted: dirty });
+    return dirty;
+  });
+
+  const persistenceWorker = yield* Effect.forever(
+    Effect.gen(function* () {
+      yield* Queue.take(persistenceRequests);
+      yield* Effect.sleep(Duration.millis(250));
+      yield* Queue.clear(persistenceRequests);
+      const pendingOrgIds = yield* Ref.getAndSet(dirtyOrgIds, HashSet.empty<OrgId>());
+      yield* Effect.forEach(pendingOrgIds, persistOrg, { concurrency: 1, discard: true });
+    })
+  ).pipe(Effect.forkScoped);
+
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      yield* Fiber.interrupt(persistenceWorker);
+      const pendingOrgIds = yield* Ref.getAndSet(dirtyOrgIds, HashSet.empty<OrgId>());
+      yield* Effect.forEach(pendingOrgIds, persistOrg, { concurrency: 1, discard: true });
+      yield* Queue.shutdown(persistenceRequests);
+    })
+  );
+
+  const ensureHydrated = Effect.fn('OrgCatalogState.ensureHydrated')(function* (orgId: OrgId) {
+    if (HashSet.has(yield* Ref.get(hydratedOrgIds), orgId)) return;
+    yield* Effect.gen(function* () {
+      if (HashSet.has(yield* Ref.get(hydratedOrgIds), orgId)) return;
+      const snapshot = yield* catalogStore
+        .load(orgId)
+        .pipe(
+          Effect.catch(error =>
+            Effect.logWarning('Failed to hydrate org metadata catalog', error).pipe(Effect.as(undefined))
+          )
+        );
+      if (snapshot) {
+        yield* Ref.update(persistedInventoryCache, current =>
+          HashMap.union(
+            current,
+            HashMap.fromIterable(
+              snapshot.inventory.map(inventory => [typeCacheKey(orgId, inventory.xmlName), inventory] as const)
             )
-          );
-          yield* Ref.update(persistedGenerations, current =>
-            HashMap.set(
-              current,
-              orgId,
-              Math.max(
-                snapshot.generation,
-                Option.getOrElse(HashMap.get(current, orgId), () => 0)
+          )
+        );
+        if (snapshot.sobjects.list) {
+          yield* Ref.update(sobjectListCache, current => HashMap.set(current, orgId, snapshot.sobjects.list ?? []));
+        }
+        yield* Ref.update(sobjectDescriptionCache, current =>
+          HashMap.union(
+            current,
+            HashMap.fromIterable(
+              snapshot.sobjects.descriptions.map(
+                description => [sobjectDescriptionKey(orgId, description.name), description] as const
               )
             )
-          );
-        }
-        yield* Ref.update(hydratedOrgIds, current => HashSet.add(current, orgId));
-      })
-    )
-  );
-  const ensureHydrated = Effect.fn('OrgCatalogState.ensureHydrated')((orgId: OrgId) =>
-    ensureHydratedRaw(orgId).pipe(
-      // Missing/unreadable workspaces remain retryable, never authoritative empty snapshots.
-      Effect.catchTag('NoWorkspaceOpenError', () => Effect.void),
-      Effect.catchTag(['FsServiceError', 'OrgMetadataCatalogSnapshotOrgMismatchError'], error =>
-        Effect.logWarning('Failed to hydrate org metadata catalog', error)
-      )
-    )
-  );
+          )
+        );
+        yield* Ref.update(remoteTrackingCache, current =>
+          HashMap.set(
+            current,
+            orgId,
+            HashMap.fromIterable(
+              snapshot.tracking.map(observation => [
+                componentIdentity({ xmlName: observation.xmlName, fullName: observation.fullName }),
+                {
+                  reference: { xmlName: observation.xmlName, fullName: observation.fullName },
+                  signature: observation.signature
+                }
+              ])
+            )
+          )
+        );
+        yield* Ref.update(metadataTypeCache, current => HashMap.set(current, orgId, snapshot.metadataTypes));
+        yield* Ref.update(metadataListingCache, current =>
+          HashMap.union(
+            current,
+            HashMap.fromIterable(
+              snapshot.metadataListings.map(
+                observation =>
+                  [metadataListingKey(orgId, observation.xmlName, observation.folder), observation] as const
+              )
+            )
+          )
+        );
+        yield* Ref.update(persistedGenerations, current => HashMap.set(current, orgId, snapshot.generation));
+      }
+      yield* Ref.update(hydratedOrgIds, current => HashSet.add(current, orgId));
+    }).pipe(hydrateSemaphore.withPermits(1));
+  });
+
   const getInventorySemaphore = Effect.fn('OrgCatalogState.getInventorySemaphore')(function* (key: string) {
     const existing = HashMap.get(yield* Ref.get(inventorySemaphores), key);
     if (Option.isSome(existing)) return existing.value;
     const candidate = yield* Semaphore.make(1);
-    return yield* Ref.modify(inventorySemaphores, current =>
-      Option.match(HashMap.get(current, key), {
-        onNone: () => [candidate, HashMap.set(current, key, candidate)] as const,
-        onSome: value => [value, current] as const
-      })
-    );
+    return yield* Ref.modify(inventorySemaphores, current => {
+      const concurrent = HashMap.get(current, key);
+      return Option.isSome(concurrent)
+        ? [concurrent.value, current]
+        : [candidate, HashMap.set(current, key, candidate)];
+    });
   });
+
   const withInventorySemaphores =
     (semaphores: readonly Semaphore.Semaphore[]) =>
-    <A, E, R>(program: Effect.Effect<A, E, R>) =>
-      semaphores.reduceRight((guarded, permit) => permit.withPermit(guarded), program);
-  const activeInventorySemaphores = (orgId: OrgId) =>
-    Ref.get(inventorySemaphores).pipe(
-      Effect.map(current =>
-        HashMap.toEntries(current)
-          .filter(([key]) => key.startsWith(`${orgId}\0`))
-          .toSorted(([left], [right]) => Order.String(left, right))
-          .map(([, value]) => value)
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      semaphores.reduceRight((guarded, semaphore) => guarded.pipe(semaphore.withPermits(1)), effect);
+
+  const getInventory = Effect.fn('OrgCatalogState.getInventory')((orgId: OrgId, xmlName: string) =>
+    Ref.get(inventoryCache).pipe(
+      Effect.map(HashMap.get(typeCacheKey(orgId, xmlName))),
+      Effect.map(Option.getOrUndefined)
+    )
+  );
+  const getPersistedInventory = Effect.fn('OrgCatalogState.getPersistedInventory')((orgId: OrgId, xmlName: string) =>
+    Ref.get(persistedInventoryCache).pipe(
+      Effect.map(HashMap.get(typeCacheKey(orgId, xmlName))),
+      Effect.map(Option.getOrUndefined)
+    )
+  );
+  const setInventory = Effect.fn('OrgCatalogState.setInventory')(
+    (orgId: OrgId, xmlName: string, inventory: TypeInventory) =>
+      Ref.update(inventoryCache, current => HashMap.set(current, typeCacheKey(orgId, xmlName), inventory))
+  );
+  const updateInventories = (update: (current: InventoryCache) => InventoryCache) => Ref.update(inventoryCache, update);
+  const getHierarchyGeneration = Effect.fn('OrgCatalogState.getHierarchyGeneration')((orgId: OrgId, xmlName?: string) =>
+    Ref.get(hierarchyGenerations).pipe(
+      Effect.map(generations =>
+        Option.getOrElse(HashMap.get(generations, hierarchyGenerationKey(orgId, xmlName)), () => 0)
       )
-    );
+    )
+  );
   const invalidateHierarchyGenerations = (orgId: OrgId, xmlNames?: ReadonlySet<string>) =>
-    Ref.update(hierarchyGenerations, current =>
-      [
+    Ref.update(hierarchyGenerations, current => {
+      const keys = [
         hierarchyGenerationKey(orgId),
-        ...(xmlNames ? [...xmlNames].map(name => hierarchyGenerationKey(orgId, name)) : [])
-      ].reduce(
-        (result, key) => HashMap.set(result, key, Option.getOrElse(HashMap.get(result, key), () => 0) + 1),
+        ...(xmlNames ? [...xmlNames].map(xmlName => hierarchyGenerationKey(orgId, xmlName)) : [])
+      ];
+      return keys.reduce(
+        (generations, key) =>
+          HashMap.set(generations, key, Option.getOrElse(HashMap.get(generations, key), () => 0) + 1),
         current
-      )
-    ).pipe(
-      Effect.andThen(
-        xmlNames
-          ? Effect.void
-          : Ref.update(orgInventoryGenerations, current =>
-              HashMap.set(current, orgId, Option.getOrElse(HashMap.get(current, orgId), () => 0) + 1)
-            )
-      )
-    );
-  // Type invalidation also advances the hierarchy generation, but must not reject unrelated inventory reads.
-  const getInventoryGeneration = (orgId: OrgId, xmlName: string) =>
-    Effect.gen(function* () {
-      return (
-        Option.getOrElse(HashMap.get(yield* Ref.get(orgInventoryGenerations), orgId), () => 0) +
-        Option.getOrElse(
-          HashMap.get(yield* Ref.get(hierarchyGenerations), hierarchyGenerationKey(orgId, xmlName)),
-          () => 0
-        )
       );
     });
-  const invalidateOrgInventoriesRaw = (orgId: OrgId) =>
-    Effect.all(
-      [
-        Ref.update(invalidatedInventories, current => HashSet.add(current, hierarchyGenerationKey(orgId))),
-        invalidateHierarchyGenerations(orgId),
-        Ref.update(inventoryCache, current => HashMap.filter(current, (_value, key) => !key.startsWith(`${orgId}\0`))),
-        Ref.update(persistedInventoryCache, current =>
-          HashMap.filter(current, (_value, key) => !key.startsWith(`${orgId}\0`))
-        ),
-        Ref.update(workspaceTypeCache, current => HashMap.remove(current, orgId))
-      ],
-      { discard: true }
-    ).pipe(Effect.uninterruptible, program => hydratePermit.withPermit(program));
-  const invalidateWorkspaceInventoriesRaw = (orgId: OrgId) =>
-    Effect.gen(function* () {
-      const loaded = yield* Ref.get(inventoryCache);
-      yield* Ref.update(persistedInventoryCache, current =>
-        HashMap.reduce(loaded, current, (result, value, key) =>
-          key.startsWith(`${orgId}\0`) && value.complete
-            ? HashMap.set(result, key, toPersistedInventory(key.slice(orgId.length + 1), value))
-            : result
-        )
-      );
-      yield* invalidateHierarchyGenerations(orgId);
-      yield* Ref.update(inventoryCache, current =>
-        HashMap.filter(current, (_value, key) => !key.startsWith(`${orgId}\0`))
-      );
-      yield* Ref.update(workspaceTypeCache, current => HashMap.remove(current, orgId));
-    }).pipe(Effect.uninterruptible);
-  /** Snapshot inventory permits before the caller's bounded org validation. */
-  const withOrgInvalidation = <A, E, R>(
-    orgId: OrgId,
-    mode: 'org' | 'workspace',
-    commit: (invalidate: Effect.Effect<void>) => Effect.Effect<A, E, R>
-  ) =>
-    activeInventorySemaphores(orgId).pipe(
-      Effect.flatMap(semaphores =>
-        hierarchyCommitPermit
-          .withPermit(
-            commit(mode === 'org' ? invalidateOrgInventoriesRaw(orgId) : invalidateWorkspaceInventoriesRaw(orgId))
-          )
-          .pipe(withInventorySemaphores(semaphores))
-      ),
-      operations.run,
-      Effect.withSpan('OrgCatalogState.withOrgInvalidation')
-    );
+
   const invalidateOrgInventories = Effect.fn('OrgCatalogState.invalidateOrgInventories')((orgId: OrgId) =>
-    withOrgInvalidation(orgId, 'org', program => program)
+    Ref.get(inventorySemaphores).pipe(
+      Effect.map(HashMap.toEntries),
+      Effect.map(entries =>
+        entries
+          .filter(([key]) => key.startsWith(`${orgId}\0`))
+          .toSorted(([left], [right]) => left.localeCompare(right))
+          .map(([, semaphore]) => semaphore)
+      ),
+      Effect.flatMap(activeTypeSemaphores =>
+        Effect.all(
+          [
+            invalidateHierarchyGenerations(orgId),
+            Ref.update(inventoryCache, current =>
+              HashMap.filter(current, (_value, key) => !key.startsWith(`${orgId}\0`))
+            ),
+            Ref.update(persistedInventoryCache, current =>
+              // Keep exact, incomplete discoveries so a source read remains available after a broad invalidation.
+              HashMap.filter(current, (value, key) => !key.startsWith(`${orgId}\0`) || value.complete === false)
+            ),
+            Ref.update(workspaceTypeCache, current => HashMap.remove(current, orgId))
+          ],
+          { discard: true }
+        ).pipe(withInventorySemaphores(activeTypeSemaphores))
+      )
+    )
   );
+
+  /** Rebuild workspace presence while retaining metadata already discovered from the org. */
   const invalidateWorkspaceInventories = Effect.fn('OrgCatalogState.invalidateWorkspaceInventories')((orgId: OrgId) =>
-    withOrgInvalidation(orgId, 'workspace', program => program)
+    Ref.get(inventorySemaphores).pipe(
+      Effect.map(HashMap.toEntries),
+      Effect.map(entries =>
+        entries
+          .filter(([key]) => key.startsWith(`${orgId}\0`))
+          .toSorted(([left], [right]) => left.localeCompare(right))
+          .map(([, semaphore]) => semaphore)
+      ),
+      Effect.flatMap(activeTypeSemaphores =>
+        Effect.gen(function* () {
+          const loaded = yield* Ref.get(inventoryCache);
+          yield* Ref.update(persistedInventoryCache, current =>
+            HashMap.reduce(loaded, current, (preserved, value, key) => {
+              if (!key.startsWith(`${orgId}\0`) || !value.complete) return preserved;
+              const xmlName = key.slice(orgId.length + 1);
+              return HashMap.set(preserved, key, toPersistedInventory(xmlName, value));
+            })
+          );
+          yield* invalidateHierarchyGenerations(orgId);
+          yield* Ref.update(inventoryCache, current =>
+            HashMap.filter(current, (_value, key) => !key.startsWith(`${orgId}\0`))
+          );
+          yield* Ref.update(workspaceTypeCache, current => HashMap.remove(current, orgId));
+        }).pipe(withInventorySemaphores(activeTypeSemaphores))
+      )
+    )
   );
-  const invalidateTypesRaw = (orgId: OrgId, xmlNames: ReadonlySet<string>) =>
-    Effect.all(
+
+  const invalidateTypes = Effect.fn('OrgCatalogState.invalidateTypes')(function* (
+    orgId: OrgId,
+    xmlNames: ReadonlySet<string>
+  ) {
+    const semaphores = yield* Effect.all(
+      [...xmlNames].toSorted().map(xmlName => getInventorySemaphore(typeCacheKey(orgId, xmlName)))
+    );
+    yield* Effect.all(
       [
         invalidateHierarchyGenerations(orgId, xmlNames),
-        Ref.update(invalidatedInventories, current =>
-          HashSet.union(current, HashSet.fromIterable([...xmlNames].map(name => typeCacheKey(orgId, name))))
-        ),
         Ref.update(inventoryCache, current =>
           HashMap.removeMany(
             current,
-            [...xmlNames].map(name => typeCacheKey(orgId, name))
+            [...xmlNames].map(xmlName => typeCacheKey(orgId, xmlName))
           )
         ),
         Ref.update(persistedInventoryCache, current =>
           HashMap.removeMany(
             current,
-            [...xmlNames].map(name => typeCacheKey(orgId, name))
+            [...xmlNames].map(xmlName => typeCacheKey(orgId, xmlName))
           )
         )
       ],
       { discard: true }
-    ).pipe(Effect.uninterruptible, program => hydratePermit.withPermit(program));
-  /** Acquire inventory permits before the caller's atomic org validation; no rejected commit may mutate state. */
-  const withTypeInvalidation = <A, E, R>(
+    ).pipe(withInventorySemaphores(semaphores));
+  });
+
+  const getWorkspaceTypes = Effect.fn('OrgCatalogState.getWorkspaceTypes')((orgId: OrgId) =>
+    Ref.get(workspaceTypeCache).pipe(Effect.map(HashMap.get(orgId)), Effect.map(Option.getOrUndefined))
+  );
+  const setWorkspaceTypes = Effect.fn('OrgCatalogState.setWorkspaceTypes')(
+    (orgId: OrgId, types: WorkspaceTypeInventory) =>
+      Ref.update(workspaceTypeCache, current => HashMap.set(current, orgId, types))
+  );
+  const getSObjectList = Effect.fn('OrgCatalogState.getSObjectList')((orgId: OrgId) =>
+    Ref.get(sobjectListCache).pipe(Effect.map(HashMap.get(orgId)), Effect.map(Option.getOrUndefined))
+  );
+  const setSObjectList = Effect.fn('OrgCatalogState.setSObjectList')(function* (
     orgId: OrgId,
-    xmlNames: ReadonlySet<string>,
-    commit: (invalidate: Effect.Effect<void>) => Effect.Effect<A, E, R>
-  ) =>
-    Effect.forEach([...xmlNames].toSorted(), name => getInventorySemaphore(typeCacheKey(orgId, name))).pipe(
-      Effect.flatMap(semaphores =>
-        hierarchyCommitPermit
-          .withPermit(commit(invalidateTypesRaw(orgId, xmlNames)))
-          .pipe(withInventorySemaphores(semaphores))
-      ),
-      operations.run,
-      Effect.withSpan('OrgCatalogState.withTypeInvalidation')
-    );
-  const invalidateTypes = Effect.fn('OrgCatalogState.invalidateTypes')((orgId: OrgId, xmlNames: ReadonlySet<string>) =>
-    withTypeInvalidation(orgId, xmlNames, program => program)
-  );
-  const removeSObjectDescriptions = Effect.fn('OrgCatalogState.removeSObjectDescriptions')(
-    (orgId: OrgId, names?: ReadonlySet<string>) =>
-      Ref.update(invalidatedSObjectDescriptions, current =>
-        HashSet.union(
-          current,
-          HashSet.fromIterable(
-            names ? [...names].map(name => sobjectDescriptionKey(orgId, name)) : [hierarchyGenerationKey(orgId)]
-          )
-        )
-      ).pipe(
-        Effect.andThen(
-          Ref.update(sobjectDescriptionCache, current =>
-            names
-              ? HashMap.removeMany(
-                  current,
-                  [...names].map(name => sobjectDescriptionKey(orgId, name))
-                )
-              : HashMap.filter(current, (_value, key) => !key.startsWith(`${orgId}\0`))
-          )
-        )
-      )
-  );
-  yield* Effect.addFinalizer(() => operations.close);
-  const guardMethod =
-    <Args extends readonly unknown[], A, E, R>(method: (...args: Args) => Effect.Effect<A, E, R>) =>
-    (...args: Args) =>
-      operations.run(method(...args));
-  const withHierarchyCommit = <A, E, R>(program: Effect.Effect<A, E, R>) =>
-    hierarchyCommitPermit
-      .withPermit(program)
-      .pipe(operations.run, Effect.withSpan('OrgCatalogState.withHierarchyCommit'));
-  return {
-    ensureHydrated: guardMethod(ensureHydrated),
-    persistOrg: guardMethod(persistOrg),
-    queuePersist: guardMethod(queuePersist),
-    flushOrg: guardMethod(flushOrg),
-    getInventorySemaphore: guardMethod(getInventorySemaphore),
-    invalidateOrgInventories: guardMethod(invalidateOrgInventories),
-    invalidateWorkspaceInventories: guardMethod(invalidateWorkspaceInventories),
-    invalidateTypes: guardMethod(invalidateTypes),
-    withTypeInvalidation,
-    withOrgInvalidation,
-    withHierarchyCommit,
-    getInventoryGeneration: guardMethod(getInventoryGeneration),
-    getInventorySnapshot: guardMethod(
-      Effect.fn('OrgCatalogState.getInventorySnapshot')((orgId: OrgId, xmlName: string) =>
-        hierarchyCommitPermit.withPermit(
-          Effect.gen(function* () {
-            return {
-              generation: yield* getInventoryGeneration(orgId, xmlName),
-              cached: Option.getOrUndefined(HashMap.get(yield* Ref.get(inventoryCache), typeCacheKey(orgId, xmlName))),
-              restored: Option.getOrUndefined(
-                HashMap.get(yield* Ref.get(persistedInventoryCache), typeCacheKey(orgId, xmlName))
-              )
-            };
-          })
-        )
-      )
-    ),
-    getWorkspaceTypesSnapshot: guardMethod(
-      Effect.fn('OrgCatalogState.getWorkspaceTypesSnapshot')((orgId: OrgId) =>
-        hierarchyCommitPermit.withPermit(
-          Effect.gen(function* () {
-            return {
-              generation: Option.getOrElse(
-                HashMap.get(yield* Ref.get(hierarchyGenerations), hierarchyGenerationKey(orgId)),
-                () => 0
-              ),
-              cached: Option.getOrUndefined(HashMap.get(yield* Ref.get(workspaceTypeCache), orgId))
-            };
-          })
-        )
-      )
-    ),
-    getHierarchyGeneration: guardMethod(
-      Effect.fn('OrgCatalogState.getHierarchyGeneration')((orgId: OrgId, xmlName?: string) =>
-        Ref.get(hierarchyGenerations).pipe(
-          Effect.map(current => Option.getOrElse(HashMap.get(current, hierarchyGenerationKey(orgId, xmlName)), () => 0))
-        )
-      )
-    ),
-    getInventory: guardMethod(
-      Effect.fn('OrgCatalogState.getInventory')((orgId: OrgId, xmlName: string) =>
-        Ref.get(inventoryCache).pipe(
-          Effect.map(current => Option.getOrUndefined(HashMap.get(current, typeCacheKey(orgId, xmlName))))
-        )
-      )
-    ),
-    getPersistedInventory: guardMethod(
-      Effect.fn('OrgCatalogState.getPersistedInventory')((orgId: OrgId, xmlName: string) =>
-        Ref.get(persistedInventoryCache).pipe(
-          Effect.map(current => Option.getOrUndefined(HashMap.get(current, typeCacheKey(orgId, xmlName))))
-        )
-      )
-    ),
-    setInventory: guardMethod(
-      Effect.fn('OrgCatalogState.setInventory')((orgId: OrgId, xmlName: string, inventory: TypeInventory) =>
-        Ref.update(inventoryCache, current => HashMap.set(current, typeCacheKey(orgId, xmlName), inventory))
-      )
-    ),
-    updateInventories: guardMethod((update: (current: InventoryCache) => InventoryCache) =>
-      Ref.update(inventoryCache, update)
-    ),
-    getWorkspaceTypes: guardMethod(
-      Effect.fn('OrgCatalogState.getWorkspaceTypes')((orgId: OrgId) =>
-        Ref.get(workspaceTypeCache).pipe(Effect.map(current => Option.getOrUndefined(HashMap.get(current, orgId))))
-      )
-    ),
-    setWorkspaceTypes: guardMethod(
-      Effect.fn('OrgCatalogState.setWorkspaceTypes')((orgId: OrgId, types: WorkspaceTypeInventory) =>
-        Ref.update(workspaceTypeCache, current => HashMap.set(current, orgId, types))
-      )
-    ),
-    getSObjectList: guardMethod(
-      Effect.fn('OrgCatalogState.getSObjectList')((orgId: OrgId) =>
-        Ref.get(sobjectListCache).pipe(Effect.map(current => Option.getOrUndefined(HashMap.get(current, orgId))))
-      )
-    ),
-    setSObjectList: guardMethod(
-      Effect.fn('OrgCatalogState.setSObjectList')((orgId: OrgId, rows: readonly OrgSObjectSummary[]) =>
-        setIfChanged(sobjectListCache, orgId, rows)
-      )
-    ),
-    getSObjectDescription: guardMethod(
-      Effect.fn('OrgCatalogState.getSObjectDescription')((orgId: OrgId, name: string) =>
-        Ref.get(sobjectDescriptionCache).pipe(
-          Effect.map(current => Option.getOrUndefined(HashMap.get(current, sobjectDescriptionKey(orgId, name))))
-        )
-      )
-    ),
-    setSObjectDescription: guardMethod(
-      Effect.fn('OrgCatalogState.setSObjectDescription')((orgId: OrgId, row: OrgSObjectDescription) =>
-        setIfChanged(sobjectDescriptionCache, sobjectDescriptionKey(orgId, row.name), row)
-      )
-    ),
-    invalidateSObjects: guardMethod(
-      Effect.fn('OrgCatalogState.invalidateSObjects')((orgId: OrgId, names?: ReadonlySet<string>) =>
-        Ref.update(invalidatedSObjectLists, current => HashSet.add(current, orgId)).pipe(
-          Effect.andThen(Ref.update(sobjectListCache, current => HashMap.remove(current, orgId))),
-          Effect.andThen(removeSObjectDescriptions(orgId, names)),
-          Effect.uninterruptible,
-          program => hydratePermit.withPermit(program)
-        )
-      )
-    ),
-    getTracking: guardMethod(
-      Effect.fn('OrgCatalogState.getTracking')((orgId: OrgId) =>
-        Ref.get(remoteTrackingCache).pipe(
-          Effect.map(current => Option.getOrElse(HashMap.get(current, orgId), emptyTracking))
-        )
-      )
-    ),
-    setTracking: guardMethod(
-      Effect.fn('OrgCatalogState.setTracking')((orgId: OrgId, rows: RemoteTrackingObservations) =>
-        Ref.update(remoteTrackingCache, current => HashMap.set(current, orgId, rows))
-      )
-    ),
-    removeTracking: guardMethod(
-      Effect.fn('OrgCatalogState.removeTracking')((orgId: OrgId, identities: ReadonlySet<string>) =>
-        Ref.update(removedTracking, current =>
-          HashSet.union(current, HashSet.fromIterable([...identities].map(identity => `${orgId}\0${identity}`)))
-        ).pipe(
-          Effect.andThen(
-            Ref.update(remoteTrackingCache, current =>
-              Option.match(HashMap.get(current, orgId), {
-                onNone: () => current,
-                onSome: rows => HashMap.set(current, orgId, HashMap.removeMany(rows, identities))
-              })
-            )
-          ),
-          Effect.uninterruptible,
-          program => hydratePermit.withPermit(program)
-        )
-      )
-    ),
-    getMetadataTypes: guardMethod(
-      Effect.fn('OrgCatalogState.getMetadataTypes')((orgId: OrgId) =>
-        Ref.get(metadataTypeCache).pipe(Effect.map(current => Option.getOrUndefined(HashMap.get(current, orgId))))
-      )
-    ),
-    setMetadataTypes: guardMethod(
-      Effect.fn('OrgCatalogState.setMetadataTypes')((orgId: OrgId, rows: readonly MetadataTypeObservation[]) =>
-        setIfChanged(metadataTypeCache, orgId, rows)
-      )
-    ),
-    getMetadataListing: guardMethod(
-      Effect.fn('OrgCatalogState.getMetadataListing')((orgId: OrgId, xmlName: string, folder?: string) =>
-        Ref.get(metadataListingCache).pipe(
-          Effect.map(current => Option.getOrUndefined(HashMap.get(current, metadataListingKey(orgId, xmlName, folder))))
-        )
-      )
-    ),
-    setMetadataListing: guardMethod(
-      Effect.fn('OrgCatalogState.setMetadataListing')((orgId: OrgId, row: MetadataListingObservation) =>
-        setIfChanged(metadataListingCache, metadataListingKey(orgId, row.xmlName, row.folder), row)
-      )
+    observations: readonly OrgSObjectSummary[]
+  ) {
+    return yield* Ref.modify(sobjectListCache, current => {
+      const previous = Option.getOrUndefined(HashMap.get(current, orgId));
+      const changed = JSON.stringify(previous) !== JSON.stringify(observations);
+      return [changed, changed ? HashMap.set(current, orgId, observations) : current];
+    });
+  });
+  const getSObjectDescription = Effect.fn('OrgCatalogState.getSObjectDescription')((orgId: OrgId, apiName: string) =>
+    Ref.get(sobjectDescriptionCache).pipe(
+      Effect.map(HashMap.get(sobjectDescriptionKey(orgId, apiName))),
+      Effect.map(Option.getOrUndefined)
     )
+  );
+  const setSObjectDescription = Effect.fn('OrgCatalogState.setSObjectDescription')(function* (
+    orgId: OrgId,
+    description: OrgSObjectDescription
+  ) {
+    return yield* Ref.modify(sobjectDescriptionCache, current => {
+      const key = sobjectDescriptionKey(orgId, description.name);
+      const changed = JSON.stringify(Option.getOrUndefined(HashMap.get(current, key))) !== JSON.stringify(description);
+      return [changed, changed ? HashMap.set(current, key, description) : current];
+    });
+  });
+  const removeSObjectDescriptions = Effect.fn('OrgCatalogState.removeSObjectDescriptions')(function* (
+    orgId: OrgId,
+    apiNames?: ReadonlySet<string>
+  ) {
+    yield* Ref.update(sobjectDescriptionCache, current =>
+      apiNames
+        ? HashMap.removeMany(
+            current,
+            [...apiNames].map(apiName => sobjectDescriptionKey(orgId, apiName))
+          )
+        : HashMap.filter(current, (_value, key) => !key.startsWith(`${orgId}\0`))
+    );
+  });
+  const invalidateSObjects = Effect.fn('OrgCatalogState.invalidateSObjects')(function* (
+    orgId: OrgId,
+    apiNames?: ReadonlySet<string>
+  ) {
+    yield* Ref.update(sobjectListCache, current => HashMap.remove(current, orgId));
+    yield* removeSObjectDescriptions(orgId, apiNames);
+  });
+  const getTracking = Effect.fn('OrgCatalogState.getTracking')((orgId: OrgId) =>
+    Ref.get(remoteTrackingCache).pipe(
+      Effect.map(HashMap.get(orgId)),
+      Effect.map(Option.getOrElse(() => HashMap.empty<string, RemoteTrackingObservation>()))
+    )
+  );
+  const setTracking = Effect.fn('OrgCatalogState.setTracking')(
+    (orgId: OrgId, observations: RemoteTrackingObservations) =>
+      Ref.update(remoteTrackingCache, current => HashMap.set(current, orgId, observations))
+  );
+  const getMetadataTypes = Effect.fn('OrgCatalogState.getMetadataTypes')((orgId: OrgId) =>
+    Ref.get(metadataTypeCache).pipe(Effect.map(HashMap.get(orgId)), Effect.map(Option.getOrUndefined))
+  );
+  const setMetadataTypes = Effect.fn('OrgCatalogState.setMetadataTypes')(function* (
+    orgId: OrgId,
+    observations: readonly MetadataTypeObservation[]
+  ) {
+    return yield* Ref.modify(metadataTypeCache, current => {
+      const changed =
+        JSON.stringify(Option.getOrUndefined(HashMap.get(current, orgId))) !== JSON.stringify(observations);
+      return [changed, changed ? HashMap.set(current, orgId, observations) : current];
+    });
+  });
+  const getMetadataListing = Effect.fn('OrgCatalogState.getMetadataListing')(
+    (orgId: OrgId, xmlName: string, folder?: string) =>
+      Ref.get(metadataListingCache).pipe(
+        Effect.map(HashMap.get(metadataListingKey(orgId, xmlName, folder))),
+        Effect.map(Option.getOrUndefined)
+      )
+  );
+  const setMetadataListing = Effect.fn('OrgCatalogState.setMetadataListing')(function* (
+    orgId: OrgId,
+    observation: MetadataListingObservation
+  ) {
+    return yield* Ref.modify(metadataListingCache, current => {
+      const key = metadataListingKey(orgId, observation.xmlName, observation.folder);
+      const changed = JSON.stringify(Option.getOrUndefined(HashMap.get(current, key))) !== JSON.stringify(observation);
+      return [changed, changed ? HashMap.set(current, key, observation) : current];
+    });
+  });
+  const removeTracking = Effect.fn('OrgCatalogState.removeTracking')(function* (
+    orgId: OrgId,
+    identities: ReadonlySet<string>
+  ) {
+    yield* Ref.update(remoteTrackingCache, cache => {
+      const observations = HashMap.get(cache, orgId);
+      return Option.isSome(observations)
+        ? HashMap.set(cache, orgId, HashMap.removeMany(observations.value, identities))
+        : cache;
+    });
+  });
+
+  return {
+    ensureHydrated,
+    flushOrg,
+    getHierarchyGeneration,
+    getInventory,
+    getInventorySemaphore,
+    getMetadataListing,
+    getMetadataTypes,
+    getPersistedInventory,
+    getSObjectDescription,
+    getSObjectList,
+    getTracking,
+    getWorkspaceTypes,
+    invalidateOrgInventories,
+    invalidateWorkspaceInventories,
+    invalidateSObjects,
+    invalidateTypes,
+    persistOrg,
+    queuePersist,
+    removeTracking,
+    setInventory,
+    setMetadataListing,
+    setMetadataTypes,
+    setSObjectDescription,
+    setSObjectList,
+    setTracking,
+    setWorkspaceTypes,
+    updateInventories
   } as const;
 });
 export class OrgCatalogState extends Context.Service<OrgCatalogState, Effect.Success<typeof makeOrgCatalogState>>()(
   '@salesforce/vscode-services/internal/OrgCatalogState'
 ) {}
-export const OrgCatalogStateLayer = Layer.effect(OrgCatalogState, makeOrgCatalogState).pipe(
-  Layer.provideMerge(ServiceOperationsLayer)
-);
+export const OrgCatalogStateLayer = Layer.effect(OrgCatalogState, makeOrgCatalogState);

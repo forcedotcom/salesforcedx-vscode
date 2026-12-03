@@ -38,8 +38,6 @@ import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { makeScopedFibers } from '../scopedFiber.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 
 const REPLAY_DEBUGGER_LEVELS = 'ReplayDebuggerLevels';
 const IdName = Schema.Struct({ Id: Schema.String, Name: Schema.String });
@@ -60,9 +58,7 @@ export const TraceFlagServiceLayer = Layer.effect(
     const connections = yield* ConnectionService;
     const query = yield* QueryService;
     const orgRef = yield* TargetOrgRef;
-    const operations = yield* ServiceOperations;
     const traceFlagsChanged = yield* Effect.acquireRelease(PubSub.sliding<TraceFlagItem[]>(1), PubSub.shutdown);
-    const fibers = yield* makeScopedFibers;
     const names = yield* Cache.make<string, string>({
       capacity: 1000,
       timeToLive: Duration.infinity,
@@ -75,10 +71,9 @@ export const TraceFlagServiceLayer = Layer.effect(
       Stream.changes,
       Stream.runForEach(() => Cache.invalidateAll(names).pipe(Effect.andThen(Deferred.succeed(ready, undefined)))),
       Effect.onExit(exit => Deferred.done(ready, Exit.isSuccess(exit) ? Exit.interrupt() : exit)),
-      fibers.fork
+      Effect.forkScoped
     );
     yield* Deferred.await(ready);
-    yield* Effect.addFinalizer(() => operations.close);
     const queryRows = <A, I>(soql: string, schema: Schema.Codec<A, I>, tooling = true) =>
       query
         .query(
@@ -142,7 +137,7 @@ export const TraceFlagServiceLayer = Layer.effect(
           ).pipe(Effect.flatMap(decodeOrFail(TraceFlagItemSchema, 'trace flag records'))),
         { concurrency: 'unbounded' }
       );
-    }, operations.run);
+    });
     // Mutation success never depended on this follow-up read. Preserve publishing [] after a typed read failure.
     const refreshFlags = () =>
       getTraceFlags().pipe(
@@ -172,7 +167,7 @@ export const TraceFlagServiceLayer = Layer.effect(
         onSome: row =>
           decodeOrFail(TraceFlagItemSchema, 'trace flag')({ ...row, LogType: logType }).pipe(Effect.map(Option.some))
       });
-    }, operations.run);
+    });
     const createDebugLevel = Effect.fn('TraceFlagService.createDebugLevel')(function* (
       payload: CreateDebugLevelPayload
     ) {
@@ -186,7 +181,7 @@ export const TraceFlagServiceLayer = Layer.effect(
             })
         )
       );
-    }, operations.run);
+    });
     const getOrCreateDebugLevel = Effect.fn('TraceFlagService.getOrCreateDebugLevel')(function* () {
       return yield* connections.getConnection().pipe(
         Effect.flatMap(connection =>
@@ -213,7 +208,7 @@ export const TraceFlagServiceLayer = Layer.effect(
             })
         )
       );
-    }, operations.run);
+    });
     const createTraceFlag = Effect.fn('TraceFlagService.createTraceFlag')(function* (
       userId: string,
       debugLevelId: string,
@@ -236,7 +231,7 @@ export const TraceFlagServiceLayer = Layer.effect(
       );
       yield* refreshFlags();
       return traceFlagId;
-    }, operations.run);
+    });
     const updateTraceFlag = Effect.fn('TraceFlagService.updateTraceFlag')(function* (
       id: string,
       options?: { readonly debugLevelId?: string; readonly expirationDate?: Date }
@@ -272,7 +267,7 @@ export const TraceFlagServiceLayer = Layer.effect(
         )
       );
       yield* refreshFlags();
-    }, operations.run);
+    });
     const deleteTraceFlag = Effect.fn('TraceFlagService.deleteTraceFlag')(function* (id: string) {
       const connection = yield* connections.getConnection();
       yield* decodeTraceFlagId(id).pipe(
@@ -286,7 +281,7 @@ export const TraceFlagServiceLayer = Layer.effect(
         )
       );
       yield* refreshFlags();
-    }, operations.run);
+    });
     const changeTraceFlagDebugLevel = Effect.fn('TraceFlagService.changeTraceFlagDebugLevel')(function* (
       id: string,
       debugLevelId: string
@@ -306,12 +301,12 @@ export const TraceFlagServiceLayer = Layer.effect(
         )
       );
       yield* refreshFlags();
-    }, operations.run);
+    });
     const getUserId = Effect.fn('TraceFlagService.getUserId')(function* () {
       const { userId } = yield* SubscriptionRef.get(orgRef);
       if (!userId) return yield* new UserIdNotFoundError({ message: 'Could not determine user ID for trace flag' });
       return userId;
-    }, operations.run);
+    });
     return TraceFlagService.of({
       getTraceFlags,
       getTraceFlagForUser,
@@ -323,18 +318,16 @@ export const TraceFlagServiceLayer = Layer.effect(
       createDebugLevel,
       getUserId,
       traceFlagsChanged,
-      getDebugLevels: Effect.fn('TraceFlagService.getDebugLevels')(
-        () =>
-          connections.getConnection().pipe(
-            Effect.flatMap(apex.getDebugLevels),
-            Effect.mapError(error => new TraceFlagNotFoundError({ message: error.message })),
-            Effect.flatMap(rows =>
-              Effect.forEach(rows, decodeOrFail(DebugLevelItemSchema, 'debug level records'), {
-                concurrency: 'unbounded'
-              })
-            )
-          ),
-        operations.run
+      getDebugLevels: Effect.fn('TraceFlagService.getDebugLevels')(() =>
+        connections.getConnection().pipe(
+          Effect.flatMap(apex.getDebugLevels),
+          Effect.mapError(error => new TraceFlagNotFoundError({ message: error.message })),
+          Effect.flatMap(rows =>
+            Effect.forEach(rows, decodeOrFail(DebugLevelItemSchema, 'debug level records'), {
+              concurrency: 'unbounded'
+            })
+          )
+        )
       ),
       deleteDebugLevel: Effect.fn('TraceFlagService.deleteDebugLevel')(function* (id: string) {
         const connection = yield* connections.getConnection();
@@ -349,7 +342,7 @@ export const TraceFlagServiceLayer = Layer.effect(
           )
         );
         yield* refreshFlags();
-      }, operations.run),
+      }),
       updateDebugLevel: Effect.fn('TraceFlagService.updateDebugLevel')(function* (
         id: string,
         payload: Partial<CreateDebugLevelPayload>
@@ -365,7 +358,7 @@ export const TraceFlagServiceLayer = Layer.effect(
               })
           )
         );
-      }, operations.run),
+      }),
       ensureTraceFlag: Effect.fn('TraceFlagService.ensureTraceFlag')(function* (
         userId: string,
         duration: Duration.Input = Duration.minutes(30),
@@ -409,14 +402,14 @@ export const TraceFlagServiceLayer = Layer.effect(
               )
           )
         );
-      }, operations.run),
+      }),
       cleanupExpired: Effect.fn('TraceFlagService.cleanupExpired')(function* () {
         const flag = yield* getUserId().pipe(Effect.flatMap(userId => getTraceFlagForUser(userId)));
         const now = yield* Clock.currentTimeMillis;
         if (Option.isNone(flag) || flag.value.expirationDate.getTime() >= now) return false;
         yield* deleteTraceFlag(flag.value.id);
         return true;
-      }, operations.run)
+      })
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

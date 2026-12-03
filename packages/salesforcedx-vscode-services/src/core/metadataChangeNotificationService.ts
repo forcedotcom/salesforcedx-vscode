@@ -24,7 +24,6 @@ import * as PubSub from 'effect/PubSub';
 import * as Semaphore from 'effect/Semaphore';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import type { URI } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 
 const correlationWindow = Duration.seconds(2);
 const canonicalFilePath = (uri: URI): string => uri.path.toLowerCase().replace(/-meta\.xml$/u, '');
@@ -35,7 +34,6 @@ const isExpected = (event: FileChangeEvent, tracked: TrackedFile) =>
 export const MetadataChangeNotificationServiceLayer = Layer.effect(
   MetadataChangeNotificationService,
   Effect.gen(function* () {
-    const operations = yield* ServiceOperations;
     const permit = yield* Semaphore.make(1);
     const pubsub = yield* Effect.acquireRelease(PubSub.sliding<MetadataOperationEvent>(1000), PubSub.shutdown);
     const files = yield* Cache.make({
@@ -73,8 +71,7 @@ export const MetadataChangeNotificationServiceLayer = Layer.effect(
               if (!published) return yield* Effect.interrupt;
             })
           )
-        ),
-      operations.run
+        )
     );
     const dedupeWorkspaceEvents = Effect.fn('MetadataChangeNotificationService.dedupeWorkspaceEvents')(
       (events: readonly FileChangeEvent[]) =>
@@ -99,13 +96,11 @@ export const MetadataChangeNotificationServiceLayer = Layer.effect(
             });
             return unmatched;
           })
-        ),
-      operations.run
+        )
     );
-    yield* Effect.addFinalizer(() => operations.close);
     return MetadataChangeNotificationService.of({ pubsub, publishOperation, dedupeWorkspaceEvents });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);
 
 export const ActiveMetadataOperationRefLayer = Layer.effect(
   ActiveMetadataOperationRef,

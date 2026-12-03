@@ -85,6 +85,6 @@ export const workspace = {
     };
   }
 };
-export const window = { showTextDocument: async () => ({}) };
+export const window = { showTextDocument: async () => ({}), showErrorMessage: async () => undefined };
 export const commands = { executeCommand: async () => undefined };
 export const extensions = { all: [], getExtension: () => undefined, onDidChange: () => ({ dispose() {} }) };

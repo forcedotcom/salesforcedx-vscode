@@ -42,6 +42,20 @@ export class PromptService extends Context.Service<
       title: string,
       location?: vscode.ProgressLocation
     ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+    readonly withProgressReporting: (
+      title: string,
+      options: {
+        readonly location?: vscode.ProgressLocation;
+        readonly cancellable: boolean;
+        /** Cancel only signals the native token when false; work returns its actual outcome. */
+        readonly interruptOnCancel?: boolean;
+      }
+    ) => <A, E, R>(
+      build: (
+        progress: vscode.Progress<{ increment?: number; message?: string }>,
+        token: vscode.CancellationToken
+      ) => Effect.Effect<A, E, R>
+    ) => Effect.Effect<A, E | UserCancellationError, R>;
     readonly withCancellableProgress: (
       title: string,
       location?: vscode.ProgressLocation

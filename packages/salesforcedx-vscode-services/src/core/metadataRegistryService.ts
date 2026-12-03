@@ -10,7 +10,6 @@ import * as Cache from 'effect/Cache';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { unknownToErrorCause } from './shared.js';
 
 const registryError = (error: unknown) => {
@@ -21,7 +20,6 @@ export const MetadataRegistryServiceLayer = Layer.effect(
   MetadataRegistryService,
   Effect.gen(function* () {
     const workspace = yield* WorkspaceService;
-    const operations = yield* ServiceOperations;
     const cache = yield* Cache.make({
       capacity: 10,
       timeToLive: Duration.minutes(10),
@@ -33,12 +31,12 @@ export const MetadataRegistryServiceLayer = Layer.effect(
     yield* Effect.addFinalizer(() => Cache.invalidateAll(cache));
     const getRegistryAccess = Effect.fn('MetadataRegistryService.getRegistryAccess')(function* () {
       return yield* workspace.getWorkspaceInfoOrThrow().pipe(Effect.flatMap(info => Cache.get(cache, info.fsPath)));
-    }, operations.run);
+    });
     const getRegistry = Effect.fn('MetadataRegistryService.getRegistry')(function* () {
       const registry = yield* getRegistryAccess();
       return yield* Effect.try({ try: () => registry.getRegistry(), catch: registryError });
-    }, operations.run);
-    yield* Effect.addFinalizer(() => operations.close);
+    });
+
     return MetadataRegistryService.of({ getRegistryAccess, getRegistry });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

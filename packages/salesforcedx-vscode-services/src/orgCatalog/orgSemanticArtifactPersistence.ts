@@ -14,7 +14,6 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { OrgSemanticArtifactStore, type SemanticArtifactStoreKey } from './orgSemanticArtifactStore.js';
 
 type SemanticArtifactPersistenceInput = RestSObjectDescribeTransmogrifierInput & {
@@ -29,7 +28,6 @@ class SemanticArtifactPersistenceError extends Schema.TaggedError<SemanticArtifa
 const makeOrgSemanticArtifactPersistence = Effect.gen(function* () {
   const store = yield* OrgSemanticArtifactStore;
   const transmogrifier = yield* TransmogrifierService;
-  const operations = yield* ServiceOperations;
   const persist = Effect.fn('OrgSemanticArtifactPersistence.persist')(function* (
     input: SemanticArtifactPersistenceInput
   ) {
@@ -54,7 +52,7 @@ const makeOrgSemanticArtifactPersistence = Effect.gen(function* () {
     );
     const stored = yield* store.save(key, encoded);
     return { key, writtenAt: stored.writtenAt, uri: stored.uri, model };
-  }, operations.run);
+  });
   const hydrate = Effect.fn('OrgSemanticArtifactPersistence.hydrate')(function* (key: SemanticArtifactStoreKey) {
     const stored = yield* store.load(key);
     if (!stored) return undefined;
@@ -63,8 +61,7 @@ const makeOrgSemanticArtifactPersistence = Effect.gen(function* () {
       identity: key.identity,
       value: stored.value
     });
-  }, operations.run);
-  yield* Effect.addFinalizer(() => operations.close);
+  });
   return { persist, hydrate };
 });
 export class OrgSemanticArtifactPersistence extends Context.Service<
@@ -74,4 +71,4 @@ export class OrgSemanticArtifactPersistence extends Context.Service<
 export const OrgSemanticArtifactPersistenceLayer = Layer.effect(
   OrgSemanticArtifactPersistence,
   makeOrgSemanticArtifactPersistence
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

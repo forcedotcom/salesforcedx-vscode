@@ -7,7 +7,6 @@
 import coreFs from '@salesforce/core/fs';
 import { OrgId } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -223,78 +222,38 @@ it('does not reuse abandoned component or batch staging directories after a new 
   }
 });
 
-it('drains an external publication through native rename and rejects retained calls after disposal', async () => {
+it('settles native revision pruning before cancellation releases publication ownership', async () => {
   const { runtime } = await setup('memfs');
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   try {
     const store = await runtime.runPromise(OrgMetadataShadowStore);
-    const prepared = await stage(store, '1');
+    for (const revision of ['1', '2', '3']) await runtime.runPromise(store.publish(await stage(store, revision)));
     const fs = coreFs.fs.promises as typeof FsPromises;
-    vi.mocked(vscode.workspace.fs.rename).mockImplementationOnce(async (source, target) => {
-      entered.resolve();
-      await release.promise;
-      await fs.rename(source.path, target.path);
+    vi.spyOn(vscode.workspace.fs, 'delete').mockImplementation(async (uri, options) => {
+      if (uri.path.endsWith('/revisions/1')) {
+        entered.resolve();
+        await release.promise;
+      }
+      await fs.rm(uri.path, { recursive: options?.recursive ?? false });
     });
-    const publishing = Effect.runPromiseExit(store.publish(prepared));
+    const publishing = Effect.runFork(store.publish(await stage(store, '4')));
     await entered.promise;
-    const closed = vi.fn<() => void>();
-    const disposing = runtime.dispose().then(closed);
-    await Promise.resolve();
-    expect(closed).not.toHaveBeenCalled();
+    const stopped = vi.fn<() => void>();
+    const stopping = Effect.runPromise(Fiber.interrupt(publishing)).then(stopped);
+    await Effect.runPromise(Effect.yieldNow);
+    expect(stopped).not.toHaveBeenCalled();
+    const replaced = vi.fn<() => void>();
+    const replacing = Effect.runPromise(store.publish(await stage(store, '1', 'replacement'))).then(replaced);
+    await Effect.runPromise(Effect.yieldNow);
+    expect(replaced).not.toHaveBeenCalled();
     release.resolve();
-    await disposing;
-    await publishing;
-    expect(Exit.isFailure(await Effect.runPromiseExit(store.get(orgId, reference, '1')))).toBe(true);
-    expect(Exit.isFailure(await Effect.runPromiseExit(store.prepare(orgId, reference, '2')))).toBe(true);
+    await stopping;
+    await replacing;
+    const latest = await runtime.runPromise(store.get(orgId, reference, '1'));
+    expect(new TextDecoder().decode(await vscode.workspace.fs.readFile(latest!.primaryUri))).toBe('replacement');
   } finally {
     release.resolve();
     await runtime.dispose();
   }
 });
-
-it.each(['cancel', 'dispose'] as const)(
-  'settles native revision pruning before %s releases publication ownership',
-  async action => {
-    const { runtime } = await setup('memfs');
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    try {
-      const store = await runtime.runPromise(OrgMetadataShadowStore);
-      for (const revision of ['1', '2', '3']) await runtime.runPromise(store.publish(await stage(store, revision)));
-      const fs = coreFs.fs.promises as typeof FsPromises;
-      vi.spyOn(vscode.workspace.fs, 'delete').mockImplementation(async (uri, options) => {
-        if (uri.path.endsWith('/revisions/1')) {
-          entered.resolve();
-          await release.promise;
-        }
-        await fs.rm(uri.path, { recursive: options?.recursive ?? false });
-      });
-      const publishing = Effect.runFork(store.publish(await stage(store, '4')));
-      await entered.promise;
-      const stopped = vi.fn<() => void>();
-      const stopping = (action === 'cancel' ? Effect.runPromise(Fiber.interrupt(publishing)) : runtime.dispose()).then(
-        stopped
-      );
-      await Effect.runPromise(Effect.yieldNow);
-      expect(stopped).not.toHaveBeenCalled();
-      const replaced = vi.fn<() => void>();
-      const replacing =
-        action === 'cancel'
-          ? Effect.runPromise(store.publish(await stage(store, '1', 'replacement'))).then(replaced)
-          : undefined;
-      await Effect.runPromise(Effect.yieldNow);
-      expect(replaced).not.toHaveBeenCalled();
-      release.resolve();
-      await stopping;
-      await replacing;
-      if (action === 'cancel') {
-        const latest = await runtime.runPromise(store.get(orgId, reference, '1'));
-        expect(new TextDecoder().decode(await vscode.workspace.fs.readFile(latest!.primaryUri))).toBe('replacement');
-      }
-    } finally {
-      release.resolve();
-      await runtime.dispose();
-    }
-  }
-);

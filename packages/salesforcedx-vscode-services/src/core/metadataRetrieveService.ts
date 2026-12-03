@@ -28,7 +28,6 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import type { URI } from 'vscode-uri';
 import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { withCancellableProgress } from '../vscode/prompts/promptProgress.js';
 import { uriToPath } from '../vscode/uriUtils.js';
 import { MetadataOperationNotifications } from './metadataOperationNotifications.js';
@@ -73,7 +72,6 @@ export const MetadataRetrieveServiceLayer = Layer.effect(
     const componentsService = yield* ComponentSetService;
     const registry = yield* MetadataRegistryService;
     const recorder = yield* OrgMetadataCatalogRecorder;
-    const operations = yield* ServiceOperations;
     const active = yield* ActiveMetadataOperationRef;
     const withActiveOperation = <A, E>(program: Effect.Effect<A, E>) =>
       Effect.acquireUseRelease(
@@ -86,7 +84,7 @@ export const MetadataRetrieveServiceLayer = Layer.effect(
     ) {
       const access = yield* registry.getRegistryAccess();
       return yield* Effect.try({ try: () => new ComponentSet(members, access), catch: buildFailure });
-    }, operations.run);
+    });
     const buildComponentSetFromSource = Effect.fn('MetadataRetrieveService.buildComponentSetFromSource')(function* (
       sourcePaths: string[],
       filterMembers: MetadataMember[]
@@ -97,7 +95,7 @@ export const MetadataRetrieveServiceLayer = Layer.effect(
         try: () => ComponentSet.fromSource({ fsPaths: sourcePaths, include, registry: access }),
         catch: buildFailure
       });
-    }, operations.run);
+    });
     const retrieveComponentSetToDirectory = Effect.fn('MetadataRetrieveService.retrieveComponentSetToDirectory')(
       function* (
         components: NonEmptyComponentSet,
@@ -144,14 +142,11 @@ export const MetadataRetrieveServiceLayer = Layer.effect(
             const key = `${response.type}\0${response.fullName}` as const;
             if (!observations.has(key)) observations.set(key, { type: response.type, fullName: response.fullName });
           });
-        yield* recorder.recordRemoteComponents(org.orgId, org.orgGeneration, 'metadata-api', [
-          ...observations.values()
-        ]);
+        yield* recorder.recordRemoteComponents(org.orgId, 'metadata-api', [...observations.values()]);
         yield* orgs.validate(org);
         return result;
       },
-      withActiveOperation,
-      operations.run
+      withActiveOperation
     );
     const performMergedRetrieve = Effect.fn('MetadataRetrieveService.performMergedRetrieve')(function* (
       components: ComponentSet,
@@ -197,8 +192,7 @@ export const MetadataRetrieveServiceLayer = Layer.effect(
             )
           )
         ),
-      withActiveOperation,
-      operations.run
+      withActiveOperation
     );
     const retrieveComponentSet = Effect.fn('MetadataRetrieveService.retrieveComponentSet')(
       (components: ComponentSet, options?: MetadataRetrieveOptions) =>
@@ -208,10 +202,8 @@ export const MetadataRetrieveServiceLayer = Layer.effect(
           true,
           options
         ),
-      withActiveOperation,
-      operations.run
+      withActiveOperation
     );
-    yield* Effect.addFinalizer(() => operations.close);
     return MetadataRetrieveService.of({
       retrieve,
       retrieveComponentSet,
@@ -220,4 +212,4 @@ export const MetadataRetrieveServiceLayer = Layer.effect(
       retrieveComponentSetToDirectory
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

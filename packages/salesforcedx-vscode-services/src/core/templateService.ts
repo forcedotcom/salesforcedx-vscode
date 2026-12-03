@@ -30,7 +30,6 @@ import * as nodeFs from 'node:fs';
 import { relative } from 'node:path';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { uriToPath } from '../vscode/uriUtils.js';
 import { TemplateMessages } from './templateMessages.js';
 
@@ -61,7 +60,6 @@ export const TemplateServiceLayer = Layer.effect(
     const config = yield* ConfigService;
     const projects = yield* ProjectService;
     const connections = yield* ConnectionService;
-    const operations = yield* ServiceOperations;
     const messages = yield* TemplateMessages;
     const getTemplatesRoot = Effect.fn('TemplateService.getTemplatesRoot')(function* () {
       const extensionUri = vscode.extensions.getExtension('salesforce.salesforcedx-vscode-services')?.extensionUri;
@@ -182,7 +180,7 @@ export const TemplateServiceLayer = Layer.effect(
         return yield* Effect.try(() =>
           SfTemplates.CreateUtil.getCommandTemplatesForFiletype(filetype, templateDir, nodeFs, templatesRootPath)
         );
-      }, operations.run),
+      }),
       getBuiltInTemplateSubdirNames: Effect.fn('TemplateService.getBuiltInTemplateSubdirNames')(function* (
         templateDir: string,
         subdir: string,
@@ -198,7 +196,7 @@ export const TemplateServiceLayer = Layer.effect(
             templatesRootPath
           )
         );
-      }, operations.run),
+      }),
       getCustomTemplateNames: Effect.fn('TemplateService.getCustomTemplateNames')(function* (
         templateDir: string,
         ext: string
@@ -208,7 +206,7 @@ export const TemplateServiceLayer = Layer.effect(
         return (yield* readDirectoryOrEmpty(Utils.joinPath(URI.file(customPath), templateDir)))
           .filter(([name, type]) => type === vscode.FileType.File && name.endsWith(ext))
           .map(([name]) => name.slice(0, -ext.length));
-      }, operations.run),
+      }),
       getCustomTemplateSubdirNames: Effect.fn('TemplateService.getCustomTemplateSubdirNames')(function* (
         templateDir: string,
         subdir: string,
@@ -226,7 +224,7 @@ export const TemplateServiceLayer = Layer.effect(
           )
         );
         return dirs.filter((_, index) => matches[index]);
-      }, operations.run),
+      }),
       create: Effect.fn('TemplateService.create')(function* (params: CreateParams) {
         const { templatesRootPath } = yield* root;
         yield* ensureTemplatesInFsOnce;
@@ -245,7 +243,7 @@ export const TemplateServiceLayer = Layer.effect(
             customPath
           )
         ).pipe(Effect.uninterruptible);
-      }, operations.run)
+      })
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

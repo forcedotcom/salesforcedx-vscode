@@ -30,7 +30,6 @@ import * as Stream from 'effect/Stream';
 import { normalize } from 'node:path';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { toUri } from '../vscode/uriUtils.js';
 import { unknownToErrorCause } from './shared.js';
 
@@ -84,7 +83,6 @@ const workspaceRootSalesforceManifestExistsViaVscodeFs = Effect.promise(async ()
 export const ProjectServiceLayer = Layer.effectContext(
   Effect.gen(function* () {
     const workspace = yield* WorkspaceService;
-    const operations = yield* ServiceOperations;
     const opened = yield* Ref.make<boolean | undefined>(undefined);
     const contextPermit = yield* Semaphore.make(1);
     const events = yield* Effect.acquireRelease(PubSub.sliding<FileChangeEvent>(100), PubSub.shutdown);
@@ -132,7 +130,7 @@ export const ProjectServiceLayer = Layer.effectContext(
           )
         )
       );
-    }, operations.run);
+    });
     const getSfProject = Effect.fn('ProjectService.getSfProject')(function* () {
       const info = yield* workspace.getWorkspaceInfoOrThrow();
       const project = yield* cacheKey(info.fsPath).pipe(
@@ -141,13 +139,11 @@ export const ProjectServiceLayer = Layer.effectContext(
       );
       yield* setOpened(true, 'workspace_non_empty', info);
       return project;
-    }, operations.run);
-    const getProjectNamespace = Effect.fn('ProjectService.getProjectNamespace')(
-      () =>
-        getSfProject().pipe(
-          Effect.map(project => canonicalProjectNamespace(project.getSfProjectJson().getContents().namespace))
-        ),
-      operations.run
+    });
+    const getProjectNamespace = Effect.fn('ProjectService.getProjectNamespace')(() =>
+      getSfProject().pipe(
+        Effect.map(project => canonicalProjectNamespace(project.getSfProjectJson().getContents().namespace))
+      )
     );
     const isInPackageDirectories = Effect.fn('ProjectService.isInPackageDirectories')(function* (uri: URI) {
       return (
@@ -156,13 +152,9 @@ export const ProjectServiceLayer = Layer.effectContext(
           .getPackageDirectories()
           .some(directory => isUriEqualOrWithin(toUri(directory.fullPath), uri))
       );
-    }, operations.run);
-    const getStateFolder = Effect.fn('ProjectService.getStateFolder')(
-      () =>
-        workspace
-          .getWorkspaceInfoOrThrow()
-          .pipe(Effect.map(info => Utils.joinPath(info.uri, Global.SFDX_STATE_FOLDER))),
-      operations.run
+    });
+    const getStateFolder = Effect.fn('ProjectService.getStateFolder')(() =>
+      workspace.getWorkspaceInfoOrThrow().pipe(Effect.map(info => Utils.joinPath(info.uri, Global.SFDX_STATE_FOLDER)))
     );
     const toolsPath = (...segments: string[]) =>
       getStateFolder().pipe(Effect.map(uri => Utils.joinPath(uri, 'tools', ...segments)));
@@ -176,7 +168,7 @@ export const ProjectServiceLayer = Layer.effectContext(
         requested: ArtifactNamespace
       ) {
         return isWorkspaceNamespaceEligible(requested, yield* getProjectNamespace());
-      }, operations.run),
+      }),
       ensureInPackageDirectories: Effect.fn('ProjectService.ensureInPackageDirectories')(function* (
         uris: readonly URI[]
       ) {
@@ -189,40 +181,28 @@ export const ProjectServiceLayer = Layer.effectContext(
             message: 'Only files in a Salesforce package directory can be used with this command',
             uris: outside
           });
-      }, operations.run),
+      }),
       getStateFolder,
-      getSoqlMetadataPath: Effect.fn('ProjectService.getSoqlMetadataPath')(
-        () => toolsPath('soqlMetadata'),
-        operations.run
+      getSoqlMetadataPath: Effect.fn('ProjectService.getSoqlMetadataPath')(() => toolsPath('soqlMetadata')),
+      getSoqlStandardObjectsPath: Effect.fn('ProjectService.getSoqlStandardObjectsPath')(() =>
+        toolsPath('soqlMetadata', 'standardObjects')
       ),
-      getSoqlStandardObjectsPath: Effect.fn('ProjectService.getSoqlStandardObjectsPath')(
-        () => toolsPath('soqlMetadata', 'standardObjects'),
-        operations.run
+      getSoqlCustomObjectsPath: Effect.fn('ProjectService.getSoqlCustomObjectsPath')(() =>
+        toolsPath('soqlMetadata', 'customObjects')
       ),
-      getSoqlCustomObjectsPath: Effect.fn('ProjectService.getSoqlCustomObjectsPath')(
-        () => toolsPath('soqlMetadata', 'customObjects'),
-        operations.run
+      getFauxClassesPath: Effect.fn('ProjectService.getFauxClassesPath')(() => toolsPath('sobjects')),
+      getFauxStandardObjectsPath: Effect.fn('ProjectService.getFauxStandardObjectsPath')(() =>
+        toolsPath('sobjects', 'standardObjects')
       ),
-      getFauxClassesPath: Effect.fn('ProjectService.getFauxClassesPath')(() => toolsPath('sobjects'), operations.run),
-      getFauxStandardObjectsPath: Effect.fn('ProjectService.getFauxStandardObjectsPath')(
-        () => toolsPath('sobjects', 'standardObjects'),
-        operations.run
+      getFauxCustomObjectsPath: Effect.fn('ProjectService.getFauxCustomObjectsPath')(() =>
+        toolsPath('sobjects', 'customObjects')
       ),
-      getFauxCustomObjectsPath: Effect.fn('ProjectService.getFauxCustomObjectsPath')(
-        () => toolsPath('sobjects', 'customObjects'),
-        operations.run
+      getTypingsPath: Effect.fn('ProjectService.getTypingsPath')(() =>
+        getStateFolder().pipe(Effect.map(uri => Utils.joinPath(uri, 'typings', 'lwc', 'sobjects')))
       ),
-      getTypingsPath: Effect.fn('ProjectService.getTypingsPath')(
-        () => getStateFolder().pipe(Effect.map(uri => Utils.joinPath(uri, 'typings', 'lwc', 'sobjects'))),
-        operations.run
-      ),
-      getDebugLogsFolder: Effect.fn('ProjectService.getDebugLogsFolder')(
-        () => toolsPath('debug', 'logs'),
-        operations.run
-      ),
-      getApexTestResultsFolder: Effect.fn('ProjectService.getApexTestResultsFolder')(
-        () => toolsPath('testresults', 'apex'),
-        operations.run
+      getDebugLogsFolder: Effect.fn('ProjectService.getDebugLogsFolder')(() => toolsPath('debug', 'logs')),
+      getApexTestResultsFolder: Effect.fn('ProjectService.getApexTestResultsFolder')(() =>
+        toolsPath('testresults', 'apex')
       )
     });
     const handle = Effect.fn('watchSfProjectFile')(function* (event: FileChangeEvent) {
@@ -236,8 +216,8 @@ export const ProjectServiceLayer = Layer.effectContext(
         Effect.flatMap(published => (published ? Effect.void : Effect.interrupt)),
         Effect.uninterruptible
       );
-    }, operations.run);
-    yield* Effect.addFinalizer(() => operations.close);
+    });
+
     return Context.make(ProjectService, service).pipe(Context.add(ProjectFileChanges, { handle }));
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

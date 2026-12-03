@@ -16,6 +16,7 @@ import {
   ConnectionService,
   FailedToCreateConnectionError,
   NotificationModeService,
+  PromptService,
   QueryService,
   SoqlError,
   TargetOrgRef,
@@ -25,6 +26,7 @@ import {
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
+import { withProgressReporting } from 'salesforcedx-vscode-services/out/src/vscode/prompts/promptProgress.js';
 import { retrieveLineBreakpointInfo } from '../../../src/apexExtension';
 import { checkpointService, sfCreateCheckpointsCommand } from '../../../src/breakpoints/checkpointService';
 import { writeToDebuggerOutputWindow } from '../../../src/channels';
@@ -110,6 +112,7 @@ describe('checkpoint upload Effects', () => {
           ConnectionService,
           QueryService,
           NotificationModeService,
+          PromptService,
           TargetOrgRef
         }
       }
@@ -120,6 +123,7 @@ describe('checkpoint upload Effects', () => {
           getServicesApi: Effect.succeed(servicesApi)
         } as unknown as ExtensionProviderService['Service']),
         connectionLayer,
+        Layer.succeed(PromptService, { withProgressReporting } as PromptService['Service']),
         Layer.succeed(QueryService, queryService),
         Layer.succeed(TargetOrgRef, targetOrgRef),
         Layer.succeed(NotificationModeService, {

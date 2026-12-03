@@ -5,15 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ChannelService } from '@salesforce/vscode-services/v2';
-import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import * as Option from 'effect/Option';
 import * as vscode from 'vscode';
 import { ChannelServiceLayer, makeChannelServiceLayer } from '../../../src/vscode/channelService.js';
-import { ServiceOperations } from '../../../src/serviceOperations.js';
 
 it('shares one actual host output channel and disposes it once for the owning graph', async () => {
   const runtime = ManagedRuntime.make(Layer.mergeAll(ChannelServiceLayer, ChannelServiceLayer));
@@ -26,7 +23,7 @@ it('shares one actual host output channel and disposes it once for the owning gr
   expect(channel.show).toHaveBeenCalledTimes(1);
   await runtime.dispose();
   expect(channel.dispose).toHaveBeenCalledTimes(1);
-  expect(Exit.isFailure(await Effect.runPromiseExit(service.appendToChannel('late')))).toBe(true);
+
   expect(channel.appendLine).toHaveBeenCalledTimes(1);
 });
 
@@ -52,7 +49,7 @@ it('preserves best-effort channel append/clear without hiding scope cleanup fail
   ).toBe(true);
 });
 
-it('keeps a caller channel shutdown separate from the shared backend admission lifetime', async () => {
+it('keeps a caller channel shutdown separate from the shared backend lifetime', async () => {
   const backend = ManagedRuntime.make(ChannelServiceLayer);
   const caller = ManagedRuntime.make(makeChannelServiceLayer('Caller extension'));
   try {
@@ -60,9 +57,8 @@ it('keeps a caller channel shutdown separate from the shared backend admission l
     const local = await caller.runPromise(ChannelService);
     const output = await caller.runPromise(local.getChannel);
     expect(output.name).toBe('Caller extension');
-    expect(Option.isNone(Context.getOption(await caller.context(), ServiceOperations))).toBe(true);
     await caller.dispose();
-    expect(Exit.isFailure(await Effect.runPromiseExit(local.appendToChannel('late')))).toBe(true);
+
     await backend.runPromise(shared.appendToChannel('backend still open'));
     const sharedOutput = await backend.runPromise(shared.getChannel);
     expect(sharedOutput.appendLine).toHaveBeenCalledWith('backend still open');

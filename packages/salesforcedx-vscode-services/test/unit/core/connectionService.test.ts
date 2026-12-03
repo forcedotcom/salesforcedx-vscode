@@ -83,12 +83,8 @@ const writeJson = async (directory: string, file: string, value: object) => {
 const target = (value: string) =>
   writeJson(Global.SF_DIR, 'config.json', { 'target-org': value, 'org-api-version': '67.0' });
 const initializeOrg = OrgChanges.use(changes =>
-  changes.begin.pipe(
-    Effect.flatMap(generation =>
-      changes.update(generation, () =>
-        Effect.succeed({ cliId: Schema.decodeUnknownSync(CliId)('00000000-0000-4000-8000-000000000001') })
-      )
-    )
+  changes.update(() =>
+    Effect.succeed({ cliId: Schema.decodeUnknownSync(CliId)('00000000-0000-4000-8000-000000000001') })
   )
 );
 const start = async (layer = graph) => {
@@ -295,6 +291,24 @@ it('retains the precise native functions and full authorization records behind t
   }
 });
 
+it('preserves missing-target errors while allowing an explicit authenticated org', async () => {
+  await writeJson(Global.SF_DIR, 'config.json', {});
+  const runtime = await start();
+  try {
+    expect(await runtime.runPromise(getConnection().pipe(Effect.flip))).toMatchObject({
+      _tag: 'NoTargetOrgConfiguredError',
+      message: 'No target org configured'
+    });
+    expect(
+      await runtime.runPromise(ConnectionService.use(service => service.getAuthInfoFields()).pipe(Effect.flip))
+    ).toMatchObject({ _tag: 'GetAuthFieldsError', message: 'No target org configured' });
+    expect((await runtime.runPromise(getConnection('AliasA'))).getUsername()).toBe(usernameA);
+    expect(await runtime.runPromise(readOrg)).not.toHaveProperty('orgId');
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('deduplicates expired-token modals by username across connection invalidation', async () => {
   const auth = auths.get(usernameA);
   if (!auth) throw new Error('Missing fixture auth');
@@ -319,35 +333,35 @@ it('deduplicates expired-token modals by username across connection invalidation
   }
 });
 
-it('does not publish slow earlier selection results after a newer org resolves', async () => {
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  vi.mocked(AuthInfo.create).mockImplementation(async (options?: AuthInfo.Options) => {
-    if (options?.username === usernameA) {
-      entered.resolve();
-      await release.promise;
-    }
-    const auth = auths.get(options?.username ?? usernameA);
-    if (!auth) throw new Error('Missing fixture auth');
-    return auth;
-  });
+it.each(['empty', 'failed'])('retains the auth username when User SOQL is %s', async response => {
+  if (response === 'empty')
+    vi.mocked(Connection.prototype.request).mockImplementation(() =>
+      jsonResponse(Promise.resolve({ totalSize: 0, done: true, records: [] }))
+    );
+  else vi.mocked(Connection.prototype.request).mockRejectedValue(new Error('User query unavailable'));
   const runtime = await start();
   try {
-    const first = runtime.runPromise(getConnection());
-    await entered.promise;
-    await target('AliasB');
-    const second = await runtime.runPromise(getConnection());
-    expect(second.getUsername()).toBe(usernameB);
-    release.resolve();
-    await first;
-    expect(await runtime.runPromise(readOrg)).toMatchObject({ username: usernameB, orgId: '00D000000000002' });
+    await runtime.runPromise(getConnection());
+    const orgs = await runtime.runPromise(
+      TargetOrgRef.pipe(
+        Effect.flatMap(ref =>
+          SubscriptionRef.changes(ref).pipe(
+            Stream.filter(org => org.alias === 'AliasA'),
+            Stream.take(1),
+            Stream.runCollect,
+            Effect.timeout(Duration.seconds(2))
+          )
+        )
+      )
+    );
+    expect(orgs[0]).toMatchObject({ username: usernameA, orgId: '00D000000000001', aliases: ['AliasA'] });
+    expect(orgs[0].userId).toBeUndefined();
   } finally {
-    release.resolve();
     await runtime.dispose();
   }
 });
 
-it('reuses equal redacted web cache keys and awaits in-flight persistent auth saves on shutdown', async () => {
+it('reuses equal redacted web cache keys and starts one persistent auth save', async () => {
   vi.stubEnv('ESBUILD_PLATFORM', 'web');
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -365,20 +379,14 @@ it('reuses equal redacted web cache keys and awaits in-flight persistent auth sa
     expect(await runtime.runPromise(getConnection('also-ignored'))).toBe(first);
     expect(AuthInfo.create).toHaveBeenCalledTimes(1);
     expect(auth.save).toHaveBeenCalledTimes(1);
-    const disposed = vi.fn();
-    const closing = runtime.dispose().then(disposed);
-    await Promise.resolve();
-    expect(disposed).not.toHaveBeenCalled();
     release.resolve();
-    await closing;
-    expect(disposed).toHaveBeenCalledTimes(1);
   } finally {
     release.resolve();
     await runtime.dispose();
   }
 });
 
-it('closes real host admission and replays the same failing runtime-finalizer outcome to every disposer', async () => {
+it('disposes the owning runtime once and reports its native finalizer failure', async () => {
   const defect = new Error('runtime finalizer failed');
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -402,14 +410,12 @@ it('closes real host admission and replays the same failing runtime-finalizer ou
   const first = owner.dispose();
   await entered.promise;
   expect((await owner.host.getConnection('AliasA', signal))._tag).toBe('Failure');
-  const second = owner.dispose();
   release.resolve();
-  const exits = await Promise.all([first, second, owner.dispose()]);
+  const exit = await first;
+  await owner.dispose();
   expect(cleanup).toHaveBeenCalledTimes(1);
   expect(
-    exits.every(
-      exit => exit._tag === 'Failure' && exit.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)
-    )
+    exit._tag === 'Failure' && exit.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)
   ).toBe(true);
 });
 
@@ -510,7 +516,7 @@ it('preserves the configured alias for login and invalidates both reauth and con
   }
 });
 
-it('interrupts V2 calls run in a consumer-owned fiber and rejects calls after owning-runtime shutdown', async () => {
+it('honors cancellation of a consumer-owned V2 call without disposing the shared owner', async () => {
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   vi.mocked(AuthInfo.create).mockImplementation(async () => {
@@ -522,59 +528,53 @@ it('interrupts V2 calls run in a consumer-owned fiber and rejects calls after ow
   });
   const owner = await createConnectionRuntime(graph, text => text);
   const service = Context.get(owner.v2.services.prebuiltServicesDependencies, ConnectionService);
-  const operation = Effect.runPromiseExit(service.getConnection('AliasA'));
-  await entered.promise;
-  const disposed = await owner.dispose();
-  expect(disposed._tag).toBe('Success');
-  const exit = await operation;
-  expect(Exit.isFailure(exit) && exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
-  const after = await Effect.runPromiseExit(service.getConnection('AliasA'));
-  expect(Exit.isFailure(after)).toBe(true);
-  release.resolve();
+  const controller = new AbortController();
+  try {
+    const operation = Effect.runPromiseExit(service.getConnection('AliasA'), { signal: controller.signal });
+    await entered.promise;
+    controller.abort();
+    const exit = await operation;
+    expect(Exit.isFailure(exit) && exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
+    release.resolve();
+    expect((await owner.host.getConnection('AliasA', new AbortController().signal))._tag).toBe('Success');
+  } finally {
+    release.resolve();
+    await owner.dispose();
+  }
 });
 
-it('does not attach old aliases to the new identity while a selection generation is reserved', async () => {
+it('refreshes aliases from disk while preserving the primary alias until it is removed', async () => {
   const layer = ConnectionWatcherLayer.pipe(Layer.provideMerge(graph), Layer.orDie);
   const runtime = await start(layer);
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const acknowledged = Promise.withResolvers<void>();
+  const added = Promise.withResolvers<void>();
+  const removed = Promise.withResolvers<void>();
   try {
     await runtime.runPromise(getConnection());
     await runtime.runPromise(enriched);
     const changes = await runtime.runPromise(OrgChanges);
-    const generation = await runtime.runPromise(changes.begin);
-    const read = vscode.workspace.fs.readFile.bind(vscode.workspace.fs);
-    vi.mocked(vscode.workspace.fs.readFile).mockImplementationOnce(async uri => {
-      entered.resolve();
-      await release.promise;
-      return read(uri);
-    });
-    let bAcknowledgments = 0;
     const subscription = await runtime.runPromise(
       changes.subscribe(org => {
-        if (org.username === usernameB && ++bAcknowledgments === 2) acknowledged.resolve();
+        if (org.aliases?.length === 2 && org.aliases.includes('NewAlias')) added.resolve();
+        if (org.aliases?.length === 1 && org.aliases[0] === 'NewAlias') removed.resolve();
         return Promise.resolve();
       })
     );
-    await writeJson(Global.SFDX_DIR, 'alias.json', { orgs: { OldAlias: usernameA, AliasB: usernameB } });
-    await entered.promise;
-    await runtime.runPromise(
-      changes.update(generation, () => Effect.succeed({ username: usernameB, aliases: ['AliasB'] }))
-    );
-    release.resolve();
-    await acknowledged.promise;
-    expect(await runtime.runPromise(readOrg)).toMatchObject({ username: usernameB, aliases: ['AliasB'] });
+    await writeJson(Global.SFDX_DIR, 'alias.json', { orgs: { NewAlias: usernameA, AliasA: usernameA } });
+    await added.promise;
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ username: usernameA, aliases: ['AliasA', 'NewAlias'] });
+    await writeJson(Global.SFDX_DIR, 'alias.json', { orgs: { NewAlias: usernameA } });
+    await removed.promise;
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ username: usernameA, aliases: ['NewAlias'] });
     await runtime.runPromise(subscription.stop);
   } finally {
-    release.resolve();
     await runtime.dispose();
   }
 });
 
-it('propagates actual connection-watcher close defects instead of discarding scoped child exits', async () => {
-  const defect = new Error('watch close failed');
+it('closes the native connection watchers when their owning graph is disposed', async () => {
   const close = vi.fn<() => void>();
+  const registered = Promise.withResolvers<void>();
+  const handles: NodeFs.FSWatcher[] = [];
   const watch = coreFs.fs.watch as (path: NodeFs.PathLike, listener: NodeFs.WatchListener<string>) => NodeFs.FSWatcher;
   const watchHost = Layer.succeed(HostFileSystem, {
     get: () => ({
@@ -584,8 +584,9 @@ it('propagates actual connection-watcher close defects instead of discarding sco
         vi.spyOn(handle, 'close').mockImplementation(() => {
           originalClose();
           close();
-          throw defect;
         });
+        handles.push(handle);
+        if (handles.length === 2) registered.resolve();
         return handle;
       }
     })
@@ -593,11 +594,9 @@ it('propagates actual connection-watcher close defects instead of discarding sco
   const runtime = await start(
     ConnectionWatcherLayer.pipe(Layer.provideMerge(graph.pipe(Layer.provide(watchHost))), Layer.orDie)
   );
-  const exit = await Effect.runPromise(runtime.disposeEffect.pipe(Effect.exit));
+  await registered.promise;
+  await runtime.dispose();
   expect(close).toHaveBeenCalledTimes(2);
-  expect(
-    Exit.isFailure(exit) && exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)
-  ).toBe(true);
 });
 
 it('keeps reauth success for one minute and failure for thirty minutes using the real V4 clock', async () => {
@@ -629,7 +628,7 @@ it('keeps reauth success for one minute and failure for thirty minutes using the
   );
 });
 
-it('rejects late B enrichment after switching A→B→A, including telemetry persistence', async () => {
+it('drops late enrichment when the default org ID has changed', async () => {
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const finished = Promise.withResolvers<void>();
@@ -666,42 +665,17 @@ it('rejects late B enrichment after switching A→B→A, including telemetry per
     await target('AliasA');
     await runtime.runPromise(getConnection());
     await runtime.runPromise(enriched);
-    const current = await runtime.runPromise(readOrg);
-    const persisted = [...globalState.update.mock.calls];
     release.resolve();
     await finished.promise;
-    expect(await runtime.runPromise(readOrg)).toEqual(current);
-    expect(globalState.update.mock.calls).toEqual(persisted);
-    expect(current).toMatchObject({ username: usernameA, orgId: '00D000000000001', aliases: ['AliasA'] });
+    expect(await runtime.runPromise(readOrg)).toMatchObject({
+      username: usernameA,
+      orgId: '00D000000000001',
+      aliases: ['AliasA']
+    });
   } finally {
     release.resolve();
     await runtime.dispose();
   }
-});
-
-it('does not await a caller-owned finalizer that waits for the owning runtime disposal', async () => {
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  vi.mocked(AuthInfo.create).mockImplementation(async () => {
-    entered.resolve();
-    await release.promise;
-    const auth = auths.get(usernameA);
-    if (!auth) throw new Error('Missing fixture auth');
-    return auth;
-  });
-  const owner = await createConnectionRuntime(graph, text => text);
-  const service = Context.get(owner.v2.services.prebuiltServicesDependencies, ConnectionService);
-  const callerCleanup = vi.fn<() => void>();
-  const operation = Effect.runPromiseExit(
-    service
-      .getConnection('AliasA')
-      .pipe(Effect.ensuring(Effect.promise(owner.dispose).pipe(Effect.tap(() => Effect.sync(callerCleanup)))))
-  );
-  await entered.promise;
-  expect((await owner.dispose())._tag).toBe('Success');
-  expect(Exit.isFailure(await operation)).toBe(true);
-  expect(callerCleanup).toHaveBeenCalledTimes(1);
-  release.resolve();
 });
 
 it('redacts formatted V4 owner and V2 prebuilt-layer messages, causes and annotations', async () => {
@@ -735,16 +709,16 @@ it('redacts formatted V4 owner and V2 prebuilt-layer messages, causes and annota
   }
 });
 
-it('keeps domain org generation valid across parallel same-org connection acquisitions', async () => {
+it('shares the cached connection across parallel same-org acquisitions without changing org identity', async () => {
   const runtime = await start();
   try {
-    await runtime.runPromise(getConnection());
+    const connection = await runtime.runPromise(getConnection());
     await runtime.runPromise(enriched);
     const changes = await runtime.runPromise(OrgChanges);
     const captured = await runtime.runPromise(changes.snapshot);
-    const orgId = captured.org.orgId;
+    const orgId = captured.orgId;
     if (!orgId) throw new Error('Missing fixture org');
-    await runtime.runPromise(
+    const connections = await runtime.runPromise(
       Effect.all(
         [
           getConnection(),
@@ -754,9 +728,8 @@ it('keeps domain org generation valid across parallel same-org connection acquis
         { concurrency: 'unbounded' }
       )
     );
-    const current = await runtime.runPromise(changes.snapshot);
-    expect(current.generation).toBeGreaterThan(captured.generation);
-    expect(current.orgGeneration).toBe(captured.orgGeneration);
+    expect(connections.every(value => value === connection)).toBe(true);
+    expect(await runtime.runPromise(changes.snapshot)).toEqual(captured);
   } finally {
     await runtime.dispose();
   }
@@ -781,50 +754,18 @@ it('uses the real query reader and lazily follows the captured SDK connection pa
   }
 });
 
-it('rejects buffered query records and the next page after switching org before consumption', async () => {
+it('continues reading the captured connection after the configured default org changes', async () => {
   const response = installQueryResponses();
   const runtime = await startQuery();
   try {
     const result = await runtime.runPromise(queryRecords);
     await target('AliasB');
     await runtime.runPromise(getConnection());
-    expect(await Effect.runPromise(Stream.runCollect(result.records).pipe(Effect.flip))).toMatchObject({
-      _tag: 'InactiveOrgOperationError'
-    });
-    expect(response.requests).toHaveLength(1);
-  } finally {
-    response.nextRelease.resolve();
-    await runtime.dispose();
-  }
-});
-
-it('discards a late query page after org change without holding the org semaphore during network work', async () => {
-  const response = installQueryResponses(true);
-  const runtime = await startQuery();
-  try {
-    const result = await runtime.runPromise(queryRecords);
-    const reading = Effect.runPromise(Stream.runCollect(result.records).pipe(Effect.flip));
-    await response.nextStarted.promise;
-    await target('AliasB');
-    await runtime.runPromise(getConnection());
-    response.nextRelease.resolve();
-    expect(await reading).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-  } finally {
-    response.nextRelease.resolve();
-    await runtime.dispose();
-  }
-});
-
-it('owns lazy query page calls made by external consumers and rejects retained streams after disposal', async () => {
-  const response = installQueryResponses(true);
-  const runtime = await startQuery();
-  try {
-    const result = await runtime.runPromise(queryRecords);
-    const reading = Effect.runPromiseExit(Stream.runCollect(result.records));
-    await response.nextStarted.promise;
-    await runtime.dispose();
-    expect(Exit.isFailure(await reading)).toBe(true);
-    expect(Exit.isFailure(await Effect.runPromiseExit(Stream.runCollect(result.records)))).toBe(true);
+    expect(await runtime.runPromise(Stream.runCollect(result.records))).toEqual([
+      { Name: 'First' },
+      { Name: 'Second' },
+      { Name: 'Third' }
+    ]);
     expect(response.requests).toHaveLength(2);
   } finally {
     response.nextRelease.resolve();
@@ -933,34 +874,6 @@ it('waits for a caller decoder finalizer when query acquisition is interrupted',
     expect(finalized).toHaveBeenCalledTimes(1);
   } finally {
     controller.abort();
-    response.nextRelease.resolve();
-    await runtime.dispose();
-  }
-});
-
-it('rejects a page decoded after an org change without holding the org semaphore during decoding', async () => {
-  const response = installQueryResponses();
-  const runtime = await startQuery();
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  try {
-    const operation = runtime.runPromise(
-      QueryService.use(service =>
-        service.query({ soql: 'SELECT Name FROM Account' }, input =>
-          Effect.sync(() => started.resolve()).pipe(
-            Effect.andThen(Effect.promise(() => release.promise)),
-            Effect.andThen(Schema.decodeUnknownEffect(AccountPage)(input))
-          )
-        )
-      ).pipe(Effect.flip)
-    );
-    await started.promise;
-    await target('AliasB');
-    await runtime.runPromise(getConnection());
-    release.resolve();
-    expect(await operation).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-  } finally {
-    release.resolve();
     response.nextRelease.resolve();
     await runtime.dispose();
   }

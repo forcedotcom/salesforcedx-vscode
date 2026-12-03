@@ -11,7 +11,6 @@ import * as PubSub from 'effect/PubSub';
 import type * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 
 /** Private provider state; presence/enabled changes are distinct from extension activation. */
 export class ExtensionsService extends Context.Service<
@@ -27,7 +26,6 @@ const snapshot = (): ReadonlySet<string> => new Set(vscode.extensions.all.map(ex
 export const ExtensionsServiceLayer = Layer.effect(
   ExtensionsService,
   Effect.gen(function* () {
-    const operations = yield* ServiceOperations;
     const context = yield* Effect.context<never>();
     const ref = yield* Effect.acquireRelease(SubscriptionRef.make(snapshot()), value => PubSub.shutdown(value.pubsub));
     yield* Effect.acquireRelease(
@@ -45,14 +43,12 @@ export const ExtensionsServiceLayer = Layer.effect(
     );
     // Capture changes that happened synchronously while the listener was being installed.
     yield* SubscriptionRef.set(ref, snapshot());
-    yield* Effect.addFinalizer(() => operations.close);
     return ExtensionsService.of({
       changes: SubscriptionRef.changes(ref),
-      get: operations.run(SubscriptionRef.get(ref)),
-      isInstalled: Effect.fn('ExtensionsService.isInstalled')(
-        (id: string) => SubscriptionRef.get(ref).pipe(Effect.map(ids => ids.has(id))),
-        operations.run
+      get: SubscriptionRef.get(ref),
+      isInstalled: Effect.fn('ExtensionsService.isInstalled')((id: string) =>
+        SubscriptionRef.get(ref).pipe(Effect.map(ids => ids.has(id)))
       )
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

@@ -16,11 +16,121 @@ import { expectTypeOf } from 'vitest';
 import {
   withCancellableProgress,
   withCancellableProgressReporting,
-  withProgress
+  withProgress,
+  withProgressReporting
 } from '../../../../src/vscode/prompts/promptProgress.js';
 
 class CallerValue extends Context.Service<CallerValue, { readonly value: string }>()('test/PromptCallerValue') {}
 class CallerFailure extends Schema.TaggedError<CallerFailure>()('CallerFailure', { message: Schema.String }) {}
+
+it.each([false, true])(
+  'reports without interrupting work on button cancellation (cancellable: %s)',
+  async cancellable => {
+    const host = createHost();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let settled = false;
+    const program = withProgressReporting('Working', { cancellable, interruptOnCancel: false })((progress, token) =>
+      Effect.gen(function* () {
+        const caller = yield* CallerValue;
+        progress.report({ message: caller.value });
+        expect(token).toBe(host.token);
+        yield* Effect.promise(() => {
+          started.resolve();
+          return release.promise;
+        });
+        return { value: caller.value, cancelled: token.isCancellationRequested };
+      })
+    );
+    expectTypeOf<Effect.Services<typeof program>>().toEqualTypeOf<CallerValue>();
+    const running = Effect.runPromise(program.pipe(Effect.provideService(CallerValue, { value: 'caller' }))).then(
+      value => {
+        settled = true;
+        return value;
+      }
+    );
+    await started.promise;
+    host.cancel();
+    expect(settled).toBe(false);
+    expect(host.isClosed()).toBe(false);
+    expect(host.listenerCount()).toBe(0);
+    expect(host.progress.report).toHaveBeenCalledWith({ message: 'caller' });
+    release.resolve();
+    expect(await running).toEqual({ value: 'caller', cancelled: true });
+    expect(host.isClosed()).toBe(true);
+  }
+);
+
+it('preserves cooperative failure and caller Scope, including an already cancelled token', async () => {
+  const host = createHost();
+  host.cancel();
+  const failure = new CallerFailure({ message: 'Server failed after cancel' });
+  const scope = Effect.runSync(Scope.make());
+  try {
+    const program = withProgressReporting('Working', { cancellable: true, interruptOnCancel: false })(
+      (_progress, token) =>
+        Effect.gen(function* () {
+          expect(yield* Scope.Scope).toBe(scope);
+          expect(token.isCancellationRequested).toBe(true);
+          return yield* failure;
+        })
+    );
+    expectTypeOf<Effect.Services<typeof program>>().toEqualTypeOf<Scope.Scope>();
+    expect(await Effect.runPromise(program.pipe(Scope.provide(scope), Effect.flip))).toBe(failure);
+    expect(host.isClosed()).toBe(true);
+  } finally {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+  }
+});
+
+it('defaults reporting to interrupting button cancellation', async () => {
+  const host = createHost();
+  host.cancel();
+  const build = vi.fn(() => Effect.succeed('unexpected'));
+  const exit = await Effect.runPromiseExit(withProgressReporting('Working', { cancellable: true })(build));
+  expect(failureReasons(exit)).toEqual([
+    expect.objectContaining({ _tag: 'Fail', error: expect.any(UserCancellationError) })
+  ]);
+  expect(build).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  'real interruption awaits cleanup with cooperative reporting (cancellable: %s)',
+  async cancellable => {
+    const host = createHost();
+    const controller = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const finalizing = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let settled = false;
+    const running = Effect.runPromiseExit(
+      withProgressReporting('Working', { cancellable, interruptOnCancel: false })(() =>
+        Effect.sync(() => started.resolve()).pipe(
+          Effect.andThen(Effect.never),
+          Effect.onExit(() =>
+            Effect.promise(() => {
+              finalizing.resolve();
+              return release.promise;
+            })
+          )
+        )
+      ),
+      { signal: controller.signal }
+    ).then(result => {
+      settled = true;
+      return result;
+    });
+    await started.promise;
+    controller.abort();
+    await finalizing.promise;
+    expect(settled).toBe(false);
+    expect(host.isClosed()).toBe(false);
+    release.resolve();
+    const exit = await running;
+    expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true);
+    expect(host.isClosed()).toBe(true);
+  }
+);
 
 const createHost = (onListenerDispose?: () => void) => {
   let cancelled = false;

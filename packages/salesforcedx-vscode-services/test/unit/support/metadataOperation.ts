@@ -7,10 +7,19 @@
 import { AuthInfo, Connection, Global, SfProject, StateAggregator } from '@salesforce/core';
 import coreFs from '@salesforce/core/fs';
 import type { ComponentSet } from '@salesforce/source-deploy-retrieve';
-import { ComponentSetService, ConnectionService, MetadataRetrieveService, OrgId } from '@salesforce/vscode-services/v2';
+import {
+  ComponentSetService,
+  ConnectionService,
+  MetadataRetrieveService,
+  OrgId,
+  TargetOrgRef
+} from '@salesforce/vscode-services/v2';
+import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 
 import * as FsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -58,6 +67,7 @@ const graph = Layer.mergeAll(
         deleting: count => `Deleting ${count} component${count === 1 ? '' : 's'}`
       }),
       Layer.succeed(OrgCatalogMessages, {
+        documentOpenFailed: error => `Could not load org metadata source: ${error}`,
         workspaceMissingContent: (type, xml, content) => `Missing ${type}: ${xml} → ${content}`,
         workspaceScanFailed: (type, error) => `Cannot scan ${type}: ${error}`
       }),
@@ -215,6 +225,17 @@ export const createMetadataOperationTest = async ({
   );
   const runtime = ManagedRuntime.make(graph);
   const connection = await runtime.runPromise(ConnectionService.use(service => service.getConnection()));
+  // Source tracking reads the asynchronously enriched capability, as it did before migration.
+  await runtime.runPromise(
+    TargetOrgRef.pipe(
+      Effect.flatMap(ref =>
+        SubscriptionRef.changes(ref).pipe(
+          Stream.filter(org => org.tracksSource === tracksSource),
+          Stream.runHead
+        )
+      )
+    )
+  );
   const components = await runtime.runPromise(
     withApexClass
       ? ComponentSetService.use(service => service.getComponentSetFromUris([source]))

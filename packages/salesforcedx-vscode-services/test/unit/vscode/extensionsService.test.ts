@@ -82,7 +82,7 @@ it('captures changes made while installing the native listener', async () => {
   }
 });
 
-it('closes streams, rejects late reads, and ignores late host callbacks after disposal', async () => {
+it('closes streams and ignores late host callbacks after disposal', async () => {
   const runtime = ManagedRuntime.make(ExtensionsServiceLayer);
   const service = await runtime.runPromise(ExtensionsService);
   const ready = Promise.withResolvers<void>();
@@ -95,8 +95,7 @@ it('closes streams, rejects late reads, and ignores late host callbacks after di
   await ready.promise;
   await runtime.dispose();
   expect(Exit.isSuccess(await collecting)).toBe(true);
-  expect(Exit.isFailure(await Effect.runPromiseExit(service.get))).toBe(true);
-  expect(Exit.isFailure(await Effect.runPromiseExit(service.isInstalled('late')))).toBe(true);
+
   const snapshotReads = vi.spyOn(vscode.extensions, 'all', 'get');
   snapshotReads.mockClear();
   expect(() => {

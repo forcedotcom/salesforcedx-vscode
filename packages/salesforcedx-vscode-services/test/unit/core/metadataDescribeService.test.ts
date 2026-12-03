@@ -8,17 +8,13 @@ import { Connection, StateAggregator } from '@salesforce/core';
 import coreFs from '@salesforce/core/fs';
 import {
   ConnectionService,
-  InactiveOrgOperationError,
   MetadataDescribeService,
   OrgId,
   OrgMetadataCatalogChangePubSub,
-  type DescribeSObjectResult,
-  type OrgMetadataCatalogInternalEntry
+  type DescribeSObjectResult
 } from '@salesforce/vscode-services/v2';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
-import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
@@ -40,7 +36,6 @@ import {
 import { OrgMetadataCatalogChangePubSubLayer } from '../../../src/core/metadataChangeNotificationService.js';
 import { MetadataRegistryServiceLayer } from '../../../src/core/metadataRegistryService.js';
 import { OrgCatalogState, OrgCatalogStateLayer } from '../../../src/orgCatalog/orgCatalogState.js';
-import type { ListedMetadataComponent } from '../../../src/orgCatalog/orgCatalogInternalTypes.js';
 import {
   OrgMetadataCatalogRecorder,
   OrgMetadataCatalogRecorderLayer
@@ -264,71 +259,6 @@ it('records real reader observations and respects metadata/global/SObject cache 
   }
 });
 
-it('rejects a delayed previous epoch before catalog recording and never revives it after clear/reselect', async () => {
-  const { runtime, connection, service } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<DescribeSObjectResult>();
-  const object = vi
-    .spyOn(connection, 'describe')
-    .mockImplementationOnce(() => {
-      entered.resolve();
-      return release.promise;
-    })
-    .mockResolvedValue(raw());
-  try {
-    const reading = runtime.runPromise(service.describeCustomObject('Account').pipe(Effect.exit));
-    await entered.promise;
-    await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    release.resolve(raw('Stale'));
-    const exit = await reading;
-    expect(
-      Exit.isFailure(exit) &&
-        exit.cause.reasons.some(reason => reason._tag === 'Fail' && Schema.is(InactiveOrgOperationError)(reason.error))
-    ).toBe(true);
-    const state = await runtime.runPromise(OrgCatalogState);
-    expect(await runtime.runPromise(state.getSObjectDescription(orgId, 'Stale'))).toBeUndefined();
-    expect((await runtime.runPromise(service.describeCustomObject('Account'))).name).toBe('Account');
-    expect(object).toHaveBeenCalledTimes(2);
-  } finally {
-    release.resolve(raw());
-    await runtime.dispose();
-  }
-});
-
-it('does not record a delayed same-org listing after invalidation and a newer read', async () => {
-  const { runtime, connection, service } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<Awaited<ReturnType<typeof connection.metadata.list>>>();
-  vi.spyOn(connection.metadata, 'list')
-    .mockImplementationOnce(() => {
-      entered.resolve();
-      return release.promise;
-    })
-    .mockResolvedValue([{ type: 'ApexClass', fullName: 'Fresh' }] as Awaited<
-      ReturnType<typeof connection.metadata.list>
-    >);
-  try {
-    const previous = runtime.runPromise(service.listMetadata('ApexClass').pipe(Effect.exit));
-    await entered.promise;
-    await runtime.runPromise(service.invalidateListMetadata('ApexClass'));
-    expect((await runtime.runPromise(service.listMetadata('ApexClass'))).map(row => row.fullName)).toEqual(['Fresh']);
-    release.resolve([{ type: 'ApexClass', fullName: 'Stale' }] as Awaited<ReturnType<typeof connection.metadata.list>>);
-    const exit = await previous;
-    expect(
-      Exit.isFailure(exit) &&
-        exit.cause.reasons.some(reason => reason._tag === 'Fail' && reason.error._tag === 'ListMetadataError')
-    ).toBe(true);
-    const state = await runtime.runPromise(OrgCatalogState);
-    expect(
-      (await runtime.runPromise(state.getMetadataListing(orgId, 'ApexClass')))?.components.map(row => row.fullName)
-    ).toEqual(['Fresh']);
-  } finally {
-    release.resolve([]);
-    await runtime.dispose();
-  }
-});
-
 it('does not reject an active composite describe when tracking invalidates unrelated metadata lists', async () => {
   const { runtime, connection, service } = await start();
   const entered = Promise.withResolvers<void>();
@@ -341,10 +271,9 @@ it('does not reject an active composite describe when tracking invalidates unrel
     const stream = await runtime.runPromise(service.describeCustomObjects(['Account']));
     const reading = Effect.runPromise(Stream.runCollect(stream));
     await entered.promise;
-    const generation = (await runtime.runPromise(OrgChanges.use(changes => changes.snapshot))).orgGeneration;
     await runtime.runPromise(
       MetadataDescribeInvalidation.use(invalidation =>
-        invalidation.invalidateForTracking(orgId, generation, [
+        invalidation.invalidateForTracking(orgId, [
           { xmlName: 'ApexClass', fullName: 'Example' },
           { xmlName: 'ApexPage', fullName: 'Example' }
         ])
@@ -381,55 +310,6 @@ it('keeps an Account describe valid when Contact is invalidated', async () => {
   }
 });
 
-it.each(['single', 'composite', 'all'] as const)(
-  'rejects an invalidated %s Account describe without caching it or overwriting the newer observation',
-  async mode => {
-    const { runtime, connection, service } = await start();
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<DescribeSObjectResult>();
-    const object = vi.spyOn(connection, 'describe').mockImplementationOnce(() => {
-      entered.resolve();
-      return release.promise;
-    });
-    const batches: (readonly string[])[] = [];
-    mockComposite(connection, names => {
-      batches.push(names);
-      entered.resolve();
-      return release.promise.then(result => ({ results: [{ statusCode: 200, result }] }));
-    });
-    try {
-      const reading =
-        mode === 'single'
-          ? runtime.runPromise(service.describeCustomObject('Account').pipe(Effect.asVoid, Effect.exit))
-          : Effect.runPromiseExit(
-              Stream.runDrain(await runtime.runPromise(service.describeCustomObjects(['Account'])))
-            );
-      await entered.promise;
-      await runtime.runPromise(
-        mode === 'all' ? service.invalidateSObjectDescribes() : service.invalidateSObjectDescribe('Account')
-      );
-      object.mockResolvedValue({ ...raw(), label: 'Fresh' });
-      // Composite mode has not consumed the delayed single-object mock.
-      if (mode !== 'single') object.mockReset().mockResolvedValue({ ...raw(), label: 'Fresh' });
-      expect((await runtime.runPromise(service.describeCustomObject('Account'))).label).toBe('Fresh');
-      release.resolve({ ...raw(), label: 'Stale' });
-      const exit = await reading;
-      expect(
-        Exit.isFailure(exit) &&
-          exit.cause.reasons.some(reason => reason._tag === 'Fail' && reason.error._tag === 'MetadataDescribeError')
-      ).toBe(true);
-      const state = await runtime.runPromise(OrgCatalogState);
-      expect((await runtime.runPromise(state.getSObjectDescription(orgId, 'Account')))?.label).toBe('Fresh');
-      expect((await runtime.runPromise(service.describeCustomObject('Account'))).label).toBe('Fresh');
-      expect(object).toHaveBeenCalledTimes(mode === 'single' ? 2 : 1);
-      expect(batches).toHaveLength(mode === 'single' ? 0 : 1);
-    } finally {
-      release.resolve(raw());
-      await runtime.dispose();
-    }
-  }
-);
-
 it('scopes delayed metadata listings to their type and folder', async () => {
   const { runtime, connection, service } = await start();
   const entered = Promise.withResolvers<void>();
@@ -455,149 +335,6 @@ it('scopes delayed metadata listings to their type and folder', async () => {
   }
 });
 
-it('starts missing composite requests before a blocked cache-hit consumer drains', async () => {
-  const { runtime, connection, service } = await start();
-  const consuming = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const requested = Promise.withResolvers<void>();
-  const names = Array.from({ length: 50 }, (_, index) => `Cached${index}`);
-  vi.spyOn(connection, 'describe').mockImplementation(name => Promise.resolve(raw(name)));
-  try {
-    await runtime.runPromise(Effect.forEach(names, name => service.describeCustomObject(name)));
-    mockComposite(connection, () => {
-      requested.resolve();
-      return Promise.resolve({ results: [{ statusCode: 200, result: raw('Missing') }] });
-    });
-    const values: string[] = [];
-    const stream = await runtime.runPromise(service.describeCustomObjects([...names, 'Missing']));
-    const reading = Effect.runPromise(
-      stream.pipe(
-        Stream.runForEach(row =>
-          Effect.promise(async () => {
-            values.push(row.name);
-            consuming.resolve();
-            await release.promise;
-          })
-        )
-      )
-    );
-    await consuming.promise;
-    await requested.promise;
-    expect(values).toHaveLength(1);
-    release.resolve();
-    await reading;
-    expect(values.toSorted()).toEqual([...names, 'Missing'].toSorted());
-  } finally {
-    release.resolve();
-    await runtime.dispose();
-  }
-});
-
-it.each(['invalidate', 'dispose'] as const)(
-  'rejects buffered cache hits after %s between successive consumer emissions',
-  async mode => {
-    const { runtime, connection, service } = await start();
-    const consuming = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const requested = Promise.withResolvers<void>();
-    const values: string[] = [];
-    const finalized = vi.fn();
-    vi.spyOn(connection, 'describe').mockResolvedValue(raw('Account'));
-    try {
-      await runtime.runPromise(service.describeCustomObject('Account'));
-      const state = await runtime.runPromise(OrgCatalogState);
-      mockComposite(connection, () => {
-        requested.resolve();
-        return Promise.resolve({ results: [{ statusCode: 200, result: raw('Missing') }] });
-      });
-      // Repeated hits share one revision; merge queues their chunk while the first consumer is blocked.
-      const stream = await runtime.runPromise(service.describeCustomObjects(['Account', 'Account', 'Missing']));
-      const reading = Effect.runPromiseExit(
-        stream.pipe(
-          Stream.runForEach(row =>
-            Effect.promise(async () => {
-              values.push(row.name);
-              consuming.resolve();
-              await release.promise;
-            })
-          ),
-          Effect.ensuring(Effect.sync(finalized))
-        )
-      );
-      await consuming.promise;
-      await requested.promise;
-      const before = await runtime.runPromise(state.getSObjectDescription(orgId, 'Account'));
-      if (mode === 'invalidate') {
-        await runtime.runPromise(service.invalidateSObjectDescribe('Account'));
-      } else {
-        await runtime.dispose();
-      }
-      release.resolve();
-      expect(Exit.isFailure(await reading)).toBe(true);
-      expect(values).toEqual(['Account']);
-      expect(finalized).toHaveBeenCalledTimes(1);
-      if (mode === 'invalidate') {
-        expect(await runtime.runPromise(state.getSObjectDescription(orgId, 'Account'))).toEqual(before);
-        await runtime.runPromise(service.describeCustomObject('Account'));
-        expect(connection.describe).toHaveBeenCalledTimes(2);
-      }
-    } finally {
-      release.resolve();
-      await runtime.dispose();
-    }
-  }
-);
-
-it('cancels an active merged stream without warming a pending describe or leaking its finalizer', async () => {
-  const { runtime, connection, service } = await start();
-  const consuming = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const requested = Promise.withResolvers<void>();
-  const response = Promise.withResolvers<unknown>();
-  const controller = new AbortController();
-  const finalized = vi.fn();
-  const values: string[] = [];
-  vi.spyOn(connection, 'describe').mockResolvedValue(raw('Account'));
-  try {
-    await runtime.runPromise(service.describeCustomObject('Account'));
-    mockComposite(connection, () => {
-      requested.resolve();
-      return response.promise;
-    });
-    const stream = await runtime.runPromise(service.describeCustomObjects(['Account', 'Account', 'Missing']));
-    const reading = Effect.runPromiseExit(
-      stream.pipe(
-        Stream.runForEach(row =>
-          Effect.promise(async () => {
-            values.push(row.name);
-            consuming.resolve();
-            await release.promise;
-          })
-        ),
-        Effect.ensuring(Effect.sync(finalized))
-      ),
-      { signal: controller.signal }
-    );
-    await consuming.promise;
-    await requested.promise;
-    controller.abort();
-    expect(Exit.isFailure(await reading)).toBe(true);
-    response.resolve({ results: [{ statusCode: 200, result: raw('Missing') }] });
-    release.resolve();
-    expect(values).toEqual(['Account']);
-    expect(finalized).toHaveBeenCalledTimes(1);
-    const state = await runtime.runPromise(OrgCatalogState);
-    expect(await runtime.runPromise(state.getSObjectDescription(orgId, 'Missing'))).toBeUndefined();
-    await runtime.runPromise(service.describeCustomObject('Missing'));
-    expect(connection.describe).toHaveBeenCalledTimes(2);
-  } finally {
-    controller.abort();
-    release.resolve();
-    response.resolve({ results: [] });
-    await runtime.dispose();
-  }
-});
-
 it('drains more composite batches than the network concurrency limit', async () => {
   const { runtime, connection, service } = await start();
   const batches: (readonly string[])[] = [];
@@ -617,7 +354,7 @@ it('drains more composite batches than the network concurrency limit', async () 
   }
 });
 
-it('resolves a refreshed native connection on cache misses without changing the committed org epoch', async () => {
+it('resolves a refreshed native connection on cache misses without changing the target org', async () => {
   const { runtime, connection, service } = await start();
   const first = vi.spyOn(connection, 'describe').mockResolvedValue(raw('Before'));
   try {
@@ -626,9 +363,7 @@ it('resolves a refreshed native connection on cache misses without changing the 
     await runtime.runPromise(ConnectionService.use(connections => connections.invalidateCachedConnections()));
     const refreshed = await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
     expect(refreshed).not.toBe(connection);
-    expect((await runtime.runPromise(OrgChanges.use(changes => changes.snapshot))).orgGeneration).toBe(
-      before.orgGeneration
-    );
+    expect((await runtime.runPromise(OrgChanges.use(changes => changes.snapshot))).orgId).toBe(before.orgId);
     const second = vi.spyOn(refreshed, 'describe').mockResolvedValue(raw('After'));
     await runtime.runPromise(service.invalidateSObjectDescribe('Account'));
     expect((await runtime.runPromise(service.describeCustomObject('Account'))).name).toBe('After');
@@ -639,104 +374,7 @@ it('resolves a refreshed native connection on cache misses without changing the 
   }
 });
 
-it('does not cache malformed single or composite descriptions as successful reads', async () => {
-  const { runtime, connection, service } = await start();
-  const object = vi
-    .spyOn(connection, 'describe')
-    .mockResolvedValueOnce({ name: 'Account' } as DescribeSObjectResult)
-    .mockResolvedValue(raw());
-  try {
-    expect(await runtime.runPromise(service.describeCustomObject('Account').pipe(Effect.flip))).toMatchObject({
-      _tag: 'SchemaError'
-    });
-    expect((await runtime.runPromise(service.describeCustomObject('Account'))).name).toBe('Account');
-    expect(object).toHaveBeenCalledTimes(2);
-    const batches: string[] = [];
-    vi.spyOn(connection, 'request').mockImplementation(function (this: Connection, options) {
-      const url = typeof options === 'string' ? options : options.url;
-      if (!url.includes('/composite/batch'))
-        return jsonResponse(
-          Promise.resolve({
-            totalSize: 1,
-            done: true,
-            records: [{ Id: '005000000000001', Username: this.getUsername() }]
-          })
-        );
-      batches.push(url);
-      return jsonResponse(
-        Promise.resolve({
-          hasErrors: false,
-          results: [{ statusCode: 200, result: batches.length === 1 ? { name: 'Contact' } : raw('Contact') }]
-        })
-      );
-    });
-    const malformed = await runtime.runPromise(service.describeCustomObjects(['Contact']));
-    expect(Exit.isFailure(await Effect.runPromiseExit(Stream.runCollect(malformed)))).toBe(true);
-    const retried = await runtime.runPromise(service.describeCustomObjects(['Contact']));
-    expect((await Effect.runPromise(Stream.runCollect(retried))).map(row => row.name)).toEqual(['Contact']);
-    expect(batches).toHaveLength(2);
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it('rejects stale recorder operations before invalidating fresh inventory, SObject, or tracking observations', async () => {
-  const { runtime, connection, service } = await start();
-  vi.spyOn(connection, 'describe').mockResolvedValue(raw());
-  try {
-    const recorder = await runtime.runPromise(OrgMetadataCatalogRecorder);
-    const state = await runtime.runPromise(OrgCatalogState);
-    const previous = (await runtime.runPromise(OrgChanges.use(changes => changes.snapshot))).orgGeneration;
-    const rows = [{ origin: 'remote', type: 'CustomObject', fullName: 'Account', state: 'changed' }];
-    const oldTracking = await runtime.runPromise(recorder.prepareTrackingStatus(orgId, rows, []));
-    await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    await runtime.runPromise(service.describeCustomObject('Account'));
-    const before = await runtime.runPromise(state.getSObjectDescription(orgId, 'Account'));
-    const inventory = {
-      observedAt: '',
-      complete: true,
-      components: HashMap.empty<string, OrgMetadataCatalogInternalEntry>(),
-      componentIdentityOrder: [],
-      folders: HashMap.empty<string, ListedMetadataComponent>(),
-      folderFullNameOrder: []
-    };
-    await runtime.runPromise(state.setInventory(orgId, 'CustomObject', inventory));
-    expect(
-      await runtime.runPromise(
-        recorder
-          .recordOperation(
-            {
-              orgId,
-              operation: 'retrieve',
-              completedAt: '',
-              changes: [
-                {
-                  metadataType: 'CustomObject',
-                  fullName: 'Account',
-                  changeType: 'changed',
-                  fileUri: Option.none()
-                }
-              ]
-            },
-            previous
-          )
-          .pipe(Effect.flip)
-      )
-    ).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-    expect(await runtime.runPromise(state.getSObjectDescription(orgId, 'Account'))).toEqual(before);
-    expect(await runtime.runPromise(state.getInventory(orgId, 'CustomObject'))).toBe(inventory);
-    expect(
-      await runtime.runPromise(recorder.commitTrackingStatus(orgId, previous, oldTracking).pipe(Effect.flip))
-    ).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-    expect(await runtime.runPromise(state.getSObjectDescription(orgId, 'Account'))).toEqual(before);
-    expect(await runtime.runPromise(state.getInventory(orgId, 'CustomObject'))).toBe(inventory);
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it('streams composite batches lazily, warms single-object cache, and guards cached buffered records after disposal', async () => {
+it('streams composite batches lazily and warms the single-object cache', async () => {
   const { runtime, connection, service } = await start();
   const batches: string[][] = [];
   vi.spyOn(connection, 'request').mockImplementation(function (this: Connection, options) {
@@ -770,8 +408,7 @@ it('streams composite batches lazily, warms single-object cache, and guards cach
     expect((await runtime.runPromise(service.describeCustomObject('Object0'))).name).toBe('Object0');
     expect(object).not.toHaveBeenCalled();
     const buffered = await runtime.runPromise(service.describeCustomObjects(names));
-    await runtime.dispose();
-    expect(Exit.isFailure(await Effect.runPromiseExit(Stream.runCollect(buffered)))).toBe(true);
+    expect(await Effect.runPromise(Stream.runCollect(buffered))).toHaveLength(26);
     expect(batches).toHaveLength(2);
   } finally {
     await runtime.dispose();
@@ -783,8 +420,8 @@ it('prepares tracking without advancing signatures; committed observations publi
   try {
     const recorder = await runtime.runPromise(OrgMetadataCatalogRecorder);
     const state = await runtime.runPromise(OrgCatalogState);
-    const generation = (await runtime.runPromise(OrgChanges.use(changes => changes.snapshot))).orgGeneration;
-    await runtime.runPromise(
+    await runtime.runPromise(state.ensureHydrated(orgId));
+    const checking = runtime.runPromise(
       Effect.gen(function* () {
         const subscription = yield* OrgMetadataCatalogChangePubSub.pipe(Effect.flatMap(PubSub.subscribe));
         const rows = [{ origin: 'remote', type: 'ApexClass', fullName: 'Example', state: 'changed' }];
@@ -792,14 +429,16 @@ it('prepares tracking without advancing signatures; committed observations publi
         expect(Array.from(yield* state.getTracking(orgId))).toEqual([]);
         expect(yield* PubSub.remaining(subscription)).toBe(0);
         expect(prepared.references).toEqual([{ xmlName: 'ApexClass', fullName: 'Example' }]);
-        yield* recorder.commitTrackingStatus(orgId, generation, prepared);
+        yield* recorder.commitTrackingStatus(orgId, prepared);
         expect(yield* PubSub.take(subscription)).toEqual({ kind: 'tracking', orgId, references: prepared.references });
         const unchanged = yield* recorder.prepareTrackingStatus(orgId, rows, []);
         expect(unchanged.references).toEqual([]);
-        yield* recorder.commitTrackingStatus(orgId, generation, unchanged);
+        yield* recorder.commitTrackingStatus(orgId, unchanged);
         expect(yield* PubSub.remaining(subscription)).toBe(0);
       }).pipe(Effect.scoped)
     );
+    await runtime.runPromise(TestClock.adjust(Duration.millis(5)));
+    await checking;
   } finally {
     await runtime.dispose();
   }

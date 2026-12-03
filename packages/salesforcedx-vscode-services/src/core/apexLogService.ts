@@ -17,7 +17,6 @@ import * as Layer from 'effect/Layer';
 import { isString } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { unknownToErrorCause } from './shared.js';
 
 const BASE_SELECT =
@@ -51,37 +50,32 @@ export const ApexLogServiceLayer = Layer.effect(
   Effect.gen(function* () {
     const connections = yield* ConnectionService;
     const query = yield* QueryService;
-    const operations = yield* ServiceOperations;
     return ApexLogService.of({
-      listLogs: Effect.fn('ApexLogService.listLogs')(
-        (limit = 25, options?: ListLogsOptions) =>
-          query
-            .query({ soql: buildListLogsQuery(limit, options), tooling: true }, decodePage)
-            .pipe(Effect.flatMap(result => Stream.runCollect(result.records))),
-        operations.run
+      listLogs: Effect.fn('ApexLogService.listLogs')((limit = 25, options?: ListLogsOptions) =>
+        query
+          .query({ soql: buildListLogsQuery(limit, options), tooling: true }, decodePage)
+          .pipe(Effect.flatMap(result => Stream.runCollect(result.records)))
       ),
-      getLogBody: Effect.fn('ApexLogService.getLogBody')(
-        (logId: string) =>
-          connections.getConnection().pipe(
-            Effect.flatMap(connection =>
-              Effect.tryPromise({
-                try: async () => {
-                  const response = await connection.request({
-                    method: 'GET',
-                    url: `${connection.instanceUrl}/services/data/v${connection.getApiVersion()}/tooling/sobjects/ApexLog/${logId}/Body`
-                  });
-                  return isString(response) ? response : String(response);
-                },
-                catch: error =>
-                  new ApexLogBodyFetchError({
-                    message: `Failed to fetch ApexLog body: ${unknownToErrorCause(error).cause.message}`,
-                    cause: error
-                  })
-              })
-            )
-          ),
-        operations.run
+      getLogBody: Effect.fn('ApexLogService.getLogBody')((logId: string) =>
+        connections.getConnection().pipe(
+          Effect.flatMap(connection =>
+            Effect.tryPromise({
+              try: async () => {
+                const response = await connection.request({
+                  method: 'GET',
+                  url: `${connection.instanceUrl}/services/data/v${connection.getApiVersion()}/tooling/sobjects/ApexLog/${logId}/Body`
+                });
+                return isString(response) ? response : String(response);
+              },
+              catch: error =>
+                new ApexLogBodyFetchError({
+                  message: `Failed to fetch ApexLog body: ${unknownToErrorCause(error).cause.message}`,
+                  cause: error
+                })
+            })
+          )
+        )
       )
     });
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

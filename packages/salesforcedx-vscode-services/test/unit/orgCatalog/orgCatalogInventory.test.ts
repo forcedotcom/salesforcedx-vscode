@@ -10,14 +10,11 @@ import {
   ActiveMetadataOperationRef,
   AliasService,
   CliId,
-  ComponentSetService,
   ConfigService,
   ConnectionService,
   FileChangePubSub,
-  FsService,
   MetadataChangeNotificationService,
   MetadataDescribeService,
-  MetadataRegistryService,
   NoTargetOrgConfiguredError,
   OrgId,
   OrgMetadataCatalog,
@@ -30,7 +27,6 @@ import {
 import * as Duration from 'effect/Duration';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -38,7 +34,6 @@ import * as OtlpExporter from 'effect/observability/OtlpExporter';
 import * as Option from 'effect/Option';
 import * as PubSub from 'effect/PubSub';
 import * as Schema from 'effect/Schema';
-import * as Scheduler from 'effect/Scheduler';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as TestClock from 'effect/testing/TestClock';
 import assert from 'node:assert/strict';
@@ -57,13 +52,12 @@ import { PromptMessages } from '../../../src/vscode/prompts/promptMessages.js';
 import { TemplateMessages } from '../../../src/core/templateMessages.js';
 import { OrgCatalogInventory } from '../../../src/orgCatalog/orgCatalogInventory.js';
 import { OrgCatalogDocuments } from '../../../src/orgCatalog/orgCatalogDocuments.js';
-import { findInventoryComponent, typeCacheKey } from '../../../src/orgCatalog/orgCatalogKeys.js';
+import { findInventoryComponent } from '../../../src/orgCatalog/orgCatalogKeys.js';
 import { OrgCatalogMessages } from '../../../src/orgCatalog/orgCatalogMessages.js';
 import { mergeInventory, projectChildren } from '../../../src/orgCatalog/orgCatalogProjection.js';
 import { OrgCatalogState } from '../../../src/orgCatalog/orgCatalogState.js';
 import { OrgCatalogTreeProjection } from '../../../src/orgCatalog/orgCatalogTreeProjection.js';
 import { OrgCatalogWorkspace } from '../../../src/orgCatalog/orgCatalogWorkspace.js';
-import { OrgMetadataCatalogStore } from '../../../src/orgCatalog/orgMetadataCatalogStore.js';
 import { OrgChanges } from '../../../src/core/defaultOrgRef.js';
 import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
 import {
@@ -80,6 +74,7 @@ const orgId = Schema.decodeUnknownSync(OrgId)('00D000000000001');
 let root: URI;
 let registrationDisposals: number;
 const messages = {
+  documentOpenFailed: (error: string) => `Could not load org metadata source: ${error}`,
   workspaceMissingContent: (type: string, xml: string, content: string) =>
     `Missing ${type} content: ${xml} → ${content}`,
   workspaceScanFailed: (type: string, error: string) => `Cannot scan ${type}: ${error}`
@@ -136,18 +131,17 @@ const start = async (provider = false) => {
         : undefined;
       const value = yield* ConnectionService.use(service => service.getConnection());
       const after = yield* changes.snapshot;
-      if (subscription && after.orgGeneration !== before.orgGeneration)
+      if (subscription && after.orgId !== before.orgId)
         yield* PubSub.take(subscription).pipe(
-          Effect.repeat({ while: event => event.kind !== 'org' || event.orgId !== after.org.orgId })
+          Effect.repeat({ while: event => event.kind !== 'org' || event.orgId !== after.orgId })
         );
       return value;
     }).pipe(Effect.scoped)
   );
-  const { orgGeneration } = await runtime.runPromise(OrgChanges.use(changes => changes.snapshot));
   return {
     runtime,
     connection,
-    org: { orgId, orgGeneration },
+    org: orgId,
     inventory: await runtime.runPromise(OrgCatalogInventory),
     workspace: await runtime.runPromise(OrgCatalogWorkspace),
     tree: await runtime.runPromise(OrgCatalogTreeProjection),
@@ -325,8 +319,6 @@ it('coalesces real SDK inventory discovery and merges workspace only into its ma
       inOrg: true
     });
     expect(await runtime.runPromise(state.getInventory(orgId, 'ApexClass'))).toBe(first);
-    await runtime.dispose();
-    expect(Exit.isFailure(await Effect.runPromiseExit(inventory.loadType(org, 'ApexClass')))).toBe(true);
   } finally {
     await runtime.dispose();
   }
@@ -426,9 +418,7 @@ it.each(['failing', 'blocked'] as const)(
       await runtime.runPromise(
         Effect.gen(function* () {
           const changes = yield* OrgChanges;
-          yield* changes.update(yield* changes.begin, () =>
-            Effect.succeed({ orgId, username: 'inventory@example.com' })
-          );
+          yield* changes.update(() => Effect.succeed({ orgId, username: 'inventory@example.com' }));
           const state = yield* OrgCatalogState;
           yield* state.ensureHydrated(orgId);
           const observedAt = '2026-10-30T00:00:00.000Z';
@@ -447,10 +437,7 @@ it.each(['failing', 'blocked'] as const)(
             folders: HashMap.empty(),
             folderFullNameOrder: []
           });
-          yield* (yield* OrgCatalogTreeProjection).getChildren(
-            { orgId, orgGeneration: (yield* changes.snapshot).orgGeneration },
-            { xmlName: 'ApexClass' }
-          );
+          yield* (yield* OrgCatalogTreeProjection).getChildren(orgId, { xmlName: 'ApexClass' });
         })
       );
       const catalog = await runtime.runPromise(OrgMetadataCatalog);
@@ -496,88 +483,6 @@ it.each(['failing', 'blocked'] as const)(
       expect(list).not.toHaveBeenCalled();
       expect(describe).not.toHaveBeenCalled();
       expect(describeObject).not.toHaveBeenCalled();
-    } finally {
-      await runtime.dispose();
-    }
-  }
-);
-
-it.each(['org', 'hierarchy'] as const)(
-  'reads the loaded public root with blocked connections and drops it after %s invalidation',
-  async mode => {
-    const { runtime, connection, state } = await start();
-    vi.spyOn(connection.metadata, 'describe').mockResolvedValue({
-      metadataObjects: [
-        { xmlName: 'CustomObject', directoryName: 'objects', inFolder: false, metaFile: false, childXmlNames: [] }
-      ],
-      organizationNamespace: '',
-      partialSaveAllowed: true,
-      testRequired: false
-    });
-    try {
-      const catalog = await runtime.runPromise(OrgMetadataCatalog);
-      expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual([]);
-      const loaded = await runtime.runPromise(catalog.getChildren());
-      expect(loaded.map(entry => entry.reference)).toEqual([{ type: 'ApexClass' }, { type: 'CustomObject' }]);
-      const connections = await runtime.runPromise(ConnectionService);
-      const acquire = vi.spyOn(connections, 'getConnection').mockReturnValue(Effect.never);
-      const acquireForOrg = vi.spyOn(connections, 'getConnectionForOrg').mockReturnValue(Effect.never);
-      expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual(loaded);
-      if (mode === 'org') {
-        const changes = await runtime.runPromise(OrgChanges);
-        const otherOrgId = Schema.decodeUnknownSync(OrgId)('00D000000000002');
-        await runtime.runPromise(
-          changes.begin.pipe(
-            Effect.flatMap(generation =>
-              changes.update(generation, () => Effect.succeed({ orgId: otherOrgId, username: 'other@example.com' }))
-            )
-          )
-        );
-        expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual([]);
-        await runtime.runPromise(
-          changes.begin.pipe(
-            Effect.flatMap(generation =>
-              changes.update(generation, () => Effect.succeed({ orgId, username: 'inventory@example.com' }))
-            )
-          )
-        );
-      } else await runtime.runPromise(state.invalidateTypes(orgId, new Set(['ApexClass'])));
-      expect(await runtime.runPromise(catalog.getChildren({}, { consistency: 'cache-only' }))).toEqual([]);
-      expect(acquire).not.toHaveBeenCalled();
-      expect(acquireForOrg).not.toHaveBeenCalled();
-    } finally {
-      await runtime.dispose();
-    }
-  }
-);
-
-it.each(['cleared', 'username-less', 'org-id-less'] as const)(
-  'rejects public cache-only reads for a %s committed target without acquiring a connection',
-  async mode => {
-    const { runtime } = await start();
-    try {
-      const catalog = await runtime.runPromise(OrgMetadataCatalog);
-      const changes = await runtime.runPromise(OrgChanges);
-      if (mode === 'cleared') await runtime.runPromise(changes.clear);
-      else {
-        const generation = await runtime.runPromise(changes.begin);
-        await runtime.runPromise(
-          changes.update(generation, () =>
-            Effect.succeed(mode === 'username-less' ? { orgId } : { username: 'inventory@example.com' })
-          )
-        );
-      }
-      const connections = await runtime.runPromise(ConnectionService);
-      const acquire = vi.spyOn(connections, 'getConnection').mockReturnValue(Effect.never);
-      expect(
-        await runtime.runPromise(
-          catalog.getChildren({ type: 'ApexClass' }, { consistency: 'cache-only' }).pipe(Effect.flip)
-        )
-      ).toMatchObject({ _tag: 'NoTargetOrgConfiguredError' });
-      expect(await runtime.runPromise(catalog.hasTypeInventory('ApexClass').pipe(Effect.flip))).toMatchObject({
-        _tag: 'NoTargetOrgConfiguredError'
-      });
-      expect(acquire).not.toHaveBeenCalled();
     } finally {
       await runtime.dispose();
     }
@@ -651,28 +556,6 @@ it('reports actual missing SDR source content once using injected localized mess
   }
 });
 
-it('rejects an old epoch before installing inventory after a delayed native Metadata API listing', async () => {
-  const { runtime, connection, org, inventory, state } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<Awaited<ReturnType<typeof connection.metadata.list>>>();
-  vi.spyOn(connection.metadata, 'list').mockImplementationOnce(() => {
-    entered.resolve();
-    return release.promise;
-  });
-  try {
-    const loading = runtime.runPromise(inventory.loadType(org, 'ApexClass').pipe(Effect.flip));
-    await entered.promise;
-    await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    release.resolve([{ fullName: 'Stale', type: 'ApexClass' }] as Awaited<ReturnType<typeof connection.metadata.list>>);
-    expect(await loading).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-    expect(await runtime.runPromise(state.getInventory(orgId, 'ApexClass'))).toBeUndefined();
-  } finally {
-    release.resolve([]);
-    await runtime.dispose();
-  }
-});
-
 it('projects custom-field inventory and describe-only fields beneath their object', async () => {
   const { runtime, connection, org, tree } = await start();
   vi.spyOn(connection.metadata, 'list').mockImplementation(
@@ -738,331 +621,8 @@ it('caches a successful in-flight inventory when another metadata type is invali
   }
 });
 
-it('never invokes network-capable loadType from cache-only hierarchy, even when its earlier completeness check becomes stale', async () => {
-  const { runtime, connection, org, inventory, tree, state } = await start();
-  const list = vi
-    .spyOn(connection.metadata, 'list')
-    .mockResolvedValue([{ type: 'ApexClass', fullName: 'Remote' }] as Awaited<
-      ReturnType<typeof connection.metadata.list>
-    >);
-  try {
-    await runtime.runPromise(inventory.loadType(org, 'ApexClass'));
-    const descriptions = await runtime.runPromise(MetadataDescribeService);
-    const originalLoad = inventory.loadType;
-    const load = vi
-      .spyOn(inventory, 'loadType')
-      .mockImplementationOnce((...args) =>
-        state
-          .invalidateTypes(orgId, new Set(['ApexClass']))
-          .pipe(
-            Effect.andThen(descriptions.invalidateListMetadata('ApexClass', undefined, orgId)),
-            Effect.andThen(originalLoad(...args))
-          )
-      );
-    await runtime.runPromise(tree.getChildrenCached(org, { xmlName: 'ApexClass' }));
-    expect(load).not.toHaveBeenCalled();
-    expect(list).toHaveBeenCalledTimes(1);
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it.each(['org', 'user', 'hierarchy'] as const)(
-  'validates %s generation again after a cached fallback projection',
-  async mode => {
-    const { runtime, connection, org, inventory, state } = await start();
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    vi.spyOn(connection.metadata, 'list').mockImplementation(
-      request =>
-        Promise.resolve(
-          (Array.isArray(request) ? request[0]!.type : request.type) === 'ReportFolder'
-            ? [{ type: 'ReportFolder', fullName: 'Team' }]
-            : [{ type: 'Report', fullName: 'Team/Remote' }]
-        ) as ReturnType<typeof connection.metadata.list>
-    );
-    try {
-      await runtime.runPromise(inventory.loadType(org, 'Report'));
-      const registry = await runtime.runPromise(MetadataRegistryService);
-      const originalGet = registry.getRegistryAccess;
-      vi.spyOn(registry, 'getRegistryAccess').mockImplementationOnce(() =>
-        Effect.promise(() => {
-          entered.resolve();
-          return release.promise;
-        }).pipe(Effect.andThen(originalGet()))
-      );
-      const catalog = await runtime.runPromise(OrgMetadataCatalog);
-      const reading = runtime.runPromise(
-        catalog.getChildren({ type: 'Report' }, { consistency: 'cache-only' }).pipe(Effect.exit)
-      );
-      await entered.promise;
-      if (mode === 'org') {
-        await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-        await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-      } else if (mode === 'user') {
-        const changes = await runtime.runPromise(OrgChanges);
-        await runtime.runPromise(
-          changes.begin.pipe(
-            Effect.flatMap(generation =>
-              changes.update(generation, snapshot => Effect.succeed({ ...snapshot.org, username: 'other@example.com' }))
-            )
-          )
-        );
-      } else await runtime.runPromise(state.invalidateTypes(orgId, new Set(['Report'])));
-      release.resolve();
-      const exit = await reading;
-      expect(Exit.isFailure(exit)).toBe(true);
-      expect(
-        Exit.isFailure(exit) &&
-          exit.cause.reasons.some(
-            reason =>
-              reason._tag === 'Fail' &&
-              '_tag' in reason.error &&
-              reason.error._tag === (mode === 'hierarchy' ? 'OrgMetadataCatalogError' : 'InactiveOrgOperationError')
-          )
-      ).toBe(true);
-    } finally {
-      release.resolve();
-      await runtime.dispose();
-    }
-  }
-);
-
-it('queues a complete replacement for a persisted partial inventory even after other observations have already flushed', async () => {
-  const initial = await start();
-  const partial: Parameters<typeof initial.state.setInventory>[2] = {
-    observedAt: '2026-10-30T00:00:00.000Z',
-    complete: false,
-    components: HashMap.empty(),
-    componentIdentityOrder: [],
-    folders: HashMap.empty(),
-    folderFullNameOrder: []
-  };
-  await initial.runtime.runPromise(initial.state.setInventory(orgId, 'ApexClass', partial));
-  await initial.runtime.runPromise(initial.state.queuePersist(orgId));
-  await initial.runtime.runPromise(initial.state.flushOrg(orgId));
-  await initial.runtime.dispose();
-  const { runtime, connection, org, inventory, state } = await start();
-  vi.spyOn(connection.metadata, 'list').mockResolvedValue([{ type: 'ApexClass', fullName: 'Remote' }] as Awaited<
-    ReturnType<typeof connection.metadata.list>
-  >);
-  try {
-    const store = await runtime.runPromise(OrgMetadataCatalogStore);
-    const descriptions = await runtime.runPromise(MetadataDescribeService);
-    await runtime.runPromise(descriptions.listMetadata('ApexClass'));
-    await runtime.runPromise(state.flushOrg(orgId));
-    expect(
-      (await runtime.runPromise(store.load(orgId)))?.inventory.find(value => value.xmlName === 'ApexClass')?.complete
-    ).toBe(false);
-    expect((await runtime.runPromise(inventory.loadType(org, 'ApexClass'))).complete).toBe(true);
-    expect(await runtime.runPromise(state.flushOrg(orgId))).toBe(true);
-    expect(
-      (await runtime.runPromise(store.load(orgId)))?.inventory.find(value => value.xmlName === 'ApexClass')?.complete
-    ).toBe(true);
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it.each(['org', 'workspace'] as const)(
-  'does not reinstall a restored inventory whose new type semaphore was absent from %s invalidation',
-  async mode => {
-    const { runtime, org, inventory, tree, state, workspace } = await start();
-    const invalidationStarted = Promise.withResolvers<void>();
-    const scanEntered = Promise.withResolvers<void>();
-    const releaseScan = Promise.withResolvers<void>();
-    const report = await runtime.runPromise(state.getInventorySemaphore(typeCacheKey(orgId, 'Report')));
-    await runtime.runPromise(report.take(1));
-    let reportHeld = true;
-    const originalWithPermit = report.withPermit.bind(report);
-    vi.spyOn(report, 'withPermit').mockImplementationOnce(program => {
-      invalidationStarted.resolve();
-      return originalWithPermit(program);
-    });
-    try {
-      const store = await runtime.runPromise(OrgMetadataCatalogStore);
-      await runtime.runPromise(
-        store.save({
-          version: 2,
-          orgId,
-          generation: 1,
-          writtenAt: '2026-10-30T00:00:00.000Z',
-          inventory: [
-            {
-              xmlName: 'ApexClass',
-              complete: true,
-              observedAt: '2026-10-30T00:00:00.000Z',
-              components: [{ fullName: 'Remote' }],
-              folders: []
-            }
-          ],
-          sobjects: { descriptions: [] },
-          tracking: [],
-          metadataTypes: [],
-          metadataListings: []
-        })
-      );
-      await runtime.runPromise(state.ensureHydrated(orgId));
-      const invalidating = runtime.runPromise(
-        mode === 'org' ? state.invalidateOrgInventories(orgId) : state.invalidateWorkspaceInventories(orgId)
-      );
-      await invalidationStarted.promise;
-      const originalScan = workspace.scanWorkspaceInventory;
-      vi.spyOn(workspace, 'scanWorkspaceInventory').mockImplementationOnce(xmlName =>
-        originalScan(xmlName).pipe(
-          Effect.tap(() =>
-            Effect.promise(() => {
-              scanEntered.resolve();
-              return releaseScan.promise;
-            })
-          )
-        )
-      );
-      const reading = runtime.runPromise(tree.getChildrenCached(org, { xmlName: 'ApexClass' }).pipe(Effect.exit));
-      await scanEntered.promise;
-      if (mode === 'workspace')
-        await coreFs.fs.promises.unlink(
-          Utils.joinPath(root, 'force-app', 'main', 'default', 'classes', 'Local.cls').fsPath
-        );
-      await runtime.runPromise(report.release(1));
-      reportHeld = false;
-      await invalidating;
-      releaseScan.resolve();
-      expect(Exit.isFailure(await reading)).toBe(true);
-      expect(await runtime.runPromise(inventory.getCachedInventory(org, 'ApexClass'))).toBeUndefined();
-    } finally {
-      releaseScan.resolve();
-      if (reportHeld) await runtime.runPromise(report.release(1));
-      await runtime.dispose();
-    }
-  }
-);
-
-it.each([16, 32])(
-  'keeps generation comparison and inventory installation atomic with invalidation under automatic scheduler yields, budget=%s',
-  async budget => {
-    const { runtime, org, state, tree } = await start();
-    const invalidationStarted = Promise.withResolvers<void>();
-    const report = await runtime.runPromise(state.getInventorySemaphore(typeCacheKey(orgId, 'Report')));
-    await runtime.runPromise(report.take(1));
-    let reportHeld = true;
-    const originalWithPermit = report.withPermit.bind(report);
-    vi.spyOn(report, 'withPermit').mockImplementationOnce(program => {
-      invalidationStarted.resolve();
-      return originalWithPermit(program);
-    });
-    try {
-      const store = await runtime.runPromise(OrgMetadataCatalogStore);
-      await runtime.runPromise(
-        store.save({
-          version: 2,
-          orgId,
-          generation: 1,
-          writtenAt: '2026-10-30T00:00:00.000Z',
-          inventory: [
-            {
-              xmlName: 'ApexClass',
-              complete: true,
-              observedAt: '2026-10-30T00:00:00.000Z',
-              components: [{ fullName: 'Remote' }],
-              folders: []
-            }
-          ],
-          sobjects: { descriptions: [] },
-          tracking: [],
-          metadataTypes: [],
-          metadataListings: []
-        })
-      );
-      await runtime.runPromise(state.ensureHydrated(orgId));
-      const invalidating = runtime.runPromise(state.invalidateOrgInventories(orgId));
-      await invalidationStarted.promise;
-      const setInventory = state.setInventory;
-      vi.spyOn(state, 'setInventory').mockImplementationOnce((...args) =>
-        report.release(1).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              reportHeld = false;
-            })
-          ),
-          Effect.andThen(setInventory(...args))
-        )
-      );
-      await runtime.runPromiseExit(
-        tree
-          .getChildrenCached(org, { xmlName: 'ApexClass' })
-          .pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, budget))
-      );
-      await invalidating;
-      expect(await runtime.runPromise(state.getInventory(orgId, 'ApexClass'))).toBeUndefined();
-      expect(await runtime.runPromise(tree.getChildrenCached(org, { xmlName: 'ApexClass' }))).toBeUndefined();
-    } finally {
-      if (reportHeld) await runtime.runPromise(report.release(1));
-      await runtime.dispose();
-    }
-  }
-);
-
-it.each([16, 32])(
-  'does not retain workspace types scanned before whole-org invalidation with a newly admitted scan, budget=%s',
-  async budget => {
-    const { runtime, connection, org, state, tree } = await start();
-    vi.spyOn(connection.metadata, 'describe').mockResolvedValue({
-      metadataObjects: [],
-      organizationNamespace: '',
-      partialSaveAllowed: true,
-      testRequired: false
-    });
-    const invalidationStarted = Promise.withResolvers<void>();
-    const scanEntered = Promise.withResolvers<void>();
-    const releaseScan = Promise.withResolvers<void>();
-    const report = await runtime.runPromise(state.getInventorySemaphore(typeCacheKey(orgId, 'Report')));
-    await runtime.runPromise(report.take(1));
-    let reportHeld = true;
-    const originalWithPermit = report.withPermit.bind(report);
-    vi.spyOn(report, 'withPermit').mockImplementationOnce(program => {
-      invalidationStarted.resolve();
-      return originalWithPermit(program);
-    });
-    try {
-      const invalidating = runtime.runPromise(state.invalidateOrgInventories(orgId));
-      await invalidationStarted.promise;
-      const components = await runtime.runPromise(ComponentSetService);
-      const scan = components.getComponentSetFromProjectDirectories;
-      vi.spyOn(components, 'getComponentSetFromProjectDirectories').mockImplementationOnce(options =>
-        scan(options).pipe(
-          Effect.tap(() =>
-            Effect.promise(() => {
-              scanEntered.resolve();
-              return releaseScan.promise;
-            })
-          )
-        )
-      );
-      const reading = runtime.runPromiseExit(
-        tree.getChildren(org).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, budget))
-      );
-      await scanEntered.promise;
-      const classes = Utils.joinPath(root, 'force-app', 'main', 'default', 'classes');
-      await coreFs.fs.promises.unlink(Utils.joinPath(classes, 'Local.cls').fsPath);
-      await coreFs.fs.promises.unlink(Utils.joinPath(classes, 'Local.cls-meta.xml').fsPath);
-      await runtime.runPromise(report.release(1));
-      reportHeld = false;
-      await invalidating;
-      releaseScan.resolve();
-      await reading;
-      expect(await runtime.runPromise(state.getWorkspaceTypes(orgId))).toBeUndefined();
-      expect((await runtime.runPromise(tree.getChildren(org))).map(entry => entry.name)).not.toContain('ApexClass');
-    } finally {
-      releaseScan.resolve();
-      if (reportHeld) await runtime.runPromise(report.release(1));
-      await runtime.dispose();
-    }
-  }
-);
-
 it.each([false, true])(
-  'reads actual Tooling Apex source into a revisioned shadow and reuses it, protected=%s',
+  'rechecks Tooling Apex revisions and reuses shadow files, protected=%s',
   async protectedSource => {
     const { runtime, connection } = await start();
     const revision = '2026-10-30T00:00:00.000Z';
@@ -1098,7 +658,7 @@ it.each([false, true])(
         : 'public class Remote {}';
       expect(await runtime.runPromise(documents.readDocumentUri(orgId, uri))).toBe(expected);
       expect(await runtime.runPromise(documents.readDocumentUri(orgId, uri))).toBe(expected);
-      expect(queries).toBe(1);
+      expect(queries).toBe(2);
       expect(
         String(
           await coreFs.fs.promises.readFile(
@@ -1114,103 +674,12 @@ it.each([false, true])(
           )
         ).some(name => name.endsWith('.__staging__'))
       ).toBe(false);
-      await runtime.dispose();
-      expect(Exit.isFailure(await Effect.runPromiseExit(documents.readDocumentUri(orgId, uri)))).toBe(true);
-      expect(queries).toBe(1);
+      expect(queries).toBe(2);
     } finally {
       await runtime.dispose();
     }
   }
 );
-
-it('does not publish a shadow when a Tooling body arrives after the committed org epoch changes', async () => {
-  const { runtime, connection } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<{ totalSize: number; done: boolean; records: { Body: string }[] }>();
-  vi.spyOn(connection.metadata, 'list').mockResolvedValue([{ type: 'ApexClass', fullName: 'Remote' }] as Awaited<
-    ReturnType<typeof connection.metadata.list>
-  >);
-  vi.spyOn(connection, 'request').mockImplementation(function (this: Connection, options) {
-    const url = decodeURIComponent(typeof options === 'string' ? options : options.url).replaceAll('+', ' ');
-    if (url.includes('FROM ApexClass')) {
-      entered.resolve();
-      return jsonResponse(release.promise);
-    }
-    return jsonResponse(
-      Promise.resolve({ totalSize: 1, done: true, records: [{ Id: '005000000000001', Username: this.getUsername() }] })
-    );
-  });
-  try {
-    const documents = await runtime.runPromise(OrgCatalogDocuments);
-    const reading = runtime.runPromise(
-      documents
-        .readDocumentUri(orgId, URI.parse(`sf-org-metadata:/orgs/${orgId}/ApexClass/Remote.cls`))
-        .pipe(Effect.flip)
-    );
-    await entered.promise;
-    await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    release.resolve({ totalSize: 1, done: true, records: [{ Body: 'public class Stale {}' }] });
-    expect(await reading).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-    expect(
-      await runtime.runPromise(
-        FsService.use(fs =>
-          fs.fileOrFolderExists(Utils.joinPath(root, '.sf', 'orgs', orgId, 'metadata-shadow', 'ApexClass', 'Remote'))
-        )
-      )
-    ).toBe(false);
-  } finally {
-    release.resolve({ totalSize: 0, done: true, records: [] });
-    await runtime.dispose();
-  }
-});
-
-it('revalidates org identity after reading a shadow file before returning document text', async () => {
-  const { runtime, connection } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  vi.spyOn(connection.metadata, 'list').mockResolvedValue([{ type: 'ApexClass', fullName: 'Remote' }] as Awaited<
-    ReturnType<typeof connection.metadata.list>
-  >);
-  vi.spyOn(connection, 'request').mockImplementation(function (this: Connection, options) {
-    const url = decodeURIComponent(typeof options === 'string' ? options : options.url).replaceAll('+', ' ');
-    return url.includes('FROM ApexClass')
-      ? jsonResponse(Promise.resolve({ totalSize: 1, done: true, records: [{ Body: 'public class Remote {}' }] }))
-      : jsonResponse(
-          Promise.resolve({
-            totalSize: 1,
-            done: true,
-            records: [{ Id: '005000000000001', Username: this.getUsername() }]
-          })
-        );
-  });
-  try {
-    const documents = await runtime.runPromise(OrgCatalogDocuments);
-    const fs = await runtime.runPromise(FsService);
-    const uri = URI.parse(`sf-org-metadata:/orgs/${orgId}/ApexClass/Remote.cls`);
-    await runtime.runPromise(documents.readDocumentUri(orgId, uri));
-    const read = fs.readFile;
-    vi.spyOn(fs, 'readFile').mockImplementationOnce(file =>
-      read(file).pipe(
-        Effect.tap(() =>
-          Effect.promise(() => {
-            entered.resolve();
-            return release.promise;
-          })
-        )
-      )
-    );
-    const reading = runtime.runPromise(documents.readDocumentUri(orgId, uri).pipe(Effect.flip));
-    await entered.promise;
-    await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    release.resolve();
-    expect(await reading).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-  } finally {
-    release.resolve();
-    await runtime.dispose();
-  }
-});
 
 it('serves the canonical public catalog, refreshes real inventories, and never discovers org inventory for consumer-owned references', async () => {
   const { runtime, connection } = await start();
@@ -1253,8 +722,6 @@ it('serves the canonical public catalog, refreshes real inventories, and never d
       )[0]
     ).toMatchObject({ reference: { type: 'ApexClass', fullName: 'Fresh' } });
     expect(list).toHaveBeenCalledTimes(2);
-    await runtime.dispose();
-    expect(Exit.isFailure(await Effect.runPromiseExit(catalog.getChildren()))).toBe(true);
   } finally {
     await runtime.dispose();
   }
@@ -1321,7 +788,6 @@ it('registers one real text provider, reads native Tooling source, notifies requ
     expect(vscode.workspace.registerTextDocumentContentProvider).toHaveBeenCalledTimes(1);
     await runtime.dispose();
     expect(registrationDisposals).toBe(1);
-    await expect(Promise.resolve(provider.provideTextDocumentContent(uri, providerToken))).rejects.toBeDefined();
   } finally {
     listener.dispose();
     await runtime.dispose();
@@ -1542,15 +1008,12 @@ it('projects only the explicit public keys from one owning graph and shares nati
     expect(await owner.dispose()).toEqual({ _tag: 'Success', value: undefined });
     expect(await owner.dispose()).toEqual({ _tag: 'Success', value: undefined });
     expect(registrationDisposals).toBe(1);
-    expect(Exit.isFailure(await Effect.runPromiseExit(Context.get(context, OrgMetadataCatalog).getChildren()))).toBe(
-      true
-    );
   } finally {
     await owner.dispose();
   }
 });
 
-it('binds public clear to the authoritative writer, awaits mirror acknowledgment and rejects clear after shutdown', async () => {
+it('binds public clear to the authoritative writer and awaits mirror acknowledgment', async () => {
   const owner = await createCatalogRuntime(
     catalogProviderLayers.pipe(Layer.provide(hostLayers), Layer.orDie),
     text => text,
@@ -1563,10 +1026,7 @@ it('binds public clear to the authoritative writer, awaits mirror acknowledgment
   const identities = { cliId, webUserId: 'web-user' };
   try {
     const changes = await owner.runtime.runPromise(OrgChanges);
-    const generation = await owner.runtime.runPromise(changes.begin);
-    await owner.runtime.runPromise(
-      changes.update(generation, () => Effect.succeed({ orgId, username: 'user', ...identities }))
-    );
+    await owner.runtime.runPromise(changes.update(() => Effect.succeed({ orgId, username: 'user', ...identities })));
     const mirror = await owner.host.subscribeOrgChanges(async value => {
       if (!value.orgId) {
         entered.resolve();
@@ -1574,7 +1034,6 @@ it('binds public clear to the authoritative writer, awaits mirror acknowledgment
       }
     });
     assert.equal(mirror._tag, 'Success');
-    const before = await owner.runtime.runPromise(changes.snapshot);
     let cleared = false;
     const clearing = Effect.runPromise(owner.v2.services.ClearDefaultOrgRef()).then(() => {
       cleared = true;
@@ -1590,21 +1049,15 @@ it('binds public clear to the authoritative writer, awaits mirror acknowledgment
     release.resolve();
     await clearing;
     const after = await owner.runtime.runPromise(changes.snapshot);
-    expect(after.org).toEqual(identities);
-    expect(after.generation).toBeGreaterThan(before.generation);
-    expect(
-      await owner.runtime.runPromise(changes.update(generation, () => Effect.succeed({ username: 'stale' })))
-    ).toBe(false);
+    expect(after).toEqual(identities);
     await mirror.value();
-    await owner.dispose();
-    expect(Exit.isFailure(await Effect.runPromiseExit(owner.v2.services.ClearDefaultOrgRef()))).toBe(true);
   } finally {
     release.resolve();
     await owner.dispose();
   }
 });
 
-it('unpublishes the runtime before disposal and remains unpublished when a finalizer fails', async () => {
+it('clears runtime publication even when a finalizer fails', async () => {
   const defect = new Error('runtime cleanup failed');
   const owner = await createCatalogRuntime(
     Layer.merge(catalogProviderLayers, Layer.effectDiscard(Effect.addFinalizer(() => Effect.die(defect)))).pipe(

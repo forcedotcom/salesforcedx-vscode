@@ -14,7 +14,6 @@ import * as Stream from 'effect/Stream';
 import type { FileChangeInfo } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { makeScopedFibers } from '../scopedFiber';
 import { IndexedDBStorageService } from './indexedDbStorage';
 import { getProjectRoot } from './projectRoot';
 import { VirtualFsProviderError } from './virtualFsProviderError';
@@ -78,9 +77,6 @@ export const startWatch = Effect.fn('startWatch')(
           value.controller.abort();
         })
     );
-    // Join the consuming fiber before aborting the native iterator; shutdown is not a persistence failure.
-    const fibers = yield* makeScopedFibers;
-
     // this watches files in the project/workspace only, not the global sfdx folders, tmp, home, etc.
     yield* Stream.fromAsyncIterable(watcher.events, e => new VirtualFsProviderError({ message: String(e) })).pipe(
       // if there are "change" events AND non-change events for the same file, drop the change events.  We prefer the "rename" (create) event.
@@ -95,7 +91,7 @@ export const startWatch = Effect.fn('startWatch')(
       }),
       Stream.mapEffect(updateIDB),
       Stream.runDrain,
-      fibers.fork
+      Effect.forkScoped
     );
 
     yield* channelService.appendToChannel('File watcher started successfully');

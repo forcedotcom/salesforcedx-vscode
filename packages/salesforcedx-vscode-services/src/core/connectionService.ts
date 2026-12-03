@@ -35,6 +35,7 @@ import * as Equal from 'effect/Equal';
 import * as Exit from 'effect/Exit';
 import * as Hash from 'effect/Hash';
 import * as Layer from 'effect/Layer';
+import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isObject, isUndefined } from 'effect/Predicate';
 import * as Rec from 'effect/Record';
@@ -43,8 +44,6 @@ import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
-import { makeScopedFibers } from '../scopedFiber.js';
-import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
 import { ConnectionHost } from './connectionHost.js';
 import { fetchCliId, setWebUserId, UNAUTHENTICATED_USER } from './connectionTelemetry.js';
 import { OrgChanges } from './defaultOrgRef.js';
@@ -155,7 +154,7 @@ const queryIdentity = Effect.fnUntraced(function* (key: IdentityKey) {
   );
 });
 
-/** Internal watcher operation reserves a generation before invalidating or resolving configuration. */
+/** Internal watcher entry points for CLI config and web authentication settings. */
 export class DefaultOrgConnection extends Context.Service<
   DefaultOrgConnection,
   {
@@ -171,8 +170,7 @@ export const ConnectionServiceLayer = Layer.effectContext(
     const alias = yield* AliasService;
     const orgChanges = yield* OrgChanges;
     const host = yield* ConnectionHost;
-    const operations = yield* ServiceOperations;
-    const scopedFibers = yield* makeScopedFibers;
+    const scope = yield* Effect.scope;
     const cliId = yield* Effect.cached(fetchCliId());
     const desktopCache = yield* Cache.makeWith(
       (username: string) =>
@@ -207,7 +205,6 @@ export const ConnectionServiceLayer = Layer.effectContext(
                   });
                 }
               }).pipe(Effect.withSpan('createWebAuthInfo'));
-              // The SDK cannot abort save(); its bounded persistent write must finish before shutdown returns.
               yield* Effect.tryPromise({
                 try: () => auth.save(),
                 catch: error => {
@@ -221,8 +218,7 @@ export const ConnectionServiceLayer = Layer.effectContext(
                 Effect.withSpan('saveAuthInfo'),
                 Effect.tapError(Effect.logWarning),
                 Effect.orDie,
-                Effect.uninterruptible,
-                scopedFibers.fork
+                Effect.forkIn(scope)
               );
               return yield* createConnection(auth, key.apiVersion);
             })
@@ -278,7 +274,7 @@ export const ConnectionServiceLayer = Layer.effectContext(
         yield* Cache.invalidate(reauthCache, username);
       }
       return yield* new AccessTokenExpiredError({ message: host.messages.refreshFailed, username });
-    }, operations.run);
+    });
     // Key by resolved username, not Connection identity: invalidation must not stack reauth modals.
     // Accepted login drops this entry; otherwise retain success 1 minute / failure 30 minutes.
     const reauthCache = yield* Cache.makeWith(
@@ -299,8 +295,7 @@ export const ConnectionServiceLayer = Layer.effectContext(
         if (!connection.getAuthInfo().isAccessTokenFlow()) return;
         const username = resolveUsername(connection);
         if (username) yield* Cache.get(reauthCache, username);
-      },
-      operations.run
+      }
     );
     yield* Effect.addFinalizer(() =>
       Effect.all(
@@ -314,36 +309,56 @@ export const ConnectionServiceLayer = Layer.effectContext(
       )
     );
 
-    const enrich = Effect.fn('maybeUpdateDefaultOrgRef')(function* (connection: Connection, generation: number) {
+    const enrich = Effect.fn('maybeUpdateDefaultOrgRef')(function* (connection: Connection, previousOrgId?: OrgId) {
       const before = yield* orgChanges.snapshot;
-      if (before.generation !== generation) return;
       const fields = Option.getOrUndefined(authFieldsFromConnection(connection));
       const orgId = Option.getOrUndefined(fields?.orgId ?? Option.none());
       const username = resolveUsername(connection);
+      const orgIdChanged = previousOrgId !== orgId || before.username !== username;
       const devHubUsername = Option.getOrUndefined(fields?.devHubUsername ?? Option.none());
       const [identity, devHubOrgId, installId] = yield* Effect.all(
         [
-          orgId && username
-            ? cached(identityCache, identityKey(orgId, username, connection), 'identityCache').pipe(
-                Effect.withSpan('getUserFromUserSobject')
+          Match.value({ refresh: orgIdChanged || !before.username || !before.userId, orgId, username }).pipe(
+            Match.when({ refresh: true, orgId: Match.defined, username: Match.defined }, fieldsToQuery =>
+              cached(
+                identityCache,
+                identityKey(fieldsToQuery.orgId, fieldsToQuery.username, connection),
+                'identityCache'
+              ).pipe(Effect.withSpan('getUserFromUserSobject'))
+            ),
+            Match.when({ refresh: true }, () => Effect.succeed(Option.none())),
+            Match.orElse(() =>
+              Effect.succeed(
+                Option.all({
+                  username: Option.fromUndefinedOr(before.username),
+                  userId: Option.fromUndefinedOr(before.userId)
+                })
               )
-            : Effect.succeed(Option.none()),
-          before.org.devHubOrgId ? Effect.succeed(before.org.devHubOrgId) : Cache.get(devHubCache, devHubUsername),
-          before.org.cliId ? Effect.succeed(Option.some(before.org.cliId)) : cliId
+            )
+          ),
+          before.devHubOrgId && !orgIdChanged
+            ? Effect.succeed(before.devHubOrgId)
+            : Cache.get(devHubCache, devHubUsername),
+          before.cliId ? Effect.succeed(Option.some(before.cliId)) : cliId
         ],
         { concurrency: 'unbounded' }
       );
       const resolvedUsername = Option.isSome(identity) ? identity.value.username : username;
       const userId = Option.isSome(identity) ? identity.value.userId : undefined;
       const target = yield* config.getTargetOrg();
-      const aliases = resolvedUsername ? yield* alias.getAliasesFromUsername(resolvedUsername) : undefined;
+      const aliases =
+        resolvedUsername && (orgIdChanged || before.username !== resolvedUsername)
+          ? yield* alias.getAliasesFromUsername(resolvedUsername)
+          : before.aliases;
       const tracksSource =
         Option.getOrUndefined(fields?.tracksSource ?? Option.none()) ??
-        (yield* Effect.tryPromise({
-          try: () => Org.create({ connection }),
-          catch: enrichmentError
-        }).pipe(
-          Effect.withSpan('Org.create'),
+        (yield* config.getConfigAggregator().pipe(
+          Effect.flatMap(aggregator =>
+            Effect.tryPromise({
+              try: () => Org.create({ connection, aggregator }),
+              catch: enrichmentError
+            }).pipe(Effect.withSpan('Org.create'))
+          ),
           Effect.flatMap(org =>
             Effect.tryPromise({
               try: () => org.tracksSource(),
@@ -352,6 +367,10 @@ export const ConnectionServiceLayer = Layer.effectContext(
           ),
           Effect.withSpan('getTracksSourceFromOrg')
         ));
+      const webUserId =
+        before.webUserId === UNAUTHENTICATED_USER && orgId && userId
+          ? yield* setWebUserId(orgId, userId).pipe(Effect.provideService(ConnectionHost, host))
+          : (before.webUserId ?? UNAUTHENTICATED_USER);
       const updates: DefaultOrgInfo = Rec.filter(
         {
           orgId,
@@ -360,6 +379,7 @@ export const ConnectionServiceLayer = Layer.effectContext(
           devHubUsername,
           devHubOrgId,
           tracksSource,
+          webUserId,
           isScratch: Option.getOrUndefined(fields?.isScratch ?? Option.none()),
           isSandbox: Option.getOrUndefined(fields?.isSandbox ?? Option.none()),
           orgEdition: Option.getOrUndefined(fields?.orgEdition ?? Option.none()),
@@ -367,20 +387,24 @@ export const ConnectionServiceLayer = Layer.effectContext(
         },
         value => value !== undefined
       );
-      yield* orgChanges.update(generation, latest =>
+      yield* Effect.annotateCurrentSpan({
+        ...updates,
+        aliases,
+        alias: target && target !== resolvedUsername ? target : undefined
+      });
+      yield* orgChanges.update(current =>
         Effect.gen(function* () {
-          // The bounded global-state write shares the selection validation/commit mask.
-          const webUserId =
-            latest.org.webUserId === UNAUTHENTICATED_USER && orgId && userId
-              ? yield* setWebUserId(orgId, userId).pipe(Effect.provideService(ConnectionHost, host))
-              : (latest.org.webUserId ?? UNAUTHENTICATED_USER);
+          // Match the base enrichment guard: a completed lookup must not replace another org.
+          if (current.orgId !== orgId) {
+            yield* Effect.annotateCurrentSpan({ stale: true });
+            return current;
+          }
           return {
-            ...latest.org,
+            ...current,
             ...updates,
             webUserId,
-            ...(latest.aliasesRevision === before.aliasesRevision
-              ? { aliases, alias: target && target !== resolvedUsername ? target : undefined }
-              : {})
+            aliases,
+            alias: target && target !== resolvedUsername ? target : undefined
           };
         })
       );
@@ -408,47 +432,26 @@ export const ConnectionServiceLayer = Layer.effectContext(
         Effect.tap(validateAccessTokenOrPromptReauth)
       );
     });
-    const selectDefault = Effect.fn('ConnectionService.selectDefault')(function* (reload: boolean) {
-      // Reserve before config/auth awaits, not after a slower earlier request has completed.
-      const generation = yield* orgChanges.begin;
-      if (reload) {
-        yield* config.invalidateConfigAggregator();
-        yield* invalidateCachedConnections();
-      }
-      const connection = yield* resolveConnection().pipe(
-        Effect.tapError(() => (reload ? orgChanges.clearIfCurrent(generation) : Effect.void))
-      );
-      const orgId = Option.getOrUndefined(orgIdFromConnection(connection));
-      const username = resolveUsername(connection);
-      const instanceName = Option.getOrUndefined(
-        Option.flatMap(authFieldsFromConnection(connection), fields => fields.instanceName)
-      );
-      const selected = yield* orgChanges.update(generation, ({ org: current }) =>
-        Effect.succeed({
-          ...(current.orgId === orgId && current.username === username
-            ? current
-            : {
-                ...(current.cliId ? { cliId: current.cliId } : {}),
-                ...(current.webUserId ? { webUserId: current.webUserId } : {})
-              }),
-          orgId,
-          instanceName,
-          username
-        })
-      );
-      if (selected)
-        yield* enrich(connection, generation).pipe(
+    const getConnection = Effect.fn('ConnectionService.getConnection')(function* (username?: string) {
+      const connection = yield* resolveConnection(username);
+      // Explicit org lookups must not overwrite the default selection.
+      if (isUndefined(username)) {
+        const previousOrgId = (yield* orgChanges.snapshot).orgId;
+        const orgId = Option.getOrUndefined(orgIdFromConnection(connection));
+        const instanceName = Option.getOrUndefined(
+          Option.flatMap(authFieldsFromConnection(connection), fields => fields.instanceName)
+        );
+        yield* orgChanges.update(current => Effect.succeed({ ...current, orgId, instanceName }));
+        yield* enrich(connection, previousOrgId).pipe(
           Effect.catchTag(
             ['ConnectionEnrichmentError', 'NoWorkspaceOpenError', 'FailedToCreateConfigAggregatorError'],
             Effect.logWarning
           ),
-          scopedFibers.fork
+          Effect.forkIn(scope)
         );
+      }
       return connection;
     });
-    const getConnection = Effect.fn('ConnectionService.getConnection')(function* (username?: string) {
-      return yield* isUndefined(username) ? selectDefault(false) : resolveConnection(username);
-    }, operations.run);
     const listAllAuthorizations = Effect.fn('ConnectionService.listAllAuthorizations')(function* () {
       // StateAggregator's orgs.readAll only adds to its cached map: auth files removed by another
       // process remain listed. Reset before reading so logged-out orgs disappear from pickers.
@@ -463,14 +466,11 @@ export const ConnectionServiceLayer = Layer.effectContext(
           });
         }
       });
-    }, operations.run);
+    });
     const service = ConnectionService.of({
       getConnection,
       validateAccessTokenOrPromptReauth,
-      invalidateCachedConnections: Effect.fn('ConnectionService.invalidateCachedConnections.public')(
-        invalidateCachedConnections,
-        operations.run
-      ),
+      invalidateCachedConnections,
       getConnectionForOrg: Effect.fn('ConnectionService.getConnectionForOrg')(function* (expectedOrgId: OrgId) {
         const connection = yield* getConnection();
         const observedOrgId = Option.getOrUndefined(orgIdFromConnection(connection));
@@ -481,7 +481,7 @@ export const ConnectionServiceLayer = Layer.effectContext(
             ...(observedOrgId ? { observedOrgId } : {})
           });
         return connection;
-      }, operations.run),
+      }),
       getAuthInfoFields: Effect.fn('ConnectionService.getAuthInfoFields')(function* (username?: string) {
         const connection = yield* getConnection(username).pipe(
           Effect.catchTag(connectionErrorTags, error =>
@@ -495,25 +495,24 @@ export const ConnectionServiceLayer = Layer.effectContext(
             ...((username ?? connection.getUsername()) ? { username: username ?? connection.getUsername() } : {})
           });
         return Schema.encodeSync(AuthFields)(fields.value);
-      }, operations.run),
+      }),
       listAllAuthorizations
     });
-    yield* Effect.addFinalizer(() => operations.close);
     return Context.make(ConnectionService, service).pipe(
       Context.add(NativeConnectionOperations, { validateAccessTokenOrPromptReauth, listAllAuthorizations }),
       Context.add(DefaultOrgConnection, {
-        refresh: selectDefault(true).pipe(
+        refresh: config.invalidateConfigAggregator().pipe(
+          Effect.andThen(invalidateCachedConnections()),
+          Effect.andThen(getConnection()),
           Effect.asVoid,
-          Effect.catchTag(connectionErrorTags, Effect.logWarning),
-          operations.run
+          Effect.catchTag(connectionErrorTags, () => orgChanges.clear)
         ),
         // Auth settings can be temporarily incomplete; retain the previous identity on failure.
-        authSettingsChanged: selectDefault(false).pipe(
+        authSettingsChanged: getConnection().pipe(
           Effect.asVoid,
-          Effect.catchTag(connectionErrorTags, () => Effect.void),
-          operations.run
+          Effect.catchTag(connectionErrorTags, () => Effect.void)
         )
       })
     );
   })
-).pipe(Layer.provideMerge(ServiceOperationsLayer));
+);

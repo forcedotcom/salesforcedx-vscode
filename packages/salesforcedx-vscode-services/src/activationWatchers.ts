@@ -6,7 +6,6 @@
  */
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { makeScopedFibers } from './scopedFiber';
 import { watchRetrieveOnLoadSetting } from './vscode/configWatcher';
 import { watchDefaultOrgContext } from './vscode/context';
 import { watchEsrDecomposedContext, watchMuleDxApiInactiveContext } from './vscode/contextKeyWatchers';
@@ -15,19 +14,16 @@ import { watchLwcAuraExtensionActivation } from './vscode/extensionActivator';
 
 /** Context/activation watchers consume the acquired domain graph; file/auth/project watchers stay in their existing layers. */
 export const ActivationWatchersLayer = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const fibers = yield* makeScopedFibers;
-    yield* Effect.all(
-      [
-        watchDefaultOrgContext().pipe(fibers.fork),
-        watchPackageDirectoriesContext().pipe(fibers.fork),
-        watchApexTestContext().pipe(fibers.fork),
-        watchLwcAuraExtensionActivation().pipe(fibers.fork),
-        watchMuleDxApiInactiveContext().pipe(fibers.fork),
-        watchEsrDecomposedContext().pipe(fibers.fork),
-        watchRetrieveOnLoadSetting().pipe(fibers.fork)
-      ],
-      { concurrency: 'unbounded', discard: true }
-    );
-  })
+  Effect.all(
+    [
+      watchDefaultOrgContext().pipe(Effect.forkScoped),
+      watchPackageDirectoriesContext().pipe(Effect.forkScoped),
+      watchApexTestContext().pipe(Effect.forkScoped),
+      watchLwcAuraExtensionActivation().pipe(Effect.forkScoped),
+      watchMuleDxApiInactiveContext().pipe(Effect.forkScoped),
+      watchEsrDecomposedContext().pipe(Effect.forkScoped),
+      watchRetrieveOnLoadSetting().pipe(Effect.forkScoped)
+    ],
+    { concurrency: 'unbounded', discard: true }
+  )
 );

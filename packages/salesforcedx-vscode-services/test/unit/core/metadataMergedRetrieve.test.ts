@@ -8,8 +8,7 @@ import {
   MetadataChangeNotificationService,
   MetadataRetrieveService,
   OrgMetadataCatalog,
-  OrgId,
-  ConnectionService
+  OrgId
 } from '@salesforce/vscode-services/v2';
 import coreFs from '@salesforce/core/fs';
 import { SourceTracking } from '@salesforce/source-tracking';
@@ -17,8 +16,6 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as PubSub from 'effect/PubSub';
 import * as Schema from 'effect/Schema';
-import { SourceTrackingResultUpdates } from '../../../src/core/sourceTrackingService.js';
-import { OrgChanges } from '../../../src/core/defaultOrgRef.js';
 import { createMetadataOperationTest } from '../support/metadataOperation.js';
 
 // Actual Metadata API ZIP: unpackaged/classes/Remote.cls, descriptor and package.xml.
@@ -148,42 +145,6 @@ it.each([false, true])('uses real STL conflicts before merged retrieval, ignoreC
       ignoreConflicts ? 'public class Remote {}' : 'public class Remote { /* local */ }'
     );
   } finally {
-    await fixture.dispose();
-  }
-});
-
-it('rejects a retrieve whose captured epoch changed during native polling before tracking or notification', async () => {
-  const fixture = await createMetadataOperationTest();
-  const release = Promise.withResolvers<Awaited<ReturnType<typeof fixture.connection.metadata.checkRetrieveStatus>>>();
-  const transport = installRetrieveTransport(fixture);
-  let result: Promise<unknown> | undefined;
-  try {
-    const entered = Promise.withResolvers<void>();
-    transport.poll.mockImplementationOnce(() => {
-      entered.resolve();
-      return release.promise;
-    });
-    const updates = await fixture.runtime.runPromise(SourceTrackingResultUpdates);
-    const update = vi.spyOn(updates, 'maybeUpdateTrackingFromRetrieve');
-    const notifications = await fixture.runtime.runPromise(MetadataChangeNotificationService);
-    const publish = vi.spyOn(notifications, 'publishOperation');
-    result = fixture.runtime.runPromise(
-      MetadataRetrieveService.use(service => service.retrieve([{ type: 'ApexClass', fullName: 'Remote' }])).pipe(
-        Effect.flip
-      )
-    );
-    await entered.promise;
-    await fixture.runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await fixture.runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    release.resolve(transport.response);
-    expect(await result).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-    expect(update).not.toHaveBeenCalled();
-    expect(publish).not.toHaveBeenCalled();
-    // Native extraction already entered; its disk writes cannot be rolled back by an org epoch guard.
-    expect(String(await coreFs.fs.promises.readFile(fixture.source.fsPath))).toBe('public class Remote {}');
-  } finally {
-    release.resolve(transport.response);
-    await result;
     await fixture.dispose();
   }
 });

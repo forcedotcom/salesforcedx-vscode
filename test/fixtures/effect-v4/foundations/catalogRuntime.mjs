@@ -163,6 +163,7 @@ const host = Layer.succeed(ConnectionHost, { globalState: { get: () => undefined
   messages: { expired: 'Expired', expiredDetail: 'Expired', login: 'Login', refreshFailed: 'Failed', orgChanged: id => `Org changed: ${id}` } });
 const hostFileSystem = Layer.succeed(HostFileSystem, { get: () => ({ watch: fs.watch.bind(fs) }) });
 const messages = Layer.succeed(OrgCatalogMessages, {
+  documentOpenFailed: error => `Could not load org metadata source: ${error}`,
   workspaceMissingContent: (type, xml, content) => `Missing ${type} content: ${xml} → ${content}`,
   workspaceScanFailed: (type, error) => `Cannot scan ${type}: ${error}`
 });
@@ -389,7 +390,6 @@ try {
   if ((await owner.dispose())._tag !== 'Success') throw new Error('Catalog owner disposal failed');
   observed.editorClosed = await Effect.runPromise(PubSub.isShutdown(editor.pubsub));
   observed.traceFlagsClosed = await Effect.runPromise(PubSub.isShutdown(traceFlags.traceFlagsChanged));
-  observed.closedAdmission = await provider.provideTextDocumentContent(documentUri).then(() => false, () => true);
 } finally {
   await owner.dispose();
   Connection.create = originalCreate;

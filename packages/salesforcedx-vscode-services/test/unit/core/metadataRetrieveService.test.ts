@@ -33,8 +33,6 @@ import { catalogReaderLayers } from '../../../src/catalogLayers.js';
 import { ConnectionHost } from '../../../src/core/connectionHost.js';
 import { OrgCatalogState } from '../../../src/orgCatalog/orgCatalogState.js';
 import { OrgCatalogRemoteRetrieve } from '../../../src/orgCatalog/orgCatalogRemoteRetrieve.js';
-import { OrgMetadataShadowStore } from '../../../src/orgCatalog/orgMetadataShadowStore.js';
-import { OrgChanges } from '../../../src/core/defaultOrgRef.js';
 import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
 import { installVscodeFs } from '../support/vscodeFs.js';
 
@@ -273,7 +271,6 @@ it('runs native SDK nonmerge retrieve/extraction, records evidence, preserves wo
 
 it('materializes native binary metadata into an org/revision shadow without text decoding or leftover staging', async () => {
   const { runtime, connection, source, root } = await start();
-  const network = vi.spyOn(connection.metadata, 'retrieve');
   try {
     vi.mocked(connection.metadata.checkRetrieveStatus).mockResolvedValue({
       id: '09S000000000001',
@@ -309,45 +306,7 @@ it('materializes native binary metadata into an org/revision shadow without text
         name.endsWith('.__staging__')
       )
     ).toBe(false);
-    await runtime.dispose();
-    const calls = network.mock.calls.length;
-    expect(
-      Exit.isFailure(
-        await Effect.runPromiseExit(
-          remote.materializeRetrievedComponents(orgId, [{ reference: { xmlName: 'StaticResource', fullName: 'Blob' } }])
-        )
-      )
-    ).toBe(true);
-    expect(network).toHaveBeenCalledTimes(calls);
   } finally {
-    await runtime.dispose();
-  }
-});
-
-it('rejects an obsolete retrieve epoch before publishing a shadow, after actual native extraction settles', async () => {
-  const { runtime, connection, response } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<typeof response>();
-  vi.mocked(connection.metadata.checkRetrieveStatus).mockImplementationOnce(() => {
-    entered.resolve();
-    return release.promise;
-  });
-  try {
-    const remote = await runtime.runPromise(OrgCatalogRemoteRetrieve);
-    const reference = { xmlName: 'ApexClass', fullName: 'Remote' };
-    const reading = runtime.runPromise(remote.materializeRetrievedComponents(orgId, [{ reference }]).pipe(Effect.flip));
-    await Promise.race([
-      entered.promise,
-      reading.then(() => assert.fail('Retrieve ended before the delayed native response'))
-    ]);
-    await runtime.runPromise(OrgChanges.use(changes => changes.clear));
-    await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-    release.resolve(response);
-    expect(await reading).toMatchObject({ _tag: 'InactiveOrgOperationError' });
-    const shadow = await runtime.runPromise(OrgMetadataShadowStore);
-    expect(await runtime.runPromise(shadow.get(orgId, reference, '2026-10-30T00:00:00.000Z'))).toBeUndefined();
-  } finally {
-    release.resolve(response);
     await runtime.dispose();
   }
 });
@@ -392,74 +351,67 @@ it('interrupts retrieval and calls cancel immediately when UI cancellation arriv
   }
 });
 
-it.each(['ui', 'cancel', 'dispose'] as const)(
-  '%s awaits retrieve cancel() but does not await native polling',
-  async action => {
-    const { runtime, connection, service, components, output, response } = await start();
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<typeof response>();
-    vi.mocked(connection.metadata.checkRetrieveStatus).mockImplementationOnce(() => {
-      entered.resolve();
-      return release.promise;
-    });
-    const polled = Promise.withResolvers<void>();
-    // eslint-disable-next-line vitest/unbound-method -- Invoked below with .apply(this), preserving the native operation's receiver.
-    const nativePoll = MetadataApiRetrieve.prototype.pollStatus;
-    vi.spyOn(MetadataApiRetrieve.prototype, 'pollStatus').mockImplementationOnce(function (
-      this: MetadataApiRetrieve,
-      ...args
-    ) {
-      return nativePoll.apply(this, args).finally(polled.resolve);
-    });
-    const cancelEntered = Promise.withResolvers<void>();
-    const cancelRelease = Promise.withResolvers<void>();
-    // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the native operation's receiver.
-    const nativeCancel = MetadataApiRetrieve.prototype.cancel;
-    vi.spyOn(MetadataApiRetrieve.prototype, 'cancel').mockImplementationOnce(async function (
-      this: MetadataApiRetrieve
-    ) {
-      cancelEntered.resolve();
-      await cancelRelease.promise;
-      return nativeCancel.call(this);
-    });
-    try {
-      const active = await runtime.runPromise(ActiveMetadataOperationRef);
-      const reading = Effect.runFork(service.retrieveComponentSetToDirectory(components, output));
-      await Promise.race([
-        entered.promise,
-        Effect.runPromise(Fiber.await(reading)).then(() =>
-          assert.fail('Retrieve ended before the pending status response')
-        )
+it.each(['ui', 'cancel'] as const)('%s awaits retrieve cancel() but does not await native polling', async action => {
+  const { runtime, connection, service, components, output, response } = await start();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<typeof response>();
+  vi.mocked(connection.metadata.checkRetrieveStatus).mockImplementationOnce(() => {
+    entered.resolve();
+    return release.promise;
+  });
+  const polled = Promise.withResolvers<void>();
+  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .apply(this), preserving the native operation's receiver.
+  const nativePoll = MetadataApiRetrieve.prototype.pollStatus;
+  vi.spyOn(MetadataApiRetrieve.prototype, 'pollStatus').mockImplementationOnce(function (
+    this: MetadataApiRetrieve,
+    ...args
+  ) {
+    return nativePoll.apply(this, args).finally(polled.resolve);
+  });
+  const cancelEntered = Promise.withResolvers<void>();
+  const cancelRelease = Promise.withResolvers<void>();
+  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the native operation's receiver.
+  const nativeCancel = MetadataApiRetrieve.prototype.cancel;
+  vi.spyOn(MetadataApiRetrieve.prototype, 'cancel').mockImplementationOnce(async function (this: MetadataApiRetrieve) {
+    cancelEntered.resolve();
+    await cancelRelease.promise;
+    return nativeCancel.call(this);
+  });
+  try {
+    const active = await runtime.runPromise(ActiveMetadataOperationRef);
+    const reading = Effect.runFork(service.retrieveComponentSetToDirectory(components, output));
+    await Promise.race([
+      entered.promise,
+      Effect.runPromise(Fiber.await(reading)).then(() =>
+        assert.fail('Retrieve ended before the pending status response')
+      )
+    ]);
+    const stopped = vi.fn<() => void>();
+    const stopping = (
+      action === 'cancel'
+        ? Effect.runPromise(Fiber.interrupt(reading))
+        : Promise.resolve(cancelListener?.()).then(() => Effect.runPromise(Fiber.await(reading)))
+    ).then(stopped);
+    await cancelEntered.promise;
+    expect(stopped).not.toHaveBeenCalled();
+    cancelRelease.resolve();
+    await stopping;
+    const exit = await Effect.runPromise(Fiber.await(reading));
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (action === 'ui')
+      expect(Exit.isFailure(exit) ? exit.cause.reasons : []).toMatchObject([
+        { _tag: 'Fail', error: { _tag: 'UserCancellationError' } }
       ]);
-      const stopped = vi.fn<() => void>();
-      const stopping = (
-        action === 'dispose'
-          ? runtime.dispose()
-          : action === 'cancel'
-            ? Effect.runPromise(Fiber.interrupt(reading))
-            : Promise.resolve(cancelListener?.()).then(() => Effect.runPromise(Fiber.await(reading)))
-      ).then(stopped);
-      await cancelEntered.promise;
-      expect(stopped).not.toHaveBeenCalled();
-      cancelRelease.resolve();
-      await stopping;
-      const exit = await Effect.runPromise(Fiber.await(reading));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (action === 'ui')
-        expect(Exit.isFailure(exit) ? exit.cause.reasons : []).toMatchObject([
-          { _tag: 'Fail', error: { _tag: 'UserCancellationError' } }
-        ]);
-      expect(await Effect.runPromise(SubscriptionRef.get(active))).toBe(0);
-      expect(listenerDisposals).toBe(1);
-      expect(cancelListener).toBeUndefined();
-    } finally {
-      release.resolve(response);
-      cancelRelease.resolve();
-      await polled.promise;
-      await runtime.dispose();
-    }
+    expect(await Effect.runPromise(SubscriptionRef.get(active))).toBe(0);
+    expect(listenerDisposals).toBe(1);
+    expect(cancelListener).toBeUndefined();
+  } finally {
+    release.resolve(response);
+    cancelRelease.resolve();
+    await polled.promise;
+    await runtime.dispose();
   }
-);
+});
 
 it.each(['retrieve', 'checkRetrieveStatus'] as const)('preserves the native SDK %s failure', async method => {
   const { runtime, connection, service, components, output } = await start();

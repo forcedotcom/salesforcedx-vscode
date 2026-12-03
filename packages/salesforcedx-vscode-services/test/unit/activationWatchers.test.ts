@@ -108,9 +108,8 @@ it('sets initial context keys, follows the authoritative org and stops native li
     expect(vscode.commands.executeCommand).toHaveBeenCalledWith('setContext', 'sf:muleDxApiInactive', true);
     expect(vscode.commands.executeCommand).toHaveBeenCalledWith('setContext', 'sf:is_esr_decomposed', false);
     const changes = await runtime.runPromise(OrgChanges);
-    const generation = await runtime.runPromise(changes.begin);
     await runtime.runPromise(
-      changes.update(generation, () =>
+      changes.update(() =>
         Effect.succeed({
           orgId: Schema.decodeUnknownSync(OrgId)('00D000000000001'),
           tracksSource: true,
@@ -211,8 +210,7 @@ it('stops watcher work while its shared native publishers remain alive in anothe
     installed.push('salesforce.mule-dx-agentforce-api-component');
     extensionsChanged();
     const changes = await provider.runPromise(OrgChanges);
-    const generation = await provider.runPromise(changes.begin);
-    await provider.runPromise(changes.update(generation, () => Effect.succeed({ username: 'after-close' })));
+    await provider.runPromise(changes.update(() => Effect.succeed({ username: 'after-close' })));
     const files = await provider.runPromise(FileChangePubSub);
     await provider.runPromise(
       PubSub.publish(files, { type: 'change' as const, uri: URI.parse('memfs:/project/sfdx-project.json') })
