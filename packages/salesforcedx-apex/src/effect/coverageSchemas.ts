@@ -45,7 +45,7 @@ export const CodeCoverageResultSchema = Schema.Struct({
 export type CodeCoverageResult = typeof CodeCoverageResultSchema.Type;
 
 export const AggregateCodeCoverageResultSchema = Schema.Struct({
-  codeCoverageResults: Schema.mutable(Schema.Array(CodeCoverageResultSchema)),
+  codeCoverageResults: CodeCoverageResultSchema.pipe(Schema.Array, Schema.mutable),
   totalLines: CoverageLineCountSchema,
   coveredLines: CoverageLineCountSchema
 })

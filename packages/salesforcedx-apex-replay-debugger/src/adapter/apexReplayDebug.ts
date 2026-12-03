@@ -5,7 +5,6 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
 import {
   DebugSession,
   BreakpointEvent,
@@ -51,6 +50,11 @@ const LineBreakpointInfoSchema = Schema.Struct({
   uri: Schema.String,
   typeref: Schema.String,
   lines: Schema.Array(Schema.Number)
+});
+
+const LineBreakpointInfoUpdateSchema = Schema.Struct({
+  uri: Schema.String,
+  lineBreakpointInfo: Schema.Array(LineBreakpointInfoSchema)
 });
 
 export class ApexReplayDebug extends LoggingDebugSession {
@@ -474,7 +478,7 @@ export class ApexReplayDebug extends LoggingDebugSession {
   }
 
   protected customRequest(command: string, response: DebugProtocol.Response, args: unknown): void {
-    if (command === 'apexReplayDebugger/updateLineBreakpointInfo' && isLineBreakpointInfoUpdate(args)) {
+    if (command === 'apexReplayDebugger/updateLineBreakpointInfo' && Schema.is(LineBreakpointInfoUpdateSchema)(args)) {
       this.breakpointMappings = replaceBreakpointMappingsForUri(
         this.breakpointMappings,
         args.uri,
@@ -527,16 +531,5 @@ export class ApexReplayDebug extends LoggingDebugSession {
     this.printToDebugConsole(msg, sourceFile, sourceLine, 'stderr');
   }
 }
-
-const isLineBreakpointInfoUpdate = (
-  args: unknown
-): args is { readonly uri: string; readonly lineBreakpointInfo: LineBreakpointInfo[] } =>
-  typeof args === 'object' &&
-  args !== null &&
-  'uri' in args &&
-  typeof args.uri === 'string' &&
-  'lineBreakpointInfo' in args &&
-  Array.isArray(args.lineBreakpointInfo) &&
-  args.lineBreakpointInfo.every(Schema.is(LineBreakpointInfoSchema));
 
 DebugSession.run(ApexReplayDebug);

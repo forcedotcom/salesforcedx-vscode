@@ -16,6 +16,7 @@ const baseTest = createDesktopTest({
   recordVideo: false,
   skipCurrentPackage: true,
   marketplaceExtensions: [APEX_LANGUAGE_SERVER_EXTENSION_ID],
+  minimumMarketplaceExtensionVersions: { [APEX_LANGUAGE_SERVER_EXTENSION_ID]: '0.12.0' },
   disableOtherExtensions: false,
   userSettings: outlineLanguageServerSettings
 });

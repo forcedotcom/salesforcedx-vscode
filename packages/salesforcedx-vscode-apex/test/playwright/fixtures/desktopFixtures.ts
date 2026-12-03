@@ -83,6 +83,7 @@ const snippetBaseTest = createDesktopTest({
   fixturesDir: __dirname,
   recordVideo: false,
   marketplaceExtensions: ['salesforce.apex-language-server-extension'],
+  minimumMarketplaceExtensionVersions: { 'salesforce.apex-language-server-extension': '0.12.0' },
   disableOtherExtensions: false,
   userSettings
 });

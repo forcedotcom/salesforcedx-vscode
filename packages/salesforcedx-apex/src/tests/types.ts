@@ -190,7 +190,7 @@ export const FlowTestResultRecordSchema = Schema.Struct({
   FlowTest: Schema.Struct({ DeveloperName: Schema.String }),
   FlowDefinition: Schema.Struct({
     DeveloperName: Schema.String,
-    NamespacePrefix: Schema.optional(Schema.NullOr(Schema.String))
+    NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
   }),
   TestStartDateTime: Schema.optionalWith(Schema.String, { nullable: true }),
   TestEndDateTime: Schema.optionalWith(Schema.String, { nullable: true })
@@ -200,8 +200,8 @@ export type FlowTestResultRecord = Schema.Schema.Type<typeof FlowTestResultRecor
 export const ApexTestResultQueryRecordSchema = Schema.Struct({
   Id: ApexTestResultIdString,
   QueueItemId: ApexTestQueueItemIdString,
-  StackTrace: Schema.optional(Schema.NullOr(Schema.String)),
-  Message: Schema.optional(Schema.NullOr(Schema.String)),
+  StackTrace: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  Message: Schema.String.pipe(Schema.NullOr, Schema.optional),
   RunTime: Schema.NullOr(Schema.Int).annotations({ description: 'Test method execution time in milliseconds.' }),
   TestTimestamp: Schema.optional(Schema.String),
   AsyncApexJobId: Schema.optionalWith(TestRunIdString, { nullable: true }),
@@ -212,7 +212,7 @@ export const ApexTestResultQueryRecordSchema = Schema.Struct({
   ApexClass: Schema.Struct({
     Id: Schema.optional(ApexClassIdString),
     Name: Schema.String,
-    NamespacePrefix: Schema.optional(Schema.NullOr(Schema.String))
+    NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
   })
 }).annotations({ identifier: 'ApexTestResultQueryRecord' });
 export type ApexTestResultQueryRecord = Schema.Schema.Type<typeof ApexTestResultQueryRecordSchema>;

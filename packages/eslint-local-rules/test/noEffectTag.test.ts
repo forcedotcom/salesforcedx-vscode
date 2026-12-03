@@ -314,7 +314,7 @@ value._tag;
     'enforces production file %s',
     async path => {
       const config = await eslint.calculateConfigForFile(path);
-      expect(config.rules['local/no-effect-tag']).toEqual([2]);
+      expect(config?.rules?.['local/no-effect-tag']).toEqual([2]);
     }
   );
 
@@ -330,6 +330,6 @@ value._tag;
     'packages/eslint-local-rules/test/noEffectTag.test.ts'
   ])('excludes test file %s', async path => {
     const config = await eslint.calculateConfigForFile(path);
-    expect(config.rules['local/no-effect-tag']).toBeUndefined();
+    expect(config?.rules?.['local/no-effect-tag']).toBeUndefined();
   });
 });
