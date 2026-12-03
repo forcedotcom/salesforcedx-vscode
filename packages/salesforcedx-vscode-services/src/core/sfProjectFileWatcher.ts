@@ -11,7 +11,12 @@ import * as Stream from 'effect/Stream';
 import { Utils } from 'vscode-uri';
 import { FileChangePubSub } from '../vscode/fileChangePubSub';
 import { WorkspaceService } from '../vscode/workspaceService';
-import { invalidateSfProjectCache, publishProjectConfigChange, sfProjectCacheKey } from './projectService';
+import {
+  invalidateSfProjectCache,
+  ProjectService,
+  publishProjectConfigChange,
+  sfProjectCacheKey
+} from './projectService';
 
 const SFDX_PROJECT_FILE_NAME = 'sfdx-project.json';
 
@@ -42,6 +47,8 @@ export const watchSfProjectFile = Effect.fn('watchSfProjectFile')(function* () {
       // `/dx-project` cache entry, so mid-session edits stayed stale on web.
       sfProjectCacheKey(workspace.fsPath).pipe(
         Effect.flatMap(invalidateSfProjectCache),
+        // Services may already be active for a consumer when the folder becomes a Salesforce project.
+        Effect.andThen(ProjectService.isSalesforceProject()),
         // This is the ordering guarantee for ProjectService consumers: observing the event means both
         // the Effect cache and @salesforce/core's static SfProject instances have already been cleared.
         Effect.andThen(publishProjectConfigChange(event))

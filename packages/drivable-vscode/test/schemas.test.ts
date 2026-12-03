@@ -24,8 +24,8 @@ import {
 
 describe('drivable VS Code contracts', () => {
   test('retains the canonical 15 extension inventory', () => {
-    expect(DRIVABLE_VSCODE_EXTENSION_DIRS).toHaveLength(15);
-    expect(new Set(DRIVABLE_VSCODE_EXTENSION_DIRS).size).toBe(15);
+    expect(DRIVABLE_VSCODE_EXTENSION_DIRS).toHaveLength(16);
+    expect(new Set(DRIVABLE_VSCODE_EXTENSION_DIRS).size).toBe(16);
     expect(DRIVABLE_VSCODE_EXTENSION_DIRS).toContain('salesforcedx-vscode-apex-oas');
     expect(DRIVABLE_VSCODE_EXTENSION_DIRS).toContain('salesforcedx-vscode-apex-debugger');
   });

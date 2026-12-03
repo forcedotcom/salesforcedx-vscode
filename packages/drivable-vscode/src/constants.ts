@@ -13,6 +13,7 @@ export const DRIVABLE_VSCODE_EXTENSION_DIRS = [
   'salesforcedx-vscode-lightning',
   'salesforcedx-vscode-core',
   'salesforcedx-vscode-services',
+  'salesforcedx-vscode-project-detection',
   'salesforcedx-vscode-org-browser',
   'salesforcedx-vscode-org',
   'salesforcedx-vscode-apex',

@@ -55,7 +55,7 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
 
     // Collect all extension paths: services + any additional
     const extensionPaths = (options.additionalExtensionDirs ?? [])
-      .concat(['salesforcedx-vscode-services'])
+      .concat(['salesforcedx-vscode-project-detection', 'salesforcedx-vscode-services'])
       .map(dir => path.resolve(packageRoot, '..', dir));
     Console.log(`🌐 Starting VS Code Web (headless) for ${options.extensionName} tests...`).pipe(Effect.runSync);
     if (extensionDevelopmentPath !== undefined) {

@@ -110,6 +110,10 @@ test.afterEach(({ projectTarget }) => {
       await saveScreenshot(page, 'createProjectEmptyWindow.06-verified.png');
     });
 
+    await test.step('verify the opened project initializes without a reload', async () => {
+      await verifyCommandExists(page, packageNls.project_info_text, 60_000);
+    });
+
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   }
 );

@@ -60,11 +60,18 @@ import { type ExtensionContext } from 'vscode';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as PubSub from 'effect/PubSub';
+import * as Queue from 'effect/Queue';
+import * as Schema from 'effect/Schema';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { isServicesRuntimeReady } from '../../src/servicesRuntime';
 import { getExtensionScope } from '../../src/vscode/extensionScope';
 import { ConfigService } from '../../src/core/configService';
 import { ConnectionService } from '../../src/core/connectionService';
+import { clearDefaultOrgRef, getDefaultOrgRef } from '../../src/core/defaultOrgRef';
+import { OrgId } from '../../src/core/schemas/salesforceId';
+import { OrgMetadataCatalogChangePubSub } from '../../src/orgCatalog/orgMetadataCatalogChangePubSub';
 
 // Mock indexedDB API for Node.js environment
 const mockIndexedDB: Partial<IDBFactory> = {
@@ -253,11 +260,7 @@ describe('Extension', () => {
       configurable: true,
       value: [
         {
-          uri: {
-            scheme: 'file',
-            fsPath: '/mock/workspace',
-            toString: (): string => 'file:///mock/workspace'
-          },
+          uri: URI.file('/mock/workspace'),
           name: 'mock-workspace',
           index: 0
         }
@@ -325,6 +328,48 @@ describe('Extension', () => {
   it('should deactivate successfully', async () => {
     await deactivate();
     expect(true).toBe(true);
+  });
+
+  it('does not create a metadata catalog when a consumer activates Services in a non-SFDX folder with a global target org', async () => {
+    vi.mocked(vscode.workspace.fs.stat).mockRejectedValue(vscode.FileSystemError.FileNotFound());
+    vi.mocked(vscode.workspace.registerTextDocumentContentProvider).mockReturnValue({ dispose: vi.fn() });
+    await Effect.runPromise(
+      getDefaultOrgRef().pipe(
+        Effect.flatMap(ref =>
+          SubscriptionRef.set(ref, {
+            orgId: Schema.decodeSync(OrgId)('00D000000000001'),
+            username: 'global-target@example.com'
+          })
+        )
+      )
+    );
+    const api = await activate({
+      subscriptions: [],
+      extension: { packageJSON: { name: 'test-extension', version: '1.0.0', enableO11y: 'false' } },
+      globalState: { get: () => undefined, update: async () => undefined }
+    } as unknown as ExtensionContext);
+
+    try {
+      // Wait for a full org-change notification, including hydration, invalidation and persistence.
+      const change = await Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(yield* OrgMetadataCatalogChangePubSub);
+        yield* getDefaultOrgRef().pipe(Effect.flatMap(ref => SubscriptionRef.update(ref, org => ({ ...org }))));
+        return yield* Queue.take(subscription);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(api.services.prebuiltServicesLayer),
+        Effect.timeout('2 seconds'),
+        Effect.runPromise
+      );
+      expect(change).toEqual({ kind: 'org', orgId: '00D000000000001' });
+    } finally {
+      await deactivate();
+      await Effect.runPromise(clearDefaultOrgRef());
+    }
+
+    expect(vscode.workspace.fs.createDirectory).not.toHaveBeenCalled();
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('setContext', 'sf:project_opened', false);
   });
 
   it('cleans up the runtime and extension scope when activation fails after acquisition', async () => {

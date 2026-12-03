@@ -1,0 +1,67 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+const Effect = require('effect/Effect');
+const PubSub = require('effect/PubSub');
+const Stream = require('effect/Stream');
+const SubscriptionRef = require('effect/SubscriptionRef');
+const os = require('node:os');
+const vscode = require('vscode');
+
+const activate = async context => {
+  if (process.env.SF_PROJECT_ACTIVATION_HOME) {
+    process.env.HOME = process.env.SF_PROJECT_ACTIVATION_HOME;
+    process.env.USERPROFILE = process.env.SF_PROJECT_ACTIVATION_HOME;
+    process.env.SF_USE_GENERIC_UNIX_KEYCHAIN = 'true';
+    delete process.env.SF_TARGET_ORG;
+    delete process.env.SFDX_DEFAULTUSERNAME;
+    delete process.env.SF_ACCESS_TOKEN;
+  }
+  const stateUri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, '.activation-state.json');
+  const services = () => vscode.extensions.getExtension('salesforce.salesforcedx-vscode-services');
+  const writeState = async (org = {}) => {
+    await vscode.workspace.fs.writeFile(stateUri, Buffer.from(JSON.stringify({
+      servicesActive: services().isActive,
+      projectDetectionActive: vscode.extensions.getExtension('salesforce.salesforcedx-vscode-project-detection').isActive,
+      salesforceHome: os.homedir(),
+      usesFileKeychain: process.env.SF_USE_GENERIC_UNIX_KEYCHAIN === 'true',
+      ...org
+    })));
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('sf.internal.projectActivation.waitForOrg', async () => {
+      if (!services().isActive) throw new Error('Services must be activated by the template consumer first');
+      await writeState({ orgProcessing: true });
+      const api = services().exports.services;
+      const org = await Effect.gen(function* () {
+        yield* api.ConnectionService.getConnection();
+        const targetOrg = yield* api.ConfigService.getTargetOrg();
+        const ref = yield* api.TargetOrgRef();
+        const { orgId } = yield* SubscriptionRef.get(ref);
+        if (!orgId) throw new Error('Global target org did not resolve to an authenticated connection');
+        // Observe the real org-change handler finishing hydration, invalidation and persistence.
+        const changes = yield* PubSub.subscribe(yield* api.OrgMetadataCatalogChangePubSub);
+        yield* SubscriptionRef.update(ref, current => ({ ...current }));
+        yield* Stream.fromQueue(changes).pipe(
+          Stream.filter(change => change.kind === 'org' && change.orgId === orgId),
+          Stream.runHead
+        );
+        return { targetOrg, orgId, orgProcessed: true };
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(api.prebuiltServicesLayer),
+        Effect.timeout('60 seconds'),
+        Effect.runPromise
+      );
+      await writeState(org);
+    })
+  );
+  // onStartupFinished runs after eager activation; capture without activating any Salesforce consumer.
+  await writeState();
+};
+
+module.exports = { activate };

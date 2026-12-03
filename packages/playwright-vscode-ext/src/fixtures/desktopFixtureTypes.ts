@@ -28,6 +28,8 @@ type ElectronAppHandle = {
 /** Test-scoped fixtures (fresh for each test) */
 export type TestFixtures = {
   workspaceDir: string;
+  /** Overrides inherited variables only for this test's Electron process. */
+  launchEnvironment: NodeJS.ProcessEnv;
   electronApp: ElectronAppHandle;
   page: Page;
 };
