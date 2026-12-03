@@ -1112,8 +1112,8 @@ importers:
   packages/salesforcedx-vscode-apex-oas:
     dependencies:
       '@salesforce/apex-language-server-extension-api':
-        specifier: ^0.11.86-nightly.20261123
-        version: 0.11.86-nightly.20261123(effect@3.22.5)
+        specifier: ^0.12.0
+        version: 0.12.0(effect@3.22.5)
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
@@ -4707,14 +4707,6 @@ packages:
 
   '@rviscomi/capo.js@2.3.1':
     resolution: {integrity: sha512-RW3MxHN/HujvKHgDFEq9+vg+6EeOJSgYSwCQ4c3HwGvHMSQNeW89IsEvAYFkKZDeqjGbblRBwNSJdkbl5RnL3Q==}
-
-  '@salesforce/apex-language-server-extension-api@0.11.86-nightly.20261123':
-    resolution: {integrity: sha512-13brZZFi9ZuCJXLvkAkGIpjkrFJ49zzJIVb3KDXSWZgdEffonXbvyUsKC7PUpDU3ZiOehebOIRUBL/rZGS+tfw==}
-    peerDependencies:
-      effect: ^3.22.4
-    peerDependenciesMeta:
-      effect:
-        optional: true
 
   '@salesforce/apex-language-server-extension-api@0.12.0':
     resolution: {integrity: sha512-KvjG1DmhwimvGo7lNO8B3K/MAJ/7y/NDpV9AE1+Jo+i79TdFsDmVg2eWA7BF0LuCY7BRgPICvfQfE2cYgCGz7A==}
@@ -15039,12 +15031,6 @@ snapshots:
   '@rtsao/scc@1.1.0': {}
 
   '@rviscomi/capo.js@2.3.1': {}
-
-  '@salesforce/apex-language-server-extension-api@0.11.86-nightly.20261123(effect@3.22.5)':
-    dependencies:
-      vscode-languageserver-protocol: 3.17.5
-    optionalDependencies:
-      effect: 3.22.5
 
   '@salesforce/apex-language-server-extension-api@0.12.0(effect@3.22.5)':
     dependencies:
