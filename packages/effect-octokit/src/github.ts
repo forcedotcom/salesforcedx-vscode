@@ -559,17 +559,7 @@ const makeGitHub = (token: Redacted.Redacted<string>) => {
     const data = yield* run('POST', '/graphql', () =>
       octokit.graphql(pullQuery, { owner, name: repo, number: pullNumber })
     );
-    const decoded = yield* Schema.decodeUnknownEffect(PullRequestQuery)(data).pipe(
-      Effect.mapError(
-        error =>
-          new GitHubRequestError({
-            message: error.message,
-            status: 200,
-            method: 'POST',
-            path: '/graphql'
-          })
-      )
-    );
+    const decoded = yield* decodeResponse(PullRequestQuery, data, 'POST', '/graphql');
     return decoded.repository?.pullRequest ?? undefined;
   });
 

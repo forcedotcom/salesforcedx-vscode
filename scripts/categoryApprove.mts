@@ -256,7 +256,7 @@ const pullNumbers = Effect.fn('categoryApprove.pullNumbers')(function* (
 });
 
 const categoryApprove = Effect.fn('categoryApprove')(function* () {
-  const env = yield* actionsEnvironment();
+  const env = yield* actionsEnvironment;
   const event = yield* readCheckEvent(env.eventPath);
   if (event.check_run?.name === 'category-approve') {
     yield* Effect.log('skip: own check run');

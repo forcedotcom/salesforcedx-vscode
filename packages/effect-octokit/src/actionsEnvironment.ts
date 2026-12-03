@@ -34,7 +34,10 @@ const rawActionsEnvironment = Config.all({
   refName: Config.option(Config.String('GITHUB_REF_NAME')),
   refProtected: Config.option(Config.Boolean('GITHUB_REF_PROTECTED')),
   refType: Config.option(Config.Literals(['branch', 'tag'], 'GITHUB_REF_TYPE')),
-  repository: Config.String('GITHUB_REPOSITORY'),
+  repository: Config.schema(
+    Schema.String.check(Schema.isPattern(/^[^/]+\/[^/]+$/, { message: 'Expected GITHUB_REPOSITORY to be owner/repo' })),
+    'GITHUB_REPOSITORY'
+  ),
   repositoryId: Config.Int('GITHUB_REPOSITORY_ID'),
   repositoryOwner: Config.String('GITHUB_REPOSITORY_OWNER'),
   repositoryOwnerId: Config.Int('GITHUB_REPOSITORY_OWNER_ID'),
@@ -59,22 +62,23 @@ const rawActionsEnvironment = Config.all({
   runnerToolCache: Config.String('RUNNER_TOOL_CACHE')
 });
 
-class InvalidActionsEnvironmentError extends Schema.TaggedError<InvalidActionsEnvironmentError>()(
-  'InvalidActionsEnvironmentError',
-  { message: Schema.String }
-) {}
-
-export const actionsEnvironment = Effect.fn('actionsEnvironment')(function* () {
-  const { repository, repositoryOwner, ...rest } = yield* rawActionsEnvironment;
-  const parts = repository.split('/');
-  const [owner, repo] = parts;
-  if (parts.length !== 2 || !Schema.is(Schema.NonEmptyString)(owner) || !Schema.is(Schema.NonEmptyString)(repo)) {
-    return yield* new InvalidActionsEnvironmentError({ message: 'Expected GITHUB_REPOSITORY to be owner/repo' });
-  }
-  if (owner !== repositoryOwner) {
-    return yield* new InvalidActionsEnvironmentError({
-      message: 'GITHUB_REPOSITORY owner does not match GITHUB_REPOSITORY_OWNER'
-    });
-  }
-  return { ...rest, owner, repo, repositoryOwner };
-});
+export const actionsEnvironment = rawActionsEnvironment.pipe(
+  Config.mapEffect(({ repository, repositoryOwner, ...rest }) => {
+    const [owner, repo] = repository.split('/');
+    return Schema.decodeUnknownEffect(
+      Schema.Struct({
+        owner: Schema.NonEmptyString,
+        repo: Schema.NonEmptyString,
+        repositoryOwner: Schema.String
+      }).check(
+        Schema.makeFilter(
+          value =>
+            value.owner === value.repositoryOwner || 'GITHUB_REPOSITORY owner does not match GITHUB_REPOSITORY_OWNER'
+        )
+      )
+    )({ owner, repo, repositoryOwner }).pipe(
+      Effect.map(value => ({ ...rest, ...value })),
+      Effect.mapError(error => new Config.ConfigError(error))
+    );
+  })
+);

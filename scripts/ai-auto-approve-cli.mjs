@@ -223,7 +223,7 @@ const onSynchronize = Effect.fn('aiAutoApprove.synchronize')(function* (env, git
 });
 
 export const aiAutoApproveProgram = Effect.fn('aiAutoApprove.program')(function* () {
-  const env = yield* actionsEnvironment();
+  const env = yield* actionsEnvironment;
   const github = yield* GitHub;
   switch (env.eventName) {
     case 'issue_comment':

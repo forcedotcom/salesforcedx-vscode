@@ -260,7 +260,7 @@ export type ManualTestPlanDeps = {
 };
 
 export const manualTestPlanProgram = Effect.fn('manualTestPlan.program')(function* (deps?: ManualTestPlanDeps) {
-  const env = yield* actionsEnvironment();
+  const env = yield* actionsEnvironment;
   const base = yield* Option.match(env.baseRef, {
     onNone: () => Effect.fail(new InvalidBaseRef({ ref: 'GITHUB_BASE_REF', message: 'GITHUB_BASE_REF is missing' })),
     onSome: ref =>

@@ -58,7 +58,7 @@ const withSample = <A, E>(effect: Effect.Effect<A, E, never>, patch?: Record<str
 
 describe('actionsEnvironment', () => {
   it('parses the workflow environment', async () => {
-    const env = await withSample(actionsEnvironment());
+    const env = await withSample(actionsEnvironment);
     expect(env.owner).toBe('forcedotcom');
     expect(env.repo).toBe('salesforcedx-vscode');
     expect(env.runId).toBe(1_658_821_493);
@@ -66,12 +66,44 @@ describe('actionsEnvironment', () => {
     expect(Option.isNone(env.baseRef)).toBe(true);
   });
 
-  it('rejects a repository that is not owner/repo', async () => {
-    const exit = await withSample(actionsEnvironment().pipe(Effect.result), { GITHUB_REPOSITORY: 'nope' });
-    expect(
-      Result.isFailure(exit) && exit.failure._tag === 'InvalidActionsEnvironmentError'
-        ? exit.failure.message
-        : undefined
-    ).toContain('owner/repo');
+  it.each(['nope', '/repo', 'owner/', 'owner/repo/extra', 'owner/repo/'])(
+    'rejects malformed repository %s',
+    async repository => {
+      const exit = await withSample(actionsEnvironment.pipe(Effect.result), { GITHUB_REPOSITORY: repository });
+      expect(
+        Result.isFailure(exit) && exit.failure._tag === 'ConfigError' ? exit.failure.message : undefined
+      ).toContain('owner/repo');
+    }
+  );
+
+  it('rejects a mismatched repository owner', async () => {
+    const result = await withSample(actionsEnvironment.pipe(Effect.result), { GITHUB_REPOSITORY_OWNER: 'other' });
+    expect(Result.isFailure(result) && result.failure._tag).toBe('ConfigError');
+    expect(Result.isFailure(result) && result.failure.message).toContain(
+      'GITHUB_REPOSITORY owner does not match GITHUB_REPOSITORY_OWNER'
+    );
+  });
+
+  it('reports missing required variables from the provided environment', async () => {
+    const { GITHUB_ACTOR: _actor, ...missingActor } = sample;
+    const result = await Effect.runPromise(
+      actionsEnvironment.parse(ConfigProvider.fromEnvRecord(missingActor)).pipe(Effect.result)
+    );
+    expect(Result.isFailure(result) && result.failure._tag).toBe('ConfigError');
+    expect(Result.isFailure(result) && result.failure.message).toContain('GITHUB_ACTOR');
+  });
+
+  it('supports parsing with an explicit ConfigProvider override', async () => {
+    const env = await Effect.runPromise(
+      actionsEnvironment.parse(
+        ConfigProvider.fromEnvRecord({
+          ...sample,
+          GITHUB_REPOSITORY: 'octocat/example',
+          GITHUB_REPOSITORY_OWNER: 'octocat'
+        })
+      )
+    );
+    expect(env.owner).toBe('octocat');
+    expect(env.repo).toBe('example');
   });
 });
