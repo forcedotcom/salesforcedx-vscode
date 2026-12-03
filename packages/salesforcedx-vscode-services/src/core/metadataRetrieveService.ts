@@ -14,7 +14,6 @@ import {
   MetadataRetrieveService,
   ProjectService,
   SourceTrackingService,
-  UserCancellationError,
   isSDRSuccess,
   WorkspaceService,
   type MetadataRetrieveOptions,
@@ -24,15 +23,14 @@ import {
 import * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import type { URI } from 'vscode-uri';
 import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder.js';
 import { ServiceOperations, ServiceOperationsLayer } from '../serviceOperations.js';
+import { withCancellableProgress } from '../vscode/prompts/promptProgress.js';
 import { uriToPath } from '../vscode/uriUtils.js';
-import { performMetadataOperation } from './metadataOperation.js';
 import { MetadataOperationNotifications } from './metadataOperationNotifications.js';
 import { MetadataOperationOrg } from './metadataOperationOrg.js';
 import { unknownToErrorCause } from './shared.js';
@@ -42,32 +40,26 @@ const retrieveFailure = (cause: unknown) =>
   new MetadataRetrieveError({ cause, message: unknownToErrorCause(cause).message });
 const buildFailure = (cause: unknown) => new FailedToBuildComponentSetError(unknownToErrorCause(cause));
 
-const performRetrieve = Effect.fn('MetadataRetrieveService.performRetrieve')(
-  (
-    options: ConstructorParameters<typeof MetadataApiRetrieve>[0],
-    title: string,
-    location: vscode.ProgressLocation = vscode.ProgressLocation.Notification
-  ) =>
-    performMetadataOperation(
-      async () => {
-        const operation = new MetadataApiRetrieve(options);
-        // SDK start resets its cancellation flag; the shared boundary replays a request only after this settles.
-        await operation.start();
-        return operation;
-      },
-      { title, location, cancellable: true },
-      retrieveFailure,
-      Effect.fnUntraced(function* ({ result, cancellation, cancelRequested }) {
-        if (Exit.isFailure(cancellation))
-          return yield* Effect.failCause(
-            Exit.isFailure(result) ? Cause.combine(result.cause, cancellation.cause) : cancellation.cause
-          );
-        return yield* Exit.isSuccess(result) && cancelRequested
-          ? Effect.fail(new UserCancellationError({ message: 'User cancelled retrieve' }))
-          : result;
-      })
-    )
-);
+const performRetrieve = Effect.fn('MetadataRetrieveService.performRetrieve')(function* (
+  options: ConstructorParameters<typeof MetadataApiRetrieve>[0],
+  title: string,
+  location: vscode.ProgressLocation = vscode.ProgressLocation.Notification
+) {
+  const operation = yield* Effect.try({ try: () => new MetadataApiRetrieve(options), catch: retrieveFailure });
+  return yield* Effect.tryPromise({
+    try: async () => {
+      await operation.start();
+      return operation.pollStatus();
+    },
+    catch: retrieveFailure
+  }).pipe(
+    Effect.tapError(error => error.pipe(Cause.fail, Effect.logError)),
+    Effect.withSpan('retrieve (API call)'),
+    // Unlike deploy, retrieve cancellation interrupts consumption and awaits cancel(), not the poll promise.
+    Effect.onInterrupt(() => Effect.promise(() => operation.cancel()).pipe(Effect.asVoid)),
+    withCancellableProgress(title, location)
+  );
+});
 
 export const MetadataRetrieveServiceLayer = Layer.effect(
   MetadataRetrieveService,

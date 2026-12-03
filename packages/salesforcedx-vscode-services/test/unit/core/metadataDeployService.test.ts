@@ -6,6 +6,7 @@
  */
 import type { Connection } from '@salesforce/core';
 import { DeployResult, MetadataApiDeploy, RequestStatus } from '@salesforce/source-deploy-retrieve';
+import { SourceTracking } from '@salesforce/source-tracking';
 import {
   ActiveMetadataOperationRef,
   MetadataChangeNotificationService,
@@ -116,20 +117,74 @@ it('retains a native failed deploy result without publishing a successful operat
   }
 });
 
-it('returns UserCancellationError for a server-canceled deploy and disposes the listener', async () => {
-  const test = await createMetadataOperationTest();
-  try {
-    vi.spyOn(test.connection.metadata, 'deploy').mockResolvedValue({ id, done: false, state: 'Queued' });
-    vi.spyOn(test.connection.metadata, 'checkDeployStatus').mockResolvedValue(deployResponse(RequestStatus.Canceled));
-    const error = await test.runtime.runPromise(
-      MetadataDeployService.use(service => service.deploy(test.components)).pipe(Effect.flip)
-    );
-    expect(error).toBeInstanceOf(UserCancellationError);
-    expect(test.listenerDisposals()).toBe(1);
-  } finally {
-    await test.dispose();
+it.each([RequestStatus.Canceled, RequestStatus.Canceling])(
+  'maps server status %s to UserCancellationError',
+  async status => {
+    const test = await createMetadataOperationTest();
+    try {
+      vi.spyOn(test.connection.metadata, 'deploy').mockResolvedValue({ id, done: false, state: 'Queued' });
+      vi.spyOn(test.connection.metadata, 'checkDeployStatus').mockResolvedValue(deployResponse(status));
+      const error = await test.runtime.runPromise(
+        MetadataDeployService.use(service => service.deploy(test.components)).pipe(Effect.flip)
+      );
+      expect(error).toBeInstanceOf(UserCancellationError);
+      expect(test.listenerDisposals()).toBe(1);
+    } finally {
+      await test.dispose();
+    }
   }
-});
+);
+
+it.each([RequestStatus.Succeeded, RequestStatus.SucceededPartial])(
+  'consumes %s and updates tracking while cancellation never settles',
+  async status => {
+    const fixture = await createMetadataOperationTest({
+      tracksSource: true,
+      sourceMembers: [
+        {
+          MemberIdOrName: 'Remote',
+          MemberType: 'ApexClass',
+          MemberName: 'Remote',
+          IsNameObsolete: false,
+          IsNewMember: true,
+          RevisionCounter: 1,
+          ChangedBy: '005000000000001',
+          LastModifiedDate: '2026-10-30T00:00:00.000Z'
+        }
+      ]
+    });
+    const cancellation = Promise.withResolvers<{ id: string; done: boolean }>();
+    const polled = Promise.withResolvers<ReturnType<typeof deployResponse>>();
+    let result: Promise<DeployResult> | undefined;
+    try {
+      vi.spyOn(fixture.connection.metadata, 'deploy').mockResolvedValue({ id, done: false, state: 'Queued' });
+      const entered = Promise.withResolvers<void>();
+      vi.spyOn(fixture.connection.metadata, 'checkDeployStatus').mockImplementationOnce(() => {
+        entered.resolve();
+        return polled.promise;
+      });
+      const cancelEntered = Promise.withResolvers<void>();
+      vi.spyOn(fixture.connection.metadata, 'cancelDeploy').mockImplementation(() => {
+        cancelEntered.resolve();
+        return cancellation.promise;
+      });
+      const update = vi.spyOn(SourceTracking.prototype, 'updateTrackingFromDeploy');
+      result = fixture.runtime.runPromise(MetadataDeployService.use(service => service.deploy(fixture.components)));
+      await entered.promise;
+      fixture.requestCancel();
+      await cancelEntered.promise;
+      polled.resolve(deployResponse(status));
+      await expect.poll(() => update.mock.calls.length).toBe(1);
+      expect((await result).response.status).toBe(status);
+      expect(fixture.listenerDisposals()).toBe(1);
+    } finally {
+      cancellation.resolve({ id, done: true });
+      polled.resolve(deployResponse(status));
+      await result;
+      await fixture.dispose();
+    }
+  }
+);
 
 it.each([false, true])('replays cancellation after native start assigns an ID, cancel rejects=%s', async rejects => {
   const test = await createMetadataOperationTest();
@@ -156,17 +211,7 @@ it.each([false, true])('replays cancellation after native start assigns an ID, c
     expect(cancel).toHaveBeenCalledExactlyOnceWith(id);
     // Native success still completes tracking/publication, even when cancel() rejects.
     expect(publish).toHaveBeenCalledTimes(1);
-    expect(Exit.isFailure(exit)).toBe(rejects);
-    expect(Exit.isFailure(exit) ? exit.cause.reasons : []).toMatchObject(
-      rejects
-        ? [
-            {
-              _tag: 'Fail',
-              error: { _tag: 'FailedToDeployMetadataError', cause: fault }
-            }
-          ]
-        : []
-    );
+    expect(exit).toMatchObject({ _tag: 'Success', value: { response: { status: RequestStatus.Succeeded } } });
     expect(test.listenerDisposals()).toBe(1);
   } finally {
     await test.dispose();
@@ -174,7 +219,7 @@ it.each([false, true])('replays cancellation after native start assigns an ID, c
 });
 
 it.each(['cancel', 'dispose'] as const)(
-  'awaits a native deploy poll and cancellation request before %s releases the operation',
+  '%s interrupts consumption without awaiting polling or requesting server cancellation',
   async mode => {
     const fixture = await createMetadataOperationTest();
     const release = Promise.withResolvers<ReturnType<typeof deployResponse>>();
@@ -186,11 +231,7 @@ it.each(['cancel', 'dispose'] as const)(
         entered.resolve();
         return release.promise;
       });
-      const cancelEntered = Promise.withResolvers<void>();
-      vi.spyOn(fixture.connection.metadata, 'cancelDeploy').mockImplementation(() => {
-        cancelEntered.resolve();
-        return Promise.resolve({ id, done: true });
-      });
+      const cancel = vi.spyOn(fixture.connection.metadata, 'cancelDeploy');
       const active = await fixture.runtime.runPromise(ActiveMetadataOperationRef);
       const controller = new AbortController();
       const result = fixture.runtime.runPromiseExit(
@@ -198,19 +239,15 @@ it.each(['cancel', 'dispose'] as const)(
         { signal: controller.signal }
       );
       await entered.promise;
-      let finished = false;
       const stop = mode === 'dispose' ? fixture.runtime.dispose() : Promise.resolve(controller.abort());
-      stopped = Promise.all([stop, result]).then(value => {
-        finished = true;
-        return value;
-      });
-      await cancelEntered.promise;
-      expect(finished).toBe(false);
-      expect(await Effect.runPromise(SubscriptionRef.get(active))).toBe(1);
-      release.resolve(deployResponse(RequestStatus.Succeeded));
+      stopped = Promise.all([stop, result]);
       await stopped;
       expect(Exit.isFailure(await result)).toBe(true);
+      expect(cancel).not.toHaveBeenCalled();
       expect(await Effect.runPromise(SubscriptionRef.get(active))).toBe(0);
+      // The Promise-owned listener is disposed when the native poll eventually settles, as in the base.
+      release.resolve(deployResponse(RequestStatus.Succeeded));
+      await expect.poll(fixture.listenerDisposals).toBe(1);
       expect(fixture.listenerDisposals()).toBe(1);
     } finally {
       release.resolve(deployResponse(RequestStatus.Succeeded));
@@ -253,7 +290,7 @@ it('preserves the actual SDK public poll rejection without publishing a successf
   }
 });
 
-it('combines stale-result rejection with cancel failure instead of losing either failure', async () => {
+it('rejects a stale result without replacing it with an ignored cancel failure', async () => {
   const fixture = await createMetadataOperationTest();
   const release = Promise.withResolvers<ReturnType<typeof deployResponse>>();
   let result: Promise<Exit.Exit<DeployResult, unknown>> | undefined;
@@ -283,12 +320,8 @@ it('combines stale-result rejection with cancel failure instead of losing either
     const errors = Exit.isFailure(exit)
       ? exit.cause.reasons.flatMap(reason => (reason._tag === 'Fail' ? [reason.error] : []))
       : [];
-    expect(errors).toMatchObject([{ _tag: 'InactiveOrgOperationError' }, { _tag: 'FailedToDeployMetadataError' }]);
-    expect(
-      errors
-        .flatMap(error => (typeof error === 'object' && error !== null && 'cause' in error ? [error.cause] : []))
-        .at(-1)
-    ).toBe(fault);
+    expect(errors).toMatchObject([{ _tag: 'InactiveOrgOperationError' }]);
+    expect(errors).toHaveLength(1);
     expect(publish).not.toHaveBeenCalled();
     expect(fixture.listenerDisposals()).toBe(1);
   } finally {
