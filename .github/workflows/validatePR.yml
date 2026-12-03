@@ -19,8 +19,8 @@ jobs:
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
           install: 'false'
-      - uses: google/wireit@setup-github-actions-caching/v2
-      - uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@main
+      - uses: google/wireit@9d7c2e5346f8ef1b1ab6014c4e96c74e234f7ed5 # setup-github-actions-caching/v2.0.4
+      - uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@7a73e06604a17eb64a77792d30386f3357335d01 # main
       - run: pnpm --filter @salesforce/eslint-plugin-vscode-extensions compile
         name: Compile ESLint rules
       - name: Lint
@@ -42,7 +42,7 @@ jobs:
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
           install: 'false'
-      - uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@main
+      - uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@7a73e06604a17eb64a77792d30386f3357335d01 # main
       - name: Validate native scripts and GitHub Actions
         run: pnpm check:actions
   check-knip:
@@ -54,8 +54,8 @@ jobs:
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
           install: 'false'
-      - uses: google/wireit@setup-github-actions-caching/v2
-      - uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@main
+      - uses: google/wireit@9d7c2e5346f8ef1b1ab6014c4e96c74e234f7ed5 # setup-github-actions-caching/v2.0.4
+      - uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@7a73e06604a17eb64a77792d30386f3357335d01 # main
       - name: Check knip
         run: pnpm check:knip
   check-effect-diagnostics:
@@ -67,7 +67,7 @@ jobs:
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
           install: 'false'
-      - uses: google/wireit@setup-github-actions-caching/v2
-      - uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@main
+      - uses: google/wireit@9d7c2e5346f8ef1b1ab6014c4e96c74e234f7ed5 # setup-github-actions-caching/v2.0.4
+      - uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@7a73e06604a17eb64a77792d30386f3357335d01 # main
       - name: Check Effect LS diagnostics
         run: pnpm check:effect-diagnostics
