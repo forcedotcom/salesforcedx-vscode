@@ -63,7 +63,7 @@
     "test": {
       "command": "vitest run",
       "dependencies": [
-        "compile"
+        "test:compile"
       ],
       "files": [
         "test/**/*.ts",
@@ -75,6 +75,17 @@
         "coverage"
       ]
     },
+    "test:compile": {
+      "command": "tsc -p test/tsconfig.json",
+      "dependencies": [
+        "compile"
+      ],
+      "files": [
+        "test/**/*.ts",
+        "test/tsconfig.json"
+      ],
+      "output": []
+    },
     "lint": {
       "command": "eslint --color --cache --cache-location .eslintcache .",
       "dependencies": [
@@ -85,6 +96,7 @@
       "files": [
         "src/**/*.ts",
         "test/**/*.ts",
+        "test/tsconfig.json",
         "../../eslint.config.mjs",
         "package.json"
       ],

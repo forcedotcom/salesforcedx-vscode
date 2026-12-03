@@ -157,8 +157,7 @@ const expectedSObjectCompletions: CompletionItem[] = [
   }
 ];
 
-function relationshipsItem(sobjectName: string): CompletionItem {
-  return {
+const relationshipsItem = (sobjectName: string): CompletionItem => ({
     kind: CompletionItemKind.Class,
     label: '__RELATIONSHIPS_PLACEHOLDER',
     data: {
@@ -166,8 +165,7 @@ function relationshipsItem(sobjectName: string): CompletionItem {
         sobjectName
       }
     }
-  };
-}
+  });
 
 describe('Code Completion on invalid cursor position', () => {
   it('Should return empty if cursor is on non-exitent line', () => {
@@ -800,11 +798,11 @@ describe('Support leading comment lines (starting with // )', () => {
   );
 });
 
-function validateCompletionsFor(
+const validateCompletionsFor = (
   text: string,
   expectedItems: CompletionItem[],
   options: { skip?: boolean; only?: boolean; cursorChar?: string } = {}
-): void {
+): void => {
   const itFn = options.skip ? it.skip : options.only ? it.only : it;
   const cursorChar = options.cursorChar ?? '|';
   itFn(text, () => {
@@ -820,18 +818,18 @@ function validateCompletionsFor(
     expectedItems.forEach(item => expect(completions).toContainEqual(item));
     completions.forEach(item => expect(expectedItems).toContainEqual(item));
   });
-}
+};
 
-function getCursorPosition(text: string, cursorChar: string): [number, number] {
+const getCursorPosition = (text: string, cursorChar: string): [number, number] => {
   for (const [line, lineText] of text.split('\n').entries()) {
     const column = lineText.indexOf(cursorChar);
     if (column >= 0) return [line + 1, column + 1];
   }
   throw new Error(`Cursor ${cursorChar} not found in ${text} !`);
-}
+};
 
-function sobjectsFieldsFor(sobjectName: string): CompletionItem[] {
-  return [
+const sobjectsFieldsFor = (sobjectName: string): CompletionItem[] =>
+  [
     {
       kind: CompletionItemKind.Field,
       label: '__SOBJECT_FIELDS_PLACEHOLDER',
@@ -846,10 +844,9 @@ function sobjectsFieldsFor(sobjectName: string): CompletionItem[] {
     newFunctionCallItem('COUNT_DISTINCT'),
     INNER_SELECT_SNIPPET
   ];
-}
 
-function relationshipFieldsFor(sobjectName: string, relationshipName?: string): CompletionItem[] {
-  return [
+const relationshipFieldsFor = (sobjectName: string, relationshipName?: string): CompletionItem[] =>
+  [
     {
       kind: CompletionItemKind.Field,
       label: '__RELATIONSHIP_FIELDS_PLACEHOLDER',
@@ -857,4 +854,3 @@ function relationshipFieldsFor(sobjectName: string, relationshipName?: string): 
     },
     ...newKeywordItems('TYPEOF')
   ];
-}

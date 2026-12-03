@@ -84,10 +84,10 @@ export class Validator {
 const appendLimit0 = (query: string): string =>
   findLimitRegex.test(query) ? query.replace(findLimitRegex, 'LIMIT 0') : `${query} LIMIT 0`;
 
-function extractErrorRange(
+const extractErrorRange = (
   soqlWithComments: SoqlWithComments,
   errorMessage: string
-): { errorRange: Range | undefined; errorMessage: string } {
+): { errorRange: Range | undefined; errorMessage: string } => {
   const posMatch = findPositionRegex.exec(errorMessage);
   if (posMatch?.groups) {
     const line = Number(posMatch.groups.row) - 1 + soqlWithComments.commentLineCount;
@@ -105,11 +105,9 @@ function extractErrorRange(
   } else {
     return { errorMessage, errorRange: undefined };
   }
-}
+};
 
-function documentRange(textDocument: TextDocument): Range {
-  return {
+const documentRange = (textDocument: TextDocument): Range => ({
     start: { line: 0, character: 0 },
     end: { line: textDocument.lineCount, character: 0 }
-  };
-}
+  });

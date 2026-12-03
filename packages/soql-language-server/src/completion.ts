@@ -107,11 +107,9 @@ const collectC3CompletionCandidates = (
   return core.collectCandidates(completionTokenIndex, parsedQuery);
 };
 
-export const lastX = <T>(array: T[]): T | undefined => array.at(-1);
-
 const possibleIdentifierPrefix = /[\w]$/;
 const lineSeparator = /\n|\r|\r\n/g;
-export type CursorPosition = { line: number; column: number };
+type CursorPosition = { line: number; column: number };
 
 /**
  * @returns the token index for which we want to provide completion candidates,
@@ -127,7 +125,7 @@ export type CursorPosition = { line: number; column: number };
  *                        comes after the whitespace (we must return a non-WS token index)
  * ```
  */
-export const findCursorTokenIndex = (tokenStream: TokenStream, cursor: CursorPosition): number | undefined => {
+const findCursorTokenIndex = (tokenStream: TokenStream, cursor: CursorPosition): number | undefined => {
   // NOTE: cursor position is 1-based, while token's charPositionInLine is 0-based
   const cursorCol = cursor.column - 1;
   for (let i = 0; i < tokenStream.size; i++) {
