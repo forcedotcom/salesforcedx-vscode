@@ -102,8 +102,5 @@
         ".circular-deps.json"
       ]
     }
-  },
-  "dependencies": {
-    "effect": "^3.22.4"
   }
 }

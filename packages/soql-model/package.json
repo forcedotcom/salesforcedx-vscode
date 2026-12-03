@@ -111,6 +111,6 @@
   "dependencies": {
     "@salesforce/soql-common": "workspace:*",
     "antlr4ts": "^0.5.0-alpha.3",
-    "effect": "^3.22.4"
+    "effect": "^3.22.5"
   }
 }

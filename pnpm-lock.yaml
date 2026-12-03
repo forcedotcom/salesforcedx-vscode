@@ -973,7 +973,7 @@ importers:
   packages/salesforcedx-utils:
     dependencies:
       effect:
-        specifier: ^3.22.4
+        specifier: ^3.22.5
         version: 3.22.5
 
   packages/salesforcedx-visualforce-language-server:
@@ -1812,7 +1812,7 @@ importers:
         specifier: ^0.5.0-alpha.3
         version: 0.5.0-alpha.4
       effect:
-        specifier: ^3.22.4
+        specifier: ^3.22.5
         version: 3.22.5
 
 packages:
