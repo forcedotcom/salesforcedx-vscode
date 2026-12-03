@@ -35,6 +35,11 @@ export const soqlBuilderElementStyles = css`
     gap: 8px;
   }
 
+  soql-builder-fields .subquery-actions soql-search-select {
+    flex: 1 1 36rem;
+    min-width: 0;
+  }
+
   soql-builder-fields .subquery-removal-confirmation {
     align-items: center;
   }

@@ -6,15 +6,11 @@
  */
 
 import type { SoqlBuilderState, SoqlScopeAddress } from '../domain.js';
-import { VscodeSingleSelect } from '@vscode-elements/elements/dist/vscode-single-select/index.js';
-import '@vscode-elements/elements/dist/vscode-option/index.js';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
-import { query } from 'lit/decorators/query.js';
-import { state } from 'lit/decorators/state.js';
-import { repeat } from 'lit/directives/repeat.js';
 import { relationshipOptions, sortOptions } from '../optionPresentation.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
+import './soqlSearchSelectElement.js';
 
 export type SoqlFromLabels = {
   readonly from: string;
@@ -22,21 +18,7 @@ export type SoqlFromLabels = {
   readonly noResults: string;
 };
 
-const normalize = (value: string): string => value.trim().toLocaleLowerCase();
-
-const matchesFromFilter = (objectLabel: string, filterValue: string): boolean => {
-  const pattern = normalize(filterValue);
-  if (!pattern) return true;
-
-  return normalize(objectLabel)
-    .split(/\s+/u)
-    .some(term => term.startsWith(pattern));
-};
-
 export class SoqlFromElement extends LitElement {
-  @state()
-  private accessor filterValue = '';
-
   @property({ type: Boolean })
   public accessor invalid = false;
 
@@ -58,33 +40,10 @@ export class SoqlFromElement extends LitElement {
   @property({ attribute: false })
   public accessor scopeAddress: SoqlScopeAddress | undefined;
 
-  @query('vscode-single-select')
-  private accessor select: VscodeSingleSelect | null = null;
-
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
     // Keep the form-associated VSCode select in the builder form's tree. A nested shadow root would prevent
     // ElementInternals from discovering that outer form.
     return this;
-  }
-
-  protected override firstUpdated(): void {
-    const select = this.select;
-    if (!select) return;
-
-    // Lit's lifecycle is synchronous, but the nested custom element creates its combobox in its own update.
-    void select.updateComplete.then(() => this.syncComboboxAriaState());
-  }
-
-  protected override updated(): void {
-    const select = this.select;
-    if (!select) return;
-
-    // Option slot changes clear vscode-single-select's pending value when restored metadata arrives. Reapply the
-    // controlled value after its option controller has processed the new options.
-    void select.updateComplete.then(() => {
-      select.value = this.selectedObjectName ?? '';
-      this.syncComboboxAriaState();
-    });
   }
 
   protected override render() {
@@ -94,68 +53,33 @@ export class SoqlFromElement extends LitElement {
       this.selectedObjectName !== undefined && !objects.some(object => object.name === this.selectedObjectName)
         ? [{ label: this.selectedObjectName, name: this.selectedObjectName, queryable: true }, ...objects]
         : objects;
-    const hasNoResults =
-      !this.isLoading &&
-      (options.length === 0 || !options.some(object => matchesFromFilter(object.label, this.filterValue)));
-    const status = this.isLoading ? this.labels.loading : hasNoResults ? this.labels.noResults : nothing;
+    const status = this.isLoading ? this.labels.loading : options.length === 0 ? this.labels.noResults : nothing;
 
     return html`
       <label class="label" for="soql-object">
         ${this.labels.from}${this.invalid ? html`<span class="required" aria-hidden="true">*</span>` : nothing}
       </label>
       <div class="input">
-        <vscode-single-select
+        <soql-search-select
           id="soql-object"
           name="sObject"
-          tabindex="0"
-          combobox
-          filter="startsWithPerTerm"
           label=${this.labels.from}
           aria-busy=${this.isLoading ? 'true' : 'false'}
           aria-invalid=${this.invalid ? 'true' : 'false'}
           ?disabled=${this.isLoading}
-          .invalid=${this.invalid}
+          ?invalid=${this.invalid}
           .value=${this.selectedObjectName ?? ''}
+          .options=${options.map(object => ({ label: object.label, value: object.name }))}
           @change=${this.handleObjectChange}
-          @focusin=${this.handleFilterFocus}
-          @input=${this.handleFilterInput}
-        >
-          ${repeat(
-            options,
-            object => object.name,
-            object => html`<vscode-option value=${object.name}>${object.label}</vscode-option>`
-          )}
-        </vscode-single-select>
+        ></soql-search-select>
         ${status === nothing ? nothing : html`<span class="status" role="status" aria-live="polite">${status}</span>`}
       </div>
     `;
   }
 
-  private readonly handleFilterInput = (event: Event): void => {
-    // The public select does not expose its filter text. Native input events cross its shadow boundary,
-    // so read the originating combobox while keeping the implementation detail inside this adapter.
-    const [source] = event.composedPath();
-    if (source instanceof HTMLInputElement) this.filterValue = source.value;
-  };
-
-  private readonly handleFilterFocus = (): void => {
-    // VSCode Elements clears its private filter when the combobox regains focus without emitting input.
-    this.filterValue = '';
-  };
-
-  private syncComboboxAriaState(): void {
-    // The accessible combobox is the input inside vscode-single-select, not the custom-element host.
-    const combobox = this.select?.shadowRoot?.querySelector('.combobox-input');
-    if (!(combobox instanceof HTMLInputElement)) return;
-
-    combobox.setAttribute('aria-busy', this.isLoading ? 'true' : 'false');
-    combobox.setAttribute('aria-invalid', this.invalid ? 'true' : 'false');
-  }
-
   private readonly handleObjectChange = (event: Event): void => {
     const select = event.currentTarget;
-    if (select instanceof VscodeSingleSelect && select.value) {
-      this.filterValue = '';
+    if (select instanceof HTMLElement && 'value' in select && typeof select.value === 'string' && select.value) {
       this.dispatchEvent(
         new SoqlBuilderActionEvent({
           _tag: 'ObjectSelected',
