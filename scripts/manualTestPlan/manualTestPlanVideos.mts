@@ -135,6 +135,7 @@ export const resolveVideoPulls = Effect.fn('manualTestPlanVideos.resolvePulls')(
       const pull = yield* github.pullRequest(owner, repo, number);
       return pull?.state === 'OPEN' &&
         pull.baseRepository?.nameWithOwner === repository &&
+        pull.headRepository?.nameWithOwner === repository &&
         (sha === undefined || pull.headRefOid === sha)
         ? [{ pr: number, sha: pull.headRefOid, clear: event.kind === 'pull' && event.clear }]
         : [];
@@ -234,7 +235,8 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
   const [owner, repo] = repository.split('/');
   const github = yield* GitHub;
   const pull = yield* github.pullRequest(owner, repo, input.pr);
-  if (pull?.state !== 'OPEN' || pull.headRefOid !== input.sha) return;
+  if (pull?.state !== 'OPEN' || pull.headRepository?.nameWithOwner !== repository || pull.headRefOid !== input.sha)
+    return;
   const body = pull.body ?? '';
   if (input.clear) {
     const previousSection = videoSection(body);
