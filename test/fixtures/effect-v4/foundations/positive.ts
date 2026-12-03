@@ -7,12 +7,13 @@
 import { foundationalWatcherLayers } from 'salesforcedx-vscode-services/out/src/foundationalLayers.js';
 import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/virtualFsProvider/webFileSystemProvider.js';
 import { ChannelService, FsService, QueryService, WorkspaceService, type FsServiceError, type QueryPageError } from '@salesforce/vscode-services/v2';
-import { decodeJSON, decodePage, DecoderSettings } from '../decoderConsumer/consumer.js';
+import { decodeJSON, RecordSchema, DecoderSettings } from '../decoderConsumer/consumer.js';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import type * as Stream from 'effect/Stream';
 import type * as Scope from 'effect/Scope';
+import type * as Schema from 'effect/Schema';
 import type { PromptService, UserCancellationError } from '@salesforce/vscode-services/v2';
 import { progressValue } from '../decoderConsumer/consumer.js';
 
@@ -30,10 +31,9 @@ export const dispose = () => runtime.dispose();
 
 export const callerDecodingTypes = (fs: FsService['Service'], query: QueryService['Service']) => {
   const json: Effect.Effect<Effect.Success<ReturnType<typeof decodeJSON>>, FsServiceError, DecoderSettings> = fs.readJSON('/caller.json', decodeJSON);
-  const acquisition = query.query({ soql: 'SELECT Id FROM User' }, decodePage);
+  const acquisition = query.query({ soql: 'SELECT Id FROM User' }, RecordSchema);
   const records = acquisition.pipe(Effect.map(result => {
-    type Record = NonNullable<Effect.Success<ReturnType<typeof decodePage>>['records']>[number];
-    const stream: Stream.Stream<Record, QueryPageError | Effect.Error<ReturnType<typeof decodePage>>, DecoderSettings> = result.records;
+    const stream: Stream.Stream<Schema.Schema.Type<typeof RecordSchema>, QueryPageError> = result.records;
     return stream;
   }));
   return { json, records };

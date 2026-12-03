@@ -4,8 +4,9 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { QueryPageSchema } from '@salesforce/apex-node/effect';
 import type { Connection } from '@salesforce/core';
-import { FieldError, SoqlError, type QueryOptions, type QueryPage } from '@salesforce/vscode-services/v2';
+import { FieldError, SoqlError, type QueryOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -50,10 +51,14 @@ const refineError = (soql: string, error: unknown) => {
       : error;
 };
 /** Runs against the captured SDK Connection; the optional page runner owns lazy query work. */
-export const executeQuery = <Record, DecodeError, DecodeServices, GuardError = never, GuardServices = never>(
+export const executeQuery = <
+  S extends Schema.ConstraintDecoder<unknown, never>,
+  GuardError = never,
+  GuardServices = never
+>(
   connection: Connection,
   options: QueryOptions,
-  decodePage: (input: unknown) => Effect.Effect<QueryPage<Record>, DecodeError, DecodeServices>,
+  recordSchema: S,
   runPage: <A, E, R>(page: Effect.Effect<A, E, R>) => Effect.Effect<A, E | GuardError, R | GuardServices> = page => page
 ) => {
   const api = options.tooling ? connection.tooling : connection;
@@ -65,23 +70,23 @@ export const executeQuery = <Record, DecodeError, DecodeServices, GuardError = n
         const refined = refineError(options.soql, error.cause);
         return Effect.fail(Schema.is(SoqlError)(refined) || Schema.is(FieldError)(refined) ? refined : error);
       }),
-      Effect.flatMap(decodePage),
+      Effect.flatMap(Schema.decodeUnknownEffect(QueryPageSchema(recordSchema))),
       runPage
     );
   return fetchPage().pipe(
     Effect.map(first => ({
       totalSize: first.totalSize,
-      records: Stream.fromIterable(first.records ?? []).pipe(
+      records: Stream.fromIterable(first.records).pipe(
         Stream.concat(
-          first.done !== false || !first.nextRecordsUrl
+          first.done || !first.nextRecordsUrl
             ? Stream.empty
             : Stream.paginate(first.nextRecordsUrl, next =>
                 fetchPage(next).pipe(
                   Effect.map(
                     page =>
                       [
-                        page.records ?? [],
-                        page.done === false && page.nextRecordsUrl ? Option.some(page.nextRecordsUrl) : Option.none()
+                        page.records,
+                        !page.done && page.nextRecordsUrl ? Option.some(page.nextRecordsUrl) : Option.none()
                       ] as const
                   )
                 )

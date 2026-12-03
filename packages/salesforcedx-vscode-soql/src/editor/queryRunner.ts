@@ -8,7 +8,6 @@
 import type { QueryResult } from '../types';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
-import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { JsonObject } from '../json';
 import { prepareQuery } from '../prepareQuery';
@@ -17,16 +16,7 @@ export const runQuery = Effect.fn('runQuery')(function* (queryText: string, opti
   const maxRows = options?.maxRows ?? 50_000;
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const queryResult = yield* api.v2.services.QueryService.use(service =>
-    service.query(prepareQuery(queryText), input =>
-      Schema.decodeUnknownEffect(
-        Schema.Struct({
-          totalSize: Schema.Number,
-          records: Schema.Array(JsonObject),
-          done: Schema.optional(Schema.Boolean),
-          nextRecordsUrl: Schema.optional(Schema.String)
-        })
-      )(input)
-    )
+    service.query(prepareQuery(queryText), JsonObject)
   );
   const records = yield* Stream.take(queryResult.records, maxRows).pipe(Stream.runCollect);
   return {

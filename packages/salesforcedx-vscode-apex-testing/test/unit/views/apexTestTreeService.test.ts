@@ -68,7 +68,6 @@ import {
   SettingsService,
   TargetOrgRef,
   type QueryOptions,
-  type QueryPage,
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import { nls } from '../../../src/messages';
@@ -138,9 +137,11 @@ const serviceLayers = (fsService: FsService['Service'] = defaultFsService) =>
     Layer.succeed(SettingsService, mockSettingsService as unknown as SettingsService['Service']),
     Layer.succeed(ConnectionService, mockConnectionService as unknown as ConnectionService['Service']),
     Layer.succeed(QueryService, {
-      query: <A, E, R>(_options: QueryOptions, decodePage: (input: unknown) => Effect.Effect<QueryPage<A>, E, R>) =>
+      query: <S extends Schema.ConstraintDecoder<unknown, never>>(_options: QueryOptions, recordSchema: S) =>
         queryImpl().pipe(
-          Effect.flatMap(decodePage),
+          Effect.flatMap(
+            Schema.decodeUnknownEffect(Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(recordSchema) }))
+          ),
           Effect.map(page => ({ totalSize: page.totalSize, records: Stream.fromIterable(page.records ?? []) }))
         )
     } as unknown as QueryService['Service']),

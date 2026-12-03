@@ -744,7 +744,7 @@ describe('DataQuery Pure Functions', () => {
   describe('runSoqlQuery ALL ROWS handling', () => {
     const makeApiMock = () => {
       const connection = {};
-      const query = vi.fn((_options: unknown, _decodePage: unknown) =>
+      const query = vi.fn((_options: unknown, _recordSchema: unknown) =>
         Effect.succeed({ records: Stream.empty, totalSize: 0 })
       );
       const queryService = { query } as unknown as QueryService['Service'];

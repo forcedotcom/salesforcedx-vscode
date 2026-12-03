@@ -13,7 +13,7 @@ import * as Fiber from 'effect/Fiber';
 import * as Stream from 'effect/Stream';
 import * as TestClock from 'effect/testing/TestClock';
 import * as vscode from 'vscode';
-import { decodePackageInstallPage, packageInstallCommand } from '../../../src/commands/packageInstall';
+import { PackageInstallRequestRow, packageInstallCommand } from '../../../src/commands/packageInstall';
 import { nls } from '../../../src/messages';
 import {
   ConnectionService,
@@ -75,11 +75,11 @@ describe('packageInstallCommand package ID validation', () => {
   });
 
   it('decodes a successful install row with nullable Errors', async () => {
-    const page = await Effect.runPromise(
-      decodePackageInstallPage({ totalSize: 1, records: [{ Id: '0Hf000000000001', Status: 'SUCCESS', Errors: null }] })
+    const row = await Effect.runPromise(
+      Schema.decodeUnknownEffect(PackageInstallRequestRow)({ Id: '0Hf000000000001', Status: 'SUCCESS', Errors: null })
     );
 
-    expect(page.records[0].Errors).toBeNull();
+    expect(row.Errors).toBeNull();
   });
 
   it('accepts valid package IDs and empty input and rejects malformed IDs', async () => {

@@ -139,13 +139,7 @@ export {
   type MetadataDescribeReadError,
   type MetadataListReadError
 } from './metadataDescribeService.js';
-export {
-  QueryService,
-  type QueryOptions,
-  type QueryPage,
-  type QueryPageError,
-  type QueryServiceResult
-} from './queryService.js';
+export { QueryService, type QueryOptions, type QueryPageError, type QueryServiceResult } from './queryService.js';
 export {
   TransmogrifierService,
   type DescribeSObjectResult,

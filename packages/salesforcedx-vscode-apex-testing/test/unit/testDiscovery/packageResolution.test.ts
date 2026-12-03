@@ -9,6 +9,7 @@ import type { Mock as VitestMock } from 'vitest';
 import type { ResolvedPackageInfo } from '../../../src/testDiscovery/schemas';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -18,7 +19,6 @@ import {
   TargetOrgRef,
   type DefaultOrgInfo,
   type QueryOptions,
-  type QueryPage,
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import { PackageResolutionService } from '../../../src/testDiscovery/packageResolution';
@@ -43,16 +43,18 @@ describe('PackageResolutionService', () => {
       v2: { services: { QueryService, TargetOrgRef } }
     } as unknown as SalesforceVSCodeServicesApiV2;
     const queryService = {
-      query: <A, E, R>(options: QueryOptions, decodePage: (input: unknown) => Effect.Effect<QueryPage<A>, E, R>) =>
+      query: <S extends Schema.ConstraintDecoder<unknown, never>>(options: QueryOptions, recordSchema: S) =>
         Effect.tryPromise({
           try: () => mockToolingQuery(options.soql) as Promise<{ records?: unknown[]; totalSize?: number }>,
           catch: (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
         }).pipe(
           Effect.flatMap(result =>
-            decodePage({
-              totalSize: result.totalSize ?? result.records?.length ?? 0,
-              records: result.records ?? []
-            })
+            Schema.decodeUnknownEffect(
+              Schema.Struct({
+                totalSize: Schema.Number,
+                records: Schema.Array(recordSchema)
+              })
+            )({ totalSize: result.totalSize ?? result.records?.length ?? 0, records: result.records ?? [] })
           ),
           Effect.map(page => ({ totalSize: page.totalSize, records: Stream.fromIterable(page.records ?? []) }))
         )

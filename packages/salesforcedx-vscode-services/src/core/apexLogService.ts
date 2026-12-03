@@ -15,7 +15,6 @@ import {
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { isString } from 'effect/Predicate';
-import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { unknownToErrorCause } from './shared.js';
 
@@ -37,14 +36,6 @@ const buildListLogsQuery = (limit: number, options?: ListLogsOptions): string =>
   const rowLimit = options?.noLimit ? '' : ` LIMIT ${limit}`;
   return `${BASE_SELECT}${conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''} ORDER BY StartTime DESC${rowLimit}`;
 };
-const decodePage = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    totalSize: Schema.Number,
-    done: Schema.optional(Schema.Boolean),
-    nextRecordsUrl: Schema.optional(Schema.String),
-    records: ApexLogListItem.pipe(Schema.Array, Schema.optional)
-  })
-);
 export const ApexLogServiceLayer = Layer.effect(
   ApexLogService,
   Effect.gen(function* () {
@@ -53,7 +44,7 @@ export const ApexLogServiceLayer = Layer.effect(
     return ApexLogService.of({
       listLogs: Effect.fn('ApexLogService.listLogs')((limit = 25, options?: ListLogsOptions) =>
         query
-          .query({ soql: buildListLogsQuery(limit, options), tooling: true }, decodePage)
+          .query({ soql: buildListLogsQuery(limit, options), tooling: true }, ApexLogListItem)
           .pipe(Effect.flatMap(result => Stream.runCollect(result.records)))
       ),
       getLogBody: Effect.fn('ApexLogService.getLogBody')((logId: string) =>

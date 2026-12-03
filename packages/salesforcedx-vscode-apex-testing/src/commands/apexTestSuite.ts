@@ -38,23 +38,9 @@ const toolingRecords = <A, I>(soql: string, schema: Schema.Codec<A, I>) =>
   Effect.gen(function* () {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const query = yield* api.v2.services.QueryService.use(service =>
-      service.query({ soql, tooling: true }, input =>
-        Schema.decodeUnknownEffect(
-          Schema.Struct({
-            totalSize: Schema.Number,
-            done: Schema.optional(Schema.Boolean),
-            nextRecordsUrl: Schema.optional(Schema.String),
-            records: Schema.Unknown.pipe(Schema.Array, Schema.optional)
-          })
-        )(input).pipe(
-          Effect.map(page => ({
-            ...page,
-            records: (page.records ?? []).flatMap(row => Option.toArray(Schema.decodeUnknownOption(schema)(row)))
-          }))
-        )
-      )
+      service.query({ soql, tooling: true }, Schema.Unknown)
     );
-    return yield* Stream.runCollect(query.records);
+    return yield* query.records.pipe(Stream.filterMap(Schema.decodeUnknownResult(schema)), Stream.runCollect);
   });
 
 class SuiteMembershipDeleteError extends Schema.TaggedError<SuiteMembershipDeleteError>()(

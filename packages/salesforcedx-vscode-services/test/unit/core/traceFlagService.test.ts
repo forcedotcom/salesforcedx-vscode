@@ -88,7 +88,7 @@ beforeEach(() => {
   toolingDelete.mockImplementation(async (_type, id) => ({ success: true, id, errors: [] }));
 });
 afterEach(() => vi.restoreAllMocks());
-const query: QueryService['Service']['query'] = (options, decodePage) => {
+const query: QueryService['Service']['query'] = (options, recordSchema) => {
   queries.push(options);
   if (queryDefect) return Effect.die(queryDefect);
   return Effect.tryPromise(() =>
@@ -102,8 +102,8 @@ const query: QueryService['Service']['query'] = (options, decodePage) => {
               : nameRows
         )
   ).pipe(
-    Effect.flatMap(records => decodePage({ totalSize: records.length, records, done: true })),
-    Effect.map(page => ({ totalSize: page.totalSize, records: Stream.fromIterable(page.records ?? []) }))
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(recordSchema))),
+    Effect.map(records => ({ totalSize: records.length, records: Stream.fromIterable(records) }))
   );
 };
 const fixture = async () => {

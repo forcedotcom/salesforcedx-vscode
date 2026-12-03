@@ -402,16 +402,14 @@ try {
       );
       const { observed: catalog } = await import(pathToFileURL(catalogOutfile).href);
       assert.deepEqual(catalog.callerDecoding, {
-        firstPageLabels: ['first:First', 'first:Second'],
-        subsequentLabels: ['second:Third', 'third:Third'],
-        initialSpan: 'QueryService.query',
-        laterSpan: 'packed.records',
-        typedErrorIdentity: true,
+        firstPageNames: ['First', 'Second'],
+        subsequentNames: ['Third', 'Third'],
+        foreignSchemaMatchesLocal: true,
         schemaErrorPath: true,
-        finalizedOnInterrupt: true
+        malformedPagesRejected: true
       });
       console.log(
-        `PASS independent Effect 4 installations/${platform}-target bundles: caller JSON/page decoding, A/E/R, schema paths, lazy replay, tracing and cancellation`
+        `PASS independent Effect 4 installations/${platform}-target bundles: foreign record schemas match local records, canonical page rejection, schema paths and lazy replay; JSON callbacks retain A/E/R`
       );
       assert.equal(catalog.backend, platform === 'browser' ? 'memfs' : 'node');
       assert.equal(catalog.nativeConnection, true);

@@ -6,7 +6,7 @@
  */
 import * as Effect from 'effect/Effect';
 import { FsService, QueryService } from '@salesforce/vscode-services/v2';
-import { decodeJSON, decodePage } from '../decoderConsumer/consumer.js';
+import { decodeJSON, RecordSchema } from '../decoderConsumer/consumer.js';
 import * as Schema from 'effect/Schema';
 import type * as Stream from 'effect/Stream';
 import type { PromptService } from '@salesforce/vscode-services/v2';
@@ -23,17 +23,15 @@ export const decoderTypeNegatives = (fs: FsService['Service'], query: QueryServi
   const missingJSONContext: Effect.Effect<unknown, unknown> = fs.readJSON('/caller.json', decodeJSON);
   // @ts-expect-error Schemas cannot cross the provider boundary; callers create their decoder.
   const invalidJSON = fs.readJSON('/caller.json', Schema.Unknown);
-  // @ts-expect-error Whole-page decoder callbacks replace record Schema arguments.
-  const invalidQuery = query.query({ soql: 'SELECT Id FROM User' }, Schema.Unknown);
-  const acquisition = query.query({ soql: 'SELECT Id FROM User' }, decodePage);
-  // @ts-expect-error Acquisition executes the first caller decoder with its services.
-  const missingQueryContext: Effect.Effect<unknown, unknown> = acquisition;
-  const records = acquisition.pipe(Effect.map(result => {
-    // @ts-expect-error Later-page decoding retains the caller's services too.
-    const missingStreamContext: Stream.Stream<unknown, unknown> = result.records;
-    return missingStreamContext;
+  // @ts-expect-error Queries accept a record schema, not a whole-page callback.
+  const invalidQuery = query.query({ soql: 'SELECT Id FROM User' }, decodeJSON);
+  const acquisition: Effect.Effect<unknown, unknown> = query.query({ soql: 'SELECT Id FROM User' }, RecordSchema);
+  const recordQuery = query.query({ soql: 'SELECT Id FROM User' }, RecordSchema);
+  const records = recordQuery.pipe(Effect.map(result => {
+    const stream: Stream.Stream<unknown, unknown> = result.records;
+    return stream;
   }));
-  return { missingJSONContext, invalidJSON, invalidQuery, missingQueryContext, records };
+  return { missingJSONContext, invalidJSON, invalidQuery, acquisition, records };
 };
 
 export const promptRequirementNegative = (prompt: PromptService['Service']) => {

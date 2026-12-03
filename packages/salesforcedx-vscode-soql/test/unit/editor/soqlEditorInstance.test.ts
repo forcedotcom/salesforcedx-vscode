@@ -32,7 +32,7 @@ describe('SOQL Builder Run Query', () => {
   it('sends prepared SOQL while leaving header comments in the document', async () => {
     const text = '// header\nSELECT Id FROM Account;';
     const document = { getText: vi.fn(() => text) } as unknown as vscode.TextDocument;
-    const query = vi.fn((_options: unknown, _decodePage: unknown) =>
+    const query = vi.fn((_options: unknown, _recordSchema: unknown) =>
       Effect.succeed({ totalSize: 0, records: Stream.empty })
     );
     const servicesApi = {

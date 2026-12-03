@@ -13,7 +13,7 @@ import { runQuery } from '../../../src/editor/queryRunner';
 
 describe('runQuery ALL ROWS handling', () => {
   const run = (queryText: string) => {
-    const query = vi.fn((_options: unknown, _decodePage: unknown) =>
+    const query = vi.fn((_options: unknown, _recordSchema: unknown) =>
       Effect.succeed({ records: Stream.empty, totalSize: 0 })
     );
     return Effect.runPromise(

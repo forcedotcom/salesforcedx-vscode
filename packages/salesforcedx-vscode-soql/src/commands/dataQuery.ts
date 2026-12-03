@@ -11,7 +11,6 @@ import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { isBoolean, isDate, isNull, isNullish, isNumber, isObject, isUndefined } from 'effect/Predicate';
-import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { Utils } from 'vscode-uri';
 import { SFDX_CORE_SECTION, SOQL_CONFIGURATION_NAME } from '../constants';
@@ -54,16 +53,7 @@ export const runSoqlQuery = Effect.fn('runSoqlQuery')(function* (
 
   return yield* Effect.gen(function* () {
     const queryResult = yield* api.v2.services.QueryService.use(service =>
-      service.query({ ...query, tooling: useTooling }, input =>
-        Schema.decodeUnknownEffect(
-          Schema.Struct({
-            totalSize: Schema.Number,
-            records: Schema.Array(JsonObject),
-            done: Schema.optional(Schema.Boolean),
-            nextRecordsUrl: Schema.optional(Schema.String)
-          })
-        )(input)
-      )
+      service.query({ ...query, tooling: useTooling }, JsonObject)
     );
     return yield* Stream.take(queryResult.records, maxRows).pipe(
       Stream.runCollect,

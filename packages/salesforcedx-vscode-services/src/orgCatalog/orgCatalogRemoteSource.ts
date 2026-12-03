@@ -64,17 +64,10 @@ const makeOrgCatalogRemoteSource = Effect.gen(function* () {
           tooling: true,
           orgId
         },
-        Schema.decodeUnknownEffect(
-          Schema.Struct({
-            totalSize: Schema.Number,
-            records: Schema.Array(
-              Schema.Struct({
-                Body: Schema.String.pipe(Schema.NullOr, Schema.optional),
-                LastModifiedDate: Schema.String.pipe(Schema.NullOr, Schema.optional)
-              })
-            )
-          })
-        )
+        Schema.Struct({
+          Body: Schema.String.pipe(Schema.NullOr, Schema.optional),
+          LastModifiedDate: Schema.String.pipe(Schema.NullOr, Schema.optional)
+        })
       )
       .pipe(
         Effect.flatMap(({ records }) => Stream.runCollect(records)),

@@ -92,16 +92,10 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
           )
         )
       : Effect.flatMap(api.v2.services.QueryService, queryService =>
-          queryService
-            .query({ soql: SESSION_SOQL, tooling: true }, input =>
-              Schema.decodeUnknownEffect(
-                Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(SessionRow) })
-              )(input)
-            )
-            .pipe(
-              Effect.flatMap(({ records }) => Stream.runCollect(records)),
-              Effect.mapError(queryError)
-            )
+          queryService.query({ soql: SESSION_SOQL, tooling: true }, SessionRow).pipe(
+            Effect.flatMap(({ records }) => Stream.runCollect(records)),
+            Effect.mapError(queryError)
+          )
         );
 
   yield* Effect.all({

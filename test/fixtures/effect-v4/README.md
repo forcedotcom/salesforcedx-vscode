@@ -51,17 +51,18 @@ remain canonical; neither public endpoint constructs a live graph.
 
 Two independent physical Effect 4.1.4 copies are installed in the packed fixture.
 The foundation gate verifies that V4 can decode a schema created by the other copy.
-V2 query/JSON APIs still accept caller-owned decoder functions so whole-page
-decoding, nested issue paths, transforms, typed errors, and caller requirements
-remain under the caller's control. JSON wraps only typed decoder failures in its
-existing filesystem error contract.
+V2 queries accept context-free record schemas. The provider validates the canonical
+envelope and decodes each page, including with a foreign same-version V4 schema.
+JSON retains caller-owned decoder functions, wrapping only typed decoder failures
+in its existing filesystem error contract.
 
 The foundation gate also installs `decoderConsumer` independently and verifies
 different physical paths and live Schema modules. Consumer/provider Node and
 browser-target bundles are built separately. The real Fs/Query graph exercises
-branded/transformed values, required services, typed errors, defects, full-page
-schema paths, acquisition timing, lazy replay, tracing and interruption finalizers.
-Raw foreign-schema decoding is a positive control for V4 copy portability. Browser bundles
+foreign branded record schemas, canonical envelope rejection, full-page schema paths,
+acquisition timing and lazy replay. JSON also exercises transforms, required services,
+typed errors, defects and tracing. Raw foreign-schema decoding is a positive control
+for V4 copy portability. Browser bundles
 execute under Node/jsdom, not VS Code E2E; the harness restores browser-installed
 globals and retains Node's real process for nonzero failure status.
 

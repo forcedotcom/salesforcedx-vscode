@@ -9,6 +9,7 @@ import type { Connection } from '@salesforce/core';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import { breakpointUtil } from '@salesforce/salesforcedx-apex-replay-debugger';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import * as Layer from 'effect/Layer';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as Stream from 'effect/Stream';
@@ -22,7 +23,6 @@ import {
   TargetOrgRef,
   type DefaultOrgInfoSchema,
   type QueryOptions,
-  type QueryPage,
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
@@ -50,7 +50,7 @@ describe('checkpoint upload Effects', () => {
   const getConnection = vi.fn<ConnectionService['Service']['getConnection']>();
   let targetOrgRef: SubscriptionRef.SubscriptionRef<typeof DefaultOrgInfoSchema.Type>;
   const queryService = {
-    query: <A, E, R>(options: QueryOptions, decodePage: (input: unknown) => Effect.Effect<QueryPage<A>, E, R>) =>
+    query: <S extends Schema.ConstraintDecoder<unknown, never>>(options: QueryOptions, recordSchema: S) =>
       Effect.tryPromise({
         try: () => query(options),
         catch: error =>
@@ -61,7 +61,9 @@ describe('checkpoint upload Effects', () => {
             statusCode: 500
           })
       }).pipe(
-        Effect.flatMap(decodePage),
+        Effect.flatMap(
+          Schema.decodeUnknownEffect(Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(recordSchema) }))
+        ),
         Effect.map(page => ({ totalSize: page.totalSize, records: Stream.fromIterable(page.records ?? []) }))
       )
   } as unknown as QueryService['Service'];

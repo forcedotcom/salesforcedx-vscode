@@ -6,18 +6,14 @@
  */
 
 import type { Mock as VitestMock } from 'vitest';
+import { QueryPageSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { HeapDumpResult } from '@salesforce/salesforcedx-apex-replay-debugger';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
-import {
-  QueryService,
-  type QueryOptions,
-  type QueryPage,
-  type QueryServiceResult,
-  type SalesforceVSCodeServicesApiV2
-} from '@salesforce/vscode-services/v2';
+import { QueryService, type QueryOptions, type SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/v2';
 import { fetchHeapDumpOverlayResults } from '../../../src/services/heapDumpOverlayFetch';
 
 const heapDumpLine = (id: string) => `<TimeInfo>|HEAP_DUMP|[11]|${id}|ClassName1|ns1|11`;
@@ -45,17 +41,10 @@ const provideQuery = (query: VitestMock) =>
       getServicesApi: Effect.succeed({ v2: { services: { QueryService } } } as unknown as SalesforceVSCodeServicesApiV2)
     } as unknown as ExtensionProviderService['Service']),
     Layer.succeed(QueryService, {
-      query: <A, E, R>(
-        options: QueryOptions,
-        decodePage: (input: unknown) => Effect.Effect<QueryPage<A>, E, R>
-      ): Effect.Effect<QueryServiceResult<A, E, R>, unknown, R> =>
-        Effect.tryPromise({
-          try: () => query(options.soql) as Promise<{ totalSize?: number; records: unknown[] }>,
-          catch: (error: unknown) => error
-        }).pipe(
-          Effect.map(page => ({ ...page, totalSize: page.totalSize ?? page.records.length })),
-          Effect.flatMap(decodePage),
-          Effect.map(page => ({ totalSize: page.totalSize, records: Stream.fromIterable(page.records ?? []) }))
+      query: <S extends Schema.ConstraintDecoder<unknown, never>>(options: QueryOptions, recordSchema: S) =>
+        Effect.tryPromise(() => query(options.soql) as Promise<unknown>).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(QueryPageSchema(recordSchema))),
+          Effect.map(page => ({ totalSize: page.totalSize, records: Stream.fromIterable(page.records) }))
         )
     } as unknown as QueryService['Service'])
   );
@@ -76,7 +65,7 @@ describe('fetchHeapDumpOverlayResults', () => {
   });
 
   it('dedups repeated heap-dump ids into one query and preserves the HeapDump payload', async () => {
-    const query = vi.fn().mockResolvedValue({ records: [overlayRecord('id1')] });
+    const query = vi.fn().mockResolvedValue({ totalSize: 1, done: true, records: [overlayRecord('id1')] });
     const log = [heapDumpLine('id1'), heapDumpLine('id1'), heapDumpLine('id1')].join('\n');
 
     const results = await Effect.runPromise(run(query, log));
@@ -95,7 +84,7 @@ describe('fetchHeapDumpOverlayResults', () => {
     const ids = Array.from({ length: 230 }, (_, i) => `id${i}`);
     const query = vi.fn().mockImplementation((soql: string) => {
       const inIds = soql.match(/'([^']+)'/g)!.map(quoted => quoted.slice(1, -1));
-      return Promise.resolve({ records: inIds.map(overlayRecord) });
+      return Promise.resolve({ totalSize: inIds.length, done: true, records: inIds.map(overlayRecord) });
     });
     const log = ids.map(heapDumpLine).join('\n');
 
@@ -107,7 +96,7 @@ describe('fetchHeapDumpOverlayResults', () => {
   });
 
   it('maps an id with no returned record to an error result', async () => {
-    const query = vi.fn().mockResolvedValue({ records: [] });
+    const query = vi.fn().mockResolvedValue({ totalSize: 0, done: true, records: [] });
     const log = heapDumpLine('id1');
 
     const results = await Effect.runPromise(run(query, log));

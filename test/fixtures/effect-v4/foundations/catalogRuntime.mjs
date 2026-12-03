@@ -18,12 +18,10 @@ import { OrgCatalogMessages } from 'salesforcedx-vscode-services/out/src/orgCata
 import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/virtualFsProvider/webFileSystemProvider.js';
 import { ActiveMetadataOperationRef, ComponentSetService, ConnectionService, EditorService, LightningComponentService, MetadataDeleteService, MetadataDeployService, MetadataRetrieveService, OrgId, OrgMetadataCatalogChangePubSub, QueryService, SalesforceId, TargetOrgRef, publicServiceKeys } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Cause from 'effect/Cause';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as PubSub from 'effect/PubSub';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as Scope from 'effect/Scope';
@@ -134,6 +132,7 @@ const retrieveMaxApiVersion = Object.getOwnPropertyDescriptor(Connection.prototy
 Connection.create = options => originalCreate.call(Connection, { ...options, connectionOptions: { version: '67.0' } });
 const callerRequests = [];
 let invalidCallerPage = false;
+let malformedCallerPage;
 Object.defineProperty(Connection.prototype, 'request', { configurable: true, value: function (request) {
   const url = typeof request === 'string' ? request : request.url;
   if (url.includes('TraceFlag')) return Promise.resolve({ totalSize: 1, done: true, records: [{ Id: '7tf000000000001', LogType: 'DEVELOPER_LOG', StartDate: null, ExpirationDate: '2030-01-01T00:00:00.000Z', DebugLevelId: null, DebugLevel: null, TracedEntityId: null }] });
@@ -150,6 +149,7 @@ Object.defineProperty(Connection.prototype, 'request', { configurable: true, val
   if (url.includes('CallerDecoder') || url.includes('/caller-next')) {
     const next = url.includes('/caller-next');
     callerRequests.push(next ? 'next' : 'first');
+    if (malformedCallerPage?.page === (next ? 'next' : 'first')) return Promise.resolve({ totalSize: 3, records: [], ...malformedCallerPage.body });
     return Promise.resolve(next ? { totalSize: 3, done: true, records: [{ Id: '005000000000003', Username: 'Third' }] }
       : { totalSize: 3, done: false, nextRecordsUrl: '/services/data/v67.0/query/caller-next', records: [
         { Id: '005000000000001', Username: 'First' }, { Id: invalidCallerPage ? 'invalid' : '005000000000002', Username: 'Second' }
@@ -233,43 +233,33 @@ try {
     await fs.promises.writeFile(path(Utils.joinPath(bundle, ...file.split('/'))), file);
   const renamed = await run(LightningComponentService.use(service => service.renameBundle({ bundleUri: bundle, oldName: 'oldBundle', newName: 'newBundle', kind: 'lwc' })));
   const renamedFiles = (await fs.promises.readdir(path(renamed), { recursive: true })).map(file => file.replaceAll('\\', '/')).sort();
-  const queryRows = await run(QueryService.use(service => service.query({ soql: 'SELECT Id, Username FROM User', orgId }, Schema.decodeUnknownEffect(Schema.Struct({
-    totalSize: Schema.Number, done: Schema.optional(Schema.Boolean), nextRecordsUrl: Schema.optional(Schema.String),
-    records: Schema.optional(Schema.Array(Schema.Struct({ Id: SalesforceId, Username: Schema.String })))
-  })))).pipe(Effect.flatMap(result => Stream.runCollect(result.records))));
-  const callerQuery = decode => QueryService.use(service => service.query({ soql: 'SELECT Id, Username FROM CallerDecoder', orgId }, decode));
-  const first = await run(callerQuery(caller.decodePage).pipe(Effect.provideService(caller.DecoderSettings, { prefix: 'first:' })));
+  const queryRows = await run(QueryService.use(service => service.query({ soql: 'SELECT Id, Username FROM User', orgId }, Schema.Struct({ Id: SalesforceId, Username: Schema.String }))).pipe(Effect.flatMap(result => Stream.runCollect(result.records))));
+  const callerQuery = schema => QueryService.use(service => service.query({ soql: 'SELECT Id, Username FROM CallerDecoder', orgId }, schema));
+  const first = await run(callerQuery(caller.RecordSchema));
   if (callerRequests.join(',') !== 'first') throw new Error('Query fetched a later page during acquisition');
-  const firstRows = await run(first.records.pipe(Stream.take(2), Stream.runCollect, Effect.provideService(caller.DecoderSettings, { prefix: 'unused:' })));
+  const firstRows = await run(first.records.pipe(Stream.take(2), Stream.runCollect));
   if (callerRequests.join(',') !== 'first') throw new Error('Early stream termination fetched an unnecessary later page');
   const collections = [];
-  for (const prefix of ['second:', 'third:']) collections.push(await run(first.records.pipe(Stream.runCollect,
-    Effect.provideService(caller.DecoderSettings, { prefix }), Effect.withSpan('packed.records'))));
+  for (const _ of [1, 2]) collections.push(await run(first.records.pipe(Stream.runCollect)));
   if (callerRequests.join(',') !== 'first,next,next') throw new Error('Recollection did not replay the first page and independently fetch subsequent pages');
-  const rejection = await run(callerQuery(caller.rejectPage).pipe(Effect.flip));
+  const localRows = await run(callerQuery(Schema.Struct({ Id: SalesforceId, Username: Schema.String })).pipe(Effect.flatMap(result => Stream.runCollect(result.records))));
   invalidCallerPage = true;
-  let callerSchemaError;
-  const schemaError = await run(callerQuery(input => caller.decodePage(input).pipe(Effect.tapError(error => Effect.sync(() => { callerSchemaError = error; })))).pipe(
-    Effect.provideService(caller.DecoderSettings, { prefix: 'unused:' }), Effect.flip
-  ));
+  const schemaError = await run(callerQuery(caller.RecordSchema).pipe(Effect.flip));
   invalidCallerPage = false;
-  let notifyDecoderStarted;
-  const started = new Promise(resolve => { notifyDecoderStarted = resolve; });
-  const controller = new AbortController();
-  let finalized = false;
-  const operation = Effect.runPromiseExit(callerQuery(caller.suspendedDecoder(() => notifyDecoderStarted(), () => { finalized = true; })).pipe(
-    Effect.provide(owner.v2.services.prebuiltServicesLayer)
-  ), { signal: controller.signal });
-  await started;
-  controller.abort();
-  const interrupted = await operation;
+  const malformedErrors = [];
+  for (const page of ['first', 'next']) {
+    for (const body of [{ done: false }, { done: true, nextRecordsUrl: '/must-not-fetch' }]) {
+      malformedCallerPage = { page, body };
+      malformedErrors.push(await run(callerQuery(caller.RecordSchema).pipe(Effect.flatMap(result => Stream.runCollect(result.records)), Effect.flip)));
+    }
+  }
+  malformedCallerPage = undefined;
   const callerDecoding = {
-    firstPageLabels: firstRows.map(row => row.label),
-    subsequentLabels: collections.map(rows => rows.at(-1).label),
-    initialSpan: Option.getOrUndefined(firstRows[0].parentSpan), laterSpan: Option.getOrUndefined(collections[0].at(-1).parentSpan),
-    typedErrorIdentity: rejection === caller.rejection,
-    schemaErrorPath: schemaError === callerSchemaError && schemaError._tag === 'SchemaError' && /records.*1.*Id/s.test(schemaError.message),
-    finalizedOnInterrupt: finalized && Exit.isFailure(interrupted) && Cause.hasInterrupts(interrupted.cause)
+    firstPageNames: firstRows.map(row => row.Username),
+    subsequentNames: collections.map(rows => rows.at(-1).Username),
+    foreignSchemaMatchesLocal: JSON.stringify(collections[0]) === JSON.stringify(localRows),
+    schemaErrorPath: schemaError._tag === 'SchemaError' && /records.*1.*Id/s.test(schemaError.message),
+    malformedPagesRejected: malformedErrors.length === 4 && malformedErrors.every(error => error._tag === 'SchemaError')
   };
   const legacy = await owner.host.getConnection(undefined, new AbortController().signal);
   const editor = await run(EditorService);

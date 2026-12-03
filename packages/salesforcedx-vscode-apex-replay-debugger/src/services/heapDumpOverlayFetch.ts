@@ -39,7 +39,7 @@ const runOverlayQuery = Effect.fn('heapDumpOverlayFetch.runOverlayQuery')(functi
           .join(',')})`,
         tooling: true
       },
-      input => S.decodeUnknownEffect(S.Struct({ totalSize: S.Number, records: S.Array(OverlayRow) }))(input)
+      OverlayRow
     )
   );
   const records = yield* Stream.runCollect(queryResult.records);

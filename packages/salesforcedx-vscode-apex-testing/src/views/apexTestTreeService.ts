@@ -1081,18 +1081,10 @@ const makeApexTestTreeService = Effect.gen(function* () {
                   .join(',')})`,
                 tooling: true
               },
-              input =>
-                Schema.decodeUnknownEffect(
-                  Schema.Struct({
-                    totalSize: Schema.Number,
-                    records: Schema.Array(
-                      Schema.Struct({
-                        Name: Schema.String,
-                        NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
-                      })
-                    )
-                  })
-                )(input)
+              Schema.Struct({
+                Name: Schema.String,
+                NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
+              })
             )
           ).pipe(
             Effect.flatMap(queryResult => Stream.runCollect(queryResult.records)),

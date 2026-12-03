@@ -107,11 +107,7 @@ const gatherOrgInfo = Effect.fn('gatherOrgInfo')(
 
     const sourceMemberCount = orgInfo.tracksSource
       ? yield* api.v2.services.QueryService.use(service =>
-          service.query({ soql: 'SELECT COUNT() FROM SourceMember', tooling: true }, input =>
-            Schema.decodeUnknownEffect(
-              Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(Schema.Unknown) })
-            )(input)
-          )
+          service.query({ soql: 'SELECT COUNT() FROM SourceMember', tooling: true }, Schema.Unknown)
         ).pipe(
           Effect.map(({ totalSize }) => totalSize),
           Effect.orElseSucceed(() => 'query failed')

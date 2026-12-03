@@ -141,9 +141,7 @@ const makeOrgMetadataCatalog = Effect.gen(function* () {
           tooling: true,
           orgId
         },
-        Schema.decodeUnknownEffect(
-          Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(Schema.Struct({ Id: Schema.String })) })
-        )
+        Schema.Struct({ Id: Schema.String })
       )
       .pipe(
         Effect.map(result => result.totalSize > 0),

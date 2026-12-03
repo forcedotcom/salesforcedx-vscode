@@ -75,19 +75,7 @@ export const TraceFlagServiceLayer = Layer.effect(
     );
     yield* Deferred.await(ready);
     const queryRows = <A, I>(soql: string, schema: Schema.Codec<A, I>, tooling = true) =>
-      query
-        .query(
-          { soql, tooling },
-          Schema.decodeUnknownEffect(
-            Schema.Struct({
-              totalSize: Schema.Number,
-              done: Schema.optional(Schema.Boolean),
-              nextRecordsUrl: Schema.optional(Schema.String),
-              records: schema.pipe(Schema.Array, Schema.optional)
-            })
-          )
-        )
-        .pipe(Effect.flatMap(result => Stream.runCollect(result.records)));
+      query.query({ soql, tooling }, schema).pipe(Effect.flatMap(result => Stream.runCollect(result.records)));
     const getTraceFlags = Effect.fn('TraceFlagService.getTraceFlags')(function* () {
       const records = yield* connections.getConnection().pipe(
         Effect.flatMap(apex.getTraceFlags),

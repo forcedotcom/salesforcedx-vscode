@@ -133,14 +133,7 @@ const queryIdentity = Effect.fnUntraced(function* (key: IdentityKey) {
   return yield* executeQuery(
     key.connection,
     { soql: `SELECT Id, Username FROM User WHERE Username = '${key.username}'` },
-    Schema.decodeUnknownEffect(
-      Schema.Struct({
-        totalSize: Schema.Number,
-        done: Schema.optional(Schema.Boolean),
-        nextRecordsUrl: Schema.optional(Schema.String),
-        records: Schema.Struct({ Id: Schema.String, Username: Schema.String }).pipe(Schema.Array, Schema.optional)
-      })
-    )
+    Schema.Struct({ Id: Schema.String, Username: Schema.String })
   ).pipe(
     Effect.flatMap(result => Stream.runCollect(result.records)),
     Effect.map(records =>

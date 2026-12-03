@@ -116,15 +116,8 @@ const enriched = TargetOrgRef.pipe(
     )
   )
 );
-const AccountPage = Schema.Struct({
-  totalSize: Schema.Number,
-  done: Schema.optional(Schema.Boolean),
-  nextRecordsUrl: Schema.optional(Schema.String),
-  records: Schema.optional(Schema.Array(Schema.Struct({ Name: Schema.String })))
-});
-const queryRecords = QueryService.use(service =>
-  service.query({ soql: 'SELECT Name FROM Account' }, Schema.decodeUnknownEffect(AccountPage))
-);
+const AccountRecord = Schema.Struct({ Name: Schema.String });
+const queryRecords = QueryService.use(service => service.query({ soql: 'SELECT Name FROM Account' }, AccountRecord));
 const installQueryResponses = (blockNext = false) => {
   const requests: string[] = [];
   const nextStarted = Promise.withResolvers<void>();
@@ -773,107 +766,28 @@ it('continues reading the captured connection after the configured default org c
   }
 });
 
-class QueryDecodePrefix extends Context.Service<QueryDecodePrefix, { readonly prefix: string }>()(
-  'test/QueryDecodePrefix'
-) {}
-
-it('keeps caller decoder requirements on acquisition and lazy streams without capturing the first context', async () => {
+it('accepts a record schema without adding caller services and replays lazy pages', async () => {
   const response = installQueryResponses();
   const runtime = await startQuery();
-  const decode = vi.fn((input: unknown) =>
-    Schema.decodeUnknownEffect(AccountPage)(input).pipe(
-      Effect.flatMap(page =>
-        QueryDecodePrefix.pipe(
-          Effect.map(({ prefix }) => ({
-            ...page,
-            records: page.records?.map(record => ({ Name: `${prefix}${record.Name}` }))
-          }))
-        )
-      )
-    )
-  );
-  const program = QueryService.use(service => service.query({ soql: 'SELECT Name FROM Account' }, decode));
-  expectTypeOf<Effect.Services<typeof program>>().toEqualTypeOf<QueryService | QueryDecodePrefix>();
+  const program = QueryService.use(service => service.query({ soql: 'SELECT Name FROM Account' }, AccountRecord));
+  expectTypeOf<Effect.Services<typeof program>>().toEqualTypeOf<QueryService>();
   try {
-    expect(decode).not.toHaveBeenCalled();
-    const result = await runtime.runPromise(
-      program.pipe(Effect.provideService(QueryDecodePrefix, { prefix: 'first:' }))
-    );
-    expectTypeOf<Stream.Services<typeof result.records>>().toEqualTypeOf<QueryDecodePrefix>();
-    expect(decode).toHaveBeenCalledTimes(1);
+    const result = await runtime.runPromise(program);
+    expectTypeOf<Stream.Services<typeof result.records>>().toEqualTypeOf<never>();
     expect(response.requests).toHaveLength(1);
-    expect(
-      await runtime.runPromise(
-        result.records.pipe(
-          Stream.take(1),
-          Stream.runCollect,
-          Effect.provideService(QueryDecodePrefix, { prefix: 'unused:' })
-        )
-      )
-    ).toEqual([{ Name: 'first:First' }]);
+    expect(await runtime.runPromise(result.records.pipe(Stream.take(1), Stream.runCollect))).toEqual([
+      { Name: 'First' }
+    ]);
     expect(response.requests).toHaveLength(1);
-    for (const prefix of ['second:', 'third:']) {
-      expect(
-        await runtime.runPromise(
-          result.records.pipe(Stream.runCollect, Effect.provideService(QueryDecodePrefix, { prefix }))
-        )
-      ).toEqual([{ Name: 'first:First' }, { Name: 'first:Second' }, { Name: `${prefix}Third` }]);
+    for (const count of [2, 3]) {
+      expect(await runtime.runPromise(result.records.pipe(Stream.runCollect))).toEqual([
+        { Name: 'First' },
+        { Name: 'Second' },
+        { Name: 'Third' }
+      ]);
+      expect(response.requests).toHaveLength(count);
     }
-    expect(response.requests).toHaveLength(3);
-    expect(decode).toHaveBeenCalledTimes(3);
   } finally {
-    response.nextRelease.resolve();
-    await runtime.dispose();
-  }
-});
-
-it('preserves caller decoder error identity instead of refining transport-looking failures', async () => {
-  const response = installQueryResponses();
-  const runtime = await startQuery();
-  const rejection = {
-    _tag: 'UnknownError',
-    cause: { errorCode: 'MALFORMED_QUERY', message: 'Caller rejected the page' }
-  } as const;
-  try {
-    expect(
-      await runtime.runPromise(
-        QueryService.use(service =>
-          service.query({ soql: 'SELECT Name FROM Account' }, () => Effect.fail(rejection))
-        ).pipe(Effect.flip)
-      )
-    ).toBe(rejection);
-  } finally {
-    response.nextRelease.resolve();
-    await runtime.dispose();
-  }
-});
-
-it('waits for a caller decoder finalizer when query acquisition is interrupted', async () => {
-  const response = installQueryResponses();
-  const runtime = await startQuery();
-  const started = Promise.withResolvers<void>();
-  const finalized = vi.fn();
-  const controller = new AbortController();
-  try {
-    const operation = runtime.runPromiseExit(
-      QueryService.use(service =>
-        service.query({ soql: 'SELECT Name FROM Account' }, () =>
-          Effect.sync(() => started.resolve()).pipe(
-            Effect.andThen(Effect.never),
-            Effect.ensuring(Effect.sync(finalized))
-          )
-        )
-      ),
-      { signal: controller.signal }
-    );
-    await started.promise;
-    controller.abort();
-    const exit = await operation;
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) expect(Cause.hasInterrupts(exit.cause)).toBe(true);
-    expect(finalized).toHaveBeenCalledTimes(1);
-  } finally {
-    controller.abort();
     response.nextRelease.resolve();
     await runtime.dispose();
   }

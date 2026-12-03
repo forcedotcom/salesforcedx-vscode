@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { Connection } from '@salesforce/core';
+import { QueryPageSchema } from '@salesforce/apex-node/effect';
 import {
   ApexLogListItem,
   ApexLogService,
@@ -61,9 +62,15 @@ const connection = {
   getApiVersion: () => '68.0',
   request
 } as unknown as Connection;
-const query: QueryService['Service']['query'] = (options, decodePage) => {
+const query: QueryService['Service']['query'] = (options, recordSchema) => {
   queries.push(options);
-  return decodePage({ totalSize: pages.flat().length, records: pages[0], done: pages.length === 1 }).pipe(
+  const decodePage = Schema.decodeUnknownEffect(QueryPageSchema(recordSchema));
+  return decodePage({
+    totalSize: pages.flat().length,
+    records: pages[0],
+    done: pages.length === 1,
+    ...(pages.length > 1 ? { nextRecordsUrl: '/next' } : {})
+  }).pipe(
     Effect.map(first => ({
       totalSize: first.totalSize,
       records: Stream.fromIterable(first.records ?? []).pipe(

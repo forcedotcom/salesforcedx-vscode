@@ -115,10 +115,7 @@ const clearExistingCheckpoints = Effect.fn('clearExistingCheckpoints')(function*
         soql: `SELECT Id FROM ApexExecutionOverlayAction WHERE ScopeId = '${userId}'`,
         tooling: true
       },
-      input =>
-        Schema.decodeUnknownEffect(
-          Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(Schema.Struct({ Id: Schema.String })) })
-        )(input)
+      Schema.Struct({ Id: Schema.String })
     )
   );
   const records = yield* queryResult.records.pipe(Stream.runCollect, mapCheckpointQueryError);

@@ -38,16 +38,11 @@ const PackageInstallErrorMessages = Schema.Struct({ message: Schema.optional(Sch
   Schema.optional
 );
 
-const PackageInstallRequestRow = Schema.Struct({
+export const PackageInstallRequestRow = Schema.Struct({
   Id: Schema.String,
   Status: Schema.optional(Schema.Literals(['IN_PROGRESS', 'SUCCESS', 'ERROR', 'CANCELED', 'UNKNOWN'])),
   Errors: Schema.Struct({ errors: PackageInstallErrorMessages }).pipe(Schema.NullOr, Schema.optional)
 });
-
-export const decodePackageInstallPage = (input: unknown) =>
-  Schema.decodeUnknownEffect(
-    Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(PackageInstallRequestRow) })
-  )(input);
 
 class PackageInstallFailedError extends Schema.TaggedError<PackageInstallFailedError>()('PackageInstallFailedError', {
   message: Schema.String
@@ -100,10 +95,9 @@ const gatherPollChoice = Effect.fn('packageInstall.gatherPollChoice')(function* 
 const verifyPackageAvailable = Effect.fn('packageInstall.verifyPackageAvailable')(function* (packageId: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const result = yield* api.v2.services.QueryService.use(service =>
-    service.query({ soql: `SELECT Id FROM SubscriberPackageVersion WHERE Id ='${packageId}'`, tooling: true }, input =>
-      Schema.decodeUnknownEffect(
-        Schema.Struct({ totalSize: Schema.Number, records: Schema.Array(Schema.Struct({ Id: Schema.String })) })
-      )(input)
+    service.query(
+      { soql: `SELECT Id FROM SubscriberPackageVersion WHERE Id ='${packageId}'`, tooling: true },
+      Schema.Struct({ Id: Schema.String })
     )
   );
   if (result.totalSize === 0) {
@@ -149,7 +143,7 @@ const fetchInstallStatus = Effect.fn('packageInstall.fetchInstallStatus')(functi
   const records = yield* api.v2.services.QueryService.use(service =>
     service.query(
       { soql: `SELECT Id, Status, Errors FROM PackageInstallRequest WHERE Id = '${requestId}'`, tooling: true },
-      decodePackageInstallPage
+      PackageInstallRequestRow
     )
   ).pipe(
     Effect.flatMap(query => Stream.runCollect(query.records)),

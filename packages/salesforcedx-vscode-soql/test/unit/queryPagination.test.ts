@@ -11,11 +11,11 @@ import {
   NotificationModeService,
   PromptService,
   type QueryOptions,
-  type QueryPage,
   QueryService,
   SettingsService
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import type * as Schema from 'effect/Schema';
 import { executeQuery } from 'salesforcedx-vscode-services/src/core/queryExecute';
 import { runSoqlQuery } from '../../src/commands/dataQuery';
 import { runQuery } from '../../src/editor/queryRunner';
@@ -40,9 +40,7 @@ describe.each(['Builder', 'REST command', 'Tooling command'] as const)('%s pagin
       queryMore.mockResolvedValue({
         totalSize: 4,
         records: laterPage === 'malformed' ? [123] : records.slice(2),
-        done: true,
-        // A terminal page must stop even when a cursor is present.
-        nextRecordsUrl: '/must-not-fetch'
+        done: true
       });
     }
     const unusedApi = { query: vi.fn(), queryMore: vi.fn() };
@@ -50,12 +48,9 @@ describe.each(['Builder', 'REST command', 'Tooling command'] as const)('%s pagin
     const connection = (caller === 'Tooling command'
       ? { ...unusedApi, tooling: selectedApi }
       : { ...selectedApi, tooling: unusedApi }) as unknown as Connection;
-    const decodedPages: unknown[] = [];
     const queryService: QueryService['Service'] = {
-      query: <A, E, R>(options: QueryOptions, decodePage: (input: unknown) => Effect.Effect<QueryPage<A>, E, R>) =>
-        executeQuery<A, E, R>(connection, options, input =>
-          decodePage(input).pipe(Effect.tap(page => Effect.sync(() => decodedPages.push(page))))
-        )
+      query: <S extends Schema.ConstraintDecoder<unknown, never>>(options: QueryOptions, recordSchema: S) =>
+        executeQuery<S>(connection, options, recordSchema)
     };
     const result = (
       caller === 'Builder'
@@ -76,7 +71,7 @@ describe.each(['Builder', 'REST command', 'Tooling command'] as const)('%s pagin
       } as never),
       Effect.provideService(SettingsService, { getValueOrElse: () => Effect.succeed(maxRows) } as never)
     );
-    return { result, query, queryMore, unusedApi, decodedPages };
+    return { result, query, queryMore, unusedApi };
   };
 
   it.each([
@@ -84,7 +79,7 @@ describe.each(['Builder', 'REST command', 'Tooling command'] as const)('%s pagin
     { limit: 3, count: 3, moreCalls: 1 },
     { limit: 2, count: 2, moreCalls: 0 }
   ])('collects $count rows with limit $limit, fetching only needed pages', async ({ limit, count, moreCalls }) => {
-    const { result, query, queryMore, unusedApi, decodedPages } = run(limit);
+    const { result, query, queryMore, unusedApi } = run(limit);
     expect(await Effect.runPromise(result)).toEqual({
       done: true,
       totalSize: 4,
@@ -95,7 +90,6 @@ describe.each(['Builder', 'REST command', 'Tooling command'] as const)('%s pagin
     if (moreCalls) expect(queryMore).toHaveBeenCalledWith(cursor);
     expect(unusedApi.query).not.toHaveBeenCalled();
     expect(unusedApi.queryMore).not.toHaveBeenCalled();
-    expect(decodedPages[0]).toMatchObject({ done: false, nextRecordsUrl: cursor });
   });
 
   it.each(['rejected', 'malformed'] as const)('fails collection for a %s later page', async failure => {
