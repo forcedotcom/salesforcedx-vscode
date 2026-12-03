@@ -7,7 +7,17 @@
 
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
+import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as SchemaGetter from 'effect/SchemaGetter';
+
+const WorkflowRunHeadRepository = Schema.Struct({ full_name: Schema.String });
+const OptionalWorkflowRunHeadRepository = Schema.NullOr(WorkflowRunHeadRepository).pipe(
+  Schema.decodeTo(Schema.UndefinedOr(WorkflowRunHeadRepository), {
+    decode: SchemaGetter.transform(value => (isNull(value) ? undefined : value)),
+    encode: SchemaGetter.transform(value => value ?? null)
+  })
+);
 
 const PullRequestNumber = Schema.Struct({ number: Schema.Number });
 const CheckPayload = Schema.Struct({
@@ -25,7 +35,7 @@ const CheckEventSchema = Schema.Struct({
       ...CheckPayload.fields,
       name: Schema.String,
       head_sha: Schema.String,
-      head_repository: Schema.Struct({ full_name: Schema.String }).pipe(Schema.NullOr, Schema.optional)
+      head_repository: Schema.optional(OptionalWorkflowRunHeadRepository)
     })
   ),
   pull_request: Schema.optional(

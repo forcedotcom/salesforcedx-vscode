@@ -41,7 +41,7 @@ describe('check completion events', () => {
     const eventPath = join(directory, 'event.json');
     writeFileSync(eventPath, JSON.stringify(payload));
     try {
-      expect(await readCheckEvent(eventPath).pipe(Effect.provide(NodeContext.layer), Effect.runPromise)).toEqual(
+      expect(await readCheckEvent(eventPath).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)).toEqual(
         payload
       );
     } finally {
@@ -57,7 +57,7 @@ describe('check completion events', () => {
       JSON.stringify({ workflow_run: { name: 'Commit Workflow', head_sha: 'head', head_repository: null } })
     );
     try {
-      const event = await readCheckEvent(eventPath).pipe(Effect.provide(NodeContext.layer), Effect.runPromise);
+      const event = await readCheckEvent(eventPath).pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
       expect(event.workflow_run?.head_repository).toBeUndefined();
       expect(event.workflow_run?.head_sha).toBe('head');
     } finally {
@@ -71,7 +71,7 @@ describe('check completion events', () => {
     writeFileSync(eventPath, JSON.stringify({ workflow_run: { name: 'Commit Workflow' } }));
     try {
       await expect(
-        readCheckEvent(eventPath).pipe(Effect.provide(NodeContext.layer), Effect.runPromise)
+        readCheckEvent(eventPath).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)
       ).rejects.toThrow();
     } finally {
       rmSync(directory, { recursive: true, force: true });

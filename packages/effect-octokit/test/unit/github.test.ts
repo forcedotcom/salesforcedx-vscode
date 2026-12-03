@@ -102,6 +102,7 @@ describe('GitHub', () => {
               reviewDecision: null,
               isDraft: false,
               state: 'OPEN',
+              title: 'docs [skip-validate-pr]',
               body: 'manual plan',
               baseRefName: 'develop',
               headRefOid: 'head',
