@@ -6,6 +6,7 @@
  */
 
 import { FieldRefImpl } from './impl/fieldRefImpl';
+import { AndOrConditionImpl } from './impl/andOrConditionImpl';
 import { FieldSelectionImpl } from './impl/fieldSelectionImpl';
 import { FromImpl } from './impl/fromImpl';
 import { QueryImpl } from './impl/queryImpl';
@@ -195,6 +196,51 @@ const unwrapCondition = (condition: Condition): Condition => {
     current = current.condition;
   }
   return current;
+};
+
+const conditionAt = (condition: Condition, segments: ScopeAddress): Condition | undefined => {
+  const [segment, ...remaining] = segments;
+  if (segment === undefined) return condition;
+  const core = unwrapCondition(condition);
+  if (!('member' in segment) || !isAndOr(core)) return undefined;
+  const member = flattenMembers(core, core.andOr, [])[segment.member];
+  return member === undefined ? undefined : conditionAt(member, remaining);
+};
+
+const andOrFromMembers = (members: readonly Condition[], operator: AndOr): Condition | undefined =>
+  members.reduce<Condition | undefined>(
+    (left, right) => (left === undefined ? right : new AndOrConditionImpl(left, operator, right)),
+    undefined
+  );
+
+const replaceWrappedCore = (condition: Condition, core: Condition, replacement: Condition): Condition => {
+  if (condition === core) return replacement;
+  if (isNested(condition) || isNot(condition)) {
+    return cloneWith(condition, { condition: replaceWrappedCore(condition.condition, core, replacement) });
+  }
+  return condition;
+};
+
+const replaceConditionAt = (
+  condition: Condition,
+  segments: ScopeAddress,
+  replacement: Condition
+): Condition | undefined => {
+  const [segment, ...remaining] = segments;
+  if (segment === undefined) return replacement;
+  const core = unwrapCondition(condition);
+  if (!('member' in segment) || !isAndOr(core)) return undefined;
+  const members = flattenMembers(core, core.andOr, []);
+  const member = members[segment.member];
+  if (member === undefined) return undefined;
+  const updated = replaceConditionAt(member, remaining, replacement);
+  if (updated === undefined) return undefined;
+  const rebuilt = andOrFromMembers(
+    members.map((candidate, index) => (index === segment.member ? updated : candidate)),
+    core.andOr
+  );
+  if (rebuilt === undefined) return undefined;
+  return replaceWrappedCore(condition, core, rebuilt);
 };
 
 type ResolvedTarget = { readonly query: Query; readonly target: ScopeTarget };
@@ -396,6 +442,36 @@ const replaceWhere = (query: Query, address: ScopeAddress, where: Where | undefi
   return replaceQuery(query, address, cloneWith(target.query, { where }));
 };
 
+/** Returns the complete condition—including explicit grouping and negation—at a WHERE scope address. */
+const conditionAtAddress = (query: Query, address: ScopeAddress): Condition | undefined => {
+  const resolution = resolve(query, address);
+  const queryScope = resolution
+    ? collectScopes(query).find(scope => scope.kind === 'query' && resolve(query, scope.address)?.query === resolution.query)
+    : undefined;
+  if (!resolution || !queryScope || !resolution.query.where) return undefined;
+  const relative = address.slice(queryScope.address.length);
+  const [where, ...segments] = relative;
+  return where && 'clause' in where && where.clause === 'where'
+    ? conditionAt(resolution.query.where.condition, segments)
+    : undefined;
+};
+
+/** Replaces a condition or conjunction group at its structural WHERE scope without changing its siblings. */
+const replaceCondition = (query: Query, address: ScopeAddress, replacement: Condition): Query | undefined => {
+  const resolution = resolve(query, address);
+  const queryScope = resolution
+    ? collectScopes(query).find(scope => scope.kind === 'query' && resolve(query, scope.address)?.query === resolution.query)
+    : undefined;
+  if (!resolution || !queryScope || !resolution.query.where) return undefined;
+  const relative = address.slice(queryScope.address.length);
+  const [where, ...segments] = relative;
+  if (!where || !('clause' in where) || where.clause !== 'where') return undefined;
+  const condition = replaceConditionAt(resolution.query.where.condition, segments, replacement);
+  return condition
+    ? replaceQuery(query, queryScope.address, cloneWith(resolution.query, { where: cloneWith(resolution.query.where, { condition }) }))
+    : undefined;
+};
+
 /** Replaces the LIMIT clause at a query scope without changing its other clauses. */
 const replaceLimit = (query: Query, address: ScopeAddress, limit: Limit | undefined): Query | undefined => {
   const target = resolveQueryTarget(query, address);
@@ -415,6 +491,8 @@ export const SoqlScopes = {
   appendSubquery,
   replaceFrom,
   replaceWhere,
+  conditionAtAddress,
+  replaceCondition,
   replaceLimit,
   parentAddress,
   addressesEqual

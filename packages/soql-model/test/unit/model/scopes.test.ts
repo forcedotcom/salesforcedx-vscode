@@ -5,7 +5,17 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { FieldRefImpl, FieldSelectionImpl, FromImpl, SelectExprsImpl, SoqlScopes, type Scope } from '../../../src';
+import {
+  ConditionOperator,
+  FieldCompareConditionImpl,
+  FieldRefImpl,
+  FieldSelectionImpl,
+  FromImpl,
+  LiteralImpl,
+  SelectExprsImpl,
+  SoqlScopes,
+  type Scope
+} from '../../../src';
 import { deserialize } from '../../../src/serialization/deserializer';
 
 const kindsAt = (scopes: readonly Scope[]): string[] => scopes.map(scope => scope.kind);
@@ -207,5 +217,22 @@ describe('SoqlScopes', () => {
     expect(updated?.toSoqlSyntax()).toContain('LIMIT 20');
     expect(updated?.toSoqlSyntax()).toContain('FROM Cases');
     expect(updated?.toSoqlSyntax()).toContain('FROM Account');
+  });
+
+  it('replaces a selected conjunction group without changing its WHERE siblings', () => {
+    const query = deserialize("SELECT Id FROM Account WHERE Name = 'A' AND (Industry = 'Tech' OR Industry = 'Media')", {
+      preserveComplexWhereGroups: true
+    });
+    const address = [{ clause: 'where' }, { member: 1 }] as const;
+    const selected = SoqlScopes.conditionAtAddress(query, address);
+    const replacement = new FieldCompareConditionImpl(
+      new FieldRefImpl('Type'),
+      ConditionOperator.Equals,
+      new LiteralImpl('STRING', "'Customer'")
+    );
+    const updated = SoqlScopes.replaceCondition(query, address, replacement);
+
+    expect(selected?.toSoqlSyntax()).toContain("Industry = 'Tech' OR Industry = 'Media'");
+    expect(updated?.toSoqlSyntax()).toContain("Name = 'A' AND Type = 'Customer'");
   });
 });
