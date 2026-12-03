@@ -162,10 +162,12 @@ export class SOQLEditorInstance {
         const api = yield* (yield* ExtensionProviderService).getServicesApi;
         const targetOrgRef = yield* api.services.TargetOrgRef();
         const connectionChanges = targetOrgRef.changes.pipe(
-          Stream.map(org => org.orgId),
+          // TargetOrgRef emits its initial resolved value and subsequent confirmed default-org changes. Do not
+          // independently snapshot the target org during webview activation: that can observe the startup placeholder.
+          Stream.map(org => org.username),
           Stream.changes,
-          Stream.runForEach(orgId =>
-            invalidateMetadataRequests(this.sendMessageToUi(orgId ? 'connection_changed' : 'no_default_org'))
+          Stream.runForEach(username =>
+            invalidateMetadataRequests(this.sendMessageToUi(username ? 'connection_changed' : 'no_default_org'))
           )
         );
 
@@ -224,11 +226,7 @@ export class SOQLEditorInstance {
   private handleMessageEffect = (event: SoqlEditorEvent) => {
     switch (event.type) {
       case 'ui_activated': {
-        return Effect.promise(() => isDefaultOrgSet()).pipe(
-          Effect.flatMap(isOrgSet => (isOrgSet ? Effect.void : this.sendMessageToUi('no_default_org'))),
-          Effect.andThen(this.updateWebview(this.document)),
-          Effect.withSpan('SOQLEditor.ui_activated')
-        );
+        return this.updateWebview(this.document).pipe(Effect.withSpan('SOQLEditor.ui_activated'));
       }
 
       case 'ui_soql_changed': {
@@ -243,11 +241,22 @@ export class SOQLEditorInstance {
       }
 
       case 'ui_telemetry': {
-        const { unsupported } = event.payload;
-        const hasUnsupported = Array.isArray(unsupported) ? unsupported.length : unsupported;
-        return (hasUnsupported ? appendToChannel(nls.localize('info_syntax_unsupported')) : Effect.void).pipe(
-          Effect.withSpan('SOQLEditor.ui_telemetry')
-        );
+        if ('source' in event.payload && event.payload.source === 'where-editor') {
+          return Effect.void.pipe(
+            Effect.withSpan('SOQLEditor.ui_telemetry', {
+              attributes: {
+                index: event.payload.index,
+                stage: event.payload.stage,
+                valueLength: event.payload.valueLength
+              }
+            })
+          );
+        }
+        return (
+          'unsupported' in event.payload && event.payload.unsupported
+            ? appendToChannel(nls.localize('info_syntax_unsupported'))
+            : Effect.void
+        ).pipe(Effect.withSpan('SOQLEditor.ui_telemetry'));
       }
 
       case 'sobject_metadata_request': {

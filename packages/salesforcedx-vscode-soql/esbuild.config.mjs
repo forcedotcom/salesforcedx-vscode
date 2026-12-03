@@ -18,6 +18,7 @@ const soqlBuilderUiSource = isLitMigration ? './src/soql-builder-ui/dist-lit/**'
 const distDir = isLitMigration ? './dist-migration' : './dist';
 
 const commonConfig = {
+  define: { __SOQL_LIT_MIGRATION__: JSON.stringify(isLitMigration) },
   external: ['vscode']
 };
 
