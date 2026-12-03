@@ -131,7 +131,7 @@ npm pack --dry-run
 
 ### Automated Publishing
 
-The package is automatically published by the Services extension publication flows via the `.github/workflows/publishNpmTypes.yml` workflow. A GitHub release alone does not publish declarations.
+The package is automatically published by the Services extension publication flows. After publishing a Services VSIX, `.github/workflows/publishVSCode.yml` or `.github/workflows/promote-to-prerelease.yml` dispatches `.github/workflows/publishNpmTypes.yml` and waits for it to complete. A GitHub release alone does not publish declarations.
 
 **Workflow Steps:**
 
@@ -144,7 +144,7 @@ The package is automatically published by the Services extension publication flo
 
 **Requirements:**
 
-- `NPM_TOKEN` secret must be configured in repository settings
+- npm trusted publishing must be configured for this repository's `publishNpmTypes.yml` workflow; publication uses GitHub Actions OIDC and does not use an `NPM_TOKEN` secret
 - The release caller supplies the version of the Services VSIX it just published
 - The package version is synced from the parent package locally, or from the release version during Marketplace prerelease publication
 

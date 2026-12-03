@@ -29,10 +29,6 @@ on:
         default: false
         type: boolean
 
-permissions:
-  # mark-release-published edits the GitHub release with GITHUB_TOKEN.
-  contents: write
-
 jobs:
   prepare-release-metadata:
     name: 'Prepare Release Metadata'
