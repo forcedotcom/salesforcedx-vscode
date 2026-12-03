@@ -28,14 +28,15 @@
     "Other"
   ],
   "dependencies": {
+    "@salesforce/apex-language-server-extension-api": "^0.12.0",
+    "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^3.22.4",
+    "effect": "^3.22.5",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
-    "@salesforce/apex-node": "workspace:*",
     "@salesforce/core": "^9.6.0",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
@@ -69,7 +70,7 @@
     "compile": "wireit",
     "lint": "wireit",
     "check:circular-deps": "wireit",
-    "lint:fix": "pnpm --dir ../.. --filter ./packages/salesforcedx-vscode-apex-testing lint --fix",
+    "lint:fix": "eslint --color --fix .",
     "clean": "shx rm -rf node_modules out dist coverage .nyc_output .wireit .eslintcache *.vsix .circular-deps.json",
     "test": "wireit",
     "test:compile": "wireit",
@@ -538,7 +539,8 @@
     }
   },
   "activationEvents": [
-    "workspaceContains:sfdx-project.json",
+    "onLanguage:apex",
+    "onLanguage:apex-anon",
     "onFileSystem:memfs",
     "onFileSystem:apex-testing"
   ],

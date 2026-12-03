@@ -10,6 +10,9 @@ import { createDesktopTest, MINIMAL_ORG_ALIAS } from '@salesforce/playwright-vsc
 export const desktopTest = createDesktopTest({
   fixturesDir: __dirname,
   orgAlias: MINIMAL_ORG_ALIAS,
+  // The Replay Debugger declares this as an extension dependency, but development-extension
+  // launches do not install marketplace dependencies automatically.
+  marketplaceExtensions: ['salesforce.apex-language-server-extension'],
   additionalExtensionDirs: [
     'salesforcedx-vscode-core',
     'salesforcedx-vscode-apex',
