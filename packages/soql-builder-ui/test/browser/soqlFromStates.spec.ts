@@ -22,6 +22,7 @@ test('renders From loading, empty, recoverable-error, and missing-org states', a
     await expect(fromSelect(page)).toHaveAttribute('aria-busy', 'true');
     await expect(page.getByRole('combobox', { name: 'From' })).toHaveAttribute('aria-busy', 'true');
     await expect(fromSelect(page)).toHaveAttribute('disabled', '');
+    await expect(page.getByRole('combobox', { name: 'From' })).toBeDisabled();
     await expect(page.getByText('Loading...', { exact: true })).toBeVisible();
   });
 

@@ -104,7 +104,8 @@ export class SoqlSearchSelectElement extends LitElement {
     }
   `;
 
-  @property({ type: Boolean }) public accessor invalid = false;
+  @property({ type: Boolean, reflect: true }) public accessor disabled = false;
+  @property({ type: Boolean, reflect: true }) public accessor invalid = false;
   @property({ attribute: false }) public accessor options: readonly SoqlSearchSelectOption[] = [];
   @property() public accessor label = '';
   @property() public accessor placeholder = '';
@@ -132,9 +133,11 @@ export class SoqlSearchSelectElement extends LitElement {
         aria-invalid=${String(this.invalid)}
         aria-label=${this.label}
         autocomplete="off"
+        ?disabled=${this.disabled}
         placeholder=${this.placeholder}
         role="combobox"
         .value=${display}
+        @blur=${this.close}
         @focus=${this.open}
         @input=${this.filterOptions}
         @keydown=${this.handleKeydown}
@@ -165,19 +168,28 @@ export class SoqlSearchSelectElement extends LitElement {
   }
 
   private readonly open = (): void => {
+    if (this.disabled) return;
     this.filter = '';
     this.isOpen = true;
     this.activeIndex = -1;
   };
 
   private readonly filterOptions = (event: Event): void => {
+    if (this.disabled) return;
     if (!(event.currentTarget instanceof HTMLInputElement)) return;
     this.filter = event.currentTarget.value;
     this.isOpen = true;
     this.activeIndex = -1;
   };
 
+  private readonly close = (): void => {
+    this.filter = '';
+    this.isOpen = false;
+    this.activeIndex = -1;
+  };
+
   private readonly handleKeydown = (event: KeyboardEvent): void => {
+    if (this.disabled) return;
     const options = this.options.filter(option => matches(option, this.filter));
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -193,13 +205,12 @@ export class SoqlSearchSelectElement extends LitElement {
       this.select(options[this.activeIndex]);
     }
     if (event.key === 'Escape') {
-      this.isOpen = false;
-      this.filter = '';
+      this.close();
     }
   };
 
   private readonly select = (option: SoqlSearchSelectOption | undefined): void => {
-    if (!option) return;
+    if (!option || this.disabled) return;
     this.value = option.value;
     this.filter = '';
     this.isOpen = false;
