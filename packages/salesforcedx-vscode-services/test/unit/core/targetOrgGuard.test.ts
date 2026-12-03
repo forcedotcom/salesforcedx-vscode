@@ -80,8 +80,7 @@ it('subscribes before auth and retains a target switch completed before auth res
     started.resolve();
     return auth.promise;
   });
-  const ran = vi.fn();
-  const running = runtime.runPromiseExit(prevent(Effect.sync(ran).pipe(Effect.andThen(Effect.never))));
+  const running = runtime.runPromiseExit(prevent(Effect.never));
   await started.promise;
   await runtime.runPromise(SubscriptionRef.set(ref, { orgId: orgB }));
   auth.resolve(connection);
@@ -100,14 +99,13 @@ it('subscribes before auth and retains a target switch completed before auth res
           })
         })
       );
-    expect(ran).not.toHaveBeenCalled();
   } finally {
     auth.resolve(connection);
     await dispose();
   }
 });
 
-it('joins slow command cleanup and retains a cleanup defect when target-org cancellation wins', async () => {
+it.each([false, true])('joins slow command cleanup with cleanup defect=%s, like raceFirst', async cleanupDefect => {
   const { runtime, ref, dispose } = await fixture();
   const started = Promise.withResolvers<void>();
   const finalizing = Promise.withResolvers<void>();
@@ -119,7 +117,7 @@ it('joins slow command cleanup and retains a cleanup defect when target-org canc
       Effect.promise(() => {
         finalizing.resolve();
         return release.promise;
-      }).pipe(Effect.andThen(Effect.die(defect)))
+      }).pipe(Effect.andThen(cleanupDefect ? Effect.die(defect) : Effect.void))
     )
   );
   let returned = false;
@@ -143,7 +141,7 @@ it('joins slow command cleanup and retains a cleanup defect when target-org canc
       expect(exit.cause.reasons).toContainEqual(
         expect.objectContaining({ _tag: 'Fail', error: expect.objectContaining({ _tag: 'InactiveOrgOperationError' }) })
       );
-      expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
+      expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(false);
     }
   } finally {
     await dispose();

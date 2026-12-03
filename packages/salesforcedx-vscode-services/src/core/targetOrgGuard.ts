@@ -14,10 +14,10 @@ import {
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import * as PubSub from 'effect/PubSub';
 import * as Scope from 'effect/Scope';
+import * as Sink from 'effect/Sink';
 import * as Stream from 'effect/Stream';
-import { runInterruptibleWorker } from '../interruptibleWorker.js';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 
 /** Subscribe before resolving auth; stop the entire command and join cleanup when its target changes. */
 export const makePreventOrgChanges =
@@ -28,15 +28,14 @@ export const makePreventOrgChanges =
       scope =>
         Effect.gen(function* () {
           const ref = yield* TargetOrgRef;
-          const subscription = yield* PubSub.subscribe(ref.pubsub).pipe(Scope.provide(scope));
-          // SubscriptionRef replays its initial snapshot; it predates the connection being resolved.
-          yield* PubSub.take(subscription);
+          // Subscribe before resolving auth; peel only the initial snapshot, retaining subsequent updates.
+          const [, changes] = yield* SubscriptionRef.changes(ref).pipe(Stream.peel(Sink.head()), Scope.provide(scope));
           const connection = yield* ConnectionService.use(service => service.getConnection());
           const expected = yield* Option.match(orgIdFromConnection(connection), {
             onNone: () => Effect.fail(new NoTargetOrgConfiguredError({ message: 'No target org configured' })),
             onSome: Effect.succeed
           });
-          const changed = Stream.fromSubscription(subscription).pipe(
+          const changed = changes.pipe(
             Stream.map(org => org.orgId),
             Stream.changes,
             Stream.filter(orgId => orgId !== expected),
@@ -56,7 +55,7 @@ export const makePreventOrgChanges =
             )
           );
           // Only subscription acquisition uses the private scope; work retains the caller's Scope/services.
-          return yield* runInterruptibleWorker(command, changed);
+          return yield* Effect.raceFirst(command, changed);
         }),
       (scope, exit) => Scope.close(scope, exit)
     );
