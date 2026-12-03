@@ -33,7 +33,7 @@ const soqlCodes = new Set([
   'INVALID_SEARCH',
   'INVALID_QUERY_LOCATOR'
 ]);
-const refineError = (soql: string, error: unknown) => {
+export const refineSoqlError = (soql: string, error: unknown) => {
   const decoded = Schema.decodeUnknownOption(ApiFailure)(error);
   if (Option.isNone(decoded)) return error;
   const failure = decoded.value;
@@ -67,7 +67,7 @@ export const executeQuery = <
       Promise.resolve(next ? api.queryMore(next) : api.query(options.soql, { scanAll: options.scanAll ?? false }))
     ).pipe(
       Effect.catchTag('UnknownError', error => {
-        const refined = refineError(options.soql, error.cause);
+        const refined = refineSoqlError(options.soql, error.cause);
         return Effect.fail(Schema.is(SoqlError)(refined) || Schema.is(FieldError)(refined) ? refined : error);
       }),
       Effect.flatMap(Schema.decodeUnknownEffect(QueryPageSchema(recordSchema))),

@@ -5,68 +5,123 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import {
+  ApexLogId,
+  getLogBody,
+  listLogs,
+  streamLogs,
+  type ApexLogQueryError,
+  type ListLogsOptions as ApexListLogsOptions,
+  type StreamLogsOptions
+} from '@salesforce/apex-node/effect';
+import {
   ApexLogBodyFetchError,
   ApexLogListItem,
   ApexLogService,
   ConnectionService,
-  QueryService,
+  FieldError,
+  SoqlError,
+  TargetOrgRef,
+  type ApexLogStreamEvent,
+  type ConnectionError,
   type ListLogsOptions
 } from '@salesforce/vscode-services/v2';
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { isString } from 'effect/Predicate';
+import * as Match from 'effect/Match';
+import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
+import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
-import { unknownToErrorCause } from './shared.js';
+import { ConnectionHost } from './connectionHost.js';
+import { refineSoqlError } from './queryExecute.js';
+import { makePreventOrgChanges } from './targetOrgGuard.js';
 
-const BASE_SELECT =
-  'SELECT Id, Application, DurationMilliseconds, LogLength, LogUserId, LogUser.Name, Operation, StartTime, Status FROM ApexLog';
-const buildListLogsQuery = (limit: number, options?: ListLogsOptions): string => {
-  const userIds = options?.userIds ?? [];
-  const user =
-    userIds.length > 0
-      ? `LogUserId IN (${userIds.map(id => `'${id.replaceAll("'", "''")}'`).join(',')})`
-      : options?.userId
-        ? `LogUserId = '${options.userId.replaceAll("'", "''")}'`
-        : undefined;
-  const operation = options?.operationContains
-    ? `Operation LIKE '%${options.operationContains.replaceAll("'", "''")}%'`
-    : undefined;
-  const since = options?.startTimeAfter ? `StartTime >= ${options.startTimeAfter}` : undefined;
-  const conditions = [user, operation, since].filter(Boolean);
-  const rowLimit = options?.noLimit ? '' : ` LIMIT ${limit}`;
-  return `${BASE_SELECT}${conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''} ORDER BY StartTime DESC${rowLimit}`;
+const refineLogQueryError = (error: ApexLogQueryError) => {
+  const refined = refineSoqlError(error.soql, error.cause);
+  return Schema.is(SoqlError)(refined) || Schema.is(FieldError)(refined)
+    ? refined
+    : new Cause.UnknownError(error.cause);
 };
+const connectionFailure = (error: ConnectionError) => Stream.succeed<ApexLogStreamEvent>({ _tag: 'QueryError', error });
+
 export const ApexLogServiceLayer = Layer.effect(
   ApexLogService,
   Effect.gen(function* () {
     const connections = yield* ConnectionService;
-    const query = yield* QueryService;
+    const host = yield* ConnectionHost;
+    const targetOrgRef = yield* TargetOrgRef;
     return ApexLogService.of({
-      listLogs: Effect.fn('ApexLogService.listLogs')((limit = 25, options?: ListLogsOptions) =>
-        query
-          .query({ soql: buildListLogsQuery(limit, options), tooling: true }, ApexLogListItem)
-          .pipe(Effect.flatMap(result => Stream.runCollect(result.records)))
+      // Keep the existing V2/legacy default; apex-node's unbounded default belongs to streamLogs.
+      listLogs: Effect.fn('ApexLogService.listLogs')(
+        (limit = 25, options?: ListLogsOptions) =>
+          connections.getConnection().pipe(
+            Effect.flatMap(connection =>
+              listLogs(connection, { ...options, limit: options?.noLimit ? undefined : limit })
+            ),
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(ApexLogListItem))),
+            Effect.catchTag('ApexLogQueryError', error => error.pipe(refineLogQueryError, Effect.fail))
+          ),
+        // Cancel waiting SDK pages on identity changes before their continuations can start.
+        program =>
+          makePreventOrgChanges(host.messages.orgChanged)(program).pipe(
+            Effect.provideService(TargetOrgRef, targetOrgRef),
+            Effect.provideService(ConnectionService, connections)
+          )
       ),
       getLogBody: Effect.fn('ApexLogService.getLogBody')((logId: string) =>
         connections.getConnection().pipe(
           Effect.flatMap(connection =>
-            Effect.tryPromise({
-              try: async () => {
-                const response = await connection.request({
-                  method: 'GET',
-                  url: `${connection.instanceUrl}/services/data/v${connection.getApiVersion()}/tooling/sobjects/ApexLog/${logId}/Body`
-                });
-                return isString(response) ? response : String(response);
-              },
-              catch: error =>
-                new ApexLogBodyFetchError({
-                  message: `Failed to fetch ApexLog body: ${unknownToErrorCause(error).cause.message}`,
-                  cause: error
-                })
-            })
+            Schema.decodeUnknownEffect(ApexLogId)(logId).pipe(
+              Effect.flatMap(id => getLogBody(connection, id)),
+              Effect.catchTag('SchemaError', cause =>
+                Effect.fail(new ApexLogBodyFetchError({ message: cause.message, cause }))
+              )
+            )
           )
         )
-      )
+      ),
+      streamLogs: <R, Output>(options: StreamLogsOptions<R, Output>) =>
+        Stream.fromEffectSchedule(Effect.void, options.schedule).pipe(
+          Stream.zipWithIndex,
+          Stream.filterMapEffect(([, index]) =>
+            (options.pollOptions?.(index) ?? Effect.succeed(Option.some<ApexListLogsOptions>({}))).pipe(
+              Effect.map(value => Result.fromOption(value, () => undefined))
+            )
+          ),
+          Stream.flatMap(filters =>
+            Stream.unwrap(
+              connections.getConnection().pipe(
+                Effect.result,
+                Effect.map(result =>
+                  Result.isFailure(result)
+                    ? connectionFailure(result.failure)
+                    : streamLogs(result.success, {
+                        ...options,
+                        schedule: Schedule.recurs(0),
+                        pollOptions: () => Effect.succeed(Option.some(filters))
+                      }).pipe(
+                        Stream.map(event =>
+                          Match.value(event).pipe(
+                            Match.tag('Log', 'BodyError', value => value),
+                            Match.tag('QueryError', ({ error }) => ({
+                              _tag: 'QueryError' as const,
+                              error: Match.value(error).pipe(
+                                Match.tag('ApexLogQueryError', refineLogQueryError),
+                                Match.tag('SchemaError', value => value),
+                                Match.exhaustive
+                              )
+                            })),
+                            Match.exhaustive
+                          )
+                        )
+                      )
+                )
+              )
+            )
+          )
+        )
     });
   })
 );

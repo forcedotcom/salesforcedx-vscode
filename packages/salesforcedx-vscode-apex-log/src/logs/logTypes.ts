@@ -6,11 +6,9 @@
  */
 
 import type {
-  ApexLogListItem as V2ApexLogListItem,
   ListLogsOptions as V2ListLogsOptions,
   TraceFlagItem as V2TraceFlagItem
 } from '@salesforce/vscode-services/v2';
 
-export type ApexLogListItem = V2ApexLogListItem;
 export type ListLogsOptions = V2ListLogsOptions;
 export type TraceFlagItem = V2TraceFlagItem;

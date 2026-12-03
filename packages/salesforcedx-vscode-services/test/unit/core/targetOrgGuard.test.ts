@@ -28,13 +28,19 @@ import { makePreventOrgChanges } from '../../../src/core/targetOrgGuard.js';
 const orgA = Schema.decodeUnknownSync(OrgId)('00D000000000001');
 const orgB = Schema.decodeUnknownSync(OrgId)('00D000000000002');
 const connection = {
+  getUsername: () => undefined,
   getAuthInfoFields: () => ({ orgId: orgA }),
   getConnectionOptions: () => ({})
 } as unknown as Connection;
 const prevent = makePreventOrgChanges(orgId => `Changed target: ${orgId}`);
 class CallerSetting extends Context.Service<CallerSetting, string>()('test/CallerSetting') {}
-const fixture = async (resolveConnection: () => Promise<Connection> = () => Promise.resolve(connection)) => {
-  const ref = await Effect.runPromise(SubscriptionRef.make<DefaultOrgInfo>({ orgId: orgA }));
+const fixture = async (
+  resolveConnection: () => Promise<Connection> = () => Promise.resolve(connection),
+  username?: string
+) => {
+  const ref = await Effect.runPromise(
+    SubscriptionRef.make<DefaultOrgInfo>({ orgId: orgA, ...(username ? { username } : {}) })
+  );
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       Layer.succeed(TargetOrgRef, ref),
@@ -180,5 +186,55 @@ it('preserves the original command error instead of converting it into an org-ch
       expect(exit.cause.reasons.some(reason => reason._tag === 'Fail' && reason.error === failure)).toBe(true);
   } finally {
     await dispose();
+  }
+});
+
+it('uses the authenticated username fallback, ignoring alias/casing updates but cancelling a different user in the same org', async () => {
+  const auth = vi
+    .spyOn(connection, 'getAuthInfoFields')
+    .mockReturnValue({ orgId: orgA, username: 'First@Example.com' });
+  const { runtime, ref, dispose } = await fixture(() => Promise.resolve(connection), 'first@example.com');
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const completed = vi.fn();
+  const running = runtime
+    .runPromiseExit(
+      prevent(
+        Effect.promise(() => {
+          started.resolve();
+          return release.promise;
+        })
+      )
+    )
+    .then(completed);
+  try {
+    await started.promise;
+    await runtime.runPromise(
+      SubscriptionRef.set(ref, { orgId: orgA, username: 'FIRST@example.com', alias: 'new alias' })
+    );
+    await setImmediate();
+    expect(completed).not.toHaveBeenCalled();
+    await runtime.runPromise(SubscriptionRef.set(ref, { orgId: orgA, username: 'second@example.com' }));
+    await vi.waitFor(() => expect(completed).toHaveBeenCalledOnce());
+    expect(completed.mock.calls[0][0]).toMatchObject({
+      _tag: 'Failure',
+      cause: {
+        reasons: expect.arrayContaining([
+          expect.objectContaining({
+            _tag: 'Fail',
+            error: expect.objectContaining({
+              _tag: 'InactiveOrgOperationError',
+              expectedOrgId: orgA,
+              observedOrgId: orgA
+            })
+          })
+        ])
+      }
+    });
+  } finally {
+    release.resolve();
+    await dispose();
+    await running;
+    auth.mockRestore();
   }
 });

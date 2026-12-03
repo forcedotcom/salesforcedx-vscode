@@ -969,7 +969,9 @@ it.each([
       .map(([input]) => decodeURIComponent(typeof input === 'string' ? input : input.url).replaceAll('+', ' '))
       .filter(url => url.includes('/tooling/query'));
     expect(queries.length).toBeGreaterThan(0);
-    queries.forEach(url => expect(url).toContain(`FROM ApexLog WHERE ${condition} ORDER BY StartTime DESC LIMIT 25`));
+    queries.forEach(url =>
+      expect(url).toContain(`FROM ApexLog WHERE ${condition} ORDER BY StartTime DESC, Id DESC LIMIT 25`)
+    );
   } finally {
     await owner.dispose();
   }

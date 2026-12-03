@@ -9,6 +9,7 @@ import {
   InactiveOrgOperationError,
   NoTargetOrgConfiguredError,
   TargetOrgRef,
+  authFieldsFromConnection,
   orgIdFromConnection,
   type OrgId
 } from '@salesforce/vscode-services/v2';
@@ -19,7 +20,7 @@ import * as Sink from 'effect/Sink';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 
-/** Subscribe before resolving auth; stop the entire command and join cleanup when its target changes. */
+/** Subscribe before resolving auth; stop the command and join cleanup when its org/user identity changes. */
 export const makePreventOrgChanges =
   (message: (orgId: OrgId) => string) =>
   <A, E, R>(command: Effect.Effect<A, E, R>) =>
@@ -35,10 +36,13 @@ export const makePreventOrgChanges =
             onNone: () => Effect.fail(new NoTargetOrgConfiguredError({ message: 'No target org configured' })),
             onSome: Effect.succeed
           });
+          const expectedUsername = (
+            connection.getUsername() ??
+            Option.getOrUndefined(Option.flatMap(authFieldsFromConnection(connection), fields => fields.username))
+          )?.toLowerCase();
           const changed = changes.pipe(
-            Stream.map(org => org.orgId),
-            Stream.changes,
-            Stream.filter(orgId => orgId !== expected),
+            // Aliases and username casing do not change the authenticated identity.
+            Stream.filter(org => org.orgId !== expected || org.username?.toLowerCase() !== expectedUsername),
             Stream.runHead,
             Effect.flatMap(
               Option.match({
@@ -48,7 +52,7 @@ export const makePreventOrgChanges =
                     new InactiveOrgOperationError({
                       expectedOrgId: expected,
                       message: message(expected),
-                      ...(observed ? { observedOrgId: observed } : {})
+                      ...(observed.orgId ? { observedOrgId: observed.orgId } : {})
                     })
                   )
               })

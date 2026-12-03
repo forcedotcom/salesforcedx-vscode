@@ -80,7 +80,8 @@ export {
   DebugLevelDeleteError,
   UserIdNotFoundError
 } from './traceFlagErrors.js';
-export { ApexLogService, ApexLogListItem, ApexLogBodyFetchError, type ListLogsOptions } from './apexLogService.js';
+export { ApexLogService, ApexLogListItem, type ListLogsOptions, type ApexLogStreamEvent } from './apexLogService.js';
+export { ApexLogBodyFetchError } from '@salesforce/apex-node/effect';
 export { ApexTestService } from './apexTestService.js';
 export type {
   AsyncTestOptions,
