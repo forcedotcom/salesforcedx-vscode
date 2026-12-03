@@ -13,6 +13,7 @@ import { property } from 'lit/decorators/property.js';
 import { query } from 'lit/decorators/query.js';
 import { state } from 'lit/decorators/state.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { relationshipOptions, sortOptions } from '../optionPresentation.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 
 export type SoqlFromLabels = {
@@ -31,20 +32,6 @@ const matchesFromFilter = (objectLabel: string, filterValue: string): boolean =>
     .split(/\s+/u)
     .some(term => term.startsWith(pattern));
 };
-
-const relationshipOptions = (relationships: SoqlBuilderState['metadata']['childRelationships']) =>
-  relationships
-    .flatMap(relationship =>
-      relationship.relationshipName === null
-        ? []
-        : [
-            {
-              label: `${relationship.relationshipName} — ${relationship.childSObject}`,
-              name: relationship.relationshipName
-            }
-          ]
-    )
-    .toSorted((left, right) => left.label.localeCompare(right.label));
 
 export class SoqlFromElement extends LitElement {
   @state()
@@ -102,7 +89,7 @@ export class SoqlFromElement extends LitElement {
 
   protected override render() {
     const relationshipObjects = this.childRelationships && relationshipOptions(this.childRelationships);
-    const objects = relationshipObjects ?? this.objects;
+    const objects = relationshipObjects ?? sortOptions(this.objects);
     const options =
       this.selectedObjectName !== undefined && !objects.some(object => object.name === this.selectedObjectName)
         ? [{ label: this.selectedObjectName, name: this.selectedObjectName, queryable: true }, ...objects]

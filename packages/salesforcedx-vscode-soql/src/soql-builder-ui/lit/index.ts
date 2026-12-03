@@ -29,7 +29,6 @@ app.labels = {
   and: 'AND',
   canSetDefaultOrg: document.body.dataset.canSetDefaultOrg === 'true',
   clearAllFields: messages.action_clear_all_fields,
-  count: messages.label_count,
   editQueryAnyway: messages.action_edit_query_anyway,
   fields: messages.label_fields,
   field: messages.label_field,

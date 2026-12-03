@@ -52,7 +52,6 @@ export const messages = {
   // fields
   action_clear_all_fields: 'Clear All',
   action_select_all_fields: 'Select All',
-  label_count: 'COUNT()',
   label_fields: 'Fields',
 
   // from
@@ -91,7 +90,7 @@ export const messages = {
   label_soql_query: 'SOQL Query',
   label_soql_query_inputs: 'SOQL Query Inputs',
   label_scope_navigation: 'Editor Scope',
-  label_scope_navigation_help: 'Select a query region to open its structured editor.',
+  label_scope_navigation_help: 'Select a query region to open its structured editor. Click blank space or press Escape to clear the selection.',
 
   // placeholders
   placeholder_search_object: 'Search object...',

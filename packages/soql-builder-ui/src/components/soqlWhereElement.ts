@@ -9,6 +9,7 @@ import type { SoqlBuilderState, SoqlScopeAddress, SoqlWhereCondition, SoqlWhereN
 import type { UiOperatorValue } from '@salesforce/soql-model';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
+import '@vscode-elements/elements/dist/vscode-single-select/index.js';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import { html, LitElement, nothing, type TemplateResult } from 'lit';
@@ -16,6 +17,7 @@ import { property } from 'lit/decorators/property.js';
 import { queryAll } from 'lit/decorators/query-all.js';
 import { state } from 'lit/decorators/state.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { selectedFirstOptions } from '../optionPresentation.js';
 import {
   displayWhereValue,
   isWhereOperatorValue,
@@ -142,16 +144,20 @@ export class SoqlWhereElement extends LitElement {
   }
 
   protected override updated(): void {
-    // Adding describe metadata replaces the temporary parsed-field option. Reapply controlled values only after the
-    // select's option controller has processed its slot, otherwise it falls back to the placeholder.
+    // Adding describe metadata replaces the temporary parsed-field option. Reapply a value only when the nested
+    // select differs from its draft. Reapplying on every editor update races a combobox option click and restores the
+    // old field before the newly selected field can remain displayed.
     for (const select of this.selects) {
       const index = Number(select.dataset.index);
       const draft = this.drafts.find(candidate => candidate.index === index);
       const kind = select.dataset.whereSelect;
       if (!draft || (kind !== 'field' && kind !== 'operator')) continue;
       const value = kind === 'field' ? draft.fieldName : draft.operator;
+      if (select.value === value) continue;
       void select.updateComplete.then(() => {
-        select.value = value;
+        const currentDraft = this.drafts.find(candidate => candidate.index === index);
+        const currentValue = kind === 'field' ? currentDraft?.fieldName : currentDraft?.operator;
+        if (currentValue === value && select.value !== value) select.value = value;
       });
     }
   }
@@ -226,6 +232,8 @@ export class SoqlWhereElement extends LitElement {
         <vscode-single-select
           data-index=${draft.index}
           data-where-select="field"
+          combobox
+          filter="startsWithPerTerm"
           .value=${draft.fieldName}
           label=${this.labels.field}
           @change=${(event: Event) => this.changeField(draft.index, event)}
@@ -297,10 +305,10 @@ export class SoqlWhereElement extends LitElement {
   private fieldOptions(
     selectedFieldName: string
   ): readonly Pick<SoqlBuilderState['metadata']['fields'][number], 'label' | 'name'>[] {
-    const fields = this.fields.filter(field => field.filterable);
-    return selectedFieldName && !fields.some(field => field.name === selectedFieldName)
-      ? [{ label: selectedFieldName, name: selectedFieldName }, ...fields]
-      : fields;
+    return selectedFirstOptions(
+      selectedFieldName ? [selectedFieldName] : [],
+      this.fields.filter(field => field.filterable)
+    );
   }
 
   private publishRoot(root: SoqlWhereNode | undefined): void {
@@ -334,7 +342,9 @@ export class SoqlWhereElement extends LitElement {
 
   private changeField(index: number, event: Event): void {
     const select = event.currentTarget;
-    if (hasStringValue(select)) this.updateDraft(index, { fieldName: select.value });
+    if (hasStringValue(select)) {
+      this.updateDraft(index, { fieldName: select.value });
+    }
   }
 
   private changeOperator(index: number, event: Event): void {

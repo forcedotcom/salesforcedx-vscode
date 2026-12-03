@@ -91,6 +91,105 @@ test('focuses the smallest scope at the clicked text offset', async ({ page }) =
     });
 });
 
+test('clears scope focus when the navigator gutter is clicked', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        text: 'SELECT\n  Id\nFROM Account',
+        spans: [{ address: [{ clause: 'select' }], kind: 'fieldList', range: { start: 0, end: 11 } }],
+        scopes: []
+      }
+    }
+  });
+
+  const point = await builder(page).evaluate(host => {
+    const preview = host.shadowRoot?.querySelector<HTMLElement>('[data-testid="query-preview"]');
+    const text = [...(preview?.childNodes ?? [])].find(
+      node => node.nodeType === Node.TEXT_NODE && node.textContent?.includes('Id')
+    );
+    if (!preview || !text) throw new Error('Expected navigator text node');
+    const range = document.createRange();
+    range.setStart(text, text.textContent?.indexOf('Id') ?? 0);
+    range.setEnd(text, (text.textContent?.indexOf('Id') ?? 0) + 2);
+    const previewRect = preview.getBoundingClientRect();
+    return { x: previewRect.right - 2, y: previewRect.bottom - 2 };
+  });
+
+  await page.mouse.click(point.x, point.y);
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([{ _tag: 'ScopeFocusCleared' }]);
+});
+
+test('clearing a selected subquery never dispatches its removal', async ({ page }) => {
+  const subqueryAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true as const }];
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        editableScope: {
+          address: [...subqueryAddress, { clause: 'select' as const }],
+          fields: ['Id'],
+          kind: 'fieldList',
+          queryAddress: subqueryAddress
+        },
+        focusedAddress: subqueryAddress,
+        queryWorkspace: {
+          canAddSubquery: false,
+          canRemoveSubquery: true,
+          canRemoveWhere: false,
+          fields: ['Id'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Empty' },
+          queryAddress: subqueryAddress,
+          sObject: 'Cases',
+          where: { conditions: [] }
+        },
+        text: 'SELECT\n  (SELECT Id FROM Cases)\nFROM Account',
+        spans: [{ address: subqueryAddress, kind: 'subquery', range: { start: 9, end: 31 } }],
+        scopes: []
+      }
+    }
+  });
+
+  await expect(page.getByRole('button', { name: 'Remove Subquery' })).toBeVisible();
+  const point = await builder(page).evaluate(host => {
+    const preview = host.shadowRoot?.querySelector<HTMLElement>('[data-testid="query-preview"]');
+    const walker = preview ? document.createTreeWalker(preview, NodeFilter.SHOW_TEXT) : undefined;
+    let text = walker?.nextNode();
+    while (text && !text.textContent?.includes('Id')) text = walker?.nextNode();
+    if (!preview || !text) throw new Error('Expected navigator text node');
+    const range = document.createRange();
+    range.setStart(text, text.textContent?.indexOf('Id') ?? 0);
+    range.setEnd(text, (text.textContent?.indexOf('Id') ?? 0) + 2);
+    const previewRect = preview.getBoundingClientRect();
+    return { x: previewRect.right - 2, y: previewRect.bottom - 2 };
+  });
+
+  await page.mouse.click(point.x, point.y);
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([{ _tag: 'ScopeFocusCleared' }]);
+});
+
+test('clears scope focus when Escape is pressed in the navigator', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        focusedAddress: [{ clause: 'select' }],
+        text: 'SELECT Id',
+        spans: [{ address: [{ clause: 'select' }], kind: 'fieldList', range: { start: 0, end: 9 } }],
+        scopes: []
+      }
+    }
+  });
+
+  await builder(page).getByTestId('query-preview').focus();
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([{ _tag: 'ScopeFocusCleared' }]);
+});
+
 test('uses the smallest duplicate span as the scope highlight', async ({ page }) => {
   const subqueryAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
   await mountBuilder(page, {
