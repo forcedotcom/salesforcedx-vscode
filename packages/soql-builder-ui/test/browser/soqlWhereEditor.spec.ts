@@ -10,6 +10,12 @@ import { builder, emitState, focusTextfieldInput, makeField, mountBuilder, selec
 
 const whereEditor = (page: Parameters<typeof builder>[0]) => builder(page).locator('soql-builder-where');
 
+const fieldSelect = (page: Parameters<typeof builder>[0]) =>
+  whereEditor(page).locator('soql-search-select[data-where-select="field"]');
+
+const selectFieldValue = (page: Parameters<typeof builder>[0], value: string): Promise<void> =>
+  selectValue(fieldSelect(page), value);
+
 test('adds, publishes, and removes WHERE rows with predictable focus', async ({ page }) => {
   await mountBuilder(page, { metadata: { fields: [makeField('Name', 'Account Name')] } });
 
@@ -20,8 +26,8 @@ test('adds, publishes, and removes WHERE rows with predictable focus', async ({ 
   await expect(add).toBeEnabled();
   await add.click();
   await expect(add).toHaveAttribute('disabled', '');
-  await selectValue(editor.locator('vscode-single-select').first(), 'Name');
-  await selectValue(editor.locator('vscode-single-select').nth(1), 'LIKE_CONTAINS');
+  await selectFieldValue(page, 'Name');
+  await selectValue(editor.locator('vscode-single-select[data-where-select="operator"]'), 'LIKE_CONTAINS');
   const value = editor.locator('vscode-textfield.where-value');
   await focusTextfieldInput(value);
   await page.keyboard.type('Acme');
@@ -68,6 +74,23 @@ test('enables Save Filter after selecting a field', async ({ page }) => {
   });
 
   await expect(page.getByRole('button', { name: 'Save Filter' })).toBeEnabled();
+});
+
+test('selects a filtered field with a pointer', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: {
+      fields: [makeField('Id', 'Record ID'), makeField('Name', 'Account Name'), makeField('Phone', 'Business Phone')]
+    },
+    query: { sObject: 'Account' }
+  });
+
+  await page.getByRole('button', { name: 'Add' }).click();
+  const field = page.getByRole('combobox', { name: 'Field', exact: true });
+  await field.fill('Account');
+  await page.getByRole('option', { name: 'Account Name' }).click();
+
+  await expect(page.locator('soql-search-select[data-where-select="field"]')).toHaveJSProperty('value', 'Name');
+  await expect(field).toHaveValue('Name — Account Name');
 });
 
 test('restores model conditions and updates a complete multi-condition conjunction', async ({ page }) => {
@@ -294,11 +317,11 @@ test('renders parsed field and WHERE selections before org metadata arrives', as
   });
 
   await expect(builder(page).locator('vscode-multi-select[name="fields"]')).toHaveJSProperty('value', ['Id', 'Name']);
-  await expect(whereEditor(page).locator('vscode-single-select').first()).toHaveJSProperty('value', 'Name');
+  await expect(fieldSelect(page)).toHaveJSProperty('value', 'Name');
   await expect(whereEditor(page).locator('vscode-textfield.where-value')).toHaveJSProperty('value', 'Acme');
 
   await emitState(page, { metadata: { fields: [makeField('Name', 'Account Name')] } });
-  await expect(whereEditor(page).locator('vscode-single-select').first()).toHaveJSProperty('value', 'Name');
+  await expect(fieldSelect(page)).toHaveJSProperty('value', 'Name');
 });
 
 test('does not publish an invalid condition and exposes its validation message', async ({ page }) => {
@@ -308,7 +331,7 @@ test('does not publish an invalid condition and exposes its validation message',
 
   const editor = whereEditor(page);
   await editor.getByRole('button', { name: 'Add' }).click();
-  await selectValue(editor.locator('vscode-single-select').first(), 'IsActive');
+  await selectFieldValue(page, 'IsActive');
   const value = editor.locator('vscode-textfield.where-value');
   await focusTextfieldInput(value);
   await page.keyboard.type('maybe');
@@ -329,7 +352,7 @@ test('publishes a raw 18-character ID entered through the native text field', as
 
   const editor = whereEditor(page);
   await editor.getByRole('button', { name: 'Add' }).click();
-  await selectValue(editor.locator('vscode-single-select').first(), 'Id');
+  await selectFieldValue(page, 'Id');
   const value = editor.locator('vscode-textfield.where-value');
   await focusTextfieldInput(value);
   await page.keyboard.type('001Ec00002zNPbHIAW');
@@ -362,7 +385,7 @@ test('publishes an 18-character ID when entered with a leading SOQL quote', asyn
 
   const editor = whereEditor(page);
   await editor.getByRole('button', { name: 'Add' }).click();
-  await selectValue(editor.locator('vscode-single-select').first(), 'Id');
+  await selectFieldValue(page, 'Id');
   const value = editor.locator('vscode-textfield.where-value');
   await focusTextfieldInput(value);
   await page.keyboard.type("'001Ec00002zNPbHIAW");
@@ -395,7 +418,7 @@ test('publishes an 18-character ID from the native text field paste/input sequen
 
   const editor = whereEditor(page);
   await editor.getByRole('button', { name: 'Add' }).click();
-  await selectValue(editor.locator('vscode-single-select').first(), 'Id');
+  await selectFieldValue(page, 'Id');
   await editor.locator('vscode-textfield.where-value').evaluate(control => {
     if (!('wrappedElement' in control) || !(control.wrappedElement instanceof HTMLInputElement)) {
       throw new Error('Expected a VSCode textfield with an accessible wrapped input');
