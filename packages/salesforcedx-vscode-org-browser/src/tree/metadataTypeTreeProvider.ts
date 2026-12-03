@@ -468,9 +468,9 @@ const getChildrenOfTreeItem = (element: OrgBrowserTreeItem | undefined, provider
         return [];
       }
 
-      const typeEntries = yield* isGlobalSearch(provider)
-        ? orgMetadataCatalog.getChildren({}, { consistency: 'cache-only' })
-        : provider.trackOrgRequest('Discovering org metadata', orgMetadataCatalog.getChildren());
+      // The public catalog has no cache-only root projection; it returns an empty list.
+      // Load roots normally; global search still reads child inventories cache-only.
+      const typeEntries = yield* provider.trackOrgRequest('Discovering org metadata', orgMetadataCatalog.getChildren());
       const allNodes = typeEntries
         .flatMap(entry =>
           entry.kind === 'type' && entry.reference.type ? [provider.getTypeNode(entry.reference.type)] : []

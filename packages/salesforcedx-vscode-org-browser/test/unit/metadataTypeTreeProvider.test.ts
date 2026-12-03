@@ -309,12 +309,13 @@ describe('loaded-results global search', () => {
   beforeEach(disposeOrgBrowserRuntime);
   afterEach(disposeOrgBrowserRuntime);
 
-  it('uses only cached root and child projections and returns only matching Broker fields', async () => {
+  it('retains expanded Broker fields when the catalog does not expose cache-only roots', async () => {
     const provider = new MetadataTypeTreeProvider();
-    provider.setTextFilter(undefined, 'Email');
     const getChildren = vi.fn(
       (reference: { type?: string; fullName?: string } = {}, options?: { consistency?: string }) => {
-        expect(options).toEqual({ consistency: 'cache-only' });
+        // Match the public catalog contract: cache-only roots are always empty,
+        // even after the roots and their child inventories have been loaded.
+        if (!reference.type && options?.consistency === 'cache-only') return Effect.succeed([]);
         const entries = !reference.type
           ? [{ kind: 'type', reference: { type: 'CustomObject' }, inOrg: true }]
           : !reference.fullName
@@ -342,12 +343,23 @@ describe('loaded-results global search', () => {
 
     const roots = await provider.getChildren();
     const objects = await provider.getChildren(roots[0]);
-    const fields = await provider.getChildren(objects[0]);
+    const unfilteredFields = await provider.getChildren(objects[0]);
+    getChildren.mockClear();
+    provider.setTextFilter(undefined, 'Email');
+    const filteredRoots = await provider.getChildren();
+    const filteredObjects = await provider.getChildren(filteredRoots[0]);
+    const fields = await provider.getChildren(filteredObjects[0]);
 
-    expect(roots.map(node => node.xmlName)).toEqual(['CustomObject']);
-    expect(objects.map(node => node.componentName)).toEqual(['Broker__c']);
+    expect(unfilteredFields.map(node => node.componentName)).toEqual(['Broker__c.Email__c', 'Broker__c.Phone__c']);
+    expect(filteredRoots).toEqual(roots);
+    expect(filteredRoots[0]).toBe(roots[0]);
+    expect(filteredObjects.map(node => node.componentName)).toEqual(['Broker__c']);
     expect(fields.map(node => node.componentName)).toEqual(['Broker__c.Email__c']);
-    expect(getChildren).toHaveBeenCalledTimes(6);
+    expect(
+      getChildren.mock.calls
+        .filter(([reference]) => reference?.type)
+        .every(([, options]) => options?.consistency === 'cache-only')
+    ).toBe(true);
   });
 
   it('keeps a type with a cached matching custom field without fetching other types', async () => {
