@@ -1,6 +1,9 @@
 name: Manual Test Plan Videos
 
 # Privileged updater: run only default-branch code. Artifact contents are data, never code.
+# Immediate stale-video cleanup needs secrets even for fork PRs; pull_request cannot supply them.
+# Requires the exact-path Actions event policy in .github/actions-event-policies.json.
+# Admin setup and verification: docs/github-actions-event-policies.md.
 on:
   check_suite:
     types: [completed]
