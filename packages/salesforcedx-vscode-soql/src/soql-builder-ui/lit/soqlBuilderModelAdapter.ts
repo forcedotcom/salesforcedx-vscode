@@ -166,10 +166,13 @@ const editableScopeFromModel = (model: Query, focusedAddress: ScopeAddress | und
     scope => scope.kind === 'query' && SoqlScopes.resolve(model, scope.address)?.target === resolution.query
   );
   if (!queryScope) return undefined;
+  const parentAddress = queryScope.address.slice(0, -3);
+  const parent = queryScope.address.length >= 3 ? SoqlScopes.resolve(model, parentAddress)?.query.from?.sobjectName : undefined;
   return {
     address: container.address.map(segment => ({ ...segment })),
     ...(container.kind === 'fieldList' ? { fields: fieldsFromSelect(resolution.query.select) } : {}),
     kind: container.kind,
+    ...(parent ? { parentSObject: parent } : {}),
     queryAddress: queryScope.address.map(segment => ({ ...segment })),
     ...(container.kind === 'from' && resolution.query.from ? { sObject: resolution.query.from.sobjectName } : {})
   };

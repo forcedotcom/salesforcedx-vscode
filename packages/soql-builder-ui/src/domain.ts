@@ -147,6 +147,7 @@ const SoqlEditableScopeSchema = Schema.Struct({
     'subquery',
     'passthrough'
   ),
+  parentSObject: Schema.optional(Schema.NonEmptyTrimmedString),
   sObject: Schema.optional(Schema.NonEmptyTrimmedString),
   queryAddress: SoqlScopeAddressSchema
 });
