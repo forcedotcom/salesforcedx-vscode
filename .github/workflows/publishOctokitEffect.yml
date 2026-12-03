@@ -1,70 +1,117 @@
-name: Verify and publish octokit-effect
+name: Publish octokit-effect to npm
 
 on:
-  pull_request:
+  push:
+    branches:
+      - develop
     paths:
       - 'packages/effect-octokit/**'
-      - 'scripts/testPackedOctokit.mts'
-      - 'scripts/commandOutput.mts'
-      - '.github/workflows/publishOctokitEffect.yml'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'tsconfig.common.json'
-  push:
-    tags:
-      - 'octokit-effect-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g., octokit-effect-v0.1.1). Leave empty to create a new release from commits.'
+        required: false
+        type: string
+      releaseType:
+        description: 'Version bump type when creating a new release from commits (ignored if tag is provided)'
+        required: false
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      prerelease:
+        description: 'Publish as prerelease (does not affect latest dist-tag)'
+        required: false
+        default: false
+        type: boolean
 
-permissions:
-  contents: read
+concurrency:
+  group: publish-octokit-effect
+  cancel-in-progress: false
 
 jobs:
-  verify:
+  create-release:
+    name: Create Release
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag-output.outputs.tag }}
     steps:
+      - name: Get Github user info
+        if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag == ''
+        id: github-user-info
+        uses: salesforcecli/github-workflows/.github/actions/getGithubUserInfo@main
+        with:
+          SVC_CLI_BOT_GITHUB_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
+
       - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag == ''
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
+          token: ${{ secrets.IDEE_GH_TOKEN }}
+          fetch-depth: 0
+
+      - name: Conventional Changelog Action
+        if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag == ''
+        id: changelog
+        uses: TriPSs/conventional-changelog-action@3a392e9aa44a72686b0fc13259a90d287dd0877c
+        env:
+          RELEASE_TYPE: ${{ github.event.inputs.releaseType }}
         with:
-          node-version: '24.20.0'
-      - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @salesforce/octokit-effect test
-      - run: pnpm --filter @salesforce/octokit-effect test:packed
-      - run: pnpm --filter @salesforce/octokit-effect lint
-      - run: pnpm --filter @salesforce/octokit-effect check:effect-diagnostics
+          git-user-name: ${{ steps.github-user-info.outputs.username }}
+          git-user-email: ${{ steps.github-user-info.outputs.email }}
+          github-token: ${{ secrets.IDEE_GH_TOKEN }}
+          tag-prefix: 'octokit-effect-v'
+          version-file: './packages/effect-octokit/package.json'
+          git-path: 'packages/effect-octokit'
+          release-count: '0'
+          output-file: 'packages/effect-octokit/CHANGELOG.md'
+          skip-on-empty: ${{ github.event_name == 'push' }}
+          skip-tag: false
+          pre-changelog-generation: packages/effect-octokit/scripts/octokit-effect-version-hook.cjs
+
+      - name: Create Github Release
+        if: steps.changelog.outputs.skipped == 'false'
+        uses: ncipollo/release-action@b7eabc95ff50cbeeedec83973935c8f306dfcd0b
+        with:
+          name: ${{ steps.changelog.outputs.tag }}
+          tag: ${{ steps.changelog.outputs.tag }}
+          commit: develop
+          body: ${{ steps.changelog.outputs.clean_changelog }}
+          token: ${{ secrets.IDEE_GH_TOKEN }}
+          skipIfReleaseExists: true
+
+      - id: tag-output
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            echo "tag=$INPUT_TAG" >> $GITHUB_OUTPUT
+          elif [ "$CHANGELOG_SKIPPED" != "true" ] && [ -n "$CHANGELOG_TAG" ]; then
+            echo "tag=$CHANGELOG_TAG" >> $GITHUB_OUTPUT
+          else
+            echo "tag=" >> $GITHUB_OUTPUT
+          fi
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          CHANGELOG_SKIPPED: ${{ steps.changelog.outputs.skipped }}
+          CHANGELOG_TAG: ${{ steps.changelog.outputs.tag }}
 
   publish:
-    if: github.event_name == 'push' && github.repository == 'forcedotcom/salesforcedx-vscode'
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: Build and publish to npm
+    needs: create-release
+    if: needs.create-release.outputs.tag != ''
     permissions:
-      contents: read
       id-token: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.20.0'
-          registry-url: 'https://registry.npmjs.org'
-      - uses: pnpm/action-setup@v4
-      - name: Check npm OIDC support and release tag
-        run: |
-          npm --version
-          node --input-type=module -e '
-            import { execFileSync } from "node:child_process";
-            import assert from "node:assert/strict";
-            import manifest from "./packages/effect-octokit/package.json" with { type: "json" };
-            const [major, minor, patch] = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim().split(".").map(Number);
-            assert.ok(major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))), "npm >=11.5.1 required");
-            assert.equal(manifest.name, "@salesforce/octokit-effect");
-            assert.equal(process.env.GITHUB_REF_NAME, `octokit-effect-v${manifest.version}`);
-          '
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @salesforce/octokit-effect compile
-      - run: npm publish ./packages/effect-octokit --access public
+      contents: read
+    uses: salesforcecli/github-workflows/.github/workflows/npmPublish.yml@main
+    with:
+      githubTag: ${{ needs.create-release.outputs.tag }}
+      packageManager: pnpm
+      # Override the reusable workflow's default; read packageManager from the tagged checkout.
+      packageManagerVersion: ''
+      cacheDependencyPath: pnpm-lock.yaml
+      nodeVersion: '24.20.0'
+      packagePath: ./packages/effect-octokit
+      prerelease: ${{ github.event.inputs.prerelease == 'true' }}
+      trustedPublishing: true

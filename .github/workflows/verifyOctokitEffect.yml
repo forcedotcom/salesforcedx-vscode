@@ -1,0 +1,35 @@
+name: Verify octokit-effect
+
+on:
+  pull_request:
+    paths:
+      - 'packages/effect-octokit/**'
+      - 'scripts/testPackedOctokit.mts'
+      - 'scripts/commandOutput.mts'
+      - '.github/workflows/verifyOctokitEffect.yml'
+      - '.github/workflows/publishOctokitEffect.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.common.json'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @salesforce/octokit-effect test
+      - run: pnpm --filter @salesforce/octokit-effect test:packed
+      - run: pnpm --filter @salesforce/octokit-effect lint
+      - run: pnpm --filter @salesforce/octokit-effect check:effect-diagnostics

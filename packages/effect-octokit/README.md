@@ -66,7 +66,9 @@ pnpm --filter @salesforce/octokit-effect test:packed
 
 `test:packed` installs the actual tarball in an external temporary project, typechecks with `skipLibCheck: false`, and runs retry/approval against mocked HTTP. It publishes nothing.
 
-Version this package independently in `packages/effect-octokit/package.json`; regenerate the lockfile with pnpm. After merge/review, create a matching `octokit-effect-v<version>` tag on the approved commit. Protect this tag pattern with repository rules. `.github/workflows/publishOctokitEffect.yml` verifies the package and publishes that exact version publicly; duplicate versions fail rather than overwrite. No automatic version bumps or npm publishing token.
+Publication follows the other independent libraries in this monorepo. Changes under `packages/effect-octokit/**` on `develop` trigger `.github/workflows/publishOctokitEffect.yml`: conventional commits determine the version bump, then automation updates the package version and changelog, creates an `octokit-effect-v<version>` tag and GitHub release, and calls `salesforcecli/github-workflows/.github/workflows/npmPublish.yml@main` to build the repository and publish this package through npm trusted publishing. Empty release changes are skipped. `verifyOctokitEffect.yml` separately runs package tests, packed-consumer checks, lint and Effect diagnostics on PRs.
+
+For a manual release, dispatch **Publish octokit-effect to npm** on `develop`. Leave `tag` empty to generate a release with `releaseType` (patch/minor/major), or supply an existing release tag to publish that checkout without generating another release. The optional `prerelease` input uses the shared publisher's prerelease behavior rather than updating the latest dist-tag. Release generation uses the existing `IDEE_GH_TOKEN` repository secret; npm publication uses OIDC, not an npm token. Repository rules for `octokit-effect-v*` must permit the release bot to create tags.
 
 ### One-time manual npm setup (maintainer only)
 
@@ -85,8 +87,7 @@ Then open `@salesforce/octokit-effect` → **Settings → Trusted publishing**, 
 - Repository: **salesforcedx-vscode**
 - Workflow filename: **publishOctokitEffect.yml** (filename only)
 - Environment name: **leave unset**; this workflow defines none. If an environment is later added, both values must match exactly.
-- Allowed actions: explicitly enable **npm publish**. New configurations default to staging-only, which will reject this workflow's direct publish.
 
-Configure this only when the next reviewed version is ready: the **first successful OIDC publication must occur within 48 hours**. Increment the version after bootstrap and publish a new matching tag; the bootstrap version cannot be reused. If the configuration expires, delete/recreate it and complete a successful publish within two days. After OIDC succeeds, select **Require two-factor authentication and disallow tokens** under Publishing access.
+After bootstrap, let the next conventional-commit change on develop generate a new version, or dispatch the workflow with an empty tag and the desired releaseType; the bootstrap version cannot be reused. After OIDC succeeds, select **Require two-factor authentication and disallow tokens** under Publishing access.
 
-The workflow uses GitHub-hosted runners, `contents: read`, `id-token: write`, Node 24.20.0, and explicitly checks npm >=11.5.1. Keep `repository.url` exactly `https://github.com/forcedotcom/salesforcedx-vscode`. OIDC creates provenance automatically; no npm token or staging infrastructure is needed. See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers) for supported runtimes, allowed actions, exact identity matching, and expiry.
+The shared publisher uses GitHub-hosted runners, `contents: read`, `id-token: write`, Node 24.20.0, and installs npm@latest for OIDC support. The calling workflow passes `packagePath: ./packages/effect-octokit`, pnpm with the repository-pinned version, and `trustedPublishing: true`. Keep `repository.url` exactly `https://github.com/forcedotcom/salesforcedx-vscode`. OIDC creates provenance automatically; no npm token is needed. See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers) for supported runtimes and exact identity matching.
