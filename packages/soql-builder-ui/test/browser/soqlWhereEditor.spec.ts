@@ -93,6 +93,15 @@ test('selects a filtered field with a pointer', async ({ page }) => {
   await expect(field).toHaveValue('Name — Account Name');
 });
 
+test('disables the Filter Field picker while fields are loading', async ({ page }) => {
+  await mountBuilder(page, { metadata: { fields: [makeField('Name', 'Account Name')] } });
+  await page.getByRole('button', { name: 'Add' }).click();
+
+  await emitState(page, { isFieldsLoading: true });
+
+  await expect(fieldSelect(page).getByRole('combobox')).toBeDisabled();
+});
+
 test('restores model conditions and updates a complete multi-condition conjunction', async ({ page }) => {
   await mountBuilder(page, {
     metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },

@@ -236,6 +236,7 @@ export class SoqlWhereElement extends LitElement {
           .value=${draft.fieldName}
           label=${this.labels.field}
           .invalid=${criteriaError !== undefined}
+          ?disabled=${this.isLoading}
           .options=${this.fieldOptions(draft.fieldName).map(field => ({
             label: field.name === field.label ? field.name : `${field.name} — ${field.label}`,
             value: field.name

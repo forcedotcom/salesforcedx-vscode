@@ -320,6 +320,7 @@ test('disables subquery insertion when the selected workspace has no child relat
   const picker = builder(page).locator('soql-search-select[name="subquerySObject"]');
   await expect(picker).toBeVisible();
   await expect(picker).toHaveAttribute('disabled', '');
+  await expect(picker.getByRole('combobox')).toBeDisabled();
 });
 
 test('prioritizes child relationship names when offering a query workspace subquery', async ({ page }) => {

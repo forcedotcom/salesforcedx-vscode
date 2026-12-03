@@ -202,7 +202,9 @@ export class SoqlBuilderElement extends LitElement {
                               editableScope?.sObject ??
                               state.query.sObject}
                               .subqueryValidation=${state.subqueryValidation}
-                              .disabled=${state.query.sObject === undefined}
+                              .disabled=${(owningWorkspace?.sObject ??
+                                editableScope?.sObject ??
+                                state.query.sObject) === undefined}
                               .fields=${state.metadata.fields}
                               .invalid=${hasRecoverableFieldsError}
                               .isLoading=${state.isFieldsLoading}
