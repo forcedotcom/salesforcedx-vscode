@@ -7,42 +7,44 @@
 import { ExportResultCode, type ExportResult } from '@opentelemetry/core';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
-import { setImmediate } from 'node:timers/promises';
 import { DEFAULT_AI_CONNECTION_STRING } from '../../../src/observability/appInsights';
 import { ApplicationInsightsNodeExporter } from '../../../src/observability/applicationInsightsNodeExporter';
+import type { LocalEnvelopeSender } from '../../../src/observability/localEnvelopeSender';
+import { setSpanCreationIdentity } from '../../../src/observability/spanTransformProcessor';
 
-const { send } = vi.hoisted(() => ({ send: vi.fn<() => Promise<ExportResult>>() }));
+const { send } = vi.hoisted(() => ({ send: vi.fn<LocalEnvelopeSender['exportEnvelopes']>() }));
 vi.mock('../../../src/observability/localEnvelopeSender', () => ({
   makeLocalEnvelopeSender: () => ({ exportEnvelopes: send, shutdown: () => Promise.resolve() })
 }));
 
-it('flushes custom-event transport after the native log emitter has already accepted the span', async () => {
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<ExportResult>();
-  send.mockImplementation(() => {
-    started.resolve();
-    return release.promise;
+it('exports a custom event with the span creation identity through the native log exporter', async () => {
+  const sent = Promise.withResolvers<unknown[]>();
+  send.mockImplementation(envelopes => {
+    sent.resolve(envelopes);
+    return Promise.resolve({ code: ExportResultCode.SUCCESS });
   });
   const exporter = new ApplicationInsightsNodeExporter(DEFAULT_AI_CONNECTION_STRING, 'http://localhost:3003');
   const provider = new NodeTracerProvider();
   const span = provider.getTracer('custom-events').startSpan('custom-event');
+  setSpanCreationIdentity(span, { webUserId: 'creation-user', telemetryClassification: 'unknown' });
   span.end();
   const emitted = Promise.withResolvers<ExportResult>();
   exporter.export([span as unknown as ReadableSpan], emitted.resolve);
-  await started.promise;
-  expect(await emitted.promise).toEqual({ code: ExportResultCode.SUCCESS });
-  let flushed = false;
-  const flushing = exporter.forceFlush().then(() => {
-    flushed = true;
-  });
   try {
-    await setImmediate();
-    expect(flushed).toBe(false);
-    release.resolve({ code: ExportResultCode.SUCCESS });
-    await flushing;
-    expect(flushed).toBe(true);
+    expect(await emitted.promise).toEqual({ code: ExportResultCode.SUCCESS });
+    expect(await sent.promise).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({
+          baseType: 'EventData',
+          baseData: expect.objectContaining({
+            name: 'custom-event',
+            properties: expect.objectContaining({ webUserId: 'creation-user' }),
+            measurements: expect.objectContaining({ duration: expect.any(Number) })
+          })
+        })
+      })
+    ]);
   } finally {
-    release.resolve({ code: ExportResultCode.SUCCESS });
     await exporter.shutdown();
     await provider.shutdown();
   }

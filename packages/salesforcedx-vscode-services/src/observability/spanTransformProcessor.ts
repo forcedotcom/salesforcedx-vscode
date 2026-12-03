@@ -22,7 +22,6 @@ import * as os from 'node:os';
 import { env, UIKind, version, workspace } from 'vscode';
 import { SFDX_CORE_SECTION } from '../constants';
 import { classifyOrgForTelemetry, type TelemetryClassification } from './classifyOrgForTelemetry';
-import { finishFlush, trackExportCallbacks } from './exportCallbacks';
 
 export type SpanCreationIdentity = Readonly<
   Pick<
@@ -79,21 +78,11 @@ export class SpanTransformProcessor extends BatchSpanProcessor {
     options?: BufferConfig;
     getIdentitySnapshot: () => SpanCreationIdentity;
   }) {
-    const tracked = trackExportCallbacks(exporter);
-    super(tracked, options);
+    super(exporter, options);
     this.getIdentitySnapshot = getIdentitySnapshot;
-    this.flushExporter = tracked.forceFlush;
   }
 
   private readonly getIdentitySnapshot: () => SpanCreationIdentity;
-  private readonly flushExporter: () => Promise<void>;
-
-  public override async forceFlush(): Promise<void> {
-    const queued = await Promise.allSettled([super.forceFlush()]);
-    // O11y buffers after export; flushing the span batch alone does not drain that native buffer.
-    const delegate = await Promise.allSettled([Promise.resolve().then(this.flushExporter)]);
-    await finishFlush([...queued, ...delegate]);
-  }
 
   public onStart(span: Span, parentContext: Context): void {
     if (!creationIdentities.has(span)) {

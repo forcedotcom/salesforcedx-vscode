@@ -23,8 +23,6 @@ import { join } from 'node:path';
 import { DEFAULT_AI_CONNECTION_STRING } from './appInsights';
 import { AppInsightsRoutingExporter } from './appInsightsRoutingExporter';
 import { ApplicationInsightsNodeExporter } from './applicationInsightsNodeExporter';
-import { trackExportCallbacks } from './exportCallbacks';
-import { flushProcessors } from './flushProcessors';
 import { GatedSpanExporter } from './gatedSpanExporter';
 import { makeLocalEnvelopeSender } from './localEnvelopeSender';
 import {
@@ -80,7 +78,6 @@ export const nodeSdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')(func
   // present, diverts App Insights envelopes to the local span file server (see exporters below).
 
   const getIdentitySnapshot = yield* spanIdentitySnapshot;
-  const fileLogExporter = getFileTracesEnabled() ? trackExportCallbacks(new OtlpFileLogExporterNode()) : undefined;
   const config = {
     resource: {
       serviceName: extensionName,
@@ -161,27 +158,27 @@ export const nodeSdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')(func
         : [])
     ],
     loggerMergeWithExisting: true,
-    logRecordProcessor: [...(fileLogExporter ? [new SimpleLogRecordProcessor(fileLogExporter)] : [])]
+    logRecordProcessor: [
+      ...(getFileTracesEnabled() ? [new SimpleLogRecordProcessor(new OtlpFileLogExporterNode())] : [])
+    ]
   };
-  return { config, fileLogExporter };
+  return { config };
 });
 
 export const NodeSdkLayerFor = (input: SdkLayerConfig) => {
   const { extensionName, extensionVersion } = input;
   return Layer.unwrap(
     Effect.gen(function* () {
-      const { config, fileLogExporter } = yield* nodeSdkConfigurationFor(input);
+      const { config } = yield* nodeSdkConfigurationFor(input);
       const flusher = yield* OtlpExporter.Flusher;
       return NodeSdk.layer(() => config).pipe(
         Layer.provideMerge(
           Layer.effectDiscard(
             flusher.register(
               Effect.promise(async () => {
-                await flushProcessors([
-                  ...config.spanProcessor,
-                  ...config.logRecordProcessor,
-                  ...(fileLogExporter ? [fileLogExporter] : [])
-                ]);
+                await Promise.all(
+                  [...config.spanProcessor, ...config.logRecordProcessor].map(processor => processor.forceFlush())
+                );
               })
             )
           )

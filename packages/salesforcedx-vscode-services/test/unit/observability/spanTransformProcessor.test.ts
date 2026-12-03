@@ -8,8 +8,8 @@
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import * as os from 'node:os';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
-import { ExportResultCode, type ExportResult } from '@opentelemetry/core';
-import { setImmediate } from 'node:timers/promises';
+import { ExportResultCode } from '@opentelemetry/core';
+import type { SpanExporter } from '@opentelemetry/sdk-trace-base';
 import {
   isInternalUser,
   setSpanCreationIdentity,
@@ -75,61 +75,42 @@ describe('SpanTransformProcessor legacy identity', () => {
   });
 });
 
-it('awaits the exporter buffer after its SDK span batch and preserves flush failures', async () => {
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const flush = vi.fn(() => {
-    started.resolve();
-    return release.promise;
+it('exports queued spans with creation identity using native processor forceFlush', async () => {
+  const exportSpans = vi.fn<SpanExporter['export']>((_spans, callback) => {
+    callback({ code: ExportResultCode.SUCCESS });
   });
   const processor = new SpanTransformProcessor({
-    exporter: { export: vi.fn(), shutdown: () => Promise.resolve(), forceFlush: flush },
-    getIdentitySnapshot: () => ({ telemetryClassification: 'unknown' })
+    exporter: { export: exportSpans, shutdown: () => Promise.resolve() },
+    getIdentitySnapshot: () => ({ webUserId: 'creation-user', telemetryClassification: 'unknown' })
   });
-  let finished = false;
-  const flushing = processor.forceFlush().then(() => {
-    finished = true;
-  });
-  await started.promise;
-  expect(finished).toBe(false);
-  release.resolve();
-  await flushing;
-  const defect = new Error('native exporter flush failed');
-  flush.mockRejectedValueOnce(defect);
-  await expect(processor.forceFlush()).rejects.toBe(defect);
-  await processor.shutdown();
+  const provider = new NodeTracerProvider({ spanProcessors: [processor] });
+  try {
+    provider.getTracer('queued-export').startSpan('queued').end();
+    expect(exportSpans).not.toHaveBeenCalled();
+    await provider.forceFlush();
+    expect(exportSpans).toHaveBeenCalledTimes(1);
+    expect(exportSpans.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ name: 'queued', attributes: expect.objectContaining({ webUserId: 'creation-user' }) })
+    ]);
+  } finally {
+    await provider.shutdown();
+  }
 });
 
-it('awaits an automatic native export already in flight before draining downstream buffers', async () => {
-  const started = Promise.withResolvers<(result: ExportResult) => void>();
-  const downstreamFlush = vi.fn(() => Promise.resolve());
+it('retains native processor rejection for a failed queued export callback', async () => {
+  const error = new Error('native export failed');
   const processor = new SpanTransformProcessor({
     exporter: {
-      export: (_spans, complete) => started.resolve(complete),
-      shutdown: () => Promise.resolve(),
-      forceFlush: downstreamFlush
+      export: (_spans, callback) => callback({ code: ExportResultCode.FAILED, error }),
+      shutdown: () => Promise.resolve()
     },
-    options: { maxExportBatchSize: 1, maxQueueSize: 1 },
     getIdentitySnapshot: () => ({ telemetryClassification: 'unknown' })
   });
   const provider = new NodeTracerProvider({ spanProcessors: [processor] });
-  provider.getTracer('automatic-export').startSpan('automatic').end();
-  const callback = await started.promise;
-  let completed = false;
-  let flushed = false;
-  const flushing = processor.forceFlush().then(() => {
-    flushed = true;
-  });
   try {
-    await setImmediate();
-    expect(flushed).toBe(false);
-    expect(downstreamFlush).not.toHaveBeenCalled();
-    callback({ code: ExportResultCode.SUCCESS });
-    completed = true;
-    await flushing;
-    expect(downstreamFlush).toHaveBeenCalledTimes(1);
+    provider.getTracer('failed-export').startSpan('failed').end();
+    await expect(processor.forceFlush()).rejects.toBe(error);
   } finally {
-    if (!completed) callback({ code: ExportResultCode.SUCCESS });
     await provider.shutdown();
   }
 });

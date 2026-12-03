@@ -12,7 +12,6 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as OtlpExporter from 'effect/observability/OtlpExporter';
 import { ApplicationInsightsWebExporter } from './applicationInsightsWebExporter';
-import { flushProcessors } from './flushProcessors';
 import { GatedSpanExporter } from './gatedSpanExporter';
 import { getConsoleTracesEnabled, getLocalTracesEnabled, getFileTracesEnabled } from './localTracing';
 import { O11yRoutingExporter } from './o11yRoutingExporter';
@@ -96,7 +95,7 @@ export const WebSdkLayerFor = (input: SdkLayerConfig) =>
           Layer.effectDiscard(
             flusher.register(
               Effect.promise(async () => {
-                await flushProcessors(config.spanProcessor);
+                await Promise.all(config.spanProcessor.map(processor => processor.forceFlush()));
               })
             )
           )
