@@ -5,12 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-export {
-  ExtensionProviderService,
-  getServicesApi,
-  InvalidServicesApiError,
-  ServicesExtensionNotFoundError
-} from './extensionProvider';
+export { ExtensionProviderService, getServicesApi } from './extensionProvider';
 
 export { buildAllServicesLayer } from './allServicesLayer';
 export { getExtensionExports, ExtensionNotFoundError, ExtensionActivationError } from './extensionExports';
@@ -32,5 +27,5 @@ export {
 } from './utils';
 
 export { annotateRootSpan } from './annotateRootSpan';
-export { LetterStartNameSchema } from './letterStartName';
+export { LetterStartNamePattern, LetterStartNameSchema } from './letterStartName';
 export { SalesforceIdSchema } from './salesforceId';

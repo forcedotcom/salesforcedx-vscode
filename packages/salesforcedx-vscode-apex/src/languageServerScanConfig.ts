@@ -70,4 +70,4 @@ export const buildMetadataRegistryScanConfig = Effect.gen(function* () {
     Effect.map(buildScanConfig),
     Effect.catchCause(() => Effect.void)
   );
-}).pipe(Effect.catchTag('ServicesExtensionNotFoundError', () => Effect.void));
+}).pipe(Effect.catchTag('ExtensionNotFoundError', () => Effect.void));

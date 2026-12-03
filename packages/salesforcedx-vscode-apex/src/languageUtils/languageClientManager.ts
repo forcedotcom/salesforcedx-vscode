@@ -8,9 +8,7 @@ import {
   ExtensionProviderService,
   getExtensionScope,
   getMessageFromError,
-  getServicesApi,
-  type InvalidServicesApiError,
-  type ServicesExtensionNotFoundError
+  getServicesApi
 } from '@salesforce/effect-ext-utils';
 import { type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
 import * as Duration from 'effect/Duration';
@@ -157,8 +155,8 @@ const removeApexDB = (): Promise<void> =>
   removeApexDbEffect().pipe(
     // No services extension ⇒ skip DB cleanup.
     Effect.catchTags({
-      ServicesExtensionNotFoundError: () => Effect.void,
-      InvalidServicesApiError: () => Effect.void
+      ExtensionNotFoundError: () => Effect.void,
+      ExtensionActivationError: () => Effect.void
     }),
     // Provide the service locally so the runtime (real AllServicesLayer in prod, tracer-only mock in vitest)
     // needn't supply ExtensionProviderService.
@@ -172,7 +170,7 @@ export class LanguageClientManager {
   private status: LanguageClientStatus;
   private statusBarItem: ApexLSPStatusBarItem | undefined;
   private isRestarting: boolean = false;
-  private restartFiber: Fiber.Fiber<void, InvalidServicesApiError | ServicesExtensionNotFoundError> | undefined;
+  private restartFiber: Fiber.Fiber<void, Effect.Error<typeof getServicesApi>> | undefined;
   private outputChannel: vscode.OutputChannel | undefined;
 
   private readonly RESTART_OPTIONS = {

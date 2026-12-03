@@ -9,12 +9,8 @@ import { expectTypeOf } from 'vitest';
 import * as Effect from 'effect/Effect';
 import type { SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
-import {
-  InvalidServicesApiError,
-  ServicesExtensionNotFoundError,
-  type ExtensionProviderService,
-  getServicesApi
-} from '../../src/extensionProvider';
+import { ExtensionActivationError, ExtensionNotFoundError } from '../../src/extensionExports';
+import { type ExtensionProviderService, getServicesApi } from '../../src/extensionProvider';
 
 describe('getServicesApi', () => {
   it('preserves the public result and error types', () => {
@@ -26,7 +22,8 @@ describe('getServicesApi', () => {
 
     const error = await Effect.runPromise(Effect.flip(getServicesApi));
 
-    expect(error).toBeInstanceOf(ServicesExtensionNotFoundError);
+    expect(error).toBeInstanceOf(ExtensionNotFoundError);
+    expect(error).toMatchObject({ extId: 'salesforce.salesforcedx-vscode-services' });
     expect(vscode.extensions.getExtension).toHaveBeenCalledExactlyOnceWith('salesforce.salesforcedx-vscode-services');
   });
 
@@ -53,8 +50,9 @@ describe('getServicesApi', () => {
 
       const error = await Effect.runPromise(Effect.flip(getServicesApi));
 
-      expect(error).toBeInstanceOf(InvalidServicesApiError);
-      if (error instanceof InvalidServicesApiError) {
+      expect(error).toBeInstanceOf(ExtensionActivationError);
+      expect(error).toMatchObject({ extId: 'salesforce.salesforcedx-vscode-services' });
+      if (error instanceof ExtensionActivationError) {
         expect(error.cause).toBe(cause);
       }
     }

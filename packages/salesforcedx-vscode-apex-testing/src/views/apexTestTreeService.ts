@@ -683,9 +683,9 @@ const makeApexTestTreeService = Effect.gen(function* () {
             Effect.annotateLogs({ uri: e.uri })
           ),
         NoWorkspaceOpenError: e => Effect.logWarning('Failed to restore previous test results', getMessageFromError(e)),
-        ServicesExtensionNotFoundError: e =>
+        ExtensionNotFoundError: e =>
           Effect.logWarning('Failed to restore previous test results', getMessageFromError(e)),
-        InvalidServicesApiError: e =>
+        ExtensionActivationError: e =>
           Effect.logWarning('Failed to restore previous test results', getMessageFromError(e)),
         MissingSettingsError: e => Effect.logWarning('Failed to restore previous test results', getMessageFromError(e))
       }),
