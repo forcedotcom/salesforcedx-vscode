@@ -417,6 +417,7 @@
         "scripts/clean-wireit-cache.js",
         "scripts/releaseDashboard.sh",
         ".github/workflows/aiAutoApprove.yml",
+        ".github/workflows/same-repo-pr.yml",
         ".github/workflows/manual-test-plan-videos.yml",
         ".github/workflows/tagPendingRelease.yml",
         ".github/actions-event-policies.json",

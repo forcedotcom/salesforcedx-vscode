@@ -1,6 +1,6 @@
 name: Tag Linked Issues/Discussions Pending Release
 
-# Labeling merged fork PRs needs a write token; pull_request cannot supply it.
+# Post-merge metadata labeling needs write authorization, not CI or custom secrets.
 # No checkout: PR text is data passed through env, never executable code.
 # Requires the exact-path Actions event policy in .github/actions-event-policies.json.
 # Admin setup and verification: docs/github-actions-event-policies.md.

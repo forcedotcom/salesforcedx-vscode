@@ -8,7 +8,7 @@ name: AI Auto Approve
 # Every job checks out the default branch, never the PR head. pull_request_target has secrets; running PR code there is unsafe.
 # workflow_run and check_suite only start once this file exists on the default branch.
 # GitHub does not fire check_suite for suites created by Actions, so workflow_run covers the Actions CI.
-# Immediate cleanup needs secrets even for fork PRs; pull_request cannot supply them.
+# Same-repository PRs only. Cleanup needs write authorization (IDEE_GH_TOKEN), not fork CI.
 # Requires the exact-path Actions event policy in .github/actions-event-policies.json.
 # Admin setup and verification: docs/github-actions-event-policies.md.
 
@@ -55,14 +55,20 @@ permissions:
   contents: read
   checks: read
   statuses: read
+  pull-requests: read
 
 jobs:
+  same-repo:
+    uses: ./.github/workflows/same-repo-pr.yml
+
   approve:
+    needs: same-repo
     if: >-
+      needs.same-repo.outputs.allowed == 'true' && (
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.body == '/ai-auto approve')
       || github.event_name == 'check_suite'
       || github.event_name == 'workflow_run'
-      || (github.event_name == 'pull_request_target' && github.event.action == 'synchronize')
+      || (github.event_name == 'pull_request_target' && github.event.action == 'synchronize'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
