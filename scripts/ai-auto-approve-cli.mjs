@@ -114,8 +114,8 @@ const onIssueComment = Effect.fn('aiAutoApprove.issueComment')(function* (env, g
     return;
   }
   const pull = yield* github.pullRequest(env.owner, env.repo, issue.number);
-  if (isNullable(pull)) {
-    yield* Effect.log('decision: skip (pull request not found)');
+  if (isNullable(pull) || pull.headRepository?.nameWithOwner !== `${env.owner}/${env.repo}`) {
+    yield* Effect.log('decision: skip (pull request missing or head repository is not the base repository)');
     return;
   }
   const decision = yield* decidePull(
@@ -149,8 +149,14 @@ const onChecksComplete = Effect.fn('aiAutoApprove.checksComplete')(function* (en
         return;
       }
       const pull = yield* github.pullRequest(env.owner, env.repo, pullNumber);
-      if (isNullable(pull) || pull.headRefOid !== completed.head_sha) {
-        yield* Effect.log(`decision: skip (#${pullNumber} head is not ${completed.head_sha})`);
+      if (
+        isNullable(pull) ||
+        pull.headRepository?.nameWithOwner !== `${env.owner}/${env.repo}` ||
+        pull.headRefOid !== completed.head_sha
+      ) {
+        yield* Effect.log(
+          `decision: skip (#${pullNumber} head is not ${completed.head_sha} in ${env.owner}/${env.repo})`
+        );
         return;
       }
       const comments = yield* github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', {
@@ -194,8 +200,8 @@ const onSynchronize = Effect.fn('aiAutoApprove.synchronize')(function* (env, git
   }
   const pullNumber = event.pull_request.number;
   const pull = yield* github.pullRequest(env.owner, env.repo, pullNumber);
-  if (isNullable(pull)) {
-    yield* Effect.log(`decision: skip (#${pullNumber} not found)`);
+  if (isNullable(pull) || pull.headRepository?.nameWithOwner !== `${env.owner}/${env.repo}`) {
+    yield* Effect.log(`decision: skip (#${pullNumber} missing or head repository is not ${env.owner}/${env.repo})`);
     return;
   }
   const comments = yield* github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', {
