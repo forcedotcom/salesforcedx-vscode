@@ -8,6 +8,7 @@ import { AuthInfo, Connection, Global, StateAggregator } from '@salesforce/core'
 import coreFs from '@salesforce/core/fs';
 import {
   AuthFields,
+  ApexLogService,
   ChannelService,
   CliId,
   ConnectionService,
@@ -32,9 +33,11 @@ import * as Tracer from 'effect/Tracer';
 import * as TestClock from 'effect/testing/TestClock';
 import * as vscode from 'vscode';
 import type * as NodeFs from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import { URI, Utils } from 'vscode-uri';
 import { expectTypeOf } from 'vitest';
 import { ConnectionHost } from '../../../src/core/connectionHost.js';
+import { ApexLogServiceLayer } from '../../../src/core/apexLogService.js';
 import { ConnectionServiceLayer } from '../../../src/core/connectionService.js';
 import { createConnectionRuntime } from '../../../src/core/connectionRuntime.js';
 import { ConnectionWatcherLayer } from '../../../src/core/connectionWatchers.js';
@@ -257,6 +260,63 @@ it('shares native SDK connections and real foundational aliases/config across ca
     await runtime.runPromise(ConnectionService.use(service => service.invalidateCachedConnections()));
     expect(await runtime.runPromise(getConnection('AliasA'))).not.toBe(connections[0]);
   } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each([
+  ['cold', 'connection'],
+  ['cold', 'auth-fields'],
+  ['warm', 'connection'],
+  ['warm', 'auth-fields']
+] as const)('lists logs through %s native org publication with username from %s', async (state, usernameSource) => {
+  vi.stubEnv('ESBUILD_PLATFORM', 'web');
+  const runtime = ManagedRuntime.make(ApexLogServiceLayer.pipe(Layer.provideMerge(graph), Layer.provide(host)));
+  const identityRelease = Promise.withResolvers<void>();
+  const logRelease = Promise.withResolvers<void>();
+  const published = vi.fn<Parameters<OrgChanges['Service']['subscribe']>[0]>(() => Promise.resolve());
+  const completed = vi.fn();
+  const logStarted = vi.fn();
+  const record = { Id: '07L000000000001', LogLength: 1, StartTime: '2026-11-02T00:00:00.000Z', Status: 'Success' };
+  try {
+    if (state === 'warm') {
+      await runtime.runPromise(getConnection());
+      await runtime.runPromise(enriched);
+    } else expect(await runtime.runPromise(readOrg)).toEqual({});
+    if (usernameSource === 'auth-fields') vi.spyOn(Connection.prototype, 'getUsername').mockReturnValue(undefined);
+    await runtime.runPromise(OrgChanges.use(changes => changes.subscribe(published)));
+    vi.mocked(Connection.prototype.request).mockImplementation(request => {
+      const url = typeof request === 'string' ? request : request.url;
+      if (new URL(url, 'https://fixture.example').searchParams.get('q')?.includes(' FROM User '))
+        return jsonResponse(
+          identityRelease.promise.then(() => ({
+            totalSize: 1,
+            done: true,
+            records: [{ Id: '005000000000001', Username: usernameA }]
+          }))
+        );
+      logStarted();
+      return jsonResponse(logRelease.promise.then(() => ({ totalSize: 1, done: true, records: [record] })));
+    });
+    const running = runtime.runPromiseExit(ApexLogService.use(service => service.listLogs())).then(completed);
+    await vi.waitFor(() => expect(logStarted).toHaveBeenCalledOnce());
+    await setImmediate();
+    expect(completed).not.toHaveBeenCalled();
+    if (state === 'cold')
+      expect(published.mock.calls.map(([snapshot]) => [snapshot.orgId, snapshot.username])).toContainEqual([
+        '00D000000000001',
+        undefined
+      ]);
+    identityRelease.resolve();
+    await runtime.runPromise(enriched);
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ orgId: '00D000000000001', username: usernameA });
+    expect(completed).not.toHaveBeenCalled();
+    logRelease.resolve();
+    await running;
+    expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ _tag: 'Success', value: [record] }));
+  } finally {
+    identityRelease.resolve();
+    logRelease.resolve();
     await runtime.dispose();
   }
 });

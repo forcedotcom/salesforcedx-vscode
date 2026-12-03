@@ -189,6 +189,35 @@ it('preserves the original command error instead of converting it into an org-ch
   }
 });
 
+it('does not infer a different user from enrichment when auth exposes no username', async () => {
+  const { runtime, ref, dispose } = await fixture();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<string>();
+  const completed = vi.fn();
+  const running = runtime
+    .runPromise(
+      prevent(
+        Effect.promise(() => {
+          started.resolve();
+          return release.promise;
+        })
+      )
+    )
+    .then(completed);
+  try {
+    await started.promise;
+    await runtime.runPromise(SubscriptionRef.set(ref, { orgId: orgA, username: 'first@example.com' }));
+    await setImmediate();
+    expect(completed).not.toHaveBeenCalled();
+    release.resolve('completed');
+    await running;
+    expect(completed).toHaveBeenCalledExactlyOnceWith('completed');
+  } finally {
+    release.resolve('completed');
+    await dispose();
+  }
+});
+
 it('uses the authenticated username fallback, ignoring alias/casing updates but cancelling a different user in the same org', async () => {
   const auth = vi
     .spyOn(connection, 'getAuthInfoFields')

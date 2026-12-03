@@ -15,6 +15,7 @@ import {
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Scope from 'effect/Scope';
 import * as Sink from 'effect/Sink';
 import * as Stream from 'effect/Stream';
@@ -41,8 +42,15 @@ export const makePreventOrgChanges =
             Option.getOrUndefined(Option.flatMap(authFieldsFromConnection(connection), fields => fields.username))
           )?.toLowerCase();
           const changed = changes.pipe(
-            // Aliases and username casing do not change the authenticated identity.
-            Stream.filter(org => org.orgId !== expected || org.username?.toLowerCase() !== expectedUsername),
+            // Connection setup publishes orgId before enriching username. Absence is not a different user.
+            // Compare known usernames only; aliases and username casing do not change authenticated identity.
+            Stream.filter(
+              org =>
+                org.orgId !== expected ||
+                (isNotUndefined(org.username) &&
+                  isNotUndefined(expectedUsername) &&
+                  org.username.toLowerCase() !== expectedUsername)
+            ),
             Stream.runHead,
             Effect.flatMap(
               Option.match({
