@@ -25,7 +25,7 @@ test.setTimeout(360_000);
 const CLASS_NAME = `IneligibleApexClass${Date.now()}`;
 const CLASS_CONTENT = ineligibleApexClassText.replaceAll('IneligibleApexClass', CLASS_NAME);
 
-test('OAS: ineligible Apex class shows error notification', async ({ page }) => {
+test('OAS: ineligible Apex class shows error notification', async ({ page, recordFlow }) => {
   await test.step('setup workbench + auth', async () => {
     // Container boots with the org already authed by the orchestrator; desktop must create it
     // (idempotently — reuses the shared org if already created) before this spec can hit real APIs.
@@ -46,16 +46,18 @@ test('OAS: ineligible Apex class shows error notification', async ({ page }) => 
     await pushSource(page);
   });
 
-  await test.step('attempt OAS generation and assert failure notification', async () => {
-    await openFileByName(page, `${CLASS_NAME}.cls`);
-    await executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class');
+  await recordFlow('reject-ineligible-class', async () => {
+    await test.step('attempt OAS generation and assert failure notification', async () => {
+      await openFileByName(page, `${CLASS_NAME}.cls`);
+      await executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class');
 
-    const failureNotification = page
-      .locator(NOTIFICATION_LIST_ITEM)
-      .filter({
-        hasText: new RegExp(`The Apex Class ${CLASS_NAME} is not valid for OpenAPI document generation`, 'i')
-      })
-      .first();
-    await expect(failureNotification).toBeVisible({ timeout: 180_000 });
+      const failureNotification = page
+        .locator(NOTIFICATION_LIST_ITEM)
+        .filter({
+          hasText: new RegExp(`The Apex Class ${CLASS_NAME} is not valid for OpenAPI document generation`, 'i')
+        })
+        .first();
+      await expect(failureNotification).toBeVisible({ timeout: 180_000 });
+    });
   });
 });
