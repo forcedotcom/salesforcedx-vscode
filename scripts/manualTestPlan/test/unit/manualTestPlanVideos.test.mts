@@ -82,6 +82,7 @@ const artifact = (id: number, name: string, sha = 'head') => ({
 });
 
 const fixture = () => ({
+  headRepository: repository,
   body: initialBody,
   state: 'OPEN',
   sha: 'head',
@@ -134,7 +135,7 @@ const withGitHub = async <A, E>(
                 baseRefName: 'develop',
                 headRefOid: state.readCount > 1 ? state.nextSha : state.sha,
                 author: { login: 'test-user' },
-                headRepository: { nameWithOwner: repository },
+                headRepository: { nameWithOwner: state.headRepository },
                 baseRepository: { nameWithOwner: repository }
               }
             }
@@ -168,7 +169,7 @@ const withGitHub = async <A, E>(
         };
       if (path.endsWith('/actions/runs')) {
         const sha = url.searchParams.get('head_sha');
-        const workflowRuns = state.runs.filter(run => run.head_sha === sha);
+        const workflowRuns = state.runs.filter(workflowRun => workflowRun.head_sha === sha);
         return { total_count: workflowRuns.length, workflow_runs: workflowRuns };
       }
       if (path.endsWith('/artifacts')) return { total_count: state.artifacts.length, artifacts: state.artifacts };
@@ -321,8 +322,10 @@ test('falls back to the newest earlier PR commit that has the target video', asy
   const state = fixture();
   withSingleTarget(state);
   state.commitShas = ['oldest', 'older', 'newer', 'head'];
-  state.runs.push(run(5, target.workflow, 'apexLogE2E.yml', 'older'));
-  state.runs.push(run(6, target.workflow, 'apexLogE2E.yml', 'newer'));
+  state.runs.push(
+    run(5, target.workflow, 'apexLogE2E.yml', 'older'),
+    run(6, target.workflow, 'apexLogE2E.yml', 'newer')
+  );
   state.artifacts.push(
     artifact(30, 'playwright-report-apex-log-web', 'older'),
     artifact(31, 'playwright-test-results-apex-log-web', 'older'),
@@ -509,6 +512,24 @@ test('synchronize removes stale video block only, leaves current-SHA videos alon
   assert.equal(state.writes.length, 1);
 });
 
+test('fork PRs skip resolution, cleanup and publication without artifact reads', async () => {
+  const state = fixture();
+  state.headRepository = 'someone/fork';
+  for (const clear of [true, false]) {
+    assert.deepEqual(await withGitHub(state, resolveVideoPulls({ kind: 'pull', pullNumber: 8497, clear })), []);
+    await update(state, clear);
+  }
+  assert.deepEqual(await withGitHub(state, resolveVideoPulls({ kind: 'commit', sha: 'head' })), []);
+  assert.deepEqual(state.writes, []);
+  assert.deepEqual(state.downloads, []);
+  assert.deepEqual(state.publishes, []);
+  assert.ok(
+    state.urls.every(
+      url => new URL(url).pathname === '/graphql' || new URL(url).pathname.endsWith('/commits/head/pulls')
+    )
+  );
+});
+
 test('completion associations resolve through commit, excluding stale and closed PRs', async () => {
   assert.deepEqual(await withGitHub(fixture(), resolveVideoPulls({ kind: 'commit', sha: 'head' })), [
     { pr: 8497, sha: 'head', clear: false }
@@ -588,7 +609,7 @@ test('manifest escapes HTML comments; updater triggers match approval workflows 
   assert.match(workflow, /persist-credentials: false/);
   assert.match(workflow, /queue: max/);
   assert.match(readFileSync('.github/workflows/manual-test-plan.yml', 'utf8'), /cancel-in-progress: true/);
-  assert.equal(workflow.includes('pull_request.head'), false);
+  assert.match(workflow, /github.event.pull_request.head.repo.full_name == github.repository/);
   assert.equal(workflow.includes('CURSOR_API_KEY'), false);
   assert.ok(videoSection(initialBody) === undefined);
 });
