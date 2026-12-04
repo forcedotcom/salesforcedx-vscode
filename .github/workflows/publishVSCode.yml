@@ -23,11 +23,6 @@ on:
         required: false
         default: false
         type: boolean
-      prerelease:
-        description: 'Publish to the Marketplace prerelease channel and npm prerelease dist-tag'
-        required: false
-        default: false
-        type: boolean
 
 jobs:
   prepare-release-metadata:
@@ -88,19 +83,23 @@ jobs:
   verify-release:
     needs: [prepare-release-metadata]
     runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.release.outputs.prerelease }}
     steps:
       - name: Verify release exists
+        id: release
         env:
           RELEASE_TAG: ${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # No checkout in this job, so give the gh CLI its repo context.
           GH_REPO: ${{ github.repository }}
         run: |
-          if ! gh release view "$RELEASE_TAG" &> /dev/null; then
+          if ! PRERELEASE=$(gh release view "$RELEASE_TAG" --json isPrerelease --jq .isPrerelease); then
             echo "::error::Release $RELEASE_TAG does not exist. Cannot proceed with publish."
             echo "::notice::If triggered manually via workflow_dispatch, ensure the release has been created first."
             exit 1
           fi
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
           echo "✅ Release $RELEASE_TAG exists"
 
   # Reads the isHotfix classification build-github-release.yml/build-and-release-patch-branch.yml
@@ -221,14 +220,14 @@ jobs:
           fi
 
   publish-services-types:
-    needs: [publish, prepare-release-metadata, verify-services-vsix]
+    needs: [publish, prepare-release-metadata, verify-release, verify-services-vsix]
     if: always() && needs.publish.result == 'success' && needs.verify-services-vsix.outputs.published == 'true'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
       RELEASE_TAG: ${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}
       PACKAGE_VERSION: ${{ needs.prepare-release-metadata.outputs.CBW_RELEASE_VERSION }}
-      PRERELEASE: ${{ inputs.prerelease == true }}
+      PRERELEASE: ${{ needs.verify-release.outputs.prerelease }}
     steps:
       - name: Dispatch and verify Services types publication
         run: |
