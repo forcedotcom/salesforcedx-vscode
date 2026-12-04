@@ -1729,8 +1729,8 @@ importers:
         specifier: workspace:*
         version: link:../soql-common
       '@salesforce/soql-language-server':
-        specifier: ^1.1.0
-        version: 1.1.0
+        specifier: workspace:*
+        version: link:../soql-language-server
       '@salesforce/soql-model':
         specifier: workspace:*
         version: link:../soql-model
@@ -1874,6 +1874,34 @@ importers:
       antlr4ts:
         specifier: ^0.5.0-alpha.3
         version: 0.5.0-alpha.4
+
+  packages/soql-language-server:
+    dependencies:
+      '@salesforce/soql-common':
+        specifier: workspace:*
+        version: link:../soql-common
+      antlr4-c3:
+        specifier: ^1.1.13
+        version: 1.1.16
+      antlr4ts:
+        specifier: ^0.5.0-alpha.3
+        version: 0.5.0-alpha.4
+      vscode-languageclient:
+        specifier: ^9.0.1
+        version: 9.0.1
+      vscode-languageserver:
+        specifier: ^9.0.1
+        version: 9.0.1
+      vscode-languageserver-protocol:
+        specifier: ^3.17.5
+        version: 3.17.5
+      vscode-languageserver-textdocument:
+        specifier: 1.0.12
+        version: 1.0.12
+    devDependencies:
+      '@types/vscode':
+        specifier: ^1.90.0
+        version: 1.146.0
 
   packages/soql-model:
     dependencies:
@@ -4741,12 +4769,6 @@ packages:
   '@salesforce/schema@0.0.21':
     resolution: {integrity: sha512-4Ol0ZsF+vKcnc1j+Ld0RIKGAJrRcuYdaRNjyre/ae8IBqMG3ZykOgfAyJdtGFirJO1y4v4eAAqnTVSinrAZ44Q==}
 
-  '@salesforce/soql-common@2.0.0':
-    resolution: {integrity: sha512-9MR2q4TGh74UzdA6vdrI9h9cidf+RItU1FOkfZi4s2Oa2IcjWrzlSWCnVSJZtMUqLadqCa9AzBotPsewK2MfUQ==}
-
-  '@salesforce/soql-language-server@1.1.0':
-    resolution: {integrity: sha512-zlUe2knV7Hd7VoJGfB78PU7JtybOLiJFU7YR6vY0PrTc3vCUzfl+eQBO+fvZH8UI18qfNMEY0+tzysY+ifejcQ==}
-
   '@salesforce/source-deploy-retrieve@13.14.1':
     resolution: {integrity: sha512-eSeN2QaPUy9Ph0xOmVA24jus0cbospOhzeWM6ud+SKY45E4MeGW8E0pYl8AQJH9ufnKyuLZO4NfiE+dIY8gNuQ==}
     engines: {node: '>=22.0.0'}
@@ -6613,9 +6635,6 @@ packages:
 
   dateformat@4.6.3:
     resolution: {integrity: sha512-2P0p0pFGzHS5EMnhdxQi7aJN+iMheud0UhG4dlE1DLAlvL8JHjJJTX/CSm4JXwV0Ka5nGk3zC5mcb5bUQUxxMA==}
-
-  debounce@1.2.1:
-    resolution: {integrity: sha512-XRRe6Glud4rd/ZGQfiV1ruXSfbvfJedlV9Y6zOlP+2K04vBYiJEte6stfFkCP03aMnY5tsipamumUjL14fofug==}
 
   debounce@2.2.0:
     resolution: {integrity: sha512-Xks6RUDLZFdz8LIdR6q0MTH44k7FikOmnh5xkSjMig6ch45afc8sjTjRQf3P6ax8dMgcQrYO/AR2RGWURrruqw==}
@@ -14892,21 +14911,6 @@ snapshots:
 
   '@salesforce/schema@0.0.21': {}
 
-  '@salesforce/soql-common@2.0.0':
-    dependencies:
-      antlr4ts: 0.5.0-alpha.4
-
-  '@salesforce/soql-language-server@1.1.0':
-    dependencies:
-      '@salesforce/soql-common': 2.0.0
-      antlr4-c3: 1.1.16
-      antlr4ts: 0.5.0-alpha.4
-      debounce: 1.2.1
-      vscode-languageclient: 9.0.1
-      vscode-languageserver: 9.0.1
-      vscode-languageserver-protocol: 3.17.5
-      vscode-languageserver-textdocument: 1.0.12
-
   '@salesforce/source-deploy-retrieve@13.14.1(bare-buffer@3.7.3)(supports-color@8.1.1)':
     dependencies:
       '@salesforce/core': 9.6.0
@@ -17210,8 +17214,6 @@ snapshots:
       is-data-view: 1.0.2
 
   dateformat@4.6.3: {}
-
-  debounce@1.2.1: {}
 
   debounce@2.2.0: {}
 
