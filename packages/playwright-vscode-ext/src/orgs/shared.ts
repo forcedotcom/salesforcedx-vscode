@@ -6,11 +6,11 @@
  */
 
 import type { OrgAuthResult, OrgDisplayResult, OrgDisplayUserResult } from './types';
-import * as Command from '@effect/platform/Command';
 import { AuthInfo } from '@salesforce/core';
 import * as Console from 'effect/Console';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schema from 'effect/Schema';
 import * as os from 'node:os';
 import { getEnvironmentVariable } from '../utils/environment';
@@ -21,12 +21,8 @@ export const execAsync = async (
   command: string,
   options: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number } = {}
 ) => {
-  const shellCommand = Command.make(command).pipe(Command.runInShell(true));
   const output = await executeCommand(
-    shellCommand.pipe(
-      cmd => (options.cwd === undefined ? cmd : Command.workingDirectory(cmd, options.cwd)),
-      Command.env(options.env ?? {})
-    ),
+    ChildProcess.make(command, { shell: true, cwd: options.cwd, env: options.env, extendEnv: true }),
     options.maxBuffer
   ).pipe(runFileSystem);
   return { stdout: output.stdout, stderr: output.stderr };
@@ -50,7 +46,7 @@ export const runScratchOrgCreate = async (command: string, cwd: string): Promise
     const { stdout = '', stderr = '' } = err as { stdout?: string; stderr?: string };
     const body = `command: ${command}\n\n--- stdout ---\n${stdout}\n\n--- stderr ---\n${stderr}`;
     const dir = path.join(os.homedir(), '.sf', 'vscode-spans');
-    const file = path.join(dir, `org-create-failure-${DateTime.unsafeNow().pipe(DateTime.toEpochMillis)}.txt`);
+    const file = path.join(dir, `org-create-failure-${DateTime.nowUnsafe().pipe(DateTime.toEpochMillis)}.txt`);
     await fileSystem
       .makeDirectory(dir, { recursive: true })
       .pipe(runFileSystem)
@@ -123,7 +119,7 @@ const isOrgAlive = (result: OrgDisplayResult['result']): boolean => {
   }
   if (result.expirationDate !== undefined) {
     const expiresAt = Date.parse(result.expirationDate);
-    if (Number.isFinite(expiresAt) && expiresAt <= DateTime.unsafeNow().pipe(DateTime.toEpochMillis)) {
+    if (Number.isFinite(expiresAt) && expiresAt <= DateTime.nowUnsafe().pipe(DateTime.toEpochMillis)) {
       return false;
     }
   }

@@ -7,8 +7,7 @@
 
 import { AuthInfo } from '@salesforce/core';
 import type * as SalesforceCore from '@salesforce/core';
-import * as Command from '@effect/platform/Command';
-import { ExitCode } from '@effect/platform/CommandExecutor';
+import { ExitCode } from 'effect/process/ChildProcessSpawner';
 import * as Effect from 'effect/Effect';
 import { getOrgAuthFields } from '../../../src/orgs/shared';
 import { executeCommand } from '../../../src/utils/platform';
@@ -29,9 +28,9 @@ beforeEach(() => {
     Effect.succeed({
       status: ExitCode(0),
       stdout: JSON.stringify(
-        Command.flatten(command)[0].command.includes('show-access-token')
+        command._tag === 'StandardCommand' && command.command.includes('show-access-token')
           ? { result: { accessToken: 'test-token' } }
-          : Command.flatten(command)[0].command.includes('display user')
+          : command._tag === 'StandardCommand' && command.command.includes('display user')
             ? { result: { id: '005000000000001', orgId: '00D000000000001' } }
             : {
                 result: {
@@ -88,9 +87,9 @@ it('reports a missing access token when the CLI returns a null result', async ()
     Effect.succeed({
       status: ExitCode(0),
       stdout: JSON.stringify(
-        Command.flatten(command)[0].command.includes('show-access-token')
+        command._tag === 'StandardCommand' && command.command.includes('show-access-token')
           ? { result: null }
-          : Command.flatten(command)[0].command.includes('display user')
+          : command._tag === 'StandardCommand' && command.command.includes('display user')
             ? { result: { id: '005000000000001', orgId: '00D000000000001' } }
             : {
                 result: {

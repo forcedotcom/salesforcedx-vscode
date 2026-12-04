@@ -6,10 +6,13 @@
  */
 
 import { getInput } from '@actions/core';
-import * as Command from '@effect/platform/Command';
-import * as CommandExecutor from '@effect/platform/CommandExecutor';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import type * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
+import * as Sink from 'effect/Sink';
 import * as Stream from 'effect/Stream';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -68,11 +71,22 @@ const runAction = async (
   const setOutput = vi.fn();
   const log = vi.fn();
   const actionDir = resolve('.github/actions', action);
-  const startCommand = vi.fn((_command: Command.Command) =>
-    Effect.succeed({
-      stdout: Stream.make(Buffer.from(JSON.stringify({ versions: [{ version: '68.8.0' }] }))),
-      exitCode: Effect.succeed(CommandExecutor.ExitCode(0))
-    })
+  const startCommand = vi.fn((_command: ChildProcess.Command) =>
+    Effect.succeed(
+      ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        stdout: Stream.make(Buffer.from(JSON.stringify({ versions: [{ version: '68.8.0' }] }))),
+        stderr: Stream.empty,
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0))
+      })
+    )
   );
   const eventName = options.eventName ?? 'issue_comment';
   const eventAction = options.eventAction ?? 'created';
@@ -133,7 +147,12 @@ const runAction = async (
             repo: { owner: 'forcedotcom', repo: 'salesforcedx-vscode' }
           }
         };
-      if (id === '@effect/platform/Command') return { ...Command, start: startCommand };
+      if (id === '@effect/platform-node/NodeServices')
+        return {
+          layer: NodeServices.layer.pipe(
+            Layer.merge(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(startCommand)))
+          )
+        };
       if (id === './nodeVersions')
         return {
           isAnyVersionValid
@@ -398,19 +417,19 @@ describe('issue actions', () => {
     workflow => {
       const parsed = Schema.decodeUnknownSync(
         Schema.Struct({
-          jobs: Schema.Record({
-            key: Schema.String,
-            value: Schema.Struct({
+          jobs: Schema.Record(
+            Schema.String,
+            Schema.Struct({
               steps: Schema.Array(
                 Schema.Struct({
                   name: Schema.optional(Schema.String),
                   uses: Schema.optional(Schema.String),
                   run: Schema.optional(Schema.String),
-                  with: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String }))
+                  with: Schema.optional(Schema.Record(Schema.String, Schema.String))
                 })
               )
             })
-          })
+          )
         })
       )(parse(readFileSync(`.github/workflows/${workflow}.yml`, 'utf8')));
       Object.values(parsed.jobs).forEach(job => {

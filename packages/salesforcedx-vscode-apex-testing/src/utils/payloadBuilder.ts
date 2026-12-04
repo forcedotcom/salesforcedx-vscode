@@ -5,9 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { AsyncTestOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import { isTruthy } from 'effect/Predicate';
-import type { AsyncTestOptions } from 'salesforcedx-vscode-services';
 import type * as vscode from 'vscode';
 import { nls } from '../messages';
 import { PayloadBuildError, SuiteNameUnresolvedError } from './apexTestExecutionErrors';
@@ -26,11 +26,10 @@ type PayloadBuildResult = {
  */
 export const buildTestPayload = Effect.fn('buildTestPayload')(function* (
   testsToRun: vscode.TestItem[],
-  testNames: string[],
   codeCoverage: boolean
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const testService = yield* api.services.ApexTestService;
+  const testService = yield* api.v2.services.ApexTestService;
   const skipCodeCoverage = !codeCoverage;
 
   const suites = testsToRun.filter(item => isSuite(item.id));
@@ -72,10 +71,7 @@ export const buildTestPayload = Effect.fn('buildTestPayload')(function* (
     return { payload, hasSuite: false, hasClass: false } satisfies PayloadBuildResult;
   }
 
-  const classNames = testNames.filter(name => {
-    const matchingItem = testsToRun.find(item => getTestName(item) === name);
-    return !matchingItem || !isSuite(matchingItem.id);
-  });
+  const classNames = testsToRun.filter(item => !isSuite(item.id)).map(getTestName);
   if (classNames.length > 0) {
     const hasClass = classNames.length === 1;
     const classParam = hasClass ? classNames[0] : classNames.join(',');

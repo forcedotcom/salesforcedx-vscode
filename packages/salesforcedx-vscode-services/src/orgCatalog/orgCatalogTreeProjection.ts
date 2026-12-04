@@ -5,28 +5,36 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { TypeInventory } from './orgCatalogInternalTypes';
-import type { OrgMetadataCatalogInternalEntry as OrgMetadataCatalogEntry } from './orgMetadataCatalogTypes';
+import type { TypeInventory } from './orgCatalogInternalTypes.js';
+import {
+  type OrgId,
+  type OrgMetadataCatalogInternalEntry as OrgMetadataCatalogEntry,
+  MetadataDescribeService,
+  MetadataRegistryService,
+  TransmogrifierService,
+  documentUri,
+  OrgMetadataComponentReference,
+  type OrgMetadataReference
+} from '@salesforce/vscode-services/v2';
+
 import * as Arr from 'effect/Array';
+import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
-import { MetadataDescribeService } from '../core/metadataDescribeService';
-import { MetadataRegistryService } from '../core/metadataRegistryService';
-import { TransmogrifierService } from '../core/transmogrifierService';
-import { makeOrgCatalogInventory } from './orgCatalogInventory';
-import { findInventoryComponent } from './orgCatalogKeys';
-import { projectChildren } from './orgCatalogProjection';
-import { OrgCatalogState } from './orgCatalogState';
-import { makeOrgCatalogWorkspace } from './orgCatalogWorkspace';
-import { documentUri, OrgMetadataComponentReference, type OrgMetadataReference } from './orgMetadataReference';
+import { OrgCatalogInventory } from './orgCatalogInventory.js';
+import { findInventoryComponent } from './orgCatalogKeys.js';
+import { projectChildren } from './orgCatalogProjection.js';
+import { OrgCatalogState } from './orgCatalogState.js';
+import { OrgCatalogWorkspace } from './orgCatalogWorkspace.js';
 
-const loadedChildrenKey = (orgId: string, reference: OrgMetadataReference): string =>
+const loadedChildrenKey = (orgId: OrgId, reference: OrgMetadataReference): string =>
   `${orgId}\0${reference.xmlName ?? ''}\0${reference.fullName ?? ''}`;
 
 type LoadedProjection = {
@@ -43,18 +51,18 @@ const emptyCustomFieldInventory: TypeInventory = {
   folderFullNameOrder: []
 };
 
-export const makeOrgCatalogTreeProjection = Effect.gen(function* () {
+const makeOrgCatalogTreeProjection = Effect.gen(function* () {
   const [inventories, state, workspace, registry, metadataDescribeService, transmogrifier] = yield* Effect.all([
-    makeOrgCatalogInventory,
+    OrgCatalogInventory,
     OrgCatalogState,
-    makeOrgCatalogWorkspace,
+    OrgCatalogWorkspace,
     MetadataRegistryService,
     MetadataDescribeService,
     TransmogrifierService
   ]);
   const loadedChildren = yield* Ref.make<HashMap.HashMap<string, LoadedProjection>>(HashMap.empty());
   const getCustomFieldChildren = Effect.fn('OrgCatalogTreeProjection.getCustomFieldChildren')(function* (
-    orgId: string,
+    orgId: OrgId,
     objectEntry: OrgMetadataCatalogEntry,
     cacheOnly = false
   ) {
@@ -102,7 +110,7 @@ export const makeOrgCatalogTreeProjection = Effect.gen(function* () {
               observedAt: DateTime.formatIso(now),
               provenance: 'rest-api' as const
             })),
-            Effect.catchAll(error =>
+            Effect.catch(error =>
               Effect.logWarning('Failed to refresh stale SObject description', error).pipe(Effect.as(cachedDescription))
             )
           )
@@ -198,7 +206,7 @@ export const makeOrgCatalogTreeProjection = Effect.gen(function* () {
     );
   });
 
-  const loadRootTypes = Effect.fn('OrgCatalogTreeProjection.loadRootTypes')(function* (orgId: string) {
+  const loadRootTypes = Effect.fn('OrgCatalogTreeProjection.loadRootTypes')(function* (orgId: OrgId) {
     const [metadataTypes, workspaceTypeInventory] = yield* Effect.all(
       [metadataDescribeService.describe(orgId), workspace.getWorkspaceMetadataTypes(orgId)],
       { concurrency: 'unbounded' }
@@ -233,7 +241,7 @@ export const makeOrgCatalogTreeProjection = Effect.gen(function* () {
   });
 
   const loadTypeChildren = Effect.fn('OrgCatalogTreeProjection.loadTypeChildren')(function* (
-    orgId: string,
+    orgId: OrgId,
     reference: OrgMetadataReference
   ) {
     const xmlName = reference.xmlName!;
@@ -257,7 +265,7 @@ export const makeOrgCatalogTreeProjection = Effect.gen(function* () {
   });
 
   const getChildren = Effect.fn('OrgCatalogTreeProjection.getChildren')(function* (
-    orgId: string,
+    orgId: OrgId,
     reference: OrgMetadataReference = {}
   ) {
     const loadedProjection = yield* !reference.xmlName ? loadRootTypes(orgId) : loadTypeChildren(orgId, reference);
@@ -269,7 +277,7 @@ export const makeOrgCatalogTreeProjection = Effect.gen(function* () {
   });
 
   const getChildrenCached = Effect.fn('OrgCatalogTreeProjection.getChildrenCached')(function* (
-    orgId: string,
+    orgId: OrgId,
     reference: OrgMetadataReference
   ) {
     const generation = yield* state.getHierarchyGeneration(orgId);
@@ -294,7 +302,7 @@ export const makeOrgCatalogTreeProjection = Effect.gen(function* () {
   });
 
   const clearLoadedChildren = Effect.fn('OrgCatalogTreeProjection.clearLoadedChildren')(function* (
-    orgId: string,
+    orgId: OrgId,
     reference: OrgMetadataReference
   ) {
     yield* Ref.update(loadedChildren, current =>
@@ -304,5 +312,15 @@ export const makeOrgCatalogTreeProjection = Effect.gen(function* () {
     );
   });
 
-  return { clearLoadedChildren, getChildren, getChildrenCached } as const;
+  return {
+    clearLoadedChildren,
+    getChildren,
+    getChildrenCached
+  } as const;
 });
+
+export class OrgCatalogTreeProjection extends Context.Service<
+  OrgCatalogTreeProjection,
+  Effect.Success<typeof makeOrgCatalogTreeProjection>
+>()('@salesforce/vscode-services/internal/OrgCatalogTreeProjection') {}
+export const OrgCatalogTreeProjectionLayer = Layer.effect(OrgCatalogTreeProjection, makeOrgCatalogTreeProjection);

@@ -20,7 +20,7 @@
  * baseline; this helper may be superseded by a different auth path later.
  */
 
-import * as Command from '@effect/platform/Command';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schema from 'effect/Schema';
 import { runWithTimeout, type CommandRunner } from './runner';
 
@@ -32,7 +32,7 @@ import { runWithTimeout, type CommandRunner } from './runner';
  * `defaultRunner`) so only the JSON-consuming boot-env path changes.
  */
 const noColorRunner: CommandRunner = (file, args) =>
-  runWithTimeout(Command.make(file, ...args).pipe(Command.env({ NO_COLOR: '1', FORCE_COLOR: '0' })));
+  runWithTimeout(ChildProcess.make(file, args, { env: { NO_COLOR: '1', FORCE_COLOR: '0' }, extendEnv: true }));
 
 /*
  * Schemas for the `sf --json` shapes we consume, validated at the boundary (TS standards / precedent
@@ -75,7 +75,10 @@ export const resolveOrgBootEnv = async (orgAlias: string, options: ResolveOrgBoo
    * banner to stdout (the "hard-won" class of bug), a bare JSON.parse throws an opaque
    * "Unexpected token" with no clue which command or org. Rethrow with the argv + a stdout snippet.
    */
-  const runSfJson = async <A>(args: string[], schema: Schema.Schema<A>): Promise<A> => {
+  const runSfJson = async <S extends Schema.ConstraintDecoder<unknown>>(
+    args: string[],
+    schema: S
+  ): Promise<S['Type']> => {
     const out = await runner('sf', args);
     let parsed: unknown;
     try {

@@ -26,7 +26,7 @@ import { Global } from '@salesforce/core/global';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import { workspace } from 'vscode';
-import { path } from '../vscode/paths';
+import { nativePath } from '../vscode/uriUtils';
 import { AzureMonitorLogExporterWrapper } from './azureMonitorLogExporterWrapper';
 import { getSpanCreationIdentity } from './spanTransformProcessor';
 import {
@@ -65,7 +65,7 @@ export class ApplicationInsightsNodeExporter implements SpanExporter {
           new AzureMonitorLogExporterWrapper(
             {
               connectionString,
-              storageDirectory: path.join(Global.SF_DIR, 'vscode-extensions-telemetry')
+              storageDirectory: nativePath.join(Global.SF_DIR, 'vscode-extensions-telemetry')
             },
             localIngestionEndpoint
           )

@@ -10,7 +10,6 @@ import {
   clearOutputChannel,
   closeAllEditors,
   continueDebugSession,
-  createAndOpenApexScript,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
@@ -18,6 +17,7 @@ import {
   executeCommandWithCommandPalette,
   hidePanel,
   NOTIFICATION_LIST_ITEM,
+  openAnonymousApexScript,
   openFileByName,
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
@@ -75,15 +75,13 @@ const clearApexLogChannel = async (page: Page): Promise<void> => {
   await clearOutputChannel(page);
 };
 
-/** After an exec-anon run: wait for its success notification, open the log, and wait for the log tab. */
-const openExecAnonLog = async (page: Page): Promise<void> => {
+const waitForExecAnonLog = async (page: Page): Promise<void> => {
   const successNotification = page
     .locator(NOTIFICATION_LIST_ITEM)
     .filter({ hasText: /executed successfully/i })
     .first();
   await expect(successNotification).toBeVisible({ timeout: 30_000 });
-  await successNotification.getByRole('button', { name: /Open Log/i }).click();
-  await expect(page.locator('.tab').filter({ hasText: /\.log$/ })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('tab', { name: /debug\.log/, selected: true })).toBeVisible({ timeout: 10_000 });
 };
 
 // No org setup on the container's shared, persistent workbench — every test uses the boot (default)
@@ -114,7 +112,6 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
   const uid = Date.now().toString(36);
   const exampleClass = `ExampleApexClass_${uid}`;
   const exampleTestClass = `ExampleApexClass_${uid}Test`;
-  const runScript = `RunExample_${uid}`;
   const orgOnlyClass = `OrgOnlyReplayClass_${uid}`;
 
   const exampleClassContent = [
@@ -227,7 +224,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
       await page.keyboard.press('F1');
       await selectQuickInputOptionByTyping(page, apexLogNls['apexLog.command.executeSelection'] as string);
 
-      await openExecAnonLog(page);
+      await waitForExecAnonLog(page);
     });
 
     await test.step('set a workspace breakpoint before the org-only call', async () => {
@@ -297,9 +294,9 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
 
     await test.step('exec anon with editor contents', async () => {
       await clearApexLogChannel(page);
-      await createAndOpenApexScript(page, { name: runScript });
+      await openAnonymousApexScript(page, "System.debug('hello, world');");
       await executeCommandWithCommandPalette(page, apexLogNls['apexLog.command.executeDocument'] as string);
-      await openExecAnonLog(page);
+      await waitForExecAnonLog(page);
     });
 
     await test.step('turn off trace flag', async () => {

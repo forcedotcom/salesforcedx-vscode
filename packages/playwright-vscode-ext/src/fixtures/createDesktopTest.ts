@@ -7,7 +7,6 @@
 
 // This is Node.js test infrastructure, not extension code
 import type { WorkerFixtures, TestFixtures } from './desktopFixtureTypes';
-import * as Command from '@effect/platform/Command';
 import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { downloadAndUnzipVSCode, resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
@@ -21,7 +20,7 @@ import * as Schedule from 'effect/Schedule';
 import type { ChildProcess } from 'node:child_process'; // Playwright exposes a native process handle for process-group teardown.
 import { getEnvironmentVariable } from '../utils/environment';
 import { filterErrors, isWindowsDesktop } from '../utils/helpers';
-import { commandExecutor, fileSystem, path, runFileSystem } from '../utils/platform';
+import { collectCommandOutput, fileSystem, makeCliCommand, path, runFileSystem } from '../utils/platform';
 
 import { resolveRepoRoot } from '../utils/repoRoot';
 import { createEmptyTestWorkspace, createTestWorkspace } from './desktopWorkspace';
@@ -113,7 +112,7 @@ const awaitProcExit = (
   proc: ChildProcess,
   { event, timeoutMs }: { event: 'close' | 'exit'; timeoutMs: number }
 ): Promise<void> =>
-  Effect.async<void>(resume => {
+  Effect.callback<void>(resume => {
     if (isNotNull(proc.exitCode)) {
       resume(Effect.void);
       return;
@@ -172,8 +171,9 @@ const installMarketplaceExtensions = async (
   const results = await Effect.forEach(
     ids,
     id =>
-      Command.make(
+      makeCliCommand(
         cli,
+        [
         '--extensions-dir',
         extensionsDir,
         '--user-data-dir',
@@ -181,12 +181,11 @@ const installMarketplaceExtensions = async (
         '--install-extension',
         id,
         '--force'
+        ],
+        { stdout: 'inherit', stderr: 'inherit' }
       ).pipe(
-        Command.stdout('inherit'),
-        Command.stderr('inherit'),
-        Command.runInShell(process.platform === 'win32'),
-        commandExecutor.exitCode,
-        Effect.map(status => ({ id, status }))
+        collectCommandOutput,
+        Effect.map(({ status }) => ({ id, status }))
       ),
     { concurrency: 1 }
   ).pipe(runFileSystem);
@@ -449,9 +448,11 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
           await fileSystem.remove(userDataDir, { recursive: true, force: true }).pipe(
             Effect.retry({
               times: process.platform === 'win32' ? 20 : 10,
-              schedule: Schedule.linear(Duration.millis(process.platform === 'win32' ? 300 : 200)),
+              schedule: Schedule.spaced(Duration.millis(process.platform === 'win32' ? 300 : 200)).pipe(
+                Schedule.modifyDelay(({ duration, attempt }) => Effect.succeed(Duration.times(duration, attempt)))
+              ),
               while: error => {
-                const cause = error.cause;
+                const cause = error.reason.cause;
                 return (
                   cause instanceof Error &&
                   'code' in cause &&

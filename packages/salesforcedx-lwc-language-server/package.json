@@ -102,7 +102,7 @@
   "dependencies": {
     "@salesforce/effect-ext-utils": "*",
     "@salesforce/salesforcedx-utils": "*",
-    "@lwc/compiler": "9.0.3",
+    "@lwc/compiler": "9.3.4",
     "@lwc/errors": "9.0.3",
     "@lwc/metadata": "13.3.30",
     "@lwc/template-compiler": "9.3.4",
@@ -114,7 +114,7 @@
     "babel-types": "^6.26.0",
     "change-case": "^4.1.1",
     "comment-parser": "^0.7.6",
-    "effect": "^3.22.4",
+    "effect": "^4.1.4",
     "ejs": "^3.1.10",
     "minimatch": "^11.0.8",
     "vscode-html-languageservice": "^5.5.1",

@@ -4,72 +4,60 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import { EditorService, NoActiveEditorError } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as PubSub from 'effect/PubSub';
-import * as Runtime from 'effect/Runtime';
-import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 
-export class NoActiveEditorError extends Schema.TaggedError<NoActiveEditorError>()('NoActiveEditorError', {
-  message: Schema.String
-}) {}
-
-export class EditorService extends Effect.Service<EditorService>()('EditorService', {
-  accessors: true,
-  scoped: Effect.gen(function* () {
-    const editorPubSub = yield* PubSub.sliding<vscode.TextEditor | undefined>(10_000);
-    const runtime = yield* Effect.runtime();
-    const disposable = vscode.window.onDidChangeActiveTextEditor(editor => {
-      Runtime.runSync(runtime)(PubSub.publish(editorPubSub, editor));
-    });
-    yield* PubSub.publish(editorPubSub, vscode.window.activeTextEditor);
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        disposable?.dispose();
-      })
+export const EditorServiceLayer = Layer.effect(
+  EditorService,
+  Effect.gen(function* () {
+    const pubsub = yield* Effect.acquireRelease(PubSub.sliding<vscode.TextEditor | undefined>(10_000), PubSub.shutdown);
+    const context = yield* Effect.context<never>();
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vscode.window.onDidChangeActiveTextEditor(editor => {
+          if (PubSub.isShutdownUnsafe(pubsub)) return;
+          // Sliding publication is synchronous; later subscribers must not receive this event.
+          Effect.runSyncWith(context)(PubSub.publish(pubsub, editor));
+        })
+      ),
+      listener =>
+        Effect.sync(() => {
+          listener.dispose();
+        })
     );
+    yield* PubSub.publish(pubsub, vscode.window.activeTextEditor);
 
-    /** Get URI from active editor, fails with NoActiveEditorError if none */
     const getActiveEditorUri = Effect.fn('EditorService.getActiveEditorUri')(function* () {
       const editor = vscode.window.activeTextEditor;
       return editor
         ? editor.document.uri
         : yield* new NoActiveEditorError({ message: 'No active text editor is currently open' });
     });
-
-    /** Get text from active editor (selection if selection=true and non-empty, else full document), fails with NoActiveEditorError if none */
     const getActiveEditorText = Effect.fn('EditorService.getActiveEditorText')(function* (selection: boolean) {
       const editor = vscode.window.activeTextEditor;
-      if (!editor) {
-        return yield* new NoActiveEditorError({ message: 'No active text editor is currently open' });
-      }
+      if (!editor) return yield* new NoActiveEditorError({ message: 'No active text editor is currently open' });
       return selection && !editor.selection.isEmpty
         ? editor.document.getText(editor.selection)
         : editor.document.getText();
     });
-
-    /** Get text, URI, and optional selection details from the active editor. */
     const getActiveEditorContext = Effect.fn('EditorService.getActiveEditorContext')(function* (selection: boolean) {
       const editor = vscode.window.activeTextEditor;
-      if (!editor) {
-        return yield* new NoActiveEditorError({ message: 'No active text editor is currently open' });
-      }
+      if (!editor) return yield* new NoActiveEditorError({ message: 'No active text editor is currently open' });
       const useSelection = selection && !editor.selection.isEmpty;
-      const documentUri = editor.document.uri;
       return {
         text: useSelection ? editor.document.getText(editor.selection) : editor.document.getText(),
-        documentUri,
+        documentUri: editor.document.uri,
         selectionStart: selection
           ? { line: editor.selection.start.line, character: editor.selection.start.character }
           : undefined,
-        selectionRange:
-          selection && !editor.selection.isEmpty
-            ? { startLine: editor.selection.start.line, startCharacter: editor.selection.start.character }
-            : undefined
+        selectionRange: useSelection
+          ? { startLine: editor.selection.start.line, startCharacter: editor.selection.start.character }
+          : undefined
       };
     });
-
-    return { pubsub: editorPubSub, getActiveEditorUri, getActiveEditorText, getActiveEditorContext };
+    return EditorService.of({ pubsub, getActiveEditorUri, getActiveEditorText, getActiveEditorContext });
   })
-}) {}
+);

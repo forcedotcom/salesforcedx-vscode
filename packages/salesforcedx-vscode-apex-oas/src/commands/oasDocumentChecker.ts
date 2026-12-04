@@ -24,9 +24,9 @@ const COMMAND: SuccessOnlyCommandKey = messages.validate_oas_document;
 const ensureValidRegistrationProviderType = Effect.fn('ApexOas.OasChecker.ensureValidRegistrationProviderType')(
   function* (xmlFilePath: string) {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
-    yield* api.services.FsService.readFile(xmlFilePath).pipe(
+    yield* api.v2.services.FsService.use(service => service.readFile(xmlFilePath)).pipe(
       Effect.flatMap(xmlContent => Effect.try(() => new XMLParser().parse(xmlContent))),
-      Effect.flatMap(Schema.decodeUnknown(ExternalServiceRegistrationXml)),
+      Effect.flatMap(Schema.decodeUnknownEffect(ExternalServiceRegistrationXml)),
       Effect.mapError(() => new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') }))
     );
   }
@@ -38,7 +38,7 @@ const ensureValidRegistrationProviderType = Effect.fn('ApexOas.OasChecker.ensure
  */
 const extractOpenApiDocument = Effect.fn('ApexOas.OasChecker.extractOpenApiDocument')(function* (fullPath: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const content = yield* api.services.FsService.readFile(fullPath);
+  const content = yield* api.v2.services.FsService.use(service => service.readFile(fullPath));
   if (!fullPath.endsWith('.xml')) return content;
   const jsonObj = new XMLParser().parse(content);
   const schema: unknown = jsonObj.ExternalServiceRegistration?.schema;
@@ -71,10 +71,10 @@ export const validateOpenApiDocument = Effect.fn('ApexOas.Command.validateOpenAp
     return yield* new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') });
   }
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const notificationMode = yield* api.services.NotificationModeService;
+  const notificationMode = yield* api.v2.services.NotificationModeService;
   const fullPath = sourceUri
     ? sourceUri.fsPath
-    : yield* api.services.EditorService.getActiveEditorUri().pipe(
+    : yield* api.v2.services.EditorService.use(service => service.getActiveEditorUri()).pipe(
         Effect.map(uri => uri.fsPath),
         Effect.catchTag('NoActiveEditorError', () => Effect.succeed(''))
       );

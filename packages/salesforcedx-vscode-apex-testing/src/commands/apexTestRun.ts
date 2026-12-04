@@ -8,11 +8,11 @@
 import type { ToolingTestClass } from '../testDiscovery/schemas';
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { BuildAsyncPayloadOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { and, not } from 'effect/Predicate';
-import type { BuildAsyncPayloadOptions } from 'salesforcedx-vscode-services';
 import { window } from 'vscode';
 import { nls } from '../messages';
 import { messages } from '../messages/i18n';
@@ -34,12 +34,14 @@ const isRunnableTestClass = and(not(isFlowTest), (cls: ToolingTestClass) => (cls
 /** Prompt the user to pick a test target (suite, class, or all). Fails with UserCancellationError on dismiss. */
 const selectTests = Effect.fn('apexTestRun.selectTests')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const promptService = yield* api.services.PromptService;
+  const promptService = yield* api.v2.services.PromptService;
+  const notificationMode = yield* api.v2.services.NotificationModeService;
+  const progressLocation = yield* notificationMode.getProgressLocation(COMMAND);
 
   const buildItems = Effect.fn('apexTestRun.selectTests.buildItems')(function* () {
     const suiteAndClassItems = yield* Effect.all(
       {
-        suiteItems: api.services.ApexTestService.retrieveAllSuites().pipe(
+        suiteItems: api.v2.services.ApexTestService.use(service => service.retrieveAllSuites()).pipe(
           Effect.map(suites =>
             suites.map(
               (suite): ApexTestQuickPickItem => ({
@@ -66,7 +68,7 @@ const selectTests = Effect.fn('apexTestRun.selectTests')(function* () {
       { concurrency: 'unbounded' }
     ).pipe(
       // No org or discovery failed; quick pick will only show All/AllLocal
-      Effect.catchAll(() => Effect.succeed({ suiteItems: [], classItems: [] }))
+      Effect.catch(() => Effect.succeed({ suiteItems: [], classItems: [] }))
     );
 
     return [
@@ -86,11 +88,7 @@ const selectTests = Effect.fn('apexTestRun.selectTests')(function* () {
   });
 
   return yield* buildItems().pipe(
-    promptService.withProgress({
-      command: COMMAND,
-      title: nls.localize('retrieving_tests_message'),
-      cancellable: true
-    }),
+    promptService.withCancellableProgress(nls.localize('retrieving_tests_message'), progressLocation),
     Effect.flatMap(items => Effect.promise(() => window.showQuickPick<ApexTestQuickPickItem>(items))),
     Effect.flatMap(selection => promptService.considerUndefinedAsCancellation(selection))
   );
@@ -99,7 +97,7 @@ const selectTests = Effect.fn('apexTestRun.selectTests')(function* () {
 /** Command entrypoint: pick a test target and run it. */
 export const apexTestRun = Effect.fn('apexTestRun')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  yield* api.services.ProjectService.getSfProject();
+  yield* api.v2.services.ProjectService.use(service => service.getSfProject());
   yield* runSelectedTests(yield* selectTests());
 });
 
@@ -111,13 +109,14 @@ export const apexTestRun = Effect.fn('apexTestRun')(function* () {
  * Used by the run-tests command palette and the suite-run command. */
 export const runSelectedTests = Effect.fn('runSelectedTests')(function* (selection: ApexTestQuickPickItem) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const notificationMode = yield* api.v2.services.NotificationModeService;
   const { promptService, channelService, executionName, appendEnded } = yield* getRunCommandContext();
 
   if (selection.type === 'Suite') {
-    const members = yield* api.services.ApexTestService.getTestsInSuite(selection.label);
+    const members = yield* api.v2.services.ApexTestService.use(service => service.getTestsInSuite(selection.label));
     if (members.length === 0) {
       void window.showErrorMessage(nls.localize('apex_test_suite_empty_message_notification', selection.label));
-      return yield* new api.services.UserCancellationError();
+      return yield* new api.v2.services.UserCancellationError({ message: 'User cancelled' });
     }
   }
 
@@ -126,29 +125,35 @@ export const runSelectedTests = Effect.fn('runSelectedTests')(function* (selecti
     getTestResultsFolder()
   );
 
-  if (selection.type === 'Class' && selection.fullClassName) {
-    yield* ApexTestRunCacheService.setCachedClassTestParam(selection.fullClassName);
+  const fullClassName = selection.fullClassName;
+  if (selection.type === 'Class' && fullClassName) {
+    yield* ApexTestRunCacheService.use(service => service.setCachedClassTestParam(fullClassName));
   }
 
-  return yield* promptService.withProgressReporting({ command: COMMAND, title: executionName, cancellable: true })(
-    progress =>
-      runApexTests({
-        payload,
-        outputDir,
-        codeCoverage,
-        concise,
-        telemetryTrigger: 'quickPick',
-        progress
-      }).pipe(
-        Effect.tapBoth({ onSuccess: () => appendEnded, onFailure: () => appendEnded }),
-        // Terminal notify on the success value, keyed on the run outcome (undefined result = soft failure:
-        // timeout/no summary). Cancellation stays on the failure channel, so this tap never fires a bogus toast.
-        Effect.tap(() => channelService.showChannel),
-        Effect.tap(({ result, reportUri, outputFormat }) =>
-          showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat)
-        ),
-        Effect.map(({ result }) => result)
-      )
+  const progressLocation = yield* notificationMode.getProgressLocation(COMMAND);
+
+  return yield* promptService.withCancellableProgressReporting(
+    executionName,
+    progressLocation
+  )(progress =>
+    runApexTests({
+      payload,
+      outputDir,
+      codeCoverage,
+      concise,
+      telemetryTrigger: 'quickPick',
+      progress
+    }).pipe(
+      Effect.tapError(() => appendEnded),
+      Effect.tap(() => appendEnded),
+      // Terminal notify on the success value, keyed on the run outcome (undefined result = soft failure:
+      // timeout/no summary). Cancellation stays on the failure channel, so this tap never fires a bogus toast.
+      Effect.tap(() => channelService.showChannel),
+      Effect.tap(({ result, reportUri, outputFormat }) =>
+        showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat)
+      ),
+      Effect.map(({ result }) => result)
+    )
   );
 });
 

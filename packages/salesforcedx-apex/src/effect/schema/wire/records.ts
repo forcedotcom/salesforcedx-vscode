@@ -7,8 +7,8 @@
 
 import * as Schema from 'effect/Schema';
 
-export const RecordSaveResultSchema = <A, I, R>(idSchema: Schema.Schema<A, I, R>) =>
-  Schema.Union(
+export const RecordSaveResultSchema = <A, R>(idSchema: Schema.Decoder<A, R>) =>
+  Schema.Union([
     Schema.Struct({
       success: Schema.Literal(true),
       id: idSchema,
@@ -19,4 +19,4 @@ export const RecordSaveResultSchema = <A, I, R>(idSchema: Schema.Schema<A, I, R>
       id: Schema.optional(Schema.Never),
       errors: Schema.NonEmptyArray(Schema.Unknown)
     })
-  );
+  ]);

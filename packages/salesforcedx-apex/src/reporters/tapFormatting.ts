@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { type TestResult } from '../tests/types';
-import { buildTapDiagnostics } from './buildTapDiagnostics';
+import { type TestResult } from '../tests/apiTypes.js';
+import { buildTapDiagnostics } from './buildTapDiagnostics.js';
 
 const formatComments = (comments: string[]): string => comments.map(comment => `# ${comment}\n`).join('');
 

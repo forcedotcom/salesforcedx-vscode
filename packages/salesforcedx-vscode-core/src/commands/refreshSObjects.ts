@@ -5,9 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
-import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
-import { isError, isRecord, isString } from 'effect/Predicate';
+import { isError, isObject, isString } from 'effect/Predicate';
 import * as vscode from 'vscode';
 import { Utils } from 'vscode-uri';
 
@@ -16,7 +15,7 @@ const STANDARDOBJECTS_DIR = 'standardObjects';
 
 export const extractErrorMessage = (error: unknown): string => {
   if (isError(error)) return getMessageFromError(error);
-  if (isRecord(error)) {
+  if (isObject(error)) {
     if ('error' in error && isError(error.error)) return getMessageFromError(error.error);
     if ('message' in error && isString(error.message)) return error.message;
   }
@@ -30,7 +29,7 @@ export const initSObjectDefinitions = Effect.fn('initSObjectDefinitions')(functi
   if (!projectPath) return;
 
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const projectUri = yield* api.services.FsService.toUri(projectPath);
+  const projectUri = yield* api.v2.services.FsService.use(fs => fs.toUri(projectPath));
   const sobjectFolder = Utils.joinPath(
     projectUri,
     '.sfdx',
@@ -40,24 +39,28 @@ export const initSObjectDefinitions = Effect.fn('initSObjectDefinitions')(functi
   );
   const refreshSource = isSettingEnabled ? 'startup' : 'startupmin';
 
-  if (yield* api.services.FsService.fileOrFolderExists(sobjectFolder)) return;
+  if (yield* api.v2.services.FsService.use(fs => fs.fileOrFolderExists(sobjectFolder))) return;
 
   yield* Effect.void.pipe(
     Effect.withSpan('sObjectRefreshNotification', { attributes: { type: refreshSource }, root: true })
   );
   yield* Effect.promise(() => vscode.commands.executeCommand('sf.internal.refreshsobjects', refreshSource)).pipe(
-    Effect.tapDefect(cause => {
-      const error = Cause.squash(cause);
-      return Effect.failCause(cause).pipe(
+    Effect.tapDefect(defect =>
+      Effect.logError('initSObjectDefinitions failed', {
+        message: extractErrorMessage(defect),
+        sobjectRefreshStartup: isSettingEnabled
+      }).pipe(
+        Effect.andThen(Effect.die(defect)),
         Effect.withSpan('initSObjectDefinitionsError', {
           attributes: {
-            message: `Error: ${extractErrorMessage(error)} with sobjectRefreshStartup = ${isSettingEnabled}`
+            message: `Error: ${extractErrorMessage(defect)} with sobjectRefreshStartup = ${isSettingEnabled}`
           },
           root: true
         }),
+        // Capture the failed span so tapDefect can preserve the original command defect.
         Effect.exit,
         Effect.asVoid
-      );
-    })
+      )
+    )
   );
 });

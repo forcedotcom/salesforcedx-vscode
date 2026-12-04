@@ -21,35 +21,42 @@ describe('@salesforce/apex-node public API', () => {
     });
   });
 
+  it('exports tight Salesforce ID and coverage constraints', () => {
+    expect(publicSchema.$defs.ApexClassId).toMatchObject({
+      type: 'string',
+      pattern: '^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$'
+    });
+    expect(publicSchema.$defs.ApexTriggerId).toMatchObject({
+      type: 'string',
+      pattern: '^01q[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$'
+    });
+    expect(publicSchema.$defs.AsyncApexJobId).toMatchObject({
+      type: 'string',
+      pattern: '^707[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$'
+    });
+    expect(publicSchema.$defs.CoverageLineCount).toMatchObject({ type: 'integer', minimum: 0 });
+    expect(publicSchema.$defs.ApexCodeCoverageRecord.properties).toMatchObject({
+      ApexTestClassId: { $ref: '#/$defs/ApexClassId' },
+      NumLinesCovered: { $ref: '#/$defs/CoverageLineCount' },
+      NumLinesUncovered: { $ref: '#/$defs/CoverageLineCount' }
+    });
+  });
+
   it('exports the target major-version runtime symbols', () => {
     const coRepoOnlySymbols = new Set(['MarkdownTextFormatTransformer']);
     const supportedSymbols = Object.keys(publicApi).filter(symbol => !coRepoOnlySymbols.has(symbol));
 
     expect(supportedSymbols.sort()).toEqual([
-      'ApexClassId',
-      'ApexLogId',
-      'ApexTestSuiteId',
-      'ApexTriggerId',
       'CancellationTokenSource',
       'CoverageReporter',
       'DefaultReportOptions',
       'DefaultWatermarks',
       'ExecuteService',
       'LogService',
-      'NodeFileOutputLayer',
-      'ResultFormat',
-      'ResultFormatSchema',
-      'SalesforceId',
-      'TestLevel',
-      'TestLevelSchema',
-      'TestRunId',
       'TestService',
-      'TraceFlagEntityId',
-      'UserId',
       'formatHuman',
       'formatJUnit',
-      'formatTap',
-      'readAsyncTestResults'
+      'formatTap'
     ]);
   });
 
@@ -64,6 +71,8 @@ describe('@salesforce/apex-node public API', () => {
       'ApexCompileError',
       'ApexDiagnosticSchema',
       'ApexLogBodyFetchError',
+      'ApexLogId',
+      'ApexLogListItem',
       'ApexLogQueryError',
       'ApexLogRecordSchema',
       'ApexLogResultSchema',
@@ -71,6 +80,7 @@ describe('@salesforce/apex-node public API', () => {
       'ApexOperationError',
       'ApexOrgWideCoverageSchema',
       'ApexReportError',
+      'ApexRequestError',
       'ApexResponseDecodeError',
       'ApexRuntimeError',
       'ApexTestResultDataRawSchema',
@@ -78,7 +88,6 @@ describe('@salesforce/apex-node public API', () => {
       'ApexTestResultOutcomeSchema',
       'ApexTestSetupDataSchema',
       'ApexTestSuiteId',
-      'ApexToolingMutationError',
       'ApexTriggerId',
       'AsyncTestOptionsSchema',
       'AsyncTestProgressSchema',
@@ -98,11 +107,11 @@ describe('@salesforce/apex-node public API', () => {
       'FileOutput',
       'FileOutputError',
       'FileOutputLayer',
+      'InvalidSessionError',
       'IstanbulReports',
       'ListLogsOptionsSchema',
       'LogCategoryLevel',
       'LogStreamEventSchema',
-      'NodeFileOutput',
       'PartialResultFilesError',
       'PerClassCoverageSchema',
       'QueryPageSchema',
@@ -112,6 +121,7 @@ describe('@salesforce/apex-node public API', () => {
       'TestItemSchema',
       'TestResultRawSchema',
       'TestResultSchema',
+      'TestRunId',
       'TestSuiteMembershipSchema',
       'TestSuiteSchema',
       'TraceFlagEntityId',
@@ -157,6 +167,7 @@ describe('@salesforce/apex-node public API', () => {
       'getTraceFlagForEntity',
       'getTraceFlags',
       'listLogs',
+      'readAsyncTestResults',
       'retrieveAllSuites',
       'retrieveSuiteId',
       'runTestAsynchronous',
@@ -180,6 +191,14 @@ describe('@salesforce/apex-node public API', () => {
       './effect': {
         types: './out/src/effect/index.d.ts',
         default: './out/src/effect/index.js'
+      },
+      './effect/node': {
+        types: './out/src/effect/nodeFileOutputLayer.d.ts',
+        default: './out/src/effect/nodeFileOutputLayer.js'
+      },
+      './effect/testServiceWithFileOutput': {
+        types: './out/src/effect/testServiceWithFileOutput.d.ts',
+        default: './out/src/effect/testServiceWithFileOutput.js'
       }
     });
   });

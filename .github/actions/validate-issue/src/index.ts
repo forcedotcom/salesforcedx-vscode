@@ -7,19 +7,19 @@
 
 import { getInput, setFailed } from '@actions/core';
 import { context } from '@actions/github';
-import * as Command from '@effect/platform/Command';
-import { SystemError } from '@effect/platform/Error';
-import * as FetchHttpClient from '@effect/platform/FetchHttpClient';
-import * as FileSystem from '@effect/platform/FileSystem';
-import * as Path from '@effect/platform/Path';
-import * as NodeContext from '@effect/platform-node/NodeContext';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import type { Label } from '@octokit/webhooks-types';
 import { githubFromToken } from '@salesforce/effect-octokit';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
-import { isNotNullable, isNotUndefined, isNull, isString } from 'effect/Predicate';
+import * as Path from 'effect/Path';
+import * as PlatformError from 'effect/PlatformError';
+import { isNotNullish, isNotUndefined, isNull, isString } from 'effect/Predicate';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as semver from 'semver';
@@ -29,12 +29,12 @@ const SkipIssueRoute = Schema.TaggedStruct('Skip', {});
 const NewIssueRoute = Schema.TaggedStruct('NewIssue', {});
 const ValidateIssueRoute = Schema.TaggedStruct('Validate', {});
 const NotifyIssueRoute = Schema.TaggedStruct('Notify', { message: Schema.String });
-export const IssueRouteSchema = Schema.Union(
+export const IssueRouteSchema = Schema.Union([
   SkipIssueRoute,
   NewIssueRoute,
   ValidateIssueRoute,
   NotifyIssueRoute
-);
+]);
 type IssueRoute = typeof IssueRouteSchema.Type;
 
 const newIssueSkipLabels = [
@@ -80,26 +80,25 @@ const ExtensionMarketplaceResponse = Schema.Struct({
 });
 
 const getLatestExtensionsVersion = Effect.fn('validateIssue.getLatestExtensionsVersion')(function* () {
-  const process = yield* Command.make('pnpm', 'exec', 'vsce', 'show', 'salesforce.salesforcedx-vscode', '--json').pipe(
-    Command.stderr('inherit'),
-    Command.start
-  );
+  const process = yield* ChildProcess.make('pnpm', ['exec', 'vsce', 'show', 'salesforce.salesforcedx-vscode', '--json'], {
+    stderr: 'inherit'
+  });
   const output = yield* Effect.all(
     {
-      stdout: process.stdout.pipe(Stream.decodeText(), Stream.mkString),
+      stdout: process.stdout.pipe(Stream.decodeText, Stream.mkString),
       status: process.exitCode
     },
     { concurrency: 'unbounded' }
   );
   if (output.status !== 0) {
-    return yield* new SystemError({
+    return yield* PlatformError.systemError({
       module: 'Command',
       method: 'vsce show',
-      reason: 'Unknown',
+      _tag: 'Unknown',
       description: `Exited ${output.status}`
     });
   }
-  return yield* Schema.decodeUnknown(Schema.parseJson(ExtensionMarketplaceResponse))(output.stdout).pipe(
+  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ExtensionMarketplaceResponse))(output.stdout).pipe(
     Effect.map(response => response.versions[0].version)
   );
 }, Effect.scoped);
@@ -235,8 +234,10 @@ const run = () =>
           repo: 'vscode'
         })
         .pipe(
-          Effect.flatMap(Schema.decodeUnknown(Schema.Struct({ tag_name: Schema.optional(Schema.String) }))),
-          Effect.catchAll(error =>
+          Effect.flatMap(
+            Schema.decodeUnknownEffect(Schema.Struct({ tag_name: Schema.optional(Schema.String) }))
+          ),
+          Effect.catch(error =>
             Effect.logWarning('Failed to fetch latest VSCode version, falling back to default', { error }).pipe(
               Effect.as(undefined)
             )
@@ -261,7 +262,7 @@ const run = () =>
         Skip: () => Effect.succeed(false),
         NewIssue: () => {
           const isFeatureRequest =
-            !isNull(bodies[0]) && bodies.filter(isNotNullable).some(commentBody => /feature\s*request/i.test(commentBody));
+              !isNull(bodies[0]) && bodies.filter(isNotNullish).some(commentBody => /feature\s*request/i.test(commentBody));
           return isFeatureRequest
             ? addLabel('type:enhancements').pipe(Effect.as(false))
             : postComment(defaultNewIssueMessage).pipe(Effect.as(true));
@@ -280,7 +281,7 @@ const run = () =>
       }).pipe(Effect.flatMap(postComment));
       yield* addLabel('missing required information');
     } else {
-      const bodyTexts = bodies.filter(isNotNullable);
+      const bodyTexts = bodies.filter(isNotNullish);
 
       // Checking Salesforce Extension Pack version
       // The text "Salesforce Extension Version in VS Code" can be either bolded or unbolded
@@ -486,8 +487,8 @@ const run = () =>
 
   }).pipe(
     Effect.withSpan('validateIssue.run'),
-    Effect.provide(Layer.merge(FetchHttpClient.layer, NodeContext.layer)),
-    Effect.catchAllCause(cause =>
+    Effect.provide(Layer.merge(FetchHttpClient.layer, NodeServices.layer)),
+    Effect.catchCause(cause =>
       Effect.sync(() => {
         const error = Cause.squash(cause);
         setFailed(

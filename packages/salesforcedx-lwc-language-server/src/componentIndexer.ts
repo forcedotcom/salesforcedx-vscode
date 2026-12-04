@@ -142,7 +142,7 @@ const findFilesWithGlob = async (
       path: fileUri,
       stats: fileStat
         ? {
-            mtime: DateTime.unsafeMake(fileStat.mtime).pipe(DateTime.toDateUtc)
+            mtime: DateTime.makeUnsafe(fileStat.mtime).pipe(DateTime.toDateUtc)
           }
         : undefined
     });

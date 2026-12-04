@@ -9,7 +9,7 @@ import type { Command } from '../types/command';
 import type { CommandExecution } from '../types/commandExecution';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import * as Either from 'effect/Either';
+import * as Result from 'effect/Result';
 // Native process type exposed by cross-spawn; no runtime Node import.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { type ChildProcess } from 'node:child_process';
@@ -100,7 +100,7 @@ export class CliCommandExecution implements CommandExecution {
  * children (grandchildren) processes are not necessarily killed
  */
 const killPromise = (processId: number, signal: string, treeKillFunction: TreeKillFunction): Promise<void> =>
-  Effect.async<void, Error>(resume => {
+  Effect.callback<void, Error>(resume => {
     treeKillFunction(processId, signal, (err: Error | undefined) => {
       if (err) {
         resume(Effect.fail(err));
@@ -109,5 +109,5 @@ const killPromise = (processId: number, signal: string, treeKillFunction: TreeKi
       }
     });
   })
-    .pipe(Effect.either, Effect.runPromise)
-    .then(Either.getOrThrowWith(error => error));
+    .pipe(Effect.result, Effect.runPromise)
+    .then(Result.getOrThrowWith(error => error));

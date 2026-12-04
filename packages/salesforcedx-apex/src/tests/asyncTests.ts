@@ -17,44 +17,43 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as os from 'node:os';
 import * as util from 'node:util';
+import { CoreFileOutput } from '../effect/coreFileOutput';
 import { getDiagnostic } from '../effect/diagnostics';
 import { causeMessage } from '../effect/errors';
 import { FileOutput } from '../effect/fileOutput';
-import { NodeFileOutput } from '../effect/nodeFileOutputLayer';
 import { queryRecords } from '../effect/records';
 import { ApexOperationError } from '../effect/schema/errors';
-import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../effect/schema/salesforceId';
+import { ApexClassIdsSchema, ApexTestSuiteIdsSchema, TestRunId } from '../effect/schema/salesforceId';
 import { ApexTestQueueItemRecordSchema } from '../effect/schema/wire/asyncTests';
 import { calculatePercentage, transformTestResult } from '../effect/testResults';
 import { getTestRunProgress, isTestRunFinished } from '../effect/testRunProgress';
-import { nls } from '../i18n';
-import { TestRunId } from '../schemas/salesforceId';
-import { stringifyTestResultChunks } from '../streaming/testResultStringify';
-import { formatStartTime, getCurrentTime } from '../utils/dateUtil';
-import { path } from '../utils/path';
-import { type CancellationToken } from './cancellation';
-import { CodeCoverage } from './codeCoverage';
-import { QUERY_RECORD_LIMIT } from './constants';
-import { formatTestErrors } from './diagnosticUtil';
 import {
   ApexTestResultQueryRecordSchema,
   ApexTestResultOutcomeSchema,
-  FlowTestResultRecordSchema,
+  FlowTestResultRecordSchema
+} from '../effect/testTypes';
+import { nls } from '../i18n';
+import { stringifyTestResultChunks } from '../streaming/testResultStringify';
+import { formatStartTime, getCurrentTime } from '../utils/dateUtil';
+import { path } from '../utils/path';
+import {
   type ApexTestProgressReporter,
   type ApexTestQueueItem,
   type ApexTestQueueItemRecord,
   type ApexTestResult,
   type ApexTestResultDataRaw,
-  type ApexTestResultQueryRecord,
   type ApexTestRunResult,
   type AsyncTestArrayConfiguration,
   type AsyncTestConfiguration,
-  type FlowTestResultRecord,
   type TestResult,
   type TestResultRaw,
   type TestRunIdResult,
   type ApexTestResultRecord
-} from './types';
+} from './apiTypes';
+import { type CancellationToken } from './cancellation';
+import { CodeCoverage } from './codeCoverage';
+import { QUERY_RECORD_LIMIT } from './constants';
+import { formatTestErrors } from './diagnosticUtil';
 import { calculateCodeCoverage } from './utils';
 
 const writeAsyncResultsToFileEffect = Effect.fn('AsyncTests.writeAsyncResultsToFile')(function* (
@@ -75,7 +74,7 @@ const writeAsyncResultsToFileEffect = Effect.fn('AsyncTests.writeAsyncResultsToF
 export const writeAsyncResultsToFile = (
   formattedResults: TestResult,
   runId: string,
-  fileOutput: typeof FileOutput.Service = NodeFileOutput
+  fileOutput: typeof FileOutput.Service = CoreFileOutput
 ): Promise<void> =>
   Effect.runPromise(
     writeAsyncResultsToFileEffect(formattedResults, runId).pipe(Effect.provideService(FileOutput, fileOutput))
@@ -112,11 +111,10 @@ const pollUntilComplete = Effect.fn('AsyncTests.pollUntilComplete')(function* <A
         cause: causeMessage(cause)
       })
   }).pipe(
-    Effect.repeat(
-      Schedule.recurUntil((result: PollingResult<A>) => result.completed).pipe(
-        Schedule.addDelay(() => EffectDuration.millis(interval.milliseconds))
-      )
-    ),
+    Effect.repeat({
+      schedule: Schedule.spaced(EffectDuration.millis(interval.milliseconds)),
+      until: (result: PollingResult<A>) => result.completed
+    }),
     Effect.timeoutOption(EffectDuration.millis(timeout.milliseconds)),
     Effect.map(Option.map(({ payload }) => payload))
   );
@@ -128,7 +126,7 @@ export class AsyncTests {
   private readonly logger: Logger;
   private readonly fileOutput: typeof FileOutput.Service;
 
-  constructor(connection: Connection, fileOutput: typeof FileOutput.Service = NodeFileOutput) {
+  constructor(connection: Connection, fileOutput: typeof FileOutput.Service = CoreFileOutput) {
     this.connection = connection;
     this.fileOutput = fileOutput;
     this.codecoverage = new CodeCoverage(this.connection);
@@ -203,7 +201,7 @@ export class AsyncTests {
                 connection: this.connection,
                 operation: 'AsyncTests.runTests',
                 soql: `SELECT Id, Status, ApexClassId, TestRunResultId, ParentJobId FROM ApexTestQueueItem WHERE ParentJobId = '${testRunId}'`,
-                recordSchema: ApexTestQueueItemRecordSchema,
+                record: ApexTestQueueItemRecordSchema,
                 tooling: true
               })
             );
@@ -316,7 +314,7 @@ export class AsyncTests {
           connection: this.connection,
           operation: 'AsyncTests.reportAsyncResults',
           soql: `SELECT Id, Status, ApexClassId, TestRunResultId FROM ApexTestQueueItem WHERE ParentJobId = '${testRunId}'`,
-          recordSchema: ApexTestQueueItemRecordSchema,
+          record: ApexTestQueueItemRecordSchema,
           tooling: true
         })
       );
@@ -356,8 +354,7 @@ export class AsyncTests {
     testsComplete: boolean;
     testRunSummary: ApexTestRunResult;
   }> {
-    const assertTestRunId: Schema.Schema.ToAsserts<typeof TestRunId> = Schema.asserts(TestRunId);
-    assertTestRunId(testRunId);
+    Schema.decodeUnknownSync(TestRunId)(testRunId);
     const hasTestSetupTimeField = await this.supportsTestSetupFeature();
 
     const fields = [
@@ -392,7 +389,7 @@ export class AsyncTests {
             testRunSummary: {
               AsyncApexJobId: testRunId as string,
               Status: 'Aborted',
-              StartTime: DateTime.unsafeNow().pipe(DateTime.formatIso),
+              StartTime: DateTime.nowUnsafe().pipe(DateTime.formatIso),
               TestTime: 0,
               UserId: ''
             } as ApexTestRunResult
@@ -497,7 +494,7 @@ export class AsyncTests {
    * @returns Convert FlowTest result to ApexTestResult type
    */
 
-  private convertFlowTestResult(records: readonly FlowTestResultRecord[]): ApexTestResult {
+  private convertFlowTestResult(records: readonly (typeof FlowTestResultRecordSchema.Type)[]): ApexTestResult {
     const convertedRecords: ApexTestResultRecord[] = records.map(record => ({
       Id: record.Id,
       QueueItemId: record.ApexTestQueueItemId,
@@ -534,7 +531,7 @@ export class AsyncTests {
     };
   }
 
-  private convertApexTestResult(records: readonly ApexTestResultQueryRecord[]): ApexTestResult {
+  private convertApexTestResult(records: readonly (typeof ApexTestResultQueryRecordSchema.Type)[]): ApexTestResult {
     const convertedRecords: ApexTestResultRecord[] = records.map(record => ({
       ...record,
       RunTime: record.RunTime ?? 0,
@@ -768,7 +765,7 @@ export class AsyncTests {
             connection,
             operation: 'getFlowTestResults',
             soql: query,
-            recordSchema: FlowTestResultRecordSchema,
+            record: FlowTestResultRecordSchema,
             tooling: true
           }).pipe(Effect.map(records => this.convertFlowTestResult(records))),
         { concurrency: 'unbounded' }
@@ -791,7 +788,7 @@ export class AsyncTests {
             connection,
             operation: 'getApexTestResults',
             soql: query,
-            recordSchema: ApexTestResultQueryRecordSchema,
+            record: ApexTestResultQueryRecordSchema,
             tooling: true
           }).pipe(Effect.map(records => this.convertApexTestResult(records))),
         { concurrency: 'unbounded' }

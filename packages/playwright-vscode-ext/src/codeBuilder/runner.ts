@@ -14,10 +14,9 @@
  * Promise boundary: consumers need not use Effect. Synchronous test runners remain supported.
  */
 
-import * as Command from '@effect/platform/Command';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Either from 'effect/Either';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import { getEnvironmentVariable } from '../utils/environment';
 import { executeCommand, CommandExecutionError } from '../utils/platform';
 
@@ -58,46 +57,27 @@ const timeoutRetries = (): number =>
 
 // Always attempt once, even when CB_RUNNER_MAX_ATTEMPTS is zero/negative/garbage.
 export const withTimeoutRetry = <T>(attempt: () => T | Promise<T>): Promise<T> =>
-  Effect.tryPromise(async () => attempt())
-    .pipe(
-      Effect.retry({ while: error => isTimeout(error.error), times: timeoutRetries() }),
-      Effect.either,
-      Effect.runPromise
-    )
-    .then(
-      Either.match({
-        onLeft: error => {
-          throw error.error;
-        },
-        onRight: value => value
-      })
-    );
+  Effect.tryPromise(async () => attempt()).pipe(
+    Effect.retry({ while: error => isTimeout(error.cause), times: timeoutRetries() }),
+    Effect.mapError(error => error.cause),
+    Effect.runPromise
+  );
 
-export const runWithTimeout = (command: Command.Command): Promise<string> => {
+export const runWithTimeout = (command: ChildProcess.Command): Promise<string> => {
   const timeoutMs = runnerTimeoutMs();
-  return executeCommand(command)
-    .pipe(
-      Effect.map(({ stdout }) => stdout),
-      Effect.timeoutFail({
-        duration: timeoutMs === 0 ? Duration.infinity : Duration.millis(timeoutMs),
-        onTimeout: () => new CommandExecutionError({ message: 'Command timed out', code: 'ETIMEDOUT' })
-      }),
-      Effect.retry({ while: isTimeout, times: timeoutRetries() }),
-      Effect.either,
-      Effect.runPromise
-    )
-    .then(
-      Either.match({
-        onLeft: error => {
-          throw error;
-        },
-        onRight: value => value
-      })
-    );
+  return executeCommand(command).pipe(
+    Effect.map(({ stdout }) => stdout),
+    Effect.timeoutOrElse({
+      duration: timeoutMs === 0 ? Duration.infinity : Duration.millis(timeoutMs),
+      orElse: () => Effect.fail(new CommandExecutionError({ message: 'Command timed out', code: 'ETIMEDOUT' }))
+    }),
+    Effect.retry({ while: isTimeout, times: timeoutRetries() }),
+    Effect.runPromise
+  );
 };
 
 /** Default runner: real process execution, arg-array form (no shell interpolation), with timeout + retry. */
-export const defaultRunner: CommandRunner = (file, args) => runWithTimeout(Command.make(file, ...args));
+export const defaultRunner: CommandRunner = (file, args) => runWithTimeout(ChildProcess.make(file, args));
 
 /*
  * Shared charset guard for every value that gets interpolated into a `bash -c` string — a publisher

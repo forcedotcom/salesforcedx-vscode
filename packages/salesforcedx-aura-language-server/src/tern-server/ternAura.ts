@@ -394,7 +394,7 @@ tern.registerPlugin('aura', (s, _options) => {
   const defs = extractJsonFromImport(auraTypesJsonImport);
   server.addDefs(defs);
 
-  Logger.log(`${DateTime.unsafeNow().pipe(DateTime.formatIso)} Done loading!`);
+  Logger.log(`${DateTime.nowUnsafe().pipe(DateTime.formatIso)} Done loading!`);
 });
 
 tern.defineQueryType('ideInit', {

@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as NodeContext from '@effect/platform-node/NodeContext';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,7 +41,7 @@ describe('check completion events', () => {
     const eventPath = join(directory, 'event.json');
     writeFileSync(eventPath, JSON.stringify(payload));
     try {
-      expect(await readCheckEvent(eventPath).pipe(Effect.provide(NodeContext.layer), Effect.runPromise)).toEqual(
+      expect(await readCheckEvent(eventPath).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)).toEqual(
         payload
       );
     } finally {
@@ -57,7 +57,7 @@ describe('check completion events', () => {
       JSON.stringify({ workflow_run: { name: 'Commit Workflow', head_sha: 'head', head_repository: null } })
     );
     try {
-      const event = await readCheckEvent(eventPath).pipe(Effect.provide(NodeContext.layer), Effect.runPromise);
+      const event = await readCheckEvent(eventPath).pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
       expect(event.workflow_run?.head_repository).toBeUndefined();
       expect(event.workflow_run?.head_sha).toBe('head');
     } finally {
@@ -71,7 +71,7 @@ describe('check completion events', () => {
     writeFileSync(eventPath, JSON.stringify({ workflow_run: { name: 'Commit Workflow' } }));
     try {
       await expect(
-        readCheckEvent(eventPath).pipe(Effect.provide(NodeContext.layer), Effect.runPromise)
+        readCheckEvent(eventPath).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)
       ).rejects.toThrow();
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -86,7 +86,7 @@ describe('workflow_dispatch event', () => {
     writeFileSync(eventPath, JSON.stringify({ inputs: { pull_number: '8497' } }));
     try {
       const event = await readWorkflowDispatchEvent(eventPath, Schema.Struct({ pull_number: Schema.String })).pipe(
-        Effect.provide(NodeContext.layer),
+        Effect.provide(NodeServices.layer),
         Effect.runPromise
       );
       expect(event.inputs.pull_number).toBe('8497');

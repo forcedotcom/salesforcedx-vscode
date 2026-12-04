@@ -6,14 +6,13 @@
  */
 
 // This is Node.js test infrastructure, not extension code
-import * as Command from '@effect/platform/Command';
 import { resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as crypto from 'node:crypto';
-import { fileSystem, path, runCommand, runFileSystem } from '../utils/platform';
+import { fileSystem, makeCliCommand, path, runCommand, runFileSystem } from '../utils/platform';
 
 type ExtensionPackageJson = {
   name: string;
@@ -142,10 +141,7 @@ const computeCacheKey = (extensions: LocalVsixExtension[], marketplaceExtensions
     .slice(0, 16);
 
 const capturedCommand = async (command: string, args: string[]): Promise<string> => {
-  const result = await Command.make(command, ...args).pipe(
-    Command.runInShell(process.platform === 'win32'),
-    runCommand
-  );
+  const result = await makeCliCommand(command, args).pipe(runCommand);
   if (result.status !== 0) {
     const diagnostics = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim().slice(-DIAGNOSTIC_LIMIT);
     throw new Error(
@@ -286,7 +282,7 @@ const isProcessAlive = (pid: number): boolean => {
 const isCacheLockStale = async (lockDir: string): Promise<boolean> => {
   const lockStat = await fileSystem.stat(lockDir).pipe(runFileSystem);
   const lockAge =
-    DateTime.unsafeNow().pipe(DateTime.toEpochMillis) -
+    DateTime.nowUnsafe().pipe(DateTime.toEpochMillis) -
     Option.match(lockStat.mtime, {
       onNone: () => {
         throw new Error(`Missing modification time for cache lock: ${lockDir}`);
@@ -319,7 +315,7 @@ const acquireCacheLock = async (lockDir: string): Promise<() => Promise<void>> =
   await fileSystem.makeDirectory(path.dirname(lockDir), { recursive: true }).pipe(runFileSystem);
   const owner: CacheLockOwner = {
     pid: process.pid,
-    createdAt: DateTime.unsafeNow().pipe(DateTime.toEpochMillis),
+    createdAt: DateTime.nowUnsafe().pipe(DateTime.toEpochMillis),
     token: crypto.randomUUID()
   };
   while (true) {

@@ -5,9 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as Either from 'effect/Either';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import { TestResultSchema as EffectTestResultSchema } from '../../src/effect';
 import { AsyncTestRunSummarySchema } from '../../src/effect/schema/wire/asyncTests';
 import { transformTestResult } from '../../src/effect/testResults';
 import {
@@ -16,9 +15,9 @@ import {
   ApexTestRunResultStatusSchema,
   TestCategorySchema,
   TestResultSchema,
-  TestResultSummarySchema,
-  type TestResultRaw
-} from '../../src/tests/types';
+  TestResultSummarySchema
+} from '../../src/effect/testTypes';
+import type { TestResultRaw } from '../../src/tests/apiTypes';
 import { flowTestResultData, syncResult } from '../testData';
 
 describe('test result schemas', () => {
@@ -39,20 +38,11 @@ describe('test result schemas', () => {
 
   it('rejects null setup time in result input', () => {
     expect(
-      Schema.decodeUnknownEither(TestResultSchema)({
+      Schema.decodeUnknownResult(TestResultSchema)({
         ...syncResult,
         summary: { ...syncResult.summary, testSetupTimeInMs: null }
-      }).pipe(Either.isLeft)
+      }).pipe(Result.isFailure)
     ).toBe(true);
-  });
-
-  it.each([
-    syncResult,
-    { ...flowTestResultData, summary: { ...flowTestResultData.summary, username: 'test@example.com' } }
-  ])('preserves the Promise result contract in the Effect API', result => {
-    expect(Schema.decodeUnknownSync(EffectTestResultSchema)(result)).toEqual(
-      Schema.decodeUnknownSync(TestResultSchema)(result)
-    );
   });
 
   it('separates setup methods without dropping nullable result fields', () => {

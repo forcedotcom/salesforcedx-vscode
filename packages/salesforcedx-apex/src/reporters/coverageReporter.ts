@@ -6,6 +6,7 @@
  */
 
 import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as libReport from 'istanbul-lib-report';
 import * as reports from 'istanbul-reports';
@@ -15,9 +16,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { globSync } from 'tinyglobby';
 import { generateCoverageReports, IstanbulReports } from '../effect/coverageReports';
-import { ApexReportError, causeMessage, runReportSync } from '../effect/errors';
-import { type ApexCodeCoverage, type ApexCodeCoverageAggregate } from '../effect/schema/wire/coverage';
+import { ApexReportError, causeMessage } from '../effect/errors';
 import { nls } from '../i18n';
+import { type ApexCodeCoverage, type ApexCodeCoverageAggregate } from '../tests/apiTypes';
 import { path } from '../utils/path';
 import { type CoverageSource } from './coverageMap';
 import { type CoverageReporterOptions } from './coverageOptions';
@@ -56,16 +57,17 @@ export class CoverageReporter {
   public generateReports(): void {
     try {
       fs.statSync(this.reportDir);
-      runReportSync(
-        generateCoverageReports(this.coverage, resolveSources(this.coverage, this.sourceDir), {
-          ...this.options,
-          lineEnding: os.EOL === '\r\n' ? '\r\n' : '\n'
-        }).pipe(
-          Effect.provideService(IstanbulReports, {
-            createContext: options => libReport.createContext({ ...options, dir: this.reportDir }),
-            createReport: reports.create
-          })
-        )
+      generateCoverageReports(this.coverage, resolveSources(this.coverage, this.sourceDir), {
+        ...this.options,
+        lineEnding: os.EOL === '\r\n' ? '\r\n' : '\n'
+      }).pipe(
+        Effect.provideService(IstanbulReports, {
+          createContext: options => libReport.createContext({ ...options, dir: this.reportDir }),
+          createReport: reports.create
+        }),
+        Effect.result,
+        Effect.runSync,
+        Result.getOrThrowWith(error => error)
       );
     } catch (cause) {
       throw new Error(

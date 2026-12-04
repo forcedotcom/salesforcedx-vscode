@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as Command from '@effect/platform/Command';
 import * as Effect from 'effect/Effect';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
@@ -32,24 +32,31 @@ export const commandFailed = (executable: string, args: readonly string[], exitC
 export const commandOutput = Effect.fn('commandOutput')(function* ({
   executable,
   args,
-  env = {},
+  cwd,
+  env,
+  extendEnv,
   maxBuffer = Infinity
 }: {
   readonly executable: string;
   readonly args: readonly string[];
+  readonly cwd?: string;
   readonly env?: Record<string, string | undefined>;
+  readonly extendEnv?: boolean;
   readonly maxBuffer?: number;
 }) {
-  const process = yield* Command.make(executable, ...args).pipe(Command.env(env), Command.start);
+  const process = yield* ChildProcess.make(executable, args, { cwd, env, extendEnv });
   const readOutput = (output: typeof process.stdout) =>
     output.pipe(
-      Stream.mapAccumEffect(0, (size, chunk) => {
-        const nextSize = size + chunk.byteLength;
-        return nextSize > maxBuffer
-          ? commandFailed(executable, args, 1, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
-          : Effect.succeed([nextSize, chunk] as const);
-      }),
-      Stream.decodeText(),
+      Stream.mapAccumEffect(
+        () => 0,
+        (size, chunk) => {
+          const nextSize = size + chunk.byteLength;
+          return nextSize > maxBuffer
+            ? commandFailed(executable, args, 1, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+            : Effect.succeed([nextSize, [chunk]] as const);
+        }
+      ),
+      Stream.decodeText,
       Stream.mkString
     );
   const [exitCode, stdout, stderr] = yield* Effect.all(

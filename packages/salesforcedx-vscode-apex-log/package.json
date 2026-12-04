@@ -7,7 +7,7 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.19.0",
+  "version": "68.19.1",
   "publisher": "salesforce",
   "license": "BSD-3-Clause",
   "engines": {
@@ -30,8 +30,9 @@
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^3.22.4",
-    "vscode-uri": "^3.1.0"
+    "effect": "^4.1.4",
+    "vscode-uri": "^3.1.0",
+    "@salesforce/vscode-services": "*"
   },
   "devDependencies": {
     "@salesforce/core": "^9.4.1",
@@ -114,7 +115,6 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
-        "../../scripts/bundling/process-polyfill.js",
         "out/**"
       ],
       "output": [
@@ -132,7 +132,6 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
-        "../../scripts/bundling/process-polyfill.js",
         "out/**"
       ],
       "output": [
@@ -573,6 +572,13 @@
         "language": "apex-anon",
         "scopeName": "source.apex",
         "path": "./grammars/apex.tmLanguage"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "sf.create.anonymous.apex.script",
+        "key": "ctrl+e",
+        "when": "isWeb && sf:project_opened"
       }
     ],
     "menus": {

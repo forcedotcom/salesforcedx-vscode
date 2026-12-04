@@ -16,8 +16,7 @@
  */
 
 import type { ExtensionDigest } from './digest';
-import * as Either from 'effect/Either';
-import * as ParseResult from 'effect/ParseResult';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { fileSystem, runFileSystem } from '../utils/platform';
 
@@ -56,7 +55,7 @@ export const makeManifest = (entries: readonly ({ id: string; version: string } 
 });
 
 const encode = Schema.encodeSync(ManifestSchema);
-const decodeEither = Schema.decodeUnknownEither(ManifestSchema);
+const decodeResult = Schema.decodeUnknownResult(ManifestSchema);
 
 /** Serialize + write the manifest to disk (the provenance artifact CI uploads). */
 export const writeManifest = async (path: string, manifest: Manifest): Promise<void> => {
@@ -69,11 +68,9 @@ export const readManifest = async (path: string): Promise<Manifest> => {
     throw new Error(`manifest not found: ${path}`);
   }
   const parsed: unknown = JSON.parse(await fileSystem.readFileString(path).pipe(runFileSystem));
-  const result = decodeEither(parsed);
-  if (Either.isLeft(result)) {
-    // TreeFormatter renders the schema ParseError as a readable field-by-field tree; String(...)
-    // would just print "[object Object]".
-    throw new Error(`invalid manifest at ${path}: ${ParseResult.TreeFormatter.formatErrorSync(result.left)}`);
+  const result = decodeResult(parsed);
+  if (Result.isFailure(result)) {
+    throw new Error(`invalid manifest at ${path}: ${result.failure.message}`);
   }
-  return result.right;
+  return result.success;
 };
