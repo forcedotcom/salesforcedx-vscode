@@ -273,6 +273,8 @@
     }
   },
   "activationEvents": [
+    "onLanguage:apex",
+    "onLanguage:apex-anon",
     "onDebugResolve:apex",
     "onDebugResolve:apex-replay",
     "onCommand:sf.launch.replay.debugger.logfile",
