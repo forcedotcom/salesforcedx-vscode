@@ -29,6 +29,10 @@ export const limitTextfield = (page: Page): Locator => builder(page).locator('vs
 
 export const allRowsCheckbox = (page: Page): Locator => builder(page).locator('vscode-checkbox[name="allRows"]');
 
+export const runQueryButton = (page: Page): Locator => builder(page).getByRole('button', { name: 'Run Query' });
+
+export const queryPlanButton = (page: Page): Locator => builder(page).getByRole('button', { name: 'Get Query Plan' });
+
 export const clearAllFieldsButton = (page: Page): Locator =>
   builder(page).locator('vscode-button').filter({ hasText: 'Clear All' });
 

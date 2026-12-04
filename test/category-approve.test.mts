@@ -2,18 +2,12 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import * as Command from '@effect/platform/Command';
-import * as FetchHttpClient from '@effect/platform/FetchHttpClient';
-import * as NodeContext from '@effect/platform-node/NodeContext';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import { ConfigProvider, Effect, Layer } from 'effect';
 import * as Option from 'effect/Option';
-import {
-  PullRequest,
-  withoutWorkflowRun,
-  type CheckRun,
-  type PullFile,
-  type PullReview
-} from '@salesforce/effect-octokit';
+import { withoutWorkflowRun, type PullFile } from '@salesforce/effect-octokit';
 import { preClassifyDecision, REQUIRED_CHECKS } from '../scripts/shared/categoryGates.cjs';
 import {
   BOT_LOGIN,
@@ -26,7 +20,20 @@ import {
   parseAgentResult
 } from '../scripts/shared/categoryDecision.mts';
 import { classify } from '../scripts/categoryApprove.mts';
-import { commands, config as agentConfig, decisionResponse, git, tempDirectory } from './ciAiFixtures.mts';
+import { approved, file, green, pull } from './categoryApproveFixtures.mts';
+import { commands, config as agentConfig, decisionResponse, git, nodeCommand, tempDirectory } from './ciAiFixtures.mts';
+
+const withWorkingDirectory = (command: ChildProcess.StandardCommand, cwd: string) =>
+  ChildProcess.make(command.command, command.args, {
+    ...command.options,
+    cwd,
+    env: Object.fromEntries(
+      [...Object.entries(process.env), ...Object.entries(command.options.env ?? {})].filter(
+        ([name]) => !name.toUpperCase().startsWith('GIT_')
+      )
+    ),
+    extendEnv: false
+  });
 
 const policy = readFileSync(new URL('../APPROVAL_POLICY.md', import.meta.url), 'utf8');
 const config = readFileSync(new URL('../.git2gus/config.json', import.meta.url), 'utf8');
@@ -35,18 +42,6 @@ const configWithBuild = (value: string) =>
   config.replace(/"defaultBuild": "offcore\.tooling\.\d+"/, `"defaultBuild": "${value}"`);
 const nextConfig = configWithBuild(`offcore.tooling.${buildNumber + 1}`);
 const allowed = categoryIdsFromPolicy(policy);
-const file = (filename: string): PullFile => ({
-  filename,
-  sha: 'abc123',
-  status: 'modified',
-  additions: 1,
-  deletions: 0,
-  changes: 1,
-  blob_url: 'https://github.com/acme/repo/blob/abc123/file',
-  raw_url: 'https://github.com/acme/repo/raw/abc123/file',
-  contents_url: 'https://api.github.com/repos/acme/repo/contents/file'
-});
-
 const classificationRepo = (t: TestContext, before: Record<string, string>, after: Record<string, string>) => {
   const cwd = tempDirectory(t);
   git(cwd, 'init', '-b', 'develop');
@@ -66,66 +61,6 @@ const classificationRepo = (t: TestContext, before: Record<string, string>, afte
   }
   return cwd;
 };
-const pull: typeof PullRequest.Type = {
-  reviewDecision: 'REVIEW_REQUIRED',
-  isDraft: false,
-  state: 'OPEN',
-  baseRefName: 'develop',
-  headRefOid: 'abc123',
-  author: { login: 'mshanemc' },
-  headRepository: { nameWithOwner: 'forcedotcom/salesforcedx-vscode' },
-  baseRepository: { nameWithOwner: 'forcedotcom/salesforcedx-vscode' }
-};
-const green: CheckRun = {
-  id: 1,
-  head_sha: 'abc123',
-  node_id: 'check-1',
-  external_id: null,
-  url: 'https://api.github.com/repos/acme/repo/check-runs/1',
-  html_url: null,
-  details_url: null,
-  status: 'completed',
-  conclusion: 'success',
-  started_at: null,
-  completed_at: null,
-  output: { title: null, summary: null, text: null, annotations_count: 0, annotations_url: '' },
-  name: 'test',
-  check_suite: null,
-  app: null,
-  pull_requests: []
-};
-const approved: PullReview = {
-  id: 1,
-  node_id: 'review-1',
-  user: {
-    login: BOT_LOGIN,
-    id: 1,
-    node_id: 'user-1',
-    avatar_url: '',
-    gravatar_id: null,
-    url: '',
-    html_url: '',
-    followers_url: '',
-    following_url: '',
-    gists_url: '',
-    starred_url: '',
-    subscriptions_url: '',
-    organizations_url: '',
-    repos_url: '',
-    events_url: '',
-    received_events_url: '',
-    type: 'Bot',
-    site_admin: false
-  },
-  body: 'Approved',
-  state: 'APPROVED',
-  html_url: '',
-  pull_request_url: '',
-  _links: { html: { href: '' }, pull_request: { href: '' } },
-  commit_id: pull.headRefOid,
-  author_association: 'MEMBER'
-};
-
 const base = {
   pull,
   teamMembershipState: 'active',
@@ -229,10 +164,10 @@ for (const [category, paths] of Object.entries(pathCases)) {
     const result = await classify({ policy, files: paths.map(file), baseRef: 'base', headSha: 'head' }).pipe(
       Effect.provide(
         commands(() => assert.fail('No command should run for path-only changes')).pipe(
-          Layer.provideMerge(NodeContext.layer)
+          Layer.provideMerge(NodeServices.layer)
         )
       ),
-      Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
       Effect.runPromise
     );
     assert.deepEqual(result, { categories: [category], uncoveredFiles: [] });
@@ -284,9 +219,7 @@ test('combines deterministic categories without OpenCode for additions, deletion
       baseRef: 'base',
       headSha: 'head'
     }).pipe(
-      Effect.provide(
-        commands(() => assert.fail('OpenCode must not start')).pipe(Layer.provideMerge(NodeContext.layer))
-      ),
+      Effect.provide(commands(() => assert.fail('Jev must not start')).pipe(Layer.provideMerge(NodeServices.layer))),
       Effect.runPromise
     ),
     { categories: ['prose', 'plans', 'claude', 'vscode'], uncoveredFiles: [] }
@@ -307,7 +240,7 @@ test('covers mixed skill and contributing changes, including renames between ski
   ];
   const classification = await classify({ policy, files, baseRef: 'base', headSha: 'head' }).pipe(
     Effect.provide(
-      commands(() => assert.fail('Skill and prose paths need no commands')).pipe(Layer.provideMerge(NodeContext.layer))
+      commands(() => assert.fail('Skill and prose paths need no commands')).pipe(Layer.provideMerge(NodeServices.layer))
     ),
     Effect.provideService(FetchHttpClient.Fetch, async () => assert.fail('Skill and prose paths need no Jev')),
     Effect.runPromise
@@ -336,7 +269,7 @@ test('reports only files with uncovered hunks in mixed path and content classifi
   const files = Object.keys(before).map(file);
   const classification = await classify({ policy, files, baseRef: 'base', headSha: 'head' }).pipe(
     Effect.provide(
-      commands(command => command.pipe(Command.workingDirectory(cwd))).pipe(Layer.provideMerge(NodeContext.layer))
+      commands(command => withWorkingDirectory(command, cwd)).pipe(Layer.provideMerge(NodeServices.layer))
     ),
     Effect.provideService(FetchHttpClient.Fetch, async (_url, init) => {
       const body = await new Response(init?.body).text();
@@ -363,7 +296,7 @@ test('reports Jev request failures separately from uncovered content', async t =
   const cwd = classificationRepo(t, { [filename]: 'old\n' }, { [filename]: 'new\n' });
   const classification = await classify({ policy, files: [file(filename)], baseRef: 'base', headSha: 'head' }).pipe(
     Effect.provide(
-      commands(command => command.pipe(Command.workingDirectory(cwd))).pipe(Layer.provideMerge(NodeContext.layer))
+      commands(command => withWorkingDirectory(command, cwd)).pipe(Layer.provideMerge(NodeServices.layer))
     ),
     Effect.provideService(FetchHttpClient.Fetch, async () =>
       Response.json({ message: 'unavailable' }, { status: 500 })
@@ -388,7 +321,7 @@ for (const count of [2999, 3000, 3001]) {
     }).pipe(
       Effect.provide(
         commands(() => assert.fail('No command should run for covered paths or a capped file list')).pipe(
-          Layer.provideMerge(NodeContext.layer)
+          Layer.provideMerge(NodeServices.layer)
         )
       ),
       Effect.runPromise
@@ -424,7 +357,7 @@ test('rejects forbidden paths and non-Markdown root plans files without OpenCode
         }).pipe(
           Effect.provide(
             commands(() => assert.fail(`No command should run for ${filename}`)).pipe(
-              Layer.provideMerge(NodeContext.layer)
+              Layer.provideMerge(NodeServices.layer)
             )
           ),
           Effect.runPromise
@@ -453,7 +386,7 @@ for (const choice of ['tests-only', 'uncovered', 'prose'] as const) {
       headSha: 'HEAD'
     }).pipe(
       Effect.provide(
-        commands(command => command.pipe(Command.workingDirectory(cwd))).pipe(Layer.provideMerge(NodeContext.layer))
+        commands(command => withWorkingDirectory(command, cwd)).pipe(Layer.provideMerge(NodeServices.layer))
       ),
       Effect.provideService(FetchHttpClient.Fetch, async (_url, init) => {
         calls += 1;
@@ -462,7 +395,7 @@ for (const choice of ['tests-only', 'uncovered', 'prose'] as const) {
           answers: { 'hunk-0': { type: 'choice', choice, confidence: 1, probabilities: { [choice]: 1 } } }
         });
       }),
-      Effect.withConfigProvider(agentConfig()),
+      Effect.provide(ConfigProvider.layer(agentConfig())),
       Effect.runPromise
     );
     assert.equal(calls, 1);
@@ -491,8 +424,8 @@ for (const choice of ['tests-only', 'uncovered', 'prose'] as const) {
 test('Git failures still fail classification', async () => {
   const result = await classify({ policy, files: [file('test/example.ts')], baseRef: 'base', headSha: 'head' }).pipe(
     Effect.provide(
-      commands(() => Command.make(process.execPath, '-e', 'process.stderr.write("git failed"); process.exit(1);')).pipe(
-        Layer.provideMerge(NodeContext.layer)
+      commands(command => nodeCommand(command, 'process.stderr.write("git failed"); process.exit(1);')).pipe(
+        Layer.provideMerge(NodeServices.layer)
       )
     ),
     Effect.flip,
@@ -522,7 +455,7 @@ test('uncovered production hunks reject the union, including renamed source file
     ]
   }).pipe(
     Effect.provide(
-      commands(command => command.pipe(Command.workingDirectory(cwd))).pipe(Layer.provideMerge(NodeContext.layer))
+      commands(command => withWorkingDirectory(command, cwd)).pipe(Layer.provideMerge(NodeServices.layer))
     ),
     Effect.provideService(FetchHttpClient.Fetch, async (_url, init) => {
       requestBody = await new Response(init?.body).text();
@@ -536,7 +469,7 @@ test('uncovered production hunks reject the union, including renamed source file
         )
       });
     }),
-    Effect.withConfigProvider(agentConfig()),
+    Effect.provide(ConfigProvider.layer(agentConfig())),
     Effect.runPromise
   );
   assert.deepEqual(result, { categories: ['prose'], uncoveredFiles: [source, 'packages/foo/src/other.ts'] });
@@ -559,7 +492,7 @@ test('keeps covered version hunks when path-only hunks are omitted; version-only
   for (const files of [[file('README.md'), file('package.json')], [file('package.json')]]) {
     const classification = await classify({ policy, files, baseRef: 'base', headSha: 'head' }).pipe(
       Effect.provide(
-        commands(command => command.pipe(Command.workingDirectory(cwd))).pipe(Layer.provideMerge(NodeContext.layer))
+        commands(command => withWorkingDirectory(command, cwd)).pipe(Layer.provideMerge(NodeServices.layer))
       ),
       Effect.provideService(FetchHttpClient.Fetch, async () =>
         decisionResponse({
@@ -573,7 +506,7 @@ test('keeps covered version hunks when path-only hunks are omitted; version-only
           }
         })
       ),
-      Effect.withConfigProvider(agentConfig()),
+      Effect.provide(ConfigProvider.layer(agentConfig())),
       Effect.runPromise
     );
     assert.deepEqual(classification, {
@@ -598,10 +531,10 @@ test('checks git2gus base and head contents without invoking OpenCode', async t 
       commands(command => {
         assert.equal(command.command, 'git', 'OpenCode must not start');
         assert.equal(command.args[0], 'show');
-        return command.pipe(Command.workingDirectory(cwd));
-      }).pipe(Layer.provideMerge(NodeContext.layer))
+        return withWorkingDirectory(command, cwd);
+      }).pipe(Layer.provideMerge(NodeServices.layer))
     ),
-    Effect.withConfigProvider(ConfigProvider.fromMap(new Map())),
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
     Effect.runPromise
   );
   assert.deepEqual(classification, { categories: ['git2gus-config'], uncoveredFiles: [] });
@@ -609,6 +542,53 @@ test('checks git2gus base and head contents without invoking OpenCode', async t 
 
 test('classifies when the gates pass', () => {
   assert.equal(decideCategoryApprove(base)._tag, 'Classify');
+});
+
+test('only the named completed/skipped validation check accepts the current title or body marker', () => {
+  for (const field of ['title', 'body'] as const) {
+    for (const text of [undefined, 'skip-validate-pr', '[skip-validate-pr]', 'docs [SKIP-VALIDATE-PR]']) {
+      for (const conclusion of ['skipped', 'success', 'failure', 'cancelled', null, undefined] as const) {
+        const facts = {
+          ...base,
+          pull: { ...pull, [field]: text },
+          checkRuns: base.checkRuns.flatMap(run =>
+            run.name !== REQUIRED_CHECKS[0]
+              ? [run]
+              : conclusion === undefined
+                ? []
+                : [
+                    {
+                      ...run,
+                      conclusion,
+                      status: conclusion === null ? ('in_progress' as const) : ('completed' as const)
+                    }
+                  ]
+          )
+        };
+        const expected =
+          conclusion === 'success' ||
+          (conclusion === 'skipped' && text?.toLowerCase().includes('[skip-validate-pr]')) === true;
+        assert.equal(
+          decideCategoryApprove(facts)._tag,
+          expected ? 'Classify' : 'Skip',
+          JSON.stringify({ field, text, conclusion })
+        );
+        assert.deepEqual(decideCategoryApprove(facts), preClassifyDecision(facts));
+        assert.equal(decideCategoryApprove({ ...facts, categories: ['prose'] })._tag, expected ? 'Approve' : 'Skip');
+      }
+    }
+  }
+  for (const name of REQUIRED_CHECKS.slice(1)) {
+    assert.equal(
+      decideCategoryApprove({
+        ...base,
+        pull: { ...pull, title: '[skip-validate-pr]' },
+        checkRuns: base.checkRuns.map(run => (run.name === name ? { ...run, conclusion: 'skipped' } : run))
+      })._tag,
+      'Skip',
+      name
+    );
+  }
 });
 
 test('preflight and approver use the same pre-classify decision', () => {

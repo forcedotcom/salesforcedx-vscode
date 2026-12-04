@@ -20,12 +20,13 @@ import {
   LIVESHARE_DEBUG_TYPE_REQUEST,
   LIVESHARE_DEBUGGER_TYPE,
   SEND_METRIC_EVENT,
-  SHOW_MESSAGE_EVENT,
-  VscodeDebuggerMessageType,
   type SetExceptionBreakpointsArguments,
-  type VscodeDebuggerMessage
+  SHOW_MESSAGE_EVENT,
+  type VscodeDebuggerMessage,
+  VscodeDebuggerMessageType
 } from '@salesforce/salesforcedx-apex-debugger';
 import type { DebugProtocol } from '@vscode/debugprotocol';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import { DebugConfigurationProvider } from './adapter/debugConfigurationProvider';
@@ -103,7 +104,7 @@ const EXCEPTION_BREAK_MODES: BreakModeItem[] = [
 
 const configureExceptionBreakpoint = Effect.fn('configureExceptionBreakpoint')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const promptService = yield* api.services.PromptService;
+  const promptService = yield* api.v2.services.PromptService;
   const salesforceApexExtension = yield* getActiveApexExtension();
   const exceptionBreakpointInfos = (yield* Effect.promise(() =>
     salesforceApexExtension.getExceptionBreakpointInfo()
@@ -241,7 +242,7 @@ const registerDebugHandlers = (): vscode.Disposable => {
 export const activate = async (extensionContext: vscode.ExtensionContext): Promise<void> => {
   setAllServicesLayer(buildAllServicesLayer(extensionContext, nls.localize('channel_name')));
   await getRuntime().runPromise(activateEffect(extensionContext));
-  console.log('Apex Debugger Extension Activated');
+  Console.log('Apex Debugger Extension Activated').pipe(Effect.runSync);
 };
 
 export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-debugger')(function* (
@@ -260,7 +261,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-deb
     );
   });
 
-  const registerCommand = api.services.registerCommandWithRuntime(getRuntime());
+  const registerCommand = api.v2.services.registerCommandWithRuntime(getRuntime());
   yield* registerCommand('sf.debug.exception.breakpoint', configureExceptionBreakpoint);
   yield* registerCommand('sf.debugger.stop', debuggerStop);
   yield* registerCommand('sf.debug.isv.bootstrap', isvDebugBootstrap);

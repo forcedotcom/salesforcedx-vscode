@@ -4,18 +4,33 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
 
+import {
+  TargetOrgRef,
+  DefaultOrgInfoSchema,
+  TraceFlagItemStruct,
+  TraceFlagService,
+  TraceFlagNotFoundError,
+  TraceFlagUpdateError,
+  ChannelService,
+  NotificationModeService,
+  PromptService,
+  UserCancellationError
+} from '@salesforce/vscode-services/v2';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Cause from 'effect/Cause';
+import * as Schema from 'effect/Schema';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { TraceFlagItemStruct } from 'salesforcedx-vscode-services/src/core/schemas/traceFlagSchemas';
-import { TraceFlagService } from 'salesforcedx-vscode-services/src/core/traceFlagService';
-import { TraceFlagNotFoundError, TraceFlagUpdateError } from 'salesforcedx-vscode-services/src/errors/traceFlagErrors';
-import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
-import { NotificationModeService } from 'salesforcedx-vscode-services/src/vscode/notificationModeService';
-import { PromptService, UserCancellationError } from 'salesforcedx-vscode-services/src/vscode/prompts/promptService';
 import * as vscode from 'vscode';
 import { editDebugLevelCommand } from '../../../src/commands/traceflags/traceflagsCommands';
 import * as apexLogRuntime from '../../../src/services/runtime';
@@ -26,35 +41,51 @@ import {
 import { debugLevel } from './debugLevelFixture';
 
 const orgId = '00D000000000001';
-const getDebugLevels = vi.fn<TraceFlagService['getDebugLevels']>(() => Effect.succeed([debugLevel]));
-const updateDebugLevel = vi.fn<TraceFlagService['updateDebugLevel']>(() => Effect.void);
+const getDebugLevels = vi.fn<TraceFlagService['Service']['getDebugLevels']>(() => Effect.succeed([debugLevel]));
+const updateDebugLevel = vi.fn<TraceFlagService['Service']['updateDebugLevel']>(() => Effect.void);
 const refresh = vi.fn();
 const showSuccessNotification = vi.fn(() => Effect.void);
 const considerUndefinedAsCancellation = <T>(value: T | undefined) =>
-  value === undefined ? Effect.fail(new UserCancellationError()) : Effect.succeed(value);
+  value === undefined ? Effect.fail(new UserCancellationError({ message: 'Cancelled' })) : Effect.succeed(value);
 
 const run = (targetOrg: { orgId?: string } = { orgId }, command = editDebugLevelCommand(debugLevel.id)) =>
   Effect.gen(function* () {
-    const ref = yield* SubscriptionRef.make(targetOrg);
+    const ref = yield* SubscriptionRef.make(Schema.decodeUnknownSync(DefaultOrgInfoSchema)(targetOrg));
     return yield* command.pipe(
+      Effect.provideService(TargetOrgRef, ref),
       Effect.provideService(ExtensionProviderService, {
         getServicesApi: Effect.succeed({
-          services: {
-            TargetOrgRef: () => Effect.succeed(ref),
-            TraceFlagService,
-            PromptService,
-            NotificationModeService
+          v2: {
+            services: {
+              TargetOrgRef,
+              DefaultOrgInfoSchema,
+              TraceFlagService,
+              PromptService,
+              NotificationModeService
+            }
           }
         })
-      } as unknown as ExtensionProviderService),
-      Effect.provideService(TraceFlagService, { getDebugLevels, updateDebugLevel } as unknown as TraceFlagService),
-      Effect.provideService(PromptService, { considerUndefinedAsCancellation } as unknown as PromptService),
-      Effect.provideService(NotificationModeService, { showSuccessNotification } as unknown as NotificationModeService),
+      } as unknown as ExtensionProviderService['Service']),
+      Effect.provideService(TraceFlagService, {
+        getDebugLevels,
+        updateDebugLevel
+      } as unknown as TraceFlagService['Service']),
+      Effect.provideService(PromptService, { considerUndefinedAsCancellation } as unknown as PromptService['Service']),
+      Effect.provideService(NotificationModeService, {
+        showSuccessNotification
+      } as unknown as NotificationModeService['Service']),
       Effect.provideService(TraceFlagsContentProviderService, {
         refresh
-      } as unknown as TraceFlagsContentProviderService)
+      } as unknown as TraceFlagsContentProviderService['Service'])
     );
   }).pipe(Effect.runPromiseExit);
+
+const expectCancellation = (exit: Exit.Exit<unknown, unknown>) => {
+  expect(
+    Exit.isFailure(exit) &&
+      exit.cause.reasons.some(reason => Cause.isFailReason(reason) && reason.error instanceof UserCancellationError)
+  ).toBe(true);
+};
 
 const pick = (categoryLabel: string, value?: string) => {
   vi.mocked(vscode.window.showQuickPick)
@@ -150,10 +181,7 @@ describe('editDebugLevelCommand', () => {
   it('does not edit or refresh when canceling the palette DebugLevel picker', async () => {
     vi.mocked(vscode.window.showQuickPick).mockResolvedValueOnce(undefined);
 
-    expect(await run({ orgId }, editDebugLevelCommand())).toMatchObject({
-      _tag: 'Failure',
-      cause: { error: { _tag: 'UserCancellationError' } }
-    });
+    expectCancellation(await run({ orgId }, editDebugLevelCommand()));
     expect(vscode.window.showQuickPick).toHaveBeenCalledTimes(1);
     expect(updateDebugLevel).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
@@ -226,7 +254,7 @@ describe('editDebugLevelCommand', () => {
       pick('Apex code');
     }
 
-    expect(await run()).toMatchObject({ _tag: 'Failure', cause: { error: { _tag: 'UserCancellationError' } } });
+    expectCancellation(await run());
     expect(vscode.window.showQuickPick).toHaveBeenCalledTimes(picker === 'category' ? 1 : 2);
     expect(updateDebugLevel).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
@@ -264,13 +292,15 @@ describe('editDebugLevelCommand', () => {
     const contentRuntime = ManagedRuntime.make(
       Layer.mergeAll(
         Layer.succeed(ExtensionProviderService, {
-          getServicesApi: Effect.succeed({ services: { TraceFlagItemStruct, TraceFlagService, ChannelService } })
-        } as unknown as ExtensionProviderService),
+          getServicesApi: Effect.succeed({
+            v2: { services: { TraceFlagItemStruct, TraceFlagService, ChannelService } }
+          })
+        } as unknown as ExtensionProviderService['Service']),
         Layer.succeed(TraceFlagService, {
           getTraceFlags: () => Effect.succeed([]),
           getDebugLevels
-        } as unknown as TraceFlagService),
-        Layer.succeed(ChannelService, { appendToChannel } as unknown as ChannelService)
+        } as unknown as TraceFlagService['Service']),
+        Layer.succeed(ChannelService, { appendToChannel } as unknown as ChannelService['Service'])
       )
     );
     const runtimeSpy = vi
@@ -279,7 +309,7 @@ describe('editDebugLevelCommand', () => {
 
     try {
       const { provider } = await contentRuntime.runPromise(
-        TraceFlagsContentProviderService.pipe(Effect.provide(TraceFlagsContentProviderService.Default))
+        TraceFlagsContentProviderService.pipe(Effect.provide(TraceFlagsContentProviderService.layer))
       );
       const token = new vscode.CancellationTokenSource().token;
       const readDocument = () => provider.provideTextDocumentContent(createTraceFlagsUri(orgId), token);

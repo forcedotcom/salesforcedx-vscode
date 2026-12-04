@@ -5,18 +5,14 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { Global } from '@salesforce/core/global';
-import {
-  ExtensionProviderService,
-  parseErrorToValidationMessage,
-  getMessageFromError
-} from '@salesforce/effect-ext-utils';
-
+import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Arr from 'effect/Array';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import { identity } from 'effect/Function';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import * as String from 'effect/String';
 import * as path from 'node:path';
 import { URL } from 'node:url';
 import sanitize = require('sanitize-filename'); // NOTE: Do not follow the instructions in the Quick Fix to use the default import because that causes an error popup when you use Launch Extensions
@@ -110,37 +106,25 @@ export const parsePackageInstalledListJson = (packagesJson: string): InstalledPa
  * session ids / login URLs. Not the injection boundary — that is simpleExec's argv spawn. */
 const FORCEIDE_DISALLOWED = /[`$\\"'|&;<>()\s]/;
 
-const ForceIdeUriSchema = Schema.String.pipe(
-  Schema.filter(
-    value => {
-      try {
-        const parameter = new URL(value).searchParams;
-        const url = parameter.get('url');
-        const sessionId = parameter.get('sessionId');
-        // `''` passes FORCEIDE_DISALLOWED, so require non-empty here — keeps gatherForceIdeUri's parse total.
-        return (
-          url !== null &&
-          url.length > 0 &&
-          sessionId !== null &&
-          sessionId.length > 0 &&
-          !FORCEIDE_DISALLOWED.test(url) &&
-          !FORCEIDE_DISALLOWED.test(sessionId)
-        );
-      } catch {
-        return false;
-      }
-    },
-    { message: () => nls.localize('parameter_gatherer_invalid_forceide_url') }
-  )
-);
-
-const uriValidator = (value: string): string | undefined =>
-  Schema.decodeUnknownEither(ForceIdeUriSchema)(value).pipe(parseErrorToValidationMessage);
+const uriValidator = (value: string): string | undefined => {
+  try {
+    const parameter = new URL(value).searchParams;
+    const url = parameter.get('url');
+    const sessionId = parameter.get('sessionId');
+    // `''` passes FORCEIDE_DISALLOWED, so require non-empty here — keeps gatherForceIdeUri's parse total.
+    if (!url || !sessionId || FORCEIDE_DISALLOWED.test(url) || FORCEIDE_DISALLOWED.test(sessionId)) {
+      return nls.localize('parameter_gatherer_invalid_forceide_url');
+    }
+  } catch {
+    return nls.localize('parameter_gatherer_invalid_forceide_url');
+  }
+  return undefined;
+};
 
 /** Prompts for the forceide:// URL and parses its login URL / session id / org name. Esc → UserCancellationError. */
 const gatherForceIdeUri = Effect.fn('isvDebugBootstrap.gatherForceIdeUri')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const promptService = yield* api.services.PromptService;
+  const promptService = yield* api.v2.services.PromptService;
   const forceIdeUri = yield* Effect.promise(() =>
     vscode.window.showInputBox({
       prompt: nls.localize('parameter_gatherer_paste_forceide_url'),
@@ -167,17 +151,14 @@ const gatherProjectNameAndFolder = Effect.fn('isvDebugBootstrap.gatherProjectNam
   orgName: string
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const promptService = yield* api.services.PromptService;
+  const promptService = yield* api.v2.services.PromptService;
 
   const projectName = yield* Effect.promise(() =>
     vscode.window.showInputBox({
       prompt: nls.localize('parameter_gatherer_enter_project_name'),
       value: sanitize(orgName.replaceAll('+', '_'))
     })
-  ).pipe(
-    Effect.flatMap(promptService.considerUndefinedAsCancellation),
-    Effect.map(name => name.trim())
-  );
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
 
   // canSelectMany: false → showOpenDialog resolves to undefined (Esc) or a single-element URI array.
   const projectParentUri = yield* Effect.promise(() =>
@@ -208,9 +189,11 @@ const gatherProjectNameAndFolder = Effect.fn('isvDebugBootstrap.gatherProjectNam
  */
 export const isvDebugBootstrap = Effect.fn('isvDebugBootstrap')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const terminalService = yield* api.services.TerminalService;
-  const promptService = yield* api.services.PromptService;
-  const fs = api.services.FsService;
+  const terminalService = yield* api.v2.services.TerminalService;
+  const promptService = yield* api.v2.services.PromptService;
+  const notificationMode = yield* api.v2.services.NotificationModeService;
+  const progressLocation = yield* notificationMode.getProgressLocation(COMMAND);
+  const fs = yield* api.v2.services.FsService;
 
   const { loginUrl, sessionId, orgName } = yield* gatherForceIdeUri();
   const { projectName, projectParentUri, projectUri } = yield* gatherProjectNameAndFolder(orgName);
@@ -232,11 +215,10 @@ export const isvDebugBootstrap = Effect.fn('isvDebugBootstrap')(function* () {
 
   // Drive the whole bootstrap under a cancellable progress notification (each step reports its label). Cancel
   // interrupts the fiber, which simpleExec propagates to kill the in-flight `sf` child process.
-  yield* promptService.withProgressReporting({
-    command: COMMAND,
-    title: nls.localize('isv_debug_bootstrap_progress_title'),
-    cancellable: true
-  })(progress =>
+  yield* promptService.withCancellableProgressReporting(
+    nls.localize('isv_debug_bootstrap_progress_title'),
+    progressLocation
+  )(progress =>
     Effect.gen(function* () {
       const report = (message: string) => Effect.sync(() => progress.report({ message }));
 

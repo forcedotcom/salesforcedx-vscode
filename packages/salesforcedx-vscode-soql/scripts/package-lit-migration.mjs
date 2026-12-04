@@ -15,14 +15,23 @@ import { fileURLToPath } from 'node:url';
 const packageJsonPath = fileURLToPath(new URL('../package.json', import.meta.url));
 const original = readFileSync(packageJsonPath, 'utf8');
 const manifest = JSON.parse(original);
-manifest.main = 'dist-migration/index.js';
+manifest.main = 'dist-migration/index.mjs';
 manifest.browser = 'dist-migration/web/index.js';
+// The migration launch supplies Services, Core, and Org as development extensions. Do not have VS Code install a
+// Marketplace Services extension into that isolated host, where it would compete with the local development copy.
+manifest.extensionDependencies = [];
 writeFileSync(packageJsonPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
 try {
   execFileSync(
-    'vsce',
-    ['package', '--allow-package-all-secrets', '--out', 'salesforcedx-vscode-soql-lit-migration.vsix'],
+    fileURLToPath(new URL('../../../node_modules/.bin/vsce', import.meta.url)),
+    [
+      'package',
+      '--allow-package-all-secrets',
+      '--no-dependencies',
+      '--out',
+      'salesforcedx-vscode-soql-lit-migration.vsix'
+    ],
     { stdio: 'inherit' }
   );
 } finally {

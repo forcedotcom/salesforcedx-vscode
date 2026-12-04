@@ -4,637 +4,518 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import * as Command from '@effect/platform/Command';
-import * as CommandExecutor from '@effect/platform/CommandExecutor';
-import { type SystemError } from '@effect/platform/Error';
+import {
+  ConfigService,
+  FailedToCreateConfigAggregatorError,
+  TerminalService,
+  TerminalServiceError
+} from '@salesforce/vscode-services/v2';
 import * as Duration from 'effect/Duration';
+import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
-import * as Inspectable from 'effect/Inspectable';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
-import * as Match from 'effect/Match';
-import * as Option from 'effect/Option';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as PlatformError from 'effect/PlatformError';
+import type * as ChildProcess from 'effect/process/ChildProcess';
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as Sink from 'effect/Sink';
 import * as Stream from 'effect/Stream';
+import * as TestClock from 'effect/testing/TestClock';
 import * as Tracer from 'effect/Tracer';
-import { ConfigService, FailedToCreateConfigAggregatorError } from '../../../src/core/configService';
-import { TerminalService, TerminalServiceError, TerminalServiceWebLive } from '../../../src/terminal/terminalService';
-import { SettingsError, SettingsService } from '../../../src/vscode/settingsService';
+import * as vscode from 'vscode';
+import { SettingsServiceLayer } from '../../../src/vscode/settingsService.js';
+import { TerminalServiceLayer, TerminalServiceWebLayer } from '../../../src/terminal/terminalService.js';
 
-const settings: { values: Record<string, unknown>; fail: boolean } = { values: {}, fail: false };
-const cliTelemetry: { disabled: boolean; fail: boolean } = { disabled: false, fail: false };
-
-const getValueMock = vi.fn();
-const getValueImpl = (section: string, key: string, defaultValue?: unknown) =>
-  settings.fail
-    ? Effect.fail(new SettingsError({ cause: new Error('settings unavailable'), section, key, message: 'boom' }))
-    : Effect.succeed(settings.values[`${section}.${key}`] ?? defaultValue);
-
-const isCliTelemetryDisabledMock = vi.fn();
-const isCliTelemetryDisabledImpl = () =>
-  cliTelemetry.fail
-    ? Effect.fail(new FailedToCreateConfigAggregatorError({ message: 'no workspace open' }))
-    : Effect.succeed(cliTelemetry.disabled);
-
-const MockSettingsServiceLayer = Layer.succeed(
-  SettingsService,
-  SettingsService.make({ getValue: getValueMock, getValueOrElse: getValueMock } as unknown as SettingsService)
-);
-
-const MockConfigServiceLayer = Layer.succeed(
-  ConfigService,
-  ConfigService.make({ isCliTelemetryDisabled: isCliTelemetryDisabledMock } as unknown as ConfigService)
-);
-
-const ProcessProto = {
-  [CommandExecutor.ProcessTypeId]: CommandExecutor.ProcessTypeId,
-  ...Inspectable.BaseProto,
-  toJSON(this: CommandExecutor.Process) {
-    return { pid: this.pid };
-  }
-};
-
-const fakeProcess = (opts: {
-  stdout?: string;
-  stderr?: string;
-  code?: number;
-  hang?: boolean;
-  onKill?: () => void;
-}): CommandExecutor.Process => {
-  const encoder = new TextEncoder();
-  return Object.assign(Object.create(ProcessProto), {
-    pid: CommandExecutor.ProcessId(1),
-    exitCode: opts.hang ? Effect.never : Effect.succeed(CommandExecutor.ExitCode(opts.code ?? 0)),
-    isRunning: Effect.succeed(Boolean(opts.hang)),
-    kill: () => Effect.sync(() => opts.onKill?.()),
-    stdin: Sink.drain,
-    stdout: opts.hang
-      ? Stream.never
-      : opts.stdout === undefined
-        ? Stream.empty
-        : Stream.succeed(encoder.encode(opts.stdout)),
-    stderr: opts.hang
-      ? Stream.never
-      : opts.stderr === undefined
-        ? Stream.empty
-        : Stream.succeed(encoder.encode(opts.stderr))
+const settings = new Map<string, unknown>();
+let settingsFail = false;
+const cliTelemetry = vi.fn<ConfigService['Service']['isCliTelemetryDisabled']>(() => Effect.succeed(false));
+beforeEach(() => {
+  settings.clear();
+  settingsFail = false;
+  cliTelemetry.mockReturnValue(Effect.succeed(false));
+  vi.stubEnv('NODE_EXTRA_CA_CERTS', undefined);
+  vi.spyOn(vscode.workspace, 'getConfiguration').mockImplementation(section => {
+    if (settingsFail) throw new Error('settings unavailable');
+    return { get: (key: string) => settings.get(`${section}.${key}`) } as vscode.WorkspaceConfiguration;
   });
-};
-
-type StartResult =
-  | { readonly stdout?: string; readonly stderr?: string; readonly code?: number }
-  | 'hang'
-  | { readonly platform: SystemError };
-
-type Capture = { command?: Command.StandardCommand; killed: boolean };
-
-const withStart = (result: StartResult) => {
-  const capture: Capture = { killed: false };
-  const start = (command: Command.Command) => {
-    const [standard] = Command.flatten(command);
-    capture.command = standard;
-    return Effect.acquireRelease(
-      Match.value(result).pipe(
-        Match.when('hang', () => Effect.succeed(fakeProcess({ hang: true, onKill: () => (capture.killed = true) }))),
-        Match.when({ platform: Match.defined }, ({ platform }) => Effect.fail(platform)),
-        Match.orElse(success => Effect.succeed(fakeProcess(success)))
-      ),
-      proc => Effect.ignore(proc.kill())
-    );
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+const encoder = new TextEncoder();
+const bytes = (value = '') => Stream.succeed(encoder.encode(value));
+const fixture = (
+  options: {
+    readonly stdout?: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
+    readonly stderr?: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
+    readonly exit?: Effect.Effect<ChildProcessSpawner.ExitCode, PlatformError.PlatformError>;
+    readonly spawnError?: PlatformError.PlatformError;
+    readonly cleanup?: Effect.Effect<void>;
+  } = {}
+) => {
+  const acquired = Promise.withResolvers<void>();
+  const closed = vi.fn();
+  const commands: ChildProcess.Command[] = [];
+  const stdout = options.stdout ?? bytes();
+  const stderr = options.stderr ?? bytes();
+  const spawn: ChildProcessSpawner.ChildProcessSpawner['Service']['spawn'] = command => {
+    commands.push(command);
+    return options.spawnError
+      ? Effect.fail(options.spawnError)
+      : Effect.acquireRelease(
+          Effect.sync(() => {
+            acquired.resolve();
+            return ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1),
+              exitCode: options.exit ?? Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              isRunning: Effect.succeed(true),
+              kill: () => Effect.void,
+              stdin: Sink.drain,
+              stdout,
+              stderr,
+              all: Stream.merge(stdout, stderr),
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+              unref: Effect.succeed(Effect.void)
+            });
+          }),
+          () => (options.cleanup ?? Effect.void).pipe(Effect.andThen(Effect.sync(closed)))
+        );
   };
-  return {
-    capture,
-    layer: TerminalService.DefaultWithoutDependencies.pipe(
+  const runtime = ManagedRuntime.make(
+    TerminalServiceLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.succeed(CommandExecutor.CommandExecutor, CommandExecutor.makeExecutor(start)),
-          MockSettingsServiceLayer,
-          MockConfigServiceLayer
+          SettingsServiceLayer,
+          Layer.mock(ConfigService, { isCliTelemetryDisabled: cliTelemetry }),
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(spawn))
         )
-      )
+      ),
+      Layer.provideMerge(TestClock.layer()),
+      Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv()))
     )
-  };
-};
-
-const run = <A, E>(effect: Effect.Effect<A, E, TerminalService>, layer: Layer.Layer<TerminalService>) =>
-  Effect.runPromise(effect.pipe(Effect.provide(layer)));
-
-const envOf = (command: Command.StandardCommand | undefined): Record<string, string> | undefined => {
-  if (command === undefined) return undefined;
-  const env = Object.fromEntries(command.env);
-  return Object.keys(env).length === 0 ? undefined : env;
-};
-
-const recordingTracer = (recordedSpans: { name: string; attributes: Map<string, unknown> }[]) =>
-  Layer.setTracer(
-    Tracer.make({
-      span: (name, parent, context, links, startTime, kind, options) => {
-        const attributes = new Map<string, unknown>(Object.entries(options?.attributes ?? {}));
-        recordedSpans.push({ name, attributes });
-        return {
-          _tag: 'Span',
-          name,
-          spanId: `span-${recordedSpans.length}`,
-          traceId: 'trace',
-          parent,
-          context,
-          links,
-          status: { _tag: 'Started', startTime },
-          attributes,
-          sampled: true,
-          kind,
-          end: () => {},
-          attribute: (key: string, value: unknown) => attributes.set(key, value),
-          event: () => {},
-          addLinks: () => {}
-        } as Tracer.Span;
-      },
-      context: <X>(f: () => X) => f()
-    })
   );
+  return { runtime, acquired: acquired.promise, closed, commands };
+};
+const simple = { executable: 'sf', args: ['org', 'display'], parse: (stdout: string) => stdout } as const;
 
-const originalCaCerts = process.env.NODE_EXTRA_CA_CERTS;
-
-describe('TerminalService.simpleExec', () => {
-  beforeEach(() => {
-    delete process.env.ESBUILD_PLATFORM;
-    delete process.env.NODE_EXTRA_CA_CERTS;
-    settings.values = {};
-    settings.fail = false;
-    cliTelemetry.disabled = false;
-    cliTelemetry.fail = false;
-    getValueMock.mockImplementation(getValueImpl);
-    isCliTelemetryDisabledMock.mockImplementation(isCliTelemetryDisabledImpl);
+it('preserves argv/cwd, trims only before parsing, and keeps argument/env secrets off spans', async () => {
+  const { runtime, commands, closed } = fixture({ stdout: bytes('  hello 👋\n'), stderr: bytes('warning') });
+  const spans: Tracer.Span[] = [];
+  const tracer = Tracer.make({
+    span: options => {
+      const span = Tracer.nativeTracer.span(options);
+      spans.push(span);
+      return span;
+    }
   });
+  const parse = vi.fn((value: string) => ({ value }));
+  try {
+    expect(
+      await runtime.runPromise(
+        TerminalService.use(service =>
+          service.simpleExec({
+            ...simple,
+            args: ['--target-org', 'secret-user', '; echo unsafe'],
+            cwd: '/project with spaces',
+            env: { SECRET: 'secret-token' },
+            parse
+          })
+        ).pipe(Effect.withTracer(tracer))
+      )
+    ).toEqual({ value: 'hello 👋' });
+    expect(parse).toHaveBeenCalledExactlyOnceWith('hello 👋');
+    expect(commands[0]).toMatchObject({
+      _tag: 'StandardCommand',
+      command: 'sf',
+      args: ['--target-org', 'secret-user', '; echo unsafe'],
+      options: { cwd: '/project with spaces', shell: false }
+    });
+    expect(closed).toHaveBeenCalledTimes(1);
+    const attributes = spans.find(span => span.name === 'TerminalService.simpleExec')?.attributes;
+    expect(attributes?.get('terminal.timeout.ms')).toBe(30_000);
+    expect(attributes?.get('terminal.cwd.set')).toBe(true);
+    expect(attributes?.get('terminal.stdout.bytes')).toBe(13);
+    expect(attributes?.get('terminal.stderr.bytes')).toBe(7);
+    expect(attributes?.get('envKeys')).toContain('SECRET');
+    expect(JSON.stringify(spans.map(span => Object.fromEntries(span.attributes)))).not.toMatch(
+      /secret-user|secret-token|echo unsafe|project with spaces/
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  afterAll(() => {
-    if (originalCaCerts !== undefined) process.env.NODE_EXTRA_CA_CERTS = originalCaCerts;
-  });
+it.each([
+  [{}, { SF_LOG_LEVEL: 'fatal' }],
+  [{ 'salesforcedx-vscode-core.SF_LOG_LEVEL': 'debug' }, { SF_LOG_LEVEL: 'debug' }],
+  [{ 'salesforcedx-vscode-core.NODE_EXTRA_CA_CERTS': '/setting.pem' }, { NODE_EXTRA_CA_CERTS: '/setting.pem' }],
+  [{ 'telemetry.telemetryLevel': 'off' }, { SF_DISABLE_TELEMETRY: 'true' }],
+  [{ 'salesforcedx-vscode-core.telemetry.enabled': false }, { SF_DISABLE_TELEMETRY: 'true' }]
+] as const)('preserves sf setting defaults and precedence %#', async (values, expected) => {
+  Object.entries(values).forEach(([key, value]) => settings.set(key, value));
+  const { runtime, commands } = fixture();
+  try {
+    await runtime.runPromise(TerminalService.use(service => service.simpleExec(simple)));
+    expect(commands[0]).toMatchObject({
+      options: {
+        env: { SF_JSON_TO_STDOUT: 'true', FORCE_COLOR: '0', SFDX_TOOL: 'salesforce-vscode-extensions', ...expected }
+      }
+    });
+    if ('SF_DISABLE_TELEMETRY' in expected) expect(cliTelemetry).not.toHaveBeenCalled();
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  it('kills the process when the fiber is interrupted', async () => {
-    const { capture, layer } = withStart('hang');
+it.each([undefined, '', '/ambient.pem'])('omits empty CA certs, otherwise uses ambient fallback: %s', async ca => {
+  vi.stubEnv('NODE_EXTRA_CA_CERTS', ca);
+  const { runtime, commands } = fixture();
+  try {
+    await runtime.runPromise(TerminalService.use(service => service.simpleExec(simple)));
+    if (ca) expect(commands[0]).toMatchObject({ options: { env: { NODE_EXTRA_CA_CERTS: ca } } });
+    else if (commands[0]?._tag === 'StandardCommand')
+      expect(commands[0].options.env).not.toHaveProperty('NODE_EXTRA_CA_CERTS');
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-    const fiber = Effect.runFork(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'delete'], parse: s => s })),
-        Effect.provide(layer)
+it('prefers configured certs and caller env over ambient values and every sf default', async () => {
+  vi.stubEnv('NODE_EXTRA_CA_CERTS', '/ambient.pem');
+  settings.set('salesforcedx-vscode-core.NODE_EXTRA_CA_CERTS', '/setting.pem');
+  cliTelemetry.mockReturnValue(Effect.succeed(true));
+  const { runtime, commands } = fixture();
+  try {
+    await runtime.runPromise(
+      TerminalService.use(service =>
+        service.simpleExec({
+          ...simple,
+          env: { FORCE_COLOR: '1', SF_LOG_LEVEL: 'trace', SF_DISABLE_TELEMETRY: 'false' }
+        })
       )
     );
+    expect(commands[0]).toMatchObject({
+      options: {
+        env: {
+          SF_JSON_TO_STDOUT: 'true',
+          SFDX_TOOL: 'salesforce-vscode-extensions',
+          FORCE_COLOR: '1',
+          SF_LOG_LEVEL: 'trace',
+          SF_DISABLE_TELEMETRY: 'false',
+          NODE_EXTRA_CA_CERTS: '/setting.pem'
+        }
+      }
+    });
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-    while (capture.command === undefined) {
-      await new Promise(resolve => setTimeout(resolve, 5));
+it('omits telemetry disablement when every switch allows it', async () => {
+  const { runtime, commands } = fixture();
+  try {
+    await runtime.runPromise(TerminalService.use(service => service.simpleExec(simple)));
+    if (commands[0]?._tag === 'StandardCommand')
+      expect(commands[0].options.env).not.toHaveProperty('SF_DISABLE_TELEMETRY');
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(['settings', 'config'] as const)('still executes after a %s lookup failure', async failing => {
+  settingsFail = failing === 'settings';
+  if (failing === 'config')
+    cliTelemetry.mockReturnValue(Effect.fail(new FailedToCreateConfigAggregatorError({ message: 'no workspace' })));
+  const { runtime, commands } = fixture();
+  try {
+    expect(await runtime.runPromise(TerminalService.use(service => service.simpleExec(simple)))).toBe('');
+    expect(commands[0]).toMatchObject({
+      options: { env: { SF_JSON_TO_STDOUT: 'true', FORCE_COLOR: '0', SFDX_TOOL: 'salesforce-vscode-extensions' } }
+    });
+    if (commands[0]?._tag === 'StandardCommand')
+      expect(commands[0].options.env).not.toHaveProperty('SF_DISABLE_TELEMETRY');
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each([undefined, { EXTRA: 'value' }])(
+  'passes non-sf commands without reading settings/config or injecting env',
+  async env => {
+    settingsFail = true;
+    const { runtime, commands } = fixture();
+    try {
+      await runtime.runPromise(
+        TerminalService.use(service => service.simpleExec({ ...simple, executable: 'echo', args: ['sf'], env }))
+      );
+      expect(commands[0]).toMatchObject({ command: 'echo', args: ['sf'], options: { env, cwd: undefined } });
+      expect(cliTelemetry).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
     }
-    expect(capture.killed).toBe(false);
+  }
+);
 
-    await Fiber.interrupt(fiber).pipe(Effect.runPromise);
-    expect(capture.killed).toBe(true);
+it('decodes UTF-8 split across chunks and drains stdout/stderr concurrently with exit', async () => {
+  const done = Promise.withResolvers<void>();
+  const utf8 = encoder.encode('€👍');
+  const { runtime } = fixture({
+    stdout: Stream.fromIterable([utf8.slice(0, 1), utf8.slice(1, 4), utf8.slice(4)]),
+    stderr: Stream.fromEffect(
+      Effect.sync(() => {
+        done.resolve();
+        return encoder.encode('stderr');
+      })
+    ),
+    exit: Effect.promise(() => done.promise).pipe(Effect.as(ChildProcessSpawner.ExitCode(0)))
   });
+  try {
+    expect(await runtime.runPromise(TerminalService.use(service => service.simpleExec(simple)))).toBe('€👍');
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  it('trims stdout and passes it to parse on the happy path', async () => {
-    const { layer } = withStart({ stdout: '  hello world  \n' });
-    const parse = vi.fn((s: string) => s.toUpperCase());
-
-    const result = await run(
-      TerminalService.pipe(Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['foo'], parse }))),
-      layer
-    );
-
-    expect(parse).toHaveBeenCalledWith('hello world');
-    expect(result).toBe('HELLO WORLD');
-  });
-
-  it('executes with the executable + args separated without recording them in telemetry', async () => {
-    const executable = 'sf';
-    const args = ['org', 'display', '--target-org', 'user@example.com', '--json'];
-    const { capture, layer } = withStart({ stdout: '{}' });
-    const recordedSpans: { name: string; attributes: Map<string, unknown> }[] = [];
-
-    await TerminalService.pipe(
-      Effect.flatMap(terminal => terminal.simpleExec({ executable, args, parse: s => s })),
-      Effect.withSpan('terminal-test'),
-      Effect.provide(Layer.mergeAll(layer, recordingTracer(recordedSpans))),
-      Effect.runPromise
-    );
-
-    expect(capture.command?.command).toBe(executable);
-    expect([...(capture.command?.args ?? [])]).toEqual(args);
-    const attributes = recordedSpans.find(span => span.name === 'TerminalService.simpleExec')?.attributes;
-    expect(attributes).toEqual(
-      new Map<string, unknown>([
-        ['terminal.timeout.ms', 30_000],
-        ['terminal.cwd.set', false],
-        ['envKeys', ['SF_LOG_LEVEL', 'SF_JSON_TO_STDOUT', 'FORCE_COLOR', 'SFDX_TOOL']],
-        ['process.exit.code', 0],
-        ['terminal.stdout.bytes', 2],
-        ['terminal.stderr.bytes', 0]
-      ])
-    );
-    expect(JSON.stringify(recordedSpans.map(span => Object.fromEntries(span.attributes)))).not.toContain(
-      'user@example.com'
-    );
-  });
-
-  it('records the timeout on the span', async () => {
-    const { layer } = withStart({});
-    const recordedSpans: { name: string; attributes: Map<string, unknown> }[] = [];
-
-    await TerminalService.pipe(
-      Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['foo'], parse: s => s })),
-      Effect.provide(Layer.mergeAll(layer, recordingTracer(recordedSpans))),
-      Effect.runPromise
-    );
-
+it('drains retrieve-scale output beyond exec maxBuffer', async () => {
+  const output = 'x'.repeat(2 * 1024 * 1024);
+  const { runtime } = fixture({ stdout: bytes(output) });
+  try {
     expect(
-      recordedSpans.find(span => span.name === 'TerminalService.simpleExec')?.attributes.get('terminal.timeout.ms')
-    ).toBe(30_000);
+      await runtime.runPromise(
+        TerminalService.use(service => service.simpleExec({ ...simple, parse: value => value.length }))
+      )
+    ).toBe(output.length);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(['stdout', 'stderr'] as const)('enforces the existing 100MB %s cap and closes the process', async stream => {
+  const chunk = new Uint8Array(1024 * 1024);
+  const { runtime, closed } = fixture({ [stream]: Stream.fromIterable(Array.from({ length: 101 }, () => chunk)) });
+  try {
+    const failure = await runtime.runPromise(
+      TerminalService.use(service => service.simpleExec(simple)).pipe(Effect.flip)
+    );
+    expect(failure).toMatchObject({
+      _tag: 'TerminalServiceError',
+      errorType: 'unknown',
+      message: 'Command failed (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)',
+      stdoutBytes: 101 * chunk.length
+    });
+    expect(closed).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('keeps nonzero stdout JSON, stderr, exit code and byte counts without invocation details', async () => {
+  const output = '{"message":"port 1717 already in use"}';
+  const { runtime, closed } = fixture({
+    stdout: bytes(output),
+    stderr: bytes(' warning\n'),
+    exit: Effect.succeed(ChildProcessSpawner.ExitCode(1))
   });
+  const parse = vi.fn();
+  try {
+    const failure = await runtime.runPromise(
+      TerminalService.use(service => service.simpleExec({ ...simple, args: ['secret-user'], parse })).pipe(Effect.flip)
+    );
+    expect(failure).toBeInstanceOf(TerminalServiceError);
+    expect(failure).toMatchObject({
+      errorType: 'nonzero_exit',
+      exitCode: 1,
+      message: `Command failed (1)\nwarning\n${output}`,
+      stdoutBytes: encoder.encode(output).length,
+      stderrBytes: 9
+    });
+    expect(failure.message).not.toContain('secret-user');
+    expect(parse).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  it('times out a hanging process', async () => {
-    const { capture, layer } = withStart('hang');
-    const recordedSpans: { name: string; attributes: Map<string, unknown> }[] = [];
+it.each(['spawn', 'stdout', 'stderr', 'exit'] as const)(
+  'maps a %s PlatformError without leaking executable or args',
+  async stage => {
+    const error = PlatformError.systemError({
+      _tag: 'NotFound',
+      module: 'ChildProcess',
+      method: 'spawn',
+      pathOrDescriptor: 'secret-executable',
+      description: 'secret-user'
+    });
+    const { runtime, closed } = fixture({
+      ...(stage === 'spawn' ? { spawnError: error } : {}),
+      ...(stage === 'exit' ? { exit: Effect.fail(error) } : {}),
+      ...(stage === 'stdout' || stage === 'stderr' ? { [stage]: Stream.fail(error) } : {})
+    });
+    try {
+      const failure = await runtime.runPromise(
+        TerminalService.use(service => service.simpleExec(simple)).pipe(Effect.flip)
+      );
+      expect(failure).toMatchObject({ errorType: 'spawn_error', message: 'Command failed (NotFound)' });
+      expect(JSON.stringify(failure)).not.toMatch(/secret-executable|secret-user/);
+      expect(closed).toHaveBeenCalledTimes(stage === 'spawn' ? 0 : 1);
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);
 
-    const error = await TerminalService.pipe(
-      Effect.flatMap(terminal =>
-        terminal.simpleExec({
-          executable: 'sf',
-          args: ['foo'],
-          parse: s => s,
-          timeout: Duration.millis(1)
+it('keeps parse callback exceptions as defects and closes before parsing', async () => {
+  const defect = new Error('parse defect');
+  const { runtime, closed } = fixture({ stdout: bytes('data') });
+  try {
+    const exit = await runtime.runPromiseExit(
+      TerminalService.use(service =>
+        service.simpleExec({
+          ...simple,
+          parse: () => {
+            expect(closed).toHaveBeenCalledTimes(1);
+            throw defect;
+          }
         })
-      ),
-      Effect.flip,
-      Effect.provide(Layer.mergeAll(layer, recordingTracer(recordedSpans))),
-      Effect.runPromise
+      )
     );
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit))
+      expect(exit.cause.reasons).toContainEqual(expect.objectContaining({ _tag: 'Die', defect }));
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-    expect(error).toBeInstanceOf(TerminalServiceError);
-    expect(capture.killed).toBe(true);
-    expect(recordedSpans.find(span => span.name === 'TerminalService.simpleExec')?.attributes.get('error.type')).toBe(
-      'timeout'
-    );
-  });
-
-  it('forwards a caller env unchanged and injects no sf env for a non-sf command', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal =>
-          terminal.simpleExec({ executable: 'java', args: ['--version'], parse: s => s, env: { FOO: 'bar' } })
-        )
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)).toEqual({ FOO: 'bar' });
-  });
-
-  it('auto-injects SF_JSON_TO_STDOUT + FORCE_COLOR + SFDX_TOOL + the default SF_LOG_LEVEL for sf commands', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)).toEqual({
-      SF_LOG_LEVEL: 'fatal',
-      SF_JSON_TO_STDOUT: 'true',
-      FORCE_COLOR: '0',
-      SFDX_TOOL: 'salesforce-vscode-extensions'
+it.each(['cancel', 'dispose', 'timeout'] as const)(
+  'waits for slow process cleanup after %s and never parses',
+  async mode => {
+    const finalizing = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { runtime, acquired, closed } = fixture({
+      stdout: Stream.never,
+      stderr: Stream.never,
+      exit: Effect.never,
+      cleanup: Effect.promise(() => {
+        finalizing.resolve();
+        return release.promise;
+      })
     });
-  });
-
-  it('injects the sf env based on the executable being `sf`, not an args prefix', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal =>
-          terminal.simpleExec({ executable: 'echo', args: ['sf', 'org', 'open'], parse: s => s })
-        )
-      ),
-      layer
-    );
-
-    expect(capture.command?.command).toBe('echo');
-    expect(envOf(capture.command)).toBeUndefined();
-  });
-
-  it('passes the configured SF_LOG_LEVEL through', async () => {
-    settings.values['salesforcedx-vscode-core.SF_LOG_LEVEL'] = 'debug';
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)?.SF_LOG_LEVEL).toBe('debug');
-  });
-
-  it('passes NODE_EXTRA_CA_CERTS from the setting', async () => {
-    settings.values['salesforcedx-vscode-core.NODE_EXTRA_CA_CERTS'] = '/certs/from-setting.pem';
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)?.NODE_EXTRA_CA_CERTS).toBe('/certs/from-setting.pem');
-  });
-
-  it('falls back to the ambient NODE_EXTRA_CA_CERTS when the setting is unset', async () => {
-    process.env.NODE_EXTRA_CA_CERTS = '/certs/from-env.pem';
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)?.NODE_EXTRA_CA_CERTS).toBe('/certs/from-env.pem');
-  });
-
-  it('omits NODE_EXTRA_CA_CERTS when neither the setting nor the env var is set', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)).not.toHaveProperty('NODE_EXTRA_CA_CERTS');
-  });
-
-  it('injects SF_DISABLE_TELEMETRY when the VS Code telemetry level is off', async () => {
-    settings.values['telemetry.telemetryLevel'] = 'off';
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)?.SF_DISABLE_TELEMETRY).toBe('true');
-    expect(isCliTelemetryDisabledMock).not.toHaveBeenCalled();
-  });
-
-  it('injects SF_DISABLE_TELEMETRY when the core telemetry.enabled setting is false', async () => {
-    settings.values['salesforcedx-vscode-core.telemetry.enabled'] = false;
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)?.SF_DISABLE_TELEMETRY).toBe('true');
-  });
-
-  it('injects SF_DISABLE_TELEMETRY when the CLI disable-telemetry config is set', async () => {
-    cliTelemetry.disabled = true;
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)?.SF_DISABLE_TELEMETRY).toBe('true');
-  });
-
-  it('omits SF_DISABLE_TELEMETRY when every telemetry switch allows it', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)).not.toHaveProperty('SF_DISABLE_TELEMETRY');
-  });
-
-  it('still executes when the CLI telemetry lookup fails', async () => {
-    cliTelemetry.fail = true;
-    const { capture, layer } = withStart({});
-    const result = await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(result).toHaveLength(0);
-    expect(envOf(capture.command)).not.toHaveProperty('SF_DISABLE_TELEMETRY');
-  });
-
-  it('still executes when a settings read fails', async () => {
-    settings.fail = true;
-    const { capture, layer } = withStart({});
-    const result = await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['org', 'open'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect(result).toHaveLength(0);
-    expect(envOf(capture.command)).toEqual({
-      SF_JSON_TO_STDOUT: 'true',
-      FORCE_COLOR: '0',
-      SFDX_TOOL: 'salesforce-vscode-extensions'
+    const service = await runtime.runPromise(TerminalService);
+    const parse = vi.fn();
+    const controller = new AbortController();
+    let returned = false;
+    // Exercise external consumer calls as well as calls owned by the provider runtime.
+    const operation = service.simpleExec({ ...simple, parse, timeout: Duration.seconds(1) });
+    const running = (
+      mode === 'dispose'
+        ? Effect.runPromiseExit(operation, { signal: controller.signal })
+        : runtime.runPromiseExit(operation, { signal: controller.signal })
+    ).then(result => {
+      returned = true;
+      return result;
     });
-  });
-
-  it('lets a caller env override the auto-injected sf env', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal =>
-          terminal.simpleExec({
-            executable: 'sf',
-            args: ['org', 'open'],
-            parse: s => s,
-            env: { FORCE_COLOR: '1', EXTRA: 'x' }
-          })
+    await acquired;
+    if (mode === 'dispose') {
+      // Provider disposal does not own an external caller's invocation or its process scope.
+      await runtime.dispose();
+      expect(returned).toBe(false);
+      expect(closed).not.toHaveBeenCalled();
+    }
+    const stopping =
+      mode === 'timeout'
+        ? runtime.runPromise(TestClock.adjust(Duration.seconds(1)))
+        : Promise.resolve(controller.abort());
+    try {
+      await finalizing.promise;
+      expect(returned).toBe(false);
+      expect(closed).not.toHaveBeenCalled();
+      expect(parse).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      await stopping;
+    }
+    const exit = await running;
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit))
+      expect(
+        exit.cause.reasons.some(reason =>
+          mode === 'timeout'
+            ? reason._tag === 'Fail' && reason.error.errorType === 'timeout'
+            : reason._tag === 'Interrupt'
         )
-      ),
-      layer
-    );
+      ).toBe(true);
+    expect(closed).toHaveBeenCalledTimes(1);
+    await runtime.dispose();
+  }
+);
 
-    expect(envOf(capture.command)).toEqual({
-      SF_LOG_LEVEL: 'fatal',
-      SF_JSON_TO_STDOUT: 'true',
-      FORCE_COLOR: '1',
-      SFDX_TOOL: 'salesforce-vscode-extensions',
-      EXTRA: 'x'
-    });
+it('preserves a process cleanup defect during caller interruption', async () => {
+  const defect = new Error('process cleanup defect');
+  const { runtime, acquired } = fixture({
+    stdout: Stream.never,
+    stderr: Stream.never,
+    exit: Effect.never,
+    cleanup: Effect.die(defect)
   });
+  const controller = new AbortController();
+  const running = runtime.runPromiseExit(
+    TerminalService.use(service => service.simpleExec(simple)),
+    { signal: controller.signal }
+  );
+  await acquired;
+  controller.abort();
+  try {
+    const exit = await running;
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
+      expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
+    }
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  it('lets a caller env override a gathered setting', async () => {
-    settings.values['salesforcedx-vscode-core.SF_LOG_LEVEL'] = 'debug';
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal =>
-          terminal.simpleExec({
-            executable: 'sf',
-            args: ['org', 'open'],
-            parse: s => s,
-            env: { SF_LOG_LEVEL: 'trace' }
-          })
-        )
-      ),
-      layer
-    );
-
-    expect(envOf(capture.command)?.SF_LOG_LEVEL).toBe('trace');
+it('propagates native process cleanup defects after timeout without parsing', async () => {
+  const defect = new Error('process cleanup defect');
+  const finalized = vi.fn();
+  const parse = vi.fn();
+  const { runtime, acquired } = fixture({
+    stdout: Stream.never,
+    stderr: Stream.never,
+    exit: Effect.never,
+    cleanup: Effect.sync(finalized).pipe(Effect.andThen(Effect.die(defect)))
   });
-
-  it('does not inject sf env for non-sf commands without a caller env', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'java', args: ['--version'], parse: s => s }))
-      ),
-      layer
+  try {
+    const running = runtime.runPromiseExit(
+      TerminalService.use(service => service.simpleExec({ ...simple, parse, timeout: Duration.seconds(1) }))
     );
+    await acquired;
+    await runtime.runPromise(TestClock.adjust(Duration.seconds(1)));
+    const exit = await running;
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit))
+      expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
+    expect(finalized).toHaveBeenCalledTimes(1);
+    expect(parse).not.toHaveBeenCalled();
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-    expect(envOf(capture.command)).toBeUndefined();
-    expect(getValueMock).not.toHaveBeenCalled();
-    expect(isCliTelemetryDisabledMock).not.toHaveBeenCalled();
-  });
-
-  it('forwards cwd to the child when set', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal =>
-          terminal.simpleExec({ executable: 'sf', args: ['project', 'generate'], parse: s => s, cwd: '/tmp/project' })
-        )
-      ),
-      layer
-    );
-
-    expect((capture.command?.cwd ?? Option.none()).pipe(Option.getOrUndefined)).toBe('/tmp/project');
-  });
-
-  it('omits cwd when not set', async () => {
-    const { capture, layer } = withStart({});
-    await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['foo'], parse: s => s }))
-      ),
-      layer
-    );
-
-    expect((capture.command?.cwd ?? Option.none()).pipe(Option.getOrUndefined)).toBeUndefined();
-  });
-
-  it('preserves stdout in the error message (sf --json errors land on stdout)', async () => {
-    const { layer } = withStart({
-      code: 1,
-      stdout: '{"name":"PortInUseError","message":"local port 1717 is already in use"}'
-    });
-
-    const error = await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal =>
-          terminal.simpleExec({ executable: 'sf', args: ['org', 'login', 'web', '--json'], parse: s => s })
-        ),
-        Effect.flip
-      ),
-      layer
-    );
-
-    expect(error).toBeInstanceOf(TerminalServiceError);
-    expect(error.message).toContain('local port 1717 is already in use');
-  });
-
-  it('includes stdout once when reconstructing the failure message', async () => {
-    const { layer } = withStart({ code: 1, stdout: 'boom on stdout' });
-
-    const error = await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args: ['foo'], parse: s => s })),
-        Effect.flip
-      ),
-      layer
-    );
-
-    expect(error.message.match(/boom on stdout/g) ?? []).toHaveLength(1);
-  });
-
-  it('omits the invocation from the typed exec failure', async () => {
-    const executable = 'sf';
-    const args = ['org', 'display', '--target-org', 'user@example.com', '--json'];
-    const { capture, layer } = withStart({ code: 1 });
-
-    const error = await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal => terminal.simpleExec({ executable, args, parse: s => s })),
-        Effect.flip
-      ),
-      layer
-    );
-
-    expect(capture.command?.command).toBe(executable);
-    expect([...(capture.command?.args ?? [])]).toEqual(args);
-    expect('command' in error).toBe(false);
-    expect(error.message).toContain('Command failed');
-    expect(error.message).not.toContain('user@example.com');
-  });
-
-  it('records only outcome metadata when exec fails', async () => {
-    const args = ['org', 'display', '--target-org', 'user@example.com', '--json'];
-    const { layer } = withStart({ code: 1, stdout: 'failure', stderr: 'warning' });
-    const recordedSpans: { name: string; attributes: Map<string, unknown> }[] = [];
-
-    await TerminalService.pipe(
-      Effect.flatMap(terminal => terminal.simpleExec({ executable: 'sf', args, parse: s => s })),
-      Effect.flip,
-      Effect.withSpan('terminal-test'),
-      Effect.provide(Layer.mergeAll(layer, recordingTracer(recordedSpans))),
-      Effect.runPromise
-    );
-
-    const attributes = recordedSpans.find(span => span.name === 'TerminalService.simpleExec')?.attributes;
-    expect(attributes?.get('process.exit.code')).toBe(1);
-    expect(attributes?.get('error.type')).toBe('nonzero_exit');
-    expect(attributes?.get('terminal.stdout.bytes')).toBe(7);
-    expect(attributes?.get('terminal.stderr.bytes')).toBe(7);
-    expect(JSON.stringify(recordedSpans.map(span => Object.fromEntries(span.attributes)))).not.toContain(
-      'user@example.com'
-    );
-  });
-
-  it('fails with TerminalServiceError on web', async () => {
-    const error = await run(
-      TerminalService.pipe(
-        Effect.flatMap(terminal =>
-          terminal.simpleExec({
-            executable: 'sf',
-            args: ['org', 'display', '--target-org', 'my-org', '--json'],
-            parse: s => s
-          })
-        ),
-        Effect.flip
-      ),
-      TerminalServiceWebLive
-    );
-
-    expect(error).toBeInstanceOf(TerminalServiceError);
-    expect(error.errorType).toBe('unsupported_platform');
-    expect('command' in error).toBe(false);
-  });
+it('fails on web without requesting settings, config or a process spawner', async () => {
+  const runtime = ManagedRuntime.make(TerminalServiceWebLayer);
+  try {
+    expect(
+      await runtime.runPromise(TerminalService.use(service => service.simpleExec(simple)).pipe(Effect.flip))
+    ).toMatchObject({ errorType: 'unsupported_platform', message: 'Not available on web' });
+    expect(cliTelemetry).not.toHaveBeenCalled();
+  } finally {
+    await runtime.dispose();
+  }
 });

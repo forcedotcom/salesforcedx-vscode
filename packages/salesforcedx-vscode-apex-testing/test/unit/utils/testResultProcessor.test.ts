@@ -6,7 +6,7 @@
  */
 
 import type { Mock as VitestMock } from 'vitest';
-import type { TestResult } from 'salesforcedx-vscode-services';
+import type { TestResult } from '@salesforce/vscode-services/v2';
 import type * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { FAIL_RESULT, PASS_RESULT, SKIP_RESULT } from '../../../src/constants';
@@ -478,7 +478,7 @@ describe('testResultProcessor', () => {
       expect(run.failed).not.toHaveBeenCalled();
     });
 
-    it('should add human-formatted output', () => {
+    it('should add HumanReporter output', () => {
       const run = createMockTestRun();
 
       const methodItems = new Map();
@@ -500,13 +500,13 @@ describe('testResultProcessor', () => {
       });
 
       // The output is split by lines and each line is added separately with \r\n
-      // So we need to check if any call contains the formatted output
+      // So we need to check if any call contains the HumanReporter output
       const outputCalls = (run.appendOutput as VitestMock).mock.calls;
       const allOutput = outputCalls.map(call => call[0]).join('');
       expect(allOutput).toBe('Human-formatted output\r\nTest Results\r\n\r\n');
     });
 
-    it('should handle empty formatted output', () => {
+    it('should handle empty HumanReporter output', () => {
       const run = createMockTestRun();
 
       const methodItems = new Map();

@@ -190,9 +190,9 @@ value._tag;`,
     },
     ...(
       [
-        ['Either', 'Either<number, string>', 'useEitherHelpers'],
+        ['Result', 'Result<number, string>', 'useResultHelpers'],
         ['Exit', 'Exit<number, string>', 'useExitMatch'],
-        ['Cause', 'Cause<string>', 'useEffectMatch'],
+        ['Cause', 'Reason<string>', 'useEffectMatch'],
         ['Tracer', 'AnySpan', 'useEffectMatch']
       ] as const
     ).flatMap(([module, type, messageId]) =>
@@ -207,7 +207,7 @@ ${code}`,
     ...(
       [
         ['Option', 'Option<number>'],
-        ['Either', 'Either<number, string>'],
+        ['Result', 'Result<number, string>'],
         ['Exit', 'Exit<number, string>']
       ] as const
     ).flatMap(([module, type]) =>
@@ -237,7 +237,7 @@ class First extends Schema.TaggedError<First>()('First', {}) {};
 class Second extends Schema.TaggedError<Second>()('Second', {}) {};
 declare const value: First | Second;`,
       `import * as Schema from 'effect/Schema';
-const Value = Schema.Union(Schema.TaggedStruct('First', {}), Schema.TaggedStruct('Second', {}));
+const Value = Schema.Union([Schema.TaggedStruct('First', {}), Schema.TaggedStruct('Second', {})]);
 declare const value: typeof Value.Type;`
     ].map(declaration => ({
       filename,
@@ -258,8 +258,8 @@ target[option._tag] = 'value';`,
     {
       filename,
       code: `import * as Option from 'effect/Option';
-import * as Either from 'effect/Either';
-declare const value: Option.Option<number> | Either.Either<number, string>;
+import * as Result from 'effect/Result';
+declare const value: Option.Option<number> | Result.Result<number, string>;
 value._tag;`,
       errors: [{ messageId: 'useEffectMatch' }]
     }
@@ -272,20 +272,20 @@ describe('no-effect-tag repository scope', () => {
   it('reports specialized and generic guidance without autofixes', async () => {
     const [result] = await eslint.lintText(
       `import * as Option from 'effect/Option';
-import * as Either from 'effect/Either';
+import * as Result from 'effect/Result';
 import * as Exit from 'effect/Exit';
 import type { AnySpan } from 'effect/Tracer';
 declare const option: Option.Option<number>;
-declare const either: Either.Either<number, string>;
+declare const result: Result.Result<number, string>;
 declare const exit: Exit.Exit<number, string>;
 declare const span: AnySpan;
-option._tag; either._tag; exit._tag; span._tag;`,
+option._tag; result._tag; exit._tag; span._tag;`,
       { filePath: 'packages/effect-ext-utils/src/annotateRootSpan.ts' }
     );
     const reports = result.messages.filter(message => message.ruleId === 'local/no-effect-tag');
     expect(reports.map(report => report.message)).toEqual([
       'Do not read _tag on an Effect Option. Use Option.isNone or Option.isSome for case checks, or Option.match to handle both cases.',
-      'Do not read _tag on an Effect Either. Use Either.isLeft or Either.isRight for case checks, or Either.match to handle both cases.',
+      'Do not read _tag on an Effect Result. Use Result.isFailure or Result.isSuccess for case checks, or Result.match to handle both cases.',
       'Do not read _tag on an Effect Exit. Use Exit.match to handle success and failure.',
       'Do not read _tag on an Effect tagged value. Use Predicate.isTagged("Tag") from effect/Predicate for a boolean predicate or type guard, or Match.value(value).pipe(Match.tag(...), Match.exhaustive) for dispatch. Preserve intentional partial matches with Match.option or Match.orElse.'
     ]);

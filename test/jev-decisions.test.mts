@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as FetchHttpClient from '@effect/platform/FetchHttpClient';
-import { Effect } from 'effect';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
+import { ConfigProvider, Effect, Result } from 'effect';
 import { readFileSync } from 'node:fs';
 import { classifyWithJev, categoryQuestions } from '../scripts/shared/categoryJev.mts';
 import { config, decisionResponse } from './ciAiFixtures.mts';
@@ -41,17 +41,17 @@ for (const status of [200, 404, 410, 429, 503, 400, 401, 500]) {
             )
           : decisionResponse(answer());
       }),
-      Effect.withConfigProvider(config()),
-      Effect.either,
+      Effect.provide(ConfigProvider.layer(config())),
+      Effect.result,
       Effect.runPromise
     );
     assert.deepEqual(models, [404, 410, 429, 503].includes(status) ? ['jev-1.13-free', 'jev-1.14'] : ['jev-1.13-free']);
     if ([400, 401, 500].includes(status)) {
-      assert.equal(result._tag, 'Left');
-      if (result._tag === 'Left') assert.equal(result.left._tag, 'JevRequestFailed');
+      assert.ok(Result.isFailure(result));
+      assert.equal(result.failure._tag, 'JevRequestFailed');
     } else {
-      assert.equal(result._tag, 'Right');
-      if (result._tag === 'Right') assert.deepEqual(result.right, { categories: ['tests-only'], uncoveredFiles: [] });
+      assert.ok(Result.isSuccess(result));
+      assert.deepEqual(result.success, { categories: ['tests-only'], uncoveredFiles: [] });
     }
   });
 }
@@ -86,7 +86,7 @@ for (const body of invalidBodies) {
         calls += 1;
         return typeof body === 'string' ? Response.json(body) : decisionResponse(body);
       }),
-      Effect.withConfigProvider(config()),
+      Effect.provide(ConfigProvider.layer(config())),
       Effect.flip,
       Effect.runPromise
     );

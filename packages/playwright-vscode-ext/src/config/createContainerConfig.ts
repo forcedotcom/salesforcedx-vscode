@@ -6,6 +6,8 @@
  */
 
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import * as path from 'node:path';
 import { getEnvironmentVariable } from '../utils/environment';
 
@@ -30,7 +32,7 @@ const parseGrep = (value: string | undefined): RegExp | undefined => {
   try {
     return new RegExp(value);
   } catch {
-    console.warn(`[createContainerConfig] ignoring invalid CB_GREP regex: ${value}`);
+    Console.warn(`[createContainerConfig] ignoring invalid CB_GREP regex: ${value}`).pipe(Effect.runSync);
     return undefined;
   }
 };

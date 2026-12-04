@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { getServicesApi, type SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
+import { getServicesApi } from '@salesforce/effect-ext-utils';
 import { errorToString } from '@salesforce/salesforcedx-utils';
 import {
   type Properties,
@@ -14,6 +14,8 @@ import {
   type TelemetryServiceInterface,
   type ActivationInfo
 } from '@salesforce/vscode-service-provider';
+import type { SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/v2';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined, isString } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
@@ -29,7 +31,7 @@ type CommandMetric = {
   executionTime?: string;
 };
 
-type TelemetrySender = ReturnType<SalesforceVSCodeServicesApi['services']['getLegacyTelemetrySender']>;
+type TelemetrySender = ReturnType<SalesforceVSCodeServicesApiV2['v2']['services']['getLegacyTelemetrySender']>;
 type TelemetryPayload = Parameters<TelemetrySender>[0];
 
 // export only for unit test
@@ -39,7 +41,9 @@ export class TelemetryServiceProvider {
     // default if not present
     const name = extensionName ?? SFDX_CORE_EXTENSION_NAME;
     if (!extensionName) {
-      console.log(`[TelemetryServiceProvider] No extensionName provided. Defaulting to "${SFDX_CORE_EXTENSION_NAME}".`);
+      Console.log(
+        `[TelemetryServiceProvider] No extensionName provided. Defaulting to "${SFDX_CORE_EXTENSION_NAME}".`
+      ).pipe(Effect.runSync);
     }
     const service = TelemetryServiceProvider.instances.get(name) ?? new TelemetryService();
     TelemetryServiceProvider.instances.set(name, service);
@@ -103,13 +107,13 @@ export class TelemetryService implements TelemetryServiceInterface {
 
     // prime the memoized CLI opt-out lookup so the reporter checks below don't pay for it during activation
     await this.checkCliTelemetry().catch(error => {
-      console.log(`Error initializing telemetry service: ${errorToString(error)}`);
+      Console.log(`Error initializing telemetry service: ${errorToString(error)}`).pipe(Effect.runSync);
     });
 
     if (!this.sendProductionTelemetry && (await this.isTelemetryEnabled())) {
       // sender built once per instance from ExtensionContext, cached exporters live in services
       const api = await Effect.runPromise(getServicesApi);
-      this.sendProductionTelemetry = api.services.getLegacyTelemetrySender(extensionContext);
+      this.sendProductionTelemetry = api.v2.services.getLegacyTelemetrySender(extensionContext);
     }
     if (!extensionContext.subscriptions.includes(this)) extensionContext.subscriptions.push(this);
   }
@@ -190,7 +194,9 @@ export class TelemetryService implements TelemetryServiceInterface {
     } else {
       // No valid timing provided - indicate this is an error case
       startupTime = 0;
-      console.warn(`Extension ${this.extensionName}: No valid timing data provided for activation event`);
+      Console.warn(`Extension ${this.extensionName}: No valid timing data provided for activation event`).pipe(
+        Effect.runSync
+      );
     }
 
     const properties = {
@@ -259,7 +265,7 @@ export class TelemetryService implements TelemetryServiceInterface {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    void Promise.allSettled(this.pendingTelemetry).catch(err => console.log(err));
+    void Promise.allSettled(this.pendingTelemetry).catch(err => Console.log(err).pipe(Effect.runSync));
   }
 
   /**
@@ -292,7 +298,7 @@ export class TelemetryService implements TelemetryServiceInterface {
     try {
       if (await this.isTelemetryEnabled()) await callback();
     } catch (err) {
-      console.error(err);
+      Console.error(err).pipe(Effect.runSync);
     }
   }
 }

@@ -3,6 +3,36 @@ name: Category Approve
 on:
   check_run:
     types: [completed]
+  # check_run is suppressed for Actions-created suites. workflow_run is delivered
+  # after these CI workflows complete, regardless of their conclusion.
+  # This trigger becomes active only when this file is on the default branch.
+  workflow_run:
+    workflows:
+      - Validate PR
+      - Commit Workflow
+      - Apex Debugger E2E (Playwright)
+      - Apex Log E2E (Playwright)
+      - Apex LSP E2E (Playwright)
+      - Apex OAS E2E (Playwright)
+      - Apex Replay Debugger E2E (Playwright)
+      - Apex Testing E2E (Playwright)
+      - Aura E2E (Playwright)
+      - Core E2E (Playwright)
+      - LWC E2E (Playwright)
+      - Metadata E2E (Playwright)
+      - Org E2E (Playwright)
+      - OrgBrowser E2E (Playwright)
+      - Playwright VS Code Ext E2E Tests
+      - Services E2E (Playwright)
+      - SOQL E2E (Playwright)
+      - Visualforce E2E (Playwright)
+      - Apex Consumer NUTs
+      - End to End Tests
+      - Code Builder E2E (Playwright)
+      - Playwright E2E Full Suite
+      - Drivable VS Code macOS E2E (Playwright)
+      - CI AI smoke
+    types: [completed]
   pull_request:
     types: [opened, ready_for_review, reopened, edited]
   pull_request_review:
@@ -17,29 +47,31 @@ jobs:
   category-approve:
     name: category-approve
     if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.name != 'Category Approve' &&
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'check_run' && github.event.check_run.name != 'category-approve' &&
       (github.event.check_run.pull_requests[0].head.repo.full_name == github.repository || github.event.check_run.pull_requests[0] == null)) ||
       (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false &&
-      ((github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base.ref.from)) ||
+       ((github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base.ref.from ||
+       github.event.changes.title || github.event.changes.body)) ||
        (github.event_name == 'pull_request_review' && (github.event.action == 'dismissed' ||
        ((github.event.review.state == 'APPROVED' || github.event.review.state == 'approved') &&
        github.event.review.user.login != 'svc-idee-bot')))))
     runs-on: ubuntu-latest
     concurrency:
-      group: category-approve-${{ github.event.pull_request.number || github.event.check_run.pull_requests[0].number || github.run_id }}
-      cancel-in-progress: true
+      # Serialize all events for the same SHA, including push runs with no PR array.
+      group: category-approve-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha || github.event.check_run.head_sha || github.run_id }}
+      cancel-in-progress: false
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.check_run.head_sha || github.event.pull_request.head.sha }}
+          # workflow_run is privileged. Never checkout or execute PR code.
+          ref: develop
           fetch-depth: 0
-      # Keep HEAD on the PR for the diff. Install and run the approver from
-      # develop in its own checkout so its package.json and lockfile agree.
-      - name: Check out trusted approver from develop
-        run: |
-          git fetch origin develop
-          git worktree add --detach "$RUNNER_TEMP/trusted-approver" "$(git rev-parse origin/develop)"
+          persist-credentials: false
+      # Local actions and approver scripts share this trusted develop checkout.
+      # PR commits are fetched only as diff data; no PR code or artifacts execute.
       - name: Check pre-classify gates
         id: preflight
         uses: actions/github-script@v7
@@ -48,7 +80,7 @@ jobs:
           script: |
             const fs = require('node:fs');
             fs.writeFileSync(`${process.env.RUNNER_TEMP}/category-approve-event.json`, JSON.stringify(context.payload));
-            const preflightPath = `${process.env.RUNNER_TEMP}/trusted-approver/scripts/category-approve-preflight.cjs`;
+            const preflightPath = `${process.env.GITHUB_WORKSPACE}/scripts/category-approve-preflight.cjs`;
             return await require(preflightPath)({ github, context });
       - uses: ./.github/actions/setup-pnpm
         if: steps.preflight.outputs.result == 'true'
@@ -58,15 +90,11 @@ jobs:
       - name: Install trusted approver dependencies
         if: steps.preflight.outputs.result == 'true'
         uses: ./.github/actions/pnpmInstallWithRetries
-        with:
-          working-directory: ${{ runner.temp }}/trusted-approver
       - name: Compile effect-octokit
         if: steps.preflight.outputs.result == 'true'
-        working-directory: ${{ runner.temp }}/trusted-approver
         run: pnpm --filter @salesforce/effect-octokit compile
       - name: Compile decision client
         if: steps.preflight.outputs.result == 'true'
-        working-directory: ${{ runner.temp }}/trusted-approver
         run: pnpm --filter @salesforce/opencode-decisions compile
       - uses: ./.github/actions/setup-opencode
         if: steps.preflight.outputs.result == 'true'
@@ -79,4 +107,4 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
           export GITHUB_EVENT_PATH="$RUNNER_TEMP/category-approve-event.json"
-          node "$RUNNER_TEMP/trusted-approver/scripts/runWithJevServer.mts" "$RUNNER_TEMP/trusted-approver/scripts/categoryApprove.mts"
+          node scripts/runWithJevServer.mts scripts/categoryApprove.mts

@@ -7,9 +7,11 @@
 
 import { createDesktopTest, MINIMAL_ORG_ALIAS } from '@salesforce/playwright-vscode-ext';
 
-export const desktopTest = createDesktopTest({
+const desktopOptions = {
   fixturesDir: __dirname,
-  orgAlias: MINIMAL_ORG_ALIAS,
   recordVideo: false,
   additionalExtensionDirs: ['salesforcedx-vscode-metadata', 'salesforcedx-vscode-apex-log']
-});
+};
+
+export const desktopTest = createDesktopTest({ ...desktopOptions, orgAlias: MINIMAL_ORG_ALIAS });
+export const noOrgDesktopTest = createDesktopTest(desktopOptions);

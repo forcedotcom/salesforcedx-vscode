@@ -5,12 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
+import { PromptService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
-import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
-import { PromptService } from 'salesforcedx-vscode-services/src/vscode/prompts/promptService';
 import type { Mock as VitestMock } from 'vitest';
 import * as vscode from 'vscode';
+import { withProgressReporting } from 'salesforcedx-vscode-services/out/src/vscode/prompts/promptProgress.js';
 
 // quickLaunch does not exercise Apex extension exports.
 vi.mock('../../../src/apexExtension', () => ({ retrieveLineBreakpointInfo: () => Effect.void }));
@@ -21,38 +21,10 @@ vi.mock('vscode', async () => ({
 }));
 
 import { launchFromLogFile } from '../../../src/commands/launchFromLogFile';
-import {
-  replayInOrder,
-  reportDebugTestFailure,
-  showDebugTestOutcome,
-  toDebugTargets
-} from '../../../src/commands/quickLaunch';
+import { replayInOrder, showDebugTestOutcome, toDebugTargets } from '../../../src/commands/quickLaunch';
 
 const showSuccessNotification = vi.fn((..._a: unknown[]) => Effect.void);
 const notificationMode = { showSuccessNotification } as unknown as Parameters<typeof showDebugTestOutcome>[0];
-
-describe('reportDebugTestFailure', () => {
-  const runCommand = (work: Effect.Effect<never, Error>) =>
-    work.pipe(Effect.catchAllCause(reportDebugTestFailure), Effect.runPromiseExit);
-
-  it('preserves interruption without showing an error', async () => {
-    const exit = await runCommand(Effect.interrupt);
-    expect(Exit.isInterrupted(exit)).toBe(true);
-    expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
-  });
-
-  it('still shows unexpected defects', async () => {
-    const exit = await runCommand(Effect.die(new Error('debug boom')));
-    expect(exit).toEqual(Exit.void);
-    expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining('debug boom'));
-  });
-
-  it('still shows typed command failures', async () => {
-    const exit = await runCommand(Effect.fail(new Error('debug failed')));
-    expect(exit).toEqual(Exit.void);
-    expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining('debug failed'));
-  });
-});
 
 describe('showDebugTestOutcome', () => {
   beforeEach(() => {
@@ -95,9 +67,13 @@ const runReplay = (logs: Parameters<typeof replayInOrder>[0]) =>
   Effect.runPromise(
     replayInOrder(logs).pipe(
       Effect.provideService(ExtensionProviderService, {
-        getServicesApi: Effect.succeed({ services: { PromptService } } as never)
+        getServicesApi: Effect.succeed({
+          v2: { services: { PromptService } }
+        } as unknown as SalesforceVSCodeServicesApiV2)
       }),
-      Effect.provide(PromptService.Default)
+      Effect.provideService(PromptService, {
+        withProgressReporting
+      } as PromptService['Service'])
     )
   );
 

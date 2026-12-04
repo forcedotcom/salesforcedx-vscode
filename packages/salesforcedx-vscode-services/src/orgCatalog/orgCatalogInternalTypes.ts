@@ -5,17 +5,17 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { PersistedTypeInventory } from './orgMetadataCatalogStore';
-import type {
-  OrgMetadataCatalogInternalEntry as OrgMetadataCatalogEntry,
-  OrgMetadataCatalogRemoteProvenance
-} from './orgMetadataCatalogTypes';
-import type { OrgMetadataComponentReference } from './orgMetadataReference';
+import type { PersistedTypeInventory } from './orgMetadataCatalogStore.js';
+import {
+  type OrgMetadataCatalogInternalEntry as OrgMetadataCatalogEntry,
+  type OrgMetadataComponentReference
+} from '@salesforce/vscode-services/v2';
+
 import type * as HashMap from 'effect/HashMap';
 
 export type ListedMetadataComponent = {
   readonly fullName: string;
-  readonly provenance?: OrgMetadataCatalogRemoteProvenance;
+  readonly provenance?: Extract<OrgMetadataCatalogEntry['provenance'], 'metadata-api' | 'data-api' | 'tooling-api'>;
   readonly namespacePrefix?: string;
   readonly manageableState?: string;
   readonly fileName?: string;

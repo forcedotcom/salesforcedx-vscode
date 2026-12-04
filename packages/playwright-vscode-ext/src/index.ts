@@ -213,6 +213,7 @@ export { startVideoRecording } from './shared/videoUtils';
 export { createEmptyTestWorkspace, createTestWorkspace } from './fixtures/desktopWorkspace';
 export { createDesktopTest } from './fixtures/createDesktopTest';
 export { createContainerTest } from './fixtures/createContainerTest';
+export { flowTest } from './fixtures/flowFixtures';
 export { prepareVsixExtensions } from './fixtures/vsixExtensions';
 export type {
   PreparedVsixExtension,
@@ -225,7 +226,7 @@ export type { WorkerFixtures, TestFixtures } from './fixtures/desktopFixtureType
 export { createHeadlessServer, setupSignalHandlers } from './web/createHeadlessServer';
 
 // Apex helpers
-export { createAndOpenApexScript } from './utils/apexScript';
+export { openAnonymousApexScript } from './utils/apexScript';
 
 // Config factories
 export { createWebConfig } from './config/createWebConfig';

@@ -7,8 +7,9 @@
 import type { CancellationToken } from '../types/cancellationToken';
 import type { Command } from '../types/command';
 import type { CommandExecution } from '../types/commandExecution';
+import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import * as Either from 'effect/Either';
+import * as Result from 'effect/Result';
 import { type ChildProcess } from 'node:child_process';
 import { fromEvent, interval, type Observable, type Subscription } from 'rxjs';
 import * as treeKill from 'tree-kill';
@@ -79,7 +80,7 @@ export class CliCommandExecution implements CommandExecution {
           try {
             await this.killExecution();
           } catch (e) {
-            console.log(e);
+            Console.log(e).pipe(Effect.runSync);
           }
         }
       });
@@ -97,7 +98,7 @@ export class CliCommandExecution implements CommandExecution {
  * children (grandchildren) processes are not necessarily killed
  */
 const killPromise = (processId: number, signal: string, treeKillFunction: TreeKillFunction): Promise<void> =>
-  Effect.async<void, Error>(resume => {
+  Effect.callback<void, Error>(resume => {
     treeKillFunction(processId, signal, (err: Error | undefined) => {
       if (err) {
         resume(Effect.fail(err));
@@ -106,5 +107,5 @@ const killPromise = (processId: number, signal: string, treeKillFunction: TreeKi
       }
     });
   })
-    .pipe(Effect.either, Effect.runPromise)
-    .then(Either.getOrThrowWith(error => error));
+    .pipe(Effect.result, Effect.runPromise)
+    .then(Result.getOrThrowWith(error => error));

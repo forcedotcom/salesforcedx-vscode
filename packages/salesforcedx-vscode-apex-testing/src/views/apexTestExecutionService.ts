@@ -6,13 +6,15 @@
  */
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
+import type { AsyncTestOptions, AsyncTestProgress } from '@salesforce/vscode-services/v2';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isTagged, isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
-import type { AsyncTestOptions, AsyncTestProgress } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { APEX_TESTING_SECTION } from '../constants';
@@ -54,7 +56,6 @@ export type ExecutionContext = {
 
 /** Params for executeTests (run the resolved tests, write + claim the result, push into the live run). */
 type ExecuteTestsParams = {
-  testNames: string[];
   outputDir: URI;
   codeCoverage: boolean;
   token: vscode.CancellationToken;
@@ -103,547 +104,549 @@ type RunTestPipelineParams = {
 /**
  * Owns the run/debug/result-processing region extracted from ApexTestController. Owns the
  * lastProcessedResultFile Ref (Option<URI>). Cross-extension services (ChannelService/FsService) are
- * reached through the api.services bridge — the apex-testing convention every service/command/watcher in
+ * reached through the api.v2.services bridge — the apex-testing convention every service/command/watcher in
  * this package follows (see codeCoverageService, apexTestTreeService, testReportGenerator). Declaring them
  * as `.Default` deps would build a second, wrong-named channel (the runtime provides ChannelService via a
- * named ChannelServiceLayer('Apex Testing')). Still substitutable in tests by stubbing api.services.
+ * named ChannelServiceLayer('Apex Testing')). Still substitutable in tests by stubbing api.v2.services.
  */
-export class ApexTestExecutionService extends Effect.Service<ApexTestExecutionService>()('ApexTestExecutionService', {
-  accessors: true,
-  dependencies: [],
-  effect: Effect.gen(function* () {
-    // Streamed Test Explorer and command runs claim their file before writing; the watcher
-    // reads this Ref to avoid creating a second run for those same results.
-    const lastProcessedResultFile = yield* Ref.make(Option.none<URI>());
+const makeApexTestExecutionService = Effect.gen(function* () {
+  // Streamed Test Explorer and command runs claim their file before writing; the watcher
+  // reads this Ref to avoid creating a second run for those same results.
+  const lastProcessedResultFile = yield* Ref.make(Option.none<URI>());
 
-    const claimResultFile = Effect.fn('ApexTestExecutionService.claimResultFile')(function* (
-      result: Parameters<typeof updateTestRunResults>[0]['result'],
-      outputDir: URI
-    ) {
-      yield* Ref.set(
-        lastProcessedResultFile,
-        Option.some(Utils.joinPath(outputDir, `test-result-${result.summary.testRunId ?? 'default'}.json`))
-      );
-    });
+  const claimResultFile = Effect.fn('ApexTestExecutionService.claimResultFile')(function* (
+    result: Parameters<typeof updateTestRunResults>[0]['result'],
+    outputDir: URI
+  ) {
+    yield* Ref.set(
+      lastProcessedResultFile,
+      Option.some(Utils.joinPath(outputDir, `test-result-${result.summary.testRunId ?? 'default'}.json`))
+    );
+  });
 
-    // ChannelService / FsService are yielded lazily inside the methods (not in this service-constructor
-    // body) so ApexTestExecutionService.Default carries no build-time requirement — the runtime layer
-    // (ChannelServiceLayer('Apex Testing') + the prebuilt FsService) provides them when methods run, the
-    // same lazy pattern ApexTestTreeService uses for ExtensionProviderService.
+  // ChannelService / FsService are yielded lazily inside the methods (not in this service-constructor
+  // body) so ApexTestExecutionService.Default carries no build-time requirement — the runtime layer
+  // (ChannelServiceLayer('Apex Testing') + the prebuilt FsService) provides them when methods run, the
+  // same lazy pattern ApexTestTreeService uses for ExtensionProviderService.
 
-    /** Read and validate a persisted TestResult JSON file at its boundary. */
-    const readTestResult = Effect.fn('ApexTestExecutionService.readTestResult')(function* (testResultUri: URI) {
-      const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      return yield* api.services.ApexTestService.readTestResult(testResultUri).pipe(
-        Effect.mapError(e => new TestExecutionError({ message: getMessageFromError(e) }))
-      );
-    });
+  /** Read and validate a persisted TestResult JSON file at its boundary. */
+  const readTestResult = Effect.fn('ApexTestExecutionService.readTestResult')(function* (testResultUri: URI) {
+    const api = yield* (yield* ExtensionProviderService).getServicesApi;
+    return yield* api.v2.services.ApexTestService.use(service => service.readTestResult(testResultUri)).pipe(
+      Effect.mapError(e => new TestExecutionError({ message: getMessageFromError(e) }))
+    );
+  });
 
-    /** Test results folder for the run, failing with TestTempFolderError when no workspace can be resolved. */
-    const getTempFolder = Effect.fn('ApexTestExecutionService.getTempFolder')(function* () {
-      return yield* getTestResultsFolder().pipe(
-        Effect.catchTags({
-          NoDefaultOrgError: toTempFolderError,
-          NoWorkspaceOpenError: toTempFolderError
-        })
-      );
-    });
+  /** Test results folder for the run, failing with TestTempFolderError when no workspace can be resolved. */
+  const getTempFolder = Effect.fn('ApexTestExecutionService.getTempFolder')(function* () {
+    return yield* getTestResultsFolder().pipe(
+      Effect.catchTags({
+        NoDefaultOrgError: toTempFolderError,
+        NoWorkspaceOpenError: toTempFolderError
+      })
+    );
+  });
 
-    /**
-     * Apply a TestRun's results to the Test Explorer tree from an on-disk result file. Used by the watcher
-     * (onResultFileCreate) and discovery's restore path. Creates its own detached TestRun since there is no
-     * live run to attach to.
-     */
-    const updateTestResults = Effect.fn('ApexTestExecutionService.updateTestResults')(function* (
-      ctx: ExecutionContext,
-      testResultUri: URI
-    ) {
-      const resultContent = yield* readTestResult(testResultUri);
-      const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const settings = yield* api.services.SettingsService;
-      const [methodItems, classItems, codeCoverage, concise] = yield* Effect.all([
-        ApexTestTreeService.getMethodItems(),
-        ApexTestTreeService.getClassItems(),
-        settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false),
-        settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false)
-      ]);
-      const humanOutput = yield* api.services.ApexTestService.formatHumanReport(resultContent, {
+  /**
+   * Apply a TestRun's results to the Test Explorer tree from an on-disk result file. Used by the watcher
+   * (onResultFileCreate) and discovery's restore path. Creates its own detached TestRun since there is no
+   * live run to attach to.
+   */
+  const updateTestResults = Effect.fn('ApexTestExecutionService.updateTestResults')(function* (
+    ctx: ExecutionContext,
+    testResultUri: URI
+  ) {
+    const resultContent = yield* readTestResult(testResultUri);
+    const api = yield* (yield* ExtensionProviderService).getServicesApi;
+    const settings = yield* api.v2.services.SettingsService;
+    const [methodItems, classItems, codeCoverage, concise] = yield* Effect.all([
+      ApexTestTreeService.use(service => service.getMethodItems()),
+      ApexTestTreeService.use(service => service.getClassItems()),
+      settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false),
+      settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false)
+    ]);
+    const humanOutput = yield* api.v2.services.ApexTestService.use(service =>
+      service.formatHumanReport(resultContent, {
         detailedCoverage: codeCoverage,
         concise
-      });
-      const run = yield* Effect.sync(() => ctx.controller.createTestRun(new vscode.TestRunRequest()));
-      yield* Effect.sync(() =>
-        updateTestRunResults({
-          result: resultContent,
-          run,
-          testsToRun: [],
-          methodItems,
-          classItems,
-          humanOutput
-        })
-      ).pipe(Effect.ensuring(Effect.sync(() => run.end())));
-    });
+      })
+    );
+    const run = yield* Effect.sync(() => ctx.controller.createTestRun(new vscode.TestRunRequest()));
+    yield* Effect.sync(() =>
+      updateTestRunResults({
+        result: resultContent,
+        run,
+        testsToRun: [],
+        methodItems,
+        classItems,
+        humanOutput
+      })
+    ).pipe(Effect.ensuring(Effect.sync(() => run.end())));
+  });
 
-    /**
-     * Watcher entrypoint for external result files. Streamed runs claim their own writes so this
-     * does not build a second, detached TestRun for the same results.
-     */
-    const onResultFileCreate = Effect.fn('ApexTestExecutionService.onResultFileCreate')(function* (
-      ctx: ExecutionContext,
-      apexTestDir: URI,
-      testResultUri: URI
-    ) {
-      const testRunId = yield* readTestRunIdFile(apexTestDir);
-      const expectedResultUri = Utils.joinPath(apexTestDir, `test-result-${testRunId ?? 'default'}.json`);
-      if (testResultUri.toString() !== expectedResultUri.toString()) {
-        return;
-      }
-      const last = yield* Ref.get(lastProcessedResultFile);
-      const alreadyProcessed = Option.match(last, {
-        onNone: () => false,
-        onSome: uri => uri.toString() === testResultUri.toString()
-      });
-      if (alreadyProcessed) {
-        return;
-      }
-      yield* Ref.set(lastProcessedResultFile, Option.some(testResultUri));
-      yield* updateTestResults(ctx, testResultUri);
+  /**
+   * Watcher entrypoint for external result files. Streamed runs claim their own writes so this
+   * does not build a second, detached TestRun for the same results.
+   */
+  const onResultFileCreate = Effect.fn('ApexTestExecutionService.onResultFileCreate')(function* (
+    ctx: ExecutionContext,
+    apexTestDir: URI,
+    testResultUri: URI
+  ) {
+    const testRunId = yield* readTestRunIdFile(apexTestDir);
+    const expectedResultUri = Utils.joinPath(apexTestDir, `test-result-${testRunId ?? 'default'}.json`);
+    if (testResultUri.toString() !== expectedResultUri.toString()) {
+      return;
+    }
+    const last = yield* Ref.get(lastProcessedResultFile);
+    const alreadyProcessed = Option.match(last, {
+      onNone: () => false,
+      onSome: uri => uri.toString() === testResultUri.toString()
     });
+    if (alreadyProcessed) {
+      return;
+    }
+    yield* Ref.set(lastProcessedResultFile, Option.some(testResultUri));
+    yield* updateTestResults(ctx, testResultUri);
+  });
 
-    /** Shared live Test Explorer updates for commands and run profiles. Cancellation closes the server-run scope. */
-    const streamTestRun = Effect.fn('ApexTestExecutionService.streamTestRun')(function* ({
-      payload,
-      codeCoverage,
-      concise = false,
-      run,
-      testsToRun,
-      token,
-      progress
-    }: StreamTestRunParams) {
-      const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const testService = yield* api.services.ApexTestService;
-      const [methodItems, classItems] = yield* Effect.all([
-        ApexTestTreeService.getMethodItems(),
-        ApexTestTreeService.getClassItems()
-      ]);
-      const previousClassesCompleted = yield* Ref.make(0);
-      const cancelled = Effect.async<never>(resume => {
-        const tokens = token ? [run.token, token] : [run.token];
-        const subscriptions = tokens.map(cancellationToken =>
-          cancellationToken.onCancellationRequested(() => resume(Effect.interrupt))
-        );
-        if (tokens.some(cancellationToken => cancellationToken.isCancellationRequested)) resume(Effect.interrupt);
-        return Effect.sync(() => subscriptions.forEach(subscription => subscription.dispose()));
-      });
-      return yield* Effect.scoped(
-        testService.runTestAsynchronous(payload, codeCoverage).pipe(
-          Effect.flatMap(execution =>
-            execution.stream.pipe(
-              Stream.tap(event =>
-                Effect.gen(function* () {
-                  if (isTagged('Progress')(event)) {
-                    yield* Ref.update(previousClassesCompleted, previous =>
-                      reportTestProgress(progress, event, previous)
-                    );
-                  }
-                  // Clear stale descriptions before VS Code snapshots them in run.passed().
-                  yield* ApexTestTreeService.clearStaleTags([
+  /** Shared live Test Explorer updates for commands and run profiles. Cancellation closes the server-run scope. */
+  const streamTestRun = Effect.fn('ApexTestExecutionService.streamTestRun')(function* ({
+    payload,
+    codeCoverage,
+    concise = false,
+    run,
+    testsToRun,
+    token,
+    progress
+  }: StreamTestRunParams) {
+    const api = yield* (yield* ExtensionProviderService).getServicesApi;
+    const testService = yield* api.v2.services.ApexTestService;
+    const [methodItems, classItems] = yield* Effect.all([
+      ApexTestTreeService.use(service => service.getMethodItems()),
+      ApexTestTreeService.use(service => service.getClassItems())
+    ]);
+    const previousClassesCompleted = yield* Ref.make(0);
+    const cancelled = Effect.callback<never>(resume => {
+      const tokens = token ? [run.token, token] : [run.token];
+      const subscriptions = tokens.map(cancellationToken =>
+        cancellationToken.onCancellationRequested(() => resume(Effect.interrupt))
+      );
+      if (tokens.some(cancellationToken => cancellationToken.isCancellationRequested)) resume(Effect.interrupt);
+      return Effect.sync(() => subscriptions.forEach(subscription => subscription.dispose()));
+    });
+    return yield* Effect.scoped(
+      testService.runTestAsynchronous(payload, codeCoverage).pipe(
+        Effect.flatMap(execution =>
+          execution.stream.pipe(
+            Stream.tap(event =>
+              Effect.gen(function* () {
+                if (isTagged('Progress')(event)) {
+                  yield* Ref.update(previousClassesCompleted, previous =>
+                    reportTestProgress(progress, event, previous)
+                  );
+                }
+                // Clear stale descriptions before VS Code snapshots them in run.passed().
+                yield* ApexTestTreeService.use(service =>
+                  service.clearStaleTags([
                     ...(isTagged('Result')(event) ? testsToRun : []),
                     ...event.snapshot.tests.map(test => methodItems.get(test.fullName)).filter(isNotUndefined)
-                  ]);
-                  const humanOutput = isTagged('Result')(event)
-                    ? yield* testService.formatHumanReport(event.snapshot, {
-                        detailedCoverage: codeCoverage,
-                        concise
-                      })
-                    : undefined;
-                  yield* Effect.sync(() =>
-                    updateTestRunResults({
-                      result: event.snapshot,
-                      run,
-                      testsToRun,
-                      methodItems,
-                      classItems,
-                      provisional: isTagged('Progress')(event),
-                      humanOutput
-                    })
-                  );
-                })
-              ),
-              Stream.filter(isTagged('Result')),
-              Stream.runLast,
-              Effect.map(Option.map(event => event.snapshot)),
-              Effect.map(Option.getOrUndefined)
-            )
-          ),
-          Effect.raceFirst(cancelled)
-        )
-      );
-    });
-
-    /**
-     * Run the selected tests asynchronously, write + claim the result file (so the watcher skips it), open
-     * the report, clear stale tags, and push results into the live TestRun. Emits the `Ended …` channel
-     * sentinel on success so e2e can gate run completion (run path only; debug emits no sentinel).
-     */
-    const executeTests = Effect.fn('ApexTestExecutionService.executeTests')(function* ({
-      testNames,
-      outputDir,
-      codeCoverage,
-      token,
-      run,
-      testsToRun,
-      runAllTestsInOrg
-    }: ExecuteTestsParams) {
-      if (token.isCancellationRequested) return;
-      const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const { payload, hasSuite, hasClass } = runAllTestsInOrg
-        ? {
-            payload: { testLevel: 'RunAllTestsInOrg' as const, skipCodeCoverage: !codeCoverage },
-            hasSuite: false,
-            hasClass: false
-          }
-        : yield* buildTestPayload(testsToRun, testNames, codeCoverage);
-
-      const result = yield* streamTestRun({ payload, codeCoverage, run, testsToRun, token }).pipe(
-        Effect.mapError(e => new TestExecutionError({ message: toUserFriendlyApexTestError(e) }))
-      );
-
-      if (token.isCancellationRequested || isUndefined(result)) {
-        return;
-      }
-
-      // Write JSON result file and claim it as processed so the watcher's onResultFileCreate skips it and
-      // does not build a second, detached TestRun for these same results (which would evict the shared
-      // Run-All group to "older results"; see W-… history in the shell). Non-fatal: a write failure logs
-      // and the run continues (report + result push still happen), matching the legacy console.error path.
-      yield* claimResultFile(result, outputDir);
-      yield* writeTestResultJsonFile(result, outputDir, codeCoverage).pipe(
-        Effect.catchTag('FileOutputError', 'PartialResultFilesError', error =>
-          Effect.logError('Failed to write JSON test result file', { error })
-        )
-      );
-
-      // Generate and open the report (non-fatal: log + continue on failure).
-      const reportSettings = yield* api.services.SettingsService;
-      const outputFormat = yield* reportSettings.getValueOrElse<'markdown' | 'text'>(
-        APEX_TESTING_SECTION,
-        'outputFormat',
-        'markdown'
-      );
-      const sortOrder = yield* reportSettings.getValueOrElse<'runtime' | 'coverage' | 'severity'>(
-        APEX_TESTING_SECTION,
-        'testSortOrder',
-        'runtime'
-      );
-      const reportUri = yield* writeAndOpenTestReport(result, outputDir, outputFormat, codeCoverage, sortOrder).pipe(
-        Effect.tap(() => Effect.annotateCurrentSpan({ outputFormat, trigger: 'testExplorer' })),
-        Effect.withSpan('apexTestReportGenerated'),
-        // Report generation is best-effort; recover failures AND defects (e.g. a transformer throwing
-        // synchronously) so a broken report never fails the test run, matching the legacy try/catch.
-        Effect.catchAllCause(cause =>
-          Effect.logError('Failed to generate test report', { cause }).pipe(Effect.as(undefined))
-        )
-      );
-
-      const totalCount = result.summary.testsRan ?? 0;
-      const command: ProgressAndSuccessCommandKey = messages.apex_test_run_text;
-      const executionName = hasSuite
-        ? nls.localize('apex_test_suite_run_text')
-        : hasClass
-          ? nls.localize('apex_test_class_run_text')
-          : nls.localize('apex_test_run_text');
-      // Sentinel (run path only): e2e gates run completion on `Ended SFDX: Run Apex Tests`. Uses the
-      // ambient 'Apex Testing' ChannelService (api.services), same channel the run-command files emit to.
-      const channelService = yield* api.services.ChannelService;
-      yield* channelService.appendToChannel(`Ended ${executionName}`);
-      if (totalCount > 0) {
-        yield* showRunOutcomeNotification(command, executionName, result, reportUri, outputFormat);
-      }
-    });
-
-    /**
-     * Debug the selected tests by delegating to the replay-debugger commands. Org-only tests cannot be
-     * debugged (errored + notified). No channel sentinel (debug delegates async to the replay-debugger).
-     */
-    const debugTests = Effect.fn('ApexTestExecutionService.debugTests')(function* (
-      ctx: ExecutionContext,
-      testsToRun: vscode.TestItem[],
-      run: vscode.TestRun
-    ) {
-      const orgOnlyTag = ctx.orgOnlyTag;
-      const orgOnlyTests = orgOnlyTag ? testsToRun.filter(test => test.tags?.includes(orgOnlyTag)) : [];
-      if (orgOnlyTests.length > 0) {
-        const errorMessage = nls.localize('apex_test_debug_org_only_warning_message');
-        yield* Effect.sync(() => {
-          orgOnlyTests.forEach(test => run.errored(test, new vscode.TestMessage(errorMessage)));
-          void vscode.window.showErrorMessage(errorMessage);
-        });
-      }
-      const testsToDebug = orgOnlyTag ? testsToRun.filter(test => !test.tags?.includes(orgOnlyTag)) : testsToRun;
-      if (testsToDebug.length === 0) {
-        return;
-      }
-
-      // Accumulators built by the partition loop and consumed by the batch dispatch. concurrency:1 keeps
-      // className-less method dispatches serviced one session at a time and makes the mutable-collection
-      // writes safe.
-      const classIdsToDebug = new Set<string>();
-      const methodsToDebug = new Map<string, Set<string>>();
-
-      // Dispatch one replay-debugger command; map rejection to the E channel (never the raw value) then
-      // recover in place so the failure never escapes the debug path.
-      const dispatchDebug = (command: string, args: unknown, recover: (err: DebugDispatchError) => void) =>
-        Effect.tryPromise({
-          try: () => vscode.commands.executeCommand(command, args),
-          catch: error => new DebugDispatchError({ message: toUserFriendlyApexTestError(error) })
-        }).pipe(Effect.catchTag('DebugDispatchError', err => Effect.sync(() => recover(err))));
-
-      // Partition selections into class-level and method-level debug; className-less methods and suites are
-      // handled inline (dispatch / not-supported error).
-      yield* Effect.forEach(
-        testsToDebug,
-        test => {
-          if (isMethod(test.id)) {
-            const testName = getTestName(test);
-            const className = extractClassName(test.id);
-            return className
-              ? Effect.sync(() => {
-                  const existingMethods = methodsToDebug.get(className) ?? new Set<string>();
-                  existingMethods.add(testName);
-                  methodsToDebug.set(className, existingMethods);
-                })
-              : dispatchDebug('sf.test.view.debugSingleTest', { name: testName }, err =>
-                  run.errored(test, new vscode.TestMessage(nls.localize('apex_test_debug_failed_message', err.message)))
+                  ])
                 );
-          }
-          if (isClass(test.id)) {
-            return Effect.sync(() => void classIdsToDebug.add(getTestName(test)));
-          }
-          if (isSuite(test.id)) {
-            return Effect.sync(() =>
-              run.errored(test, new vscode.TestMessage(nls.localize('apex_test_suite_debug_not_supported_message')))
-            );
-          }
-          return Effect.void;
-        },
-        { concurrency: 1, discard: true }
-      );
-
-      // One batch for every class and method (skipping methods of classes already debugged at class level), so
-      // the replay debugger runs them all, replays one log, and shows one notification for the selection.
-      const classNames = [...classIdsToDebug];
-      const methodNames = [...methodsToDebug]
-        .filter(([className]) => !classIdsToDebug.has(className))
-        .flatMap(([, methods]) => [...methods]);
-      if (classNames.length === 0 && methodNames.length === 0) {
-        return;
-      }
-      // On failure mark every selected test the batch covered errored.
-      yield* dispatchDebug('sf.test.view.debugTests', { classNames, methodNames }, err =>
-        testsToDebug
-          .filter(test => isClass(test.id) || (isMethod(test.id) && extractClassName(test.id) !== undefined))
-          .forEach(test =>
-            run.errored(test, new vscode.TestMessage(nls.localize('apex_test_debug_failed_message', err.message)))
+                const humanOutput = isTagged('Result')(event)
+                  ? yield* testService.formatHumanReport(event.snapshot, {
+                      detailedCoverage: codeCoverage,
+                      concise
+                    })
+                  : undefined;
+                yield* Effect.sync(() =>
+                  updateTestRunResults({
+                    result: event.snapshot,
+                    run,
+                    testsToRun,
+                    methodItems,
+                    classItems,
+                    provisional: isTagged('Progress')(event),
+                    humanOutput
+                  })
+                );
+              })
+            ),
+            Stream.filter(isTagged('Result')),
+            Stream.runLast,
+            Effect.map(Option.map(event => event.snapshot)),
+            Effect.map(Option.getOrUndefined)
           )
-      );
-    });
-
-    /**
-     * Cache single class/method selections so Re-Run Last Class/Method surfaces (esp. web, no code lenses).
-     * Detect from the RAW request.include before suite resolution/expansion. Run-profile only (not Debug).
-     * Best-effort: failures are logged then ignored so they never fail the run.
-     */
-    const cacheSingleSelection = Effect.fn('ApexTestExecutionService.cacheSingleSelection')(function* (
-      request: vscode.TestRunRequest,
-      isDebug: boolean
-    ) {
-      const single = request.include?.length === 1 ? request.include[0] : undefined;
-      if (isDebug || !single) {
-        return;
-      }
-      yield* Match.value(single.id).pipe(
-        Match.when(
-          id => isClass(id) || isSuiteClass(id),
-          () => ApexTestRunCacheService.setCachedClassTestParam(getTestName(single))
         ),
-        Match.when(isMethod, () => ApexTestRunCacheService.setCachedMethodTestParam(getTestName(single))),
-        Match.orElse(() => Effect.void),
-        Effect.tapError(error => Effect.logWarning('apex test re-run cache set failed', { error })),
-        Effect.ignore
-      );
-    });
+        Effect.raceFirst(cancelled)
+      )
+    );
+  });
 
-    /**
-     * Debug-or-execute branch for the resolved tests, with per-error run.errored mapping and run.end in
-     * ensuring. Named so it carries its own span (vs an inline Effect.gen) for the debug/execute work.
-     */
-    const runTestPipeline = Effect.fn('ApexTestExecutionService.runTestPipeline')(function* ({
-      ctx,
-      request,
-      token,
-      isDebug,
-      runScope,
-      isImplicitFullRun,
-      finalTests,
-      run
-    }: RunTestPipelineParams) {
-      yield* Effect.gen(function* () {
-        yield* Effect.annotateCurrentSpan({
-          trigger: 'testController',
-          isDebug: String(isDebug),
-          testsRan: finalTests.length
-        });
-        if (isDebug) {
-          yield* debugTests(ctx, finalTests, run);
-        } else {
-          const testNames = finalTests.map(test => getTestName(test));
-          const tmpFolder = yield* getTempFolder();
-          const api = yield* (yield* ExtensionProviderService).getServicesApi;
-          const settings = yield* api.services.SettingsService;
-          const codeCoverage = yield* settings.getValueOrElse(
-            APEX_TESTING_SECTION,
-            'retrieve-test-code-coverage',
-            false
-          );
-          const runAllTestsInOrg =
-            runScope === 'all-org' && isImplicitFullRun && (!request.exclude || request.exclude.length === 0);
-          yield* executeTests({
-            testNames,
-            outputDir: tmpFolder,
-            codeCoverage,
-            token,
-            run,
-            testsToRun: finalTests,
-            runAllTestsInOrg
-          });
+  /**
+   * Run the selected tests asynchronously, write + claim the result file (so the watcher skips it), open
+   * the report, clear stale tags, and push results into the live TestRun. Emits the `Ended …` channel
+   * sentinel on success so e2e can gate run completion (run path only; debug emits no sentinel).
+   */
+  const executeTests = Effect.fn('ApexTestExecutionService.executeTests')(function* ({
+    outputDir,
+    codeCoverage,
+    token,
+    run,
+    testsToRun,
+    runAllTestsInOrg
+  }: ExecuteTestsParams) {
+    if (token.isCancellationRequested) return;
+    const api = yield* (yield* ExtensionProviderService).getServicesApi;
+    const { payload, hasSuite, hasClass } = runAllTestsInOrg
+      ? {
+          payload: { testLevel: 'RunAllTestsInOrg' as const, skipCodeCoverage: !codeCoverage },
+          hasSuite: false,
+          hasClass: false
         }
-      }).pipe(Effect.withSpan('apexTestRun'));
-    });
+      : yield* buildTestPayload(testsToRun, codeCoverage);
 
-    /**
-     * Run-profile callback body: gather the requested tests, narrow per run scope (workspace-first /
-     * all-org / stale-*), expand suites, then either debug or execute. Errors from the execution pipeline
-     * are surfaced per test item (run.errored) so the run always ends cleanly.
-     */
-    const runTests = Effect.fn('ApexTestExecutionService.runTests')(function* (
-      ctx: ExecutionContext,
-      request: vscode.TestRunRequest,
-      token: vscode.CancellationToken,
-      isDebug: boolean,
-      runScope: ApexTestRunScope
-    ) {
-      const suiteItems = yield* ApexTestTreeService.getSuiteItems();
-      const methodItems = yield* ApexTestTreeService.getMethodItems();
-      // Live Ref-backed Map: resolveSuiteChildren mutates it in place, so this snapshot stays current.
-      const suiteToClasses = yield* ApexTestTreeService.getSuiteToClasses();
-      const run = yield* Effect.sync(() => ctx.controller.createTestRun(request));
+    const result = yield* streamTestRun({ payload, codeCoverage, run, testsToRun, token }).pipe(
+      Effect.mapError(e => new TestExecutionError({ message: toUserFriendlyApexTestError(e) }))
+    );
 
-      yield* cacheSingleSelection(request, isDebug);
+    if (token.isCancellationRequested || isUndefined(result)) {
+      return;
+    }
 
-      const gatheredTests = gatherTests(request, ctx.controller.items, suiteItems);
+    // Write JSON result file and claim it as processed so the watcher's onResultFileCreate skips it and
+    // does not build a second, detached TestRun for these same results (which would evict the shared
+    // Run-All group to "older results"; see W-… history in the shell). Non-fatal: a write failure logs
+    // and the run continues (report + result push still happen), matching the legacy console.error path.
+    yield* claimResultFile(result, outputDir);
+    yield* writeTestResultJsonFile(result, outputDir, codeCoverage).pipe(
+      Effect.catchTag(['FileOutputError', 'PartialResultFilesError'], error =>
+        Effect.logError('Failed to write JSON test result file', { error })
+      )
+    );
 
-      // Implicit full run (no explicit selection): restrict to in-workspace tests for the default profiles.
-      const isImplicitFullRun = !request.include?.length;
+    // Generate and open the report (non-fatal: log + continue on failure).
+    const reportSettings = yield* api.v2.services.SettingsService;
+    const outputFormat = yield* reportSettings.getValueOrElse<'markdown' | 'text'>(
+      APEX_TESTING_SECTION,
+      'outputFormat',
+      'markdown'
+    );
+    const sortOrder = yield* reportSettings.getValueOrElse<'runtime' | 'coverage' | 'severity'>(
+      APEX_TESTING_SECTION,
+      'testSortOrder',
+      'runtime'
+    );
+    const reportUri = yield* writeAndOpenTestReport(result, outputDir, outputFormat, codeCoverage, sortOrder).pipe(
+      Effect.tap(() => Effect.annotateCurrentSpan({ outputFormat, trigger: 'testExplorer' })),
+      Effect.withSpan('apexTestReportGenerated'),
+      // Report generation is best-effort; recover failures AND defects (e.g. a transformer throwing
+      // synchronously) so a broken report never fails the test run, matching the legacy try/catch.
+      Effect.catchCause(cause =>
+        Effect.logError('Failed to generate test report', { cause }).pipe(Effect.as(undefined))
+      )
+    );
 
-      // Explicit multi-select of a mix of suites and individual tests/classes silently dropped the suites
-      // downstream (buildTestPayload only builds a suite payload when the selection is suites-only). Reject
-      // the whole run up front instead of executing a partial, confusing subset.
-      if (
-        !isImplicitFullRun &&
-        gatheredTests.some(test => isSuite(test.id)) &&
-        gatheredTests.some(test => !isSuite(test.id))
-      ) {
-        const message = nls.localize('apex_test_mixed_selection_not_supported_message');
-        yield* Effect.sync(() => {
-          gatheredTests.forEach(test => run.errored(test, new vscode.TestMessage(message)));
-          void vscode.window.showErrorMessage(message);
-          run.end();
-        });
-        return;
-      }
+    const totalCount = result.summary.testsRan ?? 0;
+    const command: ProgressAndSuccessCommandKey = messages.apex_test_run_text;
+    const executionName = hasSuite
+      ? nls.localize('apex_test_suite_run_text')
+      : hasClass
+        ? nls.localize('apex_test_class_run_text')
+        : nls.localize('apex_test_run_text');
+    // Sentinel (run path only): e2e gates run completion on `Ended SFDX: Run Apex Tests`. Uses the
+    // ambient 'Apex Testing' ChannelService (api.v2.services), same channel the run-command files emit to.
+    const channelService = yield* api.v2.services.ChannelService;
+    yield* channelService.appendToChannel(`Ended ${executionName}`);
+    if (totalCount > 0) {
+      yield* showRunOutcomeNotification(command, executionName, result, reportUri, outputFormat);
+    }
+  });
 
-      const inWorkspaceTag = ctx.inWorkspaceTag;
-      const workspaceScopedTests =
-        runScope === 'workspace-first' && isImplicitFullRun && inWorkspaceTag
-          ? gatheredTests.filter(test => test.tags?.includes(inWorkspaceTag))
-          : gatheredTests;
-
-      // Stale profiles: expand all items to methods, keep only those with stale + matching location tag.
-      const staleScopedTests =
-        runScope === 'stale-workspace' || runScope === 'stale-org'
-          ? narrowToStaleMethods(
-              workspaceScopedTests,
-              methodItems,
-              suiteToClasses,
-              runScope === 'stale-workspace' ? 'in-workspace' : 'org-only'
-            )
-          : workspaceScopedTests;
-
-      // Resolve any suite in testsToRun so we have class data (for empty-suite check and expansion).
-      yield* resolveUnloadedSuites(staleScopedTests, ctx);
-
-      // Expand suites to their methods when running all tests (so multiple suites can run via method names).
-      const expandedTests = isImplicitFullRun
-        ? yield* ApexTestTreeService.getClassItems().pipe(
-            Effect.flatMap(classItems => expandSuitesToMethods(staleScopedTests, ctx, suiteToClasses, classItems))
-          )
-        : staleScopedTests;
-
-      // Suite expansion pulls methods from live class items and can reintroduce filter-hidden tests.
-      const nonExcludedTests = filterTestItemsByRequestExclude(expandedTests, request.exclude);
-
-      // Check for empty test suites and surface a clear error.
-      const emptySuiteItems = nonExcludedTests.filter(
-        test => isSuite(test.id) && (suiteToClasses.get(extractSuiteName(test.id) ?? '')?.size ?? 0) === 0
-      );
-      if (emptySuiteItems.length > 0) {
-        const emptySuiteNames = emptySuiteItems.map(test => extractSuiteName(test.id)).filter((n): n is string => !!n);
-        yield* Effect.sync(() => {
-          emptySuiteItems.forEach(suiteItem =>
-            run.errored(suiteItem, new vscode.TestMessage(nls.localize('apex_test_suite_empty_message')))
-          );
-          void vscode.window.showErrorMessage(
-            nls.localize('apex_test_suite_empty_message_notification', emptySuiteNames.join(', '))
-          );
-        });
-      }
-
-      // Drop the empty suites flagged above (no-op when none were found).
-      const finalTests = nonExcludedTests.filter(test => !emptySuiteItems.includes(test));
-
-      if (finalTests.length === 0) {
-        yield* Effect.sync(() => run.end());
-        return;
-      }
-
+  /**
+   * Debug the selected tests by delegating to the replay-debugger commands. Org-only tests cannot be
+   * debugged (errored + notified). No channel sentinel (debug delegates async to the replay-debugger).
+   */
+  const debugTests = Effect.fn('ApexTestExecutionService.debugTests')(function* (
+    ctx: ExecutionContext,
+    testsToRun: vscode.TestItem[],
+    run: vscode.TestRun
+  ) {
+    const orgOnlyTag = ctx.orgOnlyTag;
+    const orgOnlyTests = orgOnlyTag ? testsToRun.filter(test => test.tags?.includes(orgOnlyTag)) : [];
+    if (orgOnlyTests.length > 0) {
+      const errorMessage = nls.localize('apex_test_debug_org_only_warning_message');
       yield* Effect.sync(() => {
-        finalTests.forEach(test => run.started(test));
+        orgOnlyTests.forEach(test => run.errored(test, new vscode.TestMessage(errorMessage)));
+        void vscode.window.showErrorMessage(errorMessage);
       });
+    }
+    const testsToDebug = orgOnlyTag ? testsToRun.filter(test => !test.tags?.includes(orgOnlyTag)) : testsToRun;
+    if (testsToDebug.length === 0) {
+      return;
+    }
 
-      yield* runTestPipeline({ ctx, request, token, isDebug, runScope, isImplicitFullRun, finalTests, run }).pipe(
-        Effect.catchTags({
-          PayloadBuildError: e => erroredAll(run, finalTests, e.message),
-          SuiteNameUnresolvedError: e => erroredAll(run, finalTests, e.message),
-          TestTempFolderError: e => erroredAll(run, finalTests, e.message),
-          TestExecutionError: e => erroredAll(run, finalTests, e.message)
-        }),
-        Effect.ensuring(Effect.sync(() => run.end()))
-      );
+    // Accumulators built by the partition loop and consumed by the batch dispatch. concurrency:1 keeps
+    // className-less method dispatches serviced one session at a time and makes the mutable-collection
+    // writes safe.
+    const classIdsToDebug = new Set<string>();
+    const methodsToDebug = new Map<string, Set<string>>();
+
+    // Dispatch one replay-debugger command; map rejection to the E channel (never the raw value) then
+    // recover in place so the failure never escapes the debug path.
+    const dispatchDebug = (command: string, args: unknown, recover: (err: DebugDispatchError) => void) =>
+      Effect.tryPromise({
+        try: () => vscode.commands.executeCommand(command, args),
+        catch: error => new DebugDispatchError({ message: toUserFriendlyApexTestError(error) })
+      }).pipe(Effect.catchTag('DebugDispatchError', err => Effect.sync(() => recover(err))));
+
+    // Partition selections into class-level and method-level debug; className-less methods and suites are
+    // handled inline (dispatch / not-supported error).
+    yield* Effect.forEach(
+      testsToDebug,
+      test => {
+        if (isMethod(test.id)) {
+          const testName = getTestName(test);
+          const className = extractClassName(test.id);
+          return className
+            ? Effect.sync(() => {
+                const existingMethods = methodsToDebug.get(className) ?? new Set<string>();
+                existingMethods.add(testName);
+                methodsToDebug.set(className, existingMethods);
+              })
+            : dispatchDebug('sf.test.view.debugSingleTest', { name: testName }, err =>
+                run.errored(test, new vscode.TestMessage(nls.localize('apex_test_debug_failed_message', err.message)))
+              );
+        }
+        if (isClass(test.id)) {
+          return Effect.sync(() => void classIdsToDebug.add(getTestName(test)));
+        }
+        if (isSuite(test.id)) {
+          return Effect.sync(() =>
+            run.errored(test, new vscode.TestMessage(nls.localize('apex_test_suite_debug_not_supported_message')))
+          );
+        }
+        return Effect.void;
+      },
+      { concurrency: 1, discard: true }
+    );
+
+    // One batch for every class and method (skipping methods of classes already debugged at class level), so
+    // the replay debugger runs them all, replays one log, and shows one notification for the selection.
+    const classNames = [...classIdsToDebug];
+    const methodNames = [...methodsToDebug]
+      .filter(([className]) => !classIdsToDebug.has(className))
+      .flatMap(([, methods]) => [...methods]);
+    if (classNames.length === 0 && methodNames.length === 0) {
+      return;
+    }
+    // On failure mark every selected test the batch covered errored.
+    yield* dispatchDebug('sf.test.view.debugTests', { classNames, methodNames }, err =>
+      testsToDebug
+        .filter(test => isClass(test.id) || (isMethod(test.id) && extractClassName(test.id) !== undefined))
+        .forEach(test =>
+          run.errored(test, new vscode.TestMessage(nls.localize('apex_test_debug_failed_message', err.message)))
+        )
+    );
+  });
+
+  /**
+   * Cache single class/method selections so Re-Run Last Class/Method surfaces (esp. web, no code lenses).
+   * Detect from the RAW request.include before suite resolution/expansion. Run-profile only (not Debug).
+   * Best-effort: failures are logged then ignored so they never fail the run.
+   */
+  const cacheSingleSelection = Effect.fn('ApexTestExecutionService.cacheSingleSelection')(function* (
+    request: vscode.TestRunRequest,
+    isDebug: boolean
+  ) {
+    const single = request.include?.length === 1 ? request.include[0] : undefined;
+    if (isDebug || !single) {
+      return;
+    }
+    yield* Match.value(single.id).pipe(
+      Match.when(
+        id => isClass(id) || isSuiteClass(id),
+        () => ApexTestRunCacheService.use(service => service.setCachedClassTestParam(getTestName(single)))
+      ),
+      Match.when(isMethod, () =>
+        ApexTestRunCacheService.use(service => service.setCachedMethodTestParam(getTestName(single)))
+      ),
+      Match.orElse(() => Effect.void),
+      Effect.tapError(error => Effect.logWarning('apex test re-run cache set failed', { error })),
+      Effect.ignore
+    );
+  });
+
+  /**
+   * Debug-or-execute branch for the resolved tests, with per-error run.errored mapping and run.end in
+   * ensuring. Named so it carries its own span (vs an inline Effect.gen) for the debug/execute work.
+   */
+  const runTestPipeline = Effect.fn('ApexTestExecutionService.runTestPipeline')(function* ({
+    ctx,
+    request,
+    token,
+    isDebug,
+    runScope,
+    isImplicitFullRun,
+    finalTests,
+    run
+  }: RunTestPipelineParams) {
+    yield* Effect.gen(function* () {
+      yield* Effect.annotateCurrentSpan({
+        trigger: 'testController',
+        isDebug: String(isDebug),
+        testsRan: finalTests.length
+      });
+      if (isDebug) {
+        yield* debugTests(ctx, finalTests, run);
+      } else {
+        const tmpFolder = yield* getTempFolder();
+        const api = yield* (yield* ExtensionProviderService).getServicesApi;
+        const settings = yield* api.v2.services.SettingsService;
+        const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false);
+        const runAllTestsInOrg =
+          runScope === 'all-org' && isImplicitFullRun && (!request.exclude || request.exclude.length === 0);
+        yield* executeTests({
+          outputDir: tmpFolder,
+          codeCoverage,
+          token,
+          run,
+          testsToRun: finalTests,
+          runAllTestsInOrg
+        });
+      }
+    }).pipe(Effect.withSpan('apexTestRun'));
+  });
+
+  /**
+   * Run-profile callback body: gather the requested tests, narrow per run scope (workspace-first /
+   * all-org / stale-*), expand suites, then either debug or execute. Errors from the execution pipeline
+   * are surfaced per test item (run.errored) so the run always ends cleanly.
+   */
+  const runTests = Effect.fn('ApexTestExecutionService.runTests')(function* (
+    ctx: ExecutionContext,
+    request: vscode.TestRunRequest,
+    token: vscode.CancellationToken,
+    isDebug: boolean,
+    runScope: ApexTestRunScope
+  ) {
+    const suiteItems = yield* ApexTestTreeService.use(service => service.getSuiteItems());
+    const methodItems = yield* ApexTestTreeService.use(service => service.getMethodItems());
+    // Live Ref-backed Map: resolveSuiteChildren mutates it in place, so this snapshot stays current.
+    const suiteToClasses = yield* ApexTestTreeService.use(service => service.getSuiteToClasses());
+    const run = yield* Effect.sync(() => ctx.controller.createTestRun(request));
+
+    yield* cacheSingleSelection(request, isDebug);
+
+    const gatheredTests = gatherTests(request, ctx.controller.items, suiteItems);
+
+    // Implicit full run (no explicit selection): restrict to in-workspace tests for the default profiles.
+    const isImplicitFullRun = !request.include?.length;
+
+    // Explicit multi-select of a mix of suites and individual tests/classes silently dropped the suites
+    // downstream (buildTestPayload only builds a suite payload when the selection is suites-only). Reject
+    // the whole run up front instead of executing a partial, confusing subset.
+    if (
+      !isImplicitFullRun &&
+      gatheredTests.some(test => isSuite(test.id)) &&
+      gatheredTests.some(test => !isSuite(test.id))
+    ) {
+      const message = nls.localize('apex_test_mixed_selection_not_supported_message');
+      yield* Effect.sync(() => {
+        gatheredTests.forEach(test => run.errored(test, new vscode.TestMessage(message)));
+        void vscode.window.showErrorMessage(message);
+        run.end();
+      });
+      return;
+    }
+
+    const inWorkspaceTag = ctx.inWorkspaceTag;
+    const workspaceScopedTests =
+      runScope === 'workspace-first' && isImplicitFullRun && inWorkspaceTag
+        ? gatheredTests.filter(test => test.tags?.includes(inWorkspaceTag))
+        : gatheredTests;
+
+    // Stale profiles: expand all items to methods, keep only those with stale + matching location tag.
+    const staleScopedTests =
+      runScope === 'stale-workspace' || runScope === 'stale-org'
+        ? narrowToStaleMethods(
+            workspaceScopedTests,
+            methodItems,
+            suiteToClasses,
+            runScope === 'stale-workspace' ? 'in-workspace' : 'org-only'
+          )
+        : workspaceScopedTests;
+
+    // Resolve any suite in testsToRun so we have class data (for empty-suite check and expansion).
+    yield* resolveUnloadedSuites(staleScopedTests, ctx);
+
+    // Expand suites to their methods when running all tests (so multiple suites can run via method names).
+    const expandedTests = isImplicitFullRun
+      ? yield* ApexTestTreeService.use(service => service.getClassItems()).pipe(
+          Effect.flatMap(classItems => expandSuitesToMethods(staleScopedTests, ctx, suiteToClasses, classItems))
+        )
+      : staleScopedTests;
+
+    // Suite expansion pulls methods from live class items and can reintroduce filter-hidden tests.
+    const nonExcludedTests = filterTestItemsByRequestExclude(expandedTests, request.exclude);
+
+    // Check for empty test suites and surface a clear error.
+    const emptySuiteItems = nonExcludedTests.filter(
+      test => isSuite(test.id) && (suiteToClasses.get(extractSuiteName(test.id) ?? '')?.size ?? 0) === 0
+    );
+    if (emptySuiteItems.length > 0) {
+      const emptySuiteNames = emptySuiteItems.map(test => extractSuiteName(test.id)).filter((n): n is string => !!n);
+      yield* Effect.sync(() => {
+        emptySuiteItems.forEach(suiteItem =>
+          run.errored(suiteItem, new vscode.TestMessage(nls.localize('apex_test_suite_empty_message')))
+        );
+        void vscode.window.showErrorMessage(
+          nls.localize('apex_test_suite_empty_message_notification', emptySuiteNames.join(', '))
+        );
+      });
+    }
+
+    // Drop the empty suites flagged above (no-op when none were found).
+    const finalTests = nonExcludedTests.filter(test => !emptySuiteItems.includes(test));
+
+    if (finalTests.length === 0) {
+      yield* Effect.sync(() => run.end());
+      return;
+    }
+
+    yield* Effect.sync(() => {
+      finalTests.forEach(test => run.started(test));
     });
 
-    return {
-      lastProcessedResultFile,
-      claimResultFile,
-      streamTestRun,
-      updateTestResults,
-      onResultFileCreate,
-      executeTests,
-      debugTests,
-      runTests
-    };
-  })
-}) {}
+    yield* runTestPipeline({ ctx, request, token, isDebug, runScope, isImplicitFullRun, finalTests, run }).pipe(
+      Effect.catchTags({
+        PayloadBuildError: e => erroredAll(run, finalTests, e.message),
+        SuiteNameUnresolvedError: e => erroredAll(run, finalTests, e.message),
+        TestTempFolderError: e => erroredAll(run, finalTests, e.message),
+        TestExecutionError: e => erroredAll(run, finalTests, e.message)
+      }),
+      Effect.ensuring(Effect.sync(() => run.end()))
+    );
+  });
+
+  return {
+    lastProcessedResultFile,
+    claimResultFile,
+    streamTestRun,
+    updateTestResults,
+    onResultFileCreate,
+    executeTests,
+    debugTests,
+    runTests
+  };
+});
+
+export class ApexTestExecutionService extends Context.Service<
+  ApexTestExecutionService,
+  Effect.Success<typeof makeApexTestExecutionService>
+>()('ApexTestExecutionService') {
+  public static readonly layer = Layer.effect(ApexTestExecutionService, makeApexTestExecutionService);
+}
 
 /**
  * Mark every test in the run as errored with the failure message (run-pipeline failure surface).
@@ -714,7 +717,7 @@ const resolveSuiteChildrenBestEffort = Effect.fn('ApexTestExecutionService.resol
   ctx: ExecutionContext,
   test: vscode.TestItem
 ) {
-  yield* ApexTestTreeService.resolveSuiteChildren(toTreeMutationContext(ctx), test).pipe(
+  yield* ApexTestTreeService.use(service => service.resolveSuiteChildren(toTreeMutationContext(ctx), test)).pipe(
     Effect.catchTag('ResolveSuiteChildrenError', error =>
       Effect.logWarning('Failed to resolve suite children (non-fatal)', { error })
     )

@@ -364,7 +364,7 @@ describe('VscodeSoqlBuilderService', () => {
 
     const state = await runWithService(harness.layer, service =>
       Effect.gen(function* () {
-        const stateFiber = yield* service.stateChanges.pipe(Stream.runHead, Effect.fork);
+        const stateFiber = yield* service.stateChanges.pipe(Stream.runHead, Effect.forkChild);
         yield* Effect.sleep(Duration.millis(10));
         harness.emit({ type: MessageType.TEXT_SOQL_CHANGED, payload: statement });
         return Option.getOrThrow(yield* Fiber.join(stateFiber));
@@ -426,7 +426,7 @@ describe('VscodeSoqlBuilderService', () => {
         yield* service.dispatch({ _tag: 'ObjectSelected', objectName: 'Account' });
         yield* service.dispatch({ _tag: 'ObjectSelected', objectName: 'Contact' });
 
-        const stateFiber = yield* service.stateChanges.pipe(Stream.runHead, Effect.fork);
+        const stateFiber = yield* service.stateChanges.pipe(Stream.runHead, Effect.forkChild);
         yield* Effect.sleep(Duration.millis(10));
         harness.emit({
           type: MessageType.SOBJECT_METADATA_RESPONSE,
@@ -450,6 +450,8 @@ describe('VscodeSoqlBuilderService', () => {
     await runWithService(harness.layer, service =>
       Effect.gen(function* () {
         yield* service.dispatch({ _tag: 'RunQueryRequested' });
+        yield* service.dispatch({ _tag: 'RunQueryRequested' });
+        yield* service.dispatch({ _tag: 'QueryPlanRequested' });
         yield* service.dispatch({ _tag: 'QueryPlanRequested' });
 
         const running = yield* service.initialState;
@@ -465,6 +467,9 @@ describe('VscodeSoqlBuilderService', () => {
         expect(completed.isQueryPlanRunning).toBe(false);
       })
     );
+
+    expect(harness.messages.filter(message => message.type === MessageType.RUN_SOQL_QUERY)).toHaveLength(1);
+    expect(harness.messages.filter(message => message.type === MessageType.GET_QUERY_PLAN)).toHaveLength(1);
   });
 
   it('runs the message-listener finalizer when its scoped layer closes', async () => {

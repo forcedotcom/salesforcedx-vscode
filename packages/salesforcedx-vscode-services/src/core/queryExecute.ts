@@ -4,121 +4,96 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
 import { QueryPageSchema } from '@salesforce/apex-node/effect';
 import type { Connection } from '@salesforce/core';
-import { UnknownException } from 'effect/Cause';
-import * as Chunk from 'effect/Chunk';
+import { FieldError, SoqlError, type QueryOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
-import { FieldError, SoqlError } from '../errors/queryErrors';
-import { unknownToErrorCause } from './shared';
+import { unknownToErrorCause } from './shared.js';
 
-export type QueryOptions = {
-  readonly soql: string;
-  readonly tooling?: boolean;
-  readonly scanAll?: boolean;
-  readonly orgId?: string;
-};
-
-export type QueryServiceResult<A, E = never, R = never> = {
-  readonly totalSize: number;
-  readonly records: Stream.Stream<A, E, R>;
-};
-
-const SOQL_ERROR_CODES: ReadonlySet<string> = new Set([
+const ApiFailure = Schema.Struct({
+  message: Schema.String,
+  errorCode: Schema.String,
+  statusCode: Schema.optional(Schema.Number),
+  fields: Schema.String.pipe(Schema.Array, Schema.optional),
+  data: Schema.optional(
+    Schema.Struct({
+      fields: Schema.String.pipe(Schema.Array, Schema.optional),
+      statusCode: Schema.optional(Schema.Number)
+    })
+  )
+});
+const fieldCodes = new Set(['INVALID_FIELD', 'INVALID_FIELD_FOR_INSERT_UPDATE']);
+const soqlCodes = new Set([
   'MALFORMED_QUERY',
   'INVALID_TYPE',
   'INVALID_QUERY_FILTER_OPERATOR',
   'INVALID_SEARCH',
   'INVALID_QUERY_LOCATOR'
 ]);
-
-const FIELD_ERROR_CODES: ReadonlySet<string> = new Set(['INVALID_FIELD', 'INVALID_FIELD_FOR_INSERT_UPDATE']);
-
-/** jsforce / Salesforce REST failure shape used to refine into SoqlError / FieldError. */
-const JsforceApiFailure = Schema.Struct({
-  message: Schema.String,
-  errorCode: Schema.String,
-  statusCode: Schema.optional(Schema.Number),
-  fields: Schema.Array(Schema.String).pipe(Schema.optional),
-  data: Schema.optional(
-    Schema.Struct({
-      message: Schema.optional(Schema.String),
-      errorCode: Schema.optional(Schema.String),
-      statusCode: Schema.optional(Schema.Number),
-      fields: Schema.Array(Schema.String).pipe(Schema.optional)
-    })
-  )
-});
-
-export const refineSoqlError = (soql: string, error: unknown): SoqlError | FieldError | UnknownException => {
-  const decoded = Schema.decodeUnknownOption(JsforceApiFailure)(error);
-  if (Option.isNone(decoded)) {
-    return new UnknownException(error);
-  }
+export const refineSoqlError = (soql: string, error: unknown) => {
+  const decoded = Schema.decodeUnknownOption(ApiFailure)(error);
+  if (Option.isNone(decoded)) return error;
   const failure = decoded.value;
   const fields = failure.fields ?? failure.data?.fields;
-  const statusCode = failure.statusCode ?? failure.data?.statusCode ?? 400;
-  const message = failure.message || unknownToErrorCause(error).message;
-  return FIELD_ERROR_CODES.has(failure.errorCode) && isNotUndefined(fields) && fields.length > 0
-    ? new FieldError({ soql, errorCode: failure.errorCode, statusCode, message, fields })
-    : SOQL_ERROR_CODES.has(failure.errorCode) || FIELD_ERROR_CODES.has(failure.errorCode)
-      ? new SoqlError({ soql, errorCode: failure.errorCode, statusCode, message })
-      : new UnknownException(error);
+  const details = {
+    soql,
+    errorCode: failure.errorCode,
+    statusCode: failure.statusCode ?? failure.data?.statusCode ?? 400,
+    message: failure.message || unknownToErrorCause(error).message
+  };
+  return fieldCodes.has(failure.errorCode) && fields && fields.length > 0
+    ? new FieldError({ ...details, fields })
+    : fieldCodes.has(failure.errorCode) || soqlCodes.has(failure.errorCode)
+      ? new SoqlError(details)
+      : error;
 };
-
-const queryApi = (connection: Connection, tooling: boolean) => (tooling ? connection.tooling : connection);
-
-const fetchPage = <A, I>(
-  connection: Connection,
-  recordSchema: Schema.Schema<A, I, never>,
-  soql: string,
-  tooling: boolean,
-  scanAll: boolean,
-  page: { readonly first: true } | { readonly nextRecordsUrl: string }
-) => {
-  const api = queryApi(connection, tooling);
-  return Effect.tryPromise({
-    try: () => Promise.resolve('first' in page ? api.query(soql, { scanAll }) : api.queryMore(page.nextRecordsUrl)),
-    catch: error => refineSoqlError(soql, error)
-  }).pipe(Effect.flatMap(body => Schema.decodeUnknown(QueryPageSchema(recordSchema))(body)));
-};
-
-const fetchRecordsPage =
-  <A, I>(connection: Connection, recordSchema: Schema.Schema<A, I, never>, soql: string, tooling: boolean) =>
-  (nextRecordsUrl: string) =>
-    fetchPage(connection, recordSchema, soql, tooling, false, { nextRecordsUrl }).pipe(
-      Effect.map((page): readonly [Chunk.Chunk<A>, Option.Option<string>] => [
-        Chunk.fromIterable(page.records),
-        page.done || isUndefined(page.nextRecordsUrl) ? Option.none() : Option.some(page.nextRecordsUrl)
-      ])
-    );
-
-/** Runs against `connection` only. Identity lookup uses this so it does not call `getConnection()`. */
-export const executeQuery = <A, I>(
+/** Runs against the captured SDK Connection; the optional page runner owns lazy query work. */
+export const executeQuery = <
+  S extends Schema.ConstraintDecoder<unknown, never>,
+  GuardError = never,
+  GuardServices = never
+>(
   connection: Connection,
   options: QueryOptions,
-  recordSchema: Schema.Schema<A, I, never>
+  recordSchema: S,
+  runPage: <A, E, R>(page: Effect.Effect<A, E, R>) => Effect.Effect<A, E | GuardError, R | GuardServices> = page => page
 ) => {
-  const soql = options.soql;
-  const tooling = options.tooling ?? false;
-  const scanAll = options.scanAll ?? false;
-  return fetchPage(connection, recordSchema, soql, tooling, scanAll, { first: true }).pipe(
-    Effect.map(firstPage => ({
-      totalSize: firstPage.totalSize,
-      records: Stream.fromIterable(firstPage.records).pipe(
+  const api = options.tooling ? connection.tooling : connection;
+  const fetchPage = (next?: string) =>
+    Effect.tryPromise(() =>
+      Promise.resolve(next ? api.queryMore(next) : api.query(options.soql, { scanAll: options.scanAll ?? false }))
+    ).pipe(
+      Effect.catchTag('UnknownError', error => {
+        const refined = refineSoqlError(options.soql, error.cause);
+        return Effect.fail(Schema.is(SoqlError)(refined) || Schema.is(FieldError)(refined) ? refined : error);
+      }),
+      Effect.flatMap(Schema.decodeUnknownEffect(QueryPageSchema(recordSchema))),
+      runPage
+    );
+  return fetchPage().pipe(
+    Effect.map(first => ({
+      totalSize: first.totalSize,
+      records: Stream.fromIterable(first.records).pipe(
         Stream.concat(
-          firstPage.done || isUndefined(firstPage.nextRecordsUrl)
+          first.done || !first.nextRecordsUrl
             ? Stream.empty
-            : Stream.paginateChunkEffect(
-                firstPage.nextRecordsUrl,
-                fetchRecordsPage(connection, recordSchema, soql, tooling)
+            : Stream.paginate(first.nextRecordsUrl, next =>
+                fetchPage(next).pipe(
+                  Effect.map(
+                    page =>
+                      [
+                        page.records,
+                        !page.done && page.nextRecordsUrl ? Option.some(page.nextRecordsUrl) : Option.none()
+                      ] as const
+                  )
+                )
               )
-        )
+        ),
+        // First-page records may be consumed after query() returns; every later emission is guarded too.
+        Stream.mapEffect(record => runPage(Effect.succeed(record)))
       )
     }))
   );

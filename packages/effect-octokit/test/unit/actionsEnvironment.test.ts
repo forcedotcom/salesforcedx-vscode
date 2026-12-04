@@ -7,6 +7,8 @@
 
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import * as ConfigProvider from 'effect/ConfigProvider';
+import * as Result from 'effect/Result';
 import { actionsEnvironment } from '../../src/actionsEnvironment.js';
 
 const sample = {
@@ -49,32 +51,9 @@ const sample = {
   RUNNER_TOOL_CACHE: '/tmp/tool-cache'
 };
 
-const absent = [
-  'GITHUB_ACTION_PATH',
-  'GITHUB_ACTION_REPOSITORY',
-  'GITHUB_BASE_REF',
-  'GITHUB_HEAD_REF',
-  'GITHUB_REF',
-  'GITHUB_REF_NAME',
-  'GITHUB_REF_PROTECTED',
-  'GITHUB_REF_TYPE',
-  'RUNNER_DEBUG'
-];
-
 const withSample = <A, E>(effect: Effect.Effect<A, E, never>, patch?: Record<string, string>): Promise<A> => {
-  const previous = Object.fromEntries([...Object.keys(sample), ...absent].map(key => [key, process.env[key]]));
-  Object.assign(process.env, sample, patch);
-  absent.forEach(key => delete process.env[key]);
-  return effect.pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        Object.entries(previous).forEach(([key, value]) =>
-          value === undefined ? delete process.env[key] : (process.env[key] = value)
-        );
-      })
-    ),
-    Effect.runPromise
-  );
+  const provider = ConfigProvider.fromEnvRecord({ ...sample, ...patch });
+  return Effect.runPromise(Effect.provide(effect, ConfigProvider.layer(provider)));
 };
 
 describe('actionsEnvironment', () => {
@@ -87,10 +66,44 @@ describe('actionsEnvironment', () => {
     expect(Option.isNone(env.baseRef)).toBe(true);
   });
 
-  it('rejects a repository that is not owner/repo', async () => {
-    const exit = await withSample(actionsEnvironment.pipe(Effect.either), { GITHUB_REPOSITORY: 'nope' });
-    expect(exit._tag === 'Left' && exit.left._op === 'InvalidData' ? exit.left.message : undefined).toContain(
-      'owner/repo'
+  it.each(['nope', '/repo', 'owner/', 'owner/repo/extra', 'owner/repo/'])(
+    'rejects malformed repository %s',
+    async repository => {
+      const exit = await withSample(actionsEnvironment.pipe(Effect.result), { GITHUB_REPOSITORY: repository });
+      expect(
+        Result.isFailure(exit) && exit.failure._tag === 'ConfigError' ? exit.failure.message : undefined
+      ).toContain('owner/repo');
+    }
+  );
+
+  it('rejects a mismatched repository owner', async () => {
+    const result = await withSample(actionsEnvironment.pipe(Effect.result), { GITHUB_REPOSITORY_OWNER: 'other' });
+    expect(Result.isFailure(result) && result.failure._tag).toBe('ConfigError');
+    expect(Result.isFailure(result) && result.failure.message).toContain(
+      'GITHUB_REPOSITORY owner does not match GITHUB_REPOSITORY_OWNER'
     );
+  });
+
+  it('reports missing required variables from the provided environment', async () => {
+    const { GITHUB_ACTOR: _actor, ...missingActor } = sample;
+    const result = await Effect.runPromise(
+      actionsEnvironment.parse(ConfigProvider.fromEnvRecord(missingActor)).pipe(Effect.result)
+    );
+    expect(Result.isFailure(result) && result.failure._tag).toBe('ConfigError');
+    expect(Result.isFailure(result) && result.failure.message).toContain('GITHUB_ACTOR');
+  });
+
+  it('supports parsing with an explicit ConfigProvider override', async () => {
+    const env = await Effect.runPromise(
+      actionsEnvironment.parse(
+        ConfigProvider.fromEnvRecord({
+          ...sample,
+          GITHUB_REPOSITORY: 'octocat/example',
+          GITHUB_REPOSITORY_OWNER: 'octocat'
+        })
+      )
+    );
+    expect(env.owner).toBe('octocat');
+    expect(env.repo).toBe('example');
   });
 });

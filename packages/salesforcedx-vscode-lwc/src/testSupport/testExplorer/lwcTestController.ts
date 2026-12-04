@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
+import * as Console from 'effect/Console';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
@@ -38,7 +39,7 @@ const TEST_FILE_SUFFIX_RE = /\.test\.[jt]s$/;
 
 type ItemKind = 'file' | 'case';
 
-const byLabel = Order.mapInput(Order.string, (item: vscode.TestItem) => item.label);
+const byLabel = Order.mapInput(Order.String, (item: vscode.TestItem) => item.label);
 
 const getFileLabel = (testUri: URI): string => {
   const base = Utils.basename(testUri);
@@ -286,7 +287,7 @@ class LwcTestController {
         run.end();
       }
     } catch (error) {
-      console.error('LWC applyIndexerResults failed:', error);
+      Console.error('LWC applyIndexerResults failed:', error).pipe(Effect.runSync);
     }
   };
 
@@ -321,7 +322,7 @@ class LwcTestController {
         }
       }
     } catch (error) {
-      console.error('LWC test discovery failed:', error);
+      Console.error('LWC test discovery failed:', error).pipe(Effect.runSync);
     }
   };
 
@@ -439,7 +440,7 @@ class LwcTestController {
   };
 
   private runAllAsDirectory = async (): Promise<TestDirectoryInfo | undefined> => {
-    const workspaceFolder = await getRuntime().runPromise(workspace.getTestWorkspaceFolder());
+    const workspaceFolder = await getRuntime().runPromise(workspace.getTestWorkspaceFolder(undefined));
     if (!workspaceFolder) {
       return undefined;
     }
@@ -670,7 +671,7 @@ class LwcTestController {
       if (sourceItem) {
         run.errored(sourceItem, new vscode.TestMessage(message));
       } else {
-        console.error('LWC test run failed:', error);
+        Console.error('LWC test run failed:', error).pipe(Effect.runSync);
       }
     }
   };
@@ -824,7 +825,7 @@ class LwcTestController {
 }
 
 const awaitTaskEnd = (sfTask: SfTask, token: vscode.CancellationToken): Promise<{ exitCode?: number }> =>
-  Effect.async<{ exitCode?: number }>(resume => {
+  Effect.callback<{ exitCode?: number }>(resume => {
     let resolved = false;
     const safeResolve = (result: { exitCode?: number }) => {
       if (!resolved) {
@@ -891,7 +892,7 @@ const delay = (ms: number): Promise<void> => Effect.sleep(Duration.millis(ms)).p
 
 const readJestResultsFile = Effect.fn('readJestResultsFile')(function* (filePath: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  return yield* api.services.FsService.readFile(filePath).pipe(
+  return yield* api.v2.services.FsService.use(service => service.readFile(filePath)).pipe(
     Effect.tapError(error => Effect.logDebug('Failed to read LWC test results JSON:', error))
   );
 });
@@ -902,7 +903,7 @@ const readJestResults = async (filePath: string): Promise<LwcJestTestResults | u
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     return JSON.parse(text) as LwcJestTestResults;
   } catch (error) {
-    console.debug('Failed to read LWC test results JSON:', error);
+    Console.debug('Failed to read LWC test results JSON:', error).pipe(Effect.runSync);
     return undefined;
   }
 };

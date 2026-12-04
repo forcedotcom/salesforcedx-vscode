@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
 import { basename, extname, join, type ParsedPath, parse as parsePath, relative, resolve, sep } from 'node:path';
 import { type FileEvent, FileChangeType } from 'vscode-languageserver';
@@ -135,7 +137,7 @@ export const readJsonSync = async (file: string, fileSystemAccessor: LspFileSyst
     }
     return parseJsoncSync(content);
   } catch (err) {
-    console.log(`onIndexCustomComponents(LOTS): Error reading jsconfig ${file}`, err);
+    Console.log(`onIndexCustomComponents(LOTS): Error reading jsconfig ${file}`, err).pipe(Effect.runSync);
     return {};
   }
 };

@@ -5,7 +5,6 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { TraceFlagEntityId } from '../schemas/salesforceId';
 import type { Connection } from '@salesforce/core';
 import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
@@ -15,8 +14,8 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import { createRecord, deleteRecord, queryRecords, updateRecord } from './records';
-import { DebugLevelId, TraceFlagId } from './schema/salesforceId';
+import { createRecord, deleteRecord, queryRecords, updateRecord } from './records.js';
+import { DebugLevelId, TraceFlagId, type TraceFlagEntityId } from './schema/salesforceId.js';
 import {
   DebugLevelRecordSchema,
   TraceFlagForEntitySchema,
@@ -25,7 +24,7 @@ import {
   type TraceFlagForEntity,
   type TraceFlagLogType,
   type UpdateDebugLevel
-} from './schema/wire/traceFlags';
+} from './schema/wire/traceFlags.js';
 
 const quote = (value: string): string => value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
 
@@ -34,7 +33,7 @@ export const getTraceFlags = Effect.fn('Apex.getTraceFlags')((connection: Connec
     connection,
     operation: 'getTraceFlags',
     soql: 'SELECT Id, LogType, StartDate, ExpirationDate, DebugLevelId, DebugLevel.DeveloperName, TracedEntityId FROM TraceFlag',
-    recordSchema: TraceFlagRecordSchema,
+    record: TraceFlagRecordSchema,
     tooling: true
   })
 );
@@ -51,7 +50,7 @@ export const getTraceFlagForEntity = Effect.fn('Apex.getTraceFlagForEntity')(
       connection,
       operation: 'getTraceFlagForEntity',
       soql: `SELECT Id, StartDate, ExpirationDate, DebugLevelId, DebugLevel.DeveloperName FROM TraceFlag WHERE LogType='${quote(logType)}' AND TracedEntityId='${quote(entityId)}' ORDER BY ${orderBy} DESC LIMIT 1`,
-      recordSchema: TraceFlagForEntitySchema,
+      record: TraceFlagForEntitySchema,
       tooling: true
     }).pipe(Effect.map(Arr.head))
 );
@@ -61,7 +60,7 @@ export const getDebugLevels = Effect.fn('Apex.getDebugLevels')((connection: Conn
     connection,
     operation: 'getDebugLevels',
     soql: `SELECT ${Object.keys(DebugLevelRecordSchema.fields).join(', ')} FROM DebugLevel`,
-    recordSchema: DebugLevelRecordSchema,
+    record: DebugLevelRecordSchema,
     tooling: true
   })
 );
@@ -71,7 +70,7 @@ export const findDebugLevel = Effect.fn('Apex.findDebugLevel')((connection: Conn
     connection,
     operation: 'findDebugLevel',
     soql: `SELECT Id FROM DebugLevel WHERE DeveloperName = '${quote(developerName)}' LIMIT 1`,
-    recordSchema: Schema.Struct({ Id: DebugLevelId }),
+    record: Schema.Struct({ Id: DebugLevelId }),
     tooling: true
   }).pipe(Effect.map(records => Arr.head(records).pipe(Option.map(record => record.Id))))
 );
@@ -84,7 +83,10 @@ export const createDebugLevel = Effect.fn('Apex.createDebugLevel')(
       type: 'DebugLevel',
       fields: payload,
       idSchema: DebugLevelId
-    }).pipe(Effect.map(record => record.id))
+    }).pipe(
+      Effect.uninterruptible,
+      Effect.map(record => record.id)
+    )
 );
 
 export const updateDebugLevel = Effect.fn('Apex.updateDebugLevel')(
@@ -96,7 +98,7 @@ export const updateDebugLevel = Effect.fn('Apex.updateDebugLevel')(
       recordId: debugLevelId,
       fields: payload,
       idSchema: DebugLevelId
-    })
+    }).pipe(Effect.uninterruptible)
 );
 
 export const deleteDebugLevel = Effect.fn('Apex.deleteDebugLevel')(
@@ -107,7 +109,7 @@ export const deleteDebugLevel = Effect.fn('Apex.deleteDebugLevel')(
       type: 'DebugLevel',
       recordId: debugLevelId,
       idSchema: DebugLevelId
-    })
+    }).pipe(Effect.uninterruptible)
 );
 
 /** Reuses a named level without modifying it; the caller supplies its creation policy. */
@@ -121,11 +123,11 @@ export const getOrCreateDebugLevel = Effect.fn('Apex.getOrCreateDebugLevel')(
 /** Keeps a later expiration, otherwise extends to at least the requested duration from now. */
 export const traceFlagExpirationDate = (
   expirationDate?: string,
-  duration: Duration.DurationInput = Duration.minutes(30)
+  duration: Duration.Input = Duration.minutes(30)
 ): Date => {
-  const minimum = DateTime.unsafeNow().pipe(DateTime.addDuration(duration));
+  const minimum = DateTime.nowUnsafe().pipe(DateTime.addDuration(duration));
   const existing = isNotUndefined(expirationDate) ? Date.parse(expirationDate) : 0;
-  return (existing > DateTime.toEpochMillis(minimum) ? DateTime.unsafeMake(existing) : minimum).pipe(
+  return (existing > DateTime.toEpochMillis(minimum) ? DateTime.makeUnsafe(existing) : minimum).pipe(
     DateTime.toDateUtc
   );
 };
@@ -134,9 +136,10 @@ export const createTraceFlag = Effect.fn('Apex.createTraceFlag')(function* (
   connection: Connection,
   entityId: TraceFlagEntityId,
   debugLevelId: DebugLevelId,
-  duration: Duration.DurationInput = Duration.minutes(30),
+  duration: Duration.Input = Duration.minutes(30),
   logType: TraceFlagLogType = 'DEVELOPER_LOG'
 ) {
+  // Tooling writes cannot abort; retain admission until the SDK promise settles.
   const record = yield* createRecord({
     connection,
     operation: 'createTraceFlag',
@@ -149,7 +152,7 @@ export const createTraceFlag = Effect.fn('Apex.createTraceFlag')(function* (
       ExpirationDate: traceFlagExpirationDate(undefined, duration).toISOString()
     },
     idSchema: TraceFlagId
-  });
+  }).pipe(Effect.uninterruptible);
   return record.id;
 });
 
@@ -174,7 +177,7 @@ export const updateTraceFlag = Effect.fn('Apex.updateTraceFlag')(function* (
       ...(isNotUndefined(options?.debugLevelId) ? { DebugLevelId: options.debugLevelId } : {})
     },
     idSchema: TraceFlagId
-  });
+  }).pipe(Effect.uninterruptible);
 });
 
 export const deleteTraceFlag = Effect.fn('Apex.deleteTraceFlag')((connection: Connection, traceFlagId: TraceFlagId) =>
@@ -184,7 +187,7 @@ export const deleteTraceFlag = Effect.fn('Apex.deleteTraceFlag')((connection: Co
     type: 'TraceFlag',
     recordId: traceFlagId,
     idSchema: TraceFlagId
-  })
+  }).pipe(Effect.uninterruptible)
 );
 
 /** Changes the relationship only, without resetting StartDate or changing category levels. */
@@ -197,12 +200,12 @@ export const changeTraceFlagDebugLevel = Effect.fn('Apex.changeTraceFlagDebugLev
       recordId: traceFlagId,
       fields: { DebugLevelId: debugLevelId },
       idSchema: TraceFlagId
-    })
+    }).pipe(Effect.uninterruptible)
 );
 
 /** Renews an existing flag in place; CLI keeps this policy even for expired flags. */
 export const extendTraceFlag = Effect.fn('Apex.extendTraceFlag')(
-  (connection: Connection, traceFlag: TraceFlagForEntity, duration: Duration.DurationInput = Duration.minutes(30)) =>
+  (connection: Connection, traceFlag: TraceFlagForEntity, duration: Duration.Input = Duration.minutes(30)) =>
     updateTraceFlag(connection, traceFlag.Id, {
       expirationDate: traceFlagExpirationDate(traceFlag.ExpirationDate, duration)
     })
@@ -210,7 +213,7 @@ export const extendTraceFlag = Effect.fn('Apex.extendTraceFlag')(
 
 /** Caller-owned notification runs after each successful write. */
 export type EnsureTraceFlagOptions<E = never, R = never> = {
-  readonly duration?: Duration.DurationInput;
+  readonly duration?: Duration.Input;
   readonly logType?: TraceFlagLogType;
   /** Hosts can refresh after each successful write, including writes preceding a later failure. */
   readonly onMutation?: () => Effect.Effect<void, E, R>;

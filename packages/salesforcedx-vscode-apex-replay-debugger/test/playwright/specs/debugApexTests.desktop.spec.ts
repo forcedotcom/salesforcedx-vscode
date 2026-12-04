@@ -18,11 +18,11 @@ import {
   NOTIFICATION_LIST_ITEM,
   openFileByName,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  startVideoRecording,
   stopDebugSession,
   validateNoCriticalErrors,
   verifyNoTestRunInProgress,
@@ -193,7 +193,7 @@ test.afterEach(async ({ page }) => {
   }
 });
 
-test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page }) => {
+test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page }, testInfo) => {
   test.setTimeout(600_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -275,7 +275,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
     await executeCommandWithCommandPalette(page, metadataNls.project_deploy_start_ignore_conflicts_default_org_text);
     await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
-    await saveScreenshot(page, 'setup.classes-created.png');
   });
 
   await test.step('wait for CodeLens in test class', async () => {
@@ -286,77 +285,81 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
     await expect(indexingComplete).toBeVisible({ timeout: 120_000 });
     const codelens = page.locator('.codelens-decoration a').filter({ hasText: /Run Test|Debug Test/ });
     await expect(codelens.first()).toBeVisible({ timeout: 120_000 });
-    await saveScreenshot(page, 'step.codelens-visible.png');
   });
 
-  await test.step('Debug All Tests via class-level CodeLens', async () => {
-    await openFileByName(page, `${class1Test}.cls`);
-    await clickCodeLens(page, 'Debug All Tests', { timeout: 180_000 });
-    await waitForSuccessNotification(page);
-    await continueDebugSession(page);
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.debug-all-tests.png');
-  });
-
-  await test.step('Debug Test via method-level CodeLens', async () => {
-    await openFileByName(page, `${class2Test}.cls`);
-    await clickCodeLens(page, 'Debug Test', { timeout: 180_000 });
-    await waitForSuccessNotification(page);
-    await continueDebugSession(page);
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.debug-single-test.png');
-  });
-
-  await test.step('Debug class via Test Explorer', async () => {
-    await executeCommandWithCommandPalette(page, 'Testing: Focus on Test Explorer View');
-    // Refresh rebuilds the tree async; wait for rebuild then expand parents so class rows render
-    await refreshTestsAndWaitForRebuild(page);
-    await expandNamespaceAndPackage(page);
-    await debugTestFromTreeItem(page, new RegExp(class1Test, 'i'));
-    await waitForSuccessNotification(page);
-    await continueDebugSession(page);
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.debug-test-explorer-class.png');
-  });
-
-  await test.step('Debug method via Test Explorer', async () => {
-    await executeCommandWithCommandPalette(page, 'Testing: Focus on Test Explorer View');
-    await expandNamespaceAndPackage(page);
-    // Expand the class node to reveal its method, then debug the method row
-    await expandTreeRow(page, class2Test);
-    const methodItem = page.getByRole('treeitem', { name: /validateSayHelloTwo/i });
-    await methodItem.waitFor({ state: 'visible', timeout: 30_000 });
-    await debugTestFromTreeItem(page, /validateSayHelloTwo/i);
-    await waitForSuccessNotification(page);
-    await continueDebugSession(page);
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.debug-test-explorer-method.png');
-  });
-
-  await test.step('Debug failing test via CodeLens shows the failure notification', async () => {
-    // Clear the earlier steps' success toasts so the failing run's toast is checked against a clean list
-    await clearAllNotifications(page);
-    await openFileByName(page, `${failingTest}.cls`);
-    await clickCodeLens(page, 'Debug All Tests', { timeout: 180_000 });
-    await expect(
-      page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: FAILURE_NOTIFICATION_PATTERN }).first()
-    ).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: SUCCESS_NOTIFICATION_SUFFIX })).toHaveCount(0);
-    await continueDebugSession(page);
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.debug-failing-test.png');
-  });
-
-  // Desktop-only — see debugAllClassesViaPackageRow.
-  if (!isContainer) {
-    await test.step('Debug all classes via Test Explorer shows one failure notification', async () => {
-      // The package row covers all three test classes: they run as one batch, so the single failing test
-      // must surface as the failure notification with no per-test success toasts alongside it
-      await debugAllClassesViaPackageRow(page, [class1Test, class2Test, failingTest]);
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'debug-apex-tests', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('Debug All Tests via class-level CodeLens', async () => {
+      await openFileByName(page, `${class1Test}.cls`);
+      await clickCodeLens(page, 'Debug All Tests', { timeout: 180_000 });
+      await waitForSuccessNotification(page);
+      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
-      await saveScreenshot(page, 'step.debug-test-explorer-all.png');
     });
-  }
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await test.step('Debug Test via method-level CodeLens', async () => {
+      await openFileByName(page, `${class2Test}.cls`);
+      await clickCodeLens(page, 'Debug Test', { timeout: 180_000 });
+      await waitForSuccessNotification(page);
+      await continueDebugSession(page);
+      await verifyNoTestRunInProgress(page);
+    });
+
+    await test.step('Debug class via Test Explorer', async () => {
+      await executeCommandWithCommandPalette(page, 'Testing: Focus on Test Explorer View');
+      // Refresh rebuilds the tree async; wait for rebuild then expand parents so class rows render
+      await refreshTestsAndWaitForRebuild(page);
+      await expandNamespaceAndPackage(page);
+      await debugTestFromTreeItem(page, new RegExp(class1Test, 'i'));
+      await waitForSuccessNotification(page);
+      await continueDebugSession(page);
+      await verifyNoTestRunInProgress(page);
+    });
+
+    await test.step('Debug method via Test Explorer', async () => {
+      await executeCommandWithCommandPalette(page, 'Testing: Focus on Test Explorer View');
+      await expandNamespaceAndPackage(page);
+      // Expand the class node to reveal its method, then debug the method row
+      await expandTreeRow(page, class2Test);
+      const methodItem = page.getByRole('treeitem', { name: /validateSayHelloTwo/i });
+      await methodItem.waitFor({ state: 'visible', timeout: 30_000 });
+      await debugTestFromTreeItem(page, /validateSayHelloTwo/i);
+      await waitForSuccessNotification(page);
+      await continueDebugSession(page);
+      await verifyNoTestRunInProgress(page);
+    });
+
+    await test.step('Debug failing test via CodeLens shows the failure notification', async () => {
+      // Clear the earlier steps' success toasts so the failing run's toast is checked against a clean list
+      await clearAllNotifications(page);
+      await openFileByName(page, `${failingTest}.cls`);
+      await clickCodeLens(page, 'Debug All Tests', { timeout: 180_000 });
+      await expect(
+        page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: FAILURE_NOTIFICATION_PATTERN }).first()
+      ).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: SUCCESS_NOTIFICATION_SUFFIX })).toHaveCount(
+        0
+      );
+      await continueDebugSession(page);
+      await verifyNoTestRunInProgress(page);
+    });
+
+    // Desktop-only — see debugAllClassesViaPackageRow.
+    if (!isContainer) {
+      await test.step('Debug all classes via Test Explorer shows one failure notification', async () => {
+        // The package row covers all three test classes: they run as one batch, so the single failing test
+        // must surface as the failure notification with no per-test success toasts alongside it
+        await debugAllClassesViaPackageRow(page, [class1Test, class2Test, failingTest]);
+        await verifyNoTestRunInProgress(page);
+      });
+    }
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });

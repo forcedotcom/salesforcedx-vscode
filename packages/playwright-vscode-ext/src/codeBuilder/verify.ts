@@ -18,6 +18,8 @@
  */
 
 import type { Manifest } from './manifest';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -233,7 +235,7 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
 export const assertVerified = (container: string, manifest: Manifest, options: VerifyOptions = {}): void => {
   const result = verifyExtensions(container, manifest, options);
   for (const e of result.entries) {
-    console.log(e.ok ? `OK   ${e.id}@${e.version}` : `FAIL ${e.id}@${e.version}: ${e.reason}`);
+    Console.log(e.ok ? `OK   ${e.id}@${e.version}` : `FAIL ${e.id}@${e.version}: ${e.reason}`).pipe(Effect.runSync);
   }
   if (!result.ok) {
     throw new Error(
@@ -241,5 +243,7 @@ export const assertVerified = (container: string, manifest: Manifest, options: V
     );
   }
 
-  console.log('==> Gate passed: all extensions present exactly once at the expected version and bytes.');
+  Console.log('==> Gate passed: all extensions present exactly once at the expected version and bytes.').pipe(
+    Effect.runSync
+  );
 };

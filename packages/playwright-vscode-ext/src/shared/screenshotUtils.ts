@@ -6,6 +6,8 @@
  */
 
 import { type Page } from '@playwright/test';
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -30,7 +32,7 @@ export const saveScreenshot = async (page: Page, fileName: string, fullPage = fa
 
     return filePath;
   } catch (error) {
-    console.error(`Failed to save screenshot: ${String(error)}`);
+    Console.error(`Failed to save screenshot: ${String(error)}`).pipe(Effect.runSync);
     return '';
   }
 };

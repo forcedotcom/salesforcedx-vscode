@@ -4,6 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { type TestExecutionInfo } from '../types';
@@ -37,7 +39,7 @@ class TestWatcher {
         return sfTask;
       }
     } catch (error) {
-      console.error(error);
+      Console.error(error).pipe(Effect.runSync);
     }
   }
 

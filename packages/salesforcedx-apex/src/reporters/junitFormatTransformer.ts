@@ -6,7 +6,7 @@
  */
 import { Logger } from '@salesforce/core';
 import { Readable, type ReadableOptions } from 'node:stream';
-import { type TestResult } from '../tests/types';
+import { type TestResult } from '../tests/apiTypes';
 import { formatJUnit, formatJUnitProperties, formatJUnitTestCases } from './junitFormatting';
 
 export class JUnitFormatTransformer extends Readable {

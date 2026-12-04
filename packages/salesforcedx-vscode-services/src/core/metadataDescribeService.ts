@@ -8,97 +8,83 @@
 import type { Connection } from '@salesforce/core';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { standardValueSet } from '@salesforce/source-deploy-retrieve';
+import {
+  ChannelService,
+  ConnectionService,
+  TargetOrgRef,
+  FOLDERED_METADATA_TYPES,
+  FilePropertiesByFullName,
+  FilePropertiesSchema,
+  MetadataDescribeError,
+  ListMetadataError,
+  MetadataDescribeService,
+  NoTargetOrgConfiguredError,
+  orgIdFromConnection,
+  type OrgId,
+  type SObjectGlobalDescribeItem
+} from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
 import * as Cache from 'effect/Cache';
-import * as Chunk from 'effect/Chunk';
+import * as Context from 'effect/Context';
+import * as Data from 'effect/Data';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Predicate from 'effect/Predicate';
 import * as S from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { referencesToAffectedSObjects } from '../orgCatalog/orgCatalogKeys';
-import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder';
-import { ChannelService } from '../vscode/channelService';
-import { ExtensionContextService } from '../vscode/extensionContextService';
-import { SettingsService } from '../vscode/settingsService';
-import { ConnectionService } from './connectionService';
-import { getDefaultOrgRef } from './defaultOrgRef';
-import { orgIdFromConnection } from './schemas/authFields';
-import { FilePropertiesByFullName, FilePropertiesSchema } from './schemas/fileProperties';
-import { unknownToErrorCause } from './shared';
+import { referencesToAffectedSObjects } from '../orgCatalog/orgCatalogKeys.js';
+import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder.js';
+import { unknownToErrorCause } from './shared.js';
 
-// These types are returned by describe but cannot be listed reliably through Metadata API list().
 const NON_SUPPORTED_TYPES = new Set(['ContentWorkspace', 'InstalledPackage', 'Profile', 'Scontrol']);
-/** Metadata types listed via a folder argument rather than a flat listMetadata call. */
-export const FOLDERED_METADATA_TYPES = new Set(['Dashboard', 'Document', 'EmailTemplate', 'Report']);
-
 type DescribeSObjectResult = Awaited<ReturnType<Connection['describe']>>;
 type SObjectBatchError = { errorCode: string; message: string };
 type SObjectBatchSubRequest = { method: string; url: string };
 type SObjectBatchRequest = { batchRequests: SObjectBatchSubRequest[] };
 type SObjectBatchSubResponse = { statusCode: number; result: DescribeSObjectResult | SObjectBatchError[] };
 type SObjectBatchResponse = { hasErrors: boolean; results: SObjectBatchSubResponse[] };
-
+class ListMetadataKey extends Data.Class<{ readonly type: string; readonly folder?: string }> {}
 const SOBJECT_CLIENT_ID = 'sfdx-vscode';
 const MAX_SOBJECT_BATCH_SIZE = 25;
 const BATCH_API_CONCURRENCY = 15;
 
-const ListMetadataKeySchema = S.Data(
-  S.Struct({
-    type: S.String,
-    folder: S.optional(S.String)
-  })
-);
+/** Invalidate only caches affected by tracking or hierarchy changes. */
+export class MetadataDescribeInvalidation extends Context.Service<
+  MetadataDescribeInvalidation,
+  {
+    readonly invalidateForTracking: (
+      orgId: OrgId,
+      references: readonly { readonly xmlName: string; readonly fullName: string }[],
+      sObjectOnly?: boolean
+    ) => Effect.Effect<void>;
+    readonly invalidateHierarchy: (orgId: OrgId, xmlName?: string) => Effect.Effect<void>;
+  }
+>()('@salesforce/vscode-services/internal/MetadataDescribeInvalidation') {}
 
-/** Subset of the full SObject global describe result */
-export type SObjectGlobalDescribeItem = { name: string; custom: boolean; queryable: boolean; triggerable: boolean };
-
-export class MetadataDescribeError extends S.TaggedError<MetadataDescribeError>()('MetadataDescribeError', {
-  cause: S.Unknown,
-  function: S.String,
-  objectName: S.optional(S.String),
-  notFound: S.optional(S.Boolean),
-  message: S.String
-}) {}
-
-export class ListMetadataError extends S.TaggedError<ListMetadataError>()('ListMetadataError', {
-  cause: S.Unknown,
-  metadataType: S.String,
-  folder: S.optional(S.String),
-  message: S.String
-}) {}
-
-export class MetadataDescribeService extends Effect.Service<MetadataDescribeService>()('MetadataDescribeService', {
-  accessors: true,
-  dependencies: [
-    ConnectionService.Default,
-    SettingsService.Default,
-    ExtensionContextService.Default,
-    ChannelService.Default,
-    OrgMetadataCatalogRecorder.Default
-  ],
-  effect: Effect.gen(function* () {
+export const MetadataDescribeServiceLayer = Layer.effectContext(
+  Effect.gen(function* () {
     const connectionService = yield* ConnectionService;
+    const defaultOrgRef = yield* TargetOrgRef;
+    const channel = yield* ChannelService;
     const recorder = yield* OrgMetadataCatalogRecorder;
-    const getConnection = (orgId: string) => connectionService.getConnectionForOrg(orgId);
+    const getConnection = (orgId: OrgId) => connectionService.getConnectionForOrg(orgId);
 
-    const resolveOrgId = Effect.fn('MetadataDescribeService.resolveOrgId')(function* (expectedOrgId?: string) {
+    const resolveOrgId = Effect.fn('MetadataDescribeService.resolveOrgId')(function* (expectedOrgId?: OrgId) {
       if (expectedOrgId) {
         yield* connectionService.getConnectionForOrg(expectedOrgId);
         return expectedOrgId;
       }
-      const { orgId } = yield* SubscriptionRef.get(yield* getDefaultOrgRef());
+      const { orgId } = yield* SubscriptionRef.get(defaultOrgRef);
       if (orgId) return orgId;
       const connection = yield* connectionService.getConnection();
       return yield* Option.match(orgIdFromConnection(connection), {
         onNone: () =>
           Effect.fail(
-            new MetadataDescribeError({
-              cause: new Error('No orgId found in connection'),
-              function: 'resolveOrgId',
+            new NoTargetOrgConfiguredError({
               message: 'Failed to resolve metadata operation org: No orgId found in connection'
             })
           ),
@@ -108,9 +94,9 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
 
     /** Resolves the org id for invalidation: the explicit org if given, else the active org, or undefined. */
     const resolveOptionalOrgId = Effect.fn('MetadataDescribeService.resolveOptionalOrgId')(function* (
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
-      const { orgId: activeOrgId } = yield* SubscriptionRef.get(yield* getDefaultOrgRef());
+      const { orgId: activeOrgId } = yield* SubscriptionRef.get(defaultOrgRef);
       return expectedOrgId ?? activeOrgId;
     });
 
@@ -119,7 +105,7 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
     // orgId is passed explicitly for span annotation and connection resolution.
     // ---------------------------------------------------------------------------
 
-    const performDescribe = Effect.fn('MetadataDescribeService.performDescribe')(function* (orgId: string) {
+    const performDescribe = Effect.fn('MetadataDescribeService.performDescribe')(function* (orgId: OrgId) {
       yield* Effect.annotateCurrentSpan({ orgId });
       const conn = yield* getConnection(orgId);
       return yield* Effect.tryPromise({
@@ -138,14 +124,14 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
           describeResult.metadataObjects.filter(obj => !NON_SUPPORTED_TYPES.has(obj.xmlName))
         ),
         Effect.tap(filteredResult =>
-          Effect.flatMap(ChannelService, channel =>
+          Effect.suspend(() =>
             channel.appendToChannel(`Metadata describe call completed. Found ${filteredResult.length} metadata types.`)
           )
         )
       );
     });
 
-    const performListSObjects = Effect.fn('MetadataDescribeService.performListSObjects')(function* (orgId: string) {
+    const performListSObjects = Effect.fn('MetadataDescribeService.performListSObjects')(function* (orgId: OrgId) {
       yield* Effect.annotateCurrentSpan({ orgId });
       const conn = yield* getConnection(orgId);
       return yield* Effect.tryPromise({
@@ -179,7 +165,7 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
      * Key is a plain objectName — org isolation is provided by the per-org cache.
      */
     const performDescribeCustomObject = Effect.fn('MetadataDescribeService.performDescribeCustomObject')(function* (
-      orgId: string,
+      orgId: OrgId,
       objectName: string
     ) {
       yield* Effect.annotateCurrentSpan({ orgId, objectName });
@@ -204,7 +190,7 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
      * orgId is passed for span annotation; type and folder drive the API call.
      */
     const performListMetadata = Effect.fn('MetadataDescribeService.performListMetadata')(function* (
-      orgId: string,
+      orgId: OrgId,
       type: string,
       folder: string | undefined
     ) {
@@ -234,7 +220,7 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
         Effect.map(Arr.ensure),
         Effect.tap(items => Effect.annotateCurrentSpan({ resultCount: items.length })),
         Effect.withSpan('listMetadata (API call)'),
-        Effect.flatMap(arr => S.decodeUnknown(S.Array(FilePropertiesSchema))(arr)),
+        Effect.flatMap(arr => S.decodeUnknownEffect(S.Array(FilePropertiesSchema))(arr)),
         Effect.map(arr => arr.toSorted((a, b) => a.fullName.localeCompare(b.fullName))),
         Effect.map(Arr.dedupeAdjacentWith(FilePropertiesByFullName)),
         Effect.mapError(e => {
@@ -250,8 +236,8 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
     });
 
     const runSObjectBatch = Effect.fn('MetadataDescribeService.runSObjectBatch')(function* (
-      orgId: string,
-      names: string[]
+      orgId: OrgId,
+      names: readonly string[]
     ) {
       const conn = yield* getConnection(orgId);
       const body: SObjectBatchRequest = {
@@ -290,128 +276,128 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
     // lifetime of the extension session (capacity 20 covers normal multi-org use).
     // ---------------------------------------------------------------------------
 
-    const orgCacheRegistry = yield* Cache.makeWith({
-      capacity: 20,
-      timeToLive: Exit.match({
-        onSuccess: () => Duration.infinity,
-        onFailure: () => Duration.zero
-      }),
-      lookup: (orgId: string) =>
+    const orgCacheRegistry = yield* Cache.makeWith(
+      (orgId: OrgId) =>
         Effect.gen(function* () {
-          const describeCache = yield* Cache.makeWith({
+          const describeCache = yield* Cache.makeWith((_key: string) => performDescribe(orgId), {
             capacity: 1,
             timeToLive: Exit.match({
               onSuccess: () => Duration.minutes(30),
               onFailure: () => Duration.zero
-            }),
-            // Singleton cache: one metadata describe result per org.
-            // Fixed key 'describe' — the per-org cache provides isolation.
-            lookup: (_key: string) => performDescribe(orgId)
+            })
           });
 
-          const listSObjectsCache = yield* Cache.makeWith({
+          const listSObjectsCache = yield* Cache.makeWith((_key: string) => performListSObjects(orgId), {
             capacity: 1,
             timeToLive: Exit.match({
               onSuccess: () => Duration.minutes(15),
               onFailure: () => Duration.zero
-            }),
-            // Singleton cache: one global describe result per org.
-            lookup: (_key: string) => performListSObjects(orgId)
+            })
           });
 
-          const sobjectDescribeCache = yield* Cache.makeWith({
-            capacity: 2000,
-            timeToLive: Exit.match({
-              onSuccess: () => Duration.minutes(15),
-              onFailure: () => Duration.zero
-            }),
-            // Key = plain objectName. Org isolation provided by the per-org cache.
-            lookup: (objectName: string) => performDescribeCustomObject(orgId, objectName)
-          });
+          const sobjectDescribeCache = yield* Cache.makeWith(
+            (objectName: string) => performDescribeCustomObject(orgId, objectName),
+            {
+              capacity: 2000,
+              timeToLive: Exit.match({
+                onSuccess: () => Duration.minutes(15),
+                onFailure: () => Duration.zero
+              })
+            }
+          );
 
-          const listMetadataCache = yield* Cache.makeWith({
-            capacity: 500,
-            timeToLive: Exit.match({
-              onSuccess: () => Duration.minutes(5),
-              onFailure: () => Duration.zero
-            }),
-            // Key = struct { type, folder }. Data.struct provides Hash/Equal.
-            lookup: (key: S.Schema.Type<typeof ListMetadataKeySchema>) =>
-              performListMetadata(orgId, key.type, key.folder)
-          });
+          const listMetadataCache = yield* Cache.makeWith(
+            (key: ListMetadataKey) => performListMetadata(orgId, key.type, key.folder),
+            {
+              capacity: 500,
+              timeToLive: Exit.match({
+                onSuccess: () => Duration.minutes(5),
+                onFailure: () => Duration.zero
+              })
+            }
+          );
 
           return { describeCache, listSObjectsCache, sobjectDescribeCache, listMetadataCache };
+        }),
+      {
+        capacity: 20,
+        timeToLive: Exit.match({
+          onSuccess: () => Duration.infinity,
+          onFailure: () => Duration.zero
         })
-    });
+      }
+    );
 
     // ---------------------------------------------------------------------------
     // Public service methods
     // ---------------------------------------------------------------------------
 
     const invalidateDescribe = Effect.fn('MetadataDescribeService.invalidateDescribe')(function* (
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOptionalOrgId(expectedOrgId);
       if (!orgId) return;
-      const { describeCache } = yield* orgCacheRegistry.get(orgId);
-      yield* describeCache.invalidate('describe');
+      const { describeCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      yield* Cache.invalidate(describeCache, 'describe');
     });
 
     const invalidateListMetadata = Effect.fn('MetadataDescribeService.invalidateListMetadata')(function* (
       type: string,
       folder?: string,
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOptionalOrgId(expectedOrgId);
       if (!orgId) return;
-      const { listMetadataCache } = yield* orgCacheRegistry.get(orgId);
-      const key = yield* S.decode(ListMetadataKeySchema)({ type, folder });
-      yield* listMetadataCache.invalidate(key);
+      const { listMetadataCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      const key = new ListMetadataKey({ type, folder });
+      yield* Cache.invalidate(listMetadataCache, key);
     });
 
     const invalidateAllListMetadata = Effect.fn('MetadataDescribeService.invalidateAllListMetadata')(function* (
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOptionalOrgId(expectedOrgId);
       if (!orgId) return;
-      const { listMetadataCache } = yield* orgCacheRegistry.get(orgId);
-      yield* listMetadataCache.invalidateAll;
+      const { listMetadataCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      yield* Cache.invalidateAll(listMetadataCache);
     });
 
     const invalidateSObjectDescribe = Effect.fn('MetadataDescribeService.invalidateSObjectDescribe')(function* (
       objectName: string,
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOptionalOrgId(expectedOrgId);
       if (!orgId) return;
-      const { sobjectDescribeCache } = yield* orgCacheRegistry.get(orgId);
-      yield* sobjectDescribeCache.invalidate(objectName);
+      const { sobjectDescribeCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      yield* Cache.invalidate(sobjectDescribeCache, objectName);
     });
 
     const invalidateSObjectDescribes = Effect.fn('MetadataDescribeService.invalidateSObjectDescribes')(function* (
       objectNames?: readonly string[],
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOptionalOrgId(expectedOrgId);
       if (!orgId) return;
-      const { sobjectDescribeCache } = yield* orgCacheRegistry.get(orgId);
+      const { sobjectDescribeCache } = yield* Cache.get(orgCacheRegistry, orgId);
       yield* objectNames
-        ? Effect.forEach(objectNames, objectName => sobjectDescribeCache.invalidate(objectName), { discard: true })
-        : sobjectDescribeCache.invalidateAll;
+        ? Effect.forEach(objectNames, objectName => Cache.invalidate(sobjectDescribeCache, objectName), {
+            discard: true
+          })
+        : Cache.invalidateAll(sobjectDescribeCache);
     });
 
     const invalidateListSObjects = Effect.fn('MetadataDescribeService.invalidateListSObjects')(function* (
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOptionalOrgId(expectedOrgId);
       if (!orgId) return;
-      const { listSObjectsCache } = yield* orgCacheRegistry.get(orgId);
-      yield* listSObjectsCache.invalidate('global');
+      const { listSObjectsCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      yield* Cache.invalidate(listSObjectsCache, 'global');
     });
 
     /** Invalidates listMetadata and SObject describe caches for the metadata types/objects affected by a set of changes. */
     const invalidateForMetadataChanges = Effect.fn('MetadataDescribeService.invalidateForMetadataChanges')(function* (
-      orgId: string,
+      orgId: OrgId,
       references: readonly { readonly xmlName: string; readonly fullName: string }[]
     ) {
       const affectedTypes = new Set(references.map(reference => reference.xmlName));
@@ -430,31 +416,31 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
       }
     });
 
-    const describe = Effect.fn('MetadataDescribeService.describe')(function* (expectedOrgId?: string) {
+    const describe = Effect.fn('MetadataDescribeService.describe')(function* (expectedOrgId?: OrgId) {
       const orgId = yield* resolveOrgId(expectedOrgId);
-      const { describeCache } = yield* orgCacheRegistry.get(orgId);
-      return yield* describeCache
-        .get('describe')
-        .pipe(Effect.tap(result => recorder.recordMetadataTypes(orgId, result)));
+      const { describeCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      return yield* Cache.get(describeCache, 'describe').pipe(
+        Effect.tap(result => recorder.recordMetadataTypes(orgId, result))
+      );
     });
 
-    const listSObjects = Effect.fn('MetadataDescribeService.listSObjects')(function* (expectedOrgId?: string) {
+    const listSObjects = Effect.fn('MetadataDescribeService.listSObjects')(function* (expectedOrgId?: OrgId) {
       const orgId = yield* resolveOrgId(expectedOrgId);
-      const { listSObjectsCache } = yield* orgCacheRegistry.get(orgId);
-      return yield* listSObjectsCache
-        .get('global')
-        .pipe(Effect.tap(result => recorder.recordSObjectList(orgId, result)));
+      const { listSObjectsCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      return yield* Cache.get(listSObjectsCache, 'global').pipe(
+        Effect.tap(result => recorder.recordSObjectList(orgId, result))
+      );
     });
 
     const describeCustomObject = Effect.fn('MetadataDescribeService.describeCustomObject')(function* (
       objectName: string,
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOrgId(expectedOrgId);
-      const { sobjectDescribeCache } = yield* orgCacheRegistry.get(orgId);
-      return yield* sobjectDescribeCache
-        .get(objectName)
-        .pipe(Effect.tap(result => recorder.recordSObjectDescription(orgId, result)));
+      const { sobjectDescribeCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      return yield* Cache.get(sobjectDescribeCache, objectName).pipe(
+        Effect.tap(result => recorder.recordSObjectDescription(orgId, result))
+      );
     });
 
     /**
@@ -467,17 +453,17 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
      */
     const describeCustomObjects = Effect.fn('MetadataDescribeService.describeCustomObjects')(function* (
       objectNames: string[],
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOrgId(expectedOrgId);
-      const { sobjectDescribeCache } = yield* orgCacheRegistry.get(orgId);
+      const { sobjectDescribeCache } = yield* Cache.get(orgCacheRegistry, orgId);
 
       yield* Effect.annotateCurrentSpan({ objectCount: objectNames.length, orgId });
 
       // Check which names are already in the cache (concurrent synchronous map lookups).
       // On a warm cache (second run in same session) all 1367 names hit → zero batch API calls.
       const cacheChecks = yield* Effect.all(
-        objectNames.map(name => sobjectDescribeCache.getOptionComplete(name).pipe(Effect.map(opt => ({ name, opt })))),
+        objectNames.map(name => Cache.getSuccess(sobjectDescribeCache, name).pipe(Effect.map(opt => ({ name, opt })))),
         { concurrency: 'unbounded' }
       );
 
@@ -500,14 +486,14 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
         Stream.grouped(MAX_SOBJECT_BATCH_SIZE),
         Stream.mapEffect(
           batch => {
-            const names = Chunk.toArray(batch);
+            const names = batch;
             return runSObjectBatch(orgId, names).pipe(
               Effect.map(results =>
                 results.flatMap((sr, i) => (Array.isArray(sr.result) ? [] : [{ name: names[i], result: sr.result }]))
               ),
               Effect.tap(pairs =>
                 Effect.all(
-                  pairs.map(({ name, result }) => sobjectDescribeCache.set(name, result)),
+                  pairs.map(({ name, result }) => Cache.set(sobjectDescribeCache, name, result)),
                   { concurrency: 'unbounded' }
                 )
               ),
@@ -516,7 +502,7 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
           },
           { concurrency: BATCH_API_CONCURRENCY }
         ),
-        Stream.flattenIterables
+        Stream.flattenIterable
       );
 
       return Stream.concat(Stream.fromIterable(hits), missStream).pipe(
@@ -527,20 +513,20 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
     const listMetadata = Effect.fn('MetadataDescribeService.listMetadata')(function* (
       type: string,
       folder?: string,
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOrgId(expectedOrgId);
-      const { listMetadataCache } = yield* orgCacheRegistry.get(orgId);
-      const key = yield* S.decode(ListMetadataKeySchema)({ type, folder });
-      return yield* listMetadataCache
-        .get(key)
-        .pipe(Effect.tap(result => recorder.recordMetadataListing(orgId, type, folder, result)));
+      const { listMetadataCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      const key = new ListMetadataKey({ type, folder });
+      return yield* Cache.get(listMetadataCache, key).pipe(
+        Effect.tap(result => recorder.recordMetadataListing(orgId, type, folder, result))
+      );
     });
 
     /** Lists folders containing a metadata type, combining Classic and Lightning email folders. */
     const listMetadataFolders = Effect.fn('MetadataDescribeService.listMetadataFolders')(function* (
       type: string,
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOrgId(expectedOrgId);
       return yield* Effect.forEach(
@@ -553,64 +539,47 @@ export class MetadataDescribeService extends Effect.Service<MetadataDescribeServ
     const listMetadataCached = Effect.fn('MetadataDescribeService.listMetadataCached')(function* (
       type: string,
       folder?: string,
-      expectedOrgId?: string
+      expectedOrgId?: OrgId
     ) {
       const orgId = yield* resolveOrgId(expectedOrgId);
-      const { listMetadataCache } = yield* orgCacheRegistry.get(orgId);
-      const key = yield* S.decode(ListMetadataKeySchema)({ type, folder });
-      return yield* listMetadataCache.getOptionComplete(key);
+      const { listMetadataCache } = yield* Cache.get(orgCacheRegistry, orgId);
+      const key = new ListMetadataKey({ type, folder });
+      return yield* Cache.getSuccess(listMetadataCache, key);
     });
 
-    return {
-      /** Clears the cached Metadata API describe result for the current org. */
+    return Context.make(MetadataDescribeService, {
       invalidateDescribe,
-      /** Clears all cached listMetadata entries for the current org. */
       invalidateAllListMetadata,
-      /** Clears a single cached listMetadata entry (by type+folder) for the current org. */
       invalidateListMetadata,
-      /** Clears a single cached SObject describe entry (by name) for the current org. */
       invalidateSObjectDescribe,
-      /** Clears selected or all cached SObject describe entries for the current org. */
       invalidateSObjectDescribes,
-      /** Clears the cached global SObject listing for the current org. */
       invalidateListSObjects,
-      /** Clears listMetadata and SObject describe caches for the types/objects affected by a set of changes. */
       invalidateForMetadataChanges,
-      /**
-       * Performs a Metadata API describe and returns the result.
-       */
       describe,
-      /**
-       * Calls the Metadata API list method for a given type and optional folder.
-       * Results are cached per-org by type+folder key (TTL 5 min).
-       */
       listMetadata,
-      /** Lists and deduplicates folders for a foldered metadata type using the per-type listMetadata caches. */
       listMetadataFolders,
-      /**
-       * Peeks at the cached listMetadata result for a given type and optional folder
-       * without triggering a fetch. Returns Option.none() if not in cache.
-       */
       listMetadataCached,
-      /**
-       * Returns the list of all SObjects in the org with name and custom flag.
-       * Uses GET /services/data/v{version}/sobjects/
-       */
       listSObjects,
-      /**
-       * Describes a single SObject by name.
-       * Uses GET /services/data/v{version}/sobjects/{objectName}/describe
-       */
       describeCustomObject,
-      /**
-       * Describes multiple SObjects via the composite/batch API (25 per batch,
-       * up to 15 batches in flight). Populates the per-org sobject cache as a
-       * side-effect. Returns an Effect<Stream> — yield* once to get the Stream,
-       * then consume it.
-       */
       describeCustomObjects
-    };
+    }).pipe(
+      Context.add(MetadataDescribeInvalidation, {
+        invalidateForTracking: (orgId, references, sObjectOnly = false) =>
+          sObjectOnly
+            ? invalidateSObjectDescribes([...referencesToAffectedSObjects(references)], orgId)
+            : invalidateForMetadataChanges(orgId, references),
+        invalidateHierarchy: Effect.fn('MetadataDescribeService.invalidateHierarchy')(function* (
+          orgId: OrgId,
+          xmlName?: string
+        ) {
+          if (!xmlName) return yield* invalidateDescribe(orgId);
+          return yield* FOLDERED_METADATA_TYPES.has(xmlName)
+            ? invalidateAllListMetadata(orgId)
+            : invalidateListMetadata(xmlName, undefined, orgId);
+        })
+      })
+    );
   })
-}) {}
+);
 const isSObjectNotFound = (cause: unknown): boolean =>
   Predicate.isError(cause) && /does not exist|not found|invalid type|resource.*not.*found/i.test(cause.message);

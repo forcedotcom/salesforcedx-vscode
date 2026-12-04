@@ -51,6 +51,7 @@ import { packageJsonRequireRootInstall } from './packageJsonRequireRootInstall';
 import { packageJsonSalesforceDepVersions } from './packageJsonSalesforceDepVersions';
 import { packageJsonViewRefs } from './packageJsonViewRefs';
 import { preferEffectArrayEnsure } from './preferEffectArrayEnsure';
+import { preferEffectStringTrim } from './preferEffectStringTrim';
 import { queryBuilderHtmlI18nKeys } from './queryBuilderHtmlI18nKeys';
 import { requireEffectFnSpanName } from './requireEffectFnSpanName';
 import { vscodeignoreContributesConflict } from './vscodeignoreContributesConflict';
@@ -92,6 +93,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'no-standalone-pipeable-value': noStandalonePipeableValue,
     'no-unused-i18n-messages': noUnusedI18nMessages,
     'prefer-effect-array-ensure': preferEffectArrayEnsure,
+    'prefer-effect-string-trim': preferEffectStringTrim,
     'query-builder-html-i18n-keys': queryBuilderHtmlI18nKeys,
     'no-vscode-message-literals': noVscodeMessageLiterals,
     'no-vscode-progress-title-literals': noVscodeProgressTitleLiterals,

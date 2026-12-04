@@ -33,6 +33,7 @@
     "globalTimers",
     "globalDateInEffect",
     "globalDate",
-    "processEnv"
+    "processEnv",
+    "globalConsole"
   ]
 }

@@ -68,6 +68,7 @@ node_modules/
 jspm_packages/
 /.vscode/selected-extensions/
 /.vscode/selected-extensions-*/
+/.vscode/soql-lit-migration-extensions/
 
 # Optional npm cache directory
 .npm
@@ -168,3 +169,6 @@ graphify-out/
 .claude/auto-build-wi.lock
 .claude/backlog-grooming-*.md
 .fastcontext/
+
+# OpenCode session goal metadata
+/.opencode/goals/

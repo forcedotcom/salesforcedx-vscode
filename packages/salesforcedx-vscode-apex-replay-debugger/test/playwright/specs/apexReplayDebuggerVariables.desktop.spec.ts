@@ -6,7 +6,6 @@
  */
 import { expect } from '@playwright/test';
 import {
-  createAndOpenApexScript,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
@@ -17,15 +16,16 @@ import {
   focusMonacoInput,
   getCallStackRows,
   getVariableRow,
+  openAnonymousApexScript,
   openFileByName,
   openVariablesView,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   showRunAndDebugView,
+  startVideoRecording,
   stopDebugSession,
   validateNoCriticalErrors,
   waitForOutputChannelText,
@@ -69,13 +69,12 @@ test.afterEach(async ({ page }) => {
 
 test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no [object Object])', async ({
   page
-}) => {
+}, testInfo) => {
   test.setTimeout(600_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
   const className = isContainer ? `NestedRelExample_${Date.now().toString(36)}` : 'NestedRelExample';
-  const scriptName = isContainer ? `RunNested_${Date.now().toString(36)}` : 'RunNested';
 
   await test.step('setup with NestedRelExample', async () => {
     if (!isContainer) {
@@ -91,15 +90,13 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
     );
     await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
-    await saveScreenshot(page, 'setup.class-deployed.png');
   });
 
   // "Launch Apex Replay Debugger with Selected File" on a `.apex` script execs the anon apex with an
   // explicit Apex_code=Finest debugging header (full VARIABLE_ASSIGNMENT detail), writes the log, and
   // launches replay in one command — no trace flag or debug-level setup in the org needed.
   await test.step('create an anon script that invokes the class .build()', async () => {
-    await createAndOpenApexScript(page, { name: scriptName, content: `${className}.build();` });
-    await saveScreenshot(page, 'setup.run-script-open.png');
+    await openAnonymousApexScript(page, `${className}.build();`);
   });
 
   await test.step('set breakpoint on the System.debug line in the class', async () => {
@@ -120,53 +117,60 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
     await expect(breakpointGlyph.first()).toBeVisible({ timeout: 15_000 });
   });
 
-  await test.step('launch replay via the anon script and pause at the breakpoint', async () => {
-    await openFileByName(page, `${scriptName}.apex`);
-    await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
-    // Replay pauses on entry first (debug toolbar appears)
-    await expect(page.locator('.debug-toolbar')).toBeVisible({ timeout: 60_000 });
-    // Continue (F5) to run to the breakpoint on the System.debug line where `c` is assigned
-    await page.keyboard.press('F5');
-    // Confirm we paused in the class (not entry) via the call stack frame
-    await showRunAndDebugView(page);
-    const stackFrame = getCallStackRows(page).filter({ hasText: new RegExp(className) });
-    await expect(stackFrame.first()).toBeVisible({ timeout: 30_000 });
-    await saveScreenshot(page, 'step.replay-paused.png');
-  });
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'nested-variables', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('launch replay via the anon script and pause at the breakpoint', async () => {
+      await openFileByName(page, 'anonymous.apex');
+      await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
+      // Replay pauses on entry first (debug toolbar appears)
+      await expect(page.locator('.debug-toolbar')).toBeVisible({ timeout: 60_000 });
+      // Continue (F5) to run to the breakpoint on the System.debug line where `c` is assigned
+      await page.keyboard.press('F5');
+      // Confirm we paused in the class (not entry) via the call stack frame
+      await showRunAndDebugView(page);
+      const stackFrame = getCallStackRows(page).filter({ hasText: new RegExp(className) });
+      await expect(stackFrame.first()).toBeVisible({ timeout: 30_000 });
+    });
 
-  await test.step('assert nested local expands and renders no [object Object]', async () => {
-    const variablesView = await openVariablesView(page);
-    await expandAllVariableScopes(variablesView);
+    await test.step('assert nested local expands and renders no [object Object]', async () => {
+      const variablesView = await openVariablesView(page);
+      await expandAllVariableScopes(variablesView);
 
-    // The Contact local `c` carries the nested Account relationship.
-    const nestedRow = getVariableRow(variablesView, page, 'c');
-    await expect(nestedRow).toBeVisible({ timeout: 30_000 });
-    // This is the symptom this test exists to catch.
-    await expect(nestedRow).not.toContainText('[object Object]');
+      // The Contact local `c` carries the nested Account relationship.
+      const nestedRow = getVariableRow(variablesView, page, 'c');
+      await expect(nestedRow).toBeVisible({ timeout: 30_000 });
+      // This is the symptom this test exists to catch.
+      await expect(nestedRow).not.toContainText('[object Object]');
 
-    const twistie = nestedRow.locator('.monaco-tl-twistie');
-    await expect(twistie).toBeVisible({ timeout: 10_000 });
+      const twistie = nestedRow.locator('.monaco-tl-twistie');
+      await expect(twistie).toBeVisible({ timeout: 10_000 });
 
-    // Expand `c` and confirm a child property row (LastName/Account) becomes visible.
-    await expandNestedVariable(page, variablesView, nestedRow, /LastName|Account/);
+      // Expand `c` and confirm a child property row (LastName/Account) becomes visible.
+      await expandNestedVariable(page, variablesView, nestedRow, /LastName|Account/);
 
-    await expect(variablesView.locator('.monaco-list-row', { hasText: '[object Object]' })).toHaveCount(0);
-    await saveScreenshot(page, 'step.nested-variables-expanded.png');
-  });
+      await expect(variablesView.locator('.monaco-list-row', { hasText: '[object Object]' })).toHaveCount(0);
+    });
 
-  await test.step('continue and end debug session', async () => {
-    if (isContainer) {
-      // Click editor area to dismiss search-bar hover that can cover debug toolbar and block F5.
-      // eslint-disable-next-line playwright/no-force-option -- clicking through the covering hover is the point
-      await page.locator(`${WORKBENCH} .editor-instance .view-lines`).first().click({ force: true });
-    } else {
-      // Focus the editor input so a search-bar hover cannot take F5
-      await focusMonacoInput(page.locator(`${WORKBENCH} .editor-instance .monaco-editor`).first());
-    }
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('F5');
-    await expect(page.locator('.debug-toolbar')).not.toBeVisible({ timeout: 45_000 });
-  });
+    await test.step('continue and end debug session', async () => {
+      if (isContainer) {
+        // Click editor area to dismiss search-bar hover that can cover debug toolbar and block F5.
+        // eslint-disable-next-line playwright/no-force-option -- clicking through the covering hover is the point
+        await page.locator(`${WORKBENCH} .editor-instance .view-lines`).first().click({ force: true });
+      } else {
+        // Focus the editor input so a search-bar hover cannot take F5
+        await focusMonacoInput(page.locator(`${WORKBENCH} .editor-instance .monaco-editor`).first());
+      }
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('F5');
+      await expect(page.locator('.debug-toolbar')).not.toBeVisible({ timeout: 45_000 });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });

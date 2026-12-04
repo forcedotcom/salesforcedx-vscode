@@ -7,8 +7,8 @@
 import type { ApexExecuteOptions, ExecuteAnonymousResponse } from './types';
 import type { Connection } from '@salesforce/core';
 import * as Effect from 'effect/Effect';
-import * as Either from 'effect/Either';
 import * as Match from 'effect/Match';
+import * as Result from 'effect/Result';
 import { executeAnonymous } from '../effect';
 import { elapsedTime } from '../utils/elapsedTime';
 
@@ -18,10 +18,10 @@ export class ExecuteService {
 
   @elapsedTime()
   public async executeAnonymous(options: ApexExecuteOptions): Promise<ExecuteAnonymousResponse> {
-    const execution = await executeAnonymous(this.connection, options).pipe(Effect.either, Effect.runPromise);
+    const execution = await executeAnonymous(this.connection, options).pipe(Effect.result, Effect.runPromise);
     // Unwrap typed failures outside the Effect runtime so CLI errors do not acquire a FiberFailure prefix.
-    if (Either.isLeft(execution)) {
-      return Match.value(execution.left).pipe(
+    if (Result.isFailure(execution)) {
+      return Match.value(execution.failure).pipe(
         Match.tag('ApexCompileError', error => ({
           compiled: false,
           success: false,
@@ -52,7 +52,7 @@ export class ExecuteService {
         })
       );
     }
-    const result = execution.right;
+    const result = execution.success;
     return {
       compiled: result.compiled,
       success: result.success,

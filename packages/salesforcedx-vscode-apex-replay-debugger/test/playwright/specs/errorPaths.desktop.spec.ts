@@ -15,11 +15,11 @@ import {
   NOTIFICATION_LIST_ITEM,
   openFileByName,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  startVideoRecording,
   validateNoCriticalErrors,
   waitForNotification,
   waitForOutputChannelText
@@ -39,7 +39,9 @@ test.beforeEach(async ({ page }) => {
 
 // ── Spec 1: Unsupported file type ─────────────────────────────────────────────
 
-test('Launch Apex Replay Debugger with Selected File: shows error for unsupported file type', async ({ page }) => {
+test('Launch Apex Replay Debugger with Selected File: shows error for unsupported file type', async ({
+  page
+}, testInfo) => {
   test.setTimeout(300_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -56,26 +58,33 @@ test('Launch Apex Replay Debugger with Selected File: shows error for unsupporte
     await openFileByName(page, 'sfdx-project.json');
     const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="sfdx-project.json"]`);
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
-    await saveScreenshot(page, 'setup.unsupported-file-open.png');
   });
 
-  await test.step('run "Launch Apex Replay Debugger with Selected File" — must show unsupported-file error', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'unsupported-file', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('run "Launch Apex Replay Debugger with Selected File" — must show unsupported-file error', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
 
-    const errorNotification = page
-      .locator(NOTIFICATION_LIST_ITEM)
-      .filter({ hasText: /You can only run this command with Anonymous Apex files/ })
-      .first();
-    await expect(errorNotification).toBeVisible({ timeout: 15_000 });
-    await saveScreenshot(page, 'step.unsupported-file-error.png');
-  });
+      const errorNotification = page
+        .locator(NOTIFICATION_LIST_ITEM)
+        .filter({ hasText: /You can only run this command with Anonymous Apex files/ })
+        .first();
+      await expect(errorNotification).toBeVisible({ timeout: 15_000 });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });
 
 // ── Spec 2: No enabled checkpoints ───────────────────────────────────────────
 
-test('Update Checkpoints in Org: shows warning when no checkpoints are enabled', async ({ page }) => {
+test('Update Checkpoints in Org: shows warning when no checkpoints are enabled', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -88,13 +97,21 @@ test('Update Checkpoints in Org: shows warning when no checkpoints are enabled',
     await ensureOutputPanelOpen(page);
   });
 
-  await test.step('run "Update Checkpoints in Org" with no checkpoints — must show warning notification', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.sf_update_checkpoints_in_org as string);
-    await waitForNotification(page, /You don't have any checkpoints enabled/, { timeout: 30_000 });
-    await saveScreenshot(page, 'step.no-enabled-checkpoints-warning.png');
-  });
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'no-checkpoints', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('run "Update Checkpoints in Org" with no checkpoints — must show warning notification', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.sf_update_checkpoints_in_org as string);
+      await waitForNotification(page, /You don't have any checkpoints enabled/, { timeout: 30_000 });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });
 
 // ── Spec 3: Checkpoint limit exceeded ────────────────────────────────────────
@@ -109,7 +126,7 @@ const accountServiceContent = (className: string) =>
     '}'
   ].join('\n');
 
-test('Update Checkpoints in Org: shows error when more than 5 checkpoints are enabled', async ({ page }) => {
+test('Update Checkpoints in Org: shows error when more than 5 checkpoints are enabled', async ({ page }, testInfo) => {
   test.setTimeout(600_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -142,44 +159,50 @@ test('Update Checkpoints in Org: shows error when more than 5 checkpoints are en
     );
     await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
-    await saveScreenshot(page, 'setup.classes-deployed.png');
   });
 
-  await test.step('toggle one checkpoint in each of the 6 classes', async () => {
-    for (const className of classNames) {
-      await openFileByName(page, `${className}.cls`);
-      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
-      await editor.waitFor({ state: 'visible', timeout: 15_000 });
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'checkpoint-limit', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('toggle one checkpoint in each of the 6 classes', async () => {
+      for (const className of classNames) {
+        await openFileByName(page, `${className}.cls`);
+        const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
+        await editor.waitFor({ state: 'visible', timeout: 15_000 });
 
-      // Click the `return acct;` line then toggle checkpoint
-      const returnLine = editor.locator('.view-line').filter({ hasText: 'return acct;' }).first();
-      await expect(returnLine).toBeVisible({ timeout: 15_000 });
-      await returnLine.click();
+        // Click the `return acct;` line then toggle checkpoint
+        const returnLine = editor.locator('.view-line').filter({ hasText: 'return acct;' }).first();
+        await expect(returnLine).toBeVisible({ timeout: 15_000 });
+        await returnLine.click();
 
-      await executeCommandWithCommandPalette(page, packageNls.sf_toggle_checkpoint as string, undefined, {
-        preserveSelection: true
-      });
+        await executeCommandWithCommandPalette(page, packageNls.sf_toggle_checkpoint as string, undefined, {
+          preserveSelection: true
+        });
 
-      const checkpointGlyph = page.locator('div.codicon-debug-breakpoint-conditional');
-      await expect(checkpointGlyph.first()).toBeVisible({ timeout: 15_000 });
-    }
-    await saveScreenshot(page, 'step.six-checkpoints-toggled.png');
-  });
+        const checkpointGlyph = page.locator('div.codicon-debug-breakpoint-conditional');
+        await expect(checkpointGlyph.first()).toBeVisible({ timeout: 15_000 });
+      }
+    });
 
-  await test.step('run "Update Checkpoints in Org" — must show checkpoint-limit error', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Replay Debugger');
-    await clearOutputChannel(page);
+    await test.step('run "Update Checkpoints in Org" — must show checkpoint-limit error', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Replay Debugger');
+      await clearOutputChannel(page);
 
-    await executeCommandWithCommandPalette(page, packageNls.sf_update_checkpoints_in_org as string);
+      await executeCommandWithCommandPalette(page, packageNls.sf_update_checkpoints_in_org as string);
 
-    const errorNotification = page
-      .locator(NOTIFICATION_LIST_ITEM)
-      .filter({ hasText: /maximum 5 enabled checkpoints/ })
-      .first();
-    await expect(errorNotification).toBeVisible({ timeout: 30_000 });
-    await saveScreenshot(page, 'step.checkpoint-limit-error.png');
-  });
+      const errorNotification = page
+        .locator(NOTIFICATION_LIST_ITEM)
+        .filter({ hasText: /maximum 5 enabled checkpoints/ })
+        .first();
+      await expect(errorNotification).toBeVisible({ timeout: 30_000 });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });
