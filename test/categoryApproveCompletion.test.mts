@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { GitHubLayer, type CheckEvent } from '@salesforce/effect-octokit';
+import { GitHubLayer, type CheckEvent } from '@salesforce/octokit-effect';
 import { ConfigProvider, Effect, Layer } from 'effect';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

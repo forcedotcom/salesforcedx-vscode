@@ -10,7 +10,7 @@ import type { GraphqlResponseError } from '@octokit/graphql';
 import { paginateRest } from '@octokit/plugin-paginate-rest';
 import type { RequestError } from '@octokit/request-error';
 import { type Endpoints } from '@octokit/types';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Config from 'effect/Config';
 import * as Context from 'effect/Context';
@@ -209,7 +209,9 @@ const retryAfterMillis = (cause: unknown, nowMillis: number) => {
 const toError = (method: string, path: string, cause: unknown, nowMillis: number) => {
   const wait = retryAfterMillis(cause, nowMillis);
   return new GitHubRequestError({
-    message: getErrorMessage(cause),
+    message: Cause.prettyErrors(Cause.fail(cause))
+      .map(error => error.message)
+      .join('\n'),
     status: isRequestError(cause) ? cause.status : isGraphqlResponseError(cause) ? 200 : 0,
     method,
     path,
@@ -249,7 +251,9 @@ const makeGitHub = (token: Redacted.Redacted<string>) => {
 
   const request = Effect.fn('GitHub.request')(function* (route: string, parameters?: Record<string, unknown>) {
     const method = route.slice(0, route.indexOf(' '));
-    return yield* run(method, route, () => octokit.request(route, parameters ?? {}).then(response => response.data));
+    return yield* run(method, route, () =>
+      octokit.request(route, parameters ?? {}).then((response): unknown => response.data)
+    );
   });
 
   const graphql = Effect.fn('GitHub.graphql')(function* (query: string, variables?: Record<string, unknown>) {

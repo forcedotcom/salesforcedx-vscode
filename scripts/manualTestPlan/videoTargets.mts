@@ -6,7 +6,7 @@
  */
 
 import type { VideoTarget } from './videoManifest.mts';
-import type { WorkflowArtifact, WorkflowRun, WorkflowRunJob } from '@salesforce/effect-octokit';
+import type { WorkflowArtifact, WorkflowRun, WorkflowRunJob } from '@salesforce/octokit-effect';
 import { Schema } from 'effect';
 
 const Step = Schema.Struct({

@@ -1,4 +1,4 @@
-import type { CheckRun, PullFile, PullRequest, PullReview } from '@salesforce/effect-octokit';
+import type { CheckRun, PullFile, PullRequest, PullReview } from '@salesforce/octokit-effect';
 import { BOT_LOGIN } from '../scripts/shared/categoryDecision.mts';
 
 export const file = (filename: string): PullFile => ({
