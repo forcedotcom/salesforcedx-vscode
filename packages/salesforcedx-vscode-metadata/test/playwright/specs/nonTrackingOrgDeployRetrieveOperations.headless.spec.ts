@@ -200,7 +200,7 @@ if (isContainer) {
           // The delete step normally removed the class already (rm -rf is then a no-op). If the test failed
           // first, remove its files while the non-tracking org is still the default, so the tracking boot
           // org never sees them as local changes.
-          cleanupContainerFiles([
+          await cleanupContainerFiles([
             `force-app/main/default/classes/${className}.cls`,
             `force-app/main/default/classes/${className}.cls-meta.xml`
           ]);

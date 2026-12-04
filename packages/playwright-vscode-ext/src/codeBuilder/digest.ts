@@ -23,8 +23,9 @@
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { fileSystem, path, runFileSystem } from '../utils/platform';
+
+const { join, resolve, sep } = path;
 
 /** The two-part content digest of one extension. `bundleDigest` is null for a declarative extension (no `main`). */
 export type ExtensionDigest = {
@@ -89,12 +90,12 @@ const canonicalPackageJson = (raw: string): string => {
  * `extension/`; the CB image's installed override dir (`/base/extension-overrides/<id>-<ver>/`) has
  * package.json at its root. Accept either so the same digest runs on both sides of the swap.
  */
-export const resolveExtensionRoot = (dir: string): string => {
-  if (existsSync(join(dir, 'package.json'))) {
+export const resolveExtensionRoot = async (dir: string): Promise<string> => {
+  if (await fileSystem.exists(join(dir, 'package.json')).pipe(runFileSystem)) {
     return dir;
   }
   const nested = join(dir, 'extension');
-  if (existsSync(join(nested, 'package.json'))) {
+  if (await fileSystem.exists(join(nested, 'package.json')).pipe(runFileSystem)) {
     return nested;
   }
   throw new Error(`no package.json found in ${dir} or ${nested} — not an extracted extension`);
@@ -117,7 +118,7 @@ export const resolveExtensionRoot = (dir: string): string => {
  * Resolve + validate the entrypoint from an already-parsed `main`. Split out so callers that have
  * already read package.json (computeExtensionDigest, swap) don't re-read it just to get `main`.
  */
-const resolveEntrypointFromMain = (extensionRoot: string, main: string | undefined): string | null => {
+const resolveEntrypointFromMain = async (extensionRoot: string, main: string | undefined): Promise<string | null> => {
   if (main === undefined || main === '') {
     return null;
   }
@@ -127,39 +128,44 @@ const resolveEntrypointFromMain = (extensionRoot: string, main: string | undefin
   if (entry !== rootAbs && !entry.startsWith(rootAbs + sep)) {
     throw new UnresolvableEntrypointError(extensionRoot, main);
   }
-  if (!existsSync(entry) || !statSync(entry).isFile()) {
+  if (
+    !(await fileSystem.exists(entry).pipe(runFileSystem)) ||
+    (await fileSystem.stat(entry).pipe(runFileSystem)).type !== 'File'
+  ) {
     throw new UnresolvableEntrypointError(extensionRoot, main);
   }
   // Re-check containment on the REAL path: an in-root symlink pointing outside the extension would
   // pass the string check above but hash foreign bytes. realpath resolves the link, then we assert
   // the resolved target is still inside the (real) root.
-  const realRoot = realpathSync(rootAbs);
-  const realEntry = realpathSync(entry);
+  const realRoot = await fileSystem.realPath(rootAbs).pipe(runFileSystem);
+  const realEntry = await fileSystem.realPath(entry).pipe(runFileSystem);
   if (realEntry !== realRoot && !realEntry.startsWith(realRoot + sep)) {
     throw new UnresolvableEntrypointError(extensionRoot, main);
   }
   return entry;
 };
 
-export const resolveEntrypoint = (extensionRoot: string): string | null => {
-  const pkg = JSON.parse(readFileSync(join(extensionRoot, 'package.json'), 'utf-8')) as { main?: string };
+export const resolveEntrypoint = async (extensionRoot: string): Promise<string | null> => {
+  const pkg = JSON.parse(await fileSystem.readFileString(join(extensionRoot, 'package.json')).pipe(runFileSystem)) as {
+    main?: string;
+  };
   return resolveEntrypointFromMain(extensionRoot, pkg.main);
 };
 
 /*
  * Compute the composite digest of an extracted extension. `dir` may be the extension root or a
- * parent that contains it (a raw .vsix unzip); resolveExtensionRoot handles both. Sync + host-side:
+ * parent that contains it (a raw .vsix unzip); resolveExtensionRoot handles both. Host-side:
  * the caller has already extracted (swap) or docker-cp'd (verify) the tree to the host.
  */
-export const computeExtensionDigest = (dir: string, rawPkgJson?: string): ExtensionDigest => {
-  const root = resolveExtensionRoot(dir);
+export const computeExtensionDigest = async (dir: string, rawPkgJson?: string): Promise<ExtensionDigest> => {
+  const root = await resolveExtensionRoot(dir);
   // Read package.json ONCE and derive everything from it: the digest (canonical bytes) and the
   // entrypoint (`main`). Callers that already read it (swap, for name/version validation) pass it
   // in so the file isn't read a second/third time per extension.
-  const raw = rawPkgJson ?? readFileSync(join(root, 'package.json'), 'utf-8');
+  const raw = rawPkgJson ?? (await fileSystem.readFileString(join(root, 'package.json')).pipe(runFileSystem));
   const pkgJsonDigest = sha256(canonicalPackageJson(raw));
   const { main } = JSON.parse(raw) as { main?: string };
-  const entry = resolveEntrypointFromMain(root, main);
-  const bundleDigest = isNull(entry) ? null : sha256(readFileSync(entry));
+  const entry = await resolveEntrypointFromMain(root, main);
+  const bundleDigest = isNull(entry) ? null : sha256(Buffer.from(await fileSystem.readFile(entry).pipe(runFileSystem)));
   return { pkgJsonDigest, bundleDigest };
 };

@@ -34,9 +34,9 @@ const makeSfRunner = (opts: {
 };
 
 describe('resolveOrgBootEnv', () => {
-  it('reads the token from show-access-token, NOT the redacted org display', () => {
+  it('reads the token from show-access-token, NOT the redacted org display', async () => {
     const { runner, calls } = makeSfRunner({ instanceUrl: 'https://x.my.salesforce.com', token: 'REAL_TOKEN' });
-    const env = resolveOrgBootEnv('myOrg', { runner });
+    const env = await resolveOrgBootEnv('myOrg', { runner });
 
     expect(env).toEqual({ accessToken: 'REAL_TOKEN', instanceUrl: 'https://x.my.salesforce.com' });
     // It actually called the dedicated token command (the whole point of this helper).
@@ -45,27 +45,27 @@ describe('resolveOrgBootEnv', () => {
     expect(env.accessToken).not.toContain('REDACTED');
   });
 
-  it('throws when instanceUrl is missing', () => {
+  it('throws when instanceUrl is missing', async () => {
     const { runner } = makeSfRunner({ instanceUrl: undefined, token: 'T' });
-    expect(() => resolveOrgBootEnv('myOrg', { runner })).toThrow(/instanceUrl/);
+    await expect(resolveOrgBootEnv('myOrg', { runner })).rejects.toThrow(/instanceUrl/);
   });
 
-  it('throws when the access token is missing/null', () => {
+  it('throws when the access token is missing/null', async () => {
     const { runner } = makeSfRunner({ instanceUrl: 'https://x', token: null });
-    expect(() => resolveOrgBootEnv('myOrg', { runner })).toThrow(/accessToken/);
+    await expect(resolveOrgBootEnv('myOrg', { runner })).rejects.toThrow(/accessToken/);
   });
 
-  it('does not crash when show-access-token result is null (typeof null === object)', () => {
+  it('does not crash when show-access-token result is null (typeof null === object)', async () => {
     const runner: CommandRunner = (file, args) => {
       if (args[1] === 'display') return JSON.stringify({ result: { instanceUrl: 'https://x' } });
       return JSON.stringify({ result: null }); // show-access-token
     };
-    expect(() => resolveOrgBootEnv('myOrg', { runner })).toThrow(/accessToken/); // clean error, not a TypeError
+    await expect(resolveOrgBootEnv('myOrg', { runner })).rejects.toThrow(/accessToken/); // clean error, not a TypeError
   });
 
-  it('throws a diagnostic (command + snippet) when sf prints non-JSON stdout noise', () => {
+  it('throws a diagnostic (command + snippet) when sf prints non-JSON stdout noise', async () => {
     const runner: CommandRunner = () => 'Warning: @salesforce/cli update available...\n{"result":{}}';
-    expect(() => resolveOrgBootEnv('myOrg', { runner })).toThrow(/org display[\s\S]*did not return JSON/);
+    await expect(resolveOrgBootEnv('myOrg', { runner })).rejects.toThrow(/org display[\s\S]*did not return JSON/);
   });
 });
 

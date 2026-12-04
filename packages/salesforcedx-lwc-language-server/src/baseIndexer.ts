@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { path } from '@salesforce/effect-ext-utils/path';
 import {
   type LspFileSystemAccessor,
   Logger,
@@ -11,7 +12,6 @@ import {
   normalizePath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
-import * as path from 'node:path';
 
 /** Package directory configuration in sfdx-project.json */
 interface SfdxPackageDirectory {

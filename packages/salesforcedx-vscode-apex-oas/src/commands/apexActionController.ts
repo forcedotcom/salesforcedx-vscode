@@ -6,9 +6,9 @@
  */
 
 import { ExtensionProviderService, annotateRootSpan } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
-import * as path from 'node:path';
 import type { URI } from 'vscode-uri';
 import { EXTENSION_NAME } from '../constants';
 import { messages } from '../messages/i18n';

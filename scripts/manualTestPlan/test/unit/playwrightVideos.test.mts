@@ -6,16 +6,19 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
+import { path as platformPath } from '@salesforce/effect-ext-utils/path';
 import { Effect } from 'effect';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+// Native synchronous fixture setup/assertions, not the Effect filesystem under test.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { collectLane } from '../../playwrightVideos.mts';
 
+const { join } = platformPath;
 const SPEC = 'packages/salesforcedx-vscode-apex-log/test/playwright/specs/executeAnonymous.headless.spec.ts';
 const CONTENT = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, ...Buffer.from('webm-final-video')]);
 const createSha1 = (content: Buffer) => createHash('sha1').update(content).digest('hex');

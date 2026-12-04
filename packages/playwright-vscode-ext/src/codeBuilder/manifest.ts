@@ -18,7 +18,7 @@
 import type { ExtensionDigest } from './digest';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileSystem, runFileSystem } from '../utils/platform';
 
 /** One manifest entry: the extension id, its version, and its composite content digest. (Internal — the public surface is the Manifest type + the read/write/make functions.) */
 const ManifestEntrySchema = Schema.Struct({
@@ -58,16 +58,16 @@ const encode = Schema.encodeSync(ManifestSchema);
 const decodeResult = Schema.decodeUnknownResult(ManifestSchema);
 
 /** Serialize + write the manifest to disk (the provenance artifact CI uploads). */
-export const writeManifest = (path: string, manifest: Manifest): void => {
-  writeFileSync(path, `${JSON.stringify(encode(manifest), null, 2)}\n`, 'utf-8');
+export const writeManifest = async (path: string, manifest: Manifest): Promise<void> => {
+  await fileSystem.writeFileString(path, `${JSON.stringify(encode(manifest), null, 2)}\n`).pipe(runFileSystem);
 };
 
 /** Read + validate a manifest from disk. Throws with the schema error if the file is malformed. */
-export const readManifest = (path: string): Manifest => {
-  if (!existsSync(path)) {
+export const readManifest = async (path: string): Promise<Manifest> => {
+  if (!(await fileSystem.exists(path).pipe(runFileSystem))) {
     throw new Error(`manifest not found: ${path}`);
   }
-  const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'));
+  const parsed: unknown = JSON.parse(await fileSystem.readFileString(path).pipe(runFileSystem));
   const result = decodeResult(parsed);
   if (Result.isFailure(result)) {
     throw new Error(`invalid manifest at ${path}: ${result.failure.message}`);

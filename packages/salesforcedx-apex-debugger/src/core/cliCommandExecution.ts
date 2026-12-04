@@ -10,6 +10,8 @@ import type { CommandExecution } from '../types/commandExecution';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
+// Native process type exposed by cross-spawn; no runtime Node import.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { type ChildProcess } from 'node:child_process';
 import { fromEvent, interval, type Observable, type Subscription } from 'rxjs';
 import * as treeKill from 'tree-kill';

@@ -4,6 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+// VS Code Pseudoterminal forwards native process events and writes directly to its stdin.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as vscode from 'vscode';
 

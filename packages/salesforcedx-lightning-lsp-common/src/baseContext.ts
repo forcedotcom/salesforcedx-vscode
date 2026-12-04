@@ -5,13 +5,13 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { path } from '@salesforce/effect-ext-utils/path';
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import * as Arr from 'effect/Array';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isError, isObject, isString, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as path from 'node:path';
 import { type Connection } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 import { nls } from './messages';

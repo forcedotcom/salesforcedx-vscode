@@ -36,8 +36,8 @@ if (isContainer) {
   });
 }
 
-test.afterEach(({ projectTarget }) => {
-  projectTarget.removeProject(PROJECT_NAME);
+test.afterEach(async ({ projectTarget }) => {
+  await projectTarget.removeProject(PROJECT_NAME);
 });
 
 (isDesktop() || isContainer ? test : test.skip.bind(test))(

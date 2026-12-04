@@ -7,10 +7,10 @@
 import { transformSync } from '@lwc/compiler';
 import { type CompilerDiagnostic, CompilerError } from '@lwc/errors';
 import { type BundleConfig, type ScriptFile, collectBundleMetadata } from '@lwc/metadata';
+import { path } from '@salesforce/effect-ext-utils/path';
 import { type AttributeInfo, type ClassMember } from '@salesforce/salesforcedx-lightning-lsp-common';
 import type { SourceLocation } from 'babel-types';
 import commentParser from 'comment-parser';
-import * as path from 'node:path';
 import {
   type Diagnostic,
   DiagnosticSeverity,

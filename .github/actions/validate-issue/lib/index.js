@@ -9,16 +9,20 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.actionPromise = exports.IssueRouteSchema = void 0;
 const core_1 = require("@actions/core");
 const github_1 = require("@actions/github");
+const NodeServices = require("@effect/platform-node/NodeServices");
 const effect_octokit_1 = require("@salesforce/effect-octokit");
 const Cause = require("effect/Cause");
 const Effect = require("effect/Effect");
+const FileSystem = require("effect/FileSystem");
 const FetchHttpClient = require("effect/http/FetchHttpClient");
+const Layer = require("effect/Layer");
 const Match = require("effect/Match");
+const Path = require("effect/Path");
+const PlatformError = require("effect/PlatformError");
 const Predicate_1 = require("effect/Predicate");
+const ChildProcess = require("effect/process/ChildProcess");
 const Schema = require("effect/Schema");
-const node_child_process_1 = require("node:child_process");
-const node_fs_1 = require("node:fs");
-const path = require("node:path");
+const Stream = require("effect/Stream");
 const semver = require("semver");
 const nodeVersions_1 = require("./nodeVersions");
 const SkipIssueRoute = Schema.TaggedStruct('Skip', {});
@@ -70,8 +74,27 @@ const featureOnOtherTeamMessage = `${[
 const ExtensionMarketplaceResponse = Schema.Struct({
     versions: Schema.NonEmptyArray(Schema.Struct({ version: Schema.String }))
 });
-const getLatestExtensionsVersion = () => Schema.decodeUnknownSync(ExtensionMarketplaceResponse)(JSON.parse((0, node_child_process_1.execSync)('pnpm exec vsce show salesforce.salesforcedx-vscode --json').toString())).versions[0].version;
-const getFile = (filename, replacements) => Object.entries(replacements ?? {}).reduce((contents, [key, value]) => contents.replaceAll(key, value), (0, node_fs_1.readFileSync)(path.join(__dirname, filename), 'utf8'));
+const getLatestExtensionsVersion = Effect.fn('validateIssue.getLatestExtensionsVersion')(function* () {
+    const process = yield* ChildProcess.make('pnpm', ['exec', 'vsce', 'show', 'salesforce.salesforcedx-vscode', '--json'], {
+        stderr: 'inherit'
+    });
+    const output = yield* Effect.all({
+        stdout: process.stdout.pipe(Stream.decodeText, Stream.mkString),
+        status: process.exitCode
+    }, { concurrency: 'unbounded' });
+    if (output.status !== 0) {
+        return yield* PlatformError.systemError({
+            module: 'Command',
+            method: 'vsce show',
+            _tag: 'Unknown',
+            description: `Exited ${output.status}`
+        });
+    }
+    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ExtensionMarketplaceResponse))(output.stdout).pipe(Effect.map(response => response.versions[0].version));
+}, Effect.scoped);
+const getFile = Effect.fn('validateIssue.getFile')(function* (filename, replacements) {
+    return Object.entries(replacements ?? {}).reduce((contents, [key, value]) => contents.replaceAll(key, value), yield* (yield* FileSystem.FileSystem).readFileString((yield* Path.Path).join(__dirname, filename)));
+});
 const routeIssue = (eventName, action, eventLabel, issueState, issueLabels) => {
     if (issueState === 'closed')
         return SkipIssueRoute.make({});
@@ -175,10 +198,9 @@ const run = () => Effect.gen(function* () {
         return;
     if ((0, Predicate_1.isNull)(bodies[0])) {
         yield* Effect.log('No content provided in issue body');
-        const message = getFile('../messages/provide-version.md', {
+        yield* getFile('../messages/provide-version.md', {
             THE_AUTHOR: issue.user.login
-        });
-        yield* postComment(message);
+        }).pipe(Effect.flatMap(postComment));
         yield* addLabel('missing required information');
     }
     else {
@@ -191,25 +213,23 @@ const run = () => Effect.gen(function* () {
         const extensionsValid = extensionsVersions.length > 0;
         yield* Effect.log('Extension versions found', { versions: extensionsVersions });
         if (extensionsValid) {
-            const extensionsLatest = getLatestExtensionsVersion();
+            const extensionsLatest = yield* getLatestExtensionsVersion();
             yield* Effect.log('Latest extension version', { version: extensionsLatest });
             const oneSatisfies = extensionsVersions.some(version => semver.gte(version, extensionsLatest));
             if (!oneSatisfies) {
-                const oldExtensions = getFile('../messages/old-extensions.md', {
+                yield* getFile('../messages/old-extensions.md', {
                     THE_AUTHOR: author,
                     USER_VERSION: extensionsVersions.join('`, `'),
                     LATEST_VERSION: extensionsLatest
-                });
-                yield* postComment(oldExtensions);
+                }).pipe(Effect.flatMap(postComment));
             }
             yield* Effect.log('A valid extensions version is provided');
         }
         else {
             yield* Effect.log('Extensions version is not provided');
-            const message = getFile('../messages/provide-version.md', {
+            yield* getFile('../messages/provide-version.md', {
                 THE_AUTHOR: issue.user.login
-            });
-            yield* postComment(message);
+            }).pipe(Effect.flatMap(postComment));
             yield* addLabel('missing required information');
         }
         // Checking VSCode version
@@ -222,12 +242,11 @@ const run = () => Effect.gen(function* () {
         if (vscodeVersions.length > 0) {
             yield* Effect.log('Minimum VS Code version', { version: vscodeMinVersion });
             if (!vscodeValid) {
-                const oldVSCode = getFile('../messages/unsupported-vscode.md', {
+                yield* getFile('../messages/unsupported-vscode.md', {
                     THE_AUTHOR: author,
                     USER_VERSION: vscodeVersions.join('`, `'),
                     MIN_VERSION: vscodeMinVersion ?? '1.101.0'
-                });
-                yield* postComment(oldVSCode);
+                }).pipe(Effect.flatMap(postComment));
             }
             if (vscodeValid) {
                 yield* Effect.log('A valid VS Code version is provided');
@@ -240,10 +259,9 @@ const run = () => Effect.gen(function* () {
         else {
             yield* Effect.log('VS Code version is not provided');
             if (extensionsValid) {
-                const message = getFile('../messages/provide-version.md', {
+                yield* getFile('../messages/provide-version.md', {
                     THE_AUTHOR: issue.user.login
-                });
-                yield* postComment(message);
+                }).pipe(Effect.flatMap(postComment));
                 yield* addLabel('missing required information');
             }
         }
@@ -259,10 +277,9 @@ const run = () => Effect.gen(function* () {
         else {
             yield* Effect.log('OS and version is not provided');
             if (extensionsValid && vscodeVersions.length > 0) {
-                const message = getFile('../messages/provide-version.md', {
+                yield* getFile('../messages/provide-version.md', {
                     THE_AUTHOR: issue.user.login
-                });
-                yield* postComment(message);
+                }).pipe(Effect.flatMap(postComment));
                 yield* addLabel('missing required information');
             }
         }
@@ -277,10 +294,9 @@ const run = () => Effect.gen(function* () {
         else {
             yield* Effect.log('Last working version is not provided');
             if (extensionsValid && vscodeVersions.length > 0 && osVersionValid) {
-                const message = getFile('../messages/provide-version.md', {
+                yield* getFile('../messages/provide-version.md', {
                     THE_AUTHOR: issue.user.login
-                });
-                yield* postComment(message);
+                }).pipe(Effect.flatMap(postComment));
                 yield* addLabel('missing required information');
             }
         }
@@ -298,28 +314,25 @@ const run = () => Effect.gen(function* () {
         const sfdxVersionIsUnsupported = sfdxVersions.length > 0 &&
             !sfVersions.some(version => version.startsWith('2.'));
         if (sfVersions.length > 0 && !sfVersionsValid) {
-            const sfV1 = getFile('../messages/deprecated-cli.md', {
+            yield* getFile('../messages/deprecated-cli.md', {
                 THE_AUTHOR: author,
                 OLD_CLI: '`sf` (v1)'
-            });
-            yield* postComment(sfV1);
+            }).pipe(Effect.flatMap(postComment));
         }
         if (sfdxVersionIsUnsupported) {
-            const noOldSfdx = getFile('../messages/deprecated-cli.md', {
+            yield* getFile('../messages/deprecated-cli.md', {
                 THE_AUTHOR: author,
                 OLD_CLI: '`sfdx`'
-            });
-            yield* postComment(noOldSfdx);
+            }).pipe(Effect.flatMap(postComment));
         }
         const nodeVersionsValid = cliVersionsPresent && nodeVersions.length > 0
             ? yield* (0, nodeVersions_1.isAnyVersionValid)(nodeVersions)
             : true;
         if (cliVersionsPresent && nodeVersions.length > 0 && !nodeVersionsValid) {
-            const nodeVersionMessage = getFile('../messages/unsupported-node.md', {
+            yield* getFile('../messages/unsupported-node.md', {
                 THE_AUTHOR: author,
                 NODE_VERSION: nodeVersions.join('`, `')
-            });
-            yield* postComment(nodeVersionMessage);
+            }).pipe(Effect.flatMap(postComment));
             yield* closeIssue();
         }
         const cliValid = cliVersionsPresent && sfVersionsValid && !sfdxVersionIsUnsupported && nodeVersionsValid;
@@ -335,10 +348,9 @@ const run = () => Effect.gen(function* () {
         else {
             yield* Effect.log('Full version information was not provided');
             if (extensionsValid && vscodeVersions.length > 0 && osVersionValid && lastWorkingVersionValid) {
-                const message = getFile('../messages/provide-version.md', {
+                yield* getFile('../messages/provide-version.md', {
                     THE_AUTHOR: issue.user.login
-                });
-                yield* postComment(message);
+                }).pipe(Effect.flatMap(postComment));
                 yield* addLabel('missing required information');
             }
         }
@@ -351,7 +363,7 @@ const run = () => Effect.gen(function* () {
             yield* addLabel('missing required information');
         }
     }
-}).pipe(Effect.withSpan('validateIssue.run'), Effect.provide(FetchHttpClient.layer), Effect.catchCause(cause => Effect.sync(() => {
+}).pipe(Effect.withSpan('validateIssue.run'), Effect.provide(Layer.merge(FetchHttpClient.layer, NodeServices.layer)), Effect.catchCause(cause => Effect.sync(() => {
     const error = Cause.squash(cause);
     (0, core_1.setFailed)(typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
         ? error.message

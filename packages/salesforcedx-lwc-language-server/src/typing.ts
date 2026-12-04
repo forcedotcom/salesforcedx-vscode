@@ -4,8 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Arr from 'effect/Array';
-import * as path from 'node:path';
 import * as xml2js from 'xml2js';
 
 /** One `<labels>` block from CustomLabels.labels-meta.xml (xml2js shape with explicitArray: false). */

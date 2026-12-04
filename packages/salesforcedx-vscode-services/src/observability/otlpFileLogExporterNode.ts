@@ -7,6 +7,8 @@
 /* eslint-disable no-restricted-imports -- Node-only exporter, not used in web bundle */
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
 import type { LogRecordExporter, ReadableLogRecord } from '@opentelemetry/sdk-logs';
+// Export callbacks and forceFlush/shutdown complete synchronously; never leave telemetry writes pending.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { appendFileSync } from 'node:fs';
 import { getOtlpFilePath } from './otlpFileSpanExporterNode';
 

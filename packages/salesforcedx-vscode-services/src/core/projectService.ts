@@ -26,11 +26,9 @@ import * as PubSub from 'effect/PubSub';
 import * as Ref from 'effect/Ref';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
-// SDK filesystem keys preserve native drive/trailing-slash semantics; URI normalization changes them.
-import { normalize } from 'node:path';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { toUri } from '../vscode/uriUtils.js';
+import { nativePath, toUri } from '../vscode/uriUtils.js';
 import { unknownToErrorCause } from './shared.js';
 
 const canonicalProjectNamespace = (value: unknown): ArtifactNamespace =>
@@ -95,7 +93,7 @@ export const ProjectServiceLayer = Layer.effectContext(
     );
 
     const cacheKey = (fsPath: string) =>
-      readVsCodeTestWebDiskRootMarker.pipe(Effect.map(marker => marker ?? normalize(fsPath)));
+      readVsCodeTestWebDiskRootMarker.pipe(Effect.map(marker => marker ?? nativePath.normalize(fsPath)));
     const setOpened = Effect.fn('setProjectOpenedContext')((value: boolean, reason: string, selected: WorkspaceInfo) =>
       contextPermit.withPermit(
         Effect.uninterruptible(

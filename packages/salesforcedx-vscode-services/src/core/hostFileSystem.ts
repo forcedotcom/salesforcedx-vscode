@@ -6,8 +6,9 @@
  */
 import { fs } from '@salesforce/core/fs';
 import * as Context from 'effect/Context';
-// eslint-disable-next-line no-restricted-imports -- Type-only shared Node/memfs watch signature; no Node filesystem runtime is imported.
-import type * as NodeFs from 'node:fs';
+// Type-only shared Node/memfs watch signature; no Node filesystem runtime is imported.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import type * as NodeFs from 'node:fs'; // eslint-disable-line no-restricted-imports
 
 /** Read the SDK's current backend at watch acquisition, including a web bootstrap replacement. */
 type WatchFile = (filePath: NodeFs.PathLike, listener: NodeFs.WatchListener<string>) => NodeFs.FSWatcher;

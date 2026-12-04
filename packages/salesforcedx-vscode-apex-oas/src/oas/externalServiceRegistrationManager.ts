@@ -8,12 +8,12 @@
 import type { ProcessorInputOutput } from './documentProcessorPipeline/processorStep';
 import type { ApexOASInfo, ExternalServiceOperation, RegistrationProviderType } from './schemas';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
 import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import { JSONPath } from 'jsonpath-plus';
-import * as path from 'node:path';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';

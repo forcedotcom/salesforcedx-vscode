@@ -20,9 +20,9 @@ const alwaysReady: ReadinessProbe = () => Promise.resolve(true);
 const neverReady: ReadinessProbe = () => Promise.resolve(false);
 
 describe('lifecycle', () => {
-  it('pull issues docker pull', () => {
+  it('pull issues docker pull', async () => {
     const { runner, calls } = recorder();
-    pull('img:latest', { runner });
+    await pull('img:latest', { runner });
     expect(calls[0]).toEqual(['docker', 'pull', 'img:latest']);
   });
 
@@ -182,7 +182,7 @@ describe('lifecycle', () => {
     expect(returned).toBe(handle);
   });
 
-  it('teardown removes the container and swallows errors', () => {
+  it('teardown removes the container and swallows errors', async () => {
     const { runner, calls } = recorder();
     const handle = {
       name: 'cb',
@@ -191,15 +191,15 @@ describe('lifecycle', () => {
       publishedPort: 8123,
       mounts: []
     };
-    teardown(handle, { runner });
+    await teardown(handle, { runner });
     expect(calls[0]).toEqual(['docker', 'rm', '-f', 'cb']);
     // A throwing runner must not propagate out of teardown (safe in finally/always cleanup).
-    expect(() =>
+    await expect(
       teardown(handle, {
         runner: () => {
           throw new Error('boom');
         }
       })
-    ).not.toThrow();
+    ).resolves.toBeUndefined();
   });
 });

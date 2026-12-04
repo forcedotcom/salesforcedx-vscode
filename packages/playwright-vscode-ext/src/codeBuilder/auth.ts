@@ -20,9 +20,9 @@
  * baseline; this helper may be superseded by a different auth path later.
  */
 
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schema from 'effect/Schema';
-import { execFileSync } from 'node:child_process';
-import { runnerTimeoutMs, withTimeoutRetry, type CommandRunner } from './runner';
+import { runWithTimeout, type CommandRunner } from './runner';
 
 /*
  * Default runner for the boot-env resolver. Mirrors `defaultRunner` (arg-array exec, timeout + retry)
@@ -32,13 +32,7 @@ import { runnerTimeoutMs, withTimeoutRetry, type CommandRunner } from './runner'
  * `defaultRunner`) so only the JSON-consuming boot-env path changes.
  */
 const noColorRunner: CommandRunner = (file, args) =>
-  withTimeoutRetry(() =>
-    execFileSync(file, args as string[], {
-      encoding: 'utf-8',
-      timeout: runnerTimeoutMs(),
-      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }
-    })
-  );
+  runWithTimeout(ChildProcess.make(file, args, { env: { NO_COLOR: '1', FORCE_COLOR: '0' }, extendEnv: true }));
 
 /*
  * Schemas for the `sf --json` shapes we consume, validated at the boundary (TS standards / precedent
@@ -64,7 +58,7 @@ export type BootEnv = {
 };
 
 export type ResolveOrgBootEnvOptions = {
-  /** Command runner (injectable for tests). Defaults to real `sf` via execFileSync. */
+  /** Command runner (injectable for tests). Defaults to real `sf` via CommandExecutor. */
   runner?: CommandRunner;
 };
 
@@ -73,7 +67,7 @@ export type ResolveOrgBootEnvOptions = {
  * two commands: instanceUrl from `org display`, and the (un-redacted) token from
  * `org auth show-access-token`.
  */
-export const resolveOrgBootEnv = (orgAlias: string, options: ResolveOrgBootEnvOptions = {}): BootEnv => {
+export const resolveOrgBootEnv = async (orgAlias: string, options: ResolveOrgBootEnvOptions = {}): Promise<BootEnv> => {
   const runner = options.runner ?? noColorRunner;
 
   /*
@@ -81,8 +75,11 @@ export const resolveOrgBootEnv = (orgAlias: string, options: ResolveOrgBootEnvOp
    * banner to stdout (the "hard-won" class of bug), a bare JSON.parse throws an opaque
    * "Unexpected token" with no clue which command or org. Rethrow with the argv + a stdout snippet.
    */
-  const runSfJson = <S extends Schema.ConstraintDecoder<unknown>>(args: string[], schema: S): S['Type'] => {
-    const out = runner('sf', args);
+  const runSfJson = async <S extends Schema.ConstraintDecoder<unknown>>(
+    args: string[],
+    schema: S
+  ): Promise<S['Type']> => {
+    const out = await runner('sf', args);
     let parsed: unknown;
     try {
       parsed = JSON.parse(out);
@@ -98,7 +95,7 @@ export const resolveOrgBootEnv = (orgAlias: string, options: ResolveOrgBootEnvOp
     return Schema.decodeUnknownSync(schema)(parsed);
   };
 
-  const display = runSfJson(['org', 'display', '-o', orgAlias, '--json'], OrgDisplayShape);
+  const display = await runSfJson(['org', 'display', '-o', orgAlias, '--json'], OrgDisplayShape);
   const instanceUrl = display.result?.instanceUrl;
   if (!instanceUrl) {
     throw new Error(`could not resolve instanceUrl for org "${orgAlias}" from \`sf org display\``);
@@ -107,7 +104,10 @@ export const resolveOrgBootEnv = (orgAlias: string, options: ResolveOrgBootEnvOp
   // The dedicated command returns the REAL token; `org display` redacts it on recent CLI versions.
   // `sf org auth show-access-token --json` returns `{ result: { accessToken } }` (an object — the
   // #7718 workflow reads `.result.accessToken`); the schema allows a null result defensively.
-  const tokenResult = runSfJson(['org', 'auth', 'show-access-token', '-o', orgAlias, '--json'], ShowAccessTokenShape);
+  const tokenResult = await runSfJson(
+    ['org', 'auth', 'show-access-token', '-o', orgAlias, '--json'],
+    ShowAccessTokenShape
+  );
   const accessToken = tokenResult.result?.accessToken;
   if (!accessToken) {
     throw new Error(`could not resolve accessToken for org "${orgAlias}" from \`sf org auth show-access-token\``);

@@ -19,7 +19,7 @@ import * as OtlpExporter from 'effect/observability/OtlpExporter';
 import * as OtlpLogger from 'effect/observability/OtlpLogger';
 import * as OtlpSerialization from 'effect/observability/OtlpSerialization';
 import * as References from 'effect/References';
-import { join } from 'node:path';
+import { nativePath } from '../vscode/uriUtils';
 import { DEFAULT_AI_CONNECTION_STRING } from './appInsights';
 import { AppInsightsRoutingExporter } from './appInsightsRoutingExporter';
 import { ApplicationInsightsNodeExporter } from './applicationInsightsNodeExporter';
@@ -112,7 +112,7 @@ export const nodeSdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')(func
                     new FilteredAzureMonitorTraceExporter(
                       {
                         connectionString: effectiveConnectionString,
-                        storageDirectory: join(Global.SF_DIR, 'vscode-extensions-telemetry')
+                        storageDirectory: nativePath.join(Global.SF_DIR, 'vscode-extensions-telemetry')
                       },
                       localIngestionEndpoint
                     ),

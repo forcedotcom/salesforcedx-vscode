@@ -9,9 +9,11 @@ import { fs } from '@salesforce/core/fs';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
+// The legacy host polyfills Node streams onto the same memfs instance as Core's filesystem facade.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createWriteStream } from 'node:fs';
-import * as path from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { path } from '../utils/path.js';
 import { FileOutputError, type FileOutput } from './fileOutput.js';
 
 const toFileOutputError = (operation: string, filePath: string, cause: unknown) =>

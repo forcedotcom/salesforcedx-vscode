@@ -28,6 +28,7 @@
     "Programming Languages"
   ],
   "dependencies": {
+    "@effect/platform-node": "4.1.4",
     "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/salesforcedx-utils": "workspace:*",

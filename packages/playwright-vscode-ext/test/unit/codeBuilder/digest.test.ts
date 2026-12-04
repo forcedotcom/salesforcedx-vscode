@@ -42,103 +42,103 @@ describe('digest', () => {
   afterAll(() => dirs.forEach(d => rmSync(d, { recursive: true, force: true })));
 
   describe('resolveExtensionRoot', () => {
-    it('returns the dir itself when package.json is at the root (installed override shape)', () => {
+    it('returns the dir itself when package.json is at the root (installed override shape)', async () => {
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0' } }));
-      expect(resolveExtensionRoot(d)).toBe(d);
+      expect(await resolveExtensionRoot(d)).toBe(d);
     });
 
-    it('descends into extension/ when package.json is nested (raw .vsix shape)', () => {
+    it('descends into extension/ when package.json is nested (raw .vsix shape)', async () => {
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0' }, layout: 'nested' }));
-      expect(resolveExtensionRoot(d)).toBe(join(d, 'extension'));
+      expect(await resolveExtensionRoot(d)).toBe(join(d, 'extension'));
     });
 
-    it('throws when no package.json is found', () => {
+    it('throws when no package.json is found', async () => {
       const d = track(mkdtempSync(join(tmpdir(), 'cb-empty-')));
-      expect(() => resolveExtensionRoot(d)).toThrow(/no package.json/);
+      await expect(resolveExtensionRoot(d)).rejects.toThrow(/no package.json/);
     });
   });
 
   describe('resolveEntrypoint strictness', () => {
-    it('returns null when main is absent (declarative extension)', () => {
+    it('returns null when main is absent (declarative extension)', async () => {
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0' } }));
-      expect(resolveEntrypoint(d)).toBeNull();
+      expect(await resolveEntrypoint(d)).toBeNull();
     });
 
-    it('returns null when main is empty string', () => {
+    it('returns null when main is empty string', async () => {
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0', main: '' } }));
-      expect(resolveEntrypoint(d)).toBeNull();
+      expect(await resolveEntrypoint(d)).toBeNull();
     });
 
-    it('resolves main to an absolute file path when it exists', () => {
+    it('resolves main to an absolute file path when it exists', async () => {
       const d = track(
         makeExtension({
           pkg: { name: 'x', version: '1.0.0', main: './dist/index.js' },
           bundle: { path: 'dist/index.js', content: 'code' }
         })
       );
-      expect(resolveEntrypoint(d)).toBe(join(d, 'dist/index.js'));
+      expect(await resolveEntrypoint(d)).toBe(join(d, 'dist/index.js'));
     });
 
-    it('throws UnresolvableEntrypointError when main is declared but missing (broken build/swap)', () => {
+    it('throws UnresolvableEntrypointError when main is declared but missing (broken build/swap)', async () => {
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0', main: './dist/index.js' } }));
-      expect(() => resolveEntrypoint(d)).toThrow(UnresolvableEntrypointError);
+      await expect(resolveEntrypoint(d)).rejects.toThrow(UnresolvableEntrypointError);
     });
 
-    it('ignores browser and keys off main only (CB runs the desktop build)', () => {
+    it('ignores browser and keys off main only (CB runs the desktop build)', async () => {
       const d = track(
         makeExtension({
           pkg: { name: 'x', version: '1.0.0', main: './dist/node.js', browser: './dist/web.js' },
           bundle: { path: 'dist/node.js', content: 'node-code' }
         })
       );
-      expect(resolveEntrypoint(d)).toBe(join(d, 'dist/node.js'));
+      expect(await resolveEntrypoint(d)).toBe(join(d, 'dist/node.js'));
     });
 
-    it('throws when main uses `..` to escape the extension root', () => {
+    it('throws when main uses `..` to escape the extension root', async () => {
       // A traversing main would hash bytes outside the extension and could reconcile differently
       // across the swap/verify temp dirs — reject it rather than silently hash the wrong file.
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0', main: '../../../etc/hosts' } }));
-      expect(() => resolveEntrypoint(d)).toThrow(UnresolvableEntrypointError);
+      await expect(resolveEntrypoint(d)).rejects.toThrow(UnresolvableEntrypointError);
     });
 
-    it('throws when main is an absolute path outside the root', () => {
+    it('throws when main is an absolute path outside the root', async () => {
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0', main: '/etc/hosts' } }));
-      expect(() => resolveEntrypoint(d)).toThrow(UnresolvableEntrypointError);
+      await expect(resolveEntrypoint(d)).rejects.toThrow(UnresolvableEntrypointError);
     });
   });
 
   describe('computeExtensionDigest', () => {
-    it('produces both digests when a bundle exists', () => {
+    it('produces both digests when a bundle exists', async () => {
       const d = track(
         makeExtension({
           pkg: { name: 'x', version: '1.0.0', main: 'main.js' },
           bundle: { path: 'main.js', content: 'abc' }
         })
       );
-      const digest = computeExtensionDigest(d);
+      const digest = await computeExtensionDigest(d);
       expect(digest.pkgJsonDigest).toMatch(/^[0-9a-f]{64}$/);
       expect(digest.bundleDigest).toMatch(/^[0-9a-f]{64}$/);
     });
 
-    it('produces a null bundleDigest for a declarative extension', () => {
+    it('produces a null bundleDigest for a declarative extension', async () => {
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0' } }));
-      expect(computeExtensionDigest(d).bundleDigest).toBeNull();
+      expect((await computeExtensionDigest(d)).bundleDigest).toBeNull();
     });
 
-    it('changes bundleDigest when only the bundle bytes change (the false-green catch)', () => {
+    it('changes bundleDigest when only the bundle bytes change (the false-green catch)', async () => {
       const a = track(
         makeExtension({ pkg: { name: 'x', version: '1.0.0', main: 'm.js' }, bundle: { path: 'm.js', content: 'v1' } })
       );
       const b = track(
         makeExtension({ pkg: { name: 'x', version: '1.0.0', main: 'm.js' }, bundle: { path: 'm.js', content: 'v2' } })
       );
-      const da = computeExtensionDigest(a);
-      const db = computeExtensionDigest(b);
+      const da = await computeExtensionDigest(a);
+      const db = await computeExtensionDigest(b);
       expect(da.pkgJsonDigest).toBe(db.pkgJsonDigest); // identical package.json
       expect(da.bundleDigest).not.toBe(db.bundleDigest); // different bundle → caught
     });
 
-    it('is stable across the nested (.vsix) and flat (installed) layouts', () => {
+    it('is stable across the nested (.vsix) and flat (installed) layouts', async () => {
       const flat = track(
         makeExtension({ pkg: { name: 'x', version: '1.0.0', main: 'm.js' }, bundle: { path: 'm.js', content: 'same' } })
       );
@@ -149,7 +149,7 @@ describe('digest', () => {
           layout: 'nested'
         })
       );
-      expect(computeExtensionDigest(flat)).toEqual(computeExtensionDigest(nested));
+      expect(await computeExtensionDigest(flat)).toEqual(await computeExtensionDigest(nested));
     });
   });
 
@@ -161,46 +161,50 @@ describe('digest', () => {
   };
 
   describe('canonical package.json digest (install-invariance)', () => {
-    it('is identical despite key reordering + whitespace/indentation differences', () => {
+    it('is identical despite key reordering + whitespace/indentation differences', async () => {
       const swapSide = track(makeExtensionRaw('{"name":"x","version":"1.0.0"}'));
       const verifySide = track(makeExtensionRaw('{\n  "version": "1.0.0",\n  "name": "x"\n}\n'));
-      expect(computeExtensionDigest(swapSide).pkgJsonDigest).toBe(computeExtensionDigest(verifySide).pkgJsonDigest);
+      expect((await computeExtensionDigest(swapSide)).pkgJsonDigest).toBe(
+        (await computeExtensionDigest(verifySide)).pkgJsonDigest
+      );
     });
 
-    it('ignores an install-injected __metadata block', () => {
+    it('ignores an install-injected __metadata block', async () => {
       const swapSide = track(makeExtensionRaw('{"name":"x","version":"1.0.0"}'));
       const installed = track(
         makeExtensionRaw('{"name":"x","version":"1.0.0","__metadata":{"installedTimestamp":123,"id":"abc"}}')
       );
-      expect(computeExtensionDigest(swapSide).pkgJsonDigest).toBe(computeExtensionDigest(installed).pkgJsonDigest);
+      expect((await computeExtensionDigest(swapSide)).pkgJsonDigest).toBe(
+        (await computeExtensionDigest(installed)).pkgJsonDigest
+      );
     });
 
-    it('strips __metadata only at the ROOT — a nested key named __metadata is meaningful content', () => {
+    it('strips __metadata only at the ROOT — a nested key named __metadata is meaningful content', async () => {
       const withoutNested = track(makeExtensionRaw('{"name":"x","version":"1.0.0","contributes":{"foo":1}}'));
       const withNested = track(
         makeExtensionRaw('{"name":"x","version":"1.0.0","contributes":{"foo":1,"__metadata":"user-data"}}')
       );
       // A legitimately-named nested __metadata must NOT be filtered, so it changes the digest.
-      expect(computeExtensionDigest(withoutNested).pkgJsonDigest).not.toBe(
-        computeExtensionDigest(withNested).pkgJsonDigest
+      expect((await computeExtensionDigest(withoutNested)).pkgJsonDigest).not.toBe(
+        (await computeExtensionDigest(withNested)).pkgJsonDigest
       );
     });
 
-    it('still differs when the meaningful content (version) changes', () => {
+    it('still differs when the meaningful content (version) changes', async () => {
       const a = track(makeExtensionRaw('{"name":"x","version":"1.0.0"}'));
       const b = track(makeExtensionRaw('{"name":"x","version":"1.0.1"}'));
-      expect(computeExtensionDigest(a).pkgJsonDigest).not.toBe(computeExtensionDigest(b).pkgJsonDigest);
+      expect((await computeExtensionDigest(a)).pkgJsonDigest).not.toBe((await computeExtensionDigest(b)).pkgJsonDigest);
     });
   });
 
   describe('symlink escape', () => {
-    it('throws when main is an in-root symlink pointing outside the extension root', () => {
+    it('throws when main is an in-root symlink pointing outside the extension root', async () => {
       const outside = track(mkdtempSync(join(tmpdir(), 'cb-outside-')));
       writeFileSync(join(outside, 'secret.js'), 'foreign-bytes');
       const d = track(makeExtension({ pkg: { name: 'x', version: '1.0.0', main: 'link.js' } }));
       // link.js lives inside the root (passes the string containment check) but resolves outside it.
       symlinkSync(join(outside, 'secret.js'), join(d, 'link.js'));
-      expect(() => resolveEntrypoint(d)).toThrow(UnresolvableEntrypointError);
+      await expect(resolveEntrypoint(d)).rejects.toThrow(UnresolvableEntrypointError);
     });
   });
 });

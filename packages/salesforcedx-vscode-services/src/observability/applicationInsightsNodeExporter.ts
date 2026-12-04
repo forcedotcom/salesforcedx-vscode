@@ -25,8 +25,8 @@ import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-b
 import { Global } from '@salesforce/core/global';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
-import { join } from 'node:path';
 import { workspace } from 'vscode';
+import { nativePath } from '../vscode/uriUtils';
 import { AzureMonitorLogExporterWrapper } from './azureMonitorLogExporterWrapper';
 import { getSpanCreationIdentity } from './spanTransformProcessor';
 import {
@@ -65,7 +65,7 @@ export class ApplicationInsightsNodeExporter implements SpanExporter {
           new AzureMonitorLogExporterWrapper(
             {
               connectionString,
-              storageDirectory: join(Global.SF_DIR, 'vscode-extensions-telemetry')
+              storageDirectory: nativePath.join(Global.SF_DIR, 'vscode-extensions-telemetry')
             },
             localIngestionEndpoint
           )

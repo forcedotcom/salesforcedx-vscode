@@ -8,8 +8,7 @@
 import { type Page } from '@playwright/test';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { fileSystem, path, runFileSystem } from '../utils/platform';
 
 /**
  * Ensures the test-results directory exists and saves a screenshot there
@@ -22,7 +21,7 @@ export const saveScreenshot = async (page: Page, fileName: string, fullPage = fa
   try {
     // Ensure test-results directory exists
     const testResultsDir = path.join(process.cwd(), 'test-results');
-    fs.mkdirSync(testResultsDir, { recursive: true });
+    await fileSystem.makeDirectory(testResultsDir, { recursive: true }).pipe(runFileSystem);
 
     // Create the full path
     const filePath = path.join(testResultsDir, fileName);

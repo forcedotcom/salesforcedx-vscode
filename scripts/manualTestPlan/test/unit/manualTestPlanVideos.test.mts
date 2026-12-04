@@ -6,12 +6,14 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
+import { path as platformPath } from '@salesforce/effect-ext-utils/path';
 import { GitHub, GitHubLayer } from '@salesforce/effect-octokit';
 import { ConfigProvider, Effect, Layer, Option, Schema } from 'effect';
 import assert from 'node:assert/strict';
+// Native synchronous fixture setup/assertions, not the Effect filesystem under test.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { parse } from 'yaml';
 import { validateWorkflow } from '../../../shared/validateWorkflow.mts';
@@ -33,6 +35,7 @@ import {
 } from '../../videoManifest.mts';
 import { jobArtifact, latestTargetRun, targetLanes, Workflow } from '../../videoTargets.mts';
 
+const { join } = platformPath;
 const repository = 'forcedotcom/salesforcedx-vscode';
 const config = () => ConfigProvider.fromEnvRecord({ GITHUB_REPOSITORY: repository, IDEE_GH_TOKEN: 'test-token' });
 const target = {

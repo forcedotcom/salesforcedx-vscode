@@ -24,13 +24,12 @@ import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
-// eslint-disable-next-line no-restricted-imports -- The template SDK requires its Node/memfs fs interface, not workspace.fs.
-import * as nodeFs from 'node:fs';
-// The SDK requires a relative OS path; vscode-uri has no relative-path operation.
-import { relative } from 'node:path';
+// The template SDK requires its Node/memfs fs interface, not workspace.fs.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as nodeFs from 'node:fs'; // eslint-disable-line no-restricted-imports
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { uriToPath } from '../vscode/uriUtils.js';
+import { nativePath, uriToPath } from '../vscode/uriUtils.js';
 import { TemplateMessages } from './templateMessages.js';
 
 class MissingProjectSourceApiVersionError extends Schema.TaggedError<MissingProjectSourceApiVersionError>()(
@@ -232,7 +231,7 @@ export const TemplateServiceLayer = Layer.effect(
         const apiversion = defaults.options.apiversion ?? (yield* resolveApiVersion());
         const options = apiversion ? { ...defaults.options, apiversion } : defaults.options;
         const templateOptions = params.outputdir
-          ? { ...options, outputdir: relative(params.cwd, uriToPath(params.outputdir)) }
+          ? { ...options, outputdir: nativePath.relative(params.cwd, uriToPath(params.outputdir)) }
           : options;
         const customPath = yield* resolveCustomTemplatesPath();
         // Acquire the SDK singleton immediately before create: no async gap can change its cwd/context.

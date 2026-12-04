@@ -5,9 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
 import * as which from 'which';
 import { nls } from '../../messages';

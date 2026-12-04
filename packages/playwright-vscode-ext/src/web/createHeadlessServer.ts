@@ -8,8 +8,8 @@
 import { open, type GalleryExtension } from '@vscode/test-web';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import * as path from 'node:path';
 import { getEnvironmentVariable } from '../utils/environment';
+import { path } from '../utils/platform';
 import { resolveRepoRoot } from '../utils/repoRoot';
 
 type HeadlessServerOptions = {
@@ -74,7 +74,7 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
       Console.log(`📂 Workspace folderUri: ${options.folderUri}`).pipe(Effect.runSync);
     }
 
-    const repoRoot = resolveRepoRoot(options.callerDirname);
+    const repoRoot = await resolveRepoRoot(options.callerDirname);
     const testRunnerDataDir = path.join(repoRoot, '.vscode-test-web');
 
     // Do not launch Chromium via @vscode/test-web — Playwright's test runner is the only browser client.

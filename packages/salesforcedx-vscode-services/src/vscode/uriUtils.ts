@@ -4,8 +4,21 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as NodePath from '@effect/platform-node/NodePath';
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
 import { isString } from 'effect/Predicate';
 import { URI, Utils } from 'vscode-uri';
+
+/** Native string paths required by SDK cache keys and Node exporters, including on Windows. */
+export const nativePath = NodePath.layer.pipe(
+  Layer.build,
+  Effect.scoped,
+  Effect.map(Context.get(Path.Path)),
+  Effect.runSync
+);
 
 /** Preserve URI schemes, UNC paths and Windows drive normalization used by FsService. */
 export const toUri = (filePath: string | URI): URI => {

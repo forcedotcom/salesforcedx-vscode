@@ -66,7 +66,7 @@ const removeWorkspaceClass = async (workspaceDir: string, className: string): Pr
     );
   }
   const classPath = posix.join(fixtureContainerDir, ...classesDir, `${className}.cls`);
-  removePathsInContainer(containerName, [classPath, `${classPath}-meta.xml`]);
+  await removePathsInContainer(containerName, [classPath, `${classPath}-meta.xml`]);
 };
 
 const clearApexLogChannel = async (page: Page): Promise<void> => {

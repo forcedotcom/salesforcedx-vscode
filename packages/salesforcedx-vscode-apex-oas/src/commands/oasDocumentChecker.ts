@@ -5,11 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Effect from 'effect/Effect';
 import { isString } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { XMLParser } from 'fast-xml-parser';
-import * as path from 'node:path';
 import type { URI } from 'vscode-uri';
 import { OasValidationFailed } from '../errors';
 import { messages } from '../messages/i18n';

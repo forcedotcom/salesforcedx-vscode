@@ -36,6 +36,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@effect/platform-node": "4.1.4",
     "@salesforce/salesforcedx-utils": "*",
     "@playwright/test": "^1.64.1",
     "@salesforce/core": "^9.4.1",

@@ -6,13 +6,16 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
+import { path as platformPath } from '@salesforce/effect-ext-utils/path';
 import { GitHubLayer } from '@salesforce/effect-octokit';
 import { ConfigProvider, Effect, Layer, Schema } from 'effect';
 import assert from 'node:assert/strict';
+// Synchronous fixture setup and subprocess assertions exercise the real CLI/filesystem boundary.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { execFileSync } from 'node:child_process';
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { commands, config as openCodeConfig, nodeCommand } from '../../../../test/ciAiFixtures.mts';
 import { OpenCodeRunFailed } from '../../../shared/openCode.mts';
@@ -27,6 +30,7 @@ import {
 } from '../../manualTestPlan.mts';
 import { videosEnd, videosStart } from '../../videoManifest.mts';
 
+const { join } = platformPath;
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 
 const eventPath = join(mkdtempSync(join(tmpdir(), 'manual-test-plan-event-')), 'event.json');

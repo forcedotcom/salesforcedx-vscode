@@ -10,14 +10,16 @@ import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as libReport from 'istanbul-lib-report';
 import * as reports from 'istanbul-reports';
+// Legacy generateReports(): void and Istanbul's source finder require synchronous filesystem access.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import * as path from 'node:path';
 import { globSync } from 'tinyglobby';
 import { generateCoverageReports, IstanbulReports } from '../effect/coverageReports';
 import { ApexReportError, causeMessage } from '../effect/errors';
 import { nls } from '../i18n';
 import { type ApexCodeCoverage, type ApexCodeCoverageAggregate } from '../tests/apiTypes';
+import { path } from '../utils/path';
 import { type CoverageSource } from './coverageMap';
 import { type CoverageReporterOptions } from './coverageOptions';
 

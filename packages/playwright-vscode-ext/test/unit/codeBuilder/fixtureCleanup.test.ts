@@ -18,38 +18,40 @@ const recorder = (): { runner: CommandRunner; calls: string[][] } => {
 };
 
 describe('removePathsInContainer', () => {
-  it('runs `docker exec -u codebuilder <name> rm -rf -- <paths>` as argv tokens (no shell)', () => {
+  it('runs `docker exec -u codebuilder <name> rm -rf -- <paths>` as argv tokens (no shell)', async () => {
     const { runner, calls } = recorder();
-    removePathsInContainer('cb', ['/a/one', '/a/two'], { runner });
+    await removePathsInContainer('cb', ['/a/one', '/a/two'], { runner });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual(['docker', 'exec', '-u', CONTAINER_USER, 'cb', 'rm', '-rf', '--', '/a/one', '/a/two']);
   });
 
-  it('is a no-op when there are no paths (never shells out)', () => {
+  it('is a no-op when there are no paths (never shells out)', async () => {
     const { runner, calls } = recorder();
-    removePathsInContainer('cb', [], { runner });
+    await removePathsInContainer('cb', [], { runner });
     expect(calls).toHaveLength(0);
   });
 
-  it('honors a custom user', () => {
+  it('honors a custom user', async () => {
     const { runner, calls } = recorder();
-    removePathsInContainer('cb', ['/a/one'], { runner, user: 'root' });
+    await removePathsInContainer('cb', ['/a/one'], { runner, user: 'root' });
     expect(calls[0]).toEqual(expect.arrayContaining(['-u', 'root']));
   });
 
-  it('propagates a real docker failure so a failed cleanup is loud', () => {
+  it('propagates a real docker failure so a failed cleanup is loud', async () => {
     const runner: CommandRunner = () => {
       throw new Error('Error: No such container: cb');
     };
-    expect(() => removePathsInContainer('cb', ['/a/one'], { runner })).toThrow(/No such container/);
+    await expect(removePathsInContainer('cb', ['/a/one'], { runner })).rejects.toThrow(/No such container/);
   });
 });
 
 describe('deleteSourceInContainer', () => {
-  it('runs `sf project delete source` in the project dir as the container user, metadata as positional args', () => {
+  it('runs `sf project delete source` in the project dir as the container user, metadata as positional args', async () => {
     const { runner, calls } = recorder();
-    deleteSourceInContainer('cb', '/home/codebuilder/fixture-project', ['ApexClass:Foo', 'ApexClass:Bar'], { runner });
+    await deleteSourceInContainer('cb', '/home/codebuilder/fixture-project', ['ApexClass:Foo', 'ApexClass:Bar'], {
+      runner
+    });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual([
@@ -71,16 +73,18 @@ describe('deleteSourceInContainer', () => {
     ]);
   });
 
-  it('is a no-op when there is no metadata (never shells out)', () => {
+  it('is a no-op when there is no metadata (never shells out)', async () => {
     const { runner, calls } = recorder();
-    deleteSourceInContainer('cb', '/p', [], { runner });
+    await deleteSourceInContainer('cb', '/p', [], { runner });
     expect(calls).toHaveLength(0);
   });
 
-  it('propagates a failed delete so the caller can fall back', () => {
+  it('propagates a failed delete so the caller can fall back', async () => {
     const runner: CommandRunner = () => {
       throw new Error('No ApexClass named: Foo found');
     };
-    expect(() => deleteSourceInContainer('cb', '/p', ['ApexClass:Foo'], { runner })).toThrow(/No ApexClass named/);
+    await expect(deleteSourceInContainer('cb', '/p', ['ApexClass:Foo'], { runner })).rejects.toThrow(
+      /No ApexClass named/
+    );
   });
 });

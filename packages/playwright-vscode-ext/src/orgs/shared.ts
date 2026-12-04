@@ -10,15 +10,23 @@ import { AuthInfo } from '@salesforce/core';
 import * as Console from 'effect/Console';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schema from 'effect/Schema';
-import { exec } from 'node:child_process';
-import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
-import * as path from 'node:path';
-import { promisify } from 'node:util';
 import { getEnvironmentVariable } from '../utils/environment';
+import { executeCommand, fileSystem, path, runFileSystem } from '../utils/platform';
 
-export const execAsync = promisify(exec);
+/** Shell-command compatibility boundary for existing Playwright setup callers. */
+export const execAsync = async (
+  command: string,
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number } = {}
+) => {
+  const output = await executeCommand(
+    ChildProcess.make(command, { shell: true, cwd: options.cwd, env: options.env, extendEnv: true }),
+    options.maxBuffer
+  ).pipe(runFileSystem);
+  return { stdout: output.stdout, stderr: output.stderr };
+};
 export const env = { ...process.env, NO_COLOR: '1' };
 const ShowAccessTokenResponse = Schema.Struct({
   result: Schema.Struct({ accessToken: Schema.optional(Schema.String) }).pipe(Schema.NullOr, Schema.optional)
@@ -39,8 +47,14 @@ export const runScratchOrgCreate = async (command: string, cwd: string): Promise
     const body = `command: ${command}\n\n--- stdout ---\n${stdout}\n\n--- stderr ---\n${stderr}`;
     const dir = path.join(os.homedir(), '.sf', 'vscode-spans');
     const file = path.join(dir, `org-create-failure-${DateTime.nowUnsafe().pipe(DateTime.toEpochMillis)}.txt`);
-    await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
-    await fs.writeFile(file, body).catch(() => undefined);
+    await fileSystem
+      .makeDirectory(dir, { recursive: true })
+      .pipe(runFileSystem)
+      .catch(() => undefined);
+    await fileSystem
+      .writeFileString(file, body)
+      .pipe(runFileSystem)
+      .catch(() => undefined);
     throw new Error(`Scratch org creation failed (${command}). CLI output:\n${body}`);
   }
 };

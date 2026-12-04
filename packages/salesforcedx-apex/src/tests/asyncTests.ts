@@ -16,7 +16,6 @@ import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as os from 'node:os';
-import * as path from 'node:path';
 import * as util from 'node:util';
 import { CoreFileOutput } from '../effect/coreFileOutput';
 import { getDiagnostic } from '../effect/diagnostics';
@@ -36,6 +35,7 @@ import {
 import { nls } from '../i18n';
 import { stringifyTestResultChunks } from '../streaming/testResultStringify';
 import { formatStartTime, getCurrentTime } from '../utils/dateUtil';
+import { path } from '../utils/path';
 import {
   type ApexTestProgressReporter,
   type ApexTestQueueItem,

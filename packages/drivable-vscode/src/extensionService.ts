@@ -6,15 +6,15 @@
  */
 
 import type { DrivableVscodeExtension } from './schemas';
-import { prepareVsixExtensions } from '@salesforce/playwright-vscode-ext';
+import { executeCommand, prepareVsixExtensions } from '@salesforce/playwright-vscode-ext';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import * as Path from 'effect/Path';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schema from 'effect/Schema';
-import { execFileSync } from 'node:child_process';
 import { DRIVABLE_VSCODE_EXTENSION_DIRS } from './constants';
 import { DrivableVscodeExtensionError } from './errors';
 
@@ -57,21 +57,29 @@ const makeExtensionService = Effect.gen(function* () {
   });
 
   const resolveVsix = Effect.fn('ExtensionService.resolveVsix')(function* (repoRoot: string, vscodeExecutable: string) {
-    const prepared = yield* Effect.tryPromise({
-      try: async () => {
-        execFileSync('npm', ['run', 'vscode:package'], { cwd: repoRoot, stdio: 'pipe' });
-        return await prepareVsixExtensions({
-          repoRoot,
-          packageDirs: [...DRIVABLE_VSCODE_EXTENSION_DIRS],
-          vscodeExecutable
-        });
-      },
-      catch: cause =>
-        new DrivableVscodeExtensionError({
-          message: 'Failed to prepare canonical VSIX extensions',
-          cause: getErrorMessage(cause)
+    const prepared = yield* executeCommand(
+      ChildProcess.make('npm run vscode:package', { cwd: repoRoot, shell: true }),
+      Infinity
+    ).pipe(
+      Effect.andThen(() =>
+        Effect.tryPromise({
+          try: () =>
+            prepareVsixExtensions({
+              repoRoot,
+              packageDirs: [...DRIVABLE_VSCODE_EXTENSION_DIRS],
+              vscodeExecutable
+            }),
+          catch: getErrorMessage
         })
-    });
+      ),
+      Effect.mapError(
+        cause =>
+          new DrivableVscodeExtensionError({
+            message: 'Failed to prepare canonical VSIX extensions',
+            cause: getErrorMessage(cause)
+          })
+      )
+    );
     const directoryById = new Map(
       DRIVABLE_VSCODE_EXTENSION_DIRS.map(directory => [directory.toLowerCase(), directory])
     );

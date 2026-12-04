@@ -50,8 +50,8 @@ if (isContainer) {
   test.beforeEach(async ({ page }) => {
     await resetContainerWorkbench(page);
   });
-  test.afterEach(() => {
-    cleanupContainerFiles(createdFiles.splice(0));
+  test.afterEach(async () => {
+    await cleanupContainerFiles(createdFiles.splice(0));
   });
 }
 

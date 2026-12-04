@@ -15,13 +15,13 @@ import * as Data from 'effect/Data';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import { isNotNull, isNull } from 'effect/Predicate';
-import { spawnSync, type ChildProcess } from 'node:child_process';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
-
+import * as Schedule from 'effect/Schedule';
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import type { ChildProcess } from 'node:child_process'; // Playwright exposes a native process handle for process-group teardown.
 import { getEnvironmentVariable } from '../utils/environment';
 import { filterErrors, isWindowsDesktop } from '../utils/helpers';
+import { collectCommandOutput, fileSystem, makeCliCommand, path, runFileSystem } from '../utils/platform';
+
 import { resolveRepoRoot } from '../utils/repoRoot';
 import { createEmptyTestWorkspace, createTestWorkspace } from './desktopWorkspace';
 import { prepareVsixExtensions } from './vsixExtensions';
@@ -69,10 +69,7 @@ const wrapWindowClose = async <T>(message: string, op: () => Promise<T>): Promis
  * instance (a second call returns the same, possibly-closed Page — a stale-page trap).
  * Throws {@link WindowsDesktopLaunchInstabilityError} when the window closes before ready.
  */
-const waitForWorkbenchWindow = async (
-  electronApp: ElectronApplication,
-  workbenchTimeout: number
-): Promise<Page> => {
+const waitForWorkbenchWindow = async (electronApp: ElectronApplication, workbenchTimeout: number): Promise<Page> => {
   const page = await wrapWindowClose('Electron window closed before first window was ready', async () => {
     const firstWindow = await electronApp.firstWindow();
     await firstWindow.waitForLoadState('domcontentloaded');
@@ -111,7 +108,10 @@ const forceKillProcessGroup = (proc: ChildProcess): void => {
 };
 
 /** Resolve once `proc` exits (via the given event) or after `timeoutMs`, whichever comes first. */
-const awaitProcExit = (proc: ChildProcess, { event, timeoutMs }: { event: 'close' | 'exit'; timeoutMs: number }): Promise<void> =>
+const awaitProcExit = (
+  proc: ChildProcess,
+  { event, timeoutMs }: { event: 'close' | 'exit'; timeoutMs: number }
+): Promise<void> =>
   Effect.callback<void>(resume => {
     if (isNotNull(proc.exitCode)) {
       resume(Effect.void);
@@ -160,26 +160,40 @@ type CreateDesktopTestOptions = {
  * Install marketplace extensions by ID into the given extensions dir using `code --install-extension <id>`.
  * Skips silently if `ids` is empty.
  */
-const installMarketplaceExtensions = (
+const installMarketplaceExtensions = async (
   extensionsDir: string,
   userDataDir: string,
   ids: string[],
   vscodeExecutable: string
-): void => {
+): Promise<void> => {
   if (ids.length === 0) return;
   const cli = resolveCliPathFromVSCodeExecutablePath(vscodeExecutable);
-  const failed = ids
-    .map(id => ({
-      id,
-      status: spawnSync(
+  const results = await Effect.forEach(
+    ids,
+    id =>
+      makeCliCommand(
         cli,
-        ['--extensions-dir', extensionsDir, '--user-data-dir', userDataDir, '--install-extension', id, '--force'],
-        { stdio: 'inherit', shell: process.platform === 'win32' }
-      ).status
-    }))
-    .filter(r => r.status !== 0);
+        [
+        '--extensions-dir',
+        extensionsDir,
+        '--user-data-dir',
+        userDataDir,
+        '--install-extension',
+        id,
+        '--force'
+        ],
+        { stdout: 'inherit', stderr: 'inherit' }
+      ).pipe(
+        collectCommandOutput,
+        Effect.map(({ status }) => ({ id, status }))
+      ),
+    { concurrency: 1 }
+  ).pipe(runFileSystem);
+  const failed = results.filter(r => r.status !== 0);
   if (failed.length > 0) {
-    throw new Error(`Marketplace extension install failed: ${failed.map(r => `${r.id} (exit ${r.status})`).join(', ')}`);
+    throw new Error(
+      `Marketplace extension install failed: ${failed.map(r => `${r.id} (exit ${r.status})`).join(', ')}`
+    );
   }
 };
 
@@ -209,7 +223,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
     // Download VS Code once per worker (cached at repo root .vscode-test/)
     vscodeExecutable: [
       async ({}, use): Promise<void> => {
-        const repoRoot = resolveRepoRoot(fixturesDir);
+        const repoRoot = await resolveRepoRoot(fixturesDir);
         const cachePath = path.join(repoRoot, '.vscode-test');
         const version = getEnvironmentVariable('PLAYWRIGHT_VSCODE_VERSION');
         const executablePath = await downloadAndUnzipVSCode({ version, cachePath });
@@ -225,7 +239,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
           await use(undefined);
           return;
         }
-        const repoRoot = resolveRepoRoot(fixturesDir);
+        const repoRoot = await resolveRepoRoot(fixturesDir);
         const { extensionsDir } = await prepareVsixExtensions({
           repoRoot,
           packageDirs: ['salesforcedx-vscode-services', packageDir, ...additionalExtensionDirs].filter(
@@ -254,7 +268,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
       // "Target page, context or browser has been closed".
       // Cleaned up in the finally block below (it lives in os.tmpdir(), outside the workspace,
       // so it is no longer removed implicitly with the workspace dir).
-      const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vscode-e2e-user-data-'));
+      const userDataDir = await fileSystem.makeTempDirectory({ prefix: 'vscode-e2e-user-data-' }).pipe(runFileSystem);
       const effectiveUserSettings = {
         'files.simpleDialog.enable': true, // Use VS Code's simple dialog instead of native OS dialog (visible in Electron)
         'window.menuStyle': 'custom', // Keep context menus in the DOM so Playwright can interact with them on macOS.
@@ -280,8 +294,10 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
       };
       if (Object.keys(effectiveUserSettings).length > 0) {
         const userSettingsDir = path.join(userDataDir, 'User');
-        await fs.mkdir(userSettingsDir, { recursive: true });
-        await fs.writeFile(path.join(userSettingsDir, 'settings.json'), JSON.stringify(effectiveUserSettings, null, 2));
+        await fileSystem.makeDirectory(userSettingsDir, { recursive: true }).pipe(runFileSystem);
+        await fileSystem
+          .writeFileString(path.join(userSettingsDir, 'settings.json'), JSON.stringify(effectiveUserSettings, null, 2))
+          .pipe(runFileSystem);
       }
 
       const packageRoot = path.resolve(fixturesDir, '..', '..', '..');
@@ -290,7 +306,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
       );
       const videosDir = path.join(packageRoot, 'test-results', 'videos');
       if (recordVideo) {
-        await fs.mkdir(videosDir, { recursive: true });
+        await fileSystem.makeDirectory(videosDir, { recursive: true }).pipe(runFileSystem);
       }
 
       // Explicitly disable built-in GitHub/Microsoft/Copilot/Chat extensions that can trigger
@@ -321,37 +337,37 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
 
       const launchArgs = useVsix
         ? [
-          // VSIX mode: extensions installed into hash-keyed cache dir; no dev path needed
-          `--user-data-dir=${userDataDir}`,
-          `--extensions-dir=${installedExtensionsDir}`,
-          ...testExtensionArgs,
-          ...disabledBuiltins,
-          ...startupArgs
-        ]
-        : await (async (): Promise<string[]> => {
-          // Keep the extensions dir outside the opened workspace folder for the same reason as userDataDir.
-          // Nested under userDataDir so it shares its lifetime and is removed by the same teardown cleanup.
-          const extensionsDir = path.join(userDataDir, 'extensions');
-          await fs.mkdir(extensionsDir, { recursive: true });
-          // Install marketplace deps (e.g. extensionDependencies not built locally) into the per-test extensions dir
-          installMarketplaceExtensions(extensionsDir, userDataDir, marketplaceExtensions, vscodeExecutable);
-          const extensionArgs = [
-            // Extension path is the package root (contains package.json and bundled dist/index.js)
-            ...(skipCurrentPackage ? [] : [packageRoot]),
-            ...additionalExtensionDirs
-              .concat(['salesforcedx-vscode-services'])
-              .map(dir => path.resolve(packageRoot, '..', dir))
-          ].map(p => `--extensionDevelopmentPath=${p}`);
-          return [
+            // VSIX mode: extensions installed into hash-keyed cache dir; no dev path needed
             `--user-data-dir=${userDataDir}`,
-            `--extensions-dir=${extensionsDir}`,
-            ...extensionArgs,
+            `--extensions-dir=${installedExtensionsDir}`,
             ...testExtensionArgs,
-            ...(disableOtherExtensions ? ['--disable-extensions'] : []),
             ...disabledBuiltins,
             ...startupArgs
-          ];
-        })();
+          ]
+        : await (async (): Promise<string[]> => {
+            // Keep the extensions dir outside the opened workspace folder for the same reason as userDataDir.
+            // Nested under userDataDir so it shares its lifetime and is removed by the same teardown cleanup.
+            const extensionsDir = path.join(userDataDir, 'extensions');
+            await fileSystem.makeDirectory(extensionsDir, { recursive: true }).pipe(runFileSystem);
+            // Install marketplace deps (e.g. extensionDependencies not built locally) into the per-test extensions dir
+            await installMarketplaceExtensions(extensionsDir, userDataDir, marketplaceExtensions, vscodeExecutable);
+            const extensionArgs = [
+              // Extension path is the package root (contains package.json and bundled dist/index.js)
+              ...(skipCurrentPackage ? [] : [packageRoot]),
+              ...additionalExtensionDirs
+                .concat(['salesforcedx-vscode-services'])
+                .map(dir => path.resolve(packageRoot, '..', dir))
+            ].map(p => `--extensionDevelopmentPath=${p}`);
+            return [
+              `--user-data-dir=${userDataDir}`,
+              `--extensions-dir=${extensionsDir}`,
+              ...extensionArgs,
+              ...testExtensionArgs,
+              ...(disableOtherExtensions ? ['--disable-extensions'] : []),
+              ...disabledBuiltins,
+              ...startupArgs
+            ];
+          })();
 
       const launchElectron = (): Promise<ElectronApplication> =>
         electron.launch({
@@ -365,9 +381,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
             VSCODE_DESKTOP: '1'
           } as Record<string, string>,
           timeout: 60_000,
-          recordVideo: recordVideo
-            ? { dir: videosDir, size: { width: 1920, height: 1080 } }
-            : undefined
+          recordVideo: recordVideo ? { dir: videosDir, size: { width: 1920, height: 1080 } } : undefined
         });
 
       // Best-effort kill of one app instance so a relaunch (or teardown) does not leak processes.
@@ -431,12 +445,23 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
         // (force only suppresses ENOENT). maxRetries retries those with backoff; best-effort so a leftover
         // temp dir never fails the test. win32 gets more retries/longer delay — file-handle release lags there.
         try {
-          await fs.rm(userDataDir, {
-            recursive: true,
-            force: true,
-            maxRetries: process.platform === 'win32' ? 20 : 10,
-            retryDelay: process.platform === 'win32' ? 300 : 200
-          });
+          await fileSystem.remove(userDataDir, { recursive: true, force: true }).pipe(
+            Effect.retry({
+              times: process.platform === 'win32' ? 20 : 10,
+              schedule: Schedule.spaced(Duration.millis(process.platform === 'win32' ? 300 : 200)).pipe(
+                Schedule.modifyDelay(({ duration, attempt }) => Effect.succeed(Duration.times(duration, attempt)))
+              ),
+              while: error => {
+                const cause = error.reason.cause;
+                return (
+                  cause instanceof Error &&
+                  'code' in cause &&
+                  ['EBUSY', 'EMFILE', 'ENFILE', 'ENOTEMPTY', 'EPERM'].includes(String(cause.code))
+                );
+              }
+            }),
+            runFileSystem
+          );
         } catch {}
         Console.log('[teardown] done').pipe(Effect.runSync);
       }

@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as FileSystem from 'effect/FileSystem';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import {
@@ -17,17 +18,13 @@ import {
   WorkflowArtifact,
   WorkflowRun
 } from '@salesforce/effect-octokit';
+import * as Stream from 'effect/Stream';
 import { Config, Effect, Layer, Option, Redacted, Schema } from 'effect';
 import * as ConfigProvider from 'effect/ConfigProvider';
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { parse } from 'yaml';
+import { commandOutput } from '../commandOutput.mts';
 import { isSnykStatusContext } from '../shared/categoryGates.cjs';
 import { collectLane, type VideoArchiveError } from './playwrightVideos.mts';
 import { CommandFailed } from './schema.mts';
@@ -42,7 +39,6 @@ import {
 import { jobArtifact, targetLanes, Workflow } from './videoTargets.mts';
 
 const updaterPath = '.github/workflows/manual-test-plan-videos.yml';
-const exec = promisify(execFile);
 export const downloadArtifact = Effect.fn('manualTestPlanVideos.downloadArtifact')(function* (
   repository: string,
   artifactId: number,
@@ -65,21 +61,32 @@ export const downloadArtifact = Effect.fn('manualTestPlanVideos.downloadArtifact
         )
       )
     );
-  return yield* Effect.tryPromise({
-    try: async signal => {
-      if (!(body instanceof NodeReadableStream)) throw new Error('Octokit returned a non-stream artifact response');
-      await pipeline(Readable.fromWeb(body), createWriteStream(path), { signal });
-    },
-    catch: error => new CommandFailed({ command: 'Octokit artifact download', code: 1, message: String(error) })
-  });
-});
+  if (!(body instanceof ReadableStream)) {
+    return yield* new CommandFailed({
+      command: 'Octokit artifact download',
+      code: 1,
+      message: 'Octokit returned a non-stream artifact response'
+    });
+  }
+  return yield* Stream.fromReadableStream({
+    evaluate: () => body,
+    onError: error => error
+  }).pipe(
+    Stream.run((yield* FileSystem.FileSystem).sink(path)),
+    Effect.mapError(
+      error => new CommandFailed({ command: 'Octokit artifact download', code: 1, message: String(error) })
+    )
+  );
+}, Effect.provide(NodeFileSystem.layer));
 const command = Effect.fn('manualTestPlanVideos.command')(function* (file: string, args: readonly string[]) {
   const token = yield* Config.Redacted('IDEE_GH_TOKEN');
-  const result = yield* Effect.tryPromise({
-    try: () =>
-      exec(file, args, { env: { ...process.env, GH_TOKEN: Redacted.value(token) }, maxBuffer: 16 * 1024 * 1024 }),
-    catch: error => new CommandFailed({ command: file, code: 1, message: String(error) })
-  });
+  const result = yield* commandOutput({
+    executable: file,
+    args,
+    env: { GH_TOKEN: Redacted.value(token) },
+    extendEnv: true,
+    maxBuffer: 16 * 1024 * 1024
+  }).pipe(Effect.mapError(error => new CommandFailed({ command: file, code: 1, message: String(error) })));
   if (result.stderr.trim().length > 0) yield* Effect.logWarning(result.stderr);
   return result.stdout;
 });

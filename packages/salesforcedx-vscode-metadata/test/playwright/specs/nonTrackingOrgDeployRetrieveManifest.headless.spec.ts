@@ -190,7 +190,7 @@ if (isContainer) {
         try {
           // Remove the throwaway files while the non-tracking org is still the default, so the tracking
           // boot org never sees them as local changes. Like desktop, the class stays in the org.
-          cleanupContainerFiles([
+          await cleanupContainerFiles([
             `force-app/main/default/classes/${className}.cls`,
             `force-app/main/default/classes/${className}.cls-meta.xml`,
             `manifest/${manifestFile}`

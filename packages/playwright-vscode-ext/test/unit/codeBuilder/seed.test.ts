@@ -23,9 +23,9 @@ const recorder = (): { runner: CommandRunner; calls: string[][] } => {
 };
 
 describe('seedWorkspace', () => {
-  it('passes the fixture path as a container env var (not interpolated) and writes both files', () => {
+  it('passes the fixture path as a container env var (not interpolated) and writes both files', async () => {
     const { runner, calls } = recorder();
-    seedWorkspace(HANDLE, { runner });
+    await seedWorkspace(HANDLE, { runner });
 
     const call = calls[0];
     expect(call.slice(0, 2)).toEqual(['docker', 'exec']);
@@ -40,46 +40,48 @@ describe('seedWorkspace', () => {
     expect(script).toContain('chown codebuilder:codebuilder');
   });
 
-  it('honors a custom fixture path (still as an env token, safe for odd paths)', () => {
+  it('honors a custom fixture path (still as an env token, safe for odd paths)', async () => {
     const { runner, calls } = recorder();
-    seedWorkspace(HANDLE, { runner, fixturePath: '/home/codebuilder/my project' });
+    await seedWorkspace(HANDLE, { runner, fixturePath: '/home/codebuilder/my project' });
     expect(calls[0]).toEqual(expect.arrayContaining(['-e', 'FIXTURE_PATH=/home/codebuilder/my project']));
   });
 
-  it('preflights jq inside the container so a missing jq fails loud, not opaque', () => {
+  it('preflights jq inside the container so a missing jq fails loud, not opaque', async () => {
     const { runner, calls } = recorder();
-    seedWorkspace(HANDLE, { runner });
+    await seedWorkspace(HANDLE, { runner });
     const script = calls[0].at(-1) as string;
     expect(script).toContain('command -v jq');
   });
 
-  it('validates the fixture path against the recorded mounts and throws on a mismatch', () => {
+  it('validates the fixture path against the recorded mounts and throws on a mismatch', async () => {
     const { runner } = recorder();
     const handle: ContainerHandle = {
       ...HANDLE,
       mounts: [{ hostPath: '/host/fixture', containerPath: '/home/codebuilder/fixture-project' }]
     };
     // Caller mounted at the default but asks to seed a path that isn't mounted — must fail clearly.
-    expect(() => seedWorkspace(handle, { runner, fixturePath: '/home/codebuilder/typo' })).toThrow(
+    await expect(seedWorkspace(handle, { runner, fixturePath: '/home/codebuilder/typo' })).rejects.toThrow(
       /not a container mount/
     );
   });
 
-  it('accepts a fixture path that matches a recorded mount', () => {
+  it('accepts a fixture path that matches a recorded mount', async () => {
     const { runner, calls } = recorder();
     const handle: ContainerHandle = {
       ...HANDLE,
       mounts: [{ hostPath: '/host/fixture', containerPath: '/home/codebuilder/fixture-project' }]
     };
-    seedWorkspace(handle, { runner, fixturePath: '/home/codebuilder/fixture-project' });
+    await seedWorkspace(handle, { runner, fixturePath: '/home/codebuilder/fixture-project' });
     expect(calls[0]).toEqual(expect.arrayContaining(['-e', 'FIXTURE_PATH=/home/codebuilder/fixture-project']));
   });
 
-  it('appends docker logs to the error when the exec fails (diagnostic parity with lifecycle)', () => {
+  it('appends docker logs to the error when the exec fails (diagnostic parity with lifecycle)', async () => {
     const runner: CommandRunner = (_file, args) => {
       if (args[0] === 'logs') return 'container boot log line';
       throw new Error('exec exited 127');
     };
-    expect(() => seedWorkspace(HANDLE, { runner })).toThrow(/seedWorkspace failed[\s\S]*container boot log line/);
+    await expect(seedWorkspace(HANDLE, { runner })).rejects.toThrow(
+      /seedWorkspace failed[\s\S]*container boot log line/
+    );
   });
 });

@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { path } from '@salesforce/effect-ext-utils/path';
 import {
   toResolvedPath,
   Logger,
@@ -17,7 +18,6 @@ import {
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as path from 'node:path';
 
 import { getLanguageService, type LanguageService, type CompletionList } from 'vscode-html-languageservice';
 import {

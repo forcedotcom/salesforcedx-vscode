@@ -29,28 +29,28 @@ describe('manifest', () => {
     expect(m.entries[1].bundleDigest).toBeNull();
   });
 
-  it('round-trips through disk (write → read) preserving null bundleDigest', () => {
+  it('round-trips through disk (write → read) preserving null bundleDigest', async () => {
     const m = makeManifest([
       { id: 'salesforce.core', version: '67.4.0', pkgJsonDigest: 'aa', bundleDigest: 'bb' },
       { id: 'salesforce.decl', version: '67.4.0', pkgJsonDigest: 'cc', bundleDigest: null }
     ]);
     const path = join(tmp(), 'manifest.json');
-    writeManifest(path, m);
-    expect(readManifest(path)).toEqual(m);
+    await writeManifest(path, m);
+    expect(await readManifest(path)).toEqual(m);
   });
 
-  it('throws on a missing manifest file', () => {
-    expect(() => readManifest(join(tmp(), 'nope.json'))).toThrow(/manifest not found/);
+  it('throws on a missing manifest file', async () => {
+    await expect(readManifest(join(tmp(), 'nope.json'))).rejects.toThrow(/manifest not found/);
   });
 
-  it('throws (validation) on a malformed manifest with a readable (formatted) schema error', () => {
+  it('throws (validation) on a malformed manifest with a readable (formatted) schema error', async () => {
     const path = join(tmp(), 'bad.json');
     writeFileSync(path, JSON.stringify({ schemaVersion: 2, entries: 'not-an-array' }));
-    expect(() => readManifest(path)).toThrow(/invalid manifest/);
+    await expect(readManifest(path)).rejects.toThrow(/invalid manifest/);
     // The message must be the TreeFormatter output, not a useless "[object Object]".
     let message = '';
     try {
-      readManifest(path);
+      await readManifest(path);
     } catch (err) {
       message = (err as Error).message;
     }

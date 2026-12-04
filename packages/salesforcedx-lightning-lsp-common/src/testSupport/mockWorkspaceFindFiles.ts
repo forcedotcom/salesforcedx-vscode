@@ -9,11 +9,13 @@
  * Mock LSP client for workspace/findFiles. Simulates the client (e.g. VS Code) so the server
  * discovers files via the request instead of a server-side cache. Shared by Aura and LWC tests.
  */
+import { path } from '@salesforce/effect-ext-utils/path';
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import { isUndefined } from 'effect/Predicate';
 import { Minimatch } from 'minimatch';
+// Test implementation of the VS Code filesystem boundary uses synchronous host directory traversal.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { URI } from 'vscode-uri';
 import { WORKSPACE_FIND_FILES_REQUEST } from '../lspCustomRequests';
 

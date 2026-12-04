@@ -98,39 +98,39 @@ describe('verifyExtensions', () => {
   const CORE_ID = 'salesforce.salesforcedx-vscode-core';
   const CORE_DIR = `${OVERRIDES_DIR}/${CORE_ID}-67.4.0`;
 
-  it('passes when the installed bytes match the manifest digest', () => {
+  it('passes when the installed bytes match the manifest digest', async () => {
     const tree = track(
       makeExtensionTree(
         { name: 'salesforcedx-vscode-core', version: '67.4.0', main: 'm.js' },
         { path: 'm.js', content: 'v1' }
       )
     );
-    const digest = computeExtensionDigest(tree);
+    const digest = await computeExtensionDigest(tree);
     const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...digest }]);
     const { runner } = makeFakeRunner({
       dirsById: { [CORE_ID]: [CORE_DIR] },
       treeByContainerDir: { [CORE_DIR]: tree }
     });
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(true);
     expect(result.entries[0]).toMatchObject({ id: CORE_ID, ok: true });
   });
 
-  it('issues the correct docker cp argv (seam correctness)', () => {
+  it('issues the correct docker cp argv (seam correctness)', async () => {
     const tree = track(makeExtensionTree({ name: 'c', version: '67.4.0' }));
-    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...computeExtensionDigest(tree) }]);
+    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...(await computeExtensionDigest(tree)) }]);
     const { runner, calls } = makeFakeRunner({
       dirsById: { [CORE_ID]: [CORE_DIR] },
       treeByContainerDir: { [CORE_DIR]: tree }
     });
 
-    verifyExtensions(CONTAINER, manifest, { runner });
+    await verifyExtensions(CONTAINER, manifest, { runner });
     const cp = calls.find(c => c[1] === 'cp');
     expect(cp?.slice(0, 3)).toEqual(['docker', 'cp', `${CONTAINER}:${CORE_DIR}/.`]);
   });
 
-  it('fails loud when a stale dir yields a digest mismatch (the false-green)', () => {
+  it('fails loud when a stale dir yields a digest mismatch (the false-green)', async () => {
     const installed = track(
       makeExtensionTree({ name: 'c', version: '67.4.0', main: 'm.js' }, { path: 'm.js', content: 'STALE' })
     );
@@ -138,25 +138,25 @@ describe('verifyExtensions', () => {
       makeExtensionTree({ name: 'c', version: '67.4.0', main: 'm.js' }, { path: 'm.js', content: 'FRESH' })
     );
     // Manifest carries the intended (fresh) digest; the container hands back stale bytes.
-    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...computeExtensionDigest(intended) }]);
+    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...(await computeExtensionDigest(intended)) }]);
     const { runner } = makeFakeRunner({
       dirsById: { [CORE_ID]: [CORE_DIR] },
       treeByContainerDir: { [CORE_DIR]: installed }
     });
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(false);
     expect(result.entries[0].reason).toMatch(/digest mismatch/);
   });
 
-  it('fails when the override bytes are correct but the runtime relink is missing (restart did not take)', () => {
+  it('fails when the override bytes are correct but the runtime relink is missing (restart did not take)', async () => {
     const tree = track(
       makeExtensionTree(
         { name: 'salesforcedx-vscode-core', version: '67.4.0', main: 'm.js' },
         { path: 'm.js', content: 'v1' }
       )
     );
-    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...computeExtensionDigest(tree) }]);
+    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...(await computeExtensionDigest(tree)) }]);
     // Override dir is pristine + digest matches, but start.sh never re-linked the runtime symlink.
     const { runner } = makeFakeRunner({
       dirsById: { [CORE_ID]: [CORE_DIR] },
@@ -164,80 +164,80 @@ describe('verifyExtensions', () => {
       runtimeById: { [CORE_ID]: [] }
     });
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(false);
     expect(result.entries[0].reason).toMatch(/no runtime entry .* the restart re-link did not take/);
   });
 
-  it('passes when both the override bytes AND the runtime relink are present', () => {
+  it('passes when both the override bytes AND the runtime relink are present', async () => {
     const tree = track(
       makeExtensionTree(
         { name: 'salesforcedx-vscode-core', version: '67.4.0', main: 'm.js' },
         { path: 'm.js', content: 'v1' }
       )
     );
-    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...computeExtensionDigest(tree) }]);
+    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...(await computeExtensionDigest(tree)) }]);
     const { runner, calls } = makeFakeRunner({
       dirsById: { [CORE_ID]: [CORE_DIR] },
       treeByContainerDir: { [CORE_DIR]: tree }
     });
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(true);
     // It actually queried the runtime dir (not just the override dir).
     expect(calls.some(c => (c.at(-1) as string)?.includes(RUNTIME_EXT_DIR))).toBe(true);
   });
 
-  it('fails when there is no override dir (swap did not install)', () => {
+  it('fails when there is no override dir (swap did not install)', async () => {
     const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', pkgJsonDigest: 'x', bundleDigest: null }]);
     const { runner } = makeFakeRunner({ dirsById: { [CORE_ID]: [] }, treeByContainerDir: {} });
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(false);
     expect(result.entries[0].reason).toMatch(/expected exactly 1 override dir, found 0/);
   });
 
-  it('fails when a leftover second dir is present (duplicate)', () => {
+  it('fails when a leftover second dir is present (duplicate)', async () => {
     const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', pkgJsonDigest: 'x', bundleDigest: null }]);
     const { runner } = makeFakeRunner({
       dirsById: { [CORE_ID]: [CORE_DIR, `${OVERRIDES_DIR}/${CORE_ID}-67.0.0`] },
       treeByContainerDir: {}
     });
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(false);
     expect(result.entries[0].reason).toMatch(/found 2/);
   });
 
   // A single dir of the WRONG version must fail — the glob is version-agnostic, so version is gated explicitly.
-  it('fails when the only installed dir is a different version than the manifest', () => {
+  it('fails when the only installed dir is a different version than the manifest', async () => {
     const tree = track(
       makeExtensionTree({ name: 'c', version: '67.0.0', main: 'm.js' }, { path: 'm.js', content: 'old' })
     );
     const WRONG_DIR = `${OVERRIDES_DIR}/${CORE_ID}-67.0.0`; // installed 67.0.0…
-    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...computeExtensionDigest(tree) }]); // …manifest wants 67.4.0
+    const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...(await computeExtensionDigest(tree)) }]); // …manifest wants 67.4.0
     const { runner } = makeFakeRunner({
       dirsById: { [CORE_ID]: [WRONG_DIR] },
       treeByContainerDir: { [WRONG_DIR]: tree }
     });
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(false);
     expect(result.entries[0].reason).toMatch(/does not match expected version/);
   });
 
   // An EMPTY manifest must not pass — every([]) is vacuously true, which would be the false-green.
-  it('fails loud on an empty manifest (does not pass vacuously)', () => {
+  it('fails loud on an empty manifest (does not pass vacuously)', async () => {
     const manifest = makeManifest([]);
     const { runner } = makeFakeRunner({ dirsById: {}, treeByContainerDir: {} });
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(false);
     expect(result.entries[0].reason).toMatch(/no entries/);
   });
 
   // The container hands back a docker-cp failure (dir vanished / container died) mid-run.
-  it('records a structured failure (not a throw) when docker cp fails', () => {
+  it('records a structured failure (not a throw) when docker cp fails', async () => {
     const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', pkgJsonDigest: 'x', bundleDigest: null }]);
     const runner: CommandRunner = (file, args) => {
       if (args[0] === 'exec') return CORE_DIR;
@@ -245,13 +245,13 @@ describe('verifyExtensions', () => {
       return '';
     };
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(false);
     expect(result.entries[0].reason).toMatch(/could not read installed extension/);
   });
 
   // An id with shell/glob metacharacters must be rejected before it reaches the bash -lc string.
-  it('rejects an unsafe extension id before building the shell command', () => {
+  it('rejects an unsafe extension id before building the shell command', async () => {
     const manifest = makeManifest([
       { id: 'salesforce.foo; rm -rf /', version: '1.0.0', pkgJsonDigest: 'x', bundleDigest: null }
     ]);
@@ -261,7 +261,7 @@ describe('verifyExtensions', () => {
       return '';
     };
 
-    const result = verifyExtensions(CONTAINER, manifest, { runner });
+    const result = await verifyExtensions(CONTAINER, manifest, { runner });
     expect(result.ok).toBe(false);
     expect(result.entries[0].reason).toMatch(/unsafe extension id/);
     // Never reached the runner (no command was built from the tainted id).
@@ -279,22 +279,22 @@ describe('verifyExtensions', () => {
     // Both installed, in one container fs.
     const fsDirs = [`${OVERRIDES_DIR}/${ORG}-67.4.0`, `${OVERRIDES_DIR}/${BROWSER}-67.4.0`];
 
-    it('does not match a longer sibling id (org vs org-browser)', () => {
+    it('does not match a longer sibling id (org vs org-browser)', async () => {
       // org-browser's char after "org-" is "b", not a digit, so org-[0-9]* must see exactly its own dir.
       const manifest = makeManifest([{ id: ORG, version: '67.4.0', pkgJsonDigest: 'x', bundleDigest: null }]);
-      const result = verifyExtensions(CONTAINER, manifest, { runner: makeGlobRunner(fsDirs) });
+      const result = await verifyExtensions(CONTAINER, manifest, { runner: makeGlobRunner(fsDirs) });
       // It finds exactly one dir (not two), so it proceeds to the digest step — the failure here is the
       // stub digest 'x', NOT a "found 2" duplicate. That distinction is the whole point.
       expect(result.entries[0].reason).not.toMatch(/found 2/);
     });
 
-    it('DOES flag a genuine duplicate where a digit follows the boundary', () => {
+    it('DOES flag a genuine duplicate where a digit follows the boundary', async () => {
       // foo vs foo-2 both start "foo-<digit>", so foo-[0-9]* legitimately matches both → duplicate.
       const dirs = [`${OVERRIDES_DIR}/salesforce.foo-1.0.0`, `${OVERRIDES_DIR}/salesforce.foo-2-1.0.0`];
       const manifest = makeManifest([
         { id: 'salesforce.foo', version: '1.0.0', pkgJsonDigest: 'x', bundleDigest: null }
       ]);
-      const result = verifyExtensions(CONTAINER, manifest, { runner: makeGlobRunner(dirs) });
+      const result = await verifyExtensions(CONTAINER, manifest, { runner: makeGlobRunner(dirs) });
       expect(result.entries[0].reason).toMatch(/found 2/);
     });
   });

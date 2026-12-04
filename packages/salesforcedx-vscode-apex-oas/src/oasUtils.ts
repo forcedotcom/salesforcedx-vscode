@@ -7,9 +7,9 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 
 import { ExtensionProviderService, getJsonCandidate, identifyJsonTypeInString } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import * as path from 'node:path';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { ApexClassOASGatherContextResponse } from 'salesforcedx-vscode-apex';
 import * as vscode from 'vscode';

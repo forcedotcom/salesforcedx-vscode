@@ -36,6 +36,7 @@
       "command": "tsc -p . && node scripts/convert.mts && node scripts/build.mts",
       "clean": "if-file-deleted",
       "dependencies": [
+        "../effect-ext-utils:compile",
         "../salesforcedx-utils:compile",
         "../salesforcedx-lightning-lsp-common:compile",
         "../salesforcedx-vscode-i18n:compile"
@@ -99,6 +100,7 @@
     }
   },
   "dependencies": {
+    "@salesforce/effect-ext-utils": "*",
     "@salesforce/salesforcedx-utils": "*",
     "@lwc/compiler": "9.3.4",
     "@lwc/errors": "9.0.3",

@@ -117,7 +117,7 @@ if (isContainer) {
     // and leave undeployable Analytics metadata poisoning later specs that deploy the fixture. rm -rf is
     // idempotent, so this is a harmless no-op if the test failed before scaffolding anything.
     if (containerName && waveTemplatesContainerDir) {
-      removePathsInContainer(containerName, [waveTemplatesContainerDir]);
+      await removePathsInContainer(containerName, [waveTemplatesContainerDir]);
     }
   });
 }

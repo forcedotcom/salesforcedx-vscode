@@ -9,8 +9,8 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Schedule from 'effect/Schedule';
 import * as os from 'node:os';
-import * as path from 'node:path';
 import { readJsonlFiles, parseJsonlLines } from './jsonl';
+import { path } from './platform';
 
 /** Where the services SDK's file span exporter writes when `enableFileTraces` is on. */
 export const SPANS_DIR = path.join(os.homedir(), '.sf', 'vscode-spans');

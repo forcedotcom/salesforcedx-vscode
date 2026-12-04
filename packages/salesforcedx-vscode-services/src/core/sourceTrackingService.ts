@@ -38,9 +38,8 @@ import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-// Match the SDK's project-path cache key.
-import { normalize } from 'node:path';
 import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder.js';
+import { nativePath } from '../vscode/uriUtils.js';
 import { MetadataDescribeInvalidation } from './metadataDescribeService.js';
 import { MetadataOperationOrgLayer, type MetadataOperationOrgSnapshot } from './metadataOperationOrg.js';
 import { unknownToErrorCause } from './shared.js';
@@ -107,7 +106,7 @@ export const SourceTrackingServiceLayer = Layer.effectContext(
         // ShadowRepo is keyed only by project, despite its org-specific storage.
         // Release even a foreign cached instance before creating tracking for this org.
         const project = yield* projects.getSfProject();
-        yield* Effect.sync(() => releaseSourceTrackingShadowRepo(normalize(project.getPath())));
+        yield* Effect.sync(() => releaseSourceTrackingShadowRepo(nativePath.normalize(project.getPath())));
         const [connection, access, aggregator] = yield* Effect.all(
           [
             expectedOrgId ? connections.getConnectionForOrg(expectedOrgId) : connections.getConnection(),

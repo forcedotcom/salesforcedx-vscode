@@ -4,10 +4,10 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as path from 'node:path';
+import { path } from '@salesforce/effect-ext-utils/path';
 
 // TODO investigate more why this happens
-const splitPath = (filePath: path.ParsedPath): string[] => {
+const splitPath = (filePath: ReturnType<typeof path.parse>): string[] => {
   let pathElements = filePath.dir.split(path.sep);
   // Somehow on windows paths are occassionally using forward slash
   if (path.sep === '\\' && !filePath.dir.includes('\\')) {

@@ -55,9 +55,9 @@ if (isContainer) {
   test.beforeEach(async ({ page }) => {
     await resetContainerWorkbench(page);
   });
-  test.afterEach(() => {
-    cleanupContainerApexClasses(createdClasses.splice(0));
-    cleanupContainerFiles(createdFiles.splice(0));
+  test.afterEach(async () => {
+    await cleanupContainerApexClasses(createdClasses.splice(0));
+    await cleanupContainerFiles(createdFiles.splice(0));
   });
 }
 

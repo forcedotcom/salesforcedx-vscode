@@ -5,12 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 // @ts-nocheck as this is a third party library
+import { path } from '@salesforce/effect-ext-utils/path';
 import { extractJsonFromImport, normalizePath } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { type LspFileSystemAccessor } from '@salesforce/salesforcedx-lightning-lsp-common/providers/lspFileSystemAccessor';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import LineColumnFinder from 'line-column';
-import * as path from 'node:path';
 import * as util from 'node:util';
 import {
   type TextDocumentPositionParams,

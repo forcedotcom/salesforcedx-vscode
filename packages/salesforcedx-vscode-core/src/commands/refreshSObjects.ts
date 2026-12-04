@@ -7,16 +7,11 @@
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import { isError, isObject, isString } from 'effect/Predicate';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { Utils } from 'vscode-uri';
 
 const SOBJECTS_DIR = 'sobjects';
 const STANDARDOBJECTS_DIR = 'standardObjects';
-
-const getSObjectsDirectory = (projectPath: string) => path.join(projectPath, '.sfdx', 'tools', SOBJECTS_DIR);
-
-const getStandardSObjectsDirectory = (projectPath: string) =>
-  path.join(projectPath, '.sfdx', 'tools', SOBJECTS_DIR, STANDARDOBJECTS_DIR);
 
 export const extractErrorMessage = (error: unknown): string => {
   if (isError(error)) return getMessageFromError(error);
@@ -33,17 +28,18 @@ export const initSObjectDefinitions = Effect.fn('initSObjectDefinitions')(functi
 ) {
   if (!projectPath) return;
 
-  const sobjectFolder = isSettingEnabled
-    ? getSObjectsDirectory(projectPath)
-    : getStandardSObjectsDirectory(projectPath);
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const projectUri = yield* api.v2.services.FsService.use(fs => fs.toUri(projectPath));
+  const sobjectFolder = Utils.joinPath(
+    projectUri,
+    '.sfdx',
+    'tools',
+    SOBJECTS_DIR,
+    ...(isSettingEnabled ? [] : [STANDARDOBJECTS_DIR])
+  );
   const refreshSource = isSettingEnabled ? 'startup' : 'startupmin';
 
-  if (
-    yield* (yield* ExtensionProviderService).getServicesApi.pipe(
-      Effect.flatMap(api => api.v2.services.FsService.use(service => service.fileOrFolderExists(sobjectFolder)))
-    )
-  )
-    return;
+  if (yield* api.v2.services.FsService.use(fs => fs.fileOrFolderExists(sobjectFolder))) return;
 
   yield* Effect.void.pipe(
     Effect.withSpan('sObjectRefreshNotification', { attributes: { type: refreshSource }, root: true })

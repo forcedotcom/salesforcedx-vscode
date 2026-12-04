@@ -22,7 +22,7 @@ export const CONTAINER_USER = 'codebuilder';
 export type RemovePathsInContainerOptions = {
   /** Container user that owns the paths. Defaults to CONTAINER_USER (the image's runtime user). */
   user?: string;
-  /** Command runner (injectable for tests). Defaults to real docker via execFileSync. */
+  /** Command runner (injectable for tests). Defaults to real docker via CommandExecutor. */
   runner?: CommandRunner;
 };
 
@@ -33,17 +33,17 @@ export type RemovePathsInContainerOptions = {
  * real docker failure (container gone, wrong name) so a failed cleanup is loud rather than silently
  * leaving fixture contamination behind.
  */
-export const removePathsInContainer = (
+export const removePathsInContainer = async (
   containerName: string,
   paths: readonly string[],
   options: RemovePathsInContainerOptions = {}
-): void => {
+): Promise<void> => {
   if (paths.length === 0) {
     return;
   }
   const runner = options.runner ?? defaultRunner;
   const user = options.user ?? CONTAINER_USER;
-  runner('docker', ['exec', '-u', user, containerName, 'rm', '-rf', '--', ...paths]);
+  await runner('docker', ['exec', '-u', user, containerName, 'rm', '-rf', '--', ...paths]);
 };
 
 export type DeleteSourceInContainerOptions = RemovePathsInContainerOptions;
@@ -56,18 +56,18 @@ export type DeleteSourceInContainerOptions = RemovePathsInContainerOptions;
  * args ("$@"), never interpolated into the script. A no-op when `metadata` is empty. Throws when the
  * delete fails (e.g. the component never reached the org), so the caller decides on a fallback.
  */
-export const deleteSourceInContainer = (
+export const deleteSourceInContainer = async (
   containerName: string,
   projectDir: string,
   metadata: readonly string[],
   options: DeleteSourceInContainerOptions = {}
-): void => {
+): Promise<void> => {
   if (metadata.length === 0) {
     return;
   }
   const runner = options.runner ?? defaultRunner;
   const user = options.user ?? CONTAINER_USER;
-  runner('docker', [
+  await runner('docker', [
     'exec',
     '-u',
     user,

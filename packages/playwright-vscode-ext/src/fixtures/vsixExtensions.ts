@@ -10,11 +10,9 @@ import { resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import { spawnSync } from 'node:child_process';
+import * as Option from 'effect/Option';
 import * as crypto from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import { fileSystem, makeCliCommand, path, runCommand, runFileSystem } from '../utils/platform';
 
 type ExtensionPackageJson = {
   name: string;
@@ -66,12 +64,18 @@ const PROVENANCE_FILE = '.vsix-provenance.json';
 
 const unique = <T>(values: T[]): T[] => values.filter((value, index) => values.indexOf(value) === index);
 
-const readExtensionPackageJson = (repoRoot: string, packageDir: string): ExtensionPackageJson =>
-  JSON.parse(readFileSync(path.join(repoRoot, 'packages', packageDir, 'package.json'), 'utf8')) as ExtensionPackageJson;
+const readExtensionPackageJson = async (repoRoot: string, packageDir: string): Promise<ExtensionPackageJson> =>
+  JSON.parse(
+    await fileSystem.readFileString(path.join(repoRoot, 'packages', packageDir, 'package.json')).pipe(runFileSystem)
+  ) as ExtensionPackageJson;
 
-const orderExtensionDirsForInstall = (repoRoot: string, packageDirs: string[]): string[] => {
+const orderExtensionDirsForInstall = async (repoRoot: string, packageDirs: string[]): Promise<string[]> => {
   const dirs = unique(packageDirs);
-  const packagesByDir = new Map(dirs.map(directory => [directory, readExtensionPackageJson(repoRoot, directory)]));
+  const packagesByDir = new Map(
+    await Promise.all(
+      dirs.map(async directory => [directory, await readExtensionPackageJson(repoRoot, directory)] as const)
+    )
+  );
   const dirsByExtensionId = new Map(
     dirs.map(directory => {
       const extensionPackage = packagesByDir.get(directory)!;
@@ -100,11 +104,15 @@ const orderExtensionDirsForInstall = (repoRoot: string, packageDirs: string[]): 
 
 const resolveLocalExtensions = async (repoRoot: string, packageDirs: string[]): Promise<LocalVsixExtension[]> =>
   await Promise.all(
-    orderExtensionDirsForInstall(repoRoot, packageDirs).map(async packageDir => {
-      const extensionPackage = readExtensionPackageJson(repoRoot, packageDir);
+    (await orderExtensionDirsForInstall(repoRoot, packageDirs)).map(async packageDir => {
+      const extensionPackage = await readExtensionPackageJson(repoRoot, packageDir);
       const packagePath = path.join(repoRoot, 'packages', packageDir);
       const expectedVsix = `${extensionPackage.name}-${extensionPackage.version}.vsix`;
-      const vsixFiles = existsSync(packagePath) ? readdirSync(packagePath).filter(file => file.endsWith('.vsix')).toSorted() : [];
+      const vsixFiles = (await fileSystem.exists(packagePath).pipe(runFileSystem))
+        ? (await fileSystem.readDirectory(packagePath).pipe(runFileSystem))
+            .filter(file => file.endsWith('.vsix'))
+            .toSorted()
+        : [];
       if (!vsixFiles.includes(expectedVsix)) {
         throw new Error(
           `Expected packages/${packageDir}/${expectedVsix}, found [${vsixFiles.join(', ')}]. ` +
@@ -117,7 +125,10 @@ const resolveLocalExtensions = async (repoRoot: string, packageDirs: string[]): 
         id: `${extensionPackage.publisher}.${extensionPackage.name}`,
         version: extensionPackage.version,
         vsixPath,
-        sha256: crypto.createHash('sha256').update(await fs.readFile(vsixPath)).digest('hex')
+        sha256: crypto
+          .createHash('sha256')
+          .update(await fileSystem.readFile(vsixPath).pipe(runFileSystem))
+          .digest('hex')
       };
     })
   );
@@ -129,17 +140,12 @@ const computeCacheKey = (extensions: LocalVsixExtension[], marketplaceExtensions
     .digest('hex')
     .slice(0, 16);
 
-const capturedCommand = (command: string, args: string[]): string => {
-  const result = spawnSync(command, args, {
-    encoding: 'utf8',
-    maxBuffer: 1024 * 1024,
-    shell: process.platform === 'win32',
-    stdio: 'pipe'
-  });
-  if (result.error || result.status !== 0) {
+const capturedCommand = async (command: string, args: string[]): Promise<string> => {
+  const result = await makeCliCommand(command, args).pipe(runCommand);
+  if (result.status !== 0) {
     const diagnostics = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim().slice(-DIAGNOSTIC_LIMIT);
     throw new Error(
-      `VS Code CLI failed with exit ${result.status ?? 'unknown'}${result.error ? `: ${result.error.message}` : ''}` +
+      `VS Code CLI failed with exit ${result.status}` +
         `${diagnostics ? `\nCaptured diagnostics (last ${diagnostics.length} characters):\n${diagnostics}` : ''}`
     );
   }
@@ -149,15 +155,16 @@ const capturedCommand = (command: string, args: string[]): string => {
 const extensionDirectory = (extensionsDir: string, extension: InstalledExtension): string => {
   if (extension.relativeLocation) return path.resolve(extensionsDir, extension.relativeLocation);
   const location = extension.location?.fsPath ?? extension.location?.path;
-  if (!location) throw new Error(`Installed extension ${extension.identifier?.id ?? '<unknown>'} has no directory location`);
+  if (!location)
+    throw new Error(`Installed extension ${extension.identifier?.id ?? '<unknown>'} has no directory location`);
   const decoded = decodeURIComponent(location);
   return process.platform === 'win32' && /^\/[A-Za-z]:/u.test(decoded) ? decoded.slice(1) : decoded;
 };
 
-const expectedProvenance = (
-  extensions: LocalVsixExtension[],
-  marketplaceExtensions: string[]
-): ProvenanceManifest => ({ extensions, marketplaceExtensions });
+const expectedProvenance = (extensions: LocalVsixExtension[], marketplaceExtensions: string[]): ProvenanceManifest => ({
+  extensions,
+  marketplaceExtensions
+});
 
 const validateCache = async (
   extensionsDir: string,
@@ -165,18 +172,24 @@ const validateCache = async (
   marketplaceExtensions: string[],
   vscodeExecutable: string
 ): Promise<PreparedVsixExtension[]> => {
-  const provenance = JSON.parse(await fs.readFile(path.join(extensionsDir, PROVENANCE_FILE), 'utf8')) as ProvenanceManifest;
+  const provenance = JSON.parse(
+    await fileSystem.readFileString(path.join(extensionsDir, PROVENANCE_FILE)).pipe(runFileSystem)
+  ) as ProvenanceManifest;
   const expected = expectedProvenance(expectedExtensions, marketplaceExtensions);
   if (JSON.stringify(provenance) !== JSON.stringify(expected)) {
     throw new Error('Invalid VSIX cache provenance manifest');
   }
 
-  const installed = JSON.parse(await fs.readFile(path.join(extensionsDir, 'extensions.json'), 'utf8')) as InstalledExtension[];
+  const installed = JSON.parse(
+    await fileSystem.readFileString(path.join(extensionsDir, 'extensions.json')).pipe(runFileSystem)
+  ) as InstalledExtension[];
   const expectedById = new Map(expectedExtensions.map(extension => [extension.id.toLowerCase(), extension]));
   const localInstalled = installed.filter(extension => extension.metadata?.source === 'vsix');
   const localIds = localInstalled.map(extension => extension.identifier?.id?.toLowerCase());
   const duplicates = localIds.filter((id, index) => id !== undefined && localIds.indexOf(id) !== index);
-  const localInventory = localInstalled.map(extension => `${extension.identifier?.id ?? '<missing-id>'}@${extension.version ?? '<missing-version>'}`);
+  const localInventory = localInstalled.map(
+    extension => `${extension.identifier?.id ?? '<missing-id>'}@${extension.version ?? '<missing-version>'}`
+  );
   const expectedInventory = expectedExtensions.map(extension => `${extension.id}@${extension.version}`);
   if (
     localInstalled.length !== expectedExtensions.length ||
@@ -204,10 +217,13 @@ const validateCache = async (
         throw new Error(`Installed extension ${expectedExtension.id} references directory outside cache: ${directory}`);
       }
       const extensionPackage = JSON.parse(
-        await fs.readFile(path.join(directory, 'package.json'), 'utf8')
+        await fileSystem.readFileString(path.join(directory, 'package.json')).pipe(runFileSystem)
       ) as ExtensionPackageJson;
       const packageId = `${extensionPackage.publisher}.${extensionPackage.name}`;
-      if (packageId.toLowerCase() !== expectedExtension.id.toLowerCase() || extensionPackage.version !== expectedExtension.version) {
+      if (
+        packageId.toLowerCase() !== expectedExtension.id.toLowerCase() ||
+        extensionPackage.version !== expectedExtension.version
+      ) {
         throw new Error(
           `Installed extension directory mismatch for ${expectedExtension.id}: package.json contains ${packageId}@${extensionPackage.version}`
         );
@@ -223,7 +239,9 @@ const validateCache = async (
   );
 
   const cli = resolveCliPathFromVSCodeExecutablePath(vscodeExecutable);
-  const listed = capturedCommand(cli, ['--extensions-dir', extensionsDir, '--list-extensions', '--show-versions'])
+  const listed = (
+    await capturedCommand(cli, ['--extensions-dir', extensionsDir, '--list-extensions', '--show-versions'])
+  )
     .split(/\r?\n/u)
     .map(line => line.trim().toLowerCase())
     .filter(Boolean);
@@ -231,10 +249,14 @@ const validateCache = async (
     ...expectedExtensions.map(extension => `${extension.id}@${extension.version}`.toLowerCase()),
     ...marketplaceExtensions.map(id => `${id.toLowerCase()}@`)
   ].filter(expectedEntry =>
-    expectedEntry.endsWith('@') ? !listed.some(entry => entry.startsWith(expectedEntry)) : !listed.includes(expectedEntry)
+    expectedEntry.endsWith('@')
+      ? !listed.some(entry => entry.startsWith(expectedEntry))
+      : !listed.includes(expectedEntry)
   );
   if (missing.length > 0) {
-    throw new Error(`Invalid VS Code CLI extension inventory. Missing [${missing.join(', ')}], found [${listed.join(', ')}]`);
+    throw new Error(
+      `Invalid VS Code CLI extension inventory. Missing [${missing.join(', ')}], found [${listed.join(', ')}]`
+    );
   }
   return prepared;
 };
@@ -258,11 +280,20 @@ const isProcessAlive = (pid: number): boolean => {
 };
 
 const isCacheLockStale = async (lockDir: string): Promise<boolean> => {
-  const lockAge = DateTime.nowUnsafe().pipe(DateTime.toEpochMillis) - (await fs.stat(lockDir)).mtimeMs;
+  const lockStat = await fileSystem.stat(lockDir).pipe(runFileSystem);
+  const lockAge =
+    DateTime.nowUnsafe().pipe(DateTime.toEpochMillis) -
+    Option.match(lockStat.mtime, {
+      onNone: () => {
+        throw new Error(`Missing modification time for cache lock: ${lockDir}`);
+      },
+      onSome: date => date.getTime()
+    });
   try {
-    const owner = JSON.parse(await fs.readFile(path.join(lockDir, LOCK_OWNER_FILE), 'utf8')) as Partial<CacheLockOwner>;
-    return typeof owner.pid !== 'number' || typeof owner.createdAt !== 'number' ||
-      !isProcessAlive(owner.pid);
+    const owner = JSON.parse(
+      await fileSystem.readFileString(path.join(lockDir, LOCK_OWNER_FILE)).pipe(runFileSystem)
+    ) as Partial<CacheLockOwner>;
+    return typeof owner.pid !== 'number' || typeof owner.createdAt !== 'number' || !isProcessAlive(owner.pid);
   } catch (error) {
     if (!isFileSystemError(error, 'ENOENT') && !(error instanceof SyntaxError)) throw error;
     return lockAge > LOCK_STALE_MS;
@@ -272,16 +303,16 @@ const isCacheLockStale = async (lockDir: string): Promise<boolean> => {
 const removeStaleCacheLock = async (lockDir: string): Promise<void> => {
   const abandonedDir = `${lockDir}.abandoned.${process.pid}.${crypto.randomUUID()}`;
   try {
-    await fs.rename(lockDir, abandonedDir);
+    await fileSystem.rename(lockDir, abandonedDir).pipe(runFileSystem);
   } catch (error) {
     if (isFileSystemError(error, 'ENOENT')) return;
     throw error;
   }
-  await fs.rm(abandonedDir, { recursive: true, force: true });
+  await fileSystem.remove(abandonedDir, { recursive: true, force: true }).pipe(runFileSystem);
 };
 
 const acquireCacheLock = async (lockDir: string): Promise<() => Promise<void>> => {
-  await fs.mkdir(path.dirname(lockDir), { recursive: true });
+  await fileSystem.makeDirectory(path.dirname(lockDir), { recursive: true }).pipe(runFileSystem);
   const owner: CacheLockOwner = {
     pid: process.pid,
     createdAt: DateTime.nowUnsafe().pipe(DateTime.toEpochMillis),
@@ -289,17 +320,22 @@ const acquireCacheLock = async (lockDir: string): Promise<() => Promise<void>> =
   };
   while (true) {
     try {
-      await fs.mkdir(lockDir);
+      await fileSystem.makeDirectory(lockDir).pipe(runFileSystem);
       try {
-        await fs.writeFile(path.join(lockDir, LOCK_OWNER_FILE), JSON.stringify(owner));
+        await fileSystem
+          .writeFileString(path.join(lockDir, LOCK_OWNER_FILE), JSON.stringify(owner))
+          .pipe(runFileSystem);
       } catch (error) {
-        await fs.rm(lockDir, { recursive: true, force: true });
+        await fileSystem.remove(lockDir, { recursive: true, force: true }).pipe(runFileSystem);
         throw error;
       }
       return async () => {
         try {
-          const currentOwner = JSON.parse(await fs.readFile(path.join(lockDir, LOCK_OWNER_FILE), 'utf8')) as CacheLockOwner;
-          if (currentOwner.token === owner.token) await fs.rm(lockDir, { recursive: true, force: true });
+          const currentOwner = JSON.parse(
+            await fileSystem.readFileString(path.join(lockDir, LOCK_OWNER_FILE)).pipe(runFileSystem)
+          ) as CacheLockOwner;
+          if (currentOwner.token === owner.token)
+            await fileSystem.remove(lockDir, { recursive: true, force: true }).pipe(runFileSystem);
         } catch (error) {
           if (!isFileSystemError(error, 'ENOENT')) throw error;
         }
@@ -323,12 +359,12 @@ const acquireCacheLock = async (lockDir: string): Promise<() => Promise<void>> =
 const removeInvalidCache = async (extensionsDir: string): Promise<void> => {
   const invalidDir = `${extensionsDir}.invalid.${process.pid}.${crypto.randomUUID()}`;
   try {
-    await fs.rename(extensionsDir, invalidDir);
+    await fileSystem.rename(extensionsDir, invalidDir).pipe(runFileSystem);
   } catch (error) {
     if (isFileSystemError(error, 'ENOENT')) return;
     throw error;
   }
-  await fs.rm(invalidDir, { recursive: true, force: true });
+  await fileSystem.remove(invalidDir, { recursive: true, force: true }).pipe(runFileSystem);
 };
 
 const installCache = async (
@@ -337,22 +373,27 @@ const installCache = async (
   marketplaceExtensions: string[],
   vscodeExecutable: string
 ): Promise<void> => {
-  const temporaryDir = await fs.mkdtemp(`${extensionsDir}.tmp.${process.pid}.`);
+  const temporaryDir = await fileSystem
+    .makeTempDirectory({
+      directory: path.dirname(extensionsDir),
+      prefix: `${path.basename(extensionsDir)}.tmp.${process.pid}.`
+    })
+    .pipe(runFileSystem);
   const userDataDir = path.join(temporaryDir, '.ud');
   const cli = resolveCliPathFromVSCodeExecutablePath(vscodeExecutable);
   try {
-    extensions.map(extension =>
-      capturedCommand(cli, [
+    for (const extension of extensions) {
+      await capturedCommand(cli, [
         '--extensions-dir',
         temporaryDir,
         '--user-data-dir',
         userDataDir,
         '--install-extension',
         extension.vsixPath
-      ])
-    );
-    marketplaceExtensions.map(id =>
-      capturedCommand(cli, [
+      ]);
+    }
+    for (const id of marketplaceExtensions) {
+      await capturedCommand(cli, [
         '--extensions-dir',
         temporaryDir,
         '--user-data-dir',
@@ -360,16 +401,18 @@ const installCache = async (
         '--install-extension',
         id,
         '--force'
-      ])
-    );
-    await fs.writeFile(
-      path.join(temporaryDir, PROVENANCE_FILE),
-      JSON.stringify(expectedProvenance(extensions, marketplaceExtensions), undefined, 2)
-    );
+      ]);
+    }
+    await fileSystem
+      .writeFileString(
+        path.join(temporaryDir, PROVENANCE_FILE),
+        JSON.stringify(expectedProvenance(extensions, marketplaceExtensions), undefined, 2)
+      )
+      .pipe(runFileSystem);
     await validateCache(temporaryDir, extensions, marketplaceExtensions, vscodeExecutable);
-    await fs.rename(temporaryDir, extensionsDir);
+    await fileSystem.rename(temporaryDir, extensionsDir).pipe(runFileSystem);
   } catch (error) {
-    await fs.rm(temporaryDir, { recursive: true, force: true });
+    await fileSystem.remove(temporaryDir, { recursive: true, force: true }).pipe(runFileSystem);
     throw error;
   }
 };
@@ -387,7 +430,7 @@ export const prepareVsixExtensions = async ({
   const extensionsDir = path.join(repoRoot, '.vscode-test', `ext-${cacheKey}`);
   const releaseLock = await acquireCacheLock(`${extensionsDir}.lock`);
   try {
-    if (existsSync(extensionsDir)) {
+    if (await fileSystem.exists(extensionsDir).pipe(runFileSystem)) {
       try {
         return {
           extensionsDir,

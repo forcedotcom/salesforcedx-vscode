@@ -6,10 +6,8 @@
  */
 
 import type { OrgAuthResult } from './types';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import { getEnvironmentVariable } from '../utils/environment';
+import { fileSystem, path, runFileSystem } from '../utils/platform';
 import { execAsync, env, tryUseExistingOrg, getOrgAuthFields, requireOrgInCI } from './shared';
 
 export const NON_TRACKING_ORG_ALIAS = getEnvironmentVariable('NON_TRACKING_ORG_ALIAS') ?? 'nonTrackingTestOrg';
@@ -20,23 +18,25 @@ export const LOGOUT_TEST_ORG_ALIAS = 'apexTestingLogoutOrg';
 
 // Minimal sfdx project so `sf org create scratch` has a project context. Returned dir is caller-owned.
 const makeScratchProjectDir = async (prefix: string): Promise<string> => {
-  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  const tmpRoot = await fileSystem.makeTempDirectory({ prefix }).pipe(runFileSystem);
   const projectDir = path.join(tmpRoot, 'non-tracking-project');
   // The packageDirectory below points at force-app; sf org create scratch validates it exists.
-  await fs.mkdir(path.join(projectDir, 'force-app'), { recursive: true });
-  await fs.writeFile(
-    path.join(projectDir, 'sfdx-project.json'),
-    JSON.stringify(
-      {
-        packageDirectories: [{ path: 'force-app', default: true }],
-        namespace: '',
-        sfdcLoginUrl: 'https://login.salesforce.com',
-        sourceApiVersion: '64.0'
-      },
-      null,
-      2
+  await fileSystem.makeDirectory(path.join(projectDir, 'force-app'), { recursive: true }).pipe(runFileSystem);
+  await fileSystem
+    .writeFileString(
+      path.join(projectDir, 'sfdx-project.json'),
+      JSON.stringify(
+        {
+          packageDirectories: [{ path: 'force-app', default: true }],
+          namespace: '',
+          sfdcLoginUrl: 'https://login.salesforce.com',
+          sourceApiVersion: '64.0'
+        },
+        null,
+        2
+      )
     )
-  );
+    .pipe(runFileSystem);
   return projectDir;
 };
 

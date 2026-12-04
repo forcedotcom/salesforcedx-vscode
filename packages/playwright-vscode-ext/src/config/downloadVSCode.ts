@@ -6,8 +6,8 @@
  */
 
 import { downloadAndUnzipVSCode } from '@vscode/test-electron';
-import * as path from 'node:path';
 import { getEnvironmentVariable } from '../utils/environment';
+import { path } from '../utils/platform';
 import { resolveRepoRoot } from '../utils/repoRoot';
 
 /**
@@ -15,7 +15,7 @@ import { resolveRepoRoot } from '../utils/repoRoot';
  * This prevents simultaneous downloads when multiple workers start.
  */
 export default async (): Promise<void> => {
-  const repoRoot = resolveRepoRoot(__dirname);
+  const repoRoot = await resolveRepoRoot(__dirname);
   const cachePath = path.join(repoRoot, '.vscode-test');
   const version = getEnvironmentVariable('PLAYWRIGHT_VSCODE_VERSION');
   await downloadAndUnzipVSCode({ version, cachePath });

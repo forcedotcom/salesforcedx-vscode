@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as Option from 'effect/Option';
+import { fileSystem, path, runFileSystem } from './platform';
 
 /**
  * Contents of every `*.jsonl` file in `dir`; empty and unreadable files are dropped, a missing `dir`
@@ -15,14 +15,25 @@ import * as path from 'node:path';
  * modified at/after it, so assertions can't be satisfied by an earlier run's leftovers.
  */
 export const readJsonlFiles = async (dir: string, since = 0): Promise<string[]> => {
-  const entries = await fs.readdir(dir).catch(() => [] as string[]);
+  const entries = await fileSystem
+    .readDirectory(dir)
+    .pipe(runFileSystem)
+    .catch(() => [] as string[]);
   const contents = await Promise.all(
     entries
       .filter(name => name.endsWith('.jsonl'))
       .map(async name => {
         const file = path.join(dir, name);
-        const stat = await fs.stat(file).catch(() => undefined);
-        return stat && stat.mtimeMs >= since ? fs.readFile(file, 'utf-8').catch(() => '') : '';
+        const stat = await fileSystem
+          .stat(file)
+          .pipe(runFileSystem)
+          .catch(() => undefined);
+        return stat && Option.isSome(stat.mtime) && stat.mtime.value.getTime() >= since
+          ? fileSystem
+              .readFileString(file)
+              .pipe(runFileSystem)
+              .catch(() => '')
+          : '';
       })
   );
   return contents.filter(Boolean);

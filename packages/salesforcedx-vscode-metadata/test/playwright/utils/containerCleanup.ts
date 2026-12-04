@@ -40,13 +40,13 @@ const containerEnv = (): { containerName: string; fixtureDir: string } => {
  * (the test failed before deploying it) makes the org delete fail; its files are then removed directly,
  * which also clears its local-add from tracking.
  */
-export const cleanupContainerApexClasses = (classNames: readonly string[]): void => {
+export const cleanupContainerApexClasses = async (classNames: readonly string[]): Promise<void> => {
   if (classNames.length === 0) {
     return;
   }
   const { containerName, fixtureDir } = containerEnv();
   try {
-    deleteSourceInContainer(
+    await deleteSourceInContainer(
       containerName,
       fixtureDir,
       classNames.map(name => `ApexClass:${name}`)
@@ -55,19 +55,19 @@ export const cleanupContainerApexClasses = (classNames: readonly string[]): void
     console.warn(`Org delete of ${classNames.join(', ')} failed; removing the local files only: ${String(error)}`);
   }
   const classPaths = classNames.map(name => posix.join(fixtureDir, ...CLASSES_DIR, `${name}.cls`));
-  removePathsInContainer(
+  await removePathsInContainer(
     containerName,
     classPaths.flatMap(classPath => [classPath, `${classPath}-meta.xml`])
   );
 };
 
 /** Remove generated files (e.g. manifests) under the fixture project; `relativePaths` are posix, project-relative. */
-export const cleanupContainerFiles = (relativePaths: readonly string[]): void => {
+export const cleanupContainerFiles = async (relativePaths: readonly string[]): Promise<void> => {
   if (relativePaths.length === 0) {
     return;
   }
   const { containerName, fixtureDir } = containerEnv();
-  removePathsInContainer(
+  await removePathsInContainer(
     containerName,
     relativePaths.map(relativePath => posix.join(fixtureDir, relativePath))
   );

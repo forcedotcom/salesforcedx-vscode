@@ -539,6 +539,9 @@ importers:
 
   packages/effect-ext-utils:
     dependencies:
+      '@effect/platform-node':
+        specifier: 4.1.4
+        version: 4.1.4(effect@4.1.4)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/salesforcedx-utils':
         specifier: workspace:*
         version: link:../salesforcedx-utils
@@ -631,6 +634,9 @@ importers:
 
   packages/playwright-vscode-ext:
     dependencies:
+      '@effect/platform-node':
+        specifier: 4.1.4
+        version: 4.1.4(effect@4.1.4)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@playwright/test':
         specifier: ^1.64.1
         version: 1.65.1
@@ -787,6 +793,9 @@ importers:
 
   packages/salesforcedx-aura-language-server:
     dependencies:
+      '@salesforce/effect-ext-utils':
+        specifier: '*'
+        version: link:../effect-ext-utils
       '@salesforce/salesforcedx-lightning-lsp-common':
         specifier: workspace:*
         version: link:../salesforcedx-lightning-lsp-common
@@ -896,6 +905,9 @@ importers:
       '@salesforce/apex':
         specifier: ^0.0.21
         version: 0.0.21
+      '@salesforce/effect-ext-utils':
+        specifier: '*'
+        version: link:../effect-ext-utils
       '@salesforce/label':
         specifier: ^0.0.21
         version: 0.0.21
@@ -998,6 +1010,9 @@ importers:
 
   packages/salesforcedx-vscode-apex:
     dependencies:
+      '@effect/platform-node':
+        specifier: 4.1.4
+        version: 4.1.4(effect@4.1.4)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/apex-node':
         specifier: workspace:*
         version: link:../salesforcedx-apex
@@ -1507,6 +1522,9 @@ importers:
       '@effect/opentelemetry':
         specifier: ^4.1.4
         version: 4.1.4(@opentelemetry/api-logs@0.221.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-logs@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-metrics@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-node@2.8.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-web@2.8.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.4)
+      '@effect/platform-node':
+        specifier: 4.1.4
+        version: 4.1.4(effect@4.1.4)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@jsforce/jsforce-node':
         specifier: 3.13.1
         version: 3.13.1

@@ -10,8 +10,9 @@ import { ChannelService } from '@salesforce/vscode-services/v2';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-// eslint-disable-next-line no-restricted-imports
-import type { FileChangeInfo } from 'node:fs/promises';
+// Native watch-event type implemented by memfs; no runtime import.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import type { FileChangeInfo } from 'node:fs/promises'; // eslint-disable-line no-restricted-imports
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { IndexedDBStorageService } from './indexedDbStorage';

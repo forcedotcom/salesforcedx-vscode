@@ -20,11 +20,11 @@
 import type { Manifest } from './manifest';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { fileSystem, path, runFileSystem } from '../utils/platform';
 import { computeExtensionDigest } from './digest';
 import { assertSafeShellSegment, defaultRunner, type CommandRunner } from './runner';
+
+const { join } = path;
 
 /** Where the CB image stores extension override sources (swap writes here). */
 export const OVERRIDES_DIR = '/base/extension-overrides';
@@ -40,7 +40,7 @@ export const OVERRIDES_DIR = '/base/extension-overrides';
 export const RUNTIME_EXT_DIR = '/home/codebuilder/.local/share/code-server/extensions';
 
 export type VerifyOptions = {
-  /** Command runner (injectable for tests). Defaults to real docker via execFileSync. */
+  /** Command runner (injectable for tests). Defaults to real docker via CommandExecutor. */
   runner?: CommandRunner;
   /** Host dir to copy override trees into for hashing. Defaults to an OS temp dir. */
   workDir?: string;
@@ -77,9 +77,16 @@ const assertSafeId = (id: string): void => {
  * override source dir and the runtime symlink dir. `bash -c`, NOT `-lc`: a login shell sources
  * profiles that may print a banner to stdout, which would be parsed as an extra match.
  */
-const listExtensionEntries = (runner: CommandRunner, container: string, baseDir: string, id: string): string[] => {
+const listExtensionEntries = async (
+  runner: CommandRunner,
+  container: string,
+  baseDir: string,
+  id: string
+): Promise<string[]> => {
   assertSafeId(id);
-  return runner('docker', ['exec', container, 'bash', '-c', `ls -d ${baseDir}/${id}-[0-9]* 2>/dev/null || true`])
+  return (
+    await runner('docker', ['exec', container, 'bash', '-c', `ls -d ${baseDir}/${id}-[0-9]* 2>/dev/null || true`])
+  )
     .split('\n')
     .map(l => l.trim())
     .filter(Boolean);
@@ -95,7 +102,11 @@ const digestsMatch = (
  * the composite digest, and asserts exactly-one-dir + version + digest per entry. Returns a structured
  * result; callers decide how loud to be (assertVerified below throws for the CI gate).
  */
-export const verifyExtensions = (container: string, manifest: Manifest, options: VerifyOptions = {}): VerifyResult => {
+export const verifyExtensions = async (
+  container: string,
+  manifest: Manifest,
+  options: VerifyOptions = {}
+): Promise<VerifyResult> => {
   const runner = options.runner ?? defaultRunner;
 
   /*
@@ -117,7 +128,7 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
     };
   }
 
-  const workDir = options.workDir ?? mkdtempSync(join(tmpdir(), 'cb-verify-'));
+  const workDir = options.workDir ?? (await fileSystem.makeTempDirectory({ prefix: 'cb-verify-' }).pipe(runFileSystem));
   const ownWorkDir = options.workDir === undefined;
 
   const entries: VerifyEntryResult[] = [];
@@ -126,7 +137,7 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
       const { id, version } = entry;
       let dirs: string[];
       try {
-        dirs = listExtensionEntries(runner, container, OVERRIDES_DIR, id);
+        dirs = await listExtensionEntries(runner, container, OVERRIDES_DIR, id);
       } catch (err) {
         // Unsafe id (assertSafeId) or a listing failure — a structured per-entry failure, consistent
         // with the other modes, rather than an exception that skips the remaining entries.
@@ -167,8 +178,8 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
       const dest = join(workDir, `${id}-${version}`);
       let actual;
       try {
-        runner('docker', ['cp', `${container}:${dirs[0]}/.`, dest]);
-        actual = computeExtensionDigest(dest);
+        await runner('docker', ['cp', `${container}:${dirs[0]}/.`, dest]);
+        actual = await computeExtensionDigest(dest);
       } catch (err) {
         entries.push({
           id,
@@ -200,7 +211,7 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
        */
       let runtime: string[];
       try {
-        runtime = listExtensionEntries(runner, container, RUNTIME_EXT_DIR, id);
+        runtime = await listExtensionEntries(runner, container, RUNTIME_EXT_DIR, id);
       } catch (err) {
         entries.push({ id, version, ok: false, reason: (err as Error).message });
         continue;
@@ -221,7 +232,7 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
     }
   } finally {
     if (ownWorkDir) {
-      rmSync(workDir, { recursive: true, force: true });
+      await fileSystem.remove(workDir, { recursive: true, force: true }).pipe(runFileSystem);
     }
   }
 
@@ -232,8 +243,12 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
  * CI gate wrapper: run verifyExtensions and throw loud on any failure. A mismatch means the swap
  * didn't take, not a test bug — the message says so, so it isn't misread as a spec failure.
  */
-export const assertVerified = (container: string, manifest: Manifest, options: VerifyOptions = {}): void => {
-  const result = verifyExtensions(container, manifest, options);
+export const assertVerified = async (
+  container: string,
+  manifest: Manifest,
+  options: VerifyOptions = {}
+): Promise<void> => {
+  const result = await verifyExtensions(container, manifest, options);
   for (const e of result.entries) {
     Console.log(e.ok ? `OK   ${e.id}@${e.version}` : `FAIL ${e.id}@${e.version}: ${e.reason}`).pipe(Effect.runSync);
   }

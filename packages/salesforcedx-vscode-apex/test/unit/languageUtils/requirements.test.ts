@@ -5,9 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { Mock as VitestMock } from 'vitest';
-import { ExtensionProviderService, ExtensionNotFoundError } from '@salesforce/effect-ext-utils';
+import { ChildProcessSpawner, ExitCode, ProcessId, make, makeHandle } from 'effect/process/ChildProcessSpawner';
+import * as PlatformError from 'effect/PlatformError';
+import { ExtensionNotFoundError, ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Sink from 'effect/Sink';
+import * as Stream from 'effect/Stream';
 import {
   FsService,
   SettingsError,
@@ -15,7 +18,6 @@ import {
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import { fail } from 'node:assert';
-import * as cp from 'node:child_process';
 import type * as os from 'node:os';
 import * as path from 'node:path';
 import { SET_JAVA_DOC_LINK } from '../../../src/constants';
@@ -52,8 +54,11 @@ const succeedApi = (): ExtensionProviderService['Service']['getServicesApi'] =>
     v2: { services: { FsService, SettingsService } }
   } as unknown as SalesforceVSCodeServicesApiV2);
 const mockGetServicesApi = vi.fn(succeedApi);
+const spawn = vi.fn<ChildProcessSpawner['Service']['spawn']>();
 
-const run = <A, E>(effect: Effect.Effect<A, E, ExtensionProviderService | SettingsService | FsService>): Promise<A> =>
+const run = <A, E>(
+  effect: Effect.Effect<A, E, ExtensionProviderService | SettingsService | FsService | ChildProcessSpawner>
+): Promise<A> =>
   Effect.runPromise(
     effect.pipe(
       Effect.provideService(ExtensionProviderService, {
@@ -65,7 +70,8 @@ const run = <A, E>(effect: Effect.Effect<A, E, ExtensionProviderService | Settin
         SettingsService,
         SettingsService.of({ getValue: mockGetValue, getValueOrElse: mockGetValue } as never)
       ),
-      Effect.provideService(FsService, FsService.of({ fileOrFolderExists: mockFileOrFolderExists } as never))
+      Effect.provideService(FsService, FsService.of({ fileOrFolderExists: mockFileOrFolderExists } as never)),
+      Effect.provideService(ChildProcessSpawner, make(spawn))
     )
   );
 
@@ -84,28 +90,31 @@ vi.mock('node:os', async importOriginal => ({
   homedir: vi.fn().mockReturnValue('/mock/home/directory')
 }));
 
-vi.mock('node:child_process', async importOriginal => ({
-  ...(await importOriginal<typeof cp>()),
-  execFile: vi.fn()
-}));
-
-const invokeExecFileCallback = (args: readonly unknown[], error: unknown, stderr: string): void => {
-  const cb = args.at(-1);
-  if (typeof cb !== 'function') return;
-  (cb as (error: unknown, stdout: string, stderr: string) => void)(error, '', stderr);
-};
+const javaProcess = (stderr: string) =>
+  Effect.succeed(
+    makeHandle({
+      pid: ProcessId(1),
+      isRunning: Effect.succeed(false),
+      kill: () => Effect.void,
+      stdin: Sink.drain,
+      stdout: Stream.empty,
+      stderr: Stream.make(new TextEncoder().encode(stderr)),
+      all: Stream.empty,
+      getInputFd: () => Sink.drain,
+      getOutputFd: () => Stream.empty,
+      unref: Effect.succeed(Effect.void),
+      exitCode: Effect.succeed(ExitCode(0))
+    })
+  );
 
 const jdk = 'openjdk1.8.0.302_8.56.0.22_x64';
 const runtimePath = path.join('/mock/home/directory', 'java_home', 'real', 'jdk', jdk);
 
 describe('Java Requirements Test', () => {
-  let execFileSpy: VitestMock;
-
   beforeEach(() => {
     mockFileOrFolderExists.mockReturnValue(Effect.succeed(true));
     mockGetValue.mockImplementation((_section, _key, defaultValue) => Effect.succeed(defaultValue));
     mockGetServicesApi.mockImplementation(succeedApi);
-    execFileSpy = cp.execFile as unknown as VitestMock;
   });
 
   afterEach(() => {
@@ -123,9 +132,7 @@ describe('Java Requirements Test', () => {
       mockGetValue.mockImplementation((_section, key, defaultValue) =>
         Effect.succeed(key === 'java.home' ? runtimePath : defaultValue)
       );
-      execFileSpy.mockImplementation((...args: readonly unknown[]) => {
-        invokeExecFileCallback(args, '', 'java.version = 11.0.0');
-      });
+      spawn.mockReturnValue(javaProcess('java.version = 11.0.0'));
       const requirements = await run(resolveRequirements());
       expect(requirements.java_home).toContain(jdk);
     });
@@ -170,22 +177,16 @@ describe('Java Requirements Test', () => {
     });
 
     it('Should not support Java 8', async () => {
-      execFileSpy.mockImplementation((...args: readonly unknown[]) => {
-        invokeExecFileCallback(args, '', 'java.version = 1.8.0');
-      });
-      const err = await Effect.runPromise(
-        checkJavaVersion(path.join('/mock/home/directory', 'java_home')).pipe(Effect.flip)
-      );
+      spawn.mockReturnValue(javaProcess('java.version = 1.8.0'));
+      const err = await run(checkJavaVersion(path.join('/mock/home/directory', 'java_home')).pipe(Effect.flip));
       expect(err).toBeInstanceOf(JavaRequirementsError);
       expect(err.message).toEqual(nls.localize('wrong_java_version_text', SET_JAVA_DOC_LINK));
     });
 
     it('Should support Java 11', async () => {
-      execFileSpy.mockImplementation((...args: readonly unknown[]) => {
-        invokeExecFileCallback(args, '', 'java.version = 11.0.0');
-      });
+      spawn.mockReturnValue(javaProcess('java.version = 11.0.0'));
       try {
-        const result = await Effect.runPromise(checkJavaVersion(path.join('/mock/home/directory', 'java_home')));
+        const result = await run(checkJavaVersion(path.join('/mock/home/directory', 'java_home')));
         expect(result).toBe(true);
       } catch (err) {
         fail(`Should not have thrown when the Java version is 11.  The error was: ${String(err)}`);
@@ -193,11 +194,9 @@ describe('Java Requirements Test', () => {
     });
 
     it('Should support Java 17', async () => {
-      execFileSpy.mockImplementation((...args: readonly unknown[]) => {
-        invokeExecFileCallback(args, '', 'java.version = 17.2.3');
-      });
+      spawn.mockReturnValue(javaProcess('java.version = 17.2.3'));
       try {
-        const result = await Effect.runPromise(checkJavaVersion(path.join('/mock/home/directory', 'java_home')));
+        const result = await run(checkJavaVersion(path.join('/mock/home/directory', 'java_home')));
         expect(result).toBe(true);
       } catch (err) {
         fail(`Should not have thrown when the Java version is 17.  The error was: ${String(err)}`);
@@ -205,11 +204,9 @@ describe('Java Requirements Test', () => {
     });
 
     it('Should support Java 21', async () => {
-      execFileSpy.mockImplementation((...args: readonly unknown[]) => {
-        invokeExecFileCallback(args, '', 'java.version = 21.0.0');
-      });
+      spawn.mockReturnValue(javaProcess('java.version = 21.0.0'));
       try {
-        const result = await Effect.runPromise(checkJavaVersion(path.join('/mock/home/directory', 'java_home')));
+        const result = await run(checkJavaVersion(path.join('/mock/home/directory', 'java_home')));
         expect(result).toBe(true);
       } catch (err) {
         fail(`Should not have thrown when the Java version is 21.  The error was: ${String(err)}`);
@@ -217,36 +214,35 @@ describe('Java Requirements Test', () => {
     });
 
     it('Should support Java 23', async () => {
-      execFileSpy.mockImplementation((...args: readonly unknown[]) => {
-        invokeExecFileCallback(args, '', 'java.version = 23.0.0');
-      });
+      spawn.mockReturnValue(javaProcess('java.version = 23.0.0'));
       try {
-        const result = await Effect.runPromise(checkJavaVersion(path.join('/mock/home/directory', 'java_home')));
+        const result = await run(checkJavaVersion(path.join('/mock/home/directory', 'java_home')));
         expect(result).toBe(true);
       } catch (err) {
         fail(`Should not have thrown when the Java version is 23.  The error was: ${String(err)}`);
       }
     });
 
-    it('Should reject java version check when execFile fails', async () => {
-      execFileSpy.mockImplementation((...args: readonly unknown[]) => {
-        invokeExecFileCallback(args, { message: 'its broken' }, '');
+    it('Should reject java version check when starting Java fails', async () => {
+      const commandError = PlatformError.badArgument({
+        module: 'ChildProcess',
+        method: 'spawn',
+        description: 'its broken'
       });
+      spawn.mockReturnValue(Effect.fail(commandError));
       const expectedPath = path.join(
         '/mock/home/directory',
         'java_home',
         'bin',
         process.platform === 'win32' ? 'java.exe' : 'java'
       );
-      const err = await Effect.runPromise(
-        checkJavaVersion(path.join('/mock/home/directory', 'java_home')).pipe(Effect.flip)
-      );
+      const err = await run(checkJavaVersion(path.join('/mock/home/directory', 'java_home')).pipe(Effect.flip));
       expect(err).toBeInstanceOf(JavaRequirementsError);
       expect(err.message).toEqual(
         nls.localize(
           'java_version_check_command_failed',
           `${expectedPath} -XshowSettings:properties -version`,
-          'its broken'
+          commandError.message
         )
       );
     });

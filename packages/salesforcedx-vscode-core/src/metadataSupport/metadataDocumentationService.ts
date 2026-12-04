@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Console from 'effect/Console';
@@ -14,7 +15,6 @@ import { isString } from 'effect/Predicate';
 import { toEntries } from 'effect/Record';
 import * as Schema from 'effect/Schema';
 import { XMLParser } from 'fast-xml-parser';
-import * as path from 'node:path';
 import { getRuntime } from '../services/runtime';
 
 type MetadataFieldInfo = {

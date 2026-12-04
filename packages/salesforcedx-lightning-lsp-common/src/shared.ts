@@ -5,10 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { path } from '@salesforce/effect-ext-utils/path';
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import * as path from 'node:path';
 import { isPackageJson } from './types/packageJson';
 
 const SFDX_PROJECT = 'sfdx-project.json';

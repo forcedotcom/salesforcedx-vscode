@@ -11,6 +11,7 @@ import {
   ExtensionProviderService,
   getExtensionScope
 } from '@salesforce/effect-ext-utils';
+import { path } from '@salesforce/effect-ext-utils/path';
 import {
   AURA_SERVER_READY_NOTIFICATION,
   isLWC,
@@ -28,7 +29,6 @@ import { isNone } from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import { log } from 'node:console';
-import * as path from 'node:path';
 import { type ExtensionContext, workspace } from 'vscode';
 import {
   LanguageClient,

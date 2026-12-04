@@ -145,7 +145,7 @@ const waitForWorkbench = async (
   }
   let logs = '';
   try {
-    logs = runner('docker', ['logs', handle.name]);
+    logs = await runner('docker', ['logs', handle.name]);
   } catch {
     /* best-effort */
   }
@@ -153,8 +153,8 @@ const waitForWorkbench = async (
 };
 
 /** Pull the image. */
-export const pull = (imageRef: string, options: LifecycleOptions = {}): void => {
-  (options.runner ?? defaultRunner)('docker', ['pull', imageRef]);
+export const pull = async (imageRef: string, options: LifecycleOptions = {}): Promise<void> => {
+  await (options.runner ?? defaultRunner)('docker', ['pull', imageRef]);
 };
 
 /*
@@ -165,7 +165,7 @@ export const run = async (spec: RunSpec, options: LifecycleOptions = {}): Promis
   const runner = options.runner ?? defaultRunner;
   const publishedUrl = spec.url ?? `http://localhost:${spec.publishedPort}`;
   const mountArgs = (spec.mounts ?? []).flatMap(m => ['-v', `${m.hostPath}:${m.containerPath}`]);
-  runner('docker', [
+  await runner('docker', [
     'run',
     '-d',
     '--name',
@@ -189,7 +189,7 @@ export const run = async (spec: RunSpec, options: LifecycleOptions = {}): Promis
   } catch (err) {
     // Readiness failed — tear the just-started container down so a retry with the same name isn't
     // blocked by "container name already in use", and no orphan is left running.
-    teardown(handle, { runner });
+    await teardown(handle, { runner });
     throw err;
   }
   return handle;
@@ -213,15 +213,15 @@ export const restart = async (
   options: LifecycleOptions = {}
 ): Promise<ContainerHandle> => {
   const runner = options.runner ?? defaultRunner;
-  runner('docker', ['restart', handle.name]);
+  await runner('docker', ['restart', handle.name]);
   await waitForWorkbench(runner, handle, readiness);
   return handle;
 };
 
 /** Remove the container (best-effort; safe to call in an always()/finally cleanup). */
-export const teardown = (handle: ContainerHandle, options: LifecycleOptions = {}): void => {
+export const teardown = async (handle: ContainerHandle, options: LifecycleOptions = {}): Promise<void> => {
   try {
-    (options.runner ?? defaultRunner)('docker', ['rm', '-f', handle.name]);
+    await (options.runner ?? defaultRunner)('docker', ['rm', '-f', handle.name]);
   } catch {
     /* best-effort cleanup */
   }
