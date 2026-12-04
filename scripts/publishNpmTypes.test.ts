@@ -272,8 +272,8 @@ describe('Services types publishing', () => {
     const prerelease = workflow('promote-to-prerelease.yml');
 
     expect(typesPublish.jobs?.publish).toMatchObject({ permissions: { 'id-token': 'write' } });
-    expect(stable.permissions).not.toHaveProperty('id-token');
-    expect(prerelease.permissions).not.toHaveProperty('id-token');
+    expect(stable.permissions ?? {}).not.toHaveProperty('id-token');
+    expect(prerelease.permissions ?? {}).not.toHaveProperty('id-token');
     for (const notification of ['notify-on-failure', 'notify-on-success']) {
       expect(prerelease.jobs?.[notification].needs).toEqual(
         expect.arrayContaining(['verify-services-prerelease-vsix', 'publish-services-types'])
