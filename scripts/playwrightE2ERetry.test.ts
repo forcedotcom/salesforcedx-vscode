@@ -88,7 +88,7 @@ test('fails later', () => {
     expect(run({ PLAYWRIGHT_WORKERS: '2', FAIL_TEST: '1' }).status).toBe(1);
     const result = run({ ...retry?.env, FAIL_TEST: '1' }, '--', '--last-failed');
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain('Running 1 test');
+    expect(result.stdout.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')).toContain('Running 1 test');
     expect(readFileSync(join(directory, 'attempts.txt'), 'utf8')).toBe('run\nrun\nrun\nrun\n');
   } finally {
     rmSync(directory, { recursive: true, force: true });

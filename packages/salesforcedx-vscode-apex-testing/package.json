@@ -541,7 +541,8 @@
     }
   },
   "activationEvents": [
-    "workspaceContains:sfdx-project.json",
+    "onLanguage:apex",
+    "onLanguage:apex-anon",
     "onFileSystem:memfs",
     "onFileSystem:apex-testing"
   ],

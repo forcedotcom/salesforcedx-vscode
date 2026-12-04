@@ -163,6 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  '@salesforce/core': 9.6.0
   '@azure/monitor-opentelemetry-exporter': 1.0.0-beta.47
   protobufjs: 7.6.5
   '@jsforce/jsforce-node': 3.13.1
@@ -255,7 +256,7 @@ importers:
         specifier: ^2.0.3
         version: 2.0.3
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/dev-config':
         specifier: ^4.3.2
@@ -635,7 +636,7 @@ importers:
         specifier: ^1.64.1
         version: 1.65.1
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/salesforcedx-utils':
         specifier: '*'
@@ -659,7 +660,7 @@ importers:
         specifier: 4.1.4
         version: 4.1.4(effect@4.1.4)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/kit':
         specifier: ^4.0.0
@@ -714,7 +715,7 @@ importers:
   packages/salesforcedx-apex-debugger:
     dependencies:
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/salesforcedx-utils':
         specifier: workspace:*
@@ -1030,7 +1031,7 @@ importers:
         version: 3.2.0
     devDependencies:
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
@@ -1042,7 +1043,7 @@ importers:
   packages/salesforcedx-vscode-apex-debugger:
     dependencies:
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
@@ -1101,7 +1102,7 @@ importers:
         version: 3.2.0
     devDependencies:
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
@@ -1205,7 +1206,7 @@ importers:
         specifier: ^1.64.1
         version: 1.65.1
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
@@ -1248,7 +1249,7 @@ importers:
         specifier: workspace:*
         version: link:../salesforcedx-apex
       '@salesforce/core':
-        specifier: ^9.6.0
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
@@ -1263,7 +1264,7 @@ importers:
   packages/salesforcedx-vscode-core:
     dependencies:
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
@@ -1385,7 +1386,7 @@ importers:
         version: 1.3.1
     devDependencies:
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
@@ -1459,7 +1460,7 @@ importers:
         version: 3.2.0
     devDependencies:
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
@@ -1487,7 +1488,7 @@ importers:
         version: 3.2.0
     devDependencies:
       '@salesforce/core':
-        specifier: ^9.6.0
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
@@ -1541,7 +1542,7 @@ importers:
         specifier: workspace:*
         version: link:../salesforcedx-apex
       '@salesforce/core':
-        specifier: ^9.6.0
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/o11y-reporter':
         specifier: ^1.8.5
@@ -1641,7 +1642,7 @@ importers:
         specifier: '*'
         version: link:../salesforcedx-apex
       '@salesforce/core':
-        specifier: ^9.6.0
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/source-deploy-retrieve':
         specifier: ^13.14.1
@@ -1690,7 +1691,7 @@ importers:
         specifier: 3.13.1
         version: 3.13.1
       '@salesforce/core':
-        specifier: ^9.3.6
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/source-deploy-retrieve':
         specifier: ^13.11.1
@@ -1802,7 +1803,7 @@ importers:
         specifier: ^1.0.0
         version: 1.0.2(rollup@4.68.8)
       '@salesforce/core':
-        specifier: ^9.4.1
+        specifier: 9.6.0
         version: 9.6.0
       '@salesforce/eslint-config-lwc':
         specifier: ^4.1.2
@@ -9148,8 +9149,8 @@ packages:
   makeerror@1.0.12:
     resolution: {integrity: sha512-JmqCvUhmt43madlpFzG4BQzG2Z3m6tvQDNKdClZnO3VbIudJYmxsT0FNJMeiB2+JTSlTQTSbU8QdesVmwJcmLg==}
 
-  markdown-it@14.3.3:
-    resolution: {integrity: sha512-L//tDAkjTjJCU6pBUSBTgs3Kg4InVaZuUZog/b6V12UKhcDQ7S78877ibbCanRExwPuYP1CZD7Gd2dxSy1GXRg==}
+  markdown-it@14.3.1:
+    resolution: {integrity: sha512-4Ej49aYTDFIQ+uBkfX8GBvJGccoARxxPep+7aWTs55ozbjQJpW9M26Fe53vnGgvLeVzva/amzjQQaQu9w0vMhA==}
     hasBin: true
 
   markdown-link-check@3.15.0:
@@ -10626,8 +10627,8 @@ packages:
     resolution: {integrity: sha512-RQsvleCbF8cVHEv+xuDGaA4pOizFqJ0GgjtMSRo6oP8pnN7WsigHgVGey6aILRBKv4W2YOMHLqbKdnB6hpB9fw==}
     engines: {node: '>=20.0.0'}
 
-  smol-toml@1.9.1:
-    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+  smol-toml@1.8.0:
+    resolution: {integrity: sha512-kCZr2V3ch9i00x8zXRhjUNVcjG9ijES5dDudkXvUVCT5QlJNQWElSJdZqyPemffHoLNUYwOcou0Fy+ojN0uHSQ==}
     engines: {node: '>= 18'}
 
   snake-case@3.0.4:
@@ -10648,8 +10649,12 @@ packages:
   sonic-boom@4.2.1:
     resolution: {integrity: sha512-w6AxtubXa2wTXAUsZMMWERrsIRAdrK0Sc+FUytWvYAhBJLyuI4llrMIC1DtlNSdI99EI86KZum2MMq3EAZlF9Q==}
 
-  source-map-js@1.2.4:
-    resolution: {integrity: sha512-J7ZjMvHd9O1fcT/5V09QWaaSl2BbWx3F6O08spde82Namf9UB0GxRVIPiNbVsdKkoizHiSpTodo3vp2bAy91MA==}
+  source-map-js@1.2.1:
+    resolution: {integrity: sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA==}
+    engines: {node: '>=0.10.0'}
+
+  source-map-js@1.3.0:
+    resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
     engines: {node: '>=6.0.0'}
 
   source-map-support@0.5.13:
@@ -15973,7 +15978,7 @@ snapshots:
       hosted-git-info: 4.1.0
       jsonc-parser: 3.3.1
       leven: 3.1.0
-      markdown-it: 14.3.3
+      markdown-it: 14.3.1
       mime: 1.6.0
       minimatch: 3.1.5
       parse-semver: 1.1.1
@@ -16009,7 +16014,7 @@ snapshots:
       hosted-git-info: 4.1.0
       jsonc-parser: 3.3.1
       leven: 3.1.0
-      markdown-it: 14.3.3
+      markdown-it: 14.3.1
       mime: 1.6.0
       minimatch: 10.2.6
       parse-semver: 1.1.1
@@ -17137,17 +17142,17 @@ snapshots:
   css-tree@2.2.1:
     dependencies:
       mdn-data: 2.0.28
-      source-map-js: 1.2.4
+      source-map-js: 1.2.1
 
   css-tree@2.3.1:
     dependencies:
       mdn-data: 2.0.30
-      source-map-js: 1.2.4
+      source-map-js: 1.2.1
 
   css-tree@3.2.1:
     dependencies:
       mdn-data: 2.27.1
-      source-map-js: 1.2.4
+      source-map-js: 1.2.1
 
   css-what@6.2.2: {}
 
@@ -20009,7 +20014,7 @@ snapshots:
       oxc-parser: 0.148.0
       oxc-resolver: 11.24.2
       picomatch: 4.0.7
-      smol-toml: 1.9.1
+      smol-toml: 1.8.0
       strip-json-comments: 5.0.3
       tinyglobby: 0.2.17
       unbash: 4.0.12
@@ -20287,7 +20292,7 @@ snapshots:
     dependencies:
       '@babel/parser': 7.29.15
       '@babel/types': 7.29.15
-      source-map-js: 1.2.4
+      source-map-js: 1.2.1
 
   make-dir@3.1.0:
     dependencies:
@@ -20319,7 +20324,7 @@ snapshots:
     dependencies:
       tmpl: 1.0.5
 
-  markdown-it@14.3.3:
+  markdown-it@14.3.1:
     dependencies:
       argparse: 2.0.1
       entities: 4.5.0
@@ -21334,13 +21339,13 @@ snapshots:
     dependencies:
       nanoid: 3.3.20
       picocolors: 1.1.1
-      source-map-js: 1.2.4
+      source-map-js: 1.2.1
 
   postcss@8.5.33:
     dependencies:
       nanoid: 3.3.20
       picocolors: 1.1.1
-      source-map-js: 1.2.4
+      source-map-js: 1.3.0
 
   powershell-utils@0.2.1: {}
 
@@ -22136,7 +22141,7 @@ snapshots:
 
   smob@1.6.2: {}
 
-  smol-toml@1.9.1: {}
+  smol-toml@1.8.0: {}
 
   snake-case@3.0.4:
     dependencies:
@@ -22168,7 +22173,9 @@ snapshots:
     dependencies:
       atomic-sleep: 1.0.0
 
-  source-map-js@1.2.4: {}
+  source-map-js@1.2.1: {}
+
+  source-map-js@1.3.0: {}
 
   source-map-support@0.5.13:
     dependencies:
