@@ -179,6 +179,7 @@ const runCli = ({
         '--input-type=module',
         '--eval',
         `
+      import { fileURLToPath } from 'node:url';
       const { workflows, checkRuns, reviews, comments, membershipState, headShas, prAuthor, prState, prDraft, headRepository } =
         JSON.parse(process.env.MOCK_CHECKS);
       let pullReads = 0;
@@ -221,7 +222,7 @@ const runCli = ({
         if (pathname.endsWith('/pulls/8303/reviews')) return response(url, method === 'POST' ? {} : reviews);
         throw new Error('Unexpected API request: ' + pathname + ' ' + method + ' ' + String(requestBody ?? ''));
       };
-      process.argv[1] = new URL('./scripts/ai-auto-approve-cli.mjs', import.meta.url).pathname;
+      process.argv[1] = fileURLToPath(new URL('./scripts/ai-auto-approve-cli.mjs', import.meta.url));
       await import('./scripts/ai-auto-approve-cli.mjs');
     `
       ],
