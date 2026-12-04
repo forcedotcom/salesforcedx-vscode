@@ -7,6 +7,9 @@
 
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import * as os from 'node:os';
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import { ExportResultCode } from '@opentelemetry/core';
+import type { SpanExporter } from '@opentelemetry/sdk-trace-base';
 import {
   isInternalUser,
   setSpanCreationIdentity,
@@ -70,4 +73,44 @@ describe('SpanTransformProcessor legacy identity', () => {
     expect(attributes.isSandbox).toBeUndefined();
     expect(attributes['common.vscodemachineid']).toEqual(expect.any(String));
   });
+});
+
+it('exports queued spans with creation identity using native processor forceFlush', async () => {
+  const exportSpans = vi.fn<SpanExporter['export']>((_spans, callback) => {
+    callback({ code: ExportResultCode.SUCCESS });
+  });
+  const processor = new SpanTransformProcessor({
+    exporter: { export: exportSpans, shutdown: () => Promise.resolve() },
+    getIdentitySnapshot: () => ({ webUserId: 'creation-user', telemetryClassification: 'unknown' })
+  });
+  const provider = new NodeTracerProvider({ spanProcessors: [processor] });
+  try {
+    provider.getTracer('queued-export').startSpan('queued').end();
+    expect(exportSpans).not.toHaveBeenCalled();
+    await provider.forceFlush();
+    expect(exportSpans).toHaveBeenCalledTimes(1);
+    expect(exportSpans.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ name: 'queued', attributes: expect.objectContaining({ webUserId: 'creation-user' }) })
+    ]);
+  } finally {
+    await provider.shutdown();
+  }
+});
+
+it('retains native processor rejection for a failed queued export callback', async () => {
+  const error = new Error('native export failed');
+  const processor = new SpanTransformProcessor({
+    exporter: {
+      export: (_spans, callback) => callback({ code: ExportResultCode.FAILED, error }),
+      shutdown: () => Promise.resolve()
+    },
+    getIdentitySnapshot: () => ({ telemetryClassification: 'unknown' })
+  });
+  const provider = new NodeTracerProvider({ spanProcessors: [processor] });
+  try {
+    provider.getTracer('failed-export').startSpan('failed').end();
+    await expect(processor.forceFlush()).rejects.toBe(error);
+  } finally {
+    await provider.shutdown();
+  }
 });

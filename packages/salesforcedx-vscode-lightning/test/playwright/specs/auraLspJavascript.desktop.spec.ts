@@ -55,7 +55,7 @@ test('Aura JavaScript helper hover is typed and Go to Definition opens the helpe
                       .hover()
                   );
                   yield* Effect.tryPromise(() => expect(hover).toBeVisible({ timeout: 3000 }));
-                }).pipe(Effect.retry(Schedule.recurs(15).pipe(Schedule.addDelay(() => '500 millis'))));
+                }).pipe(Effect.retry(Schedule.recurs(15).pipe(Schedule.addDelay(() => Effect.succeed('500 millis')))));
                 yield* Effect.promise(() => expect(hover).toContainText(/string/));
                 yield* Effect.promise(() => expect(hover).not.toContainText(/\bany\b/));
               })

@@ -10,11 +10,11 @@ import * as Schema from 'effect/Schema';
 import { auraLiteralSchema } from './auraLiteralSchemas';
 
 // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-map.html
-const number = Schema.Union(Schema.Number, Schema.NumberFromString).pipe(Schema.finite());
-const latitude = number.pipe(Schema.between(-90, 90));
-const longitude = number.pipe(Schema.between(-180, 180));
-const opacity = number.pipe(Schema.between(0, 1));
-const addressPart = Schema.optional(Schema.Union(Schema.String, Schema.Number));
+const number = Schema.Union([Schema.Number, Schema.NumberFromString]).pipe(Schema.check(Schema.isFinite()));
+const latitude = number.pipe(Schema.check(Schema.isBetween({ minimum: -90, maximum: 90 })));
+const longitude = number.pipe(Schema.check(Schema.isBetween({ minimum: -180, maximum: 180 })));
+const opacity = number.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 1 })));
+const addressPart = Schema.optional(Schema.Union([Schema.String, Schema.Number]));
 const location = Schema.Struct({
   Latitude: Schema.optional(latitude),
   Longitude: Schema.optional(longitude),
@@ -24,16 +24,18 @@ const location = Schema.Struct({
   PostalCode: addressPart,
   State: addressPart
 }).pipe(
-  Schema.filter(
-    value =>
-      (isNotUndefined(value.Latitude) && isNotUndefined(value.Longitude)) ||
-      [value.City, value.Country, value.PostalCode, value.State].some(
-        part => isNotUndefined(part) && String(part).length > 0
-      ),
-    {
-      message: () =>
-        'Expected Latitude and Longitude, or at least one of City, Country, PostalCode and State. Street alone cannot be geocoded.'
-    }
+  Schema.check(
+    Schema.makeFilter(
+      value =>
+        (isNotUndefined(value.Latitude) && isNotUndefined(value.Longitude)) ||
+        [value.City, value.Country, value.PostalCode, value.State].some(
+          part => isNotUndefined(part) && String(part).length > 0
+        ),
+      {
+        message:
+          'Expected Latitude and Longitude, or at least one of City, Country, PostalCode and State. Street alone cannot be geocoded.'
+      }
+    )
   )
 );
 const shapeAppearance = {
@@ -49,7 +51,7 @@ const marker = Schema.Struct({
   description: Schema.optional(Schema.String),
   value: Schema.optional(Schema.String),
   icon: Schema.optional(Schema.String),
-  type: Schema.optional(Schema.Literal('Circle', 'Rectangle', 'Polygon')),
+  type: Schema.optional(Schema.Literals(['Circle', 'Rectangle', 'Polygon'])),
   radius: Schema.optional(number),
   bounds: Schema.optional(Schema.Struct({ north: latitude, south: latitude, east: longitude, west: longitude })),
   paths: Schema.Struct({ lat: latitude, lng: longitude }).pipe(Schema.Array, Schema.optional),
@@ -63,9 +65,11 @@ const marker = Schema.Struct({
     })
   )
 }).pipe(
-  Schema.filter(value => !(isNotUndefined(value.type) && isNotUndefined(value.mapIcon)), {
-    message: () => 'A marker can specify a shape type or a mapIcon, not both.'
-  })
+  Schema.check(
+    Schema.makeFilter(value => !(isNotUndefined(value.type) && isNotUndefined(value.mapIcon)), {
+      message: 'A marker can specify a shape type or a mapIcon, not both.'
+    })
+  )
 );
 
 const center = auraLiteralSchema(Schema.Struct({ location }));
@@ -79,10 +83,15 @@ export const mapMarkersLiteral = (centerLiteral?: string) => {
   );
   return marker.pipe(
     Schema.Array,
-    Schema.filter(markers => markers.filter(value => requiresGeocoding(value.location)).length + centerLookups <= 10, {
-      message: () =>
-        'At most 10 address locations can require geocoding, including a literal center. Use coordinates for additional locations.'
-    }),
+    Schema.check(
+      Schema.makeFilter(
+        markers => markers.filter(value => requiresGeocoding(value.location)).length + centerLookups <= 10,
+        {
+          message:
+            'At most 10 address locations can require geocoding, including a literal center. Use coordinates for additional locations.'
+        }
+      )
+    ),
     auraLiteralSchema
   );
 };

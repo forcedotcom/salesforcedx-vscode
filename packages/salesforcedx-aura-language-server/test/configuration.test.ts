@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as Either from 'effect/Either';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { AuraMarkupConfigurationSchema } from '../src/configuration';
 
@@ -19,8 +19,8 @@ describe('client namespace-root URI schema', () => {
     'memfs://host/'
   ])('retains the original absolute hierarchical URI string: %s', uri => {
     const configuration = { auraNamespaceRoots: [{ uri, namespace: 'aura' }] };
-    expect(Schema.decodeUnknownEither(AuraMarkupConfigurationSchema)(configuration)).toEqual(
-      Either.right(configuration)
+    expect(Schema.decodeUnknownResult(AuraMarkupConfigurationSchema)(configuration)).toEqual(
+      Result.succeed(configuration)
     );
   });
 
@@ -33,10 +33,10 @@ describe('client namespace-root URI schema', () => {
     'file:relative',
     'memfs://host/components?query',
     'memfs://host/components#fragment'
-  ])('returns a schema ParseError instead of throwing for %s', uri => {
-    const result = Schema.decodeUnknownEither(AuraMarkupConfigurationSchema)({
+  ])('returns a SchemaError instead of throwing for %s', uri => {
+    const result = Schema.decodeUnknownResult(AuraMarkupConfigurationSchema)({
       auraNamespaceRoots: [{ uri, namespace: 'c' }]
     });
-    expect(result).toMatchObject({ _tag: 'Left', left: { _tag: 'ParseError' } });
+    expect(result).toMatchObject({ _tag: 'Failure', failure: { _tag: 'SchemaError' } });
   });
 });

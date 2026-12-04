@@ -40,9 +40,11 @@ export const literalOwnerRequirement = (
         tag,
         'fields/layoutType',
         Schema.String.pipe(
-          Schema.filter(() => literals.has('fields') || literals.has('layoutType'), {
-            message: () => 'recordForm requires fields or layoutType, directly or through an own aura:set child.'
-          })
+          Schema.check(
+            Schema.makeFilter(() => literals.has('fields') || literals.has('layoutType'), {
+              message: 'recordForm requires fields or layoutType, directly or through an own aura:set child.'
+            })
+          )
         )
       )
     : undefined;
@@ -70,9 +72,11 @@ export const scopedAttributeReference =
         node.tag,
         attribute,
         Schema.String.pipe(
-          Schema.filter(value => itemNames.includes(value), {
-            message: () => 'Expected a name present in the complete literal tree items.'
-          })
+          Schema.check(
+            Schema.makeFilter(value => itemNames.includes(value), {
+              message: 'Expected a name present in the complete literal tree items.'
+            })
+          )
         )
       );
     }
@@ -110,9 +114,11 @@ export const scopedAttributeReference =
       node.tag ?? 'unknown',
       attribute,
       Schema.String.pipe(
-        Schema.filter(value => names.includes(value), {
-          message: () => `Expected a reference to a statically declared child ${reference.field}: ${names.join(', ')}.`
-        })
+        Schema.check(
+          Schema.makeFilter(value => names.includes(value), {
+            message: `Expected a reference to a statically declared child ${reference.field}: ${names.join(', ')}.`
+          })
+        )
       )
     );
   };

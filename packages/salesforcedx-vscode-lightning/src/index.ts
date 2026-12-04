@@ -21,7 +21,6 @@ import * as Cause from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
-import * as ExecutionStrategy from 'effect/ExecutionStrategy';
 import * as Exit from 'effect/Exit';
 import * as PubSub from 'effect/PubSub';
 import * as Scope from 'effect/Scope';
@@ -44,7 +43,7 @@ import { configureAuraPlugin } from './typescriptPlugin';
 
 const activateCommands = Effect.fn('aura:activateCommands')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const register = api.services.registerCommandWithRuntime(getRuntime());
+  const register = api.v2.services.registerCommandWithRuntime(getRuntime());
   yield* register('sf.lightning.generate.app', createAuraAppCommand);
   yield* register('sf.lightning.generate.aura.component', createAuraComponentCommand);
   yield* register('sf.lightning.generate.event', createAuraEventCommand);
@@ -82,10 +81,10 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
 ) {
   const scope = yield* getExtensionScope();
   // Commands remain available when language intelligence is off or startup fails.
-  yield* activateCommands().pipe(Scope.extend(scope));
+  yield* activateCommands().pipe(Scope.provide(scope));
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const channel = yield* api.services.ChannelService;
-  const mode = yield* (yield* api.services.SettingsService).getValueOrElse(
+  const channel = yield* api.v2.services.ChannelService;
+  const mode = yield* (yield* api.v2.services.SettingsService).getValueOrElse(
     LIGHTNING_SETTINGS_SECTION,
     'activationMode',
     'autodetect'
@@ -107,10 +106,9 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
       'Full Aura JavaScript project diagnostics require web project-wide IntelliSense. Hover and navigation remain available through the built-in TypeScript partial-semantic server.'
     );
   }
-  const changes = yield* api.services.FileChangePubSub;
-  const pendingChanges = yield* PubSub.subscribe(changes).pipe(Scope.extend(scope));
-  const refreshReady =
-    yield* Deferred.make<Effect.Effect.Success<ReturnType<typeof createAuraProjectRefresh>>['refresh']>();
+  const changes = yield* api.v2.services.FileChangePubSub;
+  const pendingChanges = yield* PubSub.subscribe(changes).pipe(Scope.provide(scope));
+  const refreshReady = yield* Deferred.make<Effect.Success<ReturnType<typeof createAuraProjectRefresh>>['refresh']>();
   // Folder events during initial discovery/configuration wait for the same serialized refresh path.
   yield* Effect.acquireRelease(
     Effect.sync(() =>
@@ -119,12 +117,12 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
       )
     ),
     subscription => Effect.sync(() => subscription.dispose())
-  ).pipe(Scope.extend(scope));
+  ).pipe(Scope.provide(scope));
   // @effect-diagnostics-next-line effect/processEnvInEffect:off
   const { projects, refresh: refreshProjects } = yield* createAuraProjectRefresh(
     URI.from(context.extensionUri),
     process.env.ESBUILD_PLATFORM === 'web'
-  ).pipe(Scope.extend(scope));
+  ).pipe(Scope.provide(scope));
   const projectSetup = yield* SubscriptionRef.get(projects);
   yield* Deferred.succeed(refreshReady, refreshProjects);
   yield* Effect.addFinalizer(() =>
@@ -133,9 +131,9 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
       Effect.tapError(error => channel.appendToChannel(`Aura TypeScript plugin cleanup failed: ${String(error)}`)),
       Effect.ignore
     )
-  ).pipe(Scope.extend(scope));
+  ).pipe(Scope.provide(scope));
   // Subscribe before starting the client; SubscriptionRef replays the newest discovery after startup.
-  yield* Stream.fromQueue(pendingChanges).pipe(
+  yield* Stream.fromSubscription(pendingChanges).pipe(
     Stream.filter(
       event =>
         event.type !== 'change' ||
@@ -147,7 +145,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   );
   const waitForProject = mode === 'autodetect' && projectSetup.workspaceType === 'UNKNOWN';
 
-  const clientScope = yield* Scope.fork(scope, ExecutionStrategy.sequential);
+  const clientScope = yield* Scope.fork(scope, 'sequential');
   const start = Effect.gen(function* () {
     const latest = yield* SubscriptionRef.get(projects);
     // Client and worker are acquired in this scope before start; rejected initialization releases both.
@@ -157,11 +155,11 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     const status = new AuraLspStatusBarItem();
     yield* Effect.addFinalizer(() => Effect.sync(() => status.dispose()));
     client.onNotification(AURA_SERVER_READY_NOTIFICATION, () => status.ready());
-    const fsService = yield* api.services.FsService;
+    const fsService = yield* api.v2.services.FsService;
     registerWorkspaceReadFileHandler(client, { fsService, runPromise: getRuntime().runPromise });
     yield* Effect.tryPromise(() => client.start());
     yield* registerAuraAutoInsert(client);
-    yield* projects.changes.pipe(
+    yield* SubscriptionRef.changes(projects).pipe(
       Stream.runForEach(updated =>
         Effect.tryPromise(() =>
           client.sendNotification(DidChangeConfigurationNotification.type, {
@@ -189,15 +187,15 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     );
   });
   const startClient = start.pipe(
-    Scope.extend(clientScope),
-    Effect.catchAllCause(cause =>
+    Scope.provide(clientScope),
+    Effect.catchCause(cause =>
       Scope.close(clientScope, Exit.failCause(cause)).pipe(
         Effect.ensuring(channel.appendToChannel(`Aura language intelligence failed: ${Cause.pretty(cause)}`))
       )
     )
   );
   if (waitForProject) {
-    yield* projects.changes.pipe(
+    yield* SubscriptionRef.changes(projects).pipe(
       Stream.filter(discovered => discovered.workspaceType !== 'UNKNOWN'),
       Stream.take(1),
       Stream.runForEach(() => startClient),

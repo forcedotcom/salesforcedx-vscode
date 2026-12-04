@@ -6,16 +6,14 @@
  */
 
 import { runTest } from '../runTest';
-import { ExtensionProviderService, type SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
+import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
 import { relativePath } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import { ProjectService } from 'salesforcedx-vscode-services/src/core/projectService';
-import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
+import { ProjectService, ChannelService, FsService, FsServiceError } from '@salesforce/vscode-services/v2';
 import * as ts from 'typescript';
-import { FsService, FsServiceError } from 'salesforcedx-vscode-services/src/vscode/fsService';
 import { workspace } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { discoverAuraProjects, setupAuraProjects } from '../../src/projectSetup';
@@ -66,21 +64,22 @@ describe('Aura project setup through extension services', () => {
             })
           );
     };
-    const api = { services: { FsService, ProjectService, ChannelService } } as unknown as SalesforceVSCodeServicesApi;
+    const api = {
+      v2: { services: { FsService, ProjectService, ChannelService } }
+    } as unknown as SalesforceVSCodeServicesApiV2;
     const layer = Layer.mergeAll(
       Layer.succeed(ExtensionProviderService, { getServicesApi: Effect.succeed(api) }),
-      Layer.succeed(
-        FsService,
-        new FsService({ readFile, safeWriteFile: writes, writeFile: writes, findFiles } as unknown as FsService)
-      ),
-      Layer.succeed(
-        ProjectService,
-        new ProjectService({
-          getStateFolder: () => Effect.succeed(Utils.joinPath(folder, '.sfdx')),
-          isSalesforceProject
-        } as unknown as ProjectService)
-      ),
-      Layer.succeed(ChannelService, new ChannelService({ appendToChannel: channel } as unknown as ChannelService))
+      Layer.succeed(FsService, {
+        readFile,
+        safeWriteFile: writes,
+        writeFile: writes,
+        findFiles
+      } as unknown as FsService['Service']),
+      Layer.succeed(ProjectService, {
+        getStateFolder: () => Effect.succeed(Utils.joinPath(folder, '.sfdx')),
+        isSalesforceProject
+      } as unknown as ProjectService['Service']),
+      Layer.succeed(ChannelService, { appendToChannel: channel } as unknown as ChannelService['Service'])
     );
     Object.defineProperty(workspace, 'workspaceFolders', {
       value: [
@@ -131,8 +130,8 @@ describe('Aura project setup through extension services', () => {
             filePath: uri
           });
           fixture.readFailures.set(uri, failure);
-          expect(yield* fixture.run().pipe(Effect.either)).toEqual(
-            expect.objectContaining({ _tag: 'Left', left: failure })
+          expect(yield* fixture.run().pipe(Effect.result)).toEqual(
+            expect.objectContaining({ _tag: 'Failure', failure })
           );
           expect(fixture.channel).toHaveBeenCalledWith(
             expect.stringContaining(path === 'sfdx-project.json' ? 'cannot discover' : 'setup failed')
@@ -147,8 +146,8 @@ describe('Aura project setup through extension services', () => {
       Effect.gen(function* () {
         const fixture = createWorkspace();
         fixture.contents.set(Utils.joinPath(fixture.folder, 'sfdx-project.json').toString(), '{ malformed');
-        expect(yield* fixture.run().pipe(Effect.either)).toEqual(
-          expect.objectContaining({ _tag: 'Left', left: expect.objectContaining({ _tag: 'ParseError' }) })
+        expect(yield* fixture.run().pipe(Effect.result)).toEqual(
+          expect.objectContaining({ _tag: 'Failure', failure: expect.objectContaining({ _tag: 'SchemaError' }) })
         );
         expect(fixture.channel).toHaveBeenCalledWith(expect.stringContaining('cannot discover package directories'));
         expect(fixture.writes).not.toHaveBeenCalled();
@@ -188,7 +187,7 @@ describe('Aura project setup through extension services', () => {
         expect(result.auraNamespaceRoots.every(Object.isFrozen)).toBe(true);
         expect(fixture.contents.get(fixture.declaration.toString())).toBe('declare namespace Aura {}');
         expect(
-          yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(
             fixture.contents.get(Utils.joinPath(fixture.first, 'jsconfig.json').toString())!
           )
         ).toEqual({
@@ -206,10 +205,10 @@ describe('Aura project setup through extension services', () => {
       Effect.gen(function* () {
         const fixture = createWorkspace();
         yield* fixture.run();
-        const config = yield* Schema.decodeUnknown(
-          Schema.parseJson(
+        const config = yield* Schema.decodeUnknownEffect(
+          Schema.fromJsonString(
             Schema.Struct({
-              compilerOptions: Schema.Record({ key: Schema.String, value: Schema.Boolean })
+              compilerOptions: Schema.Record(Schema.String, Schema.Boolean)
             })
           )
         )(fixture.contents.get(Utils.joinPath(fixture.first, 'jsconfig.json').toString())!);
@@ -269,7 +268,9 @@ describe('Aura project setup through extension services', () => {
         expect(fixture.channel).toHaveBeenCalled();
         fixture.contents.set(config, '{"compilerOptions":{"checkJs":false}, "include":["Demo/*.js"]}');
         yield* fixture.run();
-        expect(yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(fixture.contents.get(config)!)).toEqual({
+        expect(
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(fixture.contents.get(config)!)
+        ).toEqual({
           compilerOptions: { checkJs: false },
           include: ['Demo/*.js']
         });
@@ -340,7 +341,7 @@ describe('Aura project setup through extension services', () => {
         const declaration = Utils.joinPath(other, '.sfdx/typings/aura/aura.d.ts');
         expect(fixture.contents.get(declaration.toString())).toBe('declare namespace Aura {}');
         expect(
-          yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(
             fixture.contents.get(Utils.joinPath(fixture.second, 'jsconfig.json').toString())!
           )
         ).toEqual({

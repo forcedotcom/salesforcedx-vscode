@@ -4,18 +4,15 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { ExtensionProviderService, type SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
-import * as Chunk from 'effect/Chunk';
+import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { ProjectService } from 'salesforcedx-vscode-services/src/core/projectService';
-import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
-import { FileChangePubSub } from 'salesforcedx-vscode-services/src/vscode/fileChangePubSub';
-import { FsService, FsServiceError } from 'salesforcedx-vscode-services/src/vscode/fsService';
+import { ProjectService, ChannelService, FsService, FsServiceError } from '@salesforce/vscode-services/v2';
+import { FileChangePubSubLayer } from 'salesforcedx-vscode-services/src/vscode/changePubSubs';
 import { workspace } from 'vscode';
 import { URI } from 'vscode-uri';
 import { createAuraProjectRefresh } from '../../src/projectRefresh';
@@ -42,13 +39,15 @@ const snapshot = (name: string) => {
   });
 };
 const appendToChannel = vi.fn(() => Effect.void);
-const api = { services: { ProjectService, ChannelService, FsService } } as unknown as SalesforceVSCodeServicesApi;
+const api = {
+  v2: { services: { ProjectService, ChannelService, FsService } }
+} as unknown as SalesforceVSCodeServicesApiV2;
 const services = Layer.mergeAll(
-  FileChangePubSub.Default,
+  FileChangePubSubLayer,
   Layer.succeed(ExtensionProviderService, { getServicesApi: Effect.succeed(api) }),
-  Layer.succeed(ChannelService, new ChannelService({ appendToChannel } as unknown as ChannelService)),
-  Layer.succeed(ProjectService, new ProjectService({} as ProjectService)),
-  Layer.succeed(FsService, new FsService({} as FsService))
+  Layer.succeed(ChannelService, { appendToChannel } as unknown as ChannelService['Service']),
+  Layer.succeed(ProjectService, {} as ProjectService['Service']),
+  Layer.succeed(FsService, {} as FsService['Service'])
 );
 
 const createRefresh = Effect.fn('test.createAuraProjectRefresh')(function* () {
@@ -89,7 +88,7 @@ describe('serialized Aura project refresh', () => {
           yield* Deferred.await(started);
           Object.defineProperty(workspace, 'workspaceFolders', { value: [{ name: 'latest' }], configurable: true });
           const second = yield* Effect.forkScoped(refresh);
-          yield* Effect.yieldNow();
+          yield* Effect.yieldNow;
           expect(discoverAuraProjects).toHaveBeenCalledTimes(2);
           if (interrupt) yield* Fiber.interrupt(first);
           else {
@@ -110,7 +109,7 @@ describe('serialized Aura project refresh', () => {
       Effect.gen(function* () {
         const { projects, refresh } = yield* createRefresh();
         const subscribed = yield* Deferred.make<void>();
-        const notifications = yield* projects.changes.pipe(
+        const notifications = yield* SubscriptionRef.changes(projects).pipe(
           Stream.tap(() => Deferred.succeed(subscribed, undefined)),
           Stream.take(2),
           Stream.runCollect,
@@ -132,7 +131,7 @@ describe('serialized Aura project refresh', () => {
           )
         );
         yield* refresh;
-        expect(Chunk.toReadonlyArray(yield* Fiber.join(notifications)).at(-1)).toEqual(snapshot('latest'));
+        expect((yield* Fiber.join(notifications)).at(-1)).toEqual(snapshot('latest'));
         expect(yield* SubscriptionRef.get(projects)).toEqual(snapshot('latest'));
         expect(appendToChannel).toHaveBeenCalledWith(expect.stringContaining('TypeScript plugin configuration failed'));
         expect(appendToChannel).toHaveBeenCalledWith(expect.stringContaining('project files could not be written'));

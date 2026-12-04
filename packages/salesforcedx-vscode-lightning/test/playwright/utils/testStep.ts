@@ -6,10 +6,9 @@
  */
 import { test } from '@playwright/test';
 import * as Effect from 'effect/Effect';
-import * as Runtime from 'effect/Runtime';
 
 /** Playwright steps run with their enclosing test's runtime and resource scope. */
 export const testStep = Effect.fn('test.step')(function* <A, E, R>(title: string, program: Effect.Effect<A, E, R>) {
-  const runtime = yield* Effect.runtime<R>();
-  return yield* Effect.promise(() => test.step(title, () => Runtime.runPromise(runtime)(program)));
+  const runtime = yield* Effect.context<R>();
+  return yield* Effect.promise(() => test.step(title, () => Effect.runPromiseWith(runtime)(program)));
 });

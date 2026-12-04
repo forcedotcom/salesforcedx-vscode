@@ -97,7 +97,7 @@ describe('curated Aura attribute schemas', () => {
           )
         ).toEqual([]);
       });
-      Option.map(AST.getDefaultAnnotation(rule.schema.ast), value => {
+      Option.map(Option.fromUndefinedOr(AST.resolveAt<unknown>('default')(rule.schema.ast)), value => {
         expect(rule.isValid(value)).toBe(true);
         expect(rule.documentation).toContain(`Default: \`${String(value)}\`.`);
       });

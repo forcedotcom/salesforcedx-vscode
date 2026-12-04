@@ -8,7 +8,10 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 const FileSystemErrorCode = Schema.Struct({ code: Schema.String });
-const WrappedError = Schema.Union(Schema.Struct({ cause: Schema.Object }), Schema.Struct({ error: Schema.Object }));
+const WrappedError = Schema.Union([
+  Schema.Struct({ cause: Schema.ObjectKeyword }),
+  Schema.Struct({ error: Schema.ObjectKeyword })
+]);
 export const fileSystemErrorCode = (error: unknown): string | undefined => {
   const coded = Schema.decodeUnknownOption(FileSystemErrorCode)(error);
   if (Option.isSome(coded)) return coded.value.code;

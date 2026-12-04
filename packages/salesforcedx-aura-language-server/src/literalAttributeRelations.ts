@@ -14,7 +14,7 @@ import { isoDateTimeLiteral } from './dateAttributeSchemas';
 import { auraTimeLiteral } from './formattedAttributeSchemas';
 import { integerLiteral } from './numericAttributeSchemas';
 
-const nonnegativeInteger = integerLiteral.pipe(Schema.nonNegative());
+const nonnegativeInteger = integerLiteral.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
 const integerPairs = new Map([
   ['lightning:input.maxlength', 'minlength'],
   ['lightning:textarea.maxlength', 'minlength'],
@@ -59,7 +59,7 @@ export const refineLiteralRelations =
     variant?: string,
     contextComplete = true
   ) =>
-  (schema: Schema.Schema.AnyNoContext) => {
+  (schema: Schema.Decoder<unknown>) => {
     if (isUndefined(literals)) return schema;
     const minimumName = integerPairs.get(`${tag.toLowerCase()}.${attribute}`);
     const minimum = Schema.decodeUnknownOption(nonnegativeInteger)(
@@ -100,76 +100,94 @@ export const refineLiteralRelations =
     const minInstant = datetimesKnown ? comparableDateTime(min) : Option.none<number>();
     const maxInstant = datetimesKnown ? comparableDateTime(max) : Option.none<number>();
     return schema.pipe(
-      Schema.filter(
-        (value: unknown) => {
-          if (
+      Schema.check(
+        Schema.makeFilter(
+          (value: unknown) => {
+            if (
+              !contextComplete ||
+              normalized !== 'force:showtoast' ||
+              attribute !== 'messageTemplate' ||
+              !isString(value)
+            )
+              return true;
+            const indices = [...value.matchAll(/\{(\d+)\}/g)].map(match => Number(match[1]));
+            if (indices.length === 0) return true;
+            if (!literals.has('messageTemplateData')) return false;
+            const data = Schema.Unknown.pipe(
+              Schema.Array,
+              auraLiteralSchema,
+              Schema.decodeUnknownOption
+            )(literals.get('messageTemplateData'));
+            return Option.isNone(data) || indices.every(index => index < data.value.length);
+          },
+          { message: 'Template placeholders require messageTemplateData with an entry for every literal index.' }
+        )
+      ),
+      Schema.check(
+        Schema.makeFilter(
+          (value: unknown) =>
             !contextComplete ||
-            normalized !== 'force:showtoast' ||
-            attribute !== 'messageTemplate' ||
-            !isString(value)
-          )
-            return true;
-          const indices = [...value.matchAll(/\{(\d+)\}/g)].map(match => Number(match[1]));
-          if (indices.length === 0) return true;
-          if (!literals.has('messageTemplateData')) return false;
-          const data = Schema.decodeUnknownOption(auraLiteralSchema(Schema.Array(Schema.Unknown)))(
-            literals.get('messageTemplateData')
-          );
-          return Option.isNone(data) || indices.every(index => index < data.value.length);
-        },
-        { message: () => 'Template placeholders require messageTemplateData with an entry for every literal index.' }
+            (!isString(value) && !isBoolean(value)) ||
+            (requiredByLiteral.get(`${normalized}.${attribute}.${String(value)}`) ?? []).every(name =>
+              literals.has(name)
+            ),
+          {
+            message:
+              'The literal controlling value requires its documented companion attributes on this owner (including own aura:set children).'
+          }
+        )
       ),
-      Schema.filter(
-        (value: unknown) =>
-          !contextComplete ||
-          (!isString(value) && !isBoolean(value)) ||
-          (requiredByLiteral.get(`${normalized}.${attribute}.${String(value)}`) ?? []).every(name =>
-            literals.has(name)
-          ),
-        {
-          message: () =>
-            'The literal controlling value requires its documented companion attributes on this owner (including own aura:set children).'
-        }
+      Schema.check(
+        Schema.makeFilter(() => Option.isNone(minimum) || Option.isNone(maximum) || minimum.value <= maximum.value, {
+          message: `Expected ${attribute} greater than or equal to literal ${minimumName}.`
+        })
       ),
-      Schema.filter(() => Option.isNone(minimum) || Option.isNone(maximum) || minimum.value <= maximum.value, {
-        message: () => `Expected ${attribute} greater than or equal to literal ${minimumName}.`
-      }),
-      Schema.filter(() => !datesKnown || dateOrder(min) <= dateOrder(max), {
-        message: () => 'Expected max date on or after min date.'
-      }),
-      Schema.filter(
-        () => Option.isNone(minInstant) || Option.isNone(maxInstant) || minInstant.value <= maxInstant.value,
-        {
-          message: () =>
-            'Expected max datetime on or after min datetime; literal operands must share a timezone interpretation.'
-        }
+      Schema.check(
+        Schema.makeFilter(() => !datesKnown || dateOrder(min) <= dateOrder(max), {
+          message: 'Expected max date on or after min date.'
+        })
       ),
-      Schema.filter(
-        (value: unknown) => {
-          if (!timeRange || !isString(value)) return true;
-          const low = clock(min);
-          const high = clock(max);
-          const current = clock(value);
-          // HTML time is periodic: min=23:00,max=02:00 is a valid overnight range, not an inverted-bound error.
-          return low <= high ? current >= low && current <= high : current >= low || current <= high;
-        },
-        { message: () => 'Expected a time inside the literal min/max interval (including overnight intervals).' }
+      Schema.check(
+        Schema.makeFilter(
+          () => Option.isNone(minInstant) || Option.isNone(maxInstant) || minInstant.value <= maxInstant.value,
+          {
+            message:
+              'Expected max datetime on or after min datetime; literal operands must share a timezone interpretation.'
+          }
+        )
       ),
-      Schema.filter(
-        (value: unknown) =>
-          normalized !== 'lightning:buttonicon' ||
-          attribute !== 'size' ||
-          isUndefined(variant) ||
-          (variant === 'bare'
-            ? value !== 'xx-small'
-            : ['border', 'border-filled', 'border-inverse', 'brand', 'container'].includes(variant)
-              ? value !== 'large'
-              : true),
-        {
-          message: () =>
-            'Bare button icons support x-small through large; known non-bare variants support xx-small through medium.'
-        }
+      Schema.check(
+        Schema.makeFilter(
+          (value: unknown) => {
+            if (!timeRange || !isString(value)) return true;
+            const low = clock(min);
+            const high = clock(max);
+            const current = clock(value);
+            // HTML time is periodic: min=23:00,max=02:00 is a valid overnight range, not an inverted-bound error.
+            return low <= high ? current >= low && current <= high : current >= low || current <= high;
+          },
+          { message: 'Expected a time inside the literal min/max interval (including overnight intervals).' }
+        )
       ),
-      Schema.annotations({ description: Option.getOrUndefined(AST.getDescriptionAnnotation(schema.ast)) })
+      Schema.check(
+        Schema.makeFilter(
+          (value: unknown) =>
+            normalized !== 'lightning:buttonicon' ||
+            attribute !== 'size' ||
+            isUndefined(variant) ||
+            (variant === 'bare'
+              ? value !== 'xx-small'
+              : ['border', 'border-filled', 'border-inverse', 'brand', 'container'].includes(variant)
+                ? value !== 'large'
+                : true),
+          {
+            message:
+              'Bare button icons support x-small through large; known non-bare variants support xx-small through medium.'
+          }
+        )
+      ),
+      Schema.annotate({
+        description: AST.resolveDescription(schema.ast)
+      })
     );
   };

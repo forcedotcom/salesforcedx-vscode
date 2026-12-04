@@ -68,11 +68,11 @@ export const auraAutoInsertOffsets = (
 
 /** Aura deliberately does not register as an HTML participant: that would restore the unwanted built-in CSS diagnostics. */
 export const registerAuraAutoInsert = Effect.fn('aura:registerAutoInsert')(function* (
-  client: Pick<Effect.Effect.Success<ReturnType<typeof createLanguageClient>>, 'sendRequest'>
+  client: Pick<Effect.Success<ReturnType<typeof createLanguageClient>>, 'sendRequest'>
 ) {
   const scope = yield* Effect.scope;
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const channel = yield* api.services.ChannelService;
+  const channel = yield* api.v2.services.ChannelService;
   const insert = Effect.fn('aura:autoInsert')(function* (event: TextDocumentChangeEvent, version: number) {
     const document = event.document;
     const editor = window.activeTextEditor;
@@ -97,7 +97,7 @@ export const registerAuraAutoInsert = Effect.fn('aura:registerAutoInsert')(funct
           })
         ).pipe(
           Effect.map(text =>
-            Option.fromNullable(text).pipe(
+            Option.fromNullishOr(text).pipe(
               Option.filter(value => value.length > 0),
               Option.map(value => ({ ...request, text: value }))
             )

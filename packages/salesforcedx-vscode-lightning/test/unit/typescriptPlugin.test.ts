@@ -5,11 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { runTest } from '../runTest';
-import { ExtensionProviderService, type SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
+import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { ProjectService } from 'salesforcedx-vscode-services/src/core/projectService';
-import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
+import { ProjectService, ChannelService } from '@salesforce/vscode-services/v2';
 import { extensions } from 'vscode';
 import { URI } from 'vscode-uri';
 import { configureAuraPlugin, typescriptFileName } from '../../src/typescriptPlugin';
@@ -34,16 +33,13 @@ describe('built-in TypeScript plugin configuration', () => {
     const layer = Layer.mergeAll(
       Layer.succeed(ExtensionProviderService, {
         getServicesApi: Effect.succeed({
-          services: { ProjectService, ChannelService }
-        } as unknown as SalesforceVSCodeServicesApi)
+          v2: { services: { ProjectService, ChannelService } }
+        } as unknown as SalesforceVSCodeServicesApiV2)
       }),
-      Layer.succeed(
-        ProjectService,
-        new ProjectService({
-          getStateFolder
-        } as unknown as ProjectService)
-      ),
-      Layer.succeed(ChannelService, new ChannelService({ appendToChannel: channel } as unknown as ChannelService))
+      Layer.succeed(ProjectService, {
+        getStateFolder
+      } as unknown as ProjectService['Service']),
+      Layer.succeed(ChannelService, { appendToChannel: channel } as unknown as ChannelService['Service'])
     );
     return {
       activate,

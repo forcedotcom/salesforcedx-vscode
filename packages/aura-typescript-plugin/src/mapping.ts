@@ -22,7 +22,7 @@ export const createSourceMapping = (virtualFiles: readonly AuraVirtualFile[]) =>
   const fileName = (file: string) => virtualFileFor(file)?.sourceFileName ?? file;
   const span = (file: string) => (value: ts.TextSpan) =>
     containsVirtualFileMarker(file)
-      ? Option.flatMap(Option.fromNullable(virtualFileFor(file)), entry => toSourceSpan(entry)(value))
+      ? Option.flatMap(Option.fromNullishOr(virtualFileFor(file)), entry => toSourceSpan(entry)(value))
       : Option.some(value);
   const optionalSpan =
     (file: string) =>

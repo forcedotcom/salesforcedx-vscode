@@ -27,7 +27,8 @@ describe('extension scope cleanup', () => {
 
       const exit = yield* closeExtensionScope().pipe(Effect.exit);
       Exit.match(exit, {
-        onFailure: cause => expect(Array.from(Cause.defects(cause))).toEqual([defect]),
+        onFailure: cause =>
+          expect(cause.reasons.filter(Cause.isDieReason).map(reason => reason.defect)).toEqual([defect]),
         onSuccess: () => expect.fail('scope close must retain the cleanup defect')
       });
       expect(cleanup).toHaveBeenCalledOnce();
@@ -50,9 +51,9 @@ describe('extension scope cleanup', () => {
       const cleanup = vi.fn();
       yield* Scope.addFinalizer(
         scope,
-        Deferred.succeed(closing, undefined).pipe(Effect.zipRight(Deferred.await(finishClosing)))
+        Deferred.succeed(closing, undefined).pipe(Effect.andThen(Deferred.await(finishClosing)))
       );
-      const firstClose = yield* closeExtensionScope().pipe(Effect.fork);
+      const firstClose = yield* closeExtensionScope().pipe(Effect.forkChild);
       yield* Deferred.await(closing);
       yield* closeExtensionScope();
       const replacement = yield* getExtensionScope();

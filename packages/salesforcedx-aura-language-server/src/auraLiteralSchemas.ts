@@ -4,73 +4,84 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as Either from 'effect/Either';
+import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import * as ParseResult from 'effect/ParseResult';
 import { isBoolean, isNotUndefined, isString, isUndefined } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
+import * as SchemaGetter from 'effect/SchemaGetter';
+import * as SchemaIssue from 'effect/SchemaIssue';
 import { auraLiteralContentStart, normalizeAuraLiteral } from './auraLiteralDecoder';
 import { avatarFallbackIconDescriptor, avatarVariant, openIconDescriptor } from './formattedAttributeSchemas';
 
 /** Non-executable Aura JSON/object/array literals; native JSON parsing owns syntax validation. */
-export const auraLiteralSchema = <A, I>(schema: Schema.Schema<A, I>) =>
-  Schema.transformOrFail(Schema.String, Schema.String, {
-    strict: true,
-    decode: source =>
-      normalizeAuraLiteral(source).pipe(
-        Either.mapLeft(message => new ParseResult.Type(Schema.String.ast, source, message))
-      ),
-    encode: ParseResult.succeed
-  }).pipe(Schema.compose(Schema.parseJson(schema)));
-
-/** Basic arrays share the lexer; quote numeric lexemes before JSON decoding so Long/Decimal never lose precision. */
-export const auraBasicArraySchema = (scalar: Schema.Schema.AnyNoContext) =>
-  Schema.transformOrFail(Schema.String, Schema.Unknown, {
-    strict: true,
-    decode: source =>
-      auraLiteralContentStart(source).pipe(
-        Either.mapLeft(message => new ParseResult.Type(Schema.String.ast, source, message)),
-        Either.flatMap(start =>
-          start === source.length && source.length > 0
-            ? ParseResult.fail(
-                new ParseResult.Type(
-                  Schema.Array(Schema.Unknown).ast,
-                  source,
-                  'Expected array data, not only whitespace/comments.'
-                )
-              )
-            : source[start] === '['
-              ? normalizeAuraLiteral(source, true).pipe(
-                  Either.mapLeft(message => new ParseResult.Type(Schema.String.ast, source, message)),
-                  Either.flatMap(value =>
-                    Schema.decodeUnknownEither(Schema.parseJson(Schema.Array(Schema.Unknown)))(value).pipe(
-                      Either.mapLeft(error => error.issue)
-                    )
-                  )
-                )
-              : ParseResult.succeed(source.split(',').map(value => value.trim()))
+export const auraLiteralSchema = <A, I>(schema: Schema.Codec<A, I>) =>
+  Schema.String.pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transformEffect(source =>
+        normalizeAuraLiteral(source).pipe(
+          Result.mapError(message => new SchemaIssue.InvalidValue({ message }, source)),
+          Effect.fromResult
         )
       ),
-    encode: source => ParseResult.succeed(JSON.stringify(source))
-  }).pipe(
-    Schema.compose(
+      encode: SchemaGetter.passthrough()
+    }),
+    Schema.decodeTo(Schema.fromJsonString(schema))
+  );
+
+/** Basic arrays share the lexer; quote numeric lexemes before JSON decoding so Long/Decimal never lose precision. */
+export const auraBasicArraySchema = (scalar: Schema.Decoder<unknown>) =>
+  Schema.String.pipe(
+    Schema.decodeTo(Schema.Unknown, {
+      decode: SchemaGetter.transformEffect(source =>
+        auraLiteralContentStart(source).pipe(
+          Result.mapError(message => new SchemaIssue.InvalidValue({ message }, source)),
+          Result.flatMap(start =>
+            start === source.length && source.length > 0
+              ? Result.fail(
+                  new SchemaIssue.InvalidValue(
+                    { message: 'Expected array data, not only whitespace/comments.' },
+                    source
+                  )
+                )
+              : source[start] === '['
+                ? normalizeAuraLiteral(source, true).pipe(
+                    Result.mapError(message => new SchemaIssue.InvalidValue({ message }, source)),
+                    Result.flatMap(value =>
+                      Schema.Unknown.pipe(
+                        Schema.Array,
+                        Schema.fromJsonString,
+                        Schema.decodeUnknownResult
+                      )(value).pipe(Result.mapError(error => error.issue))
+                    )
+                  )
+                : Result.succeed(source.split(',').map(value => value.trim()))
+          ),
+          Effect.fromResult
+        )
+      ),
+      encode: SchemaGetter.transform(source => JSON.stringify(source))
+    }),
+    Schema.decodeTo(
       Schema.Array(
         Schema.Unknown.pipe(
-          Schema.filter(
-            value =>
-              Option.isSome(
-                Schema.decodeUnknownOption(scalar)(isString(value) || isBoolean(value) ? String(value) : value)
-              ),
-            {
-              message: () => 'Expected an array item accepted by the declared basic scalar type.'
-            }
+          Schema.check(
+            Schema.makeFilter(
+              value =>
+                Option.isSome(
+                  Schema.decodeUnknownOption(scalar)(isString(value) || isBoolean(value) ? String(value) : value)
+                ),
+              {
+                message: 'Expected an array item accepted by the declared basic scalar type.'
+              }
+            )
           )
         )
       )
     )
   );
 
-const object = Schema.Record({ key: Schema.String, value: Schema.Unknown });
+const object = Schema.Record(Schema.String, Schema.Unknown);
 const treeItemFields = Schema.Struct({
   label: Schema.String,
   name: Schema.optional(Schema.String),
@@ -79,7 +90,7 @@ const treeItemFields = Schema.Struct({
   href: Schema.optional(Schema.String)
 });
 type TreeItem = Schema.Schema.Type<typeof treeItemFields> & { readonly items?: readonly TreeItem[] };
-const treeItem: Schema.Schema<TreeItem> = Schema.Struct({
+const treeItem: Schema.Codec<TreeItem> = Schema.Struct({
   ...treeItemFields.fields,
   items: Schema.suspend(() => treeItem).pipe(Schema.Array, Schema.optional)
 });
@@ -134,7 +145,7 @@ export const structuredAttributeSchemas = [
     schema: Schema.Struct({
       label: Schema.String,
       name: Schema.optional(Schema.String),
-      type: Schema.optional(Schema.Literal('icon', 'avatar')),
+      type: Schema.optional(Schema.Literals(['icon', 'avatar'])),
       iconName: Schema.optional(Schema.String),
       src: Schema.optional(Schema.String),
       href: Schema.optional(Schema.String),
@@ -142,27 +153,31 @@ export const structuredAttributeSchemas = [
       variant: Schema.optional(Schema.String),
       fallbackIconName: Schema.optional(Schema.String)
     }).pipe(
-      Schema.filter(
-        pill =>
-          pill.type !== 'icon' ||
-          (isNotUndefined(pill.iconName) &&
-            Option.isSome(Schema.decodeUnknownOption(openIconDescriptor)(pill.iconName))),
-        {
-          message: () =>
-            'Icon pills require an iconName in category:name format. The official Aura example includes standard:account despite utility-only prose.'
-        }
+      Schema.check(
+        Schema.makeFilter(
+          pill =>
+            pill.type !== 'icon' ||
+            (isNotUndefined(pill.iconName) &&
+              Option.isSome(Schema.decodeUnknownOption(openIconDescriptor)(pill.iconName))),
+          {
+            message:
+              'Icon pills require an iconName in category:name format. The official Aura example includes standard:account despite utility-only prose.'
+          }
+        )
       ),
-      Schema.filter(
-        pill =>
-          pill.type !== 'avatar' ||
-          (isNotUndefined(pill.src) &&
-            (isUndefined(pill.variant) || Option.isSome(Schema.decodeUnknownOption(avatarVariant)(pill.variant))) &&
-            (isUndefined(pill.fallbackIconName) ||
-              Option.isSome(Schema.decodeUnknownOption(avatarFallbackIconDescriptor)(pill.fallbackIconName)))),
-        {
-          message: () =>
-            'Avatar pills require src, a supported avatar variant, and a standard/custom fallback icon when supplied.'
-        }
+      Schema.check(
+        Schema.makeFilter(
+          pill =>
+            pill.type !== 'avatar' ||
+            (isNotUndefined(pill.src) &&
+              (isUndefined(pill.variant) || Option.isSome(Schema.decodeUnknownOption(avatarVariant)(pill.variant))) &&
+              (isUndefined(pill.fallbackIconName) ||
+                Option.isSome(Schema.decodeUnknownOption(avatarFallbackIconDescriptor)(pill.fallbackIconName)))),
+          {
+            message:
+              'Avatar pills require src, a supported avatar variant, and a standard/custom fallback icon when supplied.'
+          }
+        )
       ),
       Schema.Array,
       auraLiteralSchema

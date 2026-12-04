@@ -4,12 +4,12 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { ExtensionProviderService, type SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
+import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
 import type { HtmlAutoInsertParams } from '@salesforce/salesforcedx-aura-language-server/htmlAutoInsert';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
-import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
+import { ChannelService } from '@salesforce/vscode-services/v2';
 import type * as VSCode from 'vscode';
 import { Range, type TextDocument, type TextDocumentChangeEvent, type TextEditor, window, workspace } from 'vscode';
 import { URI } from 'vscode-uri';
@@ -32,10 +32,10 @@ vi.mock('vscode', importOriginal =>
     }
   }))
 );
-const forked = vi.hoisted(() => ({ fibers: [] as Fiber.RuntimeFiber<Fiber.RuntimeFiber<void>>[] }));
+const forked = vi.hoisted(() => ({ fibers: [] as Fiber.Fiber<Fiber.Fiber<void>>[] }));
 vi.mock('../../src/services/extensionProvider', () => ({
   getRuntime: () => ({
-    runFork: (program: Effect.Effect<Fiber.RuntimeFiber<void>>) => {
+    runFork: (program: Effect.Effect<Fiber.Fiber<void>>) => {
       const fiber = Effect.runFork(program);
       forked.fibers.push(fiber);
       return fiber;
@@ -153,11 +153,11 @@ describe('Aura native HTML auto-insertion', () => {
             return snippets[positions.findIndex(position => position.isEqual(params.position))];
           })
         );
-        const api = { services: { ChannelService } } as unknown as SalesforceVSCodeServicesApi;
+        const api = { v2: { services: { ChannelService } } } as unknown as SalesforceVSCodeServicesApiV2;
         const appendToChannel = vi.fn(() => Effect.void);
         yield* registerAuraAutoInsert({ sendRequest } as unknown as Parameters<typeof registerAuraAutoInsert>[0]).pipe(
           Effect.provideService(ExtensionProviderService, { getServicesApi: Effect.succeed(api) }),
-          Effect.provideService(ChannelService, new ChannelService({ appendToChannel } as unknown as ChannelService))
+          Effect.provideService(ChannelService, { appendToChannel } as unknown as ChannelService['Service'])
         );
         vi.mocked(workspace.onDidChangeTextDocument).mock.calls[0][0]({
           document: document as unknown as TextDocument,
@@ -281,13 +281,12 @@ describe('Aura native HTML auto-insertion', () => {
             return Promise.resolve('$0</div>');
           });
           const client = { sendRequest } as unknown as Parameters<typeof registerAuraAutoInsert>[0];
-          const api = { services: { ChannelService } } as unknown as SalesforceVSCodeServicesApi;
+          const api = { v2: { services: { ChannelService } } } as unknown as SalesforceVSCodeServicesApiV2;
           yield* registerAuraAutoInsert(client).pipe(
             Effect.provideService(ExtensionProviderService, { getServicesApi: Effect.succeed(api) }),
-            Effect.provideService(
-              ChannelService,
-              new ChannelService({ appendToChannel: () => Effect.void } as unknown as ChannelService)
-            )
+            Effect.provideService(ChannelService, {
+              appendToChannel: () => Effect.void
+            } as unknown as ChannelService['Service'])
           );
           vi.mocked(workspace.onDidChangeTextDocument).mock.calls[0][0]({
             document: document as unknown as TextDocument,

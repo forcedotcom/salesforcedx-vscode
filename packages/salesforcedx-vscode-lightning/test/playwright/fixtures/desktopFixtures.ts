@@ -8,8 +8,8 @@
 import { runTest } from '../../runTest';
 import * as Effect from 'effect/Effect';
 import { createDesktopTest } from '@salesforce/playwright-vscode-ext';
-import * as FileSystem from '@effect/platform/FileSystem';
-import * as Path from '@effect/platform/Path';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
 // Aura component markup, verbatim from test-tools `createAura` (lwcUtils.ts:141). Layout is
 // load-bearing for the aura LSP specs:

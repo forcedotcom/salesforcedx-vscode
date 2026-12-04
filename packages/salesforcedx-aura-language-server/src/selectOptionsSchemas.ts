@@ -7,12 +7,14 @@
 import * as Option from 'effect/Option';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
 import { auraLiteralSchema } from './auraLiteralSchemas';
+import { commaSeparatedStrings } from './formattedAttributeSchemas';
 
 // Label/value pairs are documented by each Aura input, not inferred for arbitrary List/Object[] properties.
 // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-combobox.html
 // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-dual-listbox.html
-const optionValue = Schema.Union(Schema.String, Schema.Number, Schema.Boolean);
+const optionValue = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
 const option = Schema.Struct({
   label: Schema.String,
   value: optionValue,
@@ -22,8 +24,14 @@ const option = Schema.Struct({
 });
 const options = option.pipe(Schema.Array, auraLiteralSchema);
 const decodeOptions = Schema.decodeUnknownOption(options);
-const selectedValues = Schema.Union(optionValue.pipe(Schema.Array, auraLiteralSchema), Schema.split(','));
-const legacyBoolean = Schema.Union(Schema.Boolean, Schema.Lowercase.pipe(Schema.compose(Schema.BooleanFromString)));
+const selectedValues = Schema.Union([optionValue.pipe(Schema.Array, auraLiteralSchema), commaSeparatedStrings]);
+const legacyBoolean = Schema.Union([
+  Schema.Boolean,
+  Schema.String.pipe(
+    Schema.decode(SchemaTransformation.toLowerCase()),
+    Schema.decodeTo(Schema.Literals(['true', 'false']).transform([true, false]))
+  )
+]);
 // ui:inputSelectHelper.updateOptionElement: label is optional (defaults to value); public examples use selected:'true'.
 // https://github.com/forcedotcom/aura/blob/779ffdcc715565d3b961becd28aa163d289557aa/aura-components/src/main/components/ui/inputSelect/inputSelectHelper.js
 const uiOptions = Schema.Struct({
@@ -67,13 +75,17 @@ export const selectOptionValueSchema = (
   const values = new Set(choices.value.map(item => String(item.value)));
   return selection === 'one'
     ? Schema.String.pipe(
-        Schema.filter(value => values.has(value), {
-          message: () => 'Expected a value present in the literal options list.'
-        })
+        Schema.check(
+          Schema.makeFilter(value => values.has(value), {
+            message: 'Expected a value present in the literal options list.'
+          })
+        )
       )
     : selectedValues.pipe(
-        Schema.filter(items => items.every(item => values.has(String(item))), {
-          message: () => 'Every selected value must be present in the literal options list.'
-        })
+        Schema.check(
+          Schema.makeFilter(items => items.every(item => values.has(String(item))), {
+            message: 'Every selected value must be present in the literal options list.'
+          })
+        )
       );
 };

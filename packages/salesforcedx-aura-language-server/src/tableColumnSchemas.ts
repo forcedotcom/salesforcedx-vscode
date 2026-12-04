@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Option from 'effect/Option';
-import { isNullable, isString, isUndefined } from 'effect/Predicate';
+import { isNullish, isString, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { auraLiteralSchema } from './auraLiteralSchemas';
 import { integerLiteral } from './numericAttributeSchemas';
@@ -13,7 +13,7 @@ import { integerLiteral } from './numericAttributeSchemas';
 // Aura references, not the similarly named LWC custom-datatype APIs.
 // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-datatable.html
 // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tree-grid.html
-const columnType = Schema.Literal(
+const columnType = Schema.Literals([
   'action',
   'boolean',
   'button',
@@ -28,10 +28,17 @@ const columnType = Schema.Literal(
   'phone',
   'text',
   'url'
-);
-const firstTreeColumnType = columnType.pipe(
-  Schema.pickLiteral('button', 'button-icon', 'currency', 'date', 'number', 'percent', 'text', 'url')
-);
+]);
+const firstTreeColumnType = columnType.pick([
+  'button',
+  'button-icon',
+  'currency',
+  'date',
+  'number',
+  'percent',
+  'text',
+  'url'
+]);
 const fieldReference = Schema.Struct({ fieldName: Schema.String });
 const tableAction = Schema.Struct({
   label: Schema.String,
@@ -41,9 +48,12 @@ const tableAction = Schema.Struct({
   iconName: Schema.optional(Schema.String)
 });
 const tableActions = Schema.Array(tableAction);
-const rowValue = <A, I>(schema: Schema.Schema<A, I>) => Schema.Union(schema, fieldReference);
-const integer = Schema.Union(Schema.Number, Schema.NumberFromString).pipe(Schema.int(), Schema.finite());
-const record = Schema.Record({ key: Schema.String, value: Schema.Unknown });
+const rowValue = <A, I>(schema: Schema.Codec<A, I>) => Schema.Union([schema, fieldReference]);
+const integer = Schema.Union([Schema.Number, Schema.NumberFromString]).pipe(
+  Schema.check(Schema.isInt()),
+  Schema.check(Schema.isFinite())
+);
+const record = Schema.Record(Schema.String, Schema.Unknown);
 const typeComponents = new Map([
   ['action', 'lightning:buttonMenu'],
   ['button', 'lightning:button'],
@@ -132,92 +142,98 @@ export const tableColumnsSchema =
       actions: tableActions.pipe(Schema.NullOr, Schema.optional),
       cellAttributes: Schema.optional(
         Schema.Struct({
-          alignment: Schema.Literal('left', 'center', 'right').pipe(rowValue, Schema.optional),
+          alignment: Schema.Literals(['left', 'center', 'right']).pipe(rowValue, Schema.optional),
           class: Schema.String.pipe(rowValue, Schema.optional),
           iconName: Schema.String.pipe(rowValue, Schema.optional),
-          iconPosition: Schema.Literal('left', 'right').pipe(rowValue, Schema.optional)
+          iconPosition: Schema.Literals(['left', 'right']).pipe(rowValue, Schema.optional)
         })
       )
     }).pipe(
-      Schema.filter(value => {
-        const component = typeComponents.get(value.type ?? 'text');
-        if (isUndefined(component) || isUndefined(value.typeAttributes)) return true;
-        const rowActions = value.typeAttributes.rowActions;
-        if (
-          value.type === 'action' &&
-          !isNullable(rowActions) &&
-          !Schema.is(fieldReference)(rowActions) &&
-          !Schema.is(tableActions)(rowActions)
-        )
-          return 'typeAttributes.rowActions must be an array of label/name action objects (or an unresolved row-field reference).';
-        const supported = new Set(typeAttributeNames.get(value.type ?? 'text'));
-        const typeAttributeLiterals = new Map(
-          Object.entries(value.typeAttributes).map(
-            ([attribute, literal]) =>
-              [
-                attribute,
-                isNullable(literal) || Schema.is(fieldReference)(literal)
-                  ? undefined
-                  : isString(literal)
-                    ? literal
-                    : JSON.stringify(literal)
-              ] as const
+      Schema.check(
+        Schema.makeFilter(value => {
+          const component = typeComponents.get(value.type ?? 'text');
+          if (isUndefined(component) || isUndefined(value.typeAttributes)) return true;
+          const rowActions = value.typeAttributes.rowActions;
+          if (
+            value.type === 'action' &&
+            !isNullish(rowActions) &&
+            !Schema.is(fieldReference)(rowActions) &&
+            !Schema.is(tableActions)(rowActions)
           )
-        );
-        const errors = Object.entries(value.typeAttributes).flatMap(([attribute, literal]) =>
-          attribute === 'rowActions' ||
-          !supported.has(attribute) ||
-          isNullable(literal) ||
-          Schema.is(fieldReference)(literal)
-            ? []
-            : attributeError(
-                attribute === 'step' && ['currency', 'percent'].includes(value.type ?? 'text')
-                  ? 'lightning:input'
-                  : component,
-                attribute,
-                isString(literal) ? literal : JSON.stringify(literal),
-                attribute === 'step' ? new Map([...typeAttributeLiterals, ['type', 'number']]) : typeAttributeLiterals
-              ).pipe(
-                Option.map(message => `typeAttributes.${attribute}: ${message}`),
-                Option.toArray
-              )
-        );
-        return errors.length > 0 ? errors.join('; ') : true;
-      }),
-      Schema.filter(
-        value =>
-          isUndefined(value.initialWidth) ||
-          !isUndefined(value.fixedWidth) ||
-          isUndefined(minimumWidth) ||
-          value.initialWidth >= minimumWidth,
-        {
-          message: () =>
-            `Expected initialWidth at least ${minimumWidth}, from literal minColumnWidth or its documented default.`
-        }
+            return 'typeAttributes.rowActions must be an array of label/name action objects (or an unresolved row-field reference).';
+          const supported = new Set(typeAttributeNames.get(value.type ?? 'text'));
+          const typeAttributeLiterals = new Map(
+            Object.entries(value.typeAttributes).map(
+              ([attribute, literal]) =>
+                [
+                  attribute,
+                  isNullish(literal) || Schema.is(fieldReference)(literal)
+                    ? undefined
+                    : isString(literal)
+                      ? literal
+                      : JSON.stringify(literal)
+                ] as const
+            )
+          );
+          const errors = Object.entries(value.typeAttributes).flatMap(([attribute, literal]) =>
+            attribute === 'rowActions' ||
+            !supported.has(attribute) ||
+            isNullish(literal) ||
+            Schema.is(fieldReference)(literal)
+              ? []
+              : attributeError(
+                  attribute === 'step' && ['currency', 'percent'].includes(value.type ?? 'text')
+                    ? 'lightning:input'
+                    : component,
+                  attribute,
+                  isString(literal) ? literal : JSON.stringify(literal),
+                  attribute === 'step' ? new Map([...typeAttributeLiterals, ['type', 'number']]) : typeAttributeLiterals
+                ).pipe(
+                  Option.map(message => `typeAttributes.${attribute}: ${message}`),
+                  Option.toArray
+                )
+          );
+          return errors.length > 0 ? errors.join('; ') : true;
+        })
       ),
-      Schema.filter(
-        value =>
-          isUndefined(value.initialWidth) ||
-          !isUndefined(value.fixedWidth) ||
-          isUndefined(maximumWidth) ||
-          value.initialWidth <= maximumWidth,
-        {
-          message: () =>
-            `Expected initialWidth at most ${maximumWidth}, from literal maxColumnWidth or its documented default.`
-        }
+      Schema.check(
+        Schema.makeFilter(
+          value =>
+            isUndefined(value.initialWidth) ||
+            !isUndefined(value.fixedWidth) ||
+            isUndefined(minimumWidth) ||
+            value.initialWidth >= minimumWidth,
+          {
+            message: `Expected initialWidth at least ${minimumWidth}, from literal minColumnWidth or its documented default.`
+          }
+        )
+      ),
+      Schema.check(
+        Schema.makeFilter(
+          value =>
+            isUndefined(value.initialWidth) ||
+            !isUndefined(value.fixedWidth) ||
+            isUndefined(maximumWidth) ||
+            value.initialWidth <= maximumWidth,
+          {
+            message: `Expected initialWidth at most ${maximumWidth}, from literal maxColumnWidth or its documented default.`
+          }
+        )
       )
     );
     return column.pipe(
       Schema.Array,
-      Schema.filter(
-        columns =>
-          tag !== 'lightning:treeGrid' ||
-          columns.length === 0 ||
-          isUndefined(columns[0].type) ||
-          Schema.is(firstTreeColumnType)(columns[0].type),
-        {
-          message: () => `The first tree-grid column supports ${firstTreeColumnType.literals.join(', ')}.`
-        }
+      Schema.check(
+        Schema.makeFilter(
+          columns =>
+            tag !== 'lightning:treeGrid' ||
+            columns.length === 0 ||
+            isUndefined(columns[0].type) ||
+            Schema.is(firstTreeColumnType)(columns[0].type),
+          {
+            message: `The first tree-grid column supports ${firstTreeColumnType.literals.join(', ')}.`
+          }
+        )
       ),
       auraLiteralSchema
     );

@@ -4,20 +4,26 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as Command from '@effect/platform/Command';
-import * as FileSystem from '@effect/platform/FileSystem';
-import * as Path from '@effect/platform/Path';
-import * as NodeContext from '@effect/platform-node/NodeContext';
 import * as NodePath from '@effect/platform-node/NodePath';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Stream from 'effect/Stream';
 import { fileURLToPath } from 'node:url';
 import { vsceCommand } from '../shared/vsceCommand.mts';
 
 it('starts the installed VSCE JavaScript CLI with Node', () =>
-  Layer.build(NodeContext.layer).pipe(
-    Effect.flatMap(context => vsceCommand(['--version']).pipe(Effect.flatMap(Command.string), Effect.provide(context))),
+  Layer.build(NodeServices.layer).pipe(
+    Effect.flatMap(context =>
+      vsceCommand(['--version']).pipe(
+        Effect.flatten,
+        Effect.flatMap(process => process.stdout.pipe(Stream.decodeText, Stream.mkString)),
+        Effect.provide(context)
+      )
+    ),
     Effect.scoped,
     Effect.tap(version => Effect.sync(() => expect(version.trim()).toMatch(/^\d+\.\d+\.\d+$/))),
     Effect.runPromise

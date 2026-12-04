@@ -21,7 +21,7 @@ const MissingFile = Schema.Struct({ code: Schema.Literal('FileNotFound') });
 
 export const readOptional = Effect.fn('aura:readOptional')(function* (uri: URI) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  return yield* (yield* api.services.FsService).readFile(uri).pipe(
+  return yield* (yield* api.v2.services.FsService).readFile(uri).pipe(
     Effect.map(Option.some),
     Effect.catchTag('FsServiceError', error =>
       Schema.is(MissingFile)(error.cause) ? Effect.succeed(Option.none<string>()) : Effect.fail(error)
@@ -33,9 +33,9 @@ const auraProjectServices = ExtensionProviderService.pipe(
   Effect.flatMap(provider => provider.getServicesApi),
   Effect.flatMap(api =>
     Effect.all({
-      fs: api.services.FsService,
-      project: api.services.ProjectService,
-      channel: api.services.ChannelService
+      fs: api.v2.services.FsService,
+      project: api.v2.services.ProjectService,
+      channel: api.v2.services.ChannelService
     })
   )
 );
@@ -49,7 +49,7 @@ export const discoverAuraProjects = Effect.fn('aura:discoverProjects')(function*
         Option.match(content, {
           onNone: () => Effect.succeed({ uris: [folder.uri], isSalesforce: false }),
           onSome: text =>
-            Schema.decodeUnknown(Schema.parseJson(ProjectConfig))(text).pipe(
+            Schema.decodeUnknownEffect(Schema.fromJsonString(ProjectConfig))(text).pipe(
               Effect.map(config => ({
                 uris: config.packageDirectories.map(directory => Utils.resolvePath(folder.uri, directory.path)),
                 isSalesforce: true
@@ -109,7 +109,7 @@ export const discoverAuraProjects = Effect.fn('aura:discoverProjects')(function*
 
 export const writeAuraProjectConfiguration = Effect.fn('aura:writeProjectConfiguration')(function* (
   extensionUri: URI,
-  { auraNamespaceRootUris }: Effect.Effect.Success<ReturnType<typeof discoverAuraProjects>>
+  { auraNamespaceRootUris }: Effect.Success<ReturnType<typeof discoverAuraProjects>>
 ) {
   if (auraNamespaceRootUris.length === 0) return;
   const { fs, project, channel } = yield* auraProjectServices;
@@ -153,7 +153,7 @@ export const writeAuraProjectConfiguration = Effect.fn('aura:writeProjectConfigu
           );
           return;
         }
-        const generated = yield* Schema.encode(Schema.parseJson(Schema.Unknown))({
+        const generated = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
           compilerOptions: { allowJs: true, checkJs: true, noImplicitAny: false, noEmit: true },
           include: ['**/*.js', relative]
         });

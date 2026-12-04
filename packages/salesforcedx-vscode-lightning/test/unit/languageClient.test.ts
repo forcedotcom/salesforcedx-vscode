@@ -20,8 +20,8 @@ describe('Aura language client platform selection', () => {
 
   it.each([undefined, 'node', 'web'])('selects the %s build platform without an ambient flag', platform => {
     vi.stubEnv('ESBUILD_PLATFORM', platform);
-    vi.mocked(createBrowserClient).mockReturnValue(Effect.dieMessage('selected browser'));
-    vi.mocked(createNodeClient).mockReturnValue(Effect.dieMessage('selected node'));
+    vi.mocked(createBrowserClient).mockReturnValue(Effect.die(new Error('selected browser')));
+    vi.mocked(createNodeClient).mockReturnValue(Effect.die(new Error('selected node')));
     return runTest(
       createLanguageClient(URI.file('/extension'), 'SFDX', {
         auraNamespaceRoots: [{ uri: 'memfs://org/project%20one/aura', namespace: 'c' }]

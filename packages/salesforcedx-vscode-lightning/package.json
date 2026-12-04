@@ -15,7 +15,7 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.19.0",
+  "version": "68.19.1",
   "publisher": "salesforce",
   "license": "BSD-3-Clause",
   "engines": {
@@ -42,13 +42,14 @@
     "@salesforce/salesforcedx-aura-language-server": "workspace:*",
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^3.22.4",
+    "effect": "^4.1.4",
     "vscode-languageclient": "^9.0.1",
     "vscode-languageserver-protocol": "^3.17.5",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
     "@salesforce/playwright-vscode-ext": "workspace:*",
+    "@salesforce/vscode-services": "workspace:*",
     "salesforcedx-vscode-services": "workspace:*"
   },
   "scripts": {
@@ -84,6 +85,7 @@
         "../effect-ext-utils:compile",
         "../salesforcedx-vscode-i18n:compile",
         "../salesforcedx-vscode-services:compile",
+        "../salesforcedx-vscode-services-types:compile",
         "../salesforcedx-aura-language-server:compile",
         "../salesforcedx-lightning-lsp-common:compile"
       ],

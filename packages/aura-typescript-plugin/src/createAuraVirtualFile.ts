@@ -133,7 +133,7 @@ export const toSourceSpan =
     const start = span.start - virtualFile.generatedStart + virtualFile.sourceStart;
     const end = start + span.length;
     return Number.isSafeInteger(span.start) &&
-      Schema.is(Schema.NonNegativeInt)(span.length) &&
+      Schema.is(Schema.Natural)(span.length) &&
       start >= virtualFile.sourceStart &&
       end <= virtualFile.sourceEnd
       ? Option.some({ start, length: span.length })

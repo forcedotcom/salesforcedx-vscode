@@ -57,10 +57,10 @@ export const createLanguageService = (
   const service = auraVirtualFiles.service;
   const nativeLineColumnOffset = service.toLineColumnOffset?.bind(service);
   const withoutVirtualFiles = <A>(evaluate: () => A) => {
-    // Keep raw TS cancellation/error identity. Running evaluate inside Effect.sync
-    // would instead throw a FiberFailure that tsserver cannot recognize.
+    // Keep TypeScript execution outside Effect: tsserver owns cancellation/error identity.
+    // Effect owns only the temporary root scope, not the SDK method evaluation.
     using scope = disposableScope();
-    Effect.runSync(auraVirtualFiles.excludeVirtualFiles.pipe(Scope.extend(scope.scope)));
+    Effect.runSync(auraVirtualFiles.excludeVirtualFiles.pipe(Scope.provide(scope.scope)));
     return evaluate();
   };
   const methodWithoutVirtualFiles = <A extends (...args: never[]) => unknown>(method: A): A =>
@@ -80,7 +80,7 @@ export const createLanguageService = (
   const prepareVirtualFileQuery = (file: string, position: number) => {
     const virtualFiles = Effect.runSync(auraVirtualFiles.sync());
     const mapping = createSourceMapping(virtualFiles);
-    return Option.fromNullable(virtualFiles.find(entry => entry.sourceFileName === file)).pipe(
+    return Option.fromNullishOr(virtualFiles.find(entry => entry.sourceFileName === file)).pipe(
       Option.flatMap(virtualFile =>
         toVirtualFilePosition(virtualFile)(position).pipe(
           Option.map(generatedPosition => ({ virtualFile, position: generatedPosition, mapping }))
@@ -96,7 +96,7 @@ export const createLanguageService = (
   ) =>
     prepareVirtualFileQuery(sourceFile, sourcePosition).pipe(
       Option.flatMap(({ virtualFile, position, mapping }) =>
-        Option.fromNullable(read(virtualFile.fileName, position)).pipe(
+        Option.fromNullishOr(read(virtualFile.fileName, position)).pipe(
           Option.flatMap(value => map(mapping, virtualFile.fileName, value))
         )
       )
@@ -124,7 +124,7 @@ export const createLanguageService = (
   ) =>
     prepareHelperQuery(sourceFile, sourcePosition).pipe(
       Option.flatMap(({ virtualFile, position, mapping }) =>
-        Option.fromNullable(read(virtualFile.fileName, position)).pipe(
+        Option.fromNullishOr(read(virtualFile.fileName, position)).pipe(
           Option.flatMap(values => Option.all(values.map(mapping.documentSpan))),
           Option.map(uniqueSpans)
         )
@@ -275,7 +275,7 @@ export const createLanguageService = (
           return Option.getOrUndefined(
             prepared.pipe(
               Option.flatMap(({ virtualFile, position: generatedPosition, mapping }) =>
-                Option.fromNullable(
+                Option.fromNullishOr(
                   service.getCompletionEntryDetails(
                     virtualFile.fileName,
                     generatedPosition,
@@ -305,7 +305,7 @@ export const createLanguageService = (
       Option.getOrElse(
         prepareVirtualFileQuery(sourceFile, sourcePosition).pipe(
           Option.flatMap(({ virtualFile, position, mapping }) =>
-            Option.fromNullable(signatureHelp(virtualFile, position, options)).pipe(
+            Option.fromNullishOr(signatureHelp(virtualFile, position, options)).pipe(
               Option.flatMap(mapping.signature(virtualFile.fileName))
             )
           )
@@ -344,7 +344,7 @@ export const createLanguageService = (
       Option.getOrElse(
         prepareHelperQuery(sourceFile, sourcePosition).pipe(
           Option.flatMap(({ virtualFile, position, mapping }) =>
-            Option.fromNullable(service.findReferences(virtualFile.fileName, position)).pipe(
+            Option.fromNullishOr(service.findReferences(virtualFile.fileName, position)).pipe(
               Option.flatMap(groups =>
                 Option.all(
                   groups.map(group =>

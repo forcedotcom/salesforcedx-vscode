@@ -4,90 +4,71 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import {
+  FsService,
+  LightningComponentService,
+  type LightningComponentKind,
+  type RenameBundleParams
+} from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
 import { type URI, Utils } from 'vscode-uri';
-import { FsService } from '../vscode/fsService';
 
-const TEST_FOLDER = '__tests__';
-
-export type LightningComponentKind = 'lwc' | 'aura';
-
-/** Pattern of bundle filenames that should be renamed when the bundle name changes.
- * LWC: <name>.{html,js,ts,js-meta.xml,css,svg,test.js,test.ts}
- * Aura: <name>{Controller|Renderer|Helper}?.js, <name>.{cmp,app,css,design,auradoc,svg,evt} */
-const bundleFilePattern = (componentName: string, kind: LightningComponentKind): RegExp => {
-  const escaped = componentName.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const bundleFilePattern = (name: string, kind: LightningComponentKind): RegExp => {
+  const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return kind === 'lwc'
     ? new RegExp(`^${escaped}\\.(html|js|ts|js-meta\\.xml|css|svg|test\\.js|test\\.ts)$`)
     : new RegExp(`^${escaped}((Controller|Renderer|Helper)?\\.js|\\.(cmp|app|css|design|auradoc|svg|evt))$`);
 };
 
-export type RenameBundleParams = {
-  bundleUri: URI;
-  oldName: string;
-  newName: string;
-  kind: LightningComponentKind;
-};
-
-export class LightningComponentService extends Effect.Service<LightningComponentService>()(
-  'LightningComponentService',
-  {
-    accessors: true,
-    dependencies: [FsService.Default],
-    effect: Effect.gen(function* () {
-      const fs = yield* FsService;
-
-      /** Stream the immediate children of `bundleUri`, recursing into a top-level `__tests__/` if present.
-       * Each emitted entry is tagged so callers can apply different match rules to test files vs. bundle
-       * top-level files (test files use a fuzzy substring match; top-level files use a strict pattern). */
-      const bundleEntries = (bundleUri: URI) =>
-        Stream.unwrap(
-          Effect.map(fs.readDirectory(bundleUri), top =>
-            Stream.fromIterable(top).pipe(
-              Stream.flatMap(child =>
-                Utils.basename(child) === TEST_FOLDER
-                  ? Stream.unwrap(
-                      Effect.map(fs.readDirectory(child), tests =>
-                        Stream.fromIterable(tests.map(uri => ({ uri, inTests: true })))
+export const LightningComponentServiceLayer = Layer.effect(
+  LightningComponentService,
+  Effect.gen(function* () {
+    const fs = yield* FsService;
+    const bundleEntries = (bundleUri: URI) =>
+      Stream.unwrap(
+        fs
+          .readDirectory(bundleUri)
+          .pipe(
+            Effect.map(top =>
+              Stream.fromIterable(top).pipe(
+                Stream.flatMap(child =>
+                  Utils.basename(child) === '__tests__'
+                    ? Stream.unwrap(
+                        fs
+                          .readDirectory(child)
+                          .pipe(Effect.map(tests => Stream.fromIterable(tests.map(uri => ({ uri, inTests: true })))))
                       )
-                    )
-                  : Stream.make({ uri: child, inTests: false })
+                    : Stream.make({ uri: child, inTests: false })
+                )
               )
             )
           )
-        );
+      );
+    const renameBundle = Effect.fn('LightningComponentService.renameBundle')(function* (params: RenameBundleParams) {
+      const { bundleUri, oldName, newName, kind } = params;
+      const pattern = bundleFilePattern(oldName, kind);
+      yield* bundleEntries(bundleUri).pipe(
+        Stream.filter(({ uri, inTests }) => {
+          const name = Utils.basename(uri);
+          return inTests ? name.includes(oldName) : pattern.test(name);
+        }),
+        Stream.runForEach(({ uri }) =>
+          fs
+            .rename(
+              uri.toString(),
+              Utils.joinPath(Utils.dirname(uri), Utils.basename(uri).replaceAll(oldName, newName)).toString()
+            )
+            // Drain each started host mutation, not the whole multi-file rename pipeline.
+            .pipe(Effect.uninterruptible)
+        )
+      );
+      const renamed = Utils.joinPath(Utils.dirname(bundleUri), newName);
+      yield* fs.rename(bundleUri.toString(), renamed.toString()).pipe(Effect.uninterruptible);
+      return renamed;
+    });
 
-      /** Rename matching files in the bundle (and __tests__), then rename the bundle directory. Returns the new URI.
-       * Match rules:
-       * Top-level bundle files: strict pattern (e.g. `<oldName>.html`, `<oldName>Controller.js`).
-       * `__tests__/` files: any file whose name contains `<oldName>` (case-sensitive substring) —
-       * covers `<oldName>.test.js`, `<oldName>.small.test.js`, `<oldName>.foo.bar.test.js`, etc.
-       * Without this, files like `propertyTile.small.test.js` are left behind on rename, leaving
-       * the bundle in a half-renamed state. */
-      const renameBundle = Effect.fn('LightningComponentService.renameBundle')(function* (params: RenameBundleParams) {
-        const { bundleUri, oldName, newName, kind } = params;
-        const oldPattern = bundleFilePattern(oldName, kind);
-
-        yield* bundleEntries(bundleUri).pipe(
-          Stream.filter(({ uri, inTests }) => {
-            const name = Utils.basename(uri);
-            return inTests ? name.includes(oldName) : oldPattern.test(name);
-          }),
-          Stream.runForEach(({ uri }) => {
-            const name = Utils.basename(uri);
-            const newChild = Utils.joinPath(Utils.dirname(uri), name.replaceAll(oldName, newName));
-            return fs.rename(uri.toString(), newChild.toString());
-          })
-        );
-
-        const newBundleUri = Utils.joinPath(Utils.dirname(bundleUri), newName);
-        yield* fs.rename(bundleUri.toString(), newBundleUri.toString());
-        return newBundleUri;
-      });
-
-      return { renameBundle };
-    })
-  }
-) {}
+    return LightningComponentService.of({ renameBundle });
+  })
+);

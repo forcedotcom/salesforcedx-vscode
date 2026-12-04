@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { ExtensionProviderService, type SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
+import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
@@ -14,10 +14,14 @@ import { isUndefined } from 'effect/Predicate';
 import * as Scope from 'effect/Scope';
 import * as Schema from 'effect/Schema';
 import * as Exit from 'effect/Exit';
-import { ProjectService } from 'salesforcedx-vscode-services/src/core/projectService';
-import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
-import { FileChangePubSub } from 'salesforcedx-vscode-services/src/vscode/fileChangePubSub';
-import { FsService, FsServiceError } from 'salesforcedx-vscode-services/src/vscode/fsService';
+import {
+  ProjectService,
+  ChannelService,
+  FileChangePubSub,
+  FsService,
+  FsServiceError
+} from '@salesforce/vscode-services/v2';
+import { FileChangePubSubLayer } from 'salesforcedx-vscode-services/src/vscode/changePubSubs';
 import { extensions, workspace, type TextDocument } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { createAuraPluginConfiguration } from '../../src/typescriptPlugin';
@@ -100,25 +104,24 @@ const fixture = Effect.fn('test.auraFileSnapshots')(function* () {
     })
   );
   const layer = Layer.mergeAll(
-    FileChangePubSub.Default,
+    FileChangePubSubLayer,
     Layer.succeed(ExtensionProviderService, {
       getServicesApi: Effect.succeed({
-        services: { ProjectService, ChannelService, FsService, FileChangePubSub }
-      } as unknown as SalesforceVSCodeServicesApi)
+        v2: { services: { ProjectService, ChannelService, FsService, FileChangePubSub } }
+      } as unknown as SalesforceVSCodeServicesApiV2)
     }),
-    Layer.succeed(ProjectService, new ProjectService({ getStateFolder } as unknown as ProjectService)),
-    Layer.succeed(
-      ChannelService,
-      new ChannelService({ appendToChannel: () => Effect.void } as unknown as ChannelService)
-    ),
-    Layer.succeed(FsService, new FsService({ readFile } as unknown as FsService))
+    Layer.succeed(ProjectService, { getStateFolder } as unknown as ProjectService['Service']),
+    Layer.succeed(ChannelService, { appendToChannel: () => Effect.void } as unknown as ChannelService['Service']),
+    Layer.succeed(FsService, { readFile } as unknown as FsService['Service'])
   );
   const context = yield* Layer.build(layer);
   const changes = yield* FileChangePubSub.pipe(Effect.provide(context));
   const start = Effect.fn('test.startSnapshotConfiguration')(function* (scope?: Scope.Scope) {
     const create = createAuraPluginConfiguration(URI.file('/extension'), true).pipe(Effect.provide(context));
-    const configure = yield* isUndefined(scope) ? create : create.pipe(Scope.extend(scope));
-    return (roots: readonly URI[]) => configure(roots).pipe(Effect.provide(context));
+    const configureRoots = yield* isUndefined(scope) ? create : create.pipe(Scope.provide(scope));
+    return Effect.fn('test.configureSnapshotRoots')(function* (nextRoots: readonly URI[]) {
+      yield* configureRoots(nextRoots);
+    }, Effect.provide(context));
   });
   return {
     configurePlugin,
@@ -180,7 +183,7 @@ it.each(['delete', 'change'] as const)(
         test.readFile.mockImplementationOnce(() =>
           Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
         );
-        yield* PubSub.publish(test.changes, { type: 'change', uri: helperUri });
+        yield* PubSub.publish(test.changes, { type: 'change' as const, uri: helperUri });
         yield* Deferred.await(started);
         if (type === 'delete') test.files.delete(helperUri.toString());
         else test.files.set(helperUri.toString(), '({ fresh: function() {} })');
@@ -195,7 +198,7 @@ it.each(['delete', 'change'] as const)(
           })
         );
         yield* Effect.log(
-          yield* Schema.encode(Schema.parseJson(Schema.Unknown))({
+          yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
             filesystem: type,
             configurations: test.configurePlugin.mock.calls
           })
@@ -264,7 +267,7 @@ it('rejects the old read when the open controller switches helpers within the sa
       test.readFile.mockImplementationOnce(() =>
         Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
       );
-      yield* PubSub.publish(test.changes, { type: 'change', uri: helperUri });
+      yield* PubSub.publish(test.changes, { type: 'change' as const, uri: helperUri });
       yield* Deferred.await(started);
       const next = { ...controller(), uri: root.with({ path: `${root.path}/Other/OtherController.js` }) };
       test.files.set(
@@ -306,10 +309,10 @@ it('seeds only open Aura siblings, reuses declaration text, and deduplicates unc
       test.change(controller());
       expect(test.readFile).toHaveBeenCalledTimes(count);
       yield* PubSub.publish(test.changes, {
-        type: 'change',
+        type: 'change' as const,
         uri: root.with({ path: `${root.path}/Other/OtherHelper.js` })
       });
-      yield* PubSub.publish(test.changes, { type: 'change', uri: helperUri });
+      yield* PubSub.publish(test.changes, { type: 'change' as const, uri: helperUri });
       yield* waitFor(() => expect(test.readFile.mock.calls.length).toBeGreaterThan(count));
       expect(test.readFile).toHaveBeenCalledTimes(count + 1);
       expect(test.configurePlugin).toHaveBeenCalledOnce();
@@ -371,7 +374,7 @@ it('uses dirty buffers and removes deleted or unreadable snapshots after closing
         })
       );
       test.files.set(helperUri.toString(), '({ recreated: function() {} })');
-      yield* PubSub.publish(test.changes, { type: 'create', uri: helperUri });
+      yield* PubSub.publish(test.changes, { type: 'create' as const, uri: helperUri });
       yield* waitFor(() =>
         expect(test.latest()).toMatchObject({
           auraFileSnapshots: expect.arrayContaining([
@@ -384,7 +387,7 @@ it('uses dirty buffers and removes deleted or unreadable snapshots after closing
           ? Effect.fail(missing(uri, 'NoPermissions'))
           : Effect.succeed('export namespace Aura {}')
       );
-      yield* PubSub.publish(test.changes, { type: 'change', uri: helperUri });
+      yield* PubSub.publish(test.changes, { type: 'change' as const, uri: helperUri });
       yield* waitFor(() =>
         expect(test.latest()).toMatchObject({
           auraFileSnapshots: [expect.objectContaining({ fileName: '/memfs/org/project/.sfdx/typings/aura/aura.d.ts' })]
@@ -411,7 +414,7 @@ it('does not publish a late helper read after roots are replaced', () =>
       const next = URI.parse('memfs://other/new/aura');
       setDocuments(controller(next));
       const second = yield* Effect.forkScoped(configure([next]));
-      yield* Effect.yieldNow();
+      yield* Effect.yieldNow;
       yield* Deferred.succeed(release, 'stale contents');
       yield* Fiber.join(first);
       yield* Fiber.join(second);
@@ -445,7 +448,7 @@ it('invalidates pending reads before scope disposal disables the plugin', () =>
       yield* Deferred.await(started);
       yield* Scope.close(scope, Exit.void);
       yield* Deferred.succeed(release, 'late contents');
-      yield* Effect.yieldNow();
+      yield* Effect.yieldNow;
       expect(test.configurePlugin).toHaveBeenCalledOnce();
       expect(test.latest()).toEqual({ enable: false, roots: [] });
       expect(test.opened.size + test.closed.size + test.configured.size + test.folders.size).toBe(0);

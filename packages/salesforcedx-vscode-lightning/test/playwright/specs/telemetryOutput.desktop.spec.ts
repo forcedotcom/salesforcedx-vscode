@@ -58,7 +58,7 @@ import {
   EDITOR_WITH_URI,
   QUICK_INPUT_WIDGET
 } from '@salesforce/playwright-vscode-ext';
-import * as FileSystem from '@effect/platform/FileSystem';
+import * as FileSystem from 'effect/FileSystem';
 import * as Clock from 'effect/Clock';
 import * as Schema from 'effect/Schema';
 import * as Duration from 'effect/Duration';
@@ -113,20 +113,18 @@ const readTelemetryFileEvents = (workspaceDir: string) =>
       const raw = yield* fs
         .readFileString(Utils.joinPath(URI.file(workspaceDir), CORE_TELEMETRY_FILE).fsPath)
         .pipe(
-          Effect.catchTag('SystemError', error =>
-            error.reason === 'NotFound' ? Effect.succeed('') : Effect.fail(error)
+          Effect.catchTag('PlatformError', error =>
+            error.reason._tag === 'NotFound' ? Effect.succeed('') : Effect.fail(error)
           )
         );
       if (raw.trim().length === 0) return [];
-      return yield* Schema.decodeUnknown(
-        Schema.parseJson(
-          Schema.Array(
-            Schema.Struct({
-              command: Schema.String,
-              data: Schema.Record({ key: Schema.String, value: Schema.Unknown })
-            })
-          )
-        )
+      return yield* Schema.Struct({
+        command: Schema.String,
+        data: Schema.Record(Schema.String, Schema.Unknown)
+      }).pipe(
+        Schema.Array,
+        Schema.fromJsonString,
+        Schema.decodeUnknownEffect
       )(`[${raw.trim().replace(/,\s*$/, '')}]`);
     })
   );

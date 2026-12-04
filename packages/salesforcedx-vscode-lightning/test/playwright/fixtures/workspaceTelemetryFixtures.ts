@@ -16,8 +16,8 @@ import {
   waitForWorkspaceReady
 } from '@salesforce/playwright-vscode-ext';
 import { randomUUID } from 'node:crypto';
-import * as FileSystem from '@effect/platform/FileSystem';
-import * as Path from '@effect/platform/Path';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
 export const WORKSPACE_TELEMETRY_TAG = `workspace-handler-${randomUUID()}`;
 

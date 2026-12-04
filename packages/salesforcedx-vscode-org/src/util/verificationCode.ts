@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Config from 'effect/Config';
+import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Effect from 'effect/Effect';
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
@@ -14,7 +15,11 @@ export const generateVerificationCode = (token: string): string =>
   crypto.createHash('sha256').update(token).digest('hex').slice(0, 4);
 
 export const showVerificationCodeIfNeeded = async (): Promise<void> => {
-  const codeBuilderState = Config.string('CODE_BUILDER_STATE').pipe(Config.withDefault(''), Effect.runSync);
+  const codeBuilderState = Config.String('CODE_BUILDER_STATE').pipe(
+    Config.withDefault(''),
+    Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv()),
+    Effect.runSync
+  );
   if (codeBuilderState) {
     const code = generateVerificationCode(codeBuilderState);
     const message = nls.localize('org_login_web_verification_code_message', code);

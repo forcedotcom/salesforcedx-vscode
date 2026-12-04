@@ -5,24 +5,31 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { WorkspaceTypeInventory } from './orgCatalogInternalTypes';
+import type { WorkspaceTypeInventory } from './orgCatalogInternalTypes.js';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import {
+  type OrgId,
+  FailedToBuildComponentSetError,
+  MetadataRegistryService,
+  MetadataRetrieveService,
+  ProjectService,
+  documentUris,
+  type OrgMetadataComponentReference
+} from '@salesforce/vscode-services/v2';
+
 import * as Arr from 'effect/Array';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import { isError } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI } from 'vscode-uri';
-import { FailedToBuildComponentSetError } from '../core/componentSetService';
-import { MetadataRegistryService } from '../core/metadataRegistryService';
-import { MetadataRetrieveService } from '../core/metadataRetrieveService';
-import { ProjectService } from '../core/projectService';
-import { nls } from '../messages';
-import { toUri } from '../vscode/uriUtils';
-import { OrgCatalogState } from './orgCatalogState';
-import { documentUris, type OrgMetadataComponentReference } from './orgMetadataReference';
+import { toUri } from '../vscode/uriUtils.js';
+import { OrgCatalogMessages } from './orgCatalogMessages.js';
+import { OrgCatalogState } from './orgCatalogState.js';
 
 type WorkspaceInventory = {
   readonly namespace: string | null;
@@ -57,7 +64,8 @@ const missingContentFileForError = (
   };
 };
 
-export const makeOrgCatalogWorkspace = Effect.gen(function* () {
+const makeOrgCatalogWorkspace = Effect.gen(function* () {
+  const messages = yield* OrgCatalogMessages;
   const [state, metadataRetrieveService, projectService, registry] = yield* Effect.all([
     OrgCatalogState,
     MetadataRetrieveService,
@@ -73,17 +81,12 @@ export const makeOrgCatalogWorkspace = Effect.gen(function* () {
     const failure = Schema.is(FailedToBuildComponentSetError)(error) && error.cause ? error.cause : error;
     const description = getErrorMessage(failure);
     const message = missingContentFile
-      ? nls.localize(
-          'org_metadata_catalog_workspace_presence_missing_content',
+      ? messages.workspaceMissingContent(
           missingContentFile.metadataType,
           missingContentFile.metadataXmlPath,
           missingContentFile.contentPath
         )
-      : nls.localize(
-          'org_metadata_catalog_workspace_presence_scan_failed',
-          xmlName ?? 'workspace metadata',
-          description
-        );
+      : messages.workspaceScanFailed(xmlName ?? 'workspace metadata', description);
     if (reportedWorkspaceScanErrors.has(message)) return;
     reportedWorkspaceScanErrors.add(message);
     yield* Effect.logError('Could not determine workspace metadata presence', { xmlName, error });
@@ -118,9 +121,7 @@ export const makeOrgCatalogWorkspace = Effect.gen(function* () {
         }, HashMap.empty<string, URI>());
         return { namespace, components, workspacePresenceAvailable: true } as const;
       }).pipe(
-        Effect.catchAll(error =>
-          reportWorkspaceScanFailure(xmlName, error).pipe(Effect.as(unavailableWorkspaceInventory))
-        )
+        Effect.catch(error => reportWorkspaceScanFailure(xmlName, error).pipe(Effect.as(unavailableWorkspaceInventory)))
       )
   );
 
@@ -157,7 +158,7 @@ export const makeOrgCatalogWorkspace = Effect.gen(function* () {
   });
 
   const getWorkspaceMetadataTypes = Effect.fn('OrgCatalogWorkspace.getWorkspaceMetadataTypes')(function* (
-    orgId: string
+    orgId: OrgId
   ) {
     const cached = yield* state.getWorkspaceTypes(orgId);
     if (cached) return cached;
@@ -170,7 +171,7 @@ export const makeOrgCatalogWorkspace = Effect.gen(function* () {
         workspacePresenceAvailable: true
       } satisfies WorkspaceTypeInventory;
     }).pipe(
-      Effect.catchAll(error =>
+      Effect.catch(error =>
         reportWorkspaceScanFailure(undefined, error).pipe(
           Effect.as({ types: new Set<string>(), workspacePresenceAvailable: false })
         )
@@ -182,7 +183,7 @@ export const makeOrgCatalogWorkspace = Effect.gen(function* () {
 
   /** Workspace presence for consumer-discovered refs; caller discovery is org-presence authority (no Metadata API inventory). */
   const resolveComponents = Effect.fn('OrgCatalogWorkspace.resolveComponents')(function* (
-    orgId: string,
+    orgId: OrgId,
     componentReferences: readonly OrgMetadataComponentReference[],
     options: { readonly prefer: 'workspace' | 'org' }
   ) {
@@ -224,3 +225,9 @@ export const makeOrgCatalogWorkspace = Effect.gen(function* () {
     scanWorkspaceInventory
   } as const;
 });
+
+export class OrgCatalogWorkspace extends Context.Service<
+  OrgCatalogWorkspace,
+  Effect.Success<typeof makeOrgCatalogWorkspace>
+>()('@salesforce/vscode-services/internal/OrgCatalogWorkspace') {}
+export const OrgCatalogWorkspaceLayer = Layer.effect(OrgCatalogWorkspace, makeOrgCatalogWorkspace);

@@ -11,18 +11,18 @@ import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Hash from 'effect/Hash';
 import * as Option from 'effect/Option';
-import { isFunction, isRecord, isUndefined } from 'effect/Predicate';
+import { isFunction, isObject, isUndefined } from 'effect/Predicate';
 import * as PubSub from 'effect/PubSub';
 import * as Ref from 'effect/Ref';
-import * as Runtime from 'effect/Runtime';
 import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import { extensions, workspace } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { readOptional } from './projectSetup';
 
 const pluginName = '@salesforce/aura-typescript-plugin';
-const encode = Schema.encode(Schema.parseJson(Schema.Unknown));
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 // The built-in TypeScript extension exposes this API, but publishes no declaration package.
 const GetApi = Schema.declare((value): value is (version: number) => unknown => isFunction(value));
 const ConfigurePlugin = Schema.declare((value): value is (name: string, configuration: unknown) => void =>
@@ -30,11 +30,11 @@ const ConfigurePlugin = Schema.declare((value): value is (name: string, configur
 );
 // API methods use private receiver state. Validate, but retain the original instance.
 const TypeScriptExtension = Schema.declare(
-  (value): value is { getAPI: Schema.Schema.Type<typeof GetApi> } => isRecord(value) && Schema.is(GetApi)(value.getAPI)
+  (value): value is { getAPI: Schema.Schema.Type<typeof GetApi> } => isObject(value) && Schema.is(GetApi)(value.getAPI)
 );
 const TypeScriptApi = Schema.declare(
   (value): value is { configurePlugin: Schema.Schema.Type<typeof ConfigurePlugin> } =>
-    isRecord(value) && Schema.is(ConfigurePlugin)(value.configurePlugin)
+    isObject(value) && Schema.is(ConfigurePlugin)(value.configurePlugin)
 );
 
 /** VS Code's browser TS host maps URI components into slash-separated host filenames. */
@@ -51,7 +51,7 @@ const resolveAuraPluginConfiguration = Effect.fn('aura:resolveTypeScriptPluginCo
   if (roots.length === 0) return { enable: false as const, roots: [] };
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const declaration = Utils.joinPath(
-    yield* (yield* api.services.ProjectService).getStateFolder(),
+    yield* (yield* api.v2.services.ProjectService).getStateFolder(),
     'typings/aura/aura.d.ts'
   );
   return {
@@ -68,7 +68,7 @@ const sendAuraPluginConfiguration = Effect.fn('aura:sendTypeScriptPluginConfigur
   configurationIsCurrent: Effect.Effect<boolean> = Effect.succeed(true)
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const channel = yield* api.services.ChannelService;
+  const channel = yield* api.v2.services.ChannelService;
   const extension = extensions.getExtension<unknown>('vscode.typescript-language-features');
   if (isUndefined(extension)) {
     yield* channel.appendToChannel('Aura JavaScript support requires the built-in TypeScript extension.');
@@ -105,17 +105,17 @@ export const createAuraPluginConfiguration = Effect.fn('aura:createPluginConfigu
 ) {
   if (!webHost) return (namespaceRoots: readonly URI[]) => configureAuraPlugin(namespaceRoots, webHost);
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fs = yield* api.services.FsService;
-  const channel = yield* api.services.ChannelService;
+  const fs = yield* api.v2.services.FsService;
+  const channel = yield* api.v2.services.ChannelService;
   const roots = yield* Ref.make<readonly URI[]>([]);
   const generation = yield* Ref.make(0);
   const disposed = yield* Ref.make(false);
   const lastPayload = yield* Ref.make<string | undefined>(undefined);
-  const semaphore = yield* Effect.makeSemaphore(1);
+  const semaphore = yield* Semaphore.make(1);
   const updates = yield* PubSub.sliding<void>(1);
-  const runSync = Runtime.runSync(yield* Effect.runtime<never>());
+  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   const pendingUpdates = yield* PubSub.subscribe(updates);
-  const pendingFiles = yield* PubSub.subscribe(yield* api.services.FileChangePubSub);
+  const pendingFiles = yield* PubSub.subscribe(yield* api.v2.services.FileChangePubSub);
   const declarationText = yield* Effect.cached(
     fs.readFile(Utils.joinPath(extensionUri, 'dist/resources/typings/aura.d.ts'))
   );
@@ -218,14 +218,14 @@ export const createAuraPluginConfiguration = Effect.fn('aura:createPluginConfigu
     subscriptions => Effect.sync(() => subscriptions.forEach(subscription => subscription.dispose()))
   );
   // Invalidation cannot wait behind the serialized worker's asynchronous reads.
-  yield* Stream.fromQueue(pendingFiles).pipe(
+  yield* Stream.fromSubscription(pendingFiles).pipe(
     Stream.filter(event => helperUris().includes(event.uri.toString())),
     Stream.runForEach(() =>
       Ref.update(generation, value => value + 1).pipe(Effect.andThen(PubSub.publish(updates, undefined)))
     ),
     Effect.forkScoped
   );
-  yield* Stream.fromQueue(pendingUpdates).pipe(
+  yield* Stream.fromSubscription(pendingUpdates).pipe(
     Stream.runForEach(() =>
       send.pipe(
         Effect.tapError(error => channel.appendToChannel(`Aura file snapshots failed: ${String(error)}`)),

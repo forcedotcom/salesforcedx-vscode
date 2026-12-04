@@ -8,15 +8,13 @@
 import {
   buildAllServicesLayer,
   ExtensionProviderService,
-  type SalesforceVSCodeServicesApi
+  type SalesforceVSCodeServicesApiV2
 } from '@salesforce/effect-ext-utils';
 import type * as ExtensionUtils from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { FileChangePubSub } from 'salesforcedx-vscode-services/src/vscode/fileChangePubSub';
-import { FsServiceError } from 'salesforcedx-vscode-services/src/vscode/fsService';
-import { ChannelService } from 'salesforcedx-vscode-services/src/vscode/channelService';
-import { SettingsService } from 'salesforcedx-vscode-services/src/vscode/settingsService';
+import { FileChangePubSub, FsServiceError, ChannelService, SettingsService } from '@salesforce/vscode-services/v2';
+import { FileChangePubSubLayer } from 'salesforcedx-vscode-services/src/vscode/changePubSubs';
 import { type ExtensionContext, workspace } from 'vscode';
 import { URI } from 'vscode-uri';
 import { activate, deactivate } from '../../src';
@@ -78,22 +76,23 @@ describe('Aura activation failure resource ownership', () => {
               Effect.acquireRelease(Effect.void, () => Effect.sync(commandDisposed))
           );
           const api = {
-            services: {
-              FileChangePubSub,
-              ChannelService,
-              SettingsService,
-              registerCommandWithRuntime
+            v2: {
+              services: {
+                FileChangePubSub,
+                ChannelService,
+                SettingsService,
+                registerCommandWithRuntime
+              }
             }
-          } as unknown as SalesforceVSCodeServicesApi;
+          } as unknown as SalesforceVSCodeServicesApiV2;
           const layer = Layer.mergeAll(
-            FileChangePubSub.Default,
+            FileChangePubSubLayer,
             Layer.succeed(ExtensionProviderService, { getServicesApi: Effect.succeed(api) }),
-            Layer.succeed(ChannelService, new ChannelService({ appendToChannel } as unknown as ChannelService)),
-            Layer.succeed(
-              SettingsService,
-              new SettingsService({ getValueOrElse: () => Effect.succeed('autodetect') } as unknown as SettingsService)
-            ),
-            Layer.scopedDiscard(Effect.addFinalizer(() => Effect.sync(sdkDisposed)))
+            Layer.succeed(ChannelService, { appendToChannel } as unknown as ChannelService['Service']),
+            Layer.succeed(SettingsService, {
+              getValueOrElse: () => Effect.succeed('autodetect')
+            } as unknown as SettingsService['Service']),
+            Layer.effectDiscard(Effect.addFinalizer(() => Effect.sync(sdkDisposed)))
           );
           vi.mocked(buildAllServicesLayer).mockReturnValue(
             layer as unknown as ReturnType<typeof buildAllServicesLayer>
@@ -136,11 +135,10 @@ describe('Aura activation failure resource ownership', () => {
           const context = { extensionUri } as unknown as ExtensionContext;
 
           const activation = activate(context);
-          yield* Effect.promise(() => expect(activation).rejects.toThrow(failure.message));
+          // Effect 4 rejects with the original error; cleanup still runs even if a finalizer also throws.
+          yield* Effect.promise(() => expect(activation).rejects.toBe(failure));
           if (cleanupFails) {
-            yield* Effect.promise(() =>
-              expect(activation).rejects.toSatisfy((error: unknown) => String(error).includes(cleanupDefect.message))
-            );
+            expect(commandDisposed.mock.results).toContainEqual({ type: 'throw', value: cleanupDefect });
           }
           expect(commandDisposed).toHaveBeenCalledTimes(9);
           expect(subscriptionDisposed).toHaveBeenCalledOnce();

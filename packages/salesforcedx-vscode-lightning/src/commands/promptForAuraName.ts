@@ -6,20 +6,19 @@
  */
 
 import type { MessageKey } from '../messages/i18n';
-import { ExtensionProviderService, LetterStartNamePattern } from '@salesforce/effect-ext-utils';
+import { ExtensionProviderService, LetterStartNameSchema } from '@salesforce/effect-ext-utils';
 import { hasFileNameCollision } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Effect from 'effect/Effect';
-import * as Either from 'effect/Either';
-import * as ParseResult from 'effect/ParseResult';
 import { isNotUndefined } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
 
 const AuraComponentNameSchema = Schema.Trim.pipe(
-  Schema.minLength(1, { message: () => nls.localize('aura_component_name_empty_error') }),
-  Schema.pattern(LetterStartNamePattern, { message: () => nls.localize('aura_component_name_format_error') })
+  Schema.check(Schema.isMinLength(1, { message: nls.localize('aura_component_name_empty_error') })),
+  Schema.decodeTo(LetterStartNameSchema.annotate({ message: nls.localize('aura_component_name_format_error') }))
 );
 
 export type PromptForAuraNameOptions = {
@@ -35,16 +34,16 @@ export type PromptForAuraNameOptions = {
 
 export const promptForAuraName = Effect.fn('promptForAuraName')(function* (opts: PromptForAuraNameOptions = {}) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const promptService = yield* api.services.PromptService;
+  const promptService = yield* api.v2.services.PromptService;
   return yield* Effect.promise(() =>
     vscode.window.showInputBox({
       value: opts.initialValue,
       prompt: nls.localize(opts.promptKey ?? 'aura_component_name_prompt'),
       validateInput: (value: string) =>
-        Schema.decodeUnknownEither(AuraComponentNameSchema)(value).pipe(
-          Either.match({
-            onLeft: ParseResult.TreeFormatter.formatErrorSync,
-            onRight: trimmed => {
+        Schema.decodeUnknownResult(AuraComponentNameSchema)(value).pipe(
+          Result.match({
+            onFailure: error => error.message,
+            onSuccess: trimmed => {
               if (opts.existingNames?.has(trimmed.toLowerCase()) === true)
                 return nls.localize('component_input_dup_error');
               if (isNotUndefined(opts.bundleFileNames) && hasFileNameCollision(opts.bundleFileNames, trimmed)) {

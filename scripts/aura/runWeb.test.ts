@@ -4,79 +4,79 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as FileSystem from '@effect/platform/FileSystem';
-import * as Path from '@effect/platform/Path';
-import * as NodeContext from '@effect/platform-node/NodeContext';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import rootPackage from '../../package.json';
 import lightningPackage from '../../packages/salesforcedx-vscode-lightning/package.json';
 
 const readWireitPackage = Schema.decodeUnknownSync(
-  Schema.parseJson(
+  Schema.fromJsonString(
     Schema.Struct({
-      wireit: Schema.Record({
-        key: Schema.String,
-        value: Schema.Struct({
-          dependencies: Schema.Union(Schema.String, Schema.Struct({ script: Schema.String })).pipe(
+      wireit: Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          dependencies: Schema.Union([Schema.String, Schema.Struct({ script: Schema.String })]).pipe(
             Schema.Array,
             Schema.optional
           ),
           output: Schema.String.pipe(Schema.Array, Schema.optional)
         })
-      })
+      )
     })
   )
 );
 
 it('schedules only one bundle output writer per package throughout the run:web dependency graph', () =>
-  Layer.build(NodeContext.layer).pipe(
+  Layer.build(NodeServices.layer).pipe(
     Effect.flatMap(context =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const { writers } = yield* Effect.iterate(
-          {
-            pending: [{ directory: path.resolve(__dirname, '../..'), script: 'run:web' }],
-            visited: new Set<string>(),
-            writers: new Map<string, string[]>()
-          },
-          {
-            while: state => state.pending.length > 0,
-            body: state =>
-              Effect.gen(function* () {
-                const [current, ...pending] = state.pending;
-                if (current === undefined) return { ...state, pending };
-                const { directory, script } = current;
-                const id = `${directory}:${script}`;
-                if (state.visited.has(id)) return { ...state, pending };
-                const task = readWireitPackage(
-                  yield* fileSystem.readFileString(path.resolve(directory, 'package.json'))
-                ).wireit[script];
-                const updatedWriters = new Map(state.writers);
-                task.output
-                  ?.filter(output => /^dist(?:\/\*\*)?$/.test(output))
-                  .forEach(() => {
-                    updatedWriters.set(directory, [...(updatedWriters.get(directory) ?? []), script]);
-                  });
-                const dependencies = task.dependencies?.map(dependency => {
-                  const name = typeof dependency === 'string' ? dependency : dependency.script;
-                  const separator = name.indexOf(':');
-                  return name.startsWith('.')
-                    ? {
-                        directory: path.resolve(directory, name.slice(0, separator)),
-                        script: name.slice(separator + 1)
-                      }
-                    : { directory, script: name };
+        const graph = yield* Ref.make({
+          pending: [{ directory: path.resolve(__dirname, '../..'), script: 'run:web' }],
+          visited: new Set<string>(),
+          writers: new Map<string, string[]>()
+        });
+        const { writers } = yield* Ref.get(graph).pipe(
+          Effect.flatMap(state =>
+            Effect.gen(function* () {
+              const [current, ...pending] = state.pending;
+              if (current === undefined) return { ...state, pending };
+              const { directory, script } = current;
+              const id = `${directory}:${script}`;
+              if (state.visited.has(id)) return { ...state, pending };
+              const task = readWireitPackage(yield* fileSystem.readFileString(path.resolve(directory, 'package.json')))
+                .wireit[script];
+              const updatedWriters = new Map(state.writers);
+              task.output
+                ?.filter(output => /^dist(?:\/\*\*)?$/.test(output))
+                .forEach(() => {
+                  updatedWriters.set(directory, [...(updatedWriters.get(directory) ?? []), script]);
                 });
-                return {
-                  pending: [...pending, ...(dependencies ?? [])],
-                  visited: new Set([...state.visited, id]),
-                  writers: updatedWriters
-                };
-              })
-          }
+              const dependencies = task.dependencies?.map(dependency => {
+                const name = typeof dependency === 'string' ? dependency : dependency.script;
+                const separator = name.indexOf(':');
+                return name.startsWith('.')
+                  ? {
+                      directory: path.resolve(directory, name.slice(0, separator)),
+                      script: name.slice(separator + 1)
+                    }
+                  : { directory, script: name };
+              });
+              return {
+                pending: [...pending, ...(dependencies ?? [])],
+                visited: new Set([...state.visited, id]),
+                writers: updatedWriters
+              };
+            })
+          ),
+          Effect.tap(next => Ref.set(graph, next)),
+          Effect.repeat({ until: next => next.pending.length === 0 })
         );
         expect([...writers.entries()].filter(([, scripts]) => scripts.length > 1)).toEqual([]);
       }).pipe(Effect.provide(context))

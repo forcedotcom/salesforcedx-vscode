@@ -27,14 +27,14 @@ const effectTagModules = (type: ts.Type, seen: ReadonlySet<ts.Type> = new Set())
       .getProperty('_tag')
       ?.getDeclarations()
       ?.flatMap(declaration => {
-        const module = /\/effect\/dist\/dts\/([^/]+)\.d\.ts$/.exec(
+        const module = /\/effect\/dist\/(?:dts\/)?([^/]+)\.d\.ts$/.exec(
           declaration.getSourceFile().fileName.replaceAll('\\', '/')
         )?.[1];
         // Predicate.isTagged refines arbitrary application objects, not an Effect-owned discriminator.
         return module && module !== 'Predicate' ? [module] : [];
       }) ?? [];
   // Option/Either variants also have merged declarations in Effect and STM.
-  const specializedModule = ['Option', 'Either', 'Exit'].find(module => modules.includes(module));
+  const specializedModule = ['Option', 'Either', 'Result', 'Exit'].find(module => modules.includes(module));
   return specializedModule ? [specializedModule] : modules.length > 0 ? modules : [undefined];
 };
 
@@ -82,6 +82,8 @@ export const noEffectTag = RuleCreator.withoutDocs({
         'Do not read _tag on an Effect Option. Use Option.isNone or Option.isSome for case checks, or Option.match to handle both cases.',
       useEitherHelpers:
         'Do not read _tag on an Effect Either. Use Either.isLeft or Either.isRight for case checks, or Either.match to handle both cases.',
+      useResultHelpers:
+        'Do not read _tag on an Effect Result. Use Result.isFailure or Result.isSuccess for case checks, or Result.match to handle both cases.',
       useExitMatch: 'Do not read _tag on an Effect Exit. Use Exit.match to handle success and failure.',
       useEffectMatch:
         'Do not read _tag on an Effect tagged value. Use Predicate.isTagged("Tag") from effect/Predicate for a boolean predicate or type guard, or Match.value(value).pipe(Match.tag(...), Match.exhaustive) for dispatch. Preserve intentional partial matches with Match.option or Match.orElse.'
@@ -127,9 +129,11 @@ export const noEffectTag = RuleCreator.withoutDocs({
             ? 'useOptionHelpers'
             : specializedModule === 'Either'
               ? 'useEitherHelpers'
-              : specializedModule === 'Exit'
-                ? 'useExitMatch'
-                : 'useEffectMatch'
+              : specializedModule === 'Result'
+                ? 'useResultHelpers'
+                : specializedModule === 'Exit'
+                  ? 'useExitMatch'
+                  : 'useEffectMatch'
       });
     };
 

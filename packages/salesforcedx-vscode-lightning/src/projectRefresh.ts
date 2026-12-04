@@ -6,6 +6,7 @@
  */
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import type { URI } from 'vscode-uri';
 import { discoverAuraProjects, writeAuraProjectConfiguration } from './projectSetup';
@@ -16,11 +17,11 @@ export const createAuraProjectRefresh = Effect.fn('aura:createProjectRefresh')(f
   extensionUri: URI,
   webHost: boolean
 ) {
-  const channel = yield* (yield* (yield* ExtensionProviderService).getServicesApi).services.ChannelService;
-  const semaphore = yield* Effect.makeSemaphore(1);
+  const channel = yield* (yield* (yield* ExtensionProviderService).getServicesApi).v2.services.ChannelService;
+  const semaphore = yield* Semaphore.make(1);
   const configurePlugin = yield* createAuraPluginConfiguration(extensionUri, webHost);
   const configure = Effect.fn('aura:configureDiscoveredProjects')(function* (
-    discovered: Effect.Effect.Success<ReturnType<typeof discoverAuraProjects>>
+    discovered: Effect.Success<ReturnType<typeof discoverAuraProjects>>
   ) {
     yield* configurePlugin(discovered.auraNamespaceRootUris).pipe(
       Effect.matchEffect({

@@ -7,14 +7,14 @@
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
-const FormatSettingsSchema = Schema.Record({ key: Schema.String, value: Schema.Unknown });
-const ConfigurationResultSchema = Schema.Tuple(Schema.Unknown, Schema.Unknown, Schema.Unknown);
+const FormatSettingsSchema = Schema.Record(Schema.String, Schema.Unknown);
+const ConfigurationResultSchema = Schema.Tuple([Schema.Unknown, Schema.Unknown, Schema.Unknown]);
 
 export const defaultMarkupSettings = { format: {}, formatEnabled: true, cssEnabled: true };
 
 /** Keep native formatter option keys; only explicitly false validation/format flags disable a feature. */
 export const decodeMarkupSettings = (result: unknown) =>
-  Schema.decodeUnknown(ConfigurationResultSchema)(result).pipe(
+  Schema.decodeUnknownEffect(ConfigurationResultSchema)(result).pipe(
     Effect.map(([formatResult, htmlStyles, cssValidate]) => {
       const format: typeof FormatSettingsSchema.Type = Schema.is(FormatSettingsSchema)(formatResult)
         ? formatResult

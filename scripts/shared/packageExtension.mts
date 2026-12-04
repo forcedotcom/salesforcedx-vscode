@@ -4,20 +4,20 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as Command from '@effect/platform/Command';
-import * as FileSystem from '@effect/platform/FileSystem';
-import * as Path from '@effect/platform/Path';
-import * as NodeContext from '@effect/platform-node/NodeContext';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
 import { isNotUndefined } from 'effect/Predicate';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schema from 'effect/Schema';
 import { commandFailed } from '../commandOutput.mts';
 import { vsceCommand } from './vsceCommand.mts';
 
-const ObjectSchema = Schema.Record({ key: Schema.String, value: Schema.Unknown });
-const JsonObject = Schema.parseJson(ObjectSchema);
+const ObjectSchema = Schema.Record(Schema.String, Schema.Unknown);
+const JsonObject = Schema.fromJsonString(ObjectSchema);
 const Packaging = Schema.Struct({
   assets: Schema.Array(Schema.String),
   packageUpdates: ObjectSchema,
@@ -35,15 +35,15 @@ const LocalManifest = Schema.Struct({
   type: Schema.optional(Schema.String),
   license: Schema.optional(Schema.String)
 });
-const Dependencies = Schema.Record({ key: Schema.String, value: Schema.String });
+const Dependencies = Schema.Record(Schema.String, Schema.String);
 
-const runCommand = Effect.fn('packaging.runCommand')(function* (cwd: string, command: Command.Command) {
-  const exitCode = yield* command.pipe(
-    Command.workingDirectory(cwd),
-    Command.stdout('inherit'),
-    Command.stderr('inherit'),
-    Command.exitCode
-  );
+const runCommand = Effect.fn('packaging.runCommand')(function* (cwd: string, command: ChildProcess.StandardCommand) {
+  const exitCode = yield* ChildProcess.make(command.command, command.args, {
+    ...command.options,
+    cwd,
+    stdout: 'inherit',
+    stderr: 'inherit'
+  }).pipe(Effect.flatMap(process => process.exitCode));
   if (exitCode !== 0) return yield* commandFailed('packaging', [], Number(exitCode), 'Packaging command failed');
 });
 
@@ -53,10 +53,10 @@ export const packageExtension = Effect.fn('packageExtension')(function* (extensi
   const path = yield* Path.Path;
   const manifest = yield* fs
     .readFileString(path.join(extensionDirectory, 'package.json'))
-    .pipe(Effect.flatMap(Schema.decode(JsonObject)));
-  const packaging = yield* Schema.decodeUnknown(Packaging)(manifest.packaging);
+    .pipe(Effect.flatMap(Schema.decodeEffect(JsonObject)));
+  const packaging = yield* Schema.decodeUnknownEffect(Packaging)(manifest.packaging);
   const stagedDirectory = yield* fs.makeTempDirectoryScoped({
-    directory: yield* Config.string('VSCODE_EXTENSION_BUILD_LOCATION').pipe(
+    directory: yield* Config.String('VSCODE_EXTENSION_BUILD_LOCATION').pipe(
       Config.option,
       Effect.map(Option.getOrUndefined)
     ),
@@ -75,10 +75,11 @@ export const packageExtension = Effect.fn('packageExtension')(function* (extensi
     ? {
         ...updatedManifest,
         contributes: {
-          ...(yield* Schema.decodeUnknown(ObjectSchema)(updatedManifest.contributes)),
-          debuggers: (yield* Schema.decodeUnknown(Schema.Array(ObjectSchema))(
-            (yield* Schema.decodeUnknown(Schema.Struct({ debuggers: Schema.Unknown }))(updatedManifest.contributes))
-              .debuggers
+          ...(yield* Schema.decodeUnknownEffect(ObjectSchema)(updatedManifest.contributes)),
+          debuggers: (yield* Schema.decodeUnknownEffect(Schema.Array(ObjectSchema))(
+            (yield* Schema.decodeUnknownEffect(Schema.Struct({ debuggers: Schema.Unknown }))(
+              updatedManifest.contributes
+            )).debuggers
           )).map((debuggerConfig, index) => ({
             ...debuggerConfig,
             program: packaging.debuggers?.[index] ?? debuggerConfig.program
@@ -88,17 +89,17 @@ export const packageExtension = Effect.fn('packageExtension')(function* (extensi
     : updatedManifest;
   yield* fs.writeFileString(
     path.join(stagedDirectory, 'package.json'),
-    yield* Schema.encode(JsonObject)(stagedManifest)
+    yield* Schema.encodeEffect(JsonObject)(stagedManifest)
   );
-  const registryDependencies = yield* Schema.decodeUnknown(Dependencies)(stagedManifest.dependencies ?? {});
+  const registryDependencies = yield* Schema.decodeUnknownEffect(Dependencies)(stagedManifest.dependencies ?? {});
   if (Object.keys(registryDependencies).length > 0) {
     // Install registry dependencies before adding unpublished local packages; never run workspace lifecycle scripts.
     // Windows installs npm as a command shim. Only these fixed arguments use the shell; VSCE runs directly with Node.
     yield* runCommand(
       stagedDirectory,
-      Command.make('npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts').pipe(
-        Command.runInShell(process.platform === 'win32')
-      )
+      ChildProcess.make('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts'], {
+        shell: process.platform === 'win32'
+      })
     );
   }
   const localPackages = yield* Effect.forEach(
@@ -107,7 +108,7 @@ export const packageExtension = Effect.fn('packageExtension')(function* (extensi
       const source = path.resolve(extensionDirectory, localPackage.directory);
       const localManifest = yield* fs
         .readFileString(path.join(source, 'package.json'))
-        .pipe(Effect.flatMap(Schema.decode(Schema.parseJson(LocalManifest))));
+        .pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(LocalManifest))));
       const destination = path.join(stagedDirectory, 'node_modules', localManifest.name);
       yield* fs.makeDirectory(destination, { recursive: true });
       yield* Effect.forEach(localPackage.assets, asset =>
@@ -115,19 +116,19 @@ export const packageExtension = Effect.fn('packageExtension')(function* (extensi
       );
       yield* fs.writeFileString(
         path.join(destination, 'package.json'),
-        yield* Schema.encode(JsonObject)(localManifest)
+        yield* Schema.encodeEffect(JsonObject)(localManifest)
       );
       return [localManifest.name, localManifest.version] as const;
     })
   );
   yield* fs.writeFileString(
     path.join(stagedDirectory, 'package.json'),
-    yield* Schema.encode(JsonObject)({
+    yield* Schema.encodeEffect(JsonObject)({
       ...stagedManifest,
       dependencies: { ...registryDependencies, ...Object.fromEntries(localPackages) }
     })
   );
-  const preRelease = yield* Config.boolean('VSCE_PRE_RELEASE').pipe(Config.withDefault(false));
+  const preRelease = yield* Config.Boolean('VSCE_PRE_RELEASE').pipe(Config.withDefault(false));
   yield* vsceCommand([
     'package',
     '--no-yarn',
@@ -140,4 +141,4 @@ export const packageExtension = Effect.fn('packageExtension')(function* (extensi
 });
 
 export const packageExtensionCli = (extensionDirectory: string) =>
-  packageExtension(extensionDirectory).pipe(Effect.scoped, Effect.provide(NodeContext.layer), Effect.runPromise);
+  packageExtension(extensionDirectory).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise);

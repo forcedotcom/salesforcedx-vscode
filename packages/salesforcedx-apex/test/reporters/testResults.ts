@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { type TestResult } from '../../src/tests/types';
+import { type TestResult } from '../../src/tests/apiTypes';
 import { apexClassId, salesforceId } from '../schemaHelpers';
 
 const asyncApexJobId = salesforceId('7073t000061uwZIAAY');

@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import { Org } from '@salesforce/core';
 import {
   ComponentSet,
   ComponentStatus,
@@ -12,53 +12,45 @@ import {
   type FileResponse,
   type RetrieveResult
 } from '@salesforce/source-deploy-retrieve';
-import { type SourceTracking } from '@salesforce/source-tracking';
-import * as Data from 'effect/Data';
+import type { SourceTracking, ChangeResult } from '@salesforce/source-tracking';
+import {
+  ChannelService,
+  ConfigService,
+  ConnectionService,
+  MetadataRegistryService,
+  ProjectService,
+  SourceTrackingConflictError,
+  SourceTrackingError,
+  SourceTrackingNotEnabledError,
+  SourceTrackingService,
+  TargetOrgRef,
+  orgIdFromConnection,
+  type OrgId,
+  type SourceTrackingOperationError,
+  type SourceTrackingStatusOptions
+} from '@salesforce/vscode-services/v2';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+// Match the SDK's project-path cache key.
 import { normalize } from 'node:path';
-import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder';
-import { ChannelService } from '../vscode/channelService';
-import { SettingsService } from '../vscode/settingsService';
-import { WorkspaceService } from '../vscode/workspaceService';
-import { ConfigService } from './configService';
-import { ConnectionService } from './connectionService';
-import { getDefaultOrgRef } from './defaultOrgRef';
-import { MetadataDescribeService } from './metadataDescribeService';
-import { MetadataRegistryService } from './metadataRegistryService';
-import { ProjectService } from './projectService';
-import { orgIdFromConnection } from './schemas/authFields';
-import { getOrgFromConnection, unknownToErrorCause } from './shared';
-import { releaseSourceTrackingShadowRepo } from './sourceTrackingShadowRepoLifecycle';
+import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder.js';
+import { MetadataDescribeInvalidation } from './metadataDescribeService.js';
+import { MetadataOperationOrgLayer, type MetadataOperationOrgSnapshot } from './metadataOperationOrg.js';
+import { unknownToErrorCause } from './shared.js';
+import { releaseSourceTrackingShadowRepo } from './sourceTrackingShadowRepoLifecycle.js';
 
-export type SourceTrackingOptions = { ignoreConflicts?: boolean };
-export class SourceTrackingError extends Schema.TaggedError<SourceTrackingError>()('SourceTrackingError', {
-  cause: Schema.Unknown
-}) {}
-
-export class SourceTrackingNotEnabledError extends Schema.TaggedError<SourceTrackingNotEnabledError>()(
-  'SourceTrackingNotEnabledError',
-  {
-    message: Schema.String
-  }
-) {}
-
-export class SourceTrackingConflictError extends Schema.TaggedError<SourceTrackingConflictError>()(
-  'SourceTrackingConflictError',
-  {
-    conflicts: Schema.Array(Schema.String)
-  }
-) {}
-const toSourceTrackingError = (error: unknown) => new SourceTrackingError({ cause: unknownToErrorCause(error).cause });
-
+const toTrackingError = (error: unknown) => new SourceTrackingError(unknownToErrorCause(error));
 const ResolvedChangeResultSchema = Schema.Struct({
   name: Schema.String,
   type: Schema.String,
-  origin: Schema.Literal('local', 'remote'),
+  origin: Schema.Literals(['local', 'remote']),
   deleted: Schema.optional(Schema.Boolean),
   modified: Schema.optional(Schema.Boolean),
   changedBy: Schema.optional(Schema.String),
@@ -68,483 +60,316 @@ const ResolvedChangeResultSchema = Schema.Struct({
   filenames: Schema.String.pipe(Schema.Array, Schema.mutable, Schema.optional),
   ignored: Schema.optional(Schema.Boolean)
 });
-type SourceTrackingRemoteChange = Schema.Schema.Type<typeof ResolvedChangeResultSchema>;
+const resolvedChanges = (changes: readonly ChangeResult[]) =>
+  changes.filter((change): change is ChangeResult & Schema.Schema.Type<typeof ResolvedChangeResultSchema> =>
+    Schema.is(ResolvedChangeResultSchema)(change)
+  );
 
-export class SourceTrackingService extends Effect.Service<SourceTrackingService>()('SourceTrackingService', {
-  accessors: true,
-  dependencies: [
-    ConnectionService.Default,
-    ProjectService.Default,
-    ConfigService.Default,
-    SettingsService.Default,
-    WorkspaceService.Default,
-    MetadataRegistryService.Default,
-    MetadataDescribeService.Default,
-    OrgMetadataCatalogRecorder.Default
-  ],
-  effect: Effect.gen(function* () {
-    const connectionService = yield* ConnectionService;
-    const projectService = yield* ProjectService;
-    const configService = yield* ConfigService;
-    const metadataRegistryService = yield* MetadataRegistryService;
-    const metadataDescribeService = yield* MetadataDescribeService;
-    const catalogRecorder = yield* OrgMetadataCatalogRecorder;
+/** Compatibility with metadata operation callers that already captured their org. */
+export class SourceTrackingResultUpdates extends Context.Service<
+  SourceTrackingResultUpdates,
+  {
+    readonly maybeUpdateTrackingFromRetrieve: (
+      result: RetrieveResult,
+      org: MetadataOperationOrgSnapshot
+    ) => Effect.Effect<void, SourceTrackingOperationError>;
+    readonly maybeUpdateTrackingFromDeploy: (
+      result: DeployResult,
+      org: MetadataOperationOrgSnapshot
+    ) => Effect.Effect<void, SourceTrackingOperationError>;
+  }
+>()('@salesforce/vscode-services/internal/SourceTrackingResultUpdates') {}
 
-    // Semaphores for concurrency control (1 permit each for sequential access)
-    const localSemaphore = yield* Effect.makeSemaphore(1);
-    const remoteSemaphore = yield* Effect.makeSemaphore(1);
-    const trackingCreationSemaphore = yield* Effect.makeSemaphore(1);
+export const SourceTrackingServiceLayer = Layer.effectContext(
+  Effect.gen(function* () {
+    const connections = yield* ConnectionService;
+    const projects = yield* ProjectService;
+    const config = yield* ConfigService;
+    const registry = yield* MetadataRegistryService;
+    const descriptions = yield* MetadataDescribeInvalidation;
+    const recorder = yield* OrgMetadataCatalogRecorder;
+    const channel = yield* ChannelService;
+    const orgRef = yield* TargetOrgRef;
+    const creation = yield* Semaphore.make(1);
+    const local = yield* Semaphore.make(1);
+    const remote = yield* Semaphore.make(1);
+    const current = yield* Ref.make(Option.none<{ orgId: OrgId; tracking: SourceTracking }>());
+    const native = <A>(name: string, run: () => Promise<A>) =>
+      Effect.tryPromise({ try: run, catch: toTrackingError }).pipe(Effect.withSpan(name));
 
-    // Lazy singleton for SourceTracking instance with org ID validation
-    const trackingRef = yield* Ref.make<Option.Option<{ tracking: SourceTracking; orgId: string }>>(Option.none());
+    /** Cache by org ID, as before the Effect migration. SDK caches retain their native lifecycle. */
+    const getOrCreateTracking = Effect.fn('SourceTrackingService.getOrCreateTracking')(
+      function* (expectedOrgId?: OrgId) {
+        const orgId = expectedOrgId ?? (yield* SubscriptionRef.get(orgRef)).orgId;
+        const cached = yield* Ref.get(current);
+        if (Option.isSome(cached) && cached.value.orgId === orgId) return cached.value.tracking;
 
-    /** Gets or creates the SourceTracking singleton. Validates cached instance matches current org. Throws SourceTrackingNotEnabledError if tracking is not enabled. */
-    const getOrCreateTracking = Effect.fn('SourceTrackingService.getOrCreateTracking')(function* (
-      expectedOrgId?: string
-    ) {
-      const cached = yield* Ref.get(trackingRef);
-      const currentOrgId = expectedOrgId ?? (yield* SubscriptionRef.get(yield* getDefaultOrgRef())).orgId;
-
-      // Check if cached instance matches current org
-      if (Option.isSome(cached) && cached.value.orgId === currentOrgId) {
-        return cached.value.tracking;
-      }
-
-      // Source Tracking's local ShadowRepo singleton is keyed only by project
-      // path. Release it before constructing tracking for a different org.
-      yield* projectService.getSfProject().pipe(
-        Effect.map(project => normalize(project.getPath())),
-        Effect.flatMap(projectPath => Effect.sync(() => releaseSourceTrackingShadowRepo(projectPath))),
-        Effect.tap(releasedShadowRepo => Effect.annotateCurrentSpan({ currentOrgId, releasedShadowRepo }))
-      );
-
-      // Different org or no cache - create new instance
-      const tracking = yield* getTracking(undefined, expectedOrgId);
-      if (!tracking) {
-        return yield* new SourceTrackingNotEnabledError({ message: 'Source tracking is not enabled' });
-      }
-
-      // Cache it with current org ID
-      if (currentOrgId) {
-        yield* Ref.set(trackingRef, Option.some({ tracking, orgId: currentOrgId }));
-      }
-      return tracking;
-    }, trackingCreationSemaphore.withPermits(1));
-
-    /** Creates a SourceTracking instance with optional configuration.  Returns undefined if source tracking is not enabled */
-    const getTracking = Effect.fn('SourceTrackingService.getTracking')(function* (
-      options?: SourceTrackingOptions,
-      expectedOrgId?: string
-    ) {
-      const [connection, project, registryAccess, ref, configAggregator] = yield* Effect.all(
-        [
-          expectedOrgId ? connectionService.getConnectionForOrg(expectedOrgId) : connectionService.getConnection(),
-          projectService.getSfProject(),
-          metadataRegistryService.getRegistryAccess(),
-          SubscriptionRef.get(yield* getDefaultOrgRef()),
-          configService.getConfigAggregator()
-        ],
-        { concurrency: 'unbounded' }
-      );
-      yield* Effect.annotateCurrentSpan({
-        supportsSourceTracking: ref.tracksSource,
-        ignoreConflicts: options?.ignoreConflicts
-      });
-
-      if (ref.tracksSource !== true) {
-        return yield* Effect.void;
-      }
-
-      const [org, { SourceTracking }] = yield* Effect.all(
-        [
-          getOrgFromConnection(connection, configAggregator),
-          Effect.promise(() => import('@salesforce/source-tracking')).pipe(
-            Effect.withSpan('import @salesforce/source-tracking')
-          )
-        ],
-        { concurrency: 'unbounded' }
-      );
-
-      return yield* Effect.tryPromise({
-        try: async () =>
+        // ShadowRepo is keyed only by project, despite its org-specific storage.
+        // Release even a foreign cached instance before creating tracking for this org.
+        const project = yield* projects.getSfProject();
+        yield* Effect.sync(() => releaseSourceTrackingShadowRepo(normalize(project.getPath())));
+        const [connection, access, aggregator] = yield* Effect.all(
+          [
+            expectedOrgId ? connections.getConnectionForOrg(expectedOrgId) : connections.getConnection(),
+            registry.getRegistryAccess(),
+            config.getConfigAggregator()
+          ],
+          { concurrency: 'unbounded' }
+        );
+        if ((yield* SubscriptionRef.get(orgRef)).tracksSource !== true)
+          return yield* new SourceTrackingNotEnabledError({ message: 'Source tracking is not enabled' });
+        const [org, { SourceTracking }] = yield* Effect.all(
+          [
+            native('Org.create', () => Org.create({ connection, aggregator })),
+            Effect.promise(() => import('@salesforce/source-tracking')).pipe(
+              Effect.withSpan('import @salesforce/source-tracking')
+            )
+          ],
+          { concurrency: 'unbounded' }
+        );
+        const tracking = yield* native('STL create', () =>
           SourceTracking.create({
             org,
             project,
+            registry: access,
             subscribeSDREvents: false,
-            ignoreConflicts: options?.ignoreConflicts ?? false,
-            registry: registryAccess
-          }),
-        catch: toSourceTrackingError
-      }).pipe(Effect.withSpan('STL create'));
-    });
-
-    /** Checks if source tracking is enabled without creating an instance */
-    const hasTracking = Effect.fn('SourceTrackingService.hasTracking')(function* (expectedOrgId?: string) {
-      if (expectedOrgId) yield* connectionService.getConnectionForOrg(expectedOrgId);
-      const ref = yield* SubscriptionRef.get(yield* getDefaultOrgRef());
-      return ref.tracksSource === true;
-    });
-
-    /** Helper: Re-read local tracking with error handling */
+            ignoreConflicts: false
+          })
+        );
+        if (orgId) yield* Ref.set(current, Option.some({ orgId, tracking }));
+        return tracking;
+      },
+      (program, _expectedOrgId?: OrgId) => creation.withPermit(program)
+    );
+    const withTracking = <A, E>(
+      options: { local?: boolean; remote?: boolean },
+      use: (tracking: SourceTracking) => Effect.Effect<A, E>,
+      expectedOrgId?: OrgId
+    ) => {
+      const program = getOrCreateTracking(expectedOrgId).pipe(Effect.flatMap(use));
+      return options.local
+        ? local.withPermit(options.remote ? remote.withPermit(program) : program)
+        : remote.withPermit(program);
+    };
     const rereadLocal = (tracking: SourceTracking) =>
-      Effect.tryPromise({
-        try: () => tracking.reReadLocalTrackingCache(),
-        catch: toSourceTrackingError
-      }).pipe(Effect.withSpan('STL.ReReadLocalTrackingCache'));
-
-    /** Helper: Re-read remote tracking with error handling */
+      native('STL.ReReadLocalTrackingCache', () => tracking.reReadLocalTrackingCache());
     const rereadRemote = (tracking: SourceTracking) =>
-      Effect.tryPromise({
-        try: () => tracking.reReadRemoteTracking(),
-        catch: toSourceTrackingError
-      }).pipe(Effect.withSpan('STL.ReReadRemoteTracking'));
-
-    /** Helper: Re-read both local and remote tracking with error handling */
+      native('STL.ReReadRemoteTracking', () => tracking.reReadRemoteTracking());
     const rereadBoth = (tracking: SourceTracking) =>
       Effect.all([rereadLocal(tracking), rereadRemote(tracking)], { concurrency: 'unbounded' });
-
-    /** Get local changes as ComponentSet array (local tracking files only) */
+    const hasTracking = Effect.fn('SourceTrackingService.hasTracking')(function* (expectedOrgId?: OrgId) {
+      if (expectedOrgId) yield* connections.getConnectionForOrg(expectedOrgId);
+      return (yield* SubscriptionRef.get(orgRef)).tracksSource === true;
+    });
     const getLocalChangesAsComponentSet = Effect.fn('SourceTrackingService.getLocalChangesAsComponentSet')(() =>
-      getOrCreateTracking().pipe(
-        Effect.tap(rereadLocal),
-        Effect.flatMap(tracking =>
-          Effect.tryPromise({
-            try: () => tracking.localChangesAsComponentSet(false),
-            catch: toSourceTrackingError
-          }).pipe(Effect.withSpan('STL.LocalChangesAsComponentSet'))
-        ),
-        localSemaphore.withPermits(1)
+      withTracking({ local: true }, tracking =>
+        rereadLocal(tracking).pipe(
+          Effect.andThen(native('STL.LocalChangesAsComponentSet', () => tracking.localChangesAsComponentSet(false)))
+        )
       )
     );
-
-    /** Get remote non-deletes as ComponentSet (remote tracking files only) */
     const getRemoteNonDeletesAsComponentSet = Effect.fn('SourceTrackingService.getRemoteNonDeletesAsComponentSet')(
       (options: { applyIgnore: boolean }) =>
-        getOrCreateTracking().pipe(
-          Effect.tap(rereadRemote),
-          Effect.flatMap(tracking =>
-            Effect.tryPromise({
-              try: () => tracking.remoteNonDeletesAsComponentSet(options),
-              catch: toSourceTrackingError
-            }).pipe(Effect.withSpan('STL.RemoteNonDeletesAsComponentSet'))
-          ),
-          remoteSemaphore.withPermits(1)
+        withTracking({ remote: true }, tracking =>
+          rereadRemote(tracking).pipe(
+            Effect.andThen(
+              native('STL.RemoteNonDeletesAsComponentSet', () => tracking.remoteNonDeletesAsComponentSet(options))
+            )
+          )
         )
     );
-
-    /** Get remote deletes as ComponentSet (remote tracking files only).
-     * Uses ChangeResult format (not SourceComponent) so it returns entries even when local files don't exist. */
     const getRemoteDeletesAsComponentSet = Effect.fn('SourceTrackingService.getRemoteDeletesAsComponentSet')(() =>
-      metadataRegistryService.getRegistryAccess().pipe(
-        Effect.flatMap(registry =>
-          getOrCreateTracking().pipe(
-            Effect.tap(rereadRemote),
-            Effect.flatMap(tracking =>
-              Effect.tryPromise({
-                try: () => tracking.getChanges({ origin: 'remote', state: 'delete', format: 'ChangeResult' }),
-                catch: toSourceTrackingError
-              }).pipe(Effect.withSpan('STL.RemoteDeletesAsComponentSet'))
-            ),
-            Effect.map(
-              changeResults =>
-                new ComponentSet(
-                  changeResults
-                    .filter(Schema.is(ResolvedChangeResultSchema))
-                    .map(c => ({ type: c.type, fullName: c.name })),
-                  registry
-                )
-            ),
-            remoteSemaphore.withPermits(1)
+      withTracking({ remote: true }, tracking =>
+        rereadRemote(tracking).pipe(
+          Effect.andThen(
+            native('STL.RemoteDeletesAsComponentSet', () =>
+              tracking.getChanges({ origin: 'remote', state: 'delete', format: 'ChangeResult' })
+            )
+          ),
+          Effect.map(
+            rows =>
+              new ComponentSet(
+                resolvedChanges(rows).map(row => ({ type: row.type, fullName: row.name })),
+                tracking.registry
+              )
           )
         )
       )
     );
-
-    /** Reset remote tracking (remote tracking files only) */
     const resetRemoteTracking = Effect.fn('SourceTrackingService.resetRemoteTracking')(() =>
-      getOrCreateTracking().pipe(
-        Effect.flatMap(tracking =>
-          Effect.tryPromise({
-            try: () => tracking.resetRemoteTracking(),
-            catch: toSourceTrackingError
-          }).pipe(Effect.withSpan('STL.ResetRemoteTracking'))
-        ),
-        remoteSemaphore.withPermits(1)
+      withTracking({ remote: true }, tracking =>
+        native('STL.ResetRemoteTracking', () => tracking.resetRemoteTracking())
       )
     );
-
-    /** Read status and revision-bearing remote observations from one tracking refresh. */
     const getStatusWithRemoteChanges = Effect.fn('SourceTrackingService.getStatusWithRemoteChanges')(
-      function* (
-        options: { local: true; remote?: never } | { remote: true; local?: never } | { local: true; remote: true },
-        expectedOrgId?: string
-      ) {
-        const tracking = yield* getOrCreateTracking(expectedOrgId);
-        yield* Effect.all(
-          [...(options.local ? [rereadLocal(tracking)] : []), ...(options.remote ? [rereadRemote(tracking)] : [])],
-          { concurrency: 'unbounded' }
-        );
-
-        const status = yield* Effect.tryPromise({
-          try: () => tracking.getStatus({ local: options.local === true, remote: options.remote === true }),
-          catch: toSourceTrackingError
-        }).pipe(Effect.withSpan('STL.GetStatus'));
-        const remoteChanges = yield* options.remote
-          ? Effect.all(
-              [
-                Effect.tryPromise({
-                  try: () => tracking.getChanges({ origin: 'remote', state: 'nondelete', format: 'ChangeResult' }),
-                  catch: toSourceTrackingError
-                }),
-                Effect.tryPromise({
-                  try: () => tracking.getChanges({ origin: 'remote', state: 'delete', format: 'ChangeResult' }),
-                  catch: toSourceTrackingError
-                })
-              ],
-              { concurrency: 1 }
-            ).pipe(Effect.map(changes => changes.flat().filter(Schema.is(ResolvedChangeResultSchema))))
-          : Effect.succeed<SourceTrackingRemoteChange[]>([]);
-        yield* Effect.annotateCurrentSpan({ remoteChangeRows: remoteChanges.length, statusRows: status.length });
-        return { remoteChanges, status };
-      },
-      (effect, options) =>
-        Effect.acquireUseRelease(
-          Effect.all(
-            [
-              options.local ? localSemaphore.take(1) : Effect.void,
-              options.remote ? remoteSemaphore.take(1) : Effect.void
-            ],
-            { concurrency: 'unbounded' }
-          ),
-          () => effect,
-          () =>
-            Effect.all(
-              [
-                options.local ? localSemaphore.release(1) : Effect.void,
-                options.remote ? remoteSemaphore.release(1) : Effect.void
-              ],
-              { concurrency: 'unbounded' }
-            )
+      (options: SourceTrackingStatusOptions, expectedOrgId?: OrgId) =>
+        withTracking(
+          options,
+          tracking =>
+            Effect.gen(function* () {
+              yield* Effect.all(
+                [
+                  ...(options.local ? [rereadLocal(tracking)] : []),
+                  ...(options.remote ? [rereadRemote(tracking)] : [])
+                ],
+                { concurrency: 'unbounded' }
+              );
+              const status = yield* native('STL.GetStatus', () =>
+                tracking.getStatus({ local: options.local === true, remote: options.remote === true })
+              );
+              if (options.remote) {
+                const nonDeletes = yield* native('STL.RemoteNonDeletes', () =>
+                  tracking.getChanges({ origin: 'remote', state: 'nondelete', format: 'ChangeResult' })
+                );
+                const deletes = yield* native('STL.RemoteDeletes', () =>
+                  tracking.getChanges({ origin: 'remote', state: 'delete', format: 'ChangeResult' })
+                );
+                return { status, remoteChanges: resolvedChanges([...nonDeletes, ...deletes]) };
+              }
+              yield* Effect.annotateCurrentSpan({ statusRows: status.length });
+              return { status, remoteChanges: [] };
+            }),
+          expectedOrgId
         )
     );
-
-    /** Get status of local and/or remote changes (acquires semaphores based on options). */
     const getStatus = Effect.fn('SourceTrackingService.getStatus')(function* (
-      options: { local: true; remote?: never } | { remote: true; local?: never } | { local: true; remote: true },
-      expectedOrgId?: string
+      options: SourceTrackingStatusOptions,
+      expectedOrgId?: OrgId
     ) {
       const result = yield* getStatusWithRemoteChanges(options, expectedOrgId);
       if (options.remote) {
-        const { orgId: activeOrgId } = yield* SubscriptionRef.get(yield* getDefaultOrgRef());
+        const snapshot = yield* SubscriptionRef.get(orgRef);
         const orgId =
           expectedOrgId ??
-          activeOrgId ??
-          Option.getOrUndefined(orgIdFromConnection(yield* connectionService.getConnection()));
+          snapshot.orgId ??
+          Option.getOrUndefined(orgIdFromConnection(yield* connections.getConnection()));
         if (orgId) {
-          const changedReferences = yield* catalogRecorder.recordTrackingStatus(
-            orgId,
-            result.status,
-            result.remoteChanges
-          );
-          yield* metadataDescribeService.invalidateForMetadataChanges(orgId, changedReferences);
+          const prepared = yield* recorder.prepareTrackingStatus(orgId, result.status, result.remoteChanges);
+          yield* recorder.commitTrackingStatus(orgId, prepared);
+          yield* descriptions.invalidateForTracking(orgId, prepared.references);
         }
       }
       return result.status;
     });
-
-    /** Apply remote deletes to local and get non-deletes component set (both tracking files).
-     * Also updates remote tracking for deletes where no local file exists (STL skips these). */
-    const maybeApplyRemoteDeletesToLocal = Effect.fn('SourceTrackingService.maybeApplyRemoteDeletesToLocal')(
-      function* () {
-        const tracking = yield* getOrCreateTracking();
-        yield* rereadBoth(tracking);
-
-        // Get all remote deletes as ChangeResult before applying — works even when local files don't exist
-        const allRemoteDeletes = yield* Effect.tryPromise({
-          try: () => tracking.getChanges({ origin: 'remote', state: 'delete', format: 'ChangeResult' }),
-          catch: toSourceTrackingError
-        });
-
-        const result = yield* Effect.tryPromise({
-          try: () => tracking.maybeApplyRemoteDeletesToLocal(true),
-          catch: toSourceTrackingError
-        }).pipe(Effect.withSpan('STL.MaybeApplyRemoteDeletesToLocal'));
-
-        // STL only calls updateRemoteTracking for deletes it could resolve to local files.
-        // For deletes with no local file, manually acknowledge them so they leave tracking.
-        const handledTypeNames = HashSet.fromIterable(
-          result.fileResponsesFromDelete.map(r => Data.struct({ type: r.type, fullName: r.fullName }))
-        );
-
-        const unhandled = allRemoteDeletes
-          .filter(Schema.is(ResolvedChangeResultSchema))
-          .filter(c => !HashSet.has(handledTypeNames, Data.struct({ type: c.type, fullName: c.name })));
-
-        if (unhandled.length > 0) {
-          yield* Effect.tryPromise({
-            try: () =>
+    const maybeApplyRemoteDeletesToLocal = Effect.fn('SourceTrackingService.maybeApplyRemoteDeletesToLocal')(() =>
+      withTracking({ local: true, remote: true }, tracking =>
+        Effect.gen(function* () {
+          yield* rereadBoth(tracking);
+          const deletes = yield* native('STL.RemoteDeletes', () =>
+            tracking.getChanges({ origin: 'remote', state: 'delete', format: 'ChangeResult' })
+          );
+          const result = yield* native('STL.MaybeApplyRemoteDeletesToLocal', () =>
+            tracking.maybeApplyRemoteDeletesToLocal(true)
+          );
+          const handled = HashSet.fromIterable(
+            result.fileResponsesFromDelete.map(row => ({ type: row.type, fullName: row.fullName }))
+          );
+          const unhandled = resolvedChanges(deletes).filter(
+            row => !HashSet.has(handled, { type: row.type, fullName: row.name })
+          );
+          if (unhandled.length > 0)
+            yield* native('STL.AcknowledgeUnhandledRemoteDeletes', () =>
               tracking.updateRemoteTracking(
-                unhandled.map(c => ({ type: c.type, fullName: c.name, state: ComponentStatus.Deleted })),
-                true // skipPolling — same as STL's deleteFilesAndUpdateTracking
-              ),
-            catch: toSourceTrackingError
-          }).pipe(Effect.withSpan('STL.AcknowledgeUnhandledRemoteDeletes'));
-        }
-
-        // Surface unhandled deletes as synthetic FileResponse entries so the output channel
-        // shows them even when there was no local file to delete.
-        // filePath is empty string (falsy) so formatRetrieveOutput falls back to fullName for display.
-        const syntheticDeletes: FileResponse[] = unhandled.map(c => ({
-          type: c.type,
-          fullName: c.name,
-          state: ComponentStatus.Deleted,
-          filePath: ''
-        }));
-
-        return {
-          componentSetFromNonDeletes: result.componentSetFromNonDeletes,
-          fileResponsesFromDelete: [...result.fileResponsesFromDelete, ...syntheticDeletes]
-        };
-      },
-      remoteSemaphore.withPermits(1),
-      localSemaphore.withPermits(1)
-    );
-
-    /** Get conflicts without UI side effects (both tracking files) */
-    const getConflicts = Effect.fn('SourceTrackingService.getConflicts')((expectedOrgId?: string) =>
-      getOrCreateTracking(expectedOrgId).pipe(
-        Effect.tap(rereadBoth),
-        Effect.flatMap(tracking =>
-          Effect.tryPromise({
-            try: () => tracking.getConflicts(),
-            catch: toSourceTrackingError
-          }).pipe(Effect.withSpan('STL.GetConflicts'))
-        ),
-        remoteSemaphore.withPermits(1),
-        localSemaphore.withPermits(1)
+                unhandled.map(row => ({ type: row.type, fullName: row.name, state: ComponentStatus.Deleted })),
+                true
+              )
+            );
+          // Empty filePath preserves the existing output formatter's fullName fallback for missing local files.
+          const synthetic: FileResponse[] = unhandled.map(row => ({
+            type: row.type,
+            fullName: row.name,
+            state: ComponentStatus.Deleted,
+            filePath: ''
+          }));
+          return {
+            componentSetFromNonDeletes: result.componentSetFromNonDeletes,
+            fileResponsesFromDelete: [...result.fileResponsesFromDelete, ...synthetic]
+          };
+        })
       )
     );
-
-    /** Check for conflicts and display them in the channel, failing if conflicts are found (both tracking files) */
-    const checkConflicts = Effect.fn('SourceTrackingService.checkConflicts')(function* (expectedOrgId?: string) {
-      const conflicts = yield* getConflicts(expectedOrgId);
-
-      if (!conflicts?.length) {
-        return yield* Effect.void;
-      }
-      yield* Effect.annotateCurrentSpan({
-        conflicts: true
-      });
-      const channelService = yield* ChannelService;
-      const truncated = conflicts.length > 30;
-      const conflictDetails = conflicts
-        .slice(0, 30)
-        .map(c => `${c.type}:${c.name} (${(c.filenames ?? []).join(', ')})`);
-      yield* channelService.appendToChannel(
-        [
-          'Conflicts detected',
-          ...conflictDetails.map(detail => `  ${detail}`),
-          ...(truncated ? [`  ... and ${conflicts.length - 30} more (only first 30 shown)`] : [])
-        ].join('\n')
-      );
-      const channel = yield* channelService.getChannel;
-      channel.show();
-      return yield* new SourceTrackingConflictError({ conflicts: conflictDetails });
-    });
-
-    /** Maybe update tracking from retrieve result (both tracking files). No-op if tracking is not enabled. */
-    const maybeUpdateTrackingFromRetrieve = Effect.fn('SourceTrackingService.maybeUpdateTrackingFromRetrieve')(
-      (result: RetrieveResult, expectedOrgId?: string) =>
-        Effect.annotateCurrentSpan({ fileResponseCount: result.getFileResponses().length }).pipe(
-          Effect.zipRight(
-            hasTracking(expectedOrgId).pipe(
-              Effect.flatMap(enabled =>
-                enabled
-                  ? getOrCreateTracking(expectedOrgId).pipe(
-                      Effect.flatMap(tracking =>
-                        Effect.tryPromise({
-                          try: () => tracking.updateTrackingFromRetrieve(result),
-                          catch: toSourceTrackingError
-                        }).pipe(
-                          Effect.withSpan('STL.UpdateTrackingFromRetrieve'),
-                          Effect.tapError(error => Effect.logError(error))
-                        )
-                      )
-                    )
-                  : Effect.void
-              ),
-              Effect.asVoid,
-              remoteSemaphore.withPermits(1),
-              localSemaphore.withPermits(1)
-            )
-          )
-        )
+    const readConflicts = (tracking: SourceTracking) =>
+      rereadBoth(tracking).pipe(Effect.andThen(native('STL.GetConflicts', () => tracking.getConflicts())));
+    const getConflicts = Effect.fn('SourceTrackingService.getConflicts')((expectedOrgId?: OrgId) =>
+      withTracking({ local: true, remote: true }, readConflicts, expectedOrgId)
     );
-
-    /** Maybe update tracking from deploy result (both tracking files). No-op if tracking is not enabled. */
-    const maybeUpdateTrackingFromDeploy = Effect.fn('SourceTrackingService.maybeUpdateTrackingFromDeploy')(
-      (result: DeployResult) =>
-        hasTracking().pipe(
-          Effect.flatMap(enabled =>
-            enabled
-              ? getOrCreateTracking().pipe(
-                  Effect.flatMap(tracking =>
-                    Effect.all(
-                      [
-                        Effect.tryPromise({
-                          try: () => tracking.updateTrackingFromDeploy(result),
-                          catch: toSourceTrackingError
-                        }).pipe(
-                          Effect.withSpan('STL.UpdateTrackingFromDeploy'),
-                          Effect.tapError(error => Effect.logError(error))
-                        ),
-                        Effect.annotateCurrentSpan({ fileResponseCount: result.getFileResponses().length })
-                      ],
-                      { concurrency: 'unbounded' }
-                    )
-                  )
+    const checkConflicts = Effect.fn('SourceTrackingService.checkConflicts')((expectedOrgId?: OrgId) =>
+      withTracking(
+        { local: true, remote: true },
+        tracking =>
+          readConflicts(tracking).pipe(
+            Effect.flatMap(conflicts => {
+              if (conflicts.length === 0) return Effect.void;
+              const details = conflicts
+                .slice(0, 30)
+                .map(row => `${row.type}:${row.name} (${(row.filenames ?? []).join(', ')})`);
+              return channel
+                .appendToChannel(
+                  [
+                    'Conflicts detected',
+                    ...details.map(detail => `  ${detail}`),
+                    ...(conflicts.length > 30 ? [`  ... and ${conflicts.length - 30} more (only first 30 shown)`] : [])
+                  ].join('\n')
                 )
-              : Effect.void
+                .pipe(
+                  Effect.andThen(channel.getChannel),
+                  Effect.tap(output => Effect.sync(() => output.show())),
+                  Effect.andThen(Effect.fail(new SourceTrackingConflictError({ conflicts: details })))
+                );
+            })
           ),
-          Effect.asVoid,
-          remoteSemaphore.withPermits(1),
-          localSemaphore.withPermits(1)
-        )
+        expectedOrgId
+      )
     );
-
-    return {
-      /** Check if source tracking is enabled for the current org without creating a tracking instance */
-      hasTracking,
-
-      /** Get local changes as ComponentSet (auto-rereads local tracking) */
-      getLocalChangesAsComponentSet,
-
-      /** Get remote non-deletes as ComponentSet (auto-rereads remote tracking) */
-      getRemoteNonDeletesAsComponentSet,
-
-      /** Get remote deletes as ComponentSet (auto-rereads remote tracking) */
-      getRemoteDeletesAsComponentSet,
-
-      /** Reset remote tracking files */
-      resetRemoteTracking,
-
-      /** Get status of local and/or remote changes (auto-rereads based on options) */
-      getStatus,
-
-      /** Apply remote deletes to local and return non-deletes ComponentSet (auto-rereads both) */
-      maybeApplyRemoteDeletesToLocal,
-
-      /** Get conflicts without UI side effects (auto-rereads both) */
-      getConflicts,
-
-      /** Check for conflicts and display them in the channel, failing if found (auto-rereads both) */
-      checkConflicts,
-
-      /** Update tracking from retrieve result. No-op if tracking is disabled. */
-      maybeUpdateTrackingFromRetrieve,
-
-      /** Update tracking from deploy result. No-op if tracking is disabled. */
-      maybeUpdateTrackingFromDeploy
-    };
+    const maybeUpdateTrackingFromRetrieve = Effect.fn('SourceTrackingService.maybeUpdateTrackingFromRetrieve')(
+      function* (result: RetrieveResult, expectedOrgId?: OrgId) {
+        yield* Effect.annotateCurrentSpan({ fileResponseCount: result.getFileResponses().length });
+        if (!(yield* hasTracking(expectedOrgId))) return;
+        yield* withTracking(
+          { local: true, remote: true },
+          tracking =>
+            native('STL.UpdateTrackingFromRetrieve', () => tracking.updateTrackingFromRetrieve(result)).pipe(
+              Effect.tapError(Effect.logError)
+            ),
+          expectedOrgId
+        );
+      }
+    );
+    const maybeUpdateTrackingFromDeploy = Effect.fn('SourceTrackingService.maybeUpdateTrackingFromDeploy')(function* (
+      result: DeployResult,
+      expectedOrgId?: OrgId
+    ) {
+      if (!(yield* hasTracking(expectedOrgId))) return;
+      yield* Effect.annotateCurrentSpan({ fileResponseCount: result.getFileResponses().length });
+      yield* withTracking(
+        { local: true, remote: true },
+        tracking =>
+          native('STL.UpdateTrackingFromDeploy', () => tracking.updateTrackingFromDeploy(result)).pipe(
+            Effect.tapError(Effect.logError)
+          ),
+        expectedOrgId
+      );
+    });
+    return Context.make(
+      SourceTrackingService,
+      SourceTrackingService.of({
+        hasTracking,
+        getLocalChangesAsComponentSet,
+        getRemoteNonDeletesAsComponentSet,
+        getRemoteDeletesAsComponentSet,
+        resetRemoteTracking,
+        getStatus,
+        maybeApplyRemoteDeletesToLocal,
+        getConflicts,
+        checkConflicts,
+        maybeUpdateTrackingFromRetrieve,
+        maybeUpdateTrackingFromDeploy
+      })
+    ).pipe(
+      Context.add(SourceTrackingResultUpdates, {
+        maybeUpdateTrackingFromRetrieve: (result, org) => maybeUpdateTrackingFromRetrieve(result, org.orgId),
+        maybeUpdateTrackingFromDeploy: (result, org) => maybeUpdateTrackingFromDeploy(result, org.orgId)
+      })
+    );
   })
-}) {}
+).pipe(Layer.provideMerge(MetadataOperationOrgLayer));

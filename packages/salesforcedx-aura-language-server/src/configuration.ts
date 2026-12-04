@@ -10,13 +10,15 @@ import { URI } from 'vscode-uri';
 
 const parseUri = Option.liftThrowable((value: string) => URI.parse(value, true));
 const NamespaceRootUriSchema = Schema.String.pipe(
-  Schema.filter(
-    value =>
-      /^[A-Za-z][A-Za-z\d+.-]*:\//.test(value) &&
-      parseUri(value).pipe(
-        Option.exists(uri => uri.path.startsWith('/') && uri.query.length === 0 && uri.fragment.length === 0)
-      ),
-    { message: () => 'Expected an absolute hierarchical directory URI without a query or fragment' }
+  Schema.check(
+    Schema.makeFilter(
+      value =>
+        /^[A-Za-z][A-Za-z\d+.-]*:\//.test(value) &&
+        parseUri(value).pipe(
+          Option.exists(uri => uri.path.startsWith('/') && uri.query.length === 0 && uri.fragment.length === 0)
+        ),
+      { message: 'Expected an absolute hierarchical directory URI without a query or fragment' }
+    )
   )
 );
 

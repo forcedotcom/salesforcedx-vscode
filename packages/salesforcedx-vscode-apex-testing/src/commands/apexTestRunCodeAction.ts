@@ -7,11 +7,11 @@
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 import { type NamedPackageDir } from '@salesforce/core';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { ApexDiagnostic, ApexTestResultData, TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import type { ApexDiagnostic, ApexTestResultData, TestResult } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -41,7 +41,9 @@ class NoCachedTestError extends Schema.TaggedError<NoCachedTestError>()('NoCache
 /** Run the given test class/method names, write diagnostics, and notify. */
 const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (tests: string[]) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  yield* api.services.ProjectService.getSfProject();
+  yield* api.v2.services.ProjectService.use(service => service.getSfProject());
+  const notificationMode = yield* api.v2.services.NotificationModeService;
+  const progressLocation = yield* notificationMode.getProgressLocation(COMMAND);
   const { promptService, channelService, executionName, appendEnded } = yield* getRunCommandContext();
 
   const { codeCoverage, concise, payload, outputDir } = yield* resolveRunInputs(
@@ -49,11 +51,10 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
     getTempFolder()
   );
 
-  const { result, reportUri, outputFormat } = yield* promptService.withProgressReporting({
-    command: COMMAND,
-    title: executionName,
-    cancellable: true
-  })(progress =>
+  const { result, reportUri, outputFormat } = yield* promptService.withCancellableProgressReporting(
+    executionName,
+    progressLocation
+  )(progress =>
     runApexTests({
       payload,
       outputDir,
@@ -61,7 +62,10 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
       concise,
       telemetryTrigger: 'codeAction',
       progress
-    }).pipe(Effect.tapBoth({ onSuccess: () => appendEnded, onFailure: () => appendEnded }))
+    }).pipe(
+      Effect.tapError(() => appendEnded),
+      Effect.tap(() => appendEnded)
+    )
   );
 
   yield* channelService.showChannel;
@@ -80,7 +84,7 @@ const handleDiagnostics = Effect.fn('apexTestRunCodeAction.handleDiagnostics')(f
   }
 
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const maybeProject = yield* Effect.option(api.services.ProjectService.getSfProject());
+  const maybeProject = yield* Effect.option(api.v2.services.ProjectService.use(service => service.getSfProject()));
   if (Option.isNone(maybeProject)) {
     return;
   }
@@ -117,9 +121,11 @@ const mapApexArtifactToFilesystem = Effect.fn('apexTestRunCodeAction.mapApexArti
   return yield* Effect.forEach(
     packageDirectories,
     pkgDir =>
-      api.services.FsService.toUri(pkgDir.fullPath).pipe(
+      api.v2.services.FsService.use(service => service.toUri(pkgDir.fullPath)).pipe(
         Effect.map(packageDirUri => new vscode.RelativePattern(packageDirUri, '**/*.cls')),
-        Effect.flatMap(pattern => api.services.FsService.findFiles(pattern, '**/node_modules/**'))
+        Effect.flatMap(pattern =>
+          api.v2.services.FsService.use(service => service.findFiles(pattern, '**/node_modules/**'))
+        )
       ),
     { concurrency: 'unbounded' }
   ).pipe(
@@ -161,13 +167,13 @@ export const apexTestClassRunCodeActionDelegate = (testClass: string) => {
 
 // invokes apex test run on all tests in a class; caches the class for later re-run
 export const apexTestClassRunCodeAction = Effect.fn('apexTestClassRunCodeAction')(function* (testClass: string) {
-  yield* ApexTestRunCacheService.setCachedClassTestParam(testClass);
+  yield* ApexTestRunCacheService.use(service => service.setCachedClassTestParam(testClass));
   yield* apexTestRunCodeAction([testClass]);
 });
 
 // re-runs the last cached test class; invoked with no param, so resolves from cache
 export const apexTestLastClassRunCodeAction = Effect.fn('apexTestLastClassRunCodeAction')(function* () {
-  const cached = yield* ApexTestRunCacheService.getLastClassTestParam();
+  const cached = yield* ApexTestRunCacheService.use(service => service.getLastClassTestParam());
   if (Option.isNone(cached)) {
     // no cached class: nothing to re-run — surface a real error (the runtime toasts the message)
     return yield* new NoCachedTestError({
@@ -191,13 +197,13 @@ export const apexDebugMethodRunCodeActionDelegate = (testMethod: string) => {
 
 // invokes apex test run on a test method; caches the method for later re-run
 export const apexTestMethodRunCodeAction = Effect.fn('apexTestMethodRunCodeAction')(function* (testMethod: string) {
-  yield* ApexTestRunCacheService.setCachedMethodTestParam(testMethod);
+  yield* ApexTestRunCacheService.use(service => service.setCachedMethodTestParam(testMethod));
   yield* apexTestRunCodeAction([testMethod]);
 });
 
 // re-runs the last cached test method; invoked with no param, so resolves from cache
 export const apexTestLastMethodRunCodeAction = Effect.fn('apexTestLastMethodRunCodeAction')(function* () {
-  const cached = yield* ApexTestRunCacheService.getLastMethodTestParam();
+  const cached = yield* ApexTestRunCacheService.use(service => service.getLastMethodTestParam());
   if (Option.isNone(cached)) {
     // no cached method: nothing to re-run — surface a real error (the runtime toasts the message)
     return yield* new NoCachedTestError({

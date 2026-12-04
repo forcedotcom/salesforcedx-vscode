@@ -12,16 +12,16 @@ export const AuraFileSnapshot = Schema.Struct({
   version: Schema.NonEmptyString
 });
 
-export const AuraPluginConfiguration = Schema.Union(
+export const AuraPluginConfiguration = Schema.Union([
   Schema.Struct({ enable: Schema.Literal(false) }),
   Schema.Struct({
     enable: Schema.Literal(true),
     roots: Schema.Array(Schema.NonEmptyString),
     declarationsPath: Schema.NonEmptyString,
-    activationMode: Schema.optional(Schema.Literal('always', 'configured', 'off')),
+    activationMode: Schema.optional(Schema.Literals(['always', 'configured', 'off'])),
     auraFileSnapshots: AuraFileSnapshot.pipe(Schema.Array, Schema.optional)
   })
-);
+]);
 
 /** Partial-semantic web servers prefix client-owned URI filenames with a caret. */
 export const canonicalTypeScriptFileName = (file: string) => (file.startsWith('^/') ? file.slice(1) : file);

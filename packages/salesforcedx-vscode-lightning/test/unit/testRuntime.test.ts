@@ -16,7 +16,9 @@ vi.mock('@playwright/test', () => ({
 
 describe('Effect test callback adapters', () => {
   it('preserves the enclosing Effect services across a Playwright step', () => {
-    const TestValue = Context.GenericTag<{ readonly value: string }>('TestValue');
+    class TestValue extends Context.Service<TestValue, { readonly value: string }>()(
+      'salesforcedx-vscode-lightning/test/unit/testRuntime.test/TestValue'
+    ) {}
     return runTest(
       testStep('read test service', TestValue).pipe(
         Effect.provideService(TestValue, { value: 'from enclosing test' }),

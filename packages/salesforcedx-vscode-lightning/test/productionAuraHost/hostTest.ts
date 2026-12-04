@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Effect from 'effect/Effect';
-import * as Encoding from 'effect/Encoding';
+import * as Encoding from 'effect/encoding/Base64';
 import * as Layer from 'effect/Layer';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Random from 'effect/Random';
@@ -13,7 +13,7 @@ import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import type { SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
+import type { SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
 
 declare const AURA_WORKSPACE_FILES: unknown;
 declare const AURA_COMMANDS_ONLY: boolean;
@@ -34,7 +34,7 @@ const assert = (message: string, condition: boolean) =>
     () => new HostAssertionError({ message })
   );
 const controller = 'force-app/main/default/aura/Demo/DemoController.js';
-const encode = Schema.encode(Schema.parseJson(Schema.Unknown));
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const logProductionEvidence = Effect.fn('productionAuraHost.logProductionEvidence')(function* (
   kind: 'EVIDENCE' | 'OFF' | 'COMMANDS',
   text: string
@@ -42,7 +42,7 @@ const logProductionEvidence = Effect.fn('productionAuraHost.logProductionEvidenc
   // Desktop's remote console drops oversized arguments even though the file write succeeds.
   // Bound each argument; a run ID and complete chunk count prevent partial/mixed captures.
   const runId = yield* Random.nextInt.pipe(Effect.map(value => value.toString(16)));
-  const chunks = Encoding.encodeBase64(text).match(/.{1,8000}/g) ?? [];
+  const chunks = Encoding.encode(text).match(/.{1,8000}/g) ?? [];
   yield* Effect.forEach(chunks, (chunk, index) =>
     Effect.log(`AURA_PRODUCTION_${kind}_CHUNK_${runId}_${index}_${chunks.length}`, chunk)
   );
@@ -122,7 +122,7 @@ const requestLanguageFeatures = Effect.fn('productionAuraHost.requestLanguageFea
     signature
   };
 });
-type LanguageFeatureResults = Effect.Effect.Success<ReturnType<typeof requestLanguageFeatures>>;
+type LanguageFeatureResults = Effect.Success<ReturnType<typeof requestLanguageFeatures>>;
 const definitionTexts = (result: LanguageFeatureResults) =>
   Effect.forEach(result.definition ?? [], definition => {
     const uri = 'targetUri' in definition ? definition.targetUri : definition.uri;
@@ -156,13 +156,13 @@ const verifyAuraGenerationAndRename = Effect.fn('productionAuraHost.verifyAuraGe
           vscode.commands.executeCommand(command, vscode.Uri.joinPath(folder, 'force-app/main/default/aura'))
         );
         const content = yield* read(`force-app/main/default/aura/${name}/${name}.${suffix}`).pipe(
-          Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => '500 millis'))),
-          Effect.either
+          Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => Effect.succeed('500 millis')))),
+          Effect.result
         );
-        checks[`template${suffix}`] = content._tag === 'Right' && content.right.includes('<aura:');
-        if (content._tag === 'Left') {
-          yield* Effect.logError('Aura generation file missing', command, content.left);
-          return yield* content.left;
+        checks[`template${suffix}`] = content._tag === 'Success' && content.success.includes('<aura:');
+        if (content._tag === 'Failure') {
+          yield* Effect.logError('Aura generation file missing', command, content.failure);
+          return yield* content.failure;
         }
         // registerCommandWithRuntime starts a fiber; executeCommand does not await it.
         // The main file exists before the creator's final showTextDocument. Wait for that
@@ -176,7 +176,7 @@ const verifyAuraGenerationAndRename = Effect.fn('productionAuraHost.verifyAuraGe
                 message: `${command} has not opened ${expectedEditor.toString()}; active: ${uri}`
               })
           ),
-          Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => '500 millis')))
+          Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => Effect.succeed('500 millis'))))
         );
         yield* Effect.log('Aura creator opened generated file', expectedEditor.toString());
       })
@@ -189,8 +189,8 @@ const verifyAuraGenerationAndRename = Effect.fn('productionAuraHost.verifyAuraGe
   );
   const renamed = yield* read(
     'force-app/main/default/aura/RenamedProductionComponent/RenamedProductionComponent.cmp'
-  ).pipe(Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => '500 millis'))), Effect.either);
-  checks.bundleRename = renamed._tag === 'Right' && renamed.right.includes('<aura:component');
+  ).pipe(Effect.retry(Schedule.recurs(120).pipe(Schedule.addDelay(() => Effect.succeed('500 millis')))), Effect.result);
+  checks.bundleRename = renamed._tag === 'Success' && renamed.success.includes('<aura:component');
   return checks;
 });
 
@@ -247,7 +247,7 @@ const verifyColdHelperHover = Effect.fn('productionAuraHost.verifyColdHelperHove
             .join('\n') ?? ''
       ),
       Effect.filterOrFail(accept, text => new HostAssertionError({ message: `Unexpected helper hover: ${text}` })),
-      Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => '500 millis')))
+      Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => Effect.succeed('500 millis'))))
     );
   });
   yield* assert('Sibling helper initially unopened', !helperOpened());
@@ -351,7 +351,7 @@ const awaitDiagnostics = Effect.fn('productionAuraHost.awaitDiagnostics')(functi
           message: `Diagnostics not ready for ${document.uri.toString()}: ${diagnostics.map(item => `${item.source}:${String(item.code)}:${item.message}`).join('; ')}`
         })
     ),
-    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second')))
+    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => Effect.succeed('1 second'))))
   );
 });
 
@@ -577,10 +577,12 @@ const verifyPackageDirectoryChanges = Effect.fn('productionAuraHost.verifyPackag
 ) {
   const projectUri = vscode.Uri.joinPath(folder, 'sfdx-project.json');
   const originalProject = yield* Effect.tryPromise(() => vscode.workspace.fs.readFile(projectUri));
-  const project = yield* Schema.decodeUnknown(
-    Schema.parseJson(Schema.Record({ key: Schema.String, value: Schema.Unknown }))
+  const project = yield* Schema.decodeUnknownEffect(
+    Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
   )(new TextDecoder().decode(originalProject));
-  const packageDirectories = yield* Schema.decodeUnknown(Schema.Array(Schema.Unknown))(project.packageDirectories);
+  const packageDirectories = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Unknown))(
+    project.packageDirectories
+  );
   const lateMarkup = 'force-app/main/default/aura/QaLate/QaLate.cmp';
   const lateFolder = vscode.Uri.joinPath(folder, 'late-pkg/main/default/aura/Late');
   yield* Effect.tryPromise(() => vscode.workspace.fs.createDirectory(lateFolder));
@@ -614,8 +616,8 @@ const verifyPackageDirectoryChanges = Effect.fn('productionAuraHost.verifyPackag
               false),
           () => new HostAssertionError({ message: 'late package not configured' })
         ),
-        Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second'))),
-        Effect.either
+        Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => Effect.succeed('1 second')))),
+        Effect.result
       ),
     () => Effect.tryPromise(() => vscode.workspace.fs.writeFile(projectUri, originalProject)).pipe(Effect.orDie)
   );
@@ -633,8 +635,8 @@ const verifyPackageDirectoryChanges = Effect.fn('productionAuraHost.verifyPackag
         ),
       () => new HostAssertionError({ message: 'removed package still has contextual assistance' })
     ),
-    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second'))),
-    Effect.either
+    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => Effect.succeed('1 second')))),
+    Effect.result
   );
   return { added, removed };
 });
@@ -660,7 +662,7 @@ export const run = () =>
       // owns an SFDX workspace without an ancestor compiler config; the second Aura
       // package below retains its explicitly supplied existing jsconfig.
       yield* Effect.tryPromise(() => vscode.workspace.fs.delete(vscode.Uri.joinPath(folder, 'tsconfig.json')));
-      const files = yield* Schema.decodeUnknown(Schema.Record({ key: Schema.String, value: Schema.String }))(
+      const files = yield* Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.String))(
         AURA_WORKSPACE_FILES
       );
       yield* Effect.forEach(Object.entries(files), ([file, text]) =>
@@ -696,7 +698,7 @@ export const run = () =>
           active => active,
           () => new HostAssertionError({ message: 'Aura did not activate naturally' })
         ),
-        Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => '1 second')))
+        Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => Effect.succeed('1 second'))))
       );
       yield* assert('Aura activated naturally after opening cmp', extension!.isActive);
     } else yield* Effect.tryPromise(() => extension!.activate());
@@ -714,7 +716,7 @@ export const run = () =>
           result => result.completion?.some(item => item.label === 'aura:application') ?? false,
           () => new HostAssertionError({ message: 'source web markup completion not ready' })
         ),
-        Effect.retry(Schedule.recurs(20).pipe(Schedule.addDelay(() => '1 second')))
+        Effect.retry(Schedule.recurs(20).pipe(Schedule.addDelay(() => Effect.succeed('1 second'))))
       );
       const sourceWebQaRegressions = yield* verifyQaRegressions(folder);
       const sourceWebChecks = {
@@ -751,16 +753,16 @@ export const run = () =>
           result => hasCompletionItem(result, 'toUpperCase'),
           () => new HostAssertionError({ message: 'ordinary JS not ready in off mode' })
         ),
-        Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => '1 second')))
+        Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => Effect.succeed('1 second'))))
       );
       const component = yield* requestLanguageFeatures(controller, 'cmp.');
       const config = yield* Effect.tryPromise(() =>
         vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, 'force-app/main/default/aura/jsconfig.json'))
-      ).pipe(Effect.either);
+      ).pipe(Effect.result);
       const offChecks = {
         ordinaryJavaScript: hasCompletionItem(ordinary, 'toUpperCase'),
         componentDisabled: !hasCompletionItem(component, 'getGlobalId'),
-        configNotCreated: config._tag === 'Left'
+        configNotCreated: config._tag === 'Failure'
       };
       const offEvidence = yield* encode({ checks: offChecks, ordinary, component, ...environment() });
       yield* Effect.tryPromise(() =>
@@ -803,10 +805,10 @@ export const run = () =>
         result => hasCompletionItem(result, 'isEmpty'),
         () => new HostAssertionError({ message: 'typed util not ready' })
       ),
-      Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => '1 second'))),
-      Effect.either
+      Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => Effect.succeed('1 second')))),
+      Effect.result
     );
-    checks.semanticReady = ready._tag === 'Right';
+    checks.semanticReady = ready._tag === 'Success';
     // Signature is the first explicit semantic provider requestLanguageFeatures on each document.
     // Retry only provider readiness (undefined), never an incorrect signature.
     const coldSignatures = yield* Effect.forEach(
@@ -837,7 +839,7 @@ export const run = () =>
               isNotUndefined,
               () => new HostAssertionError({ message: `${name} signature provider not ready` })
             ),
-            Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => '1 second')))
+            Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => Effect.succeed('1 second'))))
           );
           const selected = signature.signatures[signature.activeSignature];
           const sourceUnchanged = (yield* read(relative)) === source && document.getText() === source;
@@ -1073,25 +1075,25 @@ export const run = () =>
             result => hasCompletionItem(result, 'newer', vscode.CompletionItemKind.Field),
             () => new HostAssertionError({ message: 'unsaved helper did not refresh' })
           ),
-          Effect.retry(Schedule.recurs(15).pipe(Schedule.addDelay(() => '1 second'))),
-          Effect.either
+          Effect.retry(Schedule.recurs(15).pipe(Schedule.addDelay(() => Effect.succeed('1 second')))),
+          Effect.result
         ),
       () => replaceHelper(helperText).pipe(Effect.orDie)
     );
     checks.unsavedHelper =
-      unsaved._tag === 'Right' && !hasCompletionItem(unsaved.right, 'save', vscode.CompletionItemKind.Field);
+      unsaved._tag === 'Success' && !hasCompletionItem(unsaved.success, 'save', vscode.CompletionItemKind.Field);
     const markup = 'force-app/main/default/aura/Demo/Demo.cmp';
     const markupReady = yield* requestLanguageFeatures(markup, '<aura:').pipe(
       Effect.filterOrFail(
         result => (result.completion?.length ?? 0) > 0,
         () => new HostAssertionError({ message: 'markup completion not ready' })
       ),
-      Effect.retry(Schedule.recurs(20).pipe(Schedule.addDelay(() => '1 second'))),
-      Effect.either
+      Effect.retry(Schedule.recurs(20).pipe(Schedule.addDelay(() => Effect.succeed('1 second')))),
+      Effect.result
     );
     checks.markupCompletion =
-      markupReady._tag === 'Right' &&
-      (markupReady.right.completion?.some(item => item.label === 'aura:application') ?? false);
+      markupReady._tag === 'Success' &&
+      (markupReady.success.completion?.some(item => item.label === 'aura:application') ?? false);
     const qaRegressions = yield* verifyQaRegressions(folder);
     Object.assign(checks, qaRegressions.checks);
     results.markupHover = yield* requestLanguageFeatures(
@@ -1145,10 +1147,10 @@ export const run = () =>
           result => result.completion?.some(item => item.label === 'c:productioncard') ?? false,
           () => new HostAssertionError({ message: 'LWC-in-Aura tag not indexed' })
         ),
-        Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => '1 second'))),
-        Effect.either
+        Effect.retry(Schedule.recurs(45).pipe(Schedule.addDelay(() => Effect.succeed('1 second')))),
+        Effect.result
       );
-      checks.lwcInAura = lwcTag._tag === 'Right';
+      checks.lwcInAura = lwcTag._tag === 'Success';
       results.lwcBaselineProperty = yield* requestLanguageFeatures(
         lwcMarkup,
         '<aura:component><c:productioncard record'
@@ -1171,16 +1173,16 @@ export const run = () =>
     checks.noVirtualFileLeaks = !(yield* encode({ results, mappedEdits, references })).includes('__aura');
     checks.sourceUnchanged = (yield* read(controller)) === original;
     checks.helperSourceUnchanged = (yield* read(controller.replace('Controller.js', 'Helper.js'))) === helperText;
-    const generatedConfig = yield* read('force-app/main/default/aura/jsconfig.json').pipe(Effect.either);
-    checks.generatedConfig = generatedConfig._tag === 'Right' && generatedConfig.right.includes('auraGlobals.d.ts');
-    if (generatedConfig._tag === 'Right') {
-      const config = yield* Schema.decodeUnknown(
-        Schema.parseJson(
+    const generatedConfig = yield* read('force-app/main/default/aura/jsconfig.json').pipe(Effect.result);
+    checks.generatedConfig = generatedConfig._tag === 'Success' && generatedConfig.success.includes('auraGlobals.d.ts');
+    if (generatedConfig._tag === 'Success') {
+      const config = yield* Schema.decodeUnknownEffect(
+        Schema.fromJsonString(
           Schema.Struct({
             compilerOptions: Schema.Struct({ checkJs: Schema.Boolean, noImplicitAny: Schema.Boolean })
           })
         )
-      )(generatedConfig.right);
+      )(generatedConfig.success);
       checks.generatedCheckJs = config.compilerOptions.checkJs;
       checks.generatedNoImplicitAny = !config.compilerOptions.noImplicitAny;
     }
@@ -1195,13 +1197,13 @@ export const run = () =>
         result => hasCompletionItem(result, 'getGlobalId'),
         () => new HostAssertionError({ message: 'existing configured package not ready' })
       ),
-      Effect.retry(Schedule.recurs(15).pipe(Schedule.addDelay(() => '1 second'))),
-      Effect.either
+      Effect.retry(Schedule.recurs(15).pipe(Schedule.addDelay(() => Effect.succeed('1 second')))),
+      Effect.result
     );
-    checks.existingProjectContext = existingProject._tag === 'Right';
+    checks.existingProjectContext = existingProject._tag === 'Success';
     const live = yield* verifyPackageDirectoryChanges(folder);
-    checks.liveProjectSetup = live.added._tag === 'Right';
-    checks.liveProjectCleanup = live.removed._tag === 'Right';
+    checks.liveProjectSetup = live.added._tag === 'Success';
+    checks.liveProjectCleanup = live.removed._tag === 'Success';
     checks.liveProjectStillActive = hasCompletionItem(
       yield* requestLanguageFeatures(controller, 'cmp.'),
       'getGlobalId'
@@ -1210,16 +1212,15 @@ export const run = () =>
     checks.browserIsolation =
       vscode.env.uiKind !== vscode.UIKind.Web || (globalThis.crossOriginIsolated && typeof process === 'undefined');
     if (AURA_TEMPLATES) {
-      yield* Effect.log(
-        'AURA_PRODUCTION_PROVIDERS',
-        Encoding.encodeBase64(yield* encode({ checks, ...environment() }))
-      );
+      yield* Effect.log('AURA_PRODUCTION_PROVIDERS', Encoding.encode(yield* encode({ checks, ...environment() })));
       Object.assign(checks, yield* verifyAuraGenerationAndRename(folder));
     }
     const servicesApi = yield* Effect.tryPromise(() =>
-      vscode.extensions.getExtension<SalesforceVSCodeServicesApi>('salesforce.salesforcedx-vscode-services')!.activate()
+      vscode.extensions
+        .getExtension<SalesforceVSCodeServicesApiV2>('salesforce.salesforcedx-vscode-services')!
+        .activate()
     );
-    const servicesContext = yield* Layer.build(servicesApi.services.prebuiltServicesLayer);
+    const servicesContext = yield* Layer.build(servicesApi.v2.services.prebuiltServicesLayer);
     const discovery = yield* Effect.forEach(
       [
         '**/{aura/*,components/*/*}/*.{cmp,app,intf,evt,design,auradoc,tokens}',
@@ -1227,12 +1228,12 @@ export const run = () =>
         '**/*.cmp'
       ],
       pattern =>
-        servicesApi.services.FsService.findFiles(
-          new vscode.RelativePattern(vscode.Uri.joinPath(folder, 'force-app'), pattern)
+        servicesApi.v2.services.FsService.use(fs =>
+          fs.findFiles(new vscode.RelativePattern(vscode.Uri.joinPath(folder, 'force-app'), pattern))
         ).pipe(
           Effect.provide(servicesContext),
           Effect.map(files => ({ pattern, files: files.map(file => file.toString()) })),
-          Effect.either
+          Effect.result
         )
     );
     const evidence = {
@@ -1257,7 +1258,7 @@ export const run = () =>
     );
     const logRoots = yield* Effect.forEach(['vscode.typescript-language-features', 'output_logging'], name =>
       Effect.tryPromise(() => vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(logUri, '..', name))).pipe(
-        Effect.either
+        Effect.result
       )
     );
     const typescriptLog = yield* Effect.tryPromise(() =>
@@ -1276,7 +1277,7 @@ export const run = () =>
           )
           .slice(0, 100)
       ),
-      Effect.either
+      Effect.result
     );
     const serialized = yield* encode({ ...evidence, logRoots, typescriptLog });
     yield* Effect.tryPromise(() =>

@@ -43,7 +43,7 @@ describe('Aura browser client resource ownership', () => {
         });
         const result = yield* createBrowserClient('https://host/auraServer.js', {}).pipe(
           Effect.scoped,
-          Effect.catchAll(error => Effect.succeed(error.cause))
+          Effect.catch(error => Effect.succeed(error.cause))
         );
         expect(result).toBe(failure);
         expect(terminate).toHaveBeenCalledOnce();
@@ -58,7 +58,7 @@ describe('Aura browser client resource ownership', () => {
         const result = yield* createBrowserClient('https://host/auraServer.js', {}).pipe(
           Effect.flatMap(languageClient => Effect.tryPromise(() => languageClient.start())),
           Effect.scoped,
-          Effect.catchAll(error => Effect.succeed(error.cause))
+          Effect.catch(error => Effect.succeed(error.cause))
         );
         expect(result).toBe(failure);
         expect(client.dispose).toHaveBeenCalledOnce();

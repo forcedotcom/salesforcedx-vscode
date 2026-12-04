@@ -4,12 +4,13 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as Either from 'effect/Either';
 import * as Option from 'effect/Option';
-import * as ParseResult from 'effect/ParseResult';
 import { isNotUndefined, isNumber, isString, isUndefined } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as AST from 'effect/SchemaAST';
+import * as SchemaIssue from 'effect/SchemaIssue';
+import * as SchemaTransformation from 'effect/SchemaTransformation';
 import { attributeCatalog } from './attributeCatalog';
 import { auraBasicArraySchema, auraLiteralSchema, structuredAttributeSchemas } from './auraLiteralSchemas';
 import { auraDateLiteral, isoDateTimeLiteral } from './dateAttributeSchemas';
@@ -19,6 +20,7 @@ import {
   auraResourceTypesSchema,
   auraTimeLiteral,
   avatarVariant,
+  commaSeparatedStrings,
   formattedAttributeSchemas
 } from './formattedAttributeSchemas';
 import { refineLiteralRelations } from './literalAttributeRelations';
@@ -36,7 +38,7 @@ import { tableColumnsSchema } from './tableColumnSchemas';
 export const attributeRule = (
   tag: string,
   attribute: string,
-  schema: Schema.Schema.AnyNoContext,
+  schema: Schema.Decoder<unknown>,
   choices?: { readonly literals: readonly string[] }
 ) => ({
   tag,
@@ -45,12 +47,12 @@ export const attributeRule = (
   values: choices?.literals ?? [],
   isValid: (value: unknown) => Option.isSome(Schema.decodeUnknownOption(schema)(value)),
   error: (value: string) =>
-    Schema.decodeUnknownEither(schema)(value).pipe(
-      Either.getLeft,
+    Schema.decodeUnknownResult(schema)(value).pipe(
+      Result.getFailure,
       Option.map(error =>
-        ParseResult.ArrayFormatter.formatErrorSync(error)
-          .map(issue =>
-            issue.path.length > 0 ? `${issue.path.map(String).join('.')}: ${issue.message}` : issue.message
+        SchemaIssue.makeFormatterStandardSchemaV1()(error.issue)
+          .issues.map(issue =>
+            (issue.path?.length ?? 0) > 0 ? `${issue.path?.map(String).join('.')}: ${issue.message}` : issue.message
           )
           .join('; ')
       )
@@ -62,11 +64,12 @@ export const attributeRule = (
         ? 'aura-formatted-number-style'
         : 'aura-attribute-value',
   documentation: [
-    Option.getOrUndefined(AST.getDescriptionAnnotation(schema.ast)),
+    AST.resolveDescription(schema.ast),
     choices && `Allowed values: ${choices.literals.map(value => `\`${value}\``).join(', ')}.`,
-    Option.map(AST.getDefaultAnnotation(schema.ast), value => `Default: \`${String(value)}\`.`).pipe(
-      Option.getOrUndefined
-    )
+    Option.map(
+      Option.fromUndefinedOr(AST.resolveAt<unknown>('default')(schema.ast)),
+      value => `Default: \`${String(value)}\`.`
+    ).pipe(Option.getOrUndefined)
   ]
     .filter(isString)
     .join('\n\n')
@@ -75,50 +78,50 @@ export const attributeRule = (
 const enumeration = <L extends readonly [string, ...string[]]>(
   tag: string,
   attribute: string,
-  schema: Schema.Literal<L>
+  schema: Schema.Literals<L>
 ) => {
-  const validatedSchema = schema.annotations({
-    message: () => ({ message: `Expected ${schema.literals.join(', ')}.`, override: true })
+  const validatedSchema = schema.annotate({
+    message: `Expected ${schema.literals.join(', ')}.`
   });
   return attributeRule(
     tag,
     attribute,
     tag === 'aura:event' && attribute === 'type'
-      ? Schema.Uppercase.pipe(Schema.compose(validatedSchema))
+      ? Schema.String.pipe(Schema.decode(SchemaTransformation.toUpperCase()), Schema.decodeTo(validatedSchema))
       : validatedSchema,
     schema
   );
 };
 
-const fieldVariant = Schema.Literal('standard', 'label-inline', 'label-hidden', 'label-stacked').annotations({
+const fieldVariant = Schema.Literals(['standard', 'label-inline', 'label-hidden', 'label-stacked']).annotate({
   description:
     'Changes label placement. A hidden label remains available to assistive technology; inline aligns the label horizontally; stacked places it above the field.'
 });
-const standardFieldVariant = fieldVariant.annotations({ default: 'standard' });
-const density = Schema.Literal('compact', 'comfy', 'auto').annotations({
+const standardFieldVariant = fieldVariant.annotate({ default: 'standard' });
+const density = Schema.Literals(['compact', 'comfy', 'auto']).annotate({
   description:
     'Controls field and label arrangement. Compact places labels beside fields; comfy places them above fields. Auto uses Display Density and form width.',
   default: 'auto'
 });
-const buttonType = Schema.Literal('button', 'reset', 'submit').annotations({
+const buttonType = Schema.Literals(['button', 'reset', 'submit']).annotate({
   default: 'button',
   description: 'The HTML button behavior.'
 });
-const iconSize = Schema.Literal('xx-small', 'x-small', 'small', 'medium', 'large').annotations({
+const iconSize = Schema.Literals(['xx-small', 'x-small', 'small', 'medium', 'large']).annotate({
   default: 'medium',
   description: 'The size of the icon.'
 });
-const size = Schema.Literal('x-small', 'small', 'medium', 'large').annotations({
+const size = Schema.Literals(['x-small', 'small', 'medium', 'large']).annotate({
   description: 'The displayed size.'
 });
-const mediumSize = size.annotations({ default: 'medium' });
-const support = Schema.Literal('PROTO', 'DEPRECATED', 'BETA', 'GA').annotations({ description: 'The support level.' });
-const whitespace = Schema.Literal('preserve', 'optimize').annotations({
+const mediumSize = size.annotate({ default: 'medium' });
+const support = Schema.Literals(['PROTO', 'DEPRECATED', 'BETA', 'GA']).annotate({ description: 'The support level.' });
+const whitespace = Schema.Literals(['preserve', 'optimize']).annotate({
   default: 'optimize',
   description: 'Preserves or removes unnecessary markup whitespace.'
 });
-const numericDatePart = Schema.Literal('numeric', '2-digit');
-const namedDatePart = Schema.Literal('narrow', 'short', 'long');
+const numericDatePart = Schema.Literals(['numeric', '2-digit']);
+const namedDatePart = Schema.Literals(['narrow', 'short', 'long']);
 
 // Official Aura references correct omissions in the bundled snapshot (not LWC's similarly named APIs):
 // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-button-menu.html
@@ -132,7 +135,7 @@ export const attributeEnums = [
   enumeration(
     'aura:event',
     'type',
-    Schema.Literal('COMPONENT', 'APPLICATION', 'VALUE').annotations({
+    Schema.Literals(['COMPONENT', 'APPLICATION', 'VALUE']).annotate({
       description: 'The event type. VALUE is a framework event type; public events normally use the other types.'
     })
   ),
@@ -143,7 +146,7 @@ export const attributeEnums = [
   enumeration(
     'aura:application',
     'render',
-    Schema.Literal('client', 'server', 'auto').annotations({
+    Schema.Literals(['client', 'server', 'auto']).annotate({
       default: 'auto',
       description:
         'Selects the renderer. Auto determines rendering from framework dependencies. Client rendering allows inspection during testing.'
@@ -163,7 +166,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:combobox',
     'variant',
-    Schema.Literal(...standardFieldVariant.literals, 'button').annotations({
+    Schema.Literals([...standardFieldVariant.literals, 'button']).annotate({
       default: 'standard',
       description:
         'Field label placement, or button appearance with support for option icons. The Aura combobox reference documents the button variant.'
@@ -174,19 +177,19 @@ export const attributeEnums = [
   enumeration(
     'clients:hasItemContext',
     'mode',
-    Schema.Literal('view', 'edit').annotations({ description: 'Read-only item mode supplied by the mail integration.' })
+    Schema.Literals(['view', 'edit']).annotate({ description: 'Read-only item mode supplied by the mail integration.' })
   ),
   enumeration(
     'clients:hasItemContext',
     'source',
-    Schema.Literal('email', 'event').annotations({
+    Schema.Literals(['email', 'event']).annotate({
       description: 'Read-only email or appointment source supplied by the mail integration.'
     })
   ),
   enumeration(
     'lightning:inputField',
     'variant',
-    fieldVariant.annotations({
+    fieldVariant.annotate({
       description:
         'Changes label placement. When omitted, the parent form density determines label placement. Hidden labels remain accessible to assistive technology.'
     })
@@ -194,7 +197,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:input',
     'type',
-    Schema.Literal(
+    Schema.Literals([
       'checkbox',
       'checkbox-button',
       'color',
@@ -211,7 +214,7 @@ export const attributeEnums = [
       'number',
       'toggle',
       'text'
-    ).annotations({
+    ]).annotate({
       default: 'text',
       description: 'The input type. Availability and display depend on the device and input-specific attributes.'
     })
@@ -225,7 +228,7 @@ export const attributeEnums = [
     enumeration(
       `lightning:${name}`,
       'ariaLive',
-      Schema.Literal('assertive', 'polite', 'off').annotations({
+      Schema.Literals(['assertive', 'polite', 'off']).annotate({
         description: 'Indicates how assistive technologies announce button updates.'
       })
     )
@@ -234,7 +237,7 @@ export const attributeEnums = [
     enumeration(
       `lightning:${name}`,
       'variant',
-      Schema.Literal('linear', 'non-linear').annotations({
+      Schema.Literals(['linear', 'non-linear']).annotate({
         default: 'linear',
         description:
           'Changes path appearance. Completed steps show a checkmark in a linear path and the step name in a non-linear path.'
@@ -244,7 +247,7 @@ export const attributeEnums = [
   enumeration(
     'force:showToast',
     'type',
-    Schema.Literal('error', 'warning', 'success', 'info', 'other').annotations({
+    Schema.Literals(['error', 'warning', 'success', 'info', 'other']).annotate({
       default: 'other',
       description: 'The toast type. The default looks informational but has no icon unless key specifies one.'
     })
@@ -252,7 +255,7 @@ export const attributeEnums = [
   enumeration(
     'force:recordData',
     'mode',
-    Schema.Literal('VIEW', 'EDIT').annotations({
+    Schema.Literals(['VIEW', 'EDIT']).annotate({
       default: 'VIEW',
       description: 'The mode in which to load the record.'
     })
@@ -260,7 +263,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:map',
     'listView',
-    Schema.Literal('visible', 'hidden', 'auto').annotations({
+    Schema.Literals(['visible', 'hidden', 'auto']).annotate({
       default: 'auto',
       description:
         'Shows or hides the locations list. Auto shows the list only when multiple markers are present. Invalid values hide the list.'
@@ -269,14 +272,14 @@ export const attributeEnums = [
   enumeration(
     'forceChatter:publisher',
     'context',
-    Schema.Literal('RECORD', 'GLOBAL').annotations({
+    Schema.Literals(['RECORD', 'GLOBAL']).annotate({
       description: 'Case-sensitive publisher context: a record feed or all other feed types respectively.'
     })
   ),
   enumeration(
     'lightning:button',
     'iconPosition',
-    Schema.Literal('left', 'right').annotations({
+    Schema.Literals(['left', 'right']).annotate({
       default: 'left',
       description: 'The icon position relative to the body.'
     })
@@ -284,7 +287,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:button',
     'variant',
-    Schema.Literal(
+    Schema.Literals([
       'base',
       'neutral',
       'brand',
@@ -293,22 +296,22 @@ export const attributeEnums = [
       'destructive-text',
       'inverse',
       'success'
-    ).annotations({ default: 'neutral', description: 'Changes the button appearance.' })
+    ]).annotate({ default: 'neutral', description: 'Changes the button appearance.' })
   ),
   enumeration(
     'wave:discoverResponse',
     'type',
-    Schema.Literal('dashboard').annotations({ description: 'The Analytics asset type.' })
+    Schema.Literals(['dashboard']).annotate({ description: 'The Analytics asset type.' })
   ),
   enumeration(
     'wave:update',
     'type',
-    Schema.Literal('dashboard').annotations({ description: 'The Analytics asset type.' })
+    Schema.Literals(['dashboard']).annotate({ description: 'The Analytics asset type.' })
   ),
   enumeration(
     'lightning:input',
     'dateStyle',
-    Schema.Literal('short', 'medium', 'long').annotations({
+    Schema.Literals(['short', 'medium', 'long']).annotate({
       default: 'medium',
       description: 'Locale-specific date display style for date and datetime inputs. Has no effect on mobile devices.'
     })
@@ -316,7 +319,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:input',
     'timeStyle',
-    Schema.Literal('short', 'medium', 'long').annotations({
+    Schema.Literals(['short', 'medium', 'long']).annotate({
       default: 'short',
       description:
         'Time display style for time and datetime inputs. Medium and long currently look the same. Has no effect on mobile devices.'
@@ -325,14 +328,14 @@ export const attributeEnums = [
   enumeration(
     'lightning:input',
     'formatter',
-    Schema.Literal('decimal', 'percent', 'percent-fixed', 'currency').annotations({
+    Schema.Literals(['decimal', 'percent', 'percent-fixed', 'currency']).annotate({
       description: 'The formatter for number input.'
     })
   ),
   enumeration(
     'force:showToast',
     'mode',
-    Schema.Literal('pester', 'sticky', 'dismissible').annotations({
+    Schema.Literals(['pester', 'sticky', 'dismissible']).annotate({
       default: 'dismissible',
       description: 'Controls toast dismissal. The default displays a close button.'
     })
@@ -340,48 +343,48 @@ export const attributeEnums = [
   enumeration(
     'lightning:layoutItem',
     'alignmentBump',
-    Schema.Literal('left', 'top', 'right', 'bottom').annotations({
+    Schema.Literals(['left', 'top', 'right', 'bottom']).annotate({
       description: 'The direction to bump adjacent layout items.'
     })
   ),
   enumeration(
     'lightning:layoutItem',
     'padding',
-    Schema.Literal(
+    Schema.Literals([
       'horizontal-small',
       'horizontal-medium',
       'horizontal-large',
       'around-small',
       'around-medium',
       'around-large'
-    ).annotations({ description: 'Padding on the horizontal sides or all sides of the container.' })
+    ]).annotate({ description: 'Padding on the horizontal sides or all sides of the container.' })
   ),
   enumeration('lightning:avatar', 'size', mediumSize),
   enumeration(
     'lightning:layout',
     'horizontalAlign',
-    Schema.Literal('center', 'space', 'spread', 'end').annotations({
+    Schema.Literals(['center', 'space', 'spread', 'end']).annotate({
       description: 'How to distribute layout items horizontally.'
     })
   ),
   enumeration(
     'lightning:layout',
     'verticalAlign',
-    Schema.Literal('start', 'center', 'end', 'stretch').annotations({
+    Schema.Literals(['start', 'center', 'end', 'stretch']).annotate({
       description: 'How to distribute layout items vertically.'
     })
   ),
   enumeration(
     'lightning:layout',
     'pullToBoundary',
-    Schema.Literal('small', 'medium', 'large').annotations({
+    Schema.Literals(['small', 'medium', 'large']).annotate({
       description: 'Pulls items to layout boundaries; corresponds to layout item padding.'
     })
   ),
   enumeration(
     'lightning:buttonIcon',
     'size',
-    iconSize.annotations({
+    iconSize.annotate({
       description:
         'Button icon size. The largest size applies only to bare variants; the smallest applies only to non-bare variants.'
     })
@@ -389,7 +392,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:buttonIcon',
     'variant',
-    Schema.Literal(
+    Schema.Literals([
       'bare',
       'container',
       'brand',
@@ -397,19 +400,19 @@ export const attributeEnums = [
       'border-filled',
       'bare-inverse',
       'border-inverse'
-    ).annotations({ default: 'border', description: 'Changes the button icon appearance.' })
+    ]).annotate({ default: 'border', description: 'Changes the button icon appearance.' })
   ),
   enumeration(
     'lightning:dynamicIcon',
     'type',
-    Schema.Literal('ellie', 'eq', 'score', 'strength', 'trend', 'waffle').annotations({
+    Schema.Literals(['ellie', 'eq', 'score', 'strength', 'trend', 'waffle']).annotate({
       description: 'The Lightning Design System dynamic icon name.'
     })
   ),
   enumeration(
     'ui:message',
     'severity',
-    Schema.Literal('message', 'confirm', 'info', 'warning', 'error').annotations({
+    Schema.Literals(['message', 'confirm', 'info', 'warning', 'error']).annotate({
       default: 'message',
       description: 'The message severity.'
     })
@@ -417,12 +420,12 @@ export const attributeEnums = [
   enumeration(
     'lightning:progressIndicator',
     'type',
-    Schema.Literal('base', 'path').annotations({ default: 'base', description: 'The visual pattern of the indicator.' })
+    Schema.Literals(['base', 'path']).annotate({ default: 'base', description: 'The visual pattern of the indicator.' })
   ),
   enumeration(
     'lightning:progressIndicator',
     'variant',
-    Schema.Literal('base', 'shaded').annotations({
+    Schema.Literals(['base', 'shaded']).annotate({
       default: 'base',
       description: 'Changes base-type appearance. Shaded adds a light gray border to step indicators.'
     })
@@ -430,12 +433,12 @@ export const attributeEnums = [
   enumeration(
     'lightning:formattedName',
     'format',
-    Schema.Literal('short', 'medium', 'long').annotations({ default: 'long', description: 'Name display format.' })
+    Schema.Literals(['short', 'medium', 'long']).annotate({ default: 'long', description: 'Name display format.' })
   ),
   enumeration(
     'lightning:outputField',
     'variant',
-    Schema.Literal('standard', 'label-hidden').annotations({
+    Schema.Literals(['standard', 'label-hidden']).annotate({
       default: 'standard',
       description: 'Changes output appearance.'
     })
@@ -443,35 +446,35 @@ export const attributeEnums = [
   enumeration(
     'forceCommunity:analyticsInteraction',
     'hitType',
-    Schema.Literal('event', 'social', 'exception', 'timing').annotations({ description: 'The interaction hit type.' })
+    Schema.Literals(['event', 'social', 'exception', 'timing']).annotate({ description: 'The interaction hit type.' })
   ),
   enumeration(
     'lightning:tabset',
     'variant',
-    Schema.Literal('default', 'scoped', 'vertical').annotations({ description: 'Changes tabset appearance.' })
+    Schema.Literals(['default', 'scoped', 'vertical']).annotate({ description: 'Changes tabset appearance.' })
   ),
   enumeration(
     'force:recordView',
     'type',
-    Schema.Literal('FULL').annotations({ default: 'FULL', description: 'The record display layout.' })
+    Schema.Literals(['FULL']).annotate({ default: 'FULL', description: 'The record display layout.' })
   ),
   enumeration('lightning:progressBar', 'size', mediumSize),
   enumeration(
     'lightning:progressBar',
     'variant',
-    Schema.Literal('base', 'circular').annotations({ description: 'Changes progress bar appearance.' })
+    Schema.Literals(['base', 'circular']).annotate({ description: 'Changes progress bar appearance.' })
   ),
   enumeration(
     'lightning:recordForm',
     'layoutType',
-    Schema.Literal('Compact', 'Full').annotations({
+    Schema.Literals(['Compact', 'Full']).annotate({
       description: 'The form layout. Creating records requires the full layout.'
     })
   ),
   enumeration(
     'lightning:recordForm',
     'mode',
-    Schema.Literal('view', 'edit', 'readonly').annotations({
+    Schema.Literals(['view', 'edit', 'readonly']).annotate({
       description:
         'Interaction and display style. Without a record ID the default creates a record; with an ID the default displays editable field values.'
     })
@@ -479,7 +482,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:buttonStateful',
     'variant',
-    Schema.Literal('brand', 'destructive', 'inverse', 'neutral', 'success', 'text').annotations({
+    Schema.Literals(['brand', 'destructive', 'inverse', 'neutral', 'success', 'text']).annotate({
       default: 'neutral',
       description: 'Changes button appearance.'
     })
@@ -487,12 +490,12 @@ export const attributeEnums = [
   enumeration(
     'lightning:card',
     'variant',
-    Schema.Literal('base', 'narrow').annotations({ default: 'base', description: 'Changes card appearance.' })
+    Schema.Literals(['base', 'narrow']).annotate({ default: 'base', description: 'Changes card appearance.' })
   ),
   enumeration(
     'lightning:availableForChatterExtensionRenderer',
     'variant',
-    Schema.Literal('FEED', 'PREVIEW').annotations({
+    Schema.Literals(['FEED', 'PREVIEW']).annotate({
       default: 'FEED',
       description: 'The location where the extension is rendered.'
     })
@@ -501,7 +504,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:buttonMenu',
     'menuAlignment',
-    Schema.Literal('auto', 'left', 'center', 'right', 'bottom-left', 'bottom-center', 'bottom-right').annotations({
+    Schema.Literals(['auto', 'left', 'center', 'right', 'bottom-left', 'bottom-center', 'bottom-right']).annotate({
       default: 'left',
       description: 'Menu alignment relative to the button. Auto uses available space.'
     })
@@ -509,7 +512,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:buttonMenu',
     'variant',
-    Schema.Literal('bare', 'container', 'border', 'border-filled', 'bare-inverse', 'border-inverse').annotations({
+    Schema.Literals(['bare', 'container', 'border', 'border-filled', 'bare-inverse', 'border-inverse']).annotate({
       default: 'border',
       description: 'Changes button appearance.'
     })
@@ -517,7 +520,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:formattedNumber',
     'currencyDisplayAs',
-    Schema.Literal('symbol', 'code', 'name').annotations({
+    Schema.Literals(['symbol', 'code', 'name']).annotate({
       default: 'symbol',
       description: 'How currency is displayed.'
     })
@@ -525,7 +528,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:formattedNumber',
     'style',
-    Schema.Literal('decimal', 'currency', 'percent', 'percent-fixed').annotations({
+    Schema.Literals(['decimal', 'currency', 'percent', 'percent-fixed']).annotate({
       default: 'decimal',
       description: 'The number formatting style.'
     })
@@ -533,12 +536,12 @@ export const attributeEnums = [
   enumeration(
     'lightning:spinner',
     'size',
-    Schema.Literal('small', 'medium', 'large').annotations({ default: 'medium', description: 'The spinner size.' })
+    Schema.Literals(['small', 'medium', 'large']).annotate({ default: 'medium', description: 'The spinner size.' })
   ),
   enumeration(
     'lightning:spinner',
     'variant',
-    Schema.Literal('base', 'brand', 'inverse').annotations({
+    Schema.Literals(['base', 'brand', 'inverse']).annotate({
       default: 'base',
       description: 'Changes spinner appearance.'
     })
@@ -546,12 +549,12 @@ export const attributeEnums = [
   enumeration(
     'lightning:inputRichText',
     'variant',
-    Schema.Literal('bottom-toolbar').annotations({ description: 'Displays the toolbar below the text box.' })
+    Schema.Literals(['bottom-toolbar']).annotate({ description: 'Displays the toolbar below the text box.' })
   ),
   enumeration(
     'lightning:datatable',
     'defaultSortDirection',
-    Schema.Literal('asc', 'desc').annotations({
+    Schema.Literals(['asc', 'desc']).annotate({
       default: 'asc',
       description: 'The default sorting direction on an unsorted column.'
     })
@@ -559,14 +562,14 @@ export const attributeEnums = [
   enumeration(
     'lightning:datatable',
     'sortedDirection',
-    Schema.Literal('asc', 'desc').annotations({
+    Schema.Literals(['asc', 'desc']).annotate({
       description: 'The sorting direction. Sort the data using the onsort handler.'
     })
   ),
   enumeration(
     'lightning:helptext',
     'iconVariant',
-    Schema.Literal('bare', 'inverse', 'warning', 'error').annotations({
+    Schema.Literals(['bare', 'inverse', 'warning', 'error']).annotate({
       default: 'bare',
       description: 'Changes icon appearance.'
     })
@@ -574,7 +577,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:radioGroup',
     'type',
-    Schema.Literal('radio', 'button').annotations({ default: 'radio', description: 'The radio group style.' })
+    Schema.Literals(['radio', 'button']).annotate({ default: 'radio', description: 'The radio group style.' })
   ),
   ...['day', 'hour', 'minute', 'second', 'year'].map(attribute =>
     enumeration('lightning:formattedDateTime', attribute, numericDatePart)
@@ -583,19 +586,19 @@ export const attributeEnums = [
   enumeration(
     'lightning:formattedDateTime',
     'month',
-    Schema.Literal('numeric', '2-digit', 'narrow', 'short', 'long').annotations({
+    Schema.Literals(['numeric', '2-digit', 'narrow', 'short', 'long']).annotate({
       description: 'Month display format.'
     })
   ),
   enumeration(
     'lightning:formattedDateTime',
     'timeZoneName',
-    Schema.Literal('short', 'long').annotations({ description: 'Time zone display style: abbreviation or full name.' })
+    Schema.Literals(['short', 'long']).annotate({ description: 'Time zone display style: abbreviation or full name.' })
   ),
   enumeration(
     'lightning:progressRing',
     'direction',
-    Schema.Literal('fill', 'drain').annotations({
+    Schema.Literals(['fill', 'drain']).annotate({
       default: 'fill',
       description: 'Color flow from the top of the ring: clockwise or counterclockwise respectively.'
     })
@@ -603,12 +606,12 @@ export const attributeEnums = [
   enumeration(
     'lightning:progressRing',
     'size',
-    Schema.Literal('medium', 'large').annotations({ default: 'medium', description: 'The progress ring size.' })
+    Schema.Literals(['medium', 'large']).annotate({ default: 'medium', description: 'The progress ring size.' })
   ),
   enumeration(
     'lightning:progressRing',
     'variant',
-    Schema.Literal('base', 'active-step', 'warning', 'expired', 'base-autocomplete').annotations({
+    Schema.Literals(['base', 'active-step', 'warning', 'expired', 'base-autocomplete']).annotate({
       default: 'base',
       description: 'Changes progress ring appearance.'
     })
@@ -616,7 +619,7 @@ export const attributeEnums = [
   enumeration(
     'force:recordData',
     'layoutType',
-    Schema.Literal('FULL', 'COMPACT').annotations({
+    Schema.Literals(['FULL', 'COMPACT']).annotate({
       description: 'The layout to query. Specify layoutType and/or fields.'
     })
   ),
@@ -624,14 +627,14 @@ export const attributeEnums = [
   enumeration(
     'lightning:icon',
     'variant',
-    Schema.Literal('inverse', 'success', 'warning', 'error').annotations({
+    Schema.Literals(['inverse', 'success', 'warning', 'error']).annotate({
       description: 'Changes utility icon appearance. Inverse implements white fill on dark backgrounds.'
     })
   ),
   enumeration(
     'lightning:buttonIconStateful',
     'size',
-    Schema.Literal('xx-small', 'x-small', 'small', 'medium').annotations({
+    Schema.Literals(['xx-small', 'x-small', 'small', 'medium']).annotate({
       default: 'medium',
       description: 'The button icon size.'
     })
@@ -639,7 +642,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:buttonIconStateful',
     'variant',
-    Schema.Literal('border', 'border-filled', 'border-inverse').annotations({
+    Schema.Literals(['border', 'border-filled', 'border-inverse']).annotate({
       default: 'border',
       description: 'Changes button icon appearance.'
     })
@@ -647,14 +650,14 @@ export const attributeEnums = [
   enumeration(
     'lightning:slider',
     'size',
-    size.annotations({
+    size.annotate({
       description: 'The input range size. Omitting a size uses the base appearance.'
     })
   ),
   enumeration(
     'lightning:slider',
     'type',
-    Schema.Literal('horizontal', 'vertical').annotations({
+    Schema.Literals(['horizontal', 'vertical']).annotate({
       default: 'horizontal',
       description: 'The orientation of the input range.'
     })
@@ -662,7 +665,7 @@ export const attributeEnums = [
   enumeration(
     'lightning:slider',
     'variant',
-    Schema.Literal('standard', 'label-hidden').annotations({
+    Schema.Literals(['standard', 'label-hidden']).annotate({
       default: 'standard',
       description: 'Changes slider appearance.'
     })
@@ -671,47 +674,57 @@ export const attributeEnums = [
 
 // Grammar and conflicts: DefinitionAccessImpl.parseAccessItem / validate (not just the catalog's scope examples).
 // https://github.com/forcedotcom/aura/blob/779ffdcc715565d3b961becd28aa163d289557aa/aura-impl/src/main/java/org/auraframework/impl/DefinitionAccessImpl.java
-const accessScope = Schema.Literal('global', 'internal', 'private', 'privileged', 'public');
-const accessAuthentication = Schema.Literal('authenticated', 'unauthenticated');
-const publicDefinitionScope = accessScope.pipe(Schema.pickLiteral('global', 'internal', 'privileged', 'public'));
-const applicationAccessChoices = Schema.Literal(...publicDefinitionScope.literals, ...accessAuthentication.literals);
+const accessScope = Schema.Literals(['global', 'internal', 'private', 'privileged', 'public']);
+const accessAuthentication = Schema.Literals(['authenticated', 'unauthenticated']);
+const publicDefinitionScope = accessScope.pick(['global', 'internal', 'privileged', 'public']);
+const applicationAccessChoices = Schema.Literals([...publicDefinitionScope.literals, ...accessAuthentication.literals]);
 // Java binary class names and public method names; reflection/existence requires the framework runtime.
 const javaIdentifier = '[\\p{L}\\p{Nl}\\p{Sc}\\p{Pc}][\\p{L}\\p{Nl}\\p{Sc}\\p{Pc}\\p{Nd}\\p{Mn}\\p{Mc}\\p{Cf}]*';
 const accessMethod = Schema.String.pipe(
-  Schema.pattern(new RegExp(`^(?:${javaIdentifier}\\.)+${javaIdentifier}$`, 'u'), {
-    message: () =>
-      'Expected a Java ClassName.methodName reference to a public static no-argument method returning AuraContext.Access.'
-  })
+  Schema.check(
+    Schema.isPattern(new RegExp(`^(?:${javaIdentifier}\\.)+${javaIdentifier}$`, 'u'), {
+      message:
+        'Expected a Java ClassName.methodName reference to a public static no-argument method returning AuraContext.Access.'
+    })
+  )
 );
-const accessSchema = <L extends readonly [string, ...string[]]>(choices: Schema.Literal<L>) =>
-  Schema.split(',').pipe(
-    Schema.compose(
+const accessSchema = <L extends readonly [string, ...string[]]>(choices: Schema.Literals<L>) =>
+  commaSeparatedStrings.pipe(
+    Schema.decodeTo(
       Schema.Array(
         Schema.Trim.pipe(
-          Schema.compose(
-            Schema.Union(Schema.Lowercase.pipe(Schema.compose(choices)), accessMethod).annotations({
-              message: () => ({
-                message: `Expected ${choices.literals.join(', ')} or a Java ClassName.methodName static method reference.`,
-                override: true
-              })
+          Schema.decodeTo(
+            Schema.Union([
+              Schema.String.pipe(Schema.decode(SchemaTransformation.toLowerCase()), Schema.decodeTo(choices)),
+              accessMethod
+            ]).annotate({
+              message: `Expected ${choices.literals.join(', ')} or a Java ClassName.methodName static method reference.`
             })
           )
         )
       )
     ),
-    Schema.filter(items => new Set(items.filter(Schema.is(accessScope))).size <= 1, {
-      message: () => 'Access may specify only one scope (repeating the same scope is allowed).'
-    }),
-    Schema.filter(items => new Set(items.filter(Schema.is(accessAuthentication))).size <= 1, {
-      message: () => 'Access cannot specify both authenticated and unauthenticated.'
-    }),
-    Schema.filter(items => items.filter(Schema.is(accessMethod)).length <= 1, {
-      message: () => 'Access may specify at most one static method.'
-    }),
-    Schema.filter(items => !items.some(Schema.is(accessMethod)) || !items.some(Schema.is(accessScope)), {
-      message: () => 'Access cannot combine a scope with a static method.'
-    }),
-    Schema.annotations({
+    Schema.check(
+      Schema.makeFilter(items => new Set(items.filter(Schema.is(accessScope))).size <= 1, {
+        message: 'Access may specify only one scope (repeating the same scope is allowed).'
+      })
+    ),
+    Schema.check(
+      Schema.makeFilter(items => new Set(items.filter(Schema.is(accessAuthentication))).size <= 1, {
+        message: 'Access cannot specify both authenticated and unauthenticated.'
+      })
+    ),
+    Schema.check(
+      Schema.makeFilter(items => items.filter(Schema.is(accessMethod)).length <= 1, {
+        message: 'Access may specify at most one static method.'
+      })
+    ),
+    Schema.check(
+      Schema.makeFilter(items => !items.some(Schema.is(accessMethod)) || !items.some(Schema.is(accessScope)), {
+        message: 'Access cannot combine a scope with a static method.'
+      })
+    ),
+    Schema.annotate({
       description:
         'Case-insensitive scope tokens. On applications, optionally comma-separate one authentication token. Repeated identical tokens are allowed. Alternatively use a Java ClassName.methodName static method reference, optionally with application authentication. Authentication, internal scope and static methods require an internal namespace; privileged scope also permits privileged namespaces. Private scope is supported on attributes, events and methods. Method existence, signature and namespace restrictions require framework validation. The default scope depends on the namespace.'
     })
@@ -721,29 +734,26 @@ const accessSchema = <L extends readonly [string, ...string[]]>(choices: Schema.
 // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-rich-text.html
 const listSchema =
   (commaSeparated: boolean) =>
-  <L extends readonly [string, ...string[]]>(choices: Schema.Literal<L>) => {
-    const item = Schema.Trim.pipe(Schema.compose(choices));
-    return Schema.Union(
+  <L extends readonly [string, ...string[]]>(choices: Schema.Literals<L>) => {
+    const item = Schema.Trim.pipe(Schema.decodeTo(choices));
+    return Schema.Union([
       choices.pipe(Schema.Array, auraLiteralSchema),
-      commaSeparated ? Schema.split(',').pipe(Schema.compose(Schema.Array(item))) : item
-    ).annotations({
-      message: () => ({
-        message: `Expected a ${commaSeparated ? 'comma-separated list or ' : ''}quoted array of ${choices.literals.join(', ')}.`,
-        override: true
-      }),
+      commaSeparated ? commaSeparatedStrings.pipe(Schema.decodeTo(Schema.Array(item))) : item
+    ]).annotate({
+      message: `Expected a ${commaSeparated ? 'comma-separated list or ' : ''}quoted array of ${choices.literals.join(', ')}.`,
       description: 'A comma-separated list or a quoted array literal. Each item uses the documented vocabulary.'
     });
   };
-const flexibility = Schema.Literal('auto', 'shrink', 'no-shrink', 'grow', 'no-grow', 'no-flex');
-const richTextCategories = Schema.Literal(
+const flexibility = Schema.Literals(['auto', 'shrink', 'no-shrink', 'grow', 'no-grow', 'no-flex']);
+const richTextCategories = Schema.Literals([
   'FORMAT_FONT',
   'FORMAT_TEXT',
   'FORMAT_BODY',
   'ALIGN_TEXT',
   'INSERT_CONTENT',
   'REMOVE_FORMATTING'
-);
-const richTextFormats = Schema.Literal(
+]);
+const richTextFormats = Schema.Literals([
   'font',
   'size',
   'bold',
@@ -765,24 +775,24 @@ const richTextFormats = Schema.Literal(
   'script',
   'blockquote',
   'direction'
-);
-const nameFields = Schema.Literal('firstName', 'salutation', 'lastName', 'middleName', 'informalName', 'suffix');
+]);
+const nameFields = Schema.Literals(['firstName', 'salutation', 'lastName', 'middleName', 'informalName', 'suffix']);
 // Current Aura guide corrects the old catalog's PREVIOUS label and includes RESUME.
 // https://developer.salesforce.com/docs/platform/aura-platform/guide/components-config-for-flow-screens-navigate-actions.html
-const flowActions = Schema.Literal('NEXT', 'BACK', 'PAUSE', 'RESUME', 'FINISH');
+const flowActions = Schema.Literals(['NEXT', 'BACK', 'PAUSE', 'RESUME', 'FINISH']);
 // https://developer.salesforce.com/docs/platform/aura-platform/guide/components-config-for-app-builder-width-aware.html
-const regionWidths = Schema.Literal('SMALL', 'MEDIUM', 'LARGE', 'XLARGE');
+const regionWidths = Schema.Literals(['SMALL', 'MEDIUM', 'LARGE', 'XLARGE']);
 
 // Aura's StringToBooleanConverter uses Boolean.valueOf (case-insensitive true; everything else becomes false).
 // Diagnose noncanonical true/false strings rather than silently allowing typos/numbers that coerce to false.
 // Documented Boolean vocabulary: https://developer.salesforce.com/docs/atlas.en-us.lightning.meta/lightning/ref_attr_types_basic.htm
 // https://github.com/forcedotcom/aura/blob/779ffdcc715565d3b961becd28aa163d289557aa/aura-util/src/main/java/org/auraframework/util/type/converter/StringToBooleanConverter.java
-const booleanChoices = Schema.BooleanFromString.from;
-const booleanSchema = Schema.Lowercase.pipe(Schema.compose(Schema.BooleanFromString)).annotations({
-  message: () => ({
-    message: `Expected ${booleanChoices.literals.join(', ')} (case-insensitive boolean literal).`,
-    override: true
-  })
+const booleanChoices = Schema.Literals(['true', 'false']);
+const booleanSchema = Schema.String.pipe(
+  Schema.decode(SchemaTransformation.toLowerCase()),
+  Schema.decodeTo(Schema.Literals(['true', 'false']).transform([true, false]))
+).annotate({
+  message: `Expected ${booleanChoices.literals.join(', ')} (case-insensitive boolean literal).`
 });
 
 export const attributeValueRules = [
@@ -800,10 +810,10 @@ export const attributeValueRules = [
     ['ariaAtomic', 'ariaExpanded'].map(attribute => {
       // Native ARIA explicitly includes undefined for expanded (unlike Boolean or aria-atomic).
       // https://www.w3.org/TR/wai-aria-1.2/#aria-expanded
-      const choices = Schema.Literal(
+      const choices = Schema.Literals([
         ...booleanChoices.literals,
         ...(attribute === 'ariaExpanded' ? (['undefined'] as const) : [])
-      );
+      ]);
       const description =
         attribute === 'ariaExpanded'
           ? 'Indicates whether a controlled grouping element is expanded or collapsed. The native ARIA undefined state means this element does not control an expandable group.'
@@ -811,7 +821,9 @@ export const attributeValueRules = [
       return attributeRule(
         `lightning:${name}`,
         attribute,
-        Schema.Lowercase.pipe(Schema.compose(choices)).annotations({ description }),
+        Schema.String.pipe(Schema.decode(SchemaTransformation.toLowerCase()), Schema.decodeTo(choices)).annotate({
+          description
+        }),
         choices
       );
     })
@@ -829,7 +841,7 @@ export const attributeValueRules = [
   attributeRule(
     'lightning:flexipageRegionInfo',
     'width',
-    Schema.Uppercase.pipe(Schema.compose(regionWidths)).annotations({
+    Schema.String.pipe(Schema.decode(SchemaTransformation.toUpperCase()), Schema.decodeTo(regionWidths)).annotate({
       description:
         'Read-only region width. Current Aura documentation includes Xlarge and uses both title-case descriptions and uppercase examples; both are accepted.'
     }),
@@ -843,9 +855,11 @@ export const attributeValueRules = [
     'lightning:openFiles',
     'recordIds',
     auraBasicArraySchema(Schema.String).pipe(
-      Schema.minItems(1, {
-        message: () => 'recordIds must contain at least one record ID.'
-      })
+      Schema.check(
+        Schema.isMinLength(1, {
+          message: 'recordIds must contain at least one record ID.'
+        })
+      )
     )
   ),
   ...structuredAttributeSchemas.map(({ tag, attribute, schema }) => attributeRule(tag, attribute, schema)),
@@ -875,7 +889,7 @@ export const attributeValueRules = [
         attributeRule(
           tag,
           attribute.name,
-          booleanSchema.annotations({ description: attribute.description ?? undefined }),
+          booleanSchema.annotate({ description: attribute.description ?? undefined }),
           booleanChoices
         )
       )
@@ -889,13 +903,13 @@ const attributeRulesByKey = new Map(
 // https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-dynamic-icon.html
 // The catalog documents no exhaustive option set for ellie/waffle: never invent one or reject their options.
 const dynamicIconOptions = [
-  { type: 'eq', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literal('play', 'stop')) },
-  { type: 'score', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literal('positive', 'negative')) },
+  { type: 'eq', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literals(['play', 'stop'])) },
+  { type: 'score', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literals(['positive', 'negative'])) },
   {
     type: 'strength',
-    rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literal('-3', '-2', '-1', '0', '1', '2', '3'))
+    rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literals(['-3', '-2', '-1', '0', '1', '2', '3']))
   },
-  { type: 'trend', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literal('neutral', 'up', 'down')) }
+  { type: 'trend', rule: enumeration('lightning:dynamicIcon', 'option', Schema.Literals(['neutral', 'up', 'down'])) }
 ];
 
 const numericValue = (value: unknown) => (isNumber(value) ? value : isString(value) ? Number(value) : Number.NaN);
@@ -905,23 +919,27 @@ const withLiteralBounds =
     const maximum = Schema.decodeUnknownOption(finiteDecimalLiteral)(literals?.get('max'));
     if (Option.isNone(minimum) && Option.isNone(maximum)) return rule;
     const schema = rule.schema.pipe(
-      Schema.filter(
-        (value: unknown) =>
-          (rule.attribute !== 'value' && rule.attribute !== 'max') ||
-          Option.isNone(minimum) ||
-          numericValue(value) >= minimum.value,
-        {
-          message: () => `Expected a value greater than or equal to literal min=${literals?.get('min')}.`
-        }
+      Schema.check(
+        Schema.makeFilter(
+          (value: unknown) =>
+            (rule.attribute !== 'value' && rule.attribute !== 'max') ||
+            Option.isNone(minimum) ||
+            numericValue(value) >= minimum.value,
+          {
+            message: `Expected a value greater than or equal to literal min=${literals?.get('min')}.`
+          }
+        )
       ),
-      Schema.filter(
-        (value: unknown) =>
-          rule.attribute !== 'value' || Option.isNone(maximum) || numericValue(value) <= maximum.value,
-        {
-          message: () => `Expected a value less than or equal to literal max=${literals?.get('max')}.`
-        }
+      Schema.check(
+        Schema.makeFilter(
+          (value: unknown) =>
+            rule.attribute !== 'value' || Option.isNone(maximum) || numericValue(value) <= maximum.value,
+          {
+            message: `Expected a value less than or equal to literal max=${literals?.get('max')}.`
+          }
+        )
       ),
-      Schema.annotations({ description: rule.documentation })
+      Schema.annotate({ description: rule.documentation })
     );
     return attributeRule(rule.tag, rule.attribute, schema);
   };
@@ -943,10 +961,12 @@ const withNumberFormatDigitBounds =
       rule.tag,
       rule.attribute,
       rule.schema.pipe(
-        Schema.filter((value: unknown) => numericValue(value) >= minimum.value, {
-          message: () => `Expected a value greater than or equal to literal ${minimumName}=${minimum.value}.`
-        }),
-        Schema.annotations({ description: rule.documentation })
+        Schema.check(
+          Schema.makeFilter((value: unknown) => numericValue(value) >= minimum.value, {
+            message: `Expected a value greater than or equal to literal ${minimumName}=${minimum.value}.`
+          })
+        ),
+        Schema.annotate({ description: rule.documentation })
       )
     );
   };
@@ -984,7 +1004,10 @@ const withLiteralRelations =
     const variantSchema = attributeRulesByKey.get('lightning:buttonicon.variant');
     const defaultVariant = isUndefined(variantSchema)
       ? undefined
-      : AST.getDefaultAnnotation(variantSchema.schema.ast).pipe(Option.filter(isString), Option.getOrUndefined);
+      : Option.fromUndefinedOr(AST.resolveAt<unknown>('default')(variantSchema.schema.ast)).pipe(
+          Option.filter(isString),
+          Option.getOrUndefined
+        );
     const variant = literals?.has('variant') === true ? literals.get('variant') : defaultVariant;
     const validVariant = variantSchema?.isValid(variant) === true ? variant : undefined;
     const schema = refineLiteralRelations(
@@ -1043,9 +1066,11 @@ export const attributeValueRule = (
       tag,
       attribute,
       Schema.String.pipe(
-        Schema.filter(() => false, {
-          message: () => 'Supply dashboardId or developerName, not both as literal values.'
-        })
+        Schema.check(
+          Schema.makeFilter(() => false, {
+            message: 'Supply dashboardId or developerName, not both as literal values.'
+          })
+        )
       )
     );
   if (normalizedTag === 'lightning:map' && attribute === 'mapMarkers' && literals?.has('center') === true)
@@ -1092,11 +1117,13 @@ export const attributeValueRule = (
       tag,
       attribute,
       rule.schema.pipe(
-        Schema.filter(() => !contextComplete || isUndefined(literals) || literals.has('size'), {
-          message: () =>
-            'Device-specific sizes require size on the same layout item, directly or through its aura:set child.'
-        }),
-        Schema.annotations({ description: rule.documentation })
+        Schema.check(
+          Schema.makeFilter(() => !contextComplete || isUndefined(literals) || literals.has('size'), {
+            message:
+              'Device-specific sizes require size on the same layout item, directly or through its aura:set child.'
+          })
+        ),
+        Schema.annotate({ description: rule.documentation })
       )
     );
   // Slider values outside min/max are explicitly documented to clamp, not become authoring errors.
@@ -1104,7 +1131,7 @@ export const attributeValueRule = (
 };
 
 export const attributeValueDocumentation = (tag: string, attribute: string) =>
-  Option.fromNullable(attributeValueRule(tag, attribute)?.documentation).pipe(
+  Option.fromNullishOr(attributeValueRule(tag, attribute)?.documentation).pipe(
     Option.filter(Schema.is(Schema.NonEmptyString)),
     Option.getOrUndefined
   );

@@ -417,9 +417,9 @@ describe('per-constraint source evidence (independent of property-schema counts)
   );
   it.each(groupedDefaults)('$id preserves each recorded sibling default', record => {
     const tag = record.key.slice(0, record.key.lastIndexOf('.'));
-    Object.entries(
-      Schema.decodeUnknownSync(Schema.Record({ key: Schema.String, value: Schema.Unknown }))(record.value)
-    ).forEach(([attribute, value]) => expect(diagnose(literal(`${tag}.${attribute}`, value))).toEqual([]));
+    Object.entries(Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(record.value)).forEach(
+      ([attribute, value]) => expect(diagnose(literal(`${tag}.${attribute}`, value))).toEqual([])
+    );
   });
   it.each([...categories, ...formats])('$id checks format/category rather than just String type', ({ good, bad }) => {
     expect(diagnose(good)).toEqual([]);

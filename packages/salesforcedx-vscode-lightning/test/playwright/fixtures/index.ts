@@ -10,7 +10,7 @@ import { noOrgDesktopTest } from './desktopFixtures';
 import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 
-export const isContainer = Config.string('VSCODE_CONTAINER').pipe(
+export const isContainer = Config.String('VSCODE_CONTAINER').pipe(
   Config.withDefault('0'),
   Effect.map(value => value === '1'),
   Effect.runSync

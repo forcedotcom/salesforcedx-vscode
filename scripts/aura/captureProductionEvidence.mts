@@ -6,7 +6,7 @@
  */
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
-import * as Encoding from 'effect/Encoding';
+import * as Encoding from 'effect/encoding/Base64';
 import * as Schema from 'effect/Schema';
 
 class ProductionEvidenceError extends Schema.TaggedError<ProductionEvidenceError>()('ProductionEvidenceError', {
@@ -15,13 +15,13 @@ class ProductionEvidenceError extends Schema.TaggedError<ProductionEvidenceError
 
 /** Reassembles bounded remote-console messages; rejects missing or conflicting chunks. */
 export const decodeProductionEvidence = Effect.fn('decodeProductionEvidence')(function* (log: string) {
-  const legacy = [...log.matchAll(/AURA_PRODUCTION_(EVIDENCE|OFF|COMMANDS) message="?([A-Za-z0-9+/=]+)/g)].map(
-    match => ({ kind: match[1], encoded: match[2] })
-  );
+  const legacy = [
+    ...log.matchAll(/AURA_PRODUCTION_(EVIDENCE|OFF|COMMANDS)(?:[ \t]+message=|[ \t]+)"?([A-Za-z0-9+/=]+)/g)
+  ].map(match => ({ kind: match[1], encoded: match[2] }));
   const runs = Arr.groupBy(
     [
       ...log.matchAll(
-        /AURA_PRODUCTION_(EVIDENCE|OFF|COMMANDS)_CHUNK_([\da-f-]+)_(\d+)_(\d+) message="?([A-Za-z0-9+/=]+)/g
+        /AURA_PRODUCTION_(EVIDENCE|OFF|COMMANDS)_CHUNK_([\da-f-]+)_(\d+)_(\d+)(?:[ \t]+message=|[ \t]+)"?([A-Za-z0-9+/=]+)/g
       )
     ],
     match => `${match[1]}_${match[2]}`
@@ -51,6 +51,9 @@ export const decodeProductionEvidence = Effect.fn('decodeProductionEvidence')(fu
   if (captures.length === 0)
     return yield* new ProductionEvidenceError({ message: 'No production evidence in supplied log' });
   return yield* Effect.forEach(captures, ({ kind, encoded }) =>
-    Encoding.decodeBase64String(encoded).pipe(Effect.map(text => ({ kind, text })))
+    Encoding.decodeString(encoded).pipe(
+      Effect.fromResult,
+      Effect.map(text => ({ kind, text }))
+    )
   );
 });

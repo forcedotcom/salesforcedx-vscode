@@ -5,10 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import ts from 'typescript/lib/tsserverlibrary.js';
 import init from '../../src/plugin.js';
 import { controllerFile, declarationsFile, display, helperFile, makeSession, rendererFile } from '../sessionHarness.js';
 
+const encodeProtocolJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const diagnosticJSON = (values: readonly ts.Diagnostic[]) =>
   JSON.stringify(values, (key, value: unknown) =>
     key === 'file' && typeof value === 'object' && value !== null && 'fileName' in value ? value.fileName : value
@@ -240,7 +242,7 @@ describe('original JavaScript diagnostics with concretely typed Aura parameters'
           diagnostics: [expect.objectContaining({ code: 7044, text: expect.stringContaining("Parameter 'value'") })]
         })
       );
-      expect(JSON.stringify(session.events.filter(event => event.name.endsWith('Diag')))).not.toContain(
+      expect(yield* encodeProtocolJson(session.events.filter(event => event.name.endsWith('Diag')))).not.toContain(
         '.__aura_typescript_'
       );
       expect(session.request('suggestionDiagnosticsSync', { file: controllerFile })).toEqual(
@@ -258,7 +260,7 @@ describe('original JavaScript diagnostics with concretely typed Aura parameters'
           .every(file => session.project.projectService.getScriptInfo(file)?.isAttached(session.project))
       ).toBe(true);
       expect(
-        JSON.stringify(session.request('projectInfo', { file: controllerFile, needFileNameList: true }))
+        yield* encodeProtocolJson(session.request('projectInfo', { file: controllerFile, needFileNameList: true }))
       ).not.toContain('.__aura_typescript_');
     }).pipe(Effect.scoped, Effect.runPromise));
 });

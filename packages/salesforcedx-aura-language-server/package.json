@@ -107,7 +107,7 @@
   },
   "dependencies": {
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
-    "effect": "^3.22.4",
+    "effect": "^4.1.4",
     "entities": "^6.0.1",
     "vscode-css-languageservice": "^6.3.7",
     "vscode-html-languageservice": "^5.0.0",

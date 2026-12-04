@@ -9,7 +9,6 @@ import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
-import * as Runtime from 'effect/Runtime';
 import * as Schema from 'effect/Schema';
 import { PassThrough } from 'node:stream';
 import {
@@ -60,7 +59,7 @@ const initialFiles = (): Map<string, string> =>
   new Map([
     [
       `${root}/sfdx-project.json`,
-      Schema.encodeSync(Schema.parseJson(Schema.Unknown))({ packageDirectories: [{ path: 'custom-package' }] })
+      Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({ packageDirectories: [{ path: 'custom-package' }] })
     ],
     [componentUri, markup],
     [componentUri.replace('.cmp', 'Controller.js'), '({save: function() {}})']
@@ -89,9 +88,9 @@ const withServer =
   ) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const runtime = yield* Effect.runtime();
-        const runSync = Runtime.runSync(runtime);
-        const runPromise = Runtime.runPromise(runtime);
+        const runtime = yield* Effect.context();
+        const runSync = Effect.runSyncWith(runtime);
+        const runPromise = Effect.runPromiseWith(runtime);
         const toServer = new PassThrough();
         const toClient = new PassThrough();
         const connection = createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient));
@@ -189,7 +188,7 @@ const start = Effect.fn('Test.start')(function* (server: Parameters<Parameters<R
   const result = yield* server.initialize;
   yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
   yield* Deferred.await(server.ready);
-  yield* Queue.takeAll(server.tags);
+  yield* Queue.clear(server.tags);
   return result;
 });
 const open = (client: ReturnType<typeof createProtocolConnection>, uri: string, text: string) =>
@@ -208,7 +207,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
           const uri = componentUri.replace('.cmp', '.design');
           yield* open(server.client, uri, '<c:Hello/>');
           yield* Queue.take(server.diagnostics);
-          yield* Queue.takeAll(server.workspaceRequestUris);
+          yield* Queue.clear(server.workspaceRequestUris);
           yield* Effect.promise(() =>
             server.client.sendNotification(DidChangeConfigurationNotification.type, {
               settings: { auraNamespaceRoots: [{ uri: 'file:////foo', namespace: 'bad' }] }
@@ -235,8 +234,8 @@ describe('Aura markup over real JSON-RPC streams', () => {
           expect(completion).toMatchObject({
             items: expect.arrayContaining([expect.objectContaining({ label: 'c:Hello' })])
           });
-          expect([...(yield* Queue.takeAll(server.workspaceRequestUris))]).toEqual([]);
-          expect([...(yield* Queue.takeAll(server.deleted))]).toEqual([]);
+          expect([...(yield* Queue.clear(server.workspaceRequestUris))]).toEqual([]);
+          expect([...(yield* Queue.clear(server.deleted))]).toEqual([]);
           yield* Effect.promise(() =>
             server.client.sendNotification(DidChangeConfigurationNotification.type, {
               settings: { auraNamespaceRoots: [] }
@@ -272,7 +271,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
             expect(server.client.sendRequest('salesforce/listComponents')).rejects.toMatchObject({ code: -32_803 })
           );
           expect(yield* Deferred.isDone(server.ready)).toBe(false);
-          expect([...(yield* Queue.takeAll(server.workspaceRequestUris))]).toEqual([]);
+          expect([...(yield* Queue.clear(server.workspaceRequestUris))]).toEqual([]);
         })
       )
     ));
@@ -418,7 +417,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
             expect(
               yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'))
             ).toContain('c:Hello');
-            expect([...(yield* Queue.takeAll(server.warnings))]).toEqual([]);
+            expect([...(yield* Queue.clear(server.warnings))]).toEqual([]);
           })
         );
       })
@@ -455,7 +454,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
             expect(edits).toEqual([
               expect.objectContaining({ newText: expect.stringContaining('\n    second="two"') })
             ]);
-            expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(edits)).toContain('{!v.value}');
+            expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(edits)).toContain('{!v.value}');
             yield* open(server.client, disabledUri, text);
             expect(
               yield* Effect.promise(() =>
@@ -520,8 +519,8 @@ describe('Aura markup over real JSON-RPC streams', () => {
           );
           yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
           yield* Deferred.await(server.ready);
-          expect([...(yield* Queue.takeAll(server.reads))]).toEqual([]);
-          expect([...(yield* Queue.takeAll(server.tags))]).toEqual([]);
+          expect([...(yield* Queue.clear(server.reads))]).toEqual([]);
+          expect([...(yield* Queue.clear(server.tags))]).toEqual([]);
           yield* open(server.client, componentUri, markup);
           const doc = TextDocument.create(componentUri, 'aura', 1, markup);
           const definition = yield* Effect.promise(() =>
@@ -537,7 +536,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
               position: doc.positionAt(markup.indexOf('lightning:button') + 3)
             })
           );
-          expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover)).toContain('button');
+          expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(hover)).toContain('button');
           expect(
             yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'))
           ).not.toContain('c:Hello');
@@ -552,7 +551,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
         const release = yield* Deferred.make<void>();
         yield* withServer(initialFiles(), configuration, uri =>
           uri === componentUri
-            ? Deferred.succeed(entered, undefined).pipe(Effect.zipRight(Deferred.await(release)))
+            ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)))
             : Effect.void
         )(
           Effect.fn('Test.configurationDuringStartup')(function* (server) {
@@ -585,7 +584,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
               })
             );
             expect(yield* Queue.take(server.diagnostics)).toMatchObject({ version: 3, diagnostics: [] });
-            expect([...(yield* Queue.takeAll(server.tags))]).toEqual([]);
+            expect([...(yield* Queue.clear(server.tags))]).toEqual([]);
           })
         );
       })
@@ -639,14 +638,16 @@ describe('Aura markup over real JSON-RPC streams', () => {
                 end: doc.positionAt(text.indexOf('c:namedEntry') + 'c:namedEntry'.length)
               }
             });
-            expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover)).toContain('entry');
+            expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(hover)).toContain('entry');
             const vendorHover = yield* Effect.promise(() =>
               server.client.sendRequest(HoverRequest.type, {
                 textDocument: { uri: queryUri },
                 position: doc.positionAt(text.indexOf('force:hasRecordId') + 4)
               })
             );
-            expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(vendorHover)).toContain('recordId');
+            expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(vendorHover)).toContain(
+              'recordId'
+            );
             expect(yield* definitionAt(text.indexOf('force:hasRecordId') + 4)).toBeNull();
           })
         );
@@ -671,9 +672,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
             yield* start(server);
             const list = () => Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
             expect(yield* list()).toContain('aura:CoreCard');
-            expect([...(yield* Queue.takeAll(server.reads))].some(uri => uri.endsWith('sfdx-project.json'))).toBe(
-              false
-            );
+            expect([...(yield* Queue.clear(server.reads))].some(uri => uri.endsWith('sfdx-project.json'))).toBe(false);
             yield* open(server.client, coreUri, '<aura:component/>');
             yield* Queue.take(server.tags);
             yield* Effect.promise(() =>
@@ -696,9 +695,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
               })
             );
             expect(yield* list()).not.toContain('aura:CoreCard');
-            expect([...(yield* Queue.takeAll(server.reads))].some(uri => uri.endsWith('sfdx-project.json'))).toBe(
-              false
-            );
+            expect([...(yield* Queue.clear(server.reads))].some(uri => uri.endsWith('sfdx-project.json'))).toBe(false);
           })
         );
       })
@@ -834,7 +831,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
                   position: { line: 0, character }
                 })
               );
-              const serialized = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
+              const serialized = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(hover);
               expect(serialized).toContain('Allowed values:');
               expect(serialized).toContain('xx-small');
               expect(serialized).toContain('Default:');
@@ -932,7 +929,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
                       position: { line: 0, character }
                     })
                   );
-                  const serialized = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
+                  const serialized = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(hover);
                   expect(serialized).toContain(documentation);
                   values.forEach(value => expect(serialized).toContain(value));
                 })
@@ -982,7 +979,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
                   position: { line: 0, character: text.indexOf(attribute) + 1 }
                 })
               );
-              const serialized = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
+              const serialized = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(hover);
               expect(serialized).toContain('*string*');
               expect(serialized).toContain('type corrected');
             })
@@ -1131,7 +1128,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const release = yield* Deferred.make<void>();
-        const runtime = yield* Effect.runtime();
+        const runtime = yield* Effect.context();
         const declaration = `${namespaceRoot}/main/default/aura/Numeric/Numeric.cmp`;
         const files = new Map([
           ...initialFiles(),
@@ -1141,7 +1138,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
           files,
           configuration,
           () => Effect.void,
-          () => Runtime.runPromise(runtime)(Deferred.await(release).pipe(Effect.as([])))
+          () => release.pipe(Deferred.await, Effect.as([]), Effect.runPromiseWith(runtime))
         )(
           Effect.fn('Test.staleConsumerBatch')(function* (server) {
             yield* start(server);
@@ -1174,7 +1171,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
           const release = yield* Deferred.make<void>();
           const waiting = yield* Deferred.make<void>();
           const hold = yield* Ref.make(false);
-          const runtime = yield* Effect.runtime();
+          const runtime = yield* Effect.context();
           const declaration = `${namespaceRoot}/main/default/aura/Numeric/Numeric.cmp`;
           const design = componentUri.replace('.cmp', '.design');
           const integer = '<aura:component><aura:attribute name="count" type="Integer"/></aura:component>';
@@ -1184,17 +1181,14 @@ describe('Aura markup over real JSON-RPC streams', () => {
             configuration,
             () => Effect.void,
             items =>
-              Runtime.runPromise(runtime)(
-                Ref.get(hold).pipe(
-                  Effect.flatMap(block =>
-                    block && items.some(item => item.scopeUri === componentUri)
-                      ? Deferred.succeed(waiting, undefined).pipe(
-                          Effect.zipRight(Deferred.await(release)),
-                          Effect.as([])
-                        )
-                      : Effect.succeed([])
-                  )
-                )
+              hold.pipe(
+                Ref.get,
+                Effect.flatMap(block =>
+                  block && items.some(item => item.scopeUri === componentUri)
+                    ? Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Deferred.await(release)), Effect.as([]))
+                    : Effect.succeed([])
+                ),
+                Effect.runPromiseWith(runtime)
               )
           )(
             Effect.fn('Test.unrelatedDocumentDuringTypeBatch')(function* (server) {
@@ -1298,7 +1292,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
               position: doc.positionAt(text.indexOf('style="currency"') + 2)
             })
           );
-          const hoverText = yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover);
+          const hoverText = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(hover);
           expect(hoverText).toContain('Allowed values:');
           expect(hoverText).toContain('decimal');
           expect(hoverText).toContain('currency');
@@ -1347,7 +1341,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
           const symbols = yield* Effect.promise(() =>
             server.client.sendRequest(DocumentSymbolRequest.type, { textDocument: { uri } })
           );
-          expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(symbols)).toContain(
+          expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(symbols)).toContain(
             'lightning:formattedNumber'
           );
           const folds = yield* Effect.promise(() =>
@@ -1368,7 +1362,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
             })
           );
           expect(selections).toHaveLength(1);
-          expect([...(yield* Queue.takeAll(server.settingsRequests))]).toEqual([]);
+          expect([...(yield* Queue.clear(server.settingsRequests))]).toEqual([]);
           const linkUri = 'vscode-remote://remote/project/components/Test/Test.auradoc';
           yield* open(server.client, linkUri, '<a href="../Other/Other.cmp#example">Example</a>');
           const links = yield* Effect.promise(() =>
@@ -1401,12 +1395,12 @@ describe('Aura markup over real JSON-RPC streams', () => {
               { name: 'full', type: 'String', documentation: '  Docs  ', location: expect.any(Object) }
             ]);
             const list = yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
-            expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(tag.attributes)).not.toContain(
+            expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(tag.attributes)).not.toContain(
               '"documentation":""'
             );
             expect(list).not.toContain('"type":""');
             expect(list).not.toContain('"_id":"Option"');
-            expect(yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(list)).toContainEqual([
+            expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
               'c:Hello',
               expect.objectContaining({ attributes: tag.attributes })
             ]);
@@ -1422,7 +1416,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
         const release = yield* Deferred.make<void>();
         yield* withServer(initialFiles(), configuration, uri =>
           uri === componentUri
-            ? Deferred.succeed(entered, undefined).pipe(Effect.zipRight(Deferred.await(release)))
+            ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)))
             : Effect.void
         )(
           Effect.fn('Test.startup')(function* (server) {
@@ -1437,7 +1431,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
             const tag = yield* Queue.take(server.tags);
             expect(tag).toMatchObject({ name: 'c:Hello', attributes: [{ name: 'title' }] });
             const list = yield* Effect.promise(() => pendingList);
-            expect(yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(list)).toContainEqual([
+            expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
               'c:Hello',
               expect.objectContaining({ file: componentUri })
             ]);
@@ -1464,7 +1458,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
               position: doc.positionAt(markup.indexOf('lightning:button') + 5)
             })
           );
-          expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(hover)).toContain('button');
+          expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(hover)).toContain('button');
           const definition = yield* Effect.promise(() =>
             server.client.sendRequest(DefinitionRequest.type, {
               textDocument: { uri: componentUri },
@@ -1522,14 +1516,16 @@ describe('Aura markup over real JSON-RPC streams', () => {
               position: { line: 0, character: 5 }
             })
           );
-          expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(customHover)).toContain('Custom documentation');
+          expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(customHover)).toContain(
+            'Custom documentation'
+          );
           const attributeHover = yield* Effect.promise(() =>
             server.client.sendRequest(HoverRequest.type, {
               textDocument: { uri: queryUri },
               position: { line: 0, character: 11 }
             })
           );
-          expect(yield* Schema.encode(Schema.parseJson(Schema.Unknown))(attributeHover)).toContain(
+          expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(attributeHover)).toContain(
             'Title documentation'
           );
         })
@@ -1689,7 +1685,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
         const files = initialFiles();
         yield* withServer(files, configuration, uri =>
           uri === componentUri
-            ? Deferred.succeed(entered, undefined).pipe(Effect.zipRight(Deferred.await(release)))
+            ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)))
             : Effect.void
         )(
           Effect.fn('Test.startupChanges')(function* (server) {
@@ -1703,11 +1699,11 @@ describe('Aura markup over real JSON-RPC streams', () => {
             yield* Deferred.succeed(release, undefined);
             yield* Deferred.await(server.ready);
             const list = yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
-            expect(yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(list)).toContainEqual([
+            expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
               'c:Unsaved',
               expect.objectContaining({ name: 'c:Unsaved' })
             ]);
-            expect(yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(list)).toContainEqual([
+            expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
               'c:Hello',
               expect.objectContaining({ attributes: [expect.objectContaining({ name: 'unsaved' })] })
             ]);

@@ -4,1032 +4,952 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import type { Mock as VitestMock, MockInstance as VitestMockInstance } from 'vitest';
-import { AuthInfo, Connection, Org, OrgConfigProperties, type ConfigAggregator } from '@salesforce/core';
-import * as Cause from 'effect/Cause';
+import { AuthInfo, Connection, Global, StateAggregator } from '@salesforce/core';
+import coreFs from '@salesforce/core/fs';
+import {
+  AuthFields,
+  ApexLogService,
+  ChannelService,
+  CliId,
+  ConnectionService,
+  QueryService,
+  SettingsChangePubSub,
+  TargetOrgRef,
+  authFieldsFrom
+} from '@salesforce/vscode-services/v2';
 import * as Duration from 'effect/Duration';
+import * as Context from 'effect/Context';
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
-import { isUndefined } from 'effect/Predicate';
+import * as PubSub from 'effect/PubSub';
 import * as Schema from 'effect/Schema';
-import * as Schedule from 'effect/Schedule';
-import * as Sink from 'effect/Sink';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+import * as Tracer from 'effect/Tracer';
+import * as TestClock from 'effect/testing/TestClock';
 import * as vscode from 'vscode';
-import { AliasService } from '../../../src/core/alias';
-import { ConfigService } from '../../../src/core/configService';
-import {
-  ConnectionService,
-  GetAuthFieldsError,
-  InactiveOrgOperationError,
-  NoTargetOrgConfiguredError,
-  updateDefaultOrgIdentity
-} from '../../../src/core/connectionService';
-import { getDefaultOrgRef } from '../../../src/core/defaultOrgRef';
-import { type DefaultOrgInfoSchema } from '../../../src/core/schemas/defaultOrgInfo';
-import { OrgId } from '../../../src/core/schemas/salesforceId';
-import { preventOrgChanges } from '../../../src/core/targetOrgGuard';
-import { CliId } from '../../../src/observability/cliTelemetry';
-import { SettingsService, type WebSessionContext } from '../../../src/vscode/settingsService';
-import type * as salesforceCore from '@salesforce/core';
-import type * as childProcess from 'node:child_process';
+import type * as NodeFs from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
+import { URI, Utils } from 'vscode-uri';
+import { expectTypeOf } from 'vitest';
+import { ConnectionHost } from '../../../src/core/connectionHost.js';
+import { ApexLogServiceLayer } from '../../../src/core/apexLogService.js';
+import { ConnectionServiceLayer } from '../../../src/core/connectionService.js';
+import { createConnectionRuntime } from '../../../src/core/connectionRuntime.js';
+import { ConnectionWatcherLayer } from '../../../src/core/connectionWatchers.js';
+import { HostFileSystem } from '../../../src/core/hostFileSystem.js';
+import { NativeConnectionOperations } from '../../../src/core/nativeConnectionOperations.js';
+import { foundationalLayers } from '../../../src/foundationalLayers.js';
+import { QueryServiceLayer } from '../../../src/core/queryService.js';
+import { OrgChanges } from '../../../src/core/defaultOrgRef.js';
+import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
 
-vi.mock('@salesforce/core', async () => ({
-  ...(await vi.importActual<typeof salesforceCore>('@salesforce/core')),
-  AuthInfo: { create: vi.fn() },
-  Connection: { create: vi.fn() },
-  Org: { create: vi.fn() }
-}));
-
-// getCliId runs `sf telemetry --json` once per process. Under a full suite that
-// exceeds the 5s test timeout before the default-org ref is published.
-vi.mock('node:child_process', async () => {
-  const actual = await vi.importActual<typeof childProcess>('node:child_process');
-  const stdout = JSON.stringify({
-    status: 0,
-    result: { cliId: '11111111-1111-4111-8111-111111111111' }
-  });
-  return {
-    ...actual,
-    exec: (
-      _command: string,
-      options: unknown,
-      callback?: (error: null, result: { stdout: string; stderr: string }) => void
-    ) => {
-      const done = typeof options === 'function' ? options : callback;
-      done?.(null, { stdout, stderr: '' });
-      return undefined as unknown as ReturnType<typeof actual.exec>;
-    }
-  };
+// eslint-disable-next-line vitest/unbound-method -- Instantiate the inherited SDK factory's generics, then immediately bind its required constructor receiver.
+const sdkCreateAuth = (AuthInfo.create<AuthInfo.Options, AuthInfo>).bind(AuthInfo);
+const sdkCreateConnection = Connection.create.bind(Connection);
+const originalFs = coreFs.fs;
+const usernameA = 'v4-connection-a@example.com';
+const usernameB = 'v4-connection-b@example.com';
+const auths = new Map<string, AuthInfo>();
+const webSettings: Record<string, unknown> = {};
+const globalState = {
+  get: vi.fn(),
+  update: vi.fn().mockResolvedValue(undefined),
+  keys: () => [],
+  setKeysForSync: vi.fn()
+};
+const host = Layer.succeed(ConnectionHost, {
+  globalState,
+  messages: {
+    expired: 'Access token expired or invalid.',
+    expiredDetail: 'Please log in again.',
+    login: 'Login',
+    refreshFailed: 'Unable to refresh your access token.  Please login again.',
+    orgChanged: orgId => `Org changed: ${orgId}`
+  }
 });
-
-const brandedOrgId = (value: string) => Schema.decodeSync(OrgId)(value);
-
-const USERNAME = 'expired@test.com';
-const ALIAS = 'ExpiredOrg';
-const INSTANCE_URL = 'https://expired.my.salesforce.com';
-const LOGIN_BUTTON = 'Login';
-
-const mockConfigService = (targetOrg: string | undefined = ALIAS) =>
-  Layer.succeed(
-    ConfigService,
-    ConfigService.make({
-      getConfigAggregator: () => Effect.succeed({ getPropertyValue: () => targetOrg } as never),
-      invalidateConfigAggregator: () => Effect.void,
-      getTargetOrg: () => Effect.succeed(targetOrg),
-      getTargetDevHub: () => Effect.succeed(undefined),
-      isCliTelemetryDisabled: () => Effect.succeed(false),
-      isCurrentTargetOrg: () => Effect.succeed(false),
-      isCurrentTargetDevHub: () => Effect.succeed(false),
-      unsetTargetOrg: () => Effect.void,
-      unsetTargetDevHub: () => Effect.void,
-      setTargetOrg: () => Effect.void
-    })
-  );
-
-const mockSettingsService = () => Layer.succeed(SettingsService, SettingsService.make({} as never));
-
-const mockAliasService = (aliases: string[]) =>
-  Layer.succeed(
-    AliasService,
-    AliasService.make({
-      getAllAliases: () => Effect.succeed({}),
-      getAliasesFromUsername: () => Effect.succeed(aliases),
-      getUsernameFromAlias: () => Effect.succeed(Option.none()),
-      unsetAliases: () => Effect.void
-    })
-  );
-
-const buildLayer = (targetOrg: string | undefined = ALIAS) =>
-  Layer.provide(
-    ConnectionService.DefaultWithoutDependencies,
-    Layer.mergeAll(mockConfigService(targetOrg), mockSettingsService(), mockAliasService([ALIAS]))
-  );
-
-type ConnOverrides = {
-  isAccessTokenFlow?: boolean;
-  identity?: VitestMock;
-  username?: string;
-  orgId?: string;
+const graph = Layer.merge(
+  ConnectionServiceLayer.pipe(
+    Layer.provideMerge(foundationalLayers),
+    Layer.provide(Layer.mergeAll(host, Layer.succeed(WebFileSystemProvider, { get: () => undefined })))
+  ),
+  Layer.mock(ChannelService, { appendToChannel: () => Effect.void })
+);
+const writeJson = async (directory: string, file: string, value: object) => {
+  await coreFs.fs.promises.mkdir(directory, { recursive: true });
+  await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(directory), file).fsPath, JSON.stringify(value));
+};
+const target = (value: string) =>
+  writeJson(Global.SF_DIR, 'config.json', { 'target-org': value, 'org-api-version': '67.0' });
+const initializeOrg = OrgChanges.use(changes =>
+  changes.update(() =>
+    Effect.succeed({ cliId: Schema.decodeUnknownSync(CliId)('00000000-0000-4000-8000-000000000001') })
+  )
+);
+const start = async (layer = graph) => {
+  const runtime = ManagedRuntime.make(layer);
+  await runtime.runPromise(initializeOrg);
+  return runtime;
+};
+const queryGraph = QueryServiceLayer.pipe(Layer.provideMerge(graph), Layer.provide(host));
+const startQuery = async () => {
+  const runtime = ManagedRuntime.make(queryGraph);
+  await runtime.runPromise(initializeOrg);
+  return runtime;
+};
+const getConnection = (username?: string) => ConnectionService.use(service => service.getConnection(username));
+const jsonResponse = <T>(promise: Promise<T>) =>
+  Object.assign(promise, {
+    stream: () => {
+      throw new Error('Fixture request supports JSON responses only');
+    }
+  });
+const readOrg = TargetOrgRef.pipe(Effect.flatMap(SubscriptionRef.get));
+const enriched = TargetOrgRef.pipe(
+  Effect.flatMap(ref =>
+    SubscriptionRef.changes(ref).pipe(
+      Stream.filter(org => org.userId !== undefined),
+      Stream.take(1),
+      Stream.runCollect,
+      Effect.timeout(Duration.seconds(2))
+    )
+  )
+);
+const AccountRecord = Schema.Struct({ Name: Schema.String });
+const queryRecords = QueryService.use(service => service.query({ soql: 'SELECT Name FROM Account' }, AccountRecord));
+const installQueryResponses = (blockNext = false) => {
+  const requests: string[] = [];
+  const nextStarted = Promise.withResolvers<void>();
+  const nextRelease = Promise.withResolvers<void>();
+  if (!blockNext) nextRelease.resolve();
+  vi.mocked(Connection.prototype.request).mockImplementation(function (this: Connection, request) {
+    const url = typeof request === 'string' ? request : request.url;
+    const parsed = new URL(url, 'https://fixture.example');
+    if (parsed.searchParams.get('q')?.includes(' FROM User ')) {
+      return jsonResponse(
+        Promise.resolve({
+          totalSize: 1,
+          done: true,
+          records: [{ Id: '005000000000001', Username: this.getUsername() }]
+        })
+      );
+    }
+    requests.push(url);
+    if (parsed.pathname.endsWith('/query/query-next')) {
+      nextStarted.resolve();
+      return jsonResponse(nextRelease.promise.then(() => ({ totalSize: 3, done: true, records: [{ Name: 'Third' }] })));
+    }
+    return jsonResponse(
+      Promise.resolve({
+        totalSize: 3,
+        done: false,
+        nextRecordsUrl: '/services/data/v67.0/query/query-next',
+        records: [{ Name: 'First' }, { Name: 'Second' }]
+      })
+    );
+  });
+  return { requests, nextStarted, nextRelease };
 };
 
-const makeConn = ({ isAccessTokenFlow = true, identity, username = USERNAME, orgId }: ConnOverrides = {}): Connection =>
-  ({
-    getAuthInfo: () => ({ isAccessTokenFlow: () => isAccessTokenFlow }),
-    getUsername: () => username,
-    getApiVersion: () => '66.0',
-    getAuthInfoFields: () => ({ username, orgId, tracksSource: false }),
-    instanceUrl: INSTANCE_URL,
-    identity: identity ?? vi.fn().mockResolvedValue({ user_id: '005' }),
-    request: async () => ({ totalSize: 0, done: true, records: [] as { Id: string; Username: string }[] })
-  }) as unknown as Connection;
-
-describe('ConnectionService.getConnectionForOrg', () => {
-  beforeEach(async () => {
-    await Effect.runPromise(ConnectionService.invalidateCachedConnections().pipe(Effect.provide(buildLayer())));
+beforeEach(async () => {
+  vi.stubEnv('FORCE_MEMFS', 'true');
+  vi.stubEnv('SF_USE_GENERIC_UNIX_KEYCHAIN', 'true');
+  vi.stubEnv('ESBUILD_PLATFORM', 'node');
+  coreFs.setFs(coreFs.getVirtualFs());
+  vi.mocked(vscode.window.showErrorMessage).mockResolvedValue(undefined);
+  globalState.update.mockResolvedValue(undefined);
+  await StateAggregator.clearInstanceAsync();
+  Object.keys(webSettings).forEach(key => {
+    delete webSettings[key];
   });
-
-  it('returns a connection whose org ID matches the captured operation org', async () => {
-    const connection = makeConn({ isAccessTokenFlow: false, orgId: '00D000000000001' });
-    vi.mocked(AuthInfo.create).mockResolvedValue({ getFields: () => ({}) } as unknown as AuthInfo);
-    vi.mocked(Connection.create).mockResolvedValue(connection);
-
-    await expect(
-      Effect.runPromise(ConnectionService.getConnectionForOrg('00D000000000001').pipe(Effect.provide(buildLayer())))
-    ).resolves.toBe(connection);
-  });
-
-  it('fails with the captured and observed org IDs when the target org changed', async () => {
-    const connection = makeConn({ isAccessTokenFlow: false, orgId: '00D000000000002' });
-    vi.mocked(AuthInfo.create).mockResolvedValue({ getFields: () => ({}) } as unknown as AuthInfo);
-    vi.mocked(Connection.create).mockResolvedValue(connection);
-
-    const exit = await Effect.runPromiseExit(
-      ConnectionService.getConnectionForOrg('00D000000000001').pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(exit).toEqual(
-      Exit.fail(
-        new InactiveOrgOperationError({
-          message: "The active org changed while an operation for '00D000000000001' was in progress.",
-          expectedOrgId: '00D000000000001',
-          observedOrgId: '00D000000000002'
-        })
-      )
-    );
-  });
-});
-
-describe('preventOrgChanges', () => {
-  const prepareConnection = async (orgId: string | undefined) => {
-    await Effect.runPromise(ConnectionService.invalidateCachedConnections().pipe(Effect.provide(buildLayer())));
-    await Effect.runPromise(getDefaultOrgRef().pipe(Effect.flatMap(ref => SubscriptionRef.set(ref, {}))));
-    vi.mocked(AuthInfo.create).mockResolvedValue({ getFields: () => ({}) } as unknown as AuthInfo);
-    vi.mocked(Connection.create).mockResolvedValue(makeConn({ isAccessTokenFlow: false, orgId }));
-  };
-
-  it('runs the command when the target org does not change', async () => {
-    await prepareConnection('00D000000000003');
-
-    await expect(
-      Effect.runPromise(preventOrgChanges(Effect.succeed('complete')).pipe(Effect.provide(buildLayer())))
-    ).resolves.toBe('complete');
-  });
-
-  it('keeps an observed target-org change cancelled after switching back', async () => {
-    await prepareConnection('00D000000000003');
-
-    const exit = await preventOrgChanges(
-      Effect.gen(function* () {
-        const ref = yield* getDefaultOrgRef();
-        yield* SubscriptionRef.set(ref, { orgId: brandedOrgId('00D000000000004') });
-        yield* SubscriptionRef.set(ref, { orgId: brandedOrgId('00D000000000003') });
-        yield* Effect.sleep(Duration.millis(1));
-      })
-    ).pipe(Effect.provide(buildLayer()), Effect.runPromiseExit);
-
-    expect(exit).toEqual(
-      Exit.fail(
-        new InactiveOrgOperationError({
-          message: "The active org changed while an operation for '00D000000000003' was in progress.",
-          expectedOrgId: '00D000000000003',
-          observedOrgId: '00D000000000004'
-        })
-      )
-    );
-  });
-
-  it('ignores target-org updates that retain the same org ID', async () => {
-    await prepareConnection('00D000000000003');
-
-    await expect(
-      Effect.runPromise(
-        preventOrgChanges(
-          Effect.gen(function* () {
-            yield* SubscriptionRef.set(yield* getDefaultOrgRef(), {
-              orgId: brandedOrgId('00D000000000003'),
-              username: 'replacement@example.com'
-            });
-            yield* Effect.sleep(Duration.millis(1));
-            return 'complete';
-          })
-        ).pipe(Effect.provide(buildLayer()))
-      )
-    ).resolves.toBe('complete');
-  });
-
-  it('fails before the command when the connection has no org ID', async () => {
-    await prepareConnection(undefined);
-
-    const exit = await preventOrgChanges(Effect.succeed('not run')).pipe(
-      Effect.provide(buildLayer()),
-      Effect.runPromiseExit
-    );
-
-    expect(exit).toEqual(Exit.fail(new NoTargetOrgConfiguredError({ message: 'No target org configured' })));
-  });
-});
-
-describe('ConnectionService.validateAccessTokenOrPromptReauth', () => {
-  let showErrorMessageSpy: VitestMockInstance;
-  let executeCommandSpy: VitestMockInstance;
-
-  // runReauthLookup re-fetches the Connection via the module-scoped connectionCache (keyed by username),
-  // so identity() is probed on whatever Connection.create yields — seed it with the mock conn under test.
-  const seedConnectionCache = (conn: Connection) => {
-    vi.mocked(AuthInfo.create).mockResolvedValue({ getFields: () => ({}) } as unknown as AuthInfo);
-    vi.mocked(Connection.create).mockResolvedValue(conn);
-  };
-
-  beforeEach(async () => {
-    showErrorMessageSpy = vi.spyOn(vscode.window, 'showErrorMessage').mockResolvedValue(undefined);
-    executeCommandSpy = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
-    // connectionCache is module-scoped (30min TTL, keyed by username) → drop it so each test seeds fresh.
-    await Effect.runPromise(ConnectionService.invalidateCachedConnections().pipe(Effect.provide(buildLayer())));
-  });
-
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('skips (no identity call) when not access-token flow', async () => {
-    const identity = vi.fn();
-    const conn = makeConn({ isAccessTokenFlow: false, identity });
-
-    await Effect.runPromise(
-      ConnectionService.validateAccessTokenOrPromptReauth(conn).pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(identity).not.toHaveBeenCalled();
-    expect(showErrorMessageSpy).not.toHaveBeenCalled();
-  });
-
-  it('validates via identity() and does not prompt on success; caches (skips identity on second call)', async () => {
-    const identity = vi.fn().mockResolvedValue({ user_id: '005' });
-    const conn = makeConn({ identity });
-    seedConnectionCache(conn);
-
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* ConnectionService.validateAccessTokenOrPromptReauth(conn);
-        yield* ConnectionService.validateAccessTokenOrPromptReauth(conn);
-      }).pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(identity).toHaveBeenCalledTimes(1);
-    expect(showErrorMessageSpy).not.toHaveBeenCalled();
-  });
-
-  it('on identity failure shows modal ONCE across N concurrent callers (Cache dedup) and dispatches sf.org.login.web', async () => {
-    const identity = vi.fn().mockRejectedValue(new Error('token expired'));
-    const conn = makeConn({ identity });
-    seedConnectionCache(conn);
-    showErrorMessageSpy.mockResolvedValue(LOGIN_BUTTON);
-
-    const exit = await Effect.runPromiseExit(
-      Effect.all(
-        Array.from({ length: 5 }, () => ConnectionService.validateAccessTokenOrPromptReauth(conn)),
-        { concurrency: 'unbounded' }
-      ).pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(identity).toHaveBeenCalledTimes(1);
-    expect(showErrorMessageSpy).toHaveBeenCalledTimes(1);
-    // modal copy (relocated from utils): error + detail + Login button
-    expect(showErrorMessageSpy).toHaveBeenCalledWith(
-      'Access token expired or invalid.',
-      { modal: true, detail: expect.stringContaining('reauthenticate') },
-      LOGIN_BUTTON
-    );
-    expect(executeCommandSpy).toHaveBeenCalledWith('sf.org.login.web', INSTANCE_URL, ALIAS);
-  });
-
-  it('falls back to username when no alias exists', async () => {
-    const identity = vi.fn().mockRejectedValue(new Error('token expired'));
-    const conn = makeConn({ identity });
-    seedConnectionCache(conn);
-    showErrorMessageSpy.mockResolvedValue(LOGIN_BUTTON);
-
-    // target-org configured as the raw username (no alias) → dispatch falls back to the username
-    await Effect.runPromiseExit(
-      ConnectionService.validateAccessTokenOrPromptReauth(conn).pipe(Effect.provide(buildLayer(USERNAME)))
-    );
-
-    expect(executeCommandSpy).toHaveBeenCalledWith('sf.org.login.web', INSTANCE_URL, USERNAME);
-  });
-
-  it('does not dispatch login when modal dismissed, and fails with AccessTokenExpiredError', async () => {
-    const identity = vi.fn().mockRejectedValue(new Error('token expired'));
-    const conn = makeConn({ identity });
-    seedConnectionCache(conn);
-    showErrorMessageSpy.mockResolvedValue(undefined);
-
-    const exit = await Effect.runPromiseExit(
-      ConnectionService.validateAccessTokenOrPromptReauth(conn).pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain('AccessTokenExpiredError');
-    expect(executeCommandSpy).not.toHaveBeenCalled();
-  });
-
-  it('does not re-nag: a still-cached failed username is not re-validated on the next call (one modal per session)', async () => {
-    const identity = vi.fn().mockRejectedValue(new Error('token expired'));
-    const conn = makeConn({ identity });
-    seedConnectionCache(conn);
-    showErrorMessageSpy.mockResolvedValue(undefined);
-
-    await Effect.runPromiseExit(
-      Effect.gen(function* () {
-        yield* Effect.exit(ConnectionService.validateAccessTokenOrPromptReauth(conn));
-        yield* Effect.sleep(Duration.millis(5));
-        // same username → cached failure retained → no re-validate, no repeat modal
-        yield* Effect.exit(ConnectionService.validateAccessTokenOrPromptReauth(conn));
-      }).pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(identity).toHaveBeenCalledTimes(1);
-    expect(showErrorMessageSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not stack modals when the Connection object is rebuilt for the same username (config-change churn)', async () => {
-    // Regression for the two-stacked-modals bug: connectionCache is invalidated on every config-file change,
-    // so getConnection yields a NEW Connection object each time. A Connection-object-keyed reauth cache would
-    // re-prompt per rebuild; username-keying dedupes to one modal.
-    const identity = vi.fn().mockRejectedValue(new Error('token expired'));
-    showErrorMessageSpy.mockResolvedValue(undefined);
-
-    // three distinct Connection objects for the same username, each seeded fresh (mimics rebuild-per-invalidation)
-    await Effect.runPromiseExit(
-      Effect.forEach([0, 1, 2], () =>
-        Effect.gen(function* () {
-          seedConnectionCache(makeConn({ identity }));
-          yield* Effect.exit(ConnectionService.validateAccessTokenOrPromptReauth(makeConn({ identity })));
-        })
-      ).pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(showErrorMessageSpy).toHaveBeenCalledTimes(1);
-  });
-});
-
-const authInfoCreateMock = vi.mocked(AuthInfo.create);
-const connectionCreateMock = vi.mocked(Connection.create);
-// widen to string so getPropertyValue's `prop: string` compares without an unsafe-enum-comparison
-const TARGET_ORG_KEY: string = OrgConfigProperties.TARGET_ORG;
-
-// The desktop getConnection path reads target-org off the config aggregator; spy on it.
-const getPropertyValueMock = vi.fn();
-const getTargetOrgMock = vi.fn();
-const getUsernameFromAliasMock = vi.fn();
-const TEST_CONFIG_AGGREGATOR = { getPropertyValue: getPropertyValueMock } as unknown as ConfigAggregator;
-
-// A connection whose getAuthInfoFields returns enough for maybeUpdateDefaultOrgRef to run without a network call.
-// tracksSource is present so the ref-update path skips the Org.create-backed getTracksSourceFromOrg fallback.
-const makeDesktopConn = (
-  username: string,
-  {
-    orgId = '00D000000000005',
-    getAuthInfoFields,
-    query = async () => ({ records: [] as { Id: string; Username: string }[], totalSize: 0, done: true })
-  }: {
-    orgId?: string;
-    getAuthInfoFields?: () => unknown;
-    query?: (
-      soql: string
-    ) => Promise<{ records: { Id: string; Username: string }[]; totalSize: number; done: boolean }>;
-  } = {}
-): Connection =>
-  ({
-    getUsername: () => username,
-    instanceUrl: 'https://example.my.salesforce.com',
-    getApiVersion: () => '66.0',
-    getAuthInfoFields:
-      getAuthInfoFields ??
-      (() => ({
-        username,
-        orgId,
-        instanceName: 'USA9S',
-        tracksSource: false,
-        isScratch: false,
-        isSandbox: false
-      })),
-    getFields: () => ({ username }),
-    getAuthInfo: () => ({ isAccessTokenFlow: () => false }),
-    query,
-    request: async () => {
-      const result = await query('');
-      return { totalSize: result.totalSize, done: true, records: result.records };
-    }
-  }) as unknown as Connection;
-
-const MockConfigServiceLayer = Layer.succeed(
-  ConfigService,
-  ConfigService.make({
-    getConfigAggregator: () => Effect.succeed(TEST_CONFIG_AGGREGATOR),
-    invalidateConfigAggregator: () => Effect.void,
-    getTargetOrg: () => Effect.succeed(getTargetOrgMock()),
-    getTargetDevHub: () => Effect.succeed(undefined),
-    isCurrentTargetOrg: () => Effect.succeed(false),
-    isCurrentTargetDevHub: () => Effect.succeed(false),
-    setTargetOrg: () => Effect.void,
-    unsetTargetOrg: () => Effect.void,
-    unsetTargetDevHub: () => Effect.void
-  } as unknown as ConfigService)
-);
-
-const MockAliasServiceLayer = Layer.succeed(
-  AliasService,
-  AliasService.make({
-    getAllAliases: () => Effect.succeed({}),
-    getAliasesFromUsername: () => Effect.succeed([]),
-    getUsernameFromAlias: (alias: string) => getUsernameFromAliasMock(alias),
-    unsetAliases: () => Effect.void
-  } as unknown as AliasService)
-);
-
-const MockSettingsServiceLayer = Layer.succeed(SettingsService, SettingsService.make({} as unknown as SettingsService));
-
-const serviceLayer = ConnectionService.DefaultWithoutDependencies.pipe(
-  Layer.provideMerge(Layer.mergeAll(MockConfigServiceLayer, MockAliasServiceLayer, MockSettingsServiceLayer))
-);
-
-const run = <A, E>(prog: Effect.Effect<A, E, ConnectionService>): Promise<A> =>
-  Effect.runPromise(prog.pipe(Effect.provide(serviceLayer)));
-
-const waitUntil = (pred: () => boolean) =>
-  Effect.runPromise(
-    Effect.void.pipe(
-      Effect.repeat({
-        while: () => !pred(),
-        schedule: Schedule.intersect(Schedule.spaced(Duration.millis(10)), Schedule.recurs(200))
-      })
-    )
-  );
-
-const defaultOrgWhen = (pred: (info: typeof DefaultOrgInfoSchema.Type) => boolean) =>
-  getDefaultOrgRef().pipe(
-    Effect.flatMap(ref => ref.changes.pipe(Stream.filter(pred), Stream.runHead, Effect.map(Option.getOrThrow))),
-    Effect.timeout(Duration.seconds(2))
-  );
-
-const userRecord = (id: string, username: string) => ({
-  records: [{ Id: id, Username: username }],
-  totalSize: 1,
-  done: true
-});
-
-describe('updateDefaultOrgIdentity', () => {
-  it('does not publish when the org identity is unchanged', async () => {
-    const initial: typeof DefaultOrgInfoSchema.Type = {
-      orgId: brandedOrgId('00D000000000005'),
-      instanceName: 'USA9S',
-      username: 'user@example.com'
-    };
-    const ref = Effect.runSync(SubscriptionRef.make(initial));
-
-    const previousOrgId = await Effect.runPromise(
-      updateDefaultOrgIdentity(ref, brandedOrgId('00D000000000005'), 'USA9S')
-    );
-
-    expect(previousOrgId).toBe('00D000000000005');
-    expect(await Effect.runPromise(SubscriptionRef.get(ref))).toBe(initial);
-  });
-
-  it('publishes when the org identity changes', async () => {
-    const initial: typeof DefaultOrgInfoSchema.Type = {
-      orgId: brandedOrgId('00D000000000006'),
-      instanceName: 'USA1',
-      username: 'user@example.com'
-    };
-    const ref = Effect.runSync(SubscriptionRef.make(initial));
-
-    const previousOrgId = await Effect.runPromise(
-      updateDefaultOrgIdentity(ref, brandedOrgId('00D000000000007'), 'USA9S')
-    );
-
-    expect(previousOrgId).toBe('00D000000000006');
-    expect(await Effect.runPromise(SubscriptionRef.get(ref))).toEqual({
-      orgId: '00D000000000007',
-      instanceName: 'USA9S',
-      username: 'user@example.com'
-    });
-  });
-});
-
-describe('ConnectionService.getConnection (desktop)', () => {
-  beforeEach(async () => {
-    getPropertyValueMock.mockReset();
-    getTargetOrgMock.mockReset().mockReturnValue(undefined);
-    getUsernameFromAliasMock.mockReset().mockReturnValue(Effect.succeed(Option.none()));
-    authInfoCreateMock.mockReset().mockResolvedValue({ getFields: () => ({}) } as unknown as AuthInfo);
-    connectionCreateMock.mockReset();
-    // Reset the shared default-org ref so the no-arg path's ref update starts clean.
-    await Effect.runPromise(getDefaultOrgRef().pipe(Effect.flatMap(ref => SubscriptionRef.set(ref, {}))));
-    // Drop the module-scoped connection cache between tests (keyed by username).
-    await run(ConnectionService.invalidateCachedConnections());
-  });
-
-  it('given a username, resolves that username and skips the config target-org lookup', async () => {
-    connectionCreateMock.mockResolvedValue(makeDesktopConn('given@example.com'));
-
-    const conn = await run(ConnectionService.getConnection('given@example.com'));
-
-    expect(conn.getUsername()).toBe('given@example.com');
-    // config target-org must NOT be consulted when a username is passed
-    expect(getPropertyValueMock).not.toHaveBeenCalled();
-    // the given value was alias-resolved (an alias lookup was attempted on it)
-    expect(getUsernameFromAliasMock).toHaveBeenCalledWith('given@example.com');
-    // AuthInfo built for the resolved username
-    expect(authInfoCreateMock).toHaveBeenCalledWith({ username: 'given@example.com' });
-  });
-
-  it('given an alias, resolves it to the underlying username', async () => {
-    getUsernameFromAliasMock.mockReturnValue(Effect.succeed(Option.some('real@example.com')));
-    connectionCreateMock.mockResolvedValue(makeDesktopConn('real@example.com'));
-
-    await run(ConnectionService.getConnection('myAlias'));
-
-    expect(getUsernameFromAliasMock).toHaveBeenCalledWith('myAlias');
-    expect(authInfoCreateMock).toHaveBeenCalledWith({ username: 'real@example.com' });
-    expect(getPropertyValueMock).not.toHaveBeenCalled();
-  });
-
-  it('decodes auth fields inside ConnectionService', async () => {
-    const getAuthInfoFields = vi.fn(() => ({
-      username: 'given@example.com',
-      orgId: '00D000000000005',
-      expirationDate: '2026-10-10'
-    }));
-    connectionCreateMock.mockResolvedValue(makeDesktopConn('given@example.com', { getAuthInfoFields }));
-
-    await expect(run(ConnectionService.getAuthInfoFields('given@example.com'))).resolves.toEqual({
-      username: 'given@example.com',
-      orgId: '00D000000000005',
-      expirationDate: '2026-10-10'
-    });
-    expect(getAuthInfoFields).toHaveBeenCalledTimes(1);
-  });
-
-  it('fails with GetAuthFieldsError when auth fields fail schema decoding', async () => {
-    connectionCreateMock.mockResolvedValue(
-      makeDesktopConn('given@example.com', { getAuthInfoFields: () => ({ orgId: 'bad-org-id' }) })
-    );
-
-    const exit = await Effect.runPromiseExit(
-      ConnectionService.getAuthInfoFields('given@example.com').pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(exit).toEqual(
-      Exit.fail(new GetAuthFieldsError({ message: 'Unable to decode auth fields', username: 'given@example.com' }))
-    );
-  });
-
-  it('fails with GetAuthFieldsError when the connection has no auth fields', async () => {
-    connectionCreateMock.mockResolvedValue(
-      makeDesktopConn('given@example.com', { getAuthInfoFields: () => undefined })
-    );
-
-    const exit = await Effect.runPromiseExit(
-      ConnectionService.getAuthInfoFields('given@example.com').pipe(Effect.provide(buildLayer()))
-    );
-
-    expect(exit).toEqual(
-      Exit.fail(new GetAuthFieldsError({ message: 'Unable to decode auth fields', username: 'given@example.com' }))
-    );
-  });
-
-  it('given a username, does NOT fork the default-org ref update', async () => {
-    // maybeUpdateDefaultOrgRef (the only forked ref-update path) reads conn.getAuthInfoFields();
-    // spying on it lets us assert the fork body never ran, deterministically (no setTimeout race).
-    const getAuthInfoFieldsSpy = vi.fn(() => ({
-      username: 'given@example.com',
-      orgId: '00D000000000005',
-      tracksSource: false,
+  Object.assign(webSettings, {
+    instanceUrl: 'https://fixture.example',
+    accessToken: 'fixture-secret',
+    apiVersion: '67.0',
+    sessionContext: {
+      username: usernameA,
+      orgId: '00D000000000001',
+      userId: '005000000000001',
+      namespacePrefix: '',
+      isDevHub: false,
       isScratch: false,
       isSandbox: false
-    }));
-    connectionCreateMock.mockResolvedValue({
-      getUsername: () => 'given@example.com',
-      getAuthInfoFields: getAuthInfoFieldsSpy,
-      getFields: () => ({ username: 'given@example.com' }),
-      getAuthInfo: () => ({ isAccessTokenFlow: () => false }),
-      query: async () => ({ records: [], totalSize: 0, done: true })
-    } as unknown as Connection);
-
-    await run(ConnectionService.getConnection('given@example.com'));
-
-    expect(getAuthInfoFieldsSpy).not.toHaveBeenCalled();
-    const orgInfo = await Effect.runPromise(getDefaultOrgRef().pipe(Effect.flatMap(ref => SubscriptionRef.get(ref))));
-    expect(orgInfo.orgId).toBeUndefined();
+    }
   });
-
-  it('no-arg path reads target-org from config', async () => {
-    getPropertyValueMock.mockImplementation((prop: string) =>
-      prop === TARGET_ORG_KEY ? 'default@example.com' : undefined
-    );
-    connectionCreateMock.mockResolvedValue(makeDesktopConn('default@example.com'));
-
-    await run(ConnectionService.getConnection());
-
-    expect(getPropertyValueMock).toHaveBeenCalledWith(OrgConfigProperties.TARGET_ORG);
-    expect(authInfoCreateMock).toHaveBeenCalledWith({ username: 'default@example.com' });
+  Object.defineProperty(vscode.workspace, 'workspaceFolders', {
+    configurable: true,
+    value: [{ uri: URI.file('/v4-connection-fixture'), name: 'fixture', index: 0 }]
   });
-
-  it('uses the workspace config aggregator to read source tracking from the org', async () => {
-    getPropertyValueMock.mockImplementation((prop: string) =>
-      prop === TARGET_ORG_KEY ? 'default@example.com' : undefined
-    );
-    connectionCreateMock.mockResolvedValue(
-      makeDesktopConn('default@example.com', {
-        getAuthInfoFields: () => ({
-          username: 'default@example.com',
-          orgId: '00D000000000005',
-          instanceName: 'USA9S',
-          isScratch: false,
-          isSandbox: false
-        })
-      })
-    );
-    const tracksSource = vi.fn().mockResolvedValue(false);
-    const orgCreateMock = vi.mocked(Org.create);
-    orgCreateMock.mockResolvedValue({ tracksSource } as unknown as Org);
-
-    await run(ConnectionService.getConnection());
-    await waitUntil(() => tracksSource.mock.calls.length > 0);
-
-    expect(orgCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({ aggregator: TEST_CONFIG_AGGREGATOR, connection: expect.anything() })
-    );
-    expect(tracksSource).toHaveBeenCalledOnce();
+  vi.spyOn(vscode.workspace.fs, 'readFile').mockImplementation(uri =>
+    coreFs.fs.promises.readFile(uri.scheme === 'memfs' ? uri.path : uri.fsPath)
+  );
+  vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+    get: (key: string) => webSettings[key],
+    update: vi.fn()
+  } as unknown as vscode.WorkspaceConfiguration);
+  await coreFs.fs.promises.mkdir('/v4-connection-fixture', { recursive: true });
+  await target('AliasA');
+  await writeJson(Global.SFDX_DIR, 'alias.json', { orgs: { AliasA: usernameA, AliasB: usernameB } });
+  for (const [username, orgId] of [
+    [usernameA, '00D000000000001'],
+    [usernameB, '00D000000000002']
+  ]) {
+    const auth = await sdkCreateAuth({
+      accessTokenOptions: {
+        instanceUrl: 'https://fixture.example',
+        accessToken: 'fixture-secret',
+        username,
+        orgId,
+        isDevHub: false,
+        namespacePrefix: '',
+        isScratch: false,
+        isSandbox: false
+      }
+    });
+    auth.update({ tracksSource: true, refreshToken: 'fixture-refresh-secret' });
+    auths.set(username, auth);
+  }
+  vi.spyOn(AuthInfo, 'create').mockImplementation((options?: AuthInfo.Options) => {
+    const auth = auths.get(options?.username ?? options?.accessTokenOptions?.username ?? usernameA);
+    if (!auth) throw new Error('Unknown fixture username');
+    return Promise.resolve(auth);
   });
+  vi.spyOn(Connection, 'create').mockImplementation(options =>
+    sdkCreateConnection({ ...options, connectionOptions: { version: '67.0' } })
+  );
+  vi.spyOn(Connection.prototype, 'request').mockImplementation(function (this: Connection) {
+    return jsonResponse(
+      Promise.resolve({ totalSize: 1, done: true, records: [{ Id: '005000000000001', Username: this.getUsername() }] })
+    );
+  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  coreFs.setFs(originalFs);
+  vi.unstubAllEnvs();
+});
 
-  it('caches the configured alias with the resolved default-org identity', async () => {
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? ALIAS : undefined));
-    getTargetOrgMock.mockReturnValue(ALIAS);
-    getUsernameFromAliasMock.mockReturnValue(Effect.succeed(Option.some(USERNAME)));
-    connectionCreateMock.mockResolvedValue(makeDesktopConn(USERNAME));
+it('shares native SDK connections and real foundational aliases/config across calls; overrides do not select an org', async () => {
+  const runtime = await start();
+  try {
+    const connections = await runtime.runPromise(
+      Effect.all([getConnection(), getConnection('AliasA'), getConnection('AliasA')], { concurrency: 'unbounded' })
+    );
+    expect(connections[0]).toBeInstanceOf(Connection);
+    expect(connections.every(connection => connection === connections[0])).toBe(true);
+    expect(AuthInfo.create).toHaveBeenCalledTimes(1);
+    expect(Connection.create).toHaveBeenCalledTimes(1);
+    await runtime.runPromise(enriched);
+    const before = await runtime.runPromise(readOrg);
+    expect(before).toMatchObject({
+      username: usernameA,
+      orgId: '00D000000000001',
+      aliases: ['AliasA'],
+      alias: 'AliasA'
+    });
+    const other = await runtime.runPromise(getConnection('AliasB'));
+    expect(other.getUsername()).toBe(usernameB);
+    expect(await runtime.runPromise(readOrg)).toEqual(before);
+    expect(
+      await runtime.runPromise(ConnectionService.use(service => service.getAuthInfoFields('AliasA')))
+    ).not.toHaveProperty('accessToken');
+    await runtime.runPromise(ConnectionService.use(service => service.invalidateCachedConnections()));
+    expect(await runtime.runPromise(getConnection('AliasA'))).not.toBe(connections[0]);
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-    const orgInfo = await run(
-      Effect.gen(function* () {
-        const ref = yield* getDefaultOrgRef();
-        yield* ConnectionService.getConnection();
-        return yield* ref.changes.pipe(
-          Stream.filter(info => info.username === USERNAME && info.orgId === '00D000000000005' && info.alias === ALIAS),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow)
+it.each([
+  ['cold', 'connection'],
+  ['cold', 'auth-fields'],
+  ['warm', 'connection'],
+  ['warm', 'auth-fields']
+] as const)('lists logs through %s native org publication with username from %s', async (state, usernameSource) => {
+  vi.stubEnv('ESBUILD_PLATFORM', 'web');
+  const runtime = ManagedRuntime.make(ApexLogServiceLayer.pipe(Layer.provideMerge(graph), Layer.provide(host)));
+  const identityRelease = Promise.withResolvers<void>();
+  const logRelease = Promise.withResolvers<void>();
+  const published = vi.fn<Parameters<OrgChanges['Service']['subscribe']>[0]>(() => Promise.resolve());
+  const completed = vi.fn();
+  const logStarted = vi.fn();
+  const record = { Id: '07L000000000001', LogLength: 1, StartTime: '2026-11-02T00:00:00.000Z', Status: 'Success' };
+  try {
+    if (state === 'warm') {
+      await runtime.runPromise(getConnection());
+      await runtime.runPromise(enriched);
+    } else expect(await runtime.runPromise(readOrg)).toEqual({});
+    if (usernameSource === 'auth-fields') vi.spyOn(Connection.prototype, 'getUsername').mockReturnValue(undefined);
+    await runtime.runPromise(OrgChanges.use(changes => changes.subscribe(published)));
+    vi.mocked(Connection.prototype.request).mockImplementation(request => {
+      const url = typeof request === 'string' ? request : request.url;
+      if (new URL(url, 'https://fixture.example').searchParams.get('q')?.includes(' FROM User '))
+        return jsonResponse(
+          identityRelease.promise.then(() => ({
+            totalSize: 1,
+            done: true,
+            records: [{ Id: '005000000000001', Username: usernameA }]
+          }))
         );
-      })
-    );
-    expect(orgInfo).toMatchObject({ username: USERNAME, alias: ALIAS, orgId: '00D000000000005' });
-  });
+      logStarted();
+      return jsonResponse(logRelease.promise.then(() => ({ totalSize: 1, done: true, records: [record] })));
+    });
+    const running = runtime.runPromiseExit(ApexLogService.use(service => service.listLogs())).then(completed);
+    await vi.waitFor(() => expect(logStarted).toHaveBeenCalledOnce());
+    await setImmediate();
+    expect(completed).not.toHaveBeenCalled();
+    if (state === 'cold')
+      expect(published.mock.calls.map(([snapshot]) => [snapshot.orgId, snapshot.username])).toContainEqual([
+        '00D000000000001',
+        undefined
+      ]);
+    identityRelease.resolve();
+    await runtime.runPromise(enriched);
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ orgId: '00D000000000001', username: usernameA });
+    expect(completed).not.toHaveBeenCalled();
+    logRelease.resolve();
+    await running;
+    expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ _tag: 'Success', value: [record] }));
+  } finally {
+    identityRelease.resolve();
+    logRelease.resolve();
+    await runtime.dispose();
+  }
+});
 
-  it('clears a cached alias when target-org is configured as the username', async () => {
-    await Effect.runPromise(
-      getDefaultOrgRef().pipe(
+it('retains the precise native functions and full authorization records behind the public V2 shape', async () => {
+  await Promise.all([...auths.values()].map(auth => auth.save()));
+  const runtime = await start();
+  try {
+    const native = await runtime.runPromise(NativeConnectionOperations);
+    const publicService = await runtime.runPromise(ConnectionService);
+    expect(native.listAllAuthorizations).toBe(publicService.listAllAuthorizations);
+    expect(native.validateAccessTokenOrPromptReauth).toBe(publicService.validateAccessTokenOrPromptReauth);
+    const records: Awaited<ReturnType<typeof AuthInfo.listAllAuthorizations>> = await runtime.runPromise(
+      native.listAllAuthorizations()
+    );
+    expect(records.find(record => record.username === usernameA)).toMatchObject({
+      orgId: '00D000000000001',
+      oauthMethod: 'web',
+      instanceUrl: 'https://fixture.example'
+    });
+    const connection = await runtime.runPromise(getConnection('AliasA'));
+    await runtime.runPromise(native.validateAccessTokenOrPromptReauth(connection));
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('preserves missing-target errors while allowing an explicit authenticated org', async () => {
+  await writeJson(Global.SF_DIR, 'config.json', {});
+  const runtime = await start();
+  try {
+    expect(await runtime.runPromise(getConnection().pipe(Effect.flip))).toMatchObject({
+      _tag: 'NoTargetOrgConfiguredError',
+      message: 'No target org configured'
+    });
+    expect(
+      await runtime.runPromise(ConnectionService.use(service => service.getAuthInfoFields()).pipe(Effect.flip))
+    ).toMatchObject({ _tag: 'GetAuthFieldsError', message: 'No target org configured' });
+    expect((await runtime.runPromise(getConnection('AliasA'))).getUsername()).toBe(usernameA);
+    expect(await runtime.runPromise(readOrg)).not.toHaveProperty('orgId');
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('deduplicates expired-token modals by username across connection invalidation', async () => {
+  const auth = auths.get(usernameA);
+  if (!auth) throw new Error('Missing fixture auth');
+  auth.update({ refreshToken: undefined });
+  vi.spyOn(Connection.prototype, 'identity').mockRejectedValue(new Error('expired'));
+  const runtime = await start();
+  try {
+    const exits = await runtime.runPromise(
+      Effect.all([getConnection(), getConnection()], { concurrency: 'unbounded', mode: 'result' })
+    );
+    expect(exits.every(exit => exit._tag === 'Failure')).toBe(true);
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(1);
+    await runtime.runPromise(ConnectionService.use(service => service.invalidateCachedConnections()));
+    expect(await runtime.runPromise(getConnection().pipe(Effect.flip))).toMatchObject({
+      _tag: 'AccessTokenExpiredError',
+      username: usernameA
+    });
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(1);
+    expect(Connection.prototype.identity).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(['empty', 'failed'])('retains the auth username when User SOQL is %s', async response => {
+  if (response === 'empty')
+    vi.mocked(Connection.prototype.request).mockImplementation(() =>
+      jsonResponse(Promise.resolve({ totalSize: 0, done: true, records: [] }))
+    );
+  else vi.mocked(Connection.prototype.request).mockRejectedValue(new Error('User query unavailable'));
+  const runtime = await start();
+  try {
+    await runtime.runPromise(getConnection());
+    const orgs = await runtime.runPromise(
+      TargetOrgRef.pipe(
         Effect.flatMap(ref =>
-          SubscriptionRef.set(ref, { username: USERNAME, alias: ALIAS, orgId: brandedOrgId('00D000000000005') })
+          SubscriptionRef.changes(ref).pipe(
+            Stream.filter(org => org.alias === 'AliasA'),
+            Stream.take(1),
+            Stream.runCollect,
+            Effect.timeout(Duration.seconds(2))
+          )
         )
       )
     );
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? USERNAME : undefined));
-    getTargetOrgMock.mockReturnValue(USERNAME);
-    connectionCreateMock.mockResolvedValue(makeDesktopConn(USERNAME));
-
-    const orgInfo = await run(
-      Effect.gen(function* () {
-        const ref = yield* getDefaultOrgRef();
-        yield* ConnectionService.getConnection();
-        return yield* ref.changes.pipe(
-          Stream.filter(info => info.orgId === '00D000000000005' && isUndefined(info.alias)),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow)
-        );
-      })
-    );
-    expect(orgInfo.alias).toBeUndefined();
-  });
-
-  it('no-arg path captures AuthInfo orgId and instanceName', async () => {
-    getPropertyValueMock.mockReturnValue('default@example.com');
-    connectionCreateMock.mockResolvedValue(makeDesktopConn('default@example.com'));
-
-    await run(ConnectionService.getConnection());
-    expect(await Effect.runPromise(getDefaultOrgRef().pipe(Effect.flatMap(SubscriptionRef.get)))).toMatchObject({
-      orgId: '00D000000000005',
-      instanceName: 'USA9S'
-    });
-  });
-
-  it('no-arg path with no configured target-org fails with NoTargetOrgConfiguredError', async () => {
-    getPropertyValueMock.mockReturnValue(undefined);
-
-    const error = await run(ConnectionService.getConnection().pipe(Effect.flip));
-
-    expect(error._tag).toBe('NoTargetOrgConfiguredError');
-  });
-
-  it('shares one User sObject query across concurrent default-org getConnection calls', async () => {
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? USERNAME : undefined));
-    const gate = Promise.withResolvers<{
-      records: { Id: string; Username: string }[];
-      totalSize: number;
-      done: boolean;
-    }>();
-    const query = vi.fn().mockReturnValue(gate.promise);
-    connectionCreateMock.mockResolvedValue(makeDesktopConn(USERNAME, { query }));
-
-    const running = run(
-      Effect.all([ConnectionService.getConnection(), ConnectionService.getConnection()], {
-        concurrency: 'unbounded'
-      })
-    );
-
-    await Effect.runPromise(
-      Effect.void.pipe(
-        Effect.repeat({
-          while: () => query.mock.calls.length === 0,
-          schedule: Schedule.intersect(Schedule.spaced(Duration.millis(10)), Schedule.recurs(200))
-        })
-      )
-    );
-    await Duration.millis(50).pipe(Effect.sleep, Effect.runPromise);
-    expect(query).toHaveBeenCalledTimes(1);
-
-    gate.resolve({ records: [{ Id: '005000000000001AAA', Username: USERNAME }], totalSize: 1, done: true });
-    await running;
-  });
-
-  it('loads the new User id when default-org username changes on the same orgId', async () => {
-    const orgId = '00D0000000000AA';
-    const userA = 'a@identity.test';
-    const userB = 'b@identity.test';
-    const userIdA = '00500000000000AAA';
-    const userIdB = '00500000000000BAA';
-    const queryA = vi.fn().mockResolvedValue(userRecord(userIdA, userA));
-    const queryB = vi.fn().mockResolvedValue(userRecord(userIdB, userB));
-
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? userA : undefined));
-    connectionCreateMock.mockResolvedValueOnce(makeDesktopConn(userA, { orgId, query: queryA }));
-
-    const first = await run(
-      Effect.gen(function* () {
-        yield* ConnectionService.getConnection();
-        return yield* defaultOrgWhen(info => info.userId === userIdA);
-      })
-    );
-    expect(first).toMatchObject({ username: userA, userId: userIdA });
-
-    await Effect.runPromise(getDefaultOrgRef().pipe(Effect.flatMap(ref => SubscriptionRef.set(ref, {}))));
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? userB : undefined));
-    connectionCreateMock.mockResolvedValueOnce(makeDesktopConn(userB, { orgId, query: queryB }));
-
-    const second = await run(
-      Effect.gen(function* () {
-        yield* ConnectionService.getConnection();
-        return yield* defaultOrgWhen(info => info.userId === userIdB);
-      })
-    );
-    expect(second).toMatchObject({ username: userB, userId: userIdB });
-  });
-
-  it('reuses cached User id after connection invalidate for the same username and orgId', async () => {
-    const orgId = '00D0000000000CC';
-    const username = 'c@identity.test';
-    const cachedUserId = '00500000000000CAA';
-    const queryFromDisk = vi.fn().mockResolvedValue(userRecord('00500000000000CZZ', username));
-    const queryCached = vi.fn().mockResolvedValue(userRecord(cachedUserId, username));
-
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? username : undefined));
-    connectionCreateMock.mockResolvedValueOnce(makeDesktopConn(username, { orgId, query: queryCached }));
-
-    const first = await run(
-      Effect.gen(function* () {
-        yield* ConnectionService.getConnection();
-        return yield* defaultOrgWhen(info => info.userId === cachedUserId);
-      })
-    );
-    expect(first.userId).toBe(cachedUserId);
-
-    await run(ConnectionService.invalidateCachedConnections());
-    await Effect.runPromise(getDefaultOrgRef().pipe(Effect.flatMap(ref => SubscriptionRef.set(ref, {}))));
-    connectionCreateMock.mockResolvedValueOnce(makeDesktopConn(username, { orgId, query: queryFromDisk }));
-
-    const second = await run(
-      Effect.gen(function* () {
-        yield* ConnectionService.getConnection();
-        return yield* defaultOrgWhen(info => info.userId !== undefined);
-      })
-    );
-    expect(second).toMatchObject({ username, userId: cachedUserId });
-    expect(queryFromDisk).not.toHaveBeenCalled();
-  });
-
-  it('does not notify TargetOrgRef subscribers when the default-org refresh changes nothing', async () => {
-    // Ref as a previous refresh left it, so this refresh computes an equivalent value (no User query, no webUserId
-    // hash). Includes the explicit `alias: undefined` every refresh writes; equivalence treats an absent key as different.
-    const complete: typeof DefaultOrgInfoSchema.Type = {
-      orgId: brandedOrgId('00D000000000005'),
-      instanceName: 'USA9S',
-      tracksSource: false,
-      isScratch: false,
-      isSandbox: false,
-      username: USERNAME,
-      alias: undefined,
-      userId: '00500000000000FAA',
-      webUserId: 'hashed-web-user-id',
-      aliases: [],
-      cliId: Schema.decodeSync(CliId)('11111111-1111-4111-8111-111111111111')
-    };
-    await Effect.runPromise(getDefaultOrgRef().pipe(Effect.flatMap(ref => SubscriptionRef.set(ref, complete))));
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? USERNAME : undefined));
-    connectionCreateMock.mockResolvedValue(makeDesktopConn(USERNAME));
-
-    const published = await run(
-      Effect.gen(function* () {
-        const ref = yield* getDefaultOrgRef();
-        // Peel off the current value so `later` only sees writes made after subscribing.
-        const [, later] = yield* ref.changes.pipe(Stream.peel(Sink.head()));
-        yield* ConnectionService.getConnection();
-        // The forked refresh reads target-org just before its final write.
-        yield* Effect.promise(() => waitUntil(() => getTargetOrgMock.mock.calls.length > 0));
-        return yield* later.pipe(Stream.interruptWhen(Effect.sleep(Duration.millis(50))), Stream.runCount);
-      }).pipe(Effect.scoped)
-    );
-
-    expect(published).toBe(0);
-  });
-
-  it('does not apply an in-flight User lookup to a different username on the same orgId', async () => {
-    const orgId = '00D0000000000EE';
-    const userA = 'd@identity.test';
-    const userB = 'e@identity.test';
-    const userIdA = '00500000000000DAA';
-    const userIdB = '00500000000000EAA';
-    const gateA = Promise.withResolvers<{ records: { Id: string; Username: string }[]; totalSize: number }>();
-    const queryA = vi.fn().mockReturnValue(gateA.promise);
-    const queryB = vi.fn().mockResolvedValue(userRecord(userIdB, userB));
-
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? userA : undefined));
-    connectionCreateMock.mockResolvedValueOnce(makeDesktopConn(userA, { orgId, query: queryA }));
-
-    const runningA = run(ConnectionService.getConnection());
-    await waitUntil(() => queryA.mock.calls.length > 0);
-
-    await Effect.runPromise(getDefaultOrgRef().pipe(Effect.flatMap(ref => SubscriptionRef.set(ref, {}))));
-    getPropertyValueMock.mockImplementation((prop: string) => (prop === TARGET_ORG_KEY ? userB : undefined));
-    connectionCreateMock.mockResolvedValueOnce(makeDesktopConn(userB, { orgId, query: queryB }));
-
-    const orgB = await run(
-      Effect.gen(function* () {
-        yield* ConnectionService.getConnection();
-        return yield* defaultOrgWhen(info => info.userId === userIdB);
-      })
-    );
-    expect(orgB).toMatchObject({ username: userB, userId: userIdB });
-
-    gateA.resolve(userRecord(userIdA, userA));
-    await runningA;
-  });
+    expect(orgs[0]).toMatchObject({ username: usernameA, orgId: '00D000000000001', aliases: ['AliasA'] });
+    expect(orgs[0].userId).toBeUndefined();
+  } finally {
+    await runtime.dispose();
+  }
 });
 
-describe('ConnectionService.getConnection (Web Console)', () => {
-  const originalPlatform = process.env.ESBUILD_PLATFORM;
-
-  afterAll(() => {
-    if (isUndefined(originalPlatform)) delete process.env.ESBUILD_PLATFORM;
-    else process.env.ESBUILD_PLATFORM = originalPlatform;
+it('reuses equal redacted web cache keys and starts one persistent auth save', async () => {
+  vi.stubEnv('ESBUILD_PLATFORM', 'web');
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const auth = auths.get(usernameA);
+  if (!auth) throw new Error('Missing fixture auth');
+  vi.spyOn(auth, 'save').mockImplementation(async () => {
+    entered.resolve();
+    await release.promise;
+    return auth;
   });
+  const runtime = await start();
+  try {
+    const first = await runtime.runPromise(getConnection('ignored'));
+    await entered.promise;
+    expect(await runtime.runPromise(getConnection('also-ignored'))).toBe(first);
+    expect(AuthInfo.create).toHaveBeenCalledTimes(1);
+    expect(auth.save).toHaveBeenCalledTimes(1);
+    release.resolve();
+  } finally {
+    release.resolve();
+    await runtime.dispose();
+  }
+});
 
-  it('snapshots session context once, forwards it, and preserves cache hits', async () => {
-    process.env.ESBUILD_PLATFORM = 'web';
-    vi.resetModules();
-
-    const { AuthInfo: WebAuthInfo, Connection: WebConnection } = await import('@salesforce/core');
-    const WebEffect = await import('effect/Effect');
-    const WebLayer = await import('effect/Layer');
-    const Redacted = await import('effect/Redacted');
-    const { AliasService: WebAliasService } = await import('../../../src/core/alias.js');
-    const { ConfigService: WebConfigService } = await import('../../../src/core/configService.js');
-    const { ConnectionService: WebConnectionService } = await import('../../../src/core/connectionService.js');
-    const { SettingsService: WebSettingsService } = await import('../../../src/vscode/settingsService.js');
-    const accessToken = 'web-console-token';
-    let sessionContext: Partial<WebSessionContext> = {
-      username: 'user@example.com',
-      orgId: '00D000000000001',
-      userId: '005000000000001',
-      instanceName: 'utf8',
-      orgEdition: 'Enterprise Edition',
-      namespacePrefix: '',
-      isDevHub: true,
-      isScratch: false,
-      isSandbox: true
-    };
-    const getSessionContext = vi.fn(() => WebEffect.succeed(sessionContext));
-    const authInfo = { getFields: () => ({}), save: vi.fn().mockResolvedValue(undefined) } as unknown as AuthInfo;
-    const connection = makeConn({ isAccessTokenFlow: false });
-    vi.mocked(WebAuthInfo.create).mockResolvedValue(authInfo);
-    vi.mocked(WebConnection.create).mockResolvedValue(connection);
-    const dependencies = WebLayer.mergeAll(
-      WebLayer.succeed(WebAliasService, WebAliasService.make({} as never)),
-      WebLayer.succeed(WebConfigService, WebConfigService.make({} as never)),
-      WebLayer.succeed(
-        WebSettingsService,
-        WebSettingsService.make({
-          getInstanceUrl: () => WebEffect.succeed(INSTANCE_URL),
-          getAccessToken: () => WebEffect.succeed(Redacted.make(accessToken)),
-          getApiVersion: () => WebEffect.succeed('67.0'),
-          getSessionContext
-        } as never)
+it('disposes the owning runtime once and reports its native finalizer failure', async () => {
+  const defect = new Error('runtime finalizer failed');
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const cleanup = vi.fn<() => void>();
+  const layer = Layer.effectDiscard(
+    Effect.addFinalizer(() =>
+      Effect.promise(() => {
+        entered.resolve();
+        return release.promise;
+      }).pipe(
+        Effect.tap(() => Effect.sync(cleanup)),
+        Effect.andThen(Effect.die(defect))
       )
-    );
-    const layer = WebLayer.provide(WebConnectionService.DefaultWithoutDependencies, dependencies);
+    )
+  );
+  const owner = await createConnectionRuntime(Layer.mergeAll(graph, layer), text =>
+    text.replaceAll('fixture-secret', '<redacted>')
+  );
+  const signal = new AbortController().signal;
+  expect((await owner.host.getConnection('AliasA', signal))._tag).toBe('Success');
+  const first = owner.dispose();
+  await entered.promise;
+  expect((await owner.host.getConnection('AliasA', signal))._tag).toBe('Failure');
+  release.resolve();
+  const exit = await first;
+  await owner.dispose();
+  expect(cleanup).toHaveBeenCalledTimes(1);
+  expect(
+    exit._tag === 'Failure' && exit.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)
+  ).toBe(true);
+});
 
-    const { first, cached, afterContextChange } = await WebEffect.runPromise(
-      WebEffect.gen(function* () {
-        const firstConnection = yield* WebConnectionService.getConnection('ignored');
-        const cachedConnection = yield* WebConnectionService.getConnection('ignored');
-        sessionContext = {};
-        const connectionAfterContextChange = yield* WebConnectionService.getConnection();
-        return { first: firstConnection, cached: cachedConnection, afterContextChange: connectionAfterContextChange };
-      }).pipe(WebEffect.provide(layer))
-    );
+it('rolls back the acquired real graph when later startup fails', async () => {
+  const defect = new Error('startup failed');
+  const cleanup = vi.fn<() => void>();
+  const failed = Layer.effectDiscard(
+    OrgChanges.pipe(
+      Effect.flatMap(() => Effect.addFinalizer(() => Effect.sync(cleanup)).pipe(Effect.andThen(Effect.die(defect))))
+    )
+  ).pipe(Layer.provideMerge(graph));
+  await expect(createConnectionRuntime(failed, text => text)).rejects.toBeDefined();
+  expect(cleanup).toHaveBeenCalledTimes(1);
+});
 
-    expect(WebAuthInfo.create).toHaveBeenCalledWith({
-      accessTokenOptions: {
-        accessToken,
-        loginUrl: INSTANCE_URL,
-        instanceUrl: INSTANCE_URL,
-        isDevHub: true,
-        isScratch: false,
-        isSandbox: true,
-        username: 'user@example.com',
-        orgId: '00D000000000001',
-        userId: '005000000000001',
-        instanceName: 'utf8',
-        orgEdition: 'Enterprise Edition',
-        namespacePrefix: ''
+it('preserves desktop success TTL, immediately retries failures and marks only the actual concurrent miss', async () => {
+  const spans: Tracer.Span[] = [];
+  const tracer = Tracer.make({
+    span: options => {
+      const span = Tracer.nativeTracer.span(options);
+      spans.push(span);
+      return span;
+    }
+  });
+  vi.mocked(AuthInfo.create).mockRejectedValueOnce(new Error('temporary auth read failure'));
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const service = yield* ConnectionService;
+      expect((yield* service.getConnection('AliasA').pipe(Effect.flip))._tag).toBe('FailedToCreateAuthInfoError');
+      const values = yield* Effect.all(
+        [service.getConnection('AliasA'), service.getConnection('AliasA'), service.getConnection('AliasA')],
+        { concurrency: 'unbounded' }
+      );
+      expect(values.every(value => value === values[0])).toBe(true);
+      yield* TestClock.adjust(Duration.minutes(29));
+      expect(yield* service.getConnection('AliasA')).toBe(values[0]);
+      yield* TestClock.adjust(Duration.minutes(1));
+      expect(yield* service.getConnection('AliasA')).not.toBe(values[0]);
+      expect(AuthInfo.create).toHaveBeenCalledTimes(3);
+    }).pipe(Effect.provide(graph), Effect.provide(TestClock.layer()), Effect.withTracer(tracer))
+  );
+  const labels = spans
+    .map(span => Object.fromEntries(span.attributes))
+    .filter(attributes => attributes.connectionCache);
+  expect(labels.filter(attributes => attributes.connectionCache === 'miss')).toHaveLength(2);
+  expect(labels.filter(attributes => attributes.connectionCache === 'hit')).toHaveLength(3);
+});
+
+it('keeps web cache credentials out of tracing and rebuilds for a changed session token', async () => {
+  vi.stubEnv('ESBUILD_PLATFORM', 'web');
+  const auth = auths.get(usernameA);
+  if (!auth) throw new Error('Missing fixture auth');
+  vi.spyOn(auth, 'save').mockResolvedValue(auth);
+  const spans: Tracer.Span[] = [];
+  const tracer = Tracer.make({
+    span: options => {
+      const span = Tracer.nativeTracer.span(options);
+      spans.push(span);
+      return span;
+    }
+  });
+  const runtime = await start();
+  try {
+    const first = await runtime.runPromise(getConnection('ignored').pipe(Effect.withTracer(tracer)));
+    expect(await runtime.runPromise(getConnection('ignored-again').pipe(Effect.withTracer(tracer)))).toBe(first);
+    webSettings.accessToken = 'new-fixture-secret';
+    expect(await runtime.runPromise(getConnection('ignored').pipe(Effect.withTracer(tracer)))).not.toBe(first);
+    expect(AuthInfo.create).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(spans.map(span => Object.fromEntries(span.attributes)))).not.toMatch(
+      /fixture-secret|fixture-refresh-secret/
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('preserves the configured alias for login and invalidates both reauth and connection caches', async () => {
+  const auth = auths.get(usernameA);
+  if (!auth) throw new Error('Missing fixture auth');
+  auth.update({ refreshToken: undefined });
+  vi.spyOn(Connection.prototype, 'identity')
+    .mockRejectedValueOnce(new Error('expired'))
+    .mockResolvedValue({ id: 'fixture' } as never);
+  vi.mocked(vscode.window.showErrorMessage).mockResolvedValue('Login' as never);
+  const runtime = await start();
+  try {
+    expect((await runtime.runPromise(getConnection().pipe(Effect.flip)))._tag).toBe('AccessTokenExpiredError');
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+      'sf.org.login.web',
+      'https://fixture.example',
+      'AliasA'
+    );
+    expect(await runtime.runPromise(getConnection('AliasA'))).toBeInstanceOf(Connection);
+    expect(Connection.prototype.identity).toHaveBeenCalledTimes(2);
+    expect(Connection.create).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('honors cancellation of a consumer-owned V2 call without disposing the shared owner', async () => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  vi.mocked(AuthInfo.create).mockImplementation(async () => {
+    entered.resolve();
+    await release.promise;
+    const auth = auths.get(usernameA);
+    if (!auth) throw new Error('Missing fixture auth');
+    return auth;
+  });
+  const owner = await createConnectionRuntime(graph, text => text);
+  const service = Context.get(owner.v2.services.prebuiltServicesDependencies, ConnectionService);
+  const controller = new AbortController();
+  try {
+    const operation = Effect.runPromiseExit(service.getConnection('AliasA'), { signal: controller.signal });
+    await entered.promise;
+    controller.abort();
+    const exit = await operation;
+    expect(Exit.isFailure(exit) && exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
+    release.resolve();
+    expect((await owner.host.getConnection('AliasA', new AbortController().signal))._tag).toBe('Success');
+  } finally {
+    release.resolve();
+    await owner.dispose();
+  }
+});
+
+it('refreshes aliases from disk while preserving the primary alias until it is removed', async () => {
+  const layer = ConnectionWatcherLayer.pipe(Layer.provideMerge(graph), Layer.orDie);
+  const runtime = await start(layer);
+  const added = Promise.withResolvers<void>();
+  const removed = Promise.withResolvers<void>();
+  try {
+    await runtime.runPromise(getConnection());
+    await runtime.runPromise(enriched);
+    const changes = await runtime.runPromise(OrgChanges);
+    const subscription = await runtime.runPromise(
+      changes.subscribe(org => {
+        if (org.aliases?.length === 2 && org.aliases.includes('NewAlias')) added.resolve();
+        if (org.aliases?.length === 1 && org.aliases[0] === 'NewAlias') removed.resolve();
+        return Promise.resolve();
+      })
+    );
+    await writeJson(Global.SFDX_DIR, 'alias.json', { orgs: { NewAlias: usernameA, AliasA: usernameA } });
+    await added.promise;
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ username: usernameA, aliases: ['AliasA', 'NewAlias'] });
+    await writeJson(Global.SFDX_DIR, 'alias.json', { orgs: { NewAlias: usernameA } });
+    await removed.promise;
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ username: usernameA, aliases: ['NewAlias'] });
+    await runtime.runPromise(subscription.stop);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('closes the native connection watchers when their owning graph is disposed', async () => {
+  const close = vi.fn<() => void>();
+  const registered = Promise.withResolvers<void>();
+  const handles: NodeFs.FSWatcher[] = [];
+  const watch = coreFs.fs.watch as (path: NodeFs.PathLike, listener: NodeFs.WatchListener<string>) => NodeFs.FSWatcher;
+  const watchHost = Layer.succeed(HostFileSystem, {
+    get: () => ({
+      watch: (path, listener) => {
+        const handle = watch(path, listener);
+        const originalClose = handle.close.bind(handle);
+        vi.spyOn(handle, 'close').mockImplementation(() => {
+          originalClose();
+          close();
+        });
+        handles.push(handle);
+        if (handles.length === 2) registered.resolve();
+        return handle;
       }
-    });
-    expect(WebAuthInfo.create).toHaveBeenCalledTimes(1);
-    expect(first).toBe(connection);
-    expect(cached).toBe(connection);
-    expect(getSessionContext).toHaveBeenCalledTimes(1);
-    expect(afterContextChange).toBe(connection);
+    })
   });
+  const runtime = await start(
+    ConnectionWatcherLayer.pipe(Layer.provideMerge(graph.pipe(Layer.provide(watchHost))), Layer.orDie)
+  );
+  await registered.promise;
+  await runtime.dispose();
+  expect(close).toHaveBeenCalledTimes(2);
+});
 
-  it('omits session identity options when the context is empty', async () => {
-    process.env.ESBUILD_PLATFORM = 'web';
-    vi.resetModules();
+it('keeps reauth success for one minute and failure for thirty minutes using the real V4 clock', async () => {
+  const auth = auths.get(usernameA);
+  if (!auth) throw new Error('Missing fixture auth');
+  auth.update({ refreshToken: undefined });
+  const identity = vi.spyOn(Connection.prototype, 'identity').mockResolvedValue({ id: 'fixture' } as never);
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const service = yield* ConnectionService;
+      yield* service.getConnection('AliasA');
+      yield* TestClock.adjust(Duration.seconds(59));
+      yield* service.getConnection('AliasA');
+      expect(identity).toHaveBeenCalledTimes(1);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* service.getConnection('AliasA');
+      expect(identity).toHaveBeenCalledTimes(2);
+      identity.mockRejectedValue(new Error('expired'));
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* service.getConnection('AliasA').pipe(Effect.flip);
+      expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(1);
+      yield* TestClock.adjust(Duration.minutes(29));
+      yield* service.getConnection('AliasA').pipe(Effect.flip);
+      expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(1);
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* service.getConnection('AliasA').pipe(Effect.flip);
+      expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(2);
+    }).pipe(Effect.provide(graph), Effect.provide(TestClock.layer()))
+  );
+});
 
-    const { AuthInfo: WebAuthInfo, Connection: WebConnection } = await import('@salesforce/core');
-    const WebEffect = await import('effect/Effect');
-    const WebLayer = await import('effect/Layer');
-    const Redacted = await import('effect/Redacted');
-    const { AliasService: WebAliasService } = await import('../../../src/core/alias.js');
-    const { ConfigService: WebConfigService } = await import('../../../src/core/configService.js');
-    const { ConnectionService: WebConnectionService } = await import('../../../src/core/connectionService.js');
-    const { SettingsService: WebSettingsService } = await import('../../../src/vscode/settingsService.js');
-    const accessToken = 'web-console-token';
-    const authInfo = { getFields: () => ({}), save: vi.fn().mockResolvedValue(undefined) } as unknown as AuthInfo;
-    const connection = makeConn({ isAccessTokenFlow: false });
-    vi.mocked(WebAuthInfo.create).mockResolvedValue(authInfo);
-    vi.mocked(WebConnection.create).mockResolvedValue(connection);
-    const dependencies = WebLayer.mergeAll(
-      WebLayer.succeed(WebAliasService, WebAliasService.make({} as never)),
-      WebLayer.succeed(WebConfigService, WebConfigService.make({} as never)),
-      WebLayer.succeed(
-        WebSettingsService,
-        WebSettingsService.make({
-          getInstanceUrl: () => WebEffect.succeed(INSTANCE_URL),
-          getAccessToken: () => WebEffect.succeed(Redacted.make(accessToken)),
-          getApiVersion: () => WebEffect.succeed('67.0'),
-          getSessionContext: () => WebEffect.succeed({ isDevHub: false, isScratch: false, isSandbox: false })
-        } as never)
+it('drops late enrichment when the default org ID has changed', async () => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  const tracer = Tracer.make({
+    span: options => {
+      const span = Tracer.nativeTracer.span(options);
+      const end = span.end.bind(span);
+      span.end = (time, exit) => {
+        end(time, exit);
+        if (span.name === 'maybeUpdateDefaultOrgRef') finished.resolve();
+      };
+      return span;
+    }
+  });
+  vi.mocked(Connection.prototype.request).mockImplementation(function (this: Connection) {
+    const username = this.getUsername();
+    return jsonResponse(
+      (async () => {
+        if (username === usernameB) {
+          entered.resolve();
+          await release.promise;
+        }
+        return { totalSize: 1, done: true, records: [{ Id: '005000000000001', Username: username }] };
+      })()
+    );
+  });
+  const runtime = await start();
+  try {
+    await runtime.runPromise(getConnection());
+    await runtime.runPromise(enriched);
+    await target('AliasB');
+    await runtime.runPromise(getConnection().pipe(Effect.withTracer(tracer)));
+    await entered.promise;
+    await target('AliasA');
+    await runtime.runPromise(getConnection());
+    await runtime.runPromise(enriched);
+    release.resolve();
+    await finished.promise;
+    expect(await runtime.runPromise(readOrg)).toMatchObject({
+      username: usernameA,
+      orgId: '00D000000000001',
+      aliases: ['AliasA']
+    });
+  } finally {
+    release.resolve();
+    await runtime.dispose();
+  }
+});
+
+it('redacts formatted V4 owner and V2 prebuilt-layer messages, causes and annotations', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.mocked(Connection.prototype.request).mockRejectedValue(new Error('Bearer fixture-secret'));
+  const owner = await createConnectionRuntime(graph, text => text.replaceAll('fixture-secret', '<redacted>'));
+  const ref = Context.get(owner.v2.services.prebuiltServicesDependencies, TargetOrgRef);
+  try {
+    await Effect.runPromise(
+      SubscriptionRef.set(ref, { cliId: Schema.decodeUnknownSync(CliId)('00000000-0000-4000-8000-000000000001') })
+    );
+    await Effect.runPromise(
+      Effect.logError('fixture-secret', Cause.die(new Error('fixture-secret'))).pipe(
+        Effect.annotateLogs({ credential: 'fixture-secret' }),
+        Effect.provide(owner.v2.services.prebuiltServicesLayer)
       )
     );
-    const layer = WebLayer.provide(WebConnectionService.DefaultWithoutDependencies, dependencies);
-
-    const connectionFromService = await WebEffect.runPromise(
-      WebConnectionService.getConnection().pipe(WebEffect.provide(layer))
+    expect((await owner.host.getConnection(undefined, new AbortController().signal))._tag).toBe('Success');
+    await Effect.runPromise(
+      SubscriptionRef.changes(ref).pipe(
+        Stream.filter(org => org.alias === 'AliasA'),
+        Stream.take(1),
+        Stream.runCollect
+      )
     );
+    expect(log.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(log.mock.calls)).not.toContain('fixture-secret');
+    expect(JSON.stringify(log.mock.calls)).toContain('<redacted>');
+  } finally {
+    await owner.dispose();
+  }
+});
 
-    expect(WebAuthInfo.create).toHaveBeenCalledWith({
-      accessTokenOptions: {
-        accessToken,
-        loginUrl: INSTANCE_URL,
-        instanceUrl: INSTANCE_URL,
+it('shares the cached connection across parallel same-org acquisitions without changing org identity', async () => {
+  const runtime = await start();
+  try {
+    const connection = await runtime.runPromise(getConnection());
+    await runtime.runPromise(enriched);
+    const changes = await runtime.runPromise(OrgChanges);
+    const captured = await runtime.runPromise(changes.snapshot);
+    const orgId = captured.orgId;
+    if (!orgId) throw new Error('Missing fixture org');
+    const connections = await runtime.runPromise(
+      Effect.all(
+        [
+          getConnection(),
+          ConnectionService.use(service => service.getConnectionForOrg(orgId)),
+          ConnectionService.use(service => service.getConnectionForOrg(orgId))
+        ],
+        { concurrency: 'unbounded' }
+      )
+    );
+    expect(connections.every(value => value === connection)).toBe(true);
+    expect(await runtime.runPromise(changes.snapshot)).toEqual(captured);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('uses the real query reader and lazily follows the captured SDK connection pagination', async () => {
+  const response = installQueryResponses();
+  const runtime = await startQuery();
+  try {
+    const result = await runtime.runPromise(queryRecords);
+    expect(result.totalSize).toBe(3);
+    expect(response.requests).toHaveLength(1);
+    expect(await runtime.runPromise(Stream.runCollect(result.records))).toEqual([
+      { Name: 'First' },
+      { Name: 'Second' },
+      { Name: 'Third' }
+    ]);
+    expect(response.requests).toHaveLength(2);
+  } finally {
+    response.nextRelease.resolve();
+    await runtime.dispose();
+  }
+});
+
+it('continues reading the captured connection after the configured default org changes', async () => {
+  const response = installQueryResponses();
+  const runtime = await startQuery();
+  try {
+    const result = await runtime.runPromise(queryRecords);
+    await target('AliasB');
+    await runtime.runPromise(getConnection());
+    expect(await runtime.runPromise(Stream.runCollect(result.records))).toEqual([
+      { Name: 'First' },
+      { Name: 'Second' },
+      { Name: 'Third' }
+    ]);
+    expect(response.requests).toHaveLength(2);
+  } finally {
+    response.nextRelease.resolve();
+    await runtime.dispose();
+  }
+});
+
+it('accepts a record schema without adding caller services and replays lazy pages', async () => {
+  const response = installQueryResponses();
+  const runtime = await startQuery();
+  const program = QueryService.use(service => service.query({ soql: 'SELECT Name FROM Account' }, AccountRecord));
+  expectTypeOf<Effect.Services<typeof program>>().toEqualTypeOf<QueryService>();
+  try {
+    const result = await runtime.runPromise(program);
+    expectTypeOf<Stream.Services<typeof result.records>>().toEqualTypeOf<never>();
+    expect(response.requests).toHaveLength(1);
+    expect(await runtime.runPromise(result.records.pipe(Stream.take(1), Stream.runCollect))).toEqual([
+      { Name: 'First' }
+    ]);
+    expect(response.requests).toHaveLength(1);
+    for (const count of [2, 3]) {
+      expect(await runtime.runPromise(result.records.pipe(Stream.runCollect))).toEqual([
+        { Name: 'First' },
+        { Name: 'Second' },
+        { Name: 'Third' }
+      ]);
+      expect(response.requests).toHaveLength(count);
+    }
+  } finally {
+    response.nextRelease.resolve();
+    await runtime.dispose();
+  }
+});
+
+it('retains available auth identity when optional SDK fields are explicitly undefined', () => {
+  const fields = authFieldsFrom({
+    orgId: '00D000000000001',
+    username: usernameA,
+    tracksSource: undefined,
+    instanceName: undefined,
+    isScratch: undefined
+  });
+  expect(Option.isSome(fields)).toBe(true);
+  if (Option.isSome(fields)) {
+    expect(Option.getOrUndefined(fields.value.orgId)).toBe('00D000000000001');
+    expect(Option.isNone(fields.value.tracksSource)).toBe(true);
+    expect(Schema.encodeSync(AuthFields)(fields.value)).toEqual({ orgId: '00D000000000001', username: usernameA });
+  }
+});
+
+it('retains connection, reauth, identity and dev-hub spans while memoizing dev-hub auth', async () => {
+  const auth = auths.get(usernameA);
+  if (!auth) throw new Error('Missing fixture auth');
+  auth.update({ devHubUsername: usernameB, refreshToken: undefined });
+  vi.spyOn(Connection.prototype, 'identity').mockResolvedValue({ id: 'fixture' } as never);
+  const spans: Tracer.Span[] = [];
+  const tracer = Tracer.make({
+    span: options => {
+      const span = Tracer.nativeTracer.span(options);
+      spans.push(span);
+      return span;
+    }
+  });
+  const runtime = await start();
+  try {
+    await runtime.runPromise(getConnection().pipe(Effect.withTracer(tracer)));
+    await runtime.runPromise(enriched);
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ devHubOrgId: '00D000000000002' });
+    await runtime.runPromise(getConnection().pipe(Effect.withTracer(tracer)));
+    expect(
+      vi
+        .mocked(AuthInfo.create)
+        .mock.calls.filter(([options]) => options && 'username' in options && options.username === usernameB)
+    ).toHaveLength(1);
+    expect(spans.filter(span => span.name === 'getDevHubId')).toHaveLength(1);
+    for (const name of [
+      'ConnectionService.connectionCache.get',
+      'ConnectionService.runReauthLookup',
+      'getUserFromUserSobject'
+    ]) {
+      expect(spans.some(span => span.name === name)).toBe(true);
+    }
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(['accessToken', 'instanceUrl', 'apiVersion'])(
+  'refreshes default-org state on %s settings changes without a caller requesting a connection',
+  async key => {
+    vi.stubEnv('ESBUILD_PLATFORM', 'web');
+    auths.forEach(auth => {
+      vi.spyOn(auth, 'save').mockResolvedValue(auth);
+    });
+    const runtime = await start(ConnectionWatcherLayer.pipe(Layer.provideMerge(graph), Layer.orDie));
+    try {
+      await runtime.runPromise(getConnection());
+      await runtime.runPromise(enriched);
+      webSettings.accessToken = 'new-fixture-secret';
+      webSettings.sessionContext = {
+        username: usernameB,
+        orgId: '00D000000000002',
+        userId: '005000000000002',
+        namespacePrefix: '',
         isDevHub: false,
         isScratch: false,
         isSandbox: false
-      }
-    });
-    expect(WebAuthInfo.create).toHaveBeenCalledTimes(1);
-    expect(connectionFromService).toBe(connection);
-  });
-});
+      };
+      await runtime.runPromise(
+        SettingsChangePubSub.use(events =>
+          PubSub.publish(events, {
+            affectsConfiguration: section => section === `salesforce-web-console.${key}`
+          })
+        )
+      );
+      const changed = await runtime.runPromise(
+        TargetOrgRef.pipe(
+          Effect.flatMap(ref =>
+            SubscriptionRef.changes(ref).pipe(
+              Stream.filter(org => org.username === usernameB),
+              Stream.take(1),
+              Stream.runCollect,
+              Effect.timeout(Duration.seconds(2))
+            )
+          )
+        )
+      );
+      expect(changed[0]).toMatchObject({ username: usernameB, orgId: '00D000000000002' });
+      expect(Connection.create).toHaveBeenCalledTimes(2);
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);

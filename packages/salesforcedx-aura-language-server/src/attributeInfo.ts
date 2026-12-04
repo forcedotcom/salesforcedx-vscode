@@ -8,6 +8,7 @@ import { identity } from 'effect/Function';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as SchemaGetter from 'effect/SchemaGetter';
 
 const PositionSchema = Schema.Struct({ line: Schema.Number, character: Schema.Number });
 const LocationSchema = Schema.Struct({
@@ -24,10 +25,14 @@ export const AttributeInfoSchema = Schema.Struct({
 
 export type AttributeInfo = Schema.Schema.Type<typeof AttributeInfoSchema>;
 
-const optionalAttributeTextSchema = Schema.optionalToOptional(Schema.NullishOr(Schema.String), Schema.NonEmptyString, {
-  decode: Option.filter(Schema.is(Schema.NonEmptyString)),
-  encode: identity
-});
+const optionalAttributeTextSchema = Schema.String.pipe(
+  Schema.NullishOr,
+  Schema.optional,
+  Schema.decodeTo(Schema.NonEmptyString.pipe(Schema.optional), {
+    decode: SchemaGetter.transformOptional(value => value.pipe(Option.filter(Schema.is(Schema.NonEmptyString)))),
+    encode: SchemaGetter.transformOptional(identity)
+  })
+);
 
 const AttributeInfoInputSchema = Schema.Struct({
   ...AttributeInfoSchema.fields,
@@ -49,7 +54,7 @@ const TagInfoSchema = Schema.Struct({
   name: Schema.NonEmptyString,
   namespace: Schema.String,
   file: Schema.optional(Schema.String),
-  type: Schema.Literal('STANDARD', 'SYSTEM', 'CUSTOM'),
+  type: Schema.Literals(['STANDARD', 'SYSTEM', 'CUSTOM']),
   lwc: Schema.Literal(false),
   attributes: Schema.Array(AttributeInfoSchema),
   documentation: Schema.optional(Schema.NonEmptyString)

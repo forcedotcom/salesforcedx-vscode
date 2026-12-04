@@ -34,14 +34,14 @@ describe('complete catalog input regression guard', () => {
   });
   it('accounts for every independently audited key, type and metadata fingerprint', () => {
     const audit = Schema.decodeUnknownSync(
-      Schema.Record({
-        key: Schema.String,
-        value: Schema.Struct({
+      Schema.Record(
+        Schema.String,
+        Schema.Struct({
           reasons: Schema.Array(Schema.String),
-          attributes: Schema.Array(Schema.Tuple(Schema.String, Schema.String, Schema.String)),
-          evidence: Schema.Record({ key: Schema.String, value: Schema.Unknown })
+          attributes: Schema.Array(Schema.Tuple([Schema.String, Schema.String, Schema.String])),
+          evidence: Schema.Record(Schema.String, Schema.Unknown)
         })
-      })
+      )
     )(auditJson);
     const source = new Map<string, CatalogAttribute>(
       [...Object.entries(standard), ...Object.entries(system)].flatMap(([tag, metadata]) =>

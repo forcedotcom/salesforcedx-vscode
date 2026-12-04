@@ -18,13 +18,14 @@ const init: ts.server.PluginModuleFactory = ({ typescript }) => {
     create: info =>
       Effect.runSync(
         Effect.gen(function* () {
+          const runSync = Effect.runSyncWith(yield* Effect.context<never>());
           const scope = yield* Scope.make();
-          const auraVirtualFiles = yield* attachAuraVirtualFiles(typescript, info).pipe(Scope.extend(scope));
+          const auraVirtualFiles = yield* attachAuraVirtualFiles(typescript, info).pipe(Scope.provide(scope));
           yield* Ref.update(projects, current => [...current, auraVirtualFiles]);
           return {
             ...createLanguageService(auraVirtualFiles, typescript),
             dispose: () => {
-              Effect.runSync(
+              runSync(
                 Ref.update(projects, current => current.filter(project => project !== auraVirtualFiles)).pipe(
                   Effect.andThen(Scope.close(scope, Exit.void))
                 )

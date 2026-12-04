@@ -6,7 +6,7 @@
  */
 import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
-import * as LogLevel from 'effect/LogLevel';
+import type * as LogLevel from 'effect/LogLevel';
 import * as vscode from 'vscode';
 import { SALESFORCE_DX_SECTION } from '../constants';
 
@@ -16,6 +16,10 @@ import { SALESFORCE_DX_SECTION } from '../constants';
  */
 export const getLocalTracesEnabled = (): boolean =>
   getOptionalBooleanConfiguration(SALESFORCE_DX_SECTION)('enableLocalTraces');
+
+/** Unlike OTLPTraceExporter, the Effect logger requires the complete logs URL. */
+export const getLocalLogsEndpoint = (): string =>
+  `${Config.String('OTEL_EXPORTER_OTLP_ENDPOINT').pipe(Config.withDefault('http://localhost:4318'), Effect.runSync)}/v1/logs`;
 
 /** export spans/traces to console (browser or nodejs) */
 export const getConsoleTracesEnabled = (): boolean =>
@@ -27,7 +31,7 @@ export const getFileTracesEnabled = (): boolean =>
 
 /** Resolve the minimum Effect log level from the VS Code setting, falling back to SF_LOG_LEVEL env var. */
 export const getLogLevel = (): LogLevel.LogLevel => {
-  const sfLogLevel = Config.string('SF_LOG_LEVEL').pipe(Config.withDefault('error'), Effect.runSync);
+  const sfLogLevel = Config.String('SF_LOG_LEVEL').pipe(Config.withDefault('error'), Effect.runSync);
   const fallback = sfLogLevel === 'fatal' ? 'error' : sfLogLevel;
   const raw = getOptionalStringConfiguration(SALESFORCE_DX_SECTION)('logLevel') ?? fallback;
   return mapSfLogLevel(raw);
@@ -36,19 +40,19 @@ export const getLogLevel = (): LogLevel.LogLevel => {
 const mapSfLogLevel = (level: string): LogLevel.LogLevel => {
   switch (level.toLowerCase()) {
     case 'trace':
-      return LogLevel.Trace;
+      return 'Trace';
     case 'debug':
-      return LogLevel.Debug;
+      return 'Debug';
     case 'info':
-      return LogLevel.Info;
+      return 'Info';
     case 'warn':
     case 'warning':
-      return LogLevel.Warning;
+      return 'Warn';
     case 'error':
     case 'fatal':
-      return LogLevel.Error;
+      return 'Error';
     default:
-      return LogLevel.Info;
+      return 'Info';
   }
 };
 

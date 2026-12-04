@@ -16,7 +16,7 @@ describe('Aura attribute ingestion and markdown', () => {
 
   it.each([undefined, '', null])('normalizes absent text %j without JSON placeholders', text => {
     const attribute = decodeAttributeInfo({ name: 'value', type: text, documentation: text });
-    expect(Schema.encodeSync(Schema.parseJson(AttributeInfoSchema))(attribute)).toBe('{"name":"value"}');
+    expect(Schema.encodeSync(Schema.fromJsonString(AttributeInfoSchema))(attribute)).toBe('{"name":"value"}');
     expect(Schema.is(AttributeInfoSchema)(attribute)).toBe(true);
     expect(attributeMarkdown(attribute)).toBe('* **value**');
   });

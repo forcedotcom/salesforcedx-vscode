@@ -21,6 +21,7 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
   typescript: typeof ts,
   info: ts.server.PluginCreateInfo
 ) {
+  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   const host = info.languageServiceHost;
   const project = info.project;
   const service = info.languageService;
@@ -47,12 +48,12 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
     // Project.fileExists can report an empty, closed ScriptInfo created by a failed
     // native read. Only the real server filesystem or an open buffer takes priority.
     if (
-      !includeVirtualFiles.pipe(Ref.get, Effect.runSync) ||
+      !Ref.getUnsafe(includeVirtualFiles) ||
       info.serverHost.fileExists(file) ||
       project.projectService.getScriptInfo(file)?.isScriptOpen() === true
     )
       return undefined;
-    const settings = config.pipe(Ref.get, Effect.runSync);
+    const settings = Ref.getUnsafe(config);
     if (Option.isNone(settings) || !settings.value.enable) return undefined;
     const name = canonicalFileName(file);
     const eligible =
@@ -157,7 +158,9 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
         return isUndefined(declarationFile) ? entries : [...entries, declarationFile];
       }
     });
-    yield* Ref.update(knownVirtualFileNames, names => names.pipe(HashSet.union(next.map(entry => entry.fileName))));
+    yield* Ref.update(knownVirtualFileNames, names =>
+      names.pipe(HashSet.union(HashSet.fromIterable(next.map(entry => entry.fileName))))
+    );
     // tsserver can collect detached generated ScriptInfos after a close/reopen.
     // The language-service cache is not proof that registration still exists.
     next
@@ -183,12 +186,12 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
     markDirty();
     return next;
   });
-  const current = () => virtualFiles.pipe(Ref.get, Effect.runSync);
+  const current = () => Ref.getUnsafe(virtualFiles);
   const find = (file: string) => current().find(entry => entry.fileName === file);
-  const owns = (file: string) => knownVirtualFileNames.pipe(Ref.get, Effect.runSync, HashSet.has(file));
+  const owns = (file: string) => HashSet.has(Ref.getUnsafe(knownVirtualFileNames), file);
   host.getScriptFileNames = () => [
     ...original.getScriptFileNames(),
-    ...(includeVirtualFiles.pipe(Ref.get, Effect.runSync) ? Effect.runSync(sync()).map(entry => entry.fileName) : [])
+    ...(Ref.getUnsafe(includeVirtualFiles) ? runSync(sync()).map(entry => entry.fileName) : [])
   ];
   host.getScriptSnapshot = file => {
     const entry = find(file);
@@ -199,8 +202,8 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
   };
   host.getScriptVersion = file => {
     const entry = find(file);
-    if (!isUndefined(entry)) return `${entry.version}:${revision.pipe(Ref.get, Effect.runSync)}`;
-    return owns(file) ? `removed:${revision.pipe(Ref.get, Effect.runSync)}` : original.getScriptVersion(file);
+    if (!isUndefined(entry)) return `${entry.version}:${Ref.getUnsafe(revision)}`;
+    return owns(file) ? `removed:${Ref.getUnsafe(revision)}` : original.getScriptVersion(file);
   };
   host.getScriptKind = file =>
     owns(file)
@@ -209,8 +212,8 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
         : typescript.ScriptKind.JS
       : (original.getScriptKind?.(file) ?? typescript.ScriptKind.Unknown);
   host.getProjectVersion = () => {
-    Effect.runSync(sync());
-    return `${original.getProjectVersion?.() ?? ''}:aura:${revision.pipe(Ref.get, Effect.runSync)}:${includeVirtualFiles.pipe(Ref.get, Effect.runSync)}`;
+    runSync(sync());
+    return `${original.getProjectVersion?.() ?? ''}:aura:${Ref.getUnsafe(revision)}:${Ref.getUnsafe(includeVirtualFiles)}`;
   };
   host.fileExists = file => (owns(file) ? Boolean(find(file)) : original.fileExists(file));
   host.readFile = file => (owns(file) ? find(file)?.text : original.readFile(file));
@@ -274,8 +277,8 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
       })
     ),
     configure: (value: unknown) => Ref.set(config, decodeConfig(value)).pipe(Effect.tap(() => Effect.sync(markDirty))),
-    version: () => String(revision.pipe(Ref.get, Effect.runSync))
+    version: () => String(Ref.getUnsafe(revision))
   };
 });
 
-export type AuraVirtualFiles = Effect.Effect.Success<ReturnType<typeof attachAuraVirtualFiles>>;
+export type AuraVirtualFiles = Effect.Success<ReturnType<typeof attachAuraVirtualFiles>>;

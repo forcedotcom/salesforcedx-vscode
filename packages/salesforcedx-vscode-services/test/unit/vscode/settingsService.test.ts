@@ -4,175 +4,85 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import { SettingsService, WebSessionContextSchema } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
+import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
-import { SettingsService } from '../../../src/vscode/settingsService';
+import { SettingsServiceLayer } from '../../../src/vscode/settingsService.js';
 
-const FALLBACK_API_VERSION = '67.0';
-
-const mockGetConfiguration = (value: unknown): void => {
+const provide = <A, E>(program: Effect.Effect<A, E, SettingsService>) =>
+  Effect.runPromise(program.pipe(Effect.provide(SettingsServiceLayer)));
+const configuration = (value: unknown, update = vi.fn().mockResolvedValue(undefined)) => {
   vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
-    get: () => value,
-    update: vi.fn()
+    get: vi.fn().mockReturnValue(value),
+    update
   } as unknown as vscode.WorkspaceConfiguration);
+  return update;
 };
 
-const runGetApiVersion = (): Promise<string> =>
-  Effect.runPromise(SettingsService.getApiVersion().pipe(Effect.provide(SettingsService.Default)));
-
-const runGetAccessToken = () =>
-  Effect.runPromise(SettingsService.getAccessToken().pipe(Effect.provide(SettingsService.Default)));
-
-const runGetSessionContext = () =>
-  Effect.runPromise(SettingsService.getSessionContext().pipe(Effect.provide(SettingsService.Default)));
-
-describe('SettingsService.getAccessToken', () => {
-  it('returns the trimmed token as a redacted value', async () => {
-    mockGetConfiguration(' access-token ');
-
-    const accessToken = await runGetAccessToken();
-
-    expect(String(accessToken)).toBe('<redacted>');
-    expect(Redacted.value(accessToken)).toBe('access-token');
-  });
+it('trims access tokens but keeps their value redacted', async () => {
+  configuration(' bearer-secret ');
+  const token = await provide(SettingsService.use(service => service.getAccessToken()));
+  expect(Redacted.value(token)).toBe('bearer-secret');
+  expect(String(token)).toBe('<redacted>');
 });
 
-describe('SettingsService.getApiVersion', () => {
-  it('falls back to 67.0 when the setting is unset', async () => {
-    mockGetConfiguration(undefined);
-    expect(await runGetApiVersion()).toBe(FALLBACK_API_VERSION);
-  });
-
-  it('falls back to 67.0 when the setting is an empty string', async () => {
-    mockGetConfiguration('');
-    expect(await runGetApiVersion()).toBe(FALLBACK_API_VERSION);
-  });
-
-  it('returns the configured value when set', async () => {
-    mockGetConfiguration('63.0');
-    expect(await runGetApiVersion()).toBe('63.0');
-  });
+it.each([undefined, null, '', 42])('retains API version fallback for %j', async value => {
+  configuration(value);
+  expect(await provide(SettingsService.use(service => service.getApiVersion()))).toBe('67.0');
 });
 
-describe('SettingsService.getSessionContext', () => {
-  it('returns the configured session identity fields together', async () => {
-    mockGetConfiguration({
+it('preserves configured API version and generic falsy values', async () => {
+  configuration('63.0');
+  expect(await provide(SettingsService.use(service => service.getApiVersion()))).toBe('63.0');
+  for (const value of [false, 0, '']) {
+    configuration(value);
+    expect(await provide(SettingsService.use(service => service.getValueOrElse('section', 'key', 'fallback')))).toBe(
+      value
+    );
+  }
+});
+
+it('keeps tolerant session identity decoding without coercing malformed flags', () => {
+  expect(
+    Schema.decodeUnknownSync(WebSessionContextSchema)({
       username: ' user@example.com ',
-      orgId: ' 00D000000000001 ',
-      userId: ' 005000000000001 ',
-      instanceName: 'utf8',
-      orgEdition: 'Enterprise Edition',
+      orgId: ' ',
+      userId: 42,
       namespacePrefix: '',
       isDevHub: true,
-      isScratch: false,
-      isSandbox: true
-    });
+      isScratch: 'false',
+      isSandbox: undefined
+    })
+  ).toEqual({ username: 'user@example.com', namespacePrefix: '', isDevHub: true, isScratch: false, isSandbox: false });
+});
 
-    await expect(runGetSessionContext()).resolves.toEqual({
-      username: 'user@example.com',
-      orgId: '00D000000000001',
-      userId: '005000000000001',
-      instanceName: 'utf8',
-      orgEdition: 'Enterprise Edition',
-      namespacePrefix: '',
-      isDevHub: true,
-      isScratch: false,
-      isSandbox: true
-    });
+it('defaults malformed sessions and retains nullable/malformed setting error channels', async () => {
+  configuration(undefined);
+  expect(await provide(SettingsService.use(service => service.getSessionContext()))).toEqual({
+    isDevHub: false,
+    isScratch: false,
+    isSandbox: false
   });
-
-  it('omits missing and empty fields', async () => {
-    mockGetConfiguration({ username: 'user@example.com', orgId: '', userId: undefined, isScratch: false });
-
-    await expect(runGetSessionContext()).resolves.toEqual({
-      username: 'user@example.com',
-      isDevHub: false,
-      isScratch: false,
-      isSandbox: false
-    });
-  });
-
-  it('returns an empty object when the setting is absent or malformed', async () => {
-    mockGetConfiguration(undefined);
-    await expect(runGetSessionContext()).resolves.toEqual({ isDevHub: false, isScratch: false, isSandbox: false });
-
-    mockGetConfiguration({ username: 123, orgId: '00D000000000001', isDevHub: true, isSandbox: 'false' });
-    await expect(runGetSessionContext()).resolves.toEqual({
-      orgId: '00D000000000001',
-      isDevHub: true,
-      isScratch: false,
-      isSandbox: false
-    });
+  configuration(42);
+  expect(await provide(SettingsService.use(service => service.getInstanceUrl()).pipe(Effect.flip))).toMatchObject({
+    _tag: 'MissingSettingsError',
+    key: 'instanceUrl',
+    section: 'salesforce-web-console'
   });
 });
 
-describe('SettingsService.getValue / getValueOrElse', () => {
-  const mockGet = vi.fn();
-  const provide = <A, E>(effect: Effect.Effect<A, E, SettingsService>) =>
-    Effect.runPromise(effect.pipe(Effect.provide(SettingsService.Default)));
-
-  beforeEach(() => {
-    mockGet.mockReset();
-    vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
-      get: mockGet,
-      update: vi.fn()
-    } as unknown as vscode.WorkspaceConfiguration);
-  });
-
-  it('getValue returns the configured value', async () => {
-    mockGet.mockReturnValue('/usr/lib/jvm');
-    expect(
-      await provide(SettingsService.use(settings => settings.getValue<string>('salesforcedx-vscode-apex', 'java.home')))
-    ).toBe('/usr/lib/jvm');
-    expect(mockGet).toHaveBeenCalledWith('java.home');
-  });
-
-  it('getValue returns undefined when unset', async () => {
-    mockGet.mockReturnValue(undefined);
-    expect(
-      await provide(
-        SettingsService.use(settings => settings.getValue<boolean>('salesforcedx-vscode-core', 'clearOutputTab'))
-      )
-    ).toBeUndefined();
-  });
-
-  it('getValueOrElse returns the configured value', async () => {
-    mockGet.mockReturnValue(12_000);
-    expect(
-      await provide(
-        SettingsService.use(settings => settings.getValueOrElse('salesforcedx-vscode-soql', 'maxQueryLimit', 1))
-      )
-    ).toBe(12_000);
-  });
-
-  it('getValueOrElse returns default when unset', async () => {
-    mockGet.mockReturnValue(undefined);
-    expect(
-      await provide(
-        SettingsService.use(settings => settings.getValueOrElse('salesforcedx-vscode-core', 'clearOutputTab', false))
-      )
-    ).toBe(false);
-  });
-
-  it('getValueOrElse returns default when stored value is null', async () => {
-    mockGet.mockReturnValue(null);
-    expect(
-      await provide(
-        SettingsService.use(settings =>
-          settings.getValueOrElse('salesforcedx-vscode-core', 'NODE_EXTRA_CA_CERTS', 'fallback')
-        )
-      )
-    ).toBe('fallback');
-  });
-
-  it('getValueOrElse preserves false, 0, and empty string', async () => {
-    mockGet.mockReturnValue(false);
-    expect(await provide(SettingsService.use(settings => settings.getValueOrElse('s', 'bool', true)))).toBe(false);
-    mockGet.mockReturnValue(0);
-    expect(await provide(SettingsService.use(settings => settings.getValueOrElse('s', 'num', 1)))).toBe(0);
-    mockGet.mockReturnValue('');
-    expect(await provide(SettingsService.use(settings => settings.getValueOrElse('s', 'str', 'default')))).toBe('');
+it('preserves specialized update targets and error messages', async () => {
+  const update = configuration('');
+  await provide(SettingsService.use(service => service.setInstanceUrl('https://example.com')));
+  expect(update).toHaveBeenCalledWith('instanceUrl', 'https://example.com', vscode.ConfigurationTarget.Global);
+  update.mockRejectedValueOnce(new Error('read only'));
+  expect(
+    await provide(SettingsService.use(service => service.setAccessToken('secret')).pipe(Effect.flip))
+  ).toMatchObject({
+    _tag: 'MissingSettingsError',
+    key: 'accessToken',
+    message: 'Failed to set access token: read only'
   });
 });

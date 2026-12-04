@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as Either from 'effect/Either';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { getLanguageService } from 'vscode-html-languageservice';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -30,12 +30,12 @@ describe('review: shared relaxed Aura literal decoder', () => {
     '[1/**/,true/**/,null/**/]',
     '{foo:/* before value */1/**/}'
   ])('accepts trivia directly at token boundaries: %s', source => {
-    expect(Either.isRight(Schema.decodeUnknownEither(auraLiteralSchema(Schema.Unknown))(source))).toBe(true);
+    expect(Result.isSuccess(Schema.decodeUnknownResult(auraLiteralSchema(Schema.Unknown))(source))).toBe(true);
   });
   it.each(['"', "'"])('does not recognize comments inside %s strings or re-interpret escaped slashes', quote => {
     const source = `{url:${quote}http://example.test/path/**/literal${quote},escaped:${quote}${String.raw`http:\/\/example.test\/path`}${quote}}`;
-    expect(Schema.decodeUnknownEither(auraLiteralSchema(Schema.Unknown))(source)).toEqual(
-      Either.right({ url: 'http://example.test/path/**/literal', escaped: 'http://example.test/path' })
+    expect(Schema.decodeUnknownResult(auraLiteralSchema(Schema.Unknown))(source)).toEqual(
+      Result.succeed({ url: 'http://example.test/path/**/literal', escaped: 'http://example.test/path' })
     );
   });
   it.each([
@@ -55,8 +55,8 @@ describe('review: shared relaxed Aura literal decoder', () => {
   );
   it.each(['"', "'"])('decodes all reader escapes once inside %s strings', quote => {
     const source = `{text:${quote}${String.raw`it\'s \" \/ \v \0 \\ \u0041 \uD83D\uDE00`}${quote}}`;
-    expect(Schema.decodeUnknownEither(auraLiteralSchema(Schema.Unknown))(source)).toEqual(
-      Either.right({ text: 'it\'s " / \v \0 \\ A 😀' })
+    expect(Schema.decodeUnknownResult(auraLiteralSchema(Schema.Unknown))(source)).toEqual(
+      Result.succeed({ text: 'it\'s " / \v \0 \\ A 😀' })
     );
   });
   it('accepts escaped apostrophes in XML entity-encoded double quotes', () => {
@@ -71,7 +71,7 @@ describe('review: shared relaxed Aura literal decoder', () => {
     '{text:"unfinished}',
     '{/* unfinished'
   ])('rejects malformed data without evaluating it: %s', source => {
-    expect(Either.isLeft(Schema.decodeUnknownEither(auraLiteralSchema(Schema.Unknown))(source))).toBe(true);
+    expect(Result.isFailure(Schema.decodeUnknownResult(auraLiteralSchema(Schema.Unknown))(source))).toBe(true);
   });
   it.each([
     String.raw`<lightning:inputRichText formats="['\u0062old']"/>`,

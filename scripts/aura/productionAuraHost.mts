@@ -4,15 +4,16 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as Command from '@effect/platform/Command';
-import * as FileSystem from '@effect/platform/FileSystem';
-import * as Path from '@effect/platform/Path';
-import * as NodeContext from '@effect/platform-node/NodeContext';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import { chromium, expect } from '@playwright/test';
 import { runTests } from '@vscode/test-electron';
 import * as Effect from 'effect/Effect';
-import * as Encoding from 'effect/Encoding';
+import * as Hex from 'effect/encoding/Hex';
+import * as FileSystem from 'effect/FileSystem';
+import * as Option from 'effect/Option';
+import * as Path from 'effect/Path';
 import { isNotUndefined } from 'effect/Predicate';
+import * as ChildProcess from 'effect/process/ChildProcess';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import { build } from 'esbuild';
@@ -25,12 +26,12 @@ const root = 'packages/salesforcedx-vscode-lightning/test/productionAuraHost';
 const generated = `${root}/generated`;
 const development = process.argv.includes('--development');
 const extensionNames = ['lightning', 'services', ...(process.argv.includes('--lwc') ? ['lwc'] : [])];
-const encode = Schema.encode(Schema.parseJson(Schema.Unknown));
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const debugPort = 9337;
 const submitAuraCommandPrompts = Effect.gen(function* () {
   const browser = yield* Effect.acquireRelease(
     Effect.tryPromise(() => chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`)).pipe(
-      Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => '1 second')))
+      Effect.retry(Schedule.recurs(60).pipe(Schedule.addDelay(() => Effect.succeed('1 second'))))
     ),
     connected => Effect.promise(() => connected.close())
   );
@@ -41,7 +42,7 @@ const submitAuraCommandPrompts = Effect.gen(function* () {
       .find(candidate => /workbench|localhost/.test(candidate.url()))
   ).pipe(
     Effect.filterOrFail(isNotUndefined, () => new HostDriverError({ message: 'No workbench page' })),
-    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => '1 second')))
+    Effect.retry(Schedule.recurs(30).pipe(Schedule.addDelay(() => Effect.succeed('1 second'))))
   );
   const prompts = [
     { name: 'ProductionApp', prompt: messages.aura_app_name_prompt, initialValue: '' },
@@ -70,10 +71,8 @@ const submitAuraCommandPrompts = Effect.gen(function* () {
 });
 class HostDriverError extends Schema.TaggedError<HostDriverError>()('HostDriverError', { message: Schema.String }) {}
 const execute = Effect.fn('productionAuraHost.command')(function* (command: string, args: readonly string[]) {
-  const exitCode = yield* Command.make(command, ...args).pipe(
-    Command.stdout('inherit'),
-    Command.stderr('inherit'),
-    Command.exitCode
+  const exitCode = yield* ChildProcess.make(command, args, { stdout: 'inherit', stderr: 'inherit' }).pipe(
+    Effect.flatMap(process => process.exitCode)
   );
   if (exitCode !== 0)
     return yield* commandFailed(command, [...args], Number(exitCode), 'Production host command failed');
@@ -90,8 +89,8 @@ const program = Effect.gen(function* () {
       Effect.flatMap(
         Effect.forEach(({ kind, text }) =>
           Effect.gen(function* () {
-            const details = yield* Schema.decodeUnknown(
-              Schema.parseJson(Schema.Struct({ workspaceUri: Schema.String }))
+            const details = yield* Schema.decodeUnknownEffect(
+              Schema.fromJsonString(Schema.Struct({ workspaceUri: Schema.String }))
             )(text);
             const host = development ? 'development' : details.workspaceUri.startsWith('file:') ? 'desktop' : 'browser';
             const suffix = kind === 'EVIDENCE' ? '' : kind === 'OFF' ? 'Off' : 'Commands';
@@ -107,41 +106,33 @@ const program = Effect.gen(function* () {
         if (!(yield* fs.exists(`${extensionPath}/package.json`))) return [];
         const packageDetails = yield* fs
           .readFileString(`${extensionPath}/package.json`)
-          .pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ version: Schema.String })))));
+          .pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.String }))))
+          );
         const file = `packages/salesforcedx-vscode-${name}/salesforcedx-vscode-${name}-${packageDetails.version}.vsix`;
         const bytes = yield* fs.readFile(file);
         const digest = yield* Effect.tryPromise(() =>
           globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(bytes).buffer)
         );
-        return [{ file, sha256: Encoding.encodeHex(new Uint8Array(digest)) }];
+        return [{ file, sha256: Hex.encode(new Uint8Array(digest)) }];
       })
     );
     const typescriptPackage =
       '/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/node_modules/typescript/package.json';
     const desktopTypeScript = yield* fs
-      .exists(typescriptPackage)
+      .readFileString(typescriptPackage)
       .pipe(
-        Effect.flatMap(exists =>
-          exists
-            ? fs
-                .readFileString(typescriptPackage)
-                .pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ version: Schema.String })))))
-            : Effect.succeed(undefined)
-        )
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))),
+        Effect.when(fs.exists(typescriptPackage)),
+        Effect.map(Option.getOrUndefined)
       );
     const workerFile =
       '.vscode-test-web/vscode-web-stable-661626d0e72f97806550790a98fb87116c9db825/extensions/typescript-language-features/dist/browser/typescript/tsserver.web.js';
-    const browserTypeScript = yield* fs
-      .exists(workerFile)
-      .pipe(
-        Effect.flatMap(exists =>
-          exists
-            ? fs
-                .readFileString(workerFile)
-                .pipe(Effect.map(text => text.match(/var [\w$]+="\d+\.\d+",[\w$]+="(\d+\.\d+\.\d+[^"]*)"/)?.[1]))
-            : Effect.succeed(undefined)
-        )
-      );
+    const browserTypeScript = yield* fs.readFileString(workerFile).pipe(
+      Effect.map(text => text.match(/var [\w$]+="\d+\.\d+",[\w$]+="(\d+\.\d+\.\d+[^"]*)"/)?.[1]),
+      Effect.when(fs.exists(workerFile)),
+      Effect.map(Option.getOrUndefined)
+    );
     yield* fs.writeFileString(
       `${generated}/evidence/hostArtifacts.json`,
       yield* encode({
@@ -153,7 +144,7 @@ const program = Effect.gen(function* () {
         sourceAudit: development
           ? yield* fs
               .readFileString(`${generated}/developmentSourceAudit.json`)
-              .pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))))
+              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))))
           : undefined,
         artifacts: artifacts.flat()
       })
@@ -185,7 +176,9 @@ const program = Effect.gen(function* () {
       const packageDirectory = `packages/salesforcedx-vscode-${name}`;
       const packageDetails = yield* fs
         .readFileString(`${packageDirectory}/package.json`)
-        .pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ version: Schema.String })))));
+        .pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.String }))))
+        );
       yield* execute('unzip', [
         '-o',
         '-q',
@@ -394,8 +387,8 @@ const program = Effect.gen(function* () {
   // packaged fixture's explicit Aura list (which hid a missing launcher entry).
   const runWeb = yield* fs.readFileString('package.json').pipe(
     Effect.flatMap(
-      Schema.decodeUnknown(
-        Schema.parseJson(
+      Schema.decodeUnknownEffect(
+        Schema.fromJsonString(
           Schema.Struct({ wireit: Schema.Struct({ 'run:web': Schema.Struct({ command: Schema.String }) }) })
         )
       )
@@ -427,7 +420,7 @@ const program = Effect.gen(function* () {
         pluginEntry,
         physicalPluginEntry,
         runWebCommand: process.argv.includes('--web') ? runWeb : undefined,
-        sha256: Encoding.encodeHex(new Uint8Array(pluginDigest)),
+        sha256: Hex.encode(new Uint8Array(pluginDigest)),
         extensionDevelopmentPaths: unpackedExtensionDirectories
       })
     );
@@ -522,6 +515,6 @@ const program = Effect.gen(function* () {
       ? Effect.all([web, submitAuraCommandPrompts], { concurrency: 'unbounded' })
       : web;
   }
-}).pipe(Effect.scoped, Effect.provide(NodeContext.layer));
+}).pipe(Effect.scoped);
 
-await Effect.runPromise(program);
+await program.pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
