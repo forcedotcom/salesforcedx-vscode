@@ -7,16 +7,19 @@
 
 import { getServicesApi } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 import * as vscode from 'vscode';
 import { Utils } from 'vscode-uri';
 import { BUILDER_VIEW_TYPE, OPEN_WITH_COMMAND } from '../constants';
 
-const openOneQueryAtATime = Effect.runSync(Effect.makeSemaphore(1)).withPermits(1);
+const openOneQueryAtATime = Effect.runSync(Semaphore.make(1)).withPermits(1);
 
 export const soqlOpenScratchQuery = Effect.fn('soql_open_scratch_query')(function* () {
-  const { services } = yield* getServicesApi;
+  const {
+    v2: { services }
+  } = yield* getServicesApi;
   const fsService = yield* services.FsService;
-  const workspace = yield* services.WorkspaceService.getWorkspaceInfoOrThrow();
+  const workspace = yield* services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());
   const uri = Utils.joinPath(workspace.uri, 'scripts', 'soql', 'query.soql');
   const hasUnsavedEdits = vscode.workspace.textDocuments.some(
     document => document.isDirty && document.uri.toString() === uri.toString()

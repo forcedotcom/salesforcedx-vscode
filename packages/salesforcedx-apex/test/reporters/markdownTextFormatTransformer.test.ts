@@ -8,7 +8,7 @@
 import { MarkdownTextFormatTransformer } from '../../src';
 import { pipeline, Writable } from 'node:stream';
 import { getTestData, successResult } from './testResults';
-import type { TestResult } from '../../src/tests/types';
+import type { TestResult } from '../../src/tests/apiTypes';
 import { apexClassId } from '../schemaHelpers';
 import { normalizeFormatterOutput } from './formattingSnapshot';
 
@@ -42,6 +42,51 @@ describe('MarkdownTextFormatTransformer', () => {
   };
 
   describe('format differences', () => {
+    it.each(['Pass', 'Fail', 'Skip'] as const)(
+      'keeps %s names unescaped in text and escapes Markdown once',
+      async outcome => {
+        const className = 'Class_name<A&B>';
+        const methodName = 'test_method';
+        const testName = `${className}.${methodName}`;
+        const data: TestResult = {
+          ...successResult,
+          tests: [
+            {
+              ...successResult.tests[0],
+              apexClass: { ...successResult.tests[0].apexClass, name: className },
+              methodName,
+              outcome
+            }
+          ],
+          codecoverage: [
+            {
+              apexId: '001',
+              name: className,
+              type: 'ApexClass',
+              numLinesCovered: 1,
+              numLinesUncovered: 1,
+              percentage: '50%',
+              coveredLines: [1],
+              uncoveredLines: [2]
+            }
+          ]
+        };
+        const text = await runPipeline(new MarkdownTextFormatTransformer(data, { format: 'text', codeCoverage: true }));
+        expect(text).toContain(testName);
+        expect(text).toContain(`${className}: 50%`);
+        expect(text).not.toContain('\\_');
+        expect(text).not.toContain('&lt;');
+        expect(text).not.toContain('&amp;');
+
+        const markdown = await runPipeline(new MarkdownTextFormatTransformer(data, { codeCoverage: true }));
+        expect(markdown).toContain('Class\\_name<A&B>.test\\_method');
+        expect(markdown).toContain('<code>Class_name&lt;A&amp;B&gt;.test_method</code>');
+        expect(markdown).toContain('<code>Class_name&lt;A&amp;B&gt;</code>');
+        expect(markdown).not.toContain('&amp;lt;');
+        expect(markdown).not.toContain('\\\\_');
+      }
+    );
+
     it('should produce different output for markdown vs text formats', async () => {
       // Use test data with coverage to ensure table appears
       const testDataWithCoverage = {

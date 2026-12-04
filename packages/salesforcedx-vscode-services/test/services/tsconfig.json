@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "rootDir": "../..", "noEmit": true },
+  "include": [
+    "../unit/core/**/*.ts",
+    "../unit/orgCatalog/**/*.ts",
+    "../unit/terminal/**/*.ts",
+    "../unit/vscode/**/*.ts",
+    "../unit/support/**/*.ts",
+    "../unit/observability/**/*.ts",
+    "../unit/virtualFsProvider/**/*.ts",
+    "../unit/activationWatchers.test.ts",
+    "../unit/index.test.ts"
+  ]
+}

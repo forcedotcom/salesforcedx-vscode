@@ -4,52 +4,68 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import { ChannelService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
-import * as Scope from 'effect/Scope';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as vscode from 'vscode';
-import { ChannelDisposalLayer, ChannelService, ChannelServiceLayer } from '../../../src/vscode/channelService';
+import { ChannelServiceLayer, makeChannelServiceLayer } from '../../../src/vscode/channelService.js';
 
-describe('ChannelDisposalLayer', () => {
-  it('disposes each cached output channel when its scope closes', async () => {
-    const tracked = (['disposal-a', 'disposal-b'] as const).map(name => ({ name, dispose: vi.fn() }));
-    const disposers = Object.fromEntries(tracked.map(channel => [channel.name, channel.dispose]));
+it('shares one actual host output channel and disposes it once for the owning graph', async () => {
+  const runtime = ManagedRuntime.make(Layer.mergeAll(ChannelServiceLayer, ChannelServiceLayer));
+  const service = await runtime.runPromise(ChannelService);
+  const channel = await runtime.runPromise(service.getChannel);
+  expect(vscode.window.createOutputChannel).toHaveBeenCalledExactlyOnceWith('Salesforce Services');
+  await runtime.runPromise(service.appendToChannel('Metadata describe completed'));
+  await runtime.runPromise(service.showChannel);
+  expect(channel.appendLine).toHaveBeenCalledWith('Metadata describe completed');
+  expect(channel.show).toHaveBeenCalledTimes(1);
+  await runtime.dispose();
+  expect(channel.dispose).toHaveBeenCalledTimes(1);
 
-    vi.spyOn(vscode.window, 'createOutputChannel').mockImplementation(
-      (name: string) =>
-        ({
-          appendLine: vi.fn(),
-          show: vi.fn(),
-          clear: vi.fn(),
-          dispose: disposers[name]
-        }) as unknown as vscode.LogOutputChannel
-    );
+  expect(channel.appendLine).toHaveBeenCalledTimes(1);
+});
 
-    const loadChannel = (channelName: string) =>
-      ChannelService.pipe(
-        Effect.flatMap(service => service.getChannel),
-        Effect.provide(ChannelServiceLayer(channelName))
-      );
-
-    const createCallsFor = (name: string): number =>
-      vi.mocked(vscode.window.createOutputChannel).mock.calls.filter(([channelName]) => channelName === name).length;
-
-    await Effect.forEach(tracked, channel => loadChannel(channel.name), { discard: true }).pipe(Effect.runPromise);
-
-    expect(createCallsFor(tracked[0].name)).toBe(1);
-    expect(createCallsFor(tracked[1].name)).toBe(1);
-
-    const scope = await Scope.make().pipe(Effect.runPromise);
-    await Layer.buildWithScope(ChannelDisposalLayer, scope).pipe(Effect.runPromise);
-
-    expect(tracked[0].dispose).not.toHaveBeenCalled();
-    expect(tracked[1].dispose).not.toHaveBeenCalled();
-
-    await Scope.close(scope, Exit.void).pipe(Effect.runPromise);
-
-    expect(tracked[0].dispose).toHaveBeenCalledTimes(1);
-    expect(tracked[1].dispose).toHaveBeenCalledTimes(1);
+it('preserves best-effort channel append/clear without hiding scope cleanup failures', async () => {
+  const runtime = ManagedRuntime.make(ChannelServiceLayer);
+  const service = await runtime.runPromise(ChannelService);
+  const channel = await runtime.runPromise(service.getChannel);
+  vi.mocked(channel.appendLine).mockImplementationOnce(() => {
+    throw new Error('append failed');
   });
+  vi.mocked(channel.clear).mockImplementationOnce(() => {
+    throw new Error('clear failed');
+  });
+  await runtime.runPromise(service.appendToChannel('best effort'));
+  await runtime.runPromise(service.clearChannel);
+  const defect = new Error('dispose failed');
+  vi.mocked(channel.dispose).mockImplementationOnce(() => {
+    throw defect;
+  });
+  const exit = await Effect.runPromise(runtime.disposeEffect.pipe(Effect.exit));
+  expect(
+    Exit.isFailure(exit) && exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)
+  ).toBe(true);
+});
+
+it('keeps a caller channel shutdown separate from the shared backend lifetime', async () => {
+  const backend = ManagedRuntime.make(ChannelServiceLayer);
+  const caller = ManagedRuntime.make(makeChannelServiceLayer('Caller extension'));
+  try {
+    const shared = await backend.runPromise(ChannelService);
+    const local = await caller.runPromise(ChannelService);
+    const output = await caller.runPromise(local.getChannel);
+    expect(output.name).toBe('Caller extension');
+    await caller.dispose();
+
+    await backend.runPromise(shared.appendToChannel('backend still open'));
+    const sharedOutput = await backend.runPromise(shared.getChannel);
+    expect(sharedOutput.appendLine).toHaveBeenCalledWith('backend still open');
+    expect(sharedOutput.dispose).not.toHaveBeenCalled();
+    expect(output.dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    await caller.dispose();
+    await backend.dispose();
+  }
 });

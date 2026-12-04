@@ -110,15 +110,14 @@ test('Org Browser - text filter: Type:component filters expanded children', asyn
     await orgBrowserPage.expandFolder('CustomObject');
     const componentsBeforeLocator = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
     await expect(componentsBeforeLocator.first()).toBeVisible({ timeout: 10_000 });
-    const componentsBefore = await componentsBeforeLocator.count();
-    expect(componentsBefore).toBeGreaterThan(0);
+    const componentsBefore = Number(await componentsBeforeLocator.first().getAttribute('aria-setsize'));
+    expect(componentsBefore, 'CustomObject should initially contain multiple components').toBeGreaterThan(1);
 
     await orgBrowserPage.applyTextFilter('CustomObject:Broker__c');
 
     const componentsAfter = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
-    await expect(componentsAfter.first()).toBeVisible({ timeout: 10_000 });
-    const afterCount = await componentsAfter.count();
-    expect(afterCount).toBeLessThanOrEqual(componentsBefore);
+    // Closing the picker precedes the asynchronous refresh. Observe the full tree model, not DOM count.
+    await expect(componentsAfter.first()).toHaveAttribute('aria-setsize', '1', { timeout: 10_000 });
     await expect(componentsAfter.first()).toHaveAccessibleName(/Broker__c/i);
   });
 });

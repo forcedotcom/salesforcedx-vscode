@@ -5,31 +5,38 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { TypeInventory } from './orgCatalogInternalTypes';
+import type { TypeInventory } from './orgCatalogInternalTypes.js';
+import {
+  type OrgId,
+  FOLDERED_METADATA_TYPES,
+  MetadataDescribeService,
+  MetadataRegistryService,
+  OrgMetadataComponentReference
+} from '@salesforce/vscode-services/v2';
+
 import * as Arr from 'effect/Array';
+import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
+import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import { FOLDERED_METADATA_TYPES, MetadataDescribeService } from '../core/metadataDescribeService';
-import { MetadataRegistryService } from '../core/metadataRegistryService';
-import { componentIdentity, findInventoryComponent, typeCacheKey } from './orgCatalogKeys';
-import { mergeInventory, projectChildren } from './orgCatalogProjection';
-import { OrgCatalogState } from './orgCatalogState';
-import { makeOrgCatalogWorkspace } from './orgCatalogWorkspace';
-import { OrgMetadataComponentReference } from './orgMetadataReference';
+import { componentIdentity, findInventoryComponent, typeCacheKey } from './orgCatalogKeys.js';
+import { mergeInventory, projectChildren } from './orgCatalogProjection.js';
+import { OrgCatalogState } from './orgCatalogState.js';
+import { OrgCatalogWorkspace } from './orgCatalogWorkspace.js';
 
-export const makeOrgCatalogInventory = Effect.gen(function* () {
+const makeOrgCatalogInventory = Effect.gen(function* () {
   const [state, workspace, registry, metadataDescribeService] = yield* Effect.all([
     OrgCatalogState,
-    makeOrgCatalogWorkspace,
+    OrgCatalogWorkspace,
     MetadataRegistryService,
     MetadataDescribeService
   ]);
   const loadType = Effect.fn('OrgCatalogInventory.loadType')(function* (
-    orgId: string,
+    orgId: OrgId,
     xmlName: string,
     requestedReference?: OrgMetadataComponentReference
   ) {
@@ -107,7 +114,7 @@ export const makeOrgCatalogInventory = Effect.gen(function* () {
   });
 
   const getEntry = Effect.fn('OrgCatalogInventory.getEntry')(function* (
-    orgId: string,
+    orgId: OrgId,
     reference: OrgMetadataComponentReference
   ) {
     const cached = yield* state.getInventory(orgId, reference.xmlName);
@@ -129,9 +136,19 @@ export const makeOrgCatalogInventory = Effect.gen(function* () {
     );
   });
 
-  const getCachedInventory = Effect.fn('OrgCatalogInventory.getCachedInventory')((orgId: string, xmlName: string) =>
+  const getCachedInventory = Effect.fn('OrgCatalogInventory.getCachedInventory')((orgId: OrgId, xmlName: string) =>
     state.getInventory(orgId, xmlName)
   );
 
-  return { getCachedInventory, getEntry, loadType } as const;
+  return {
+    getCachedInventory,
+    getEntry,
+    loadType
+  } as const;
 });
+
+export class OrgCatalogInventory extends Context.Service<
+  OrgCatalogInventory,
+  Effect.Success<typeof makeOrgCatalogInventory>
+>()('@salesforce/vscode-services/internal/OrgCatalogInventory') {}
+export const OrgCatalogInventoryLayer = Layer.effect(OrgCatalogInventory, makeOrgCatalogInventory);

@@ -121,10 +121,12 @@ const exportSpan = Effect.fn('exportSpan')(function* (span: ReadableSpan, getRep
             success
               ? getReporter().sendDangerousTelemetryEvent(span.name, props, measurements)
               : getReporter().sendDangerousTelemetryErrorEvent(span.name, props, measurements),
-          catch: error => unknownToErrorCause(error)
+          catch: error => new AppInsightsWebFileExportError(unknownToErrorCause(error))
         });
   yield* send.pipe(
-    Effect.catchAll(error => Console.error('❌ Failed to send dangerous telemetry:', JSON.stringify(error.cause)))
+    Effect.catchTag('AppInsightsWebFileExportError', error =>
+      Console.error('❌ Failed to send dangerous telemetry:', JSON.stringify(error.cause))
+    )
   );
 });
 

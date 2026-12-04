@@ -5,19 +5,25 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ListedMetadataComponent, TypeInventory } from './orgCatalogInternalTypes';
-import type { OrgMetadataCatalogInternalEntry as OrgMetadataCatalogEntry } from './orgMetadataCatalogTypes';
-import type { ArtifactNamespace } from '../core/artifactIdentity';
+import type { ListedMetadataComponent, TypeInventory } from './orgCatalogInternalTypes.js';
+import {
+  type OrgId,
+  type OrgMetadataCatalogInternalEntry as OrgMetadataCatalogEntry,
+  type ArtifactNamespace,
+  documentUri,
+  OrgMetadataComponentReference
+} from '@salesforce/vscode-services/v2';
+
 import * as Arr from 'effect/Array';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { type URI } from 'vscode-uri';
-import { componentIdentity, findInventoryComponent } from './orgCatalogKeys';
-import { documentUri, OrgMetadataComponentReference } from './orgMetadataReference';
+import { componentIdentity, findInventoryComponent } from './orgCatalogKeys.js';
 
 export const mergeInventory = Effect.fn('mergeInventory')(function* ({
   orgId,
@@ -28,7 +34,7 @@ export const mergeInventory = Effect.fn('mergeInventory')(function* ({
   workspaceNamespace = null,
   observedAt
 }: {
-  readonly orgId: string;
+  readonly orgId: OrgId;
   readonly xmlName: string;
   readonly orgComponents: readonly ListedMetadataComponent[];
   readonly workspaceUris: HashMap.HashMap<string, URI>;
@@ -106,7 +112,7 @@ export const mergeInventory = Effect.fn('mergeInventory')(function* ({
 });
 
 export const projectChildren = Effect.fn('projectChildren')(function* (
-  orgId: string,
+  orgId: OrgId,
   xmlName: string,
   parentFullName: string | undefined,
   inventory: TypeInventory
@@ -116,8 +122,8 @@ export const projectChildren = Effect.fn('projectChildren')(function* (
     HashMap.toValues(inventory.components),
     Arr.filterMap(component =>
       Schema.is(OrgMetadataComponentReference)(component.reference)
-        ? Option.some(component.reference.fullName)
-        : Option.none()
+        ? Result.succeed(component.reference.fullName)
+        : Result.fail(undefined)
     ),
     Arr.appendAll(HashMap.keys(inventory.folders))
   );
@@ -125,7 +131,7 @@ export const projectChildren = Effect.fn('projectChildren')(function* (
     inventoryFullNames,
     Arr.filterMap(fullName => {
       const name = fullName.startsWith(prefix) ? fullName.slice(prefix.length).split('/')[0] : undefined;
-      return name ? Option.some(name) : Option.none();
+      return name ? Result.succeed(name) : Result.fail(undefined);
     }),
     Arr.dedupe,
     Effect.forEach(

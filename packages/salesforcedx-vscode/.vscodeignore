@@ -1,7 +1,8 @@
 .wireit/**
 .circular-deps.json
 .eslintcache
-images/**/*
+images/47.17.1/**
+images/48.1.0/**
 images/overview.gif
 !images/VSCodeBundle.png
 previous-changelogs/**

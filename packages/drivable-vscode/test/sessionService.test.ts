@@ -5,22 +5,22 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as PlatformError from '@effect/platform/Error';
-import * as FileSystem from '@effect/platform/FileSystem';
-import * as Path from '@effect/platform/Path';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import { _electron as electron, type ElectronApplication } from '@playwright/test';
 import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
+import * as Path from 'effect/Path';
+import * as PlatformError from 'effect/PlatformError';
 import { EventEmitter } from 'node:events';
-import { SessionService } from '../src/sessionService';
+import { SessionService, SessionServiceLayer } from '../src/sessionService';
 
 vi.mock('@playwright/test', () => ({ _electron: { launch: vi.fn() } }));
 vi.mock('@salesforce/playwright-vscode-ext', () => ({ redactValue: (value: unknown) => value }));
 
 const PlatformLayer = Layer.merge(NodeFileSystem.layer, NodePath.layer);
-const TestLayer = Layer.merge(SessionService.Default.pipe(Layer.provide(PlatformLayer)), PlatformLayer);
+const TestLayer = Layer.merge(SessionServiceLayer.pipe(Layer.provide(PlatformLayer)), PlatformLayer);
 
 const launchSession = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -44,7 +44,8 @@ const launchSession = Effect.gen(function* () {
   const launch = vi.spyOn(electron, 'launch');
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- fake implements only the Electron boundary used by session launch and shutdown
   launch.mockResolvedValue(app as unknown as ElectronApplication);
-  const session = yield* SessionService.launch({
+  const sessionService = yield* SessionService;
+  const session = yield* sessionService.launch({
     repoRoot: path.resolve(__dirname, '../../..'),
     artifactRoot,
     extensionMode: 'dev',
@@ -52,7 +53,7 @@ const launchSession = Effect.gen(function* () {
     objective: 'Verify session shutdown'
   });
   yield* Effect.addFinalizer(() => session.close.pipe(Effect.orDie));
-  const userDataDir = yield* Effect.fromNullable(
+  const userDataDir = yield* Effect.fromNullishOr(
     launch.mock.calls[0][0]?.args?.find(arg => arg.startsWith('--user-data-dir='))
   ).pipe(Effect.map(arg => arg.slice('--user-data-dir='.length)));
   return { fs, path, session, userDataDir, consoleEvents, app, page };
@@ -114,10 +115,10 @@ describe('SessionService shutdown', () => {
       const remove = vi.spyOn(fs, 'remove').mockImplementation((directory, options) =>
         directory === userDataDir
           ? Effect.fail(
-              new PlatformError.SystemError({
+              PlatformError.systemError({
                 module: 'FileSystem',
                 method: 'remove',
-                reason: 'PermissionDenied',
+                _tag: 'PermissionDenied',
                 pathOrDescriptor: directory,
                 description: 'user data cleanup denied'
               })

@@ -7,7 +7,7 @@
 
 import type { ReportLineEnding } from './lineEnding';
 import { isNotNull } from 'effect/Predicate';
-import { type TestResult, type ApexTestResultData } from '../tests/types';
+import { type TestResult, type ApexTestResultData } from '../tests/apiTypes';
 
 /** Output format for Markdown/text test reports. */
 export type OutputFormat = 'markdown' | 'text';
@@ -43,6 +43,10 @@ export interface MarkdownTextReporterOptions {
   /** Line ending for report text and embedded error details. Defaults to LF. */
   lineEnding?: ReportLineEnding;
 }
+
+// Preserve existing reporter imports while sharing the escaping implementation.
+// eslint-disable-next-line local/no-pass-through-exports -- compatibility exports from the existing reporter module
+export { escapeHtml } from './escaping';
 
 /** Formats duration in milliseconds to a human-readable string */
 export const formatDuration = (ms: number): string => {
