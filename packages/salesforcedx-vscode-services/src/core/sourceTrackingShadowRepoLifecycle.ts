@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ShadowRepo } from '@salesforce/source-tracking/lib/shared/local/localShadowRepo';
+import { ShadowRepo } from '@salesforce/source-tracking/lib/shared/local/localShadowRepo.js';
 
 /**
  * Source Tracking caches local shadow repositories by project path even though

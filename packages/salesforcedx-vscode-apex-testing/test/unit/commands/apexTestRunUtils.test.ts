@@ -9,9 +9,7 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { ApexTestService } from 'salesforcedx-vscode-services/src/core/apexTestService';
-import { ConnectionService } from 'salesforcedx-vscode-services/src/core/connectionService';
-import { SettingsService } from 'salesforcedx-vscode-services/src/vscode/settingsService';
+import { ApexTestService, ConnectionService, SettingsService } from '@salesforce/vscode-services/v2';
 import { URI } from 'vscode-uri';
 import { resolveRunInputs } from '../../../src/commands/apexTestRunUtils';
 
@@ -23,20 +21,9 @@ describe('resolveRunInputs', () => {
     const connection = { getAuthInfoFields: () => ({ orgId: '00D000000000001' }) };
     const extensionProviderLayer = Layer.succeed(ExtensionProviderService, {
       getServicesApi: Effect.succeed({
-        services: {
-          SettingsService: Effect.succeed({ getValueOrElse: () => Effect.succeed(false) }),
-          ConnectionService: {
-            getConnection: () =>
-              SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000001', username: 'user@example.com' }).pipe(
-                Effect.as(connection)
-              )
-          },
-          ApexTestService: {
-            buildAsyncPayload: () => Effect.succeed({ testLevel: 'RunLocalTests' as const })
-          }
-        }
+        v2: { services: { SettingsService, ConnectionService, ApexTestService } }
       })
-    } as unknown as ExtensionProviderService);
+    } as unknown as ExtensionProviderService['Service']);
     const connectionLayer = Layer.succeed(ConnectionService, {
       getConnection: () =>
         SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000001', username: 'user@example.com' }).pipe(

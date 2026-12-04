@@ -9,9 +9,6 @@
   "publisher": "salesforce",
   "license": "BSD-3-Clause",
   "main": "out/src",
-  "dependencies": {
-    "effect": "^3.22.5"
-  },
   "scripts": {
     "compile": "wireit",
     "lint": "wireit",
@@ -91,7 +88,7 @@
       "output": []
     },
     "check:circular-deps": {
-      "command": "dpdm --no-warning --no-tree --exit-code circular:1 --output .circular-deps.json 'src/**/*.ts'",
+      "command": "dpdm --no-warning --no-tree --exit-code circular:1 --output .circular-deps.json src/index.ts",
       "dependencies": [
         "compile"
       ],
@@ -102,5 +99,8 @@
         ".circular-deps.json"
       ]
     }
+  },
+  "dependencies": {
+    "effect": "^4.1.4"
   }
 }

@@ -92,7 +92,7 @@ export const produceAnonymousApexDebugCodeLens = (lens: vscode.CodeLens): vscode
 
 const hasDefaultOrg = Effect.fn('ApexReplayDebugger.hasDefaultOrg')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const targetOrg = yield* SubscriptionRef.get(yield* api.services.TargetOrgRef());
+  const targetOrg = yield* SubscriptionRef.get(yield* api.v2.services.TargetOrgRef);
   return Boolean(targetOrg.orgId ?? targetOrg.username);
 });
 

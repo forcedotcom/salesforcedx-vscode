@@ -35,14 +35,7 @@ import {
   waitForVSCodeWorkbench,
   waitForQuickInputFirstOption
 } from './helpers';
-import {
-  DIRTY_EDITOR,
-  EDITOR_WITH_URI,
-  NOTIFICATION_LIST_ITEM,
-  QUICK_INPUT_LIST_ROW,
-  QUICK_INPUT_WIDGET,
-  WORKBENCH
-} from './locators';
+import { DIRTY_EDITOR, EDITOR_WITH_URI, NOTIFICATION_LIST_ITEM, QUICK_INPUT_WIDGET, WORKBENCH } from './locators';
 import { activeQuickInputWidget, waitForActiveQuickInputTextField } from './quickInput';
 import { disableMonacoAutoClosing, ensureSecondarySideBarHidden } from './workflows';
 
@@ -288,14 +281,11 @@ export const openFileByName = async (page: Page, fileName: string): Promise<void
   // Wait for results to be stable (no new results appearing)
   await activeQuickInputWidget(page).waitFor({ state: 'visible', timeout: 1000 });
 
-  // Find the result that matches the filename
-  const results = activeQuickInputWidget(page).locator(QUICK_INPUT_LIST_ROW);
-  const matchesFileName = (resultText: string): boolean =>
-    resultText.includes(`/${fileName}`) || resultText.includes(`\\${fileName}`) || resultText.startsWith(fileName);
+  // Root files have no folder description, so their group can follow the filename directly.
+  const fileNamePattern = new RegExp(`^${escapeRegExp(fileName)}(?:\\s|, [^,/\\\\]*$|$)`);
+  const results = activeQuickInputWidget(page).getByRole('option', { name: fileNamePattern });
 
-  await expect
-    .poll(async () => (await results.allTextContents()).some(matchesFileName), { timeout: 10_000 })
-    .toBe(true);
+  await expect.poll(async () => results.count(), { timeout: 10_000 }).toBeGreaterThan(0);
 
   // A row's text and accessible name can end with its group label ("recently opened", "similar commands"), which
   // changes as Quick Open re-renders, so pin the row by its aria-label (`<file> <folder>[, <group>]`) without the
@@ -304,7 +294,7 @@ export const openFileByName = async (page: Page, fileName: string): Promise<void
     elements.map(element => ({ text: element.textContent ?? '', label: element.getAttribute('aria-label') ?? '' }))
   );
   const resultTexts = rows.map(({ text }) => text);
-  const matchingIndex = resultTexts.findIndex(matchesFileName);
+  const matchingIndex = rows.findIndex(({ label }) => fileNamePattern.test(label));
 
   if (matchingIndex < 0) {
     // Log all available results for debugging

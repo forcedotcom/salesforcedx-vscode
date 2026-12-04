@@ -4,55 +4,39 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
 import { RegistryAccess } from '@salesforce/source-deploy-retrieve';
+import { GetRegistryAccessError, MetadataRegistryService, WorkspaceService } from '@salesforce/vscode-services/v2';
 import * as Cache from 'effect/Cache';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Schema from 'effect/Schema';
-import { WorkspaceService } from '../vscode/workspaceService';
-import { unknownToErrorCause } from './shared';
+import * as Layer from 'effect/Layer';
+import { unknownToErrorCause } from './shared.js';
 
-export class GetRegistryAccessError extends Schema.TaggedError<GetRegistryAccessError>()('GetRegistryAccessError', {
-  cause: Schema.Unknown
-}) {}
-
-const createRegistryAccess = (fsPath: string) =>
-  Effect.try({
-    try: () => new RegistryAccess(undefined, fsPath),
-    catch: error => new GetRegistryAccessError({ cause: unknownToErrorCause(error).cause })
-  }).pipe(Effect.withSpan('createRegistryAccess', { attributes: { fsPath } }));
-
-// Global cache - created once at module level
-const globalRegistryAccessCache = Effect.runSync(
-  Cache.make({
-    capacity: 10,
-    timeToLive: Duration.minutes(10),
-    lookup: createRegistryAccess
-  }).pipe(Effect.withSpan('registryAccessCache'))
-);
-
-export class MetadataRegistryService extends Effect.Service<MetadataRegistryService>()('MetadataRegistryService', {
-  accessors: true,
-  dependencies: [WorkspaceService.Default],
-  effect: Effect.gen(function* () {
-    const workspaceService = yield* WorkspaceService;
-
-    /** Get the registry access (cached by fsPath) */
+const registryError = (error: unknown) => {
+  const { cause } = unknownToErrorCause(error);
+  return new GetRegistryAccessError({ cause, message: `Failed to access metadata registry: ${cause.message}` });
+};
+export const MetadataRegistryServiceLayer = Layer.effect(
+  MetadataRegistryService,
+  Effect.gen(function* () {
+    const workspace = yield* WorkspaceService;
+    const cache = yield* Cache.make({
+      capacity: 10,
+      timeToLive: Duration.minutes(10),
+      lookup: (fsPath: string) =>
+        Effect.try({ try: () => new RegistryAccess(undefined, fsPath), catch: registryError }).pipe(
+          Effect.withSpan('createRegistryAccess', { attributes: { fsPath } })
+        )
+    }).pipe(Effect.withSpan('registryAccessCache'));
+    yield* Effect.addFinalizer(() => Cache.invalidateAll(cache));
     const getRegistryAccess = Effect.fn('MetadataRegistryService.getRegistryAccess')(function* () {
-      const workspaceInfo = yield* workspaceService.getWorkspaceInfoOrThrow();
-      return yield* globalRegistryAccessCache.get(workspaceInfo.fsPath);
+      return yield* workspace.getWorkspaceInfoOrThrow().pipe(Effect.flatMap(info => Cache.get(cache, info.fsPath)));
     });
-
-    /** Get the metadata registry (cached by fsPath) */
     const getRegistry = Effect.fn('MetadataRegistryService.getRegistry')(function* () {
-      const registryAccess = yield* getRegistryAccess();
-      return yield* Effect.try({
-        try: () => registryAccess.getRegistry(),
-        catch: error => new GetRegistryAccessError({ cause: unknownToErrorCause(error).cause })
-      });
+      const registry = yield* getRegistryAccess();
+      return yield* Effect.try({ try: () => registry.getRegistry(), catch: registryError });
     });
 
-    return { getRegistry, getRegistryAccess };
+    return MetadataRegistryService.of({ getRegistryAccess, getRegistry });
   })
-}) {}
+);

@@ -4,159 +4,109 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import type { FileChangeEvent } from '../vscode/fileChangePubSub';
-import * as Clock from 'effect/Clock';
+import {
+  ActiveMetadataOperationRef,
+  MetadataChangeNotificationService,
+  OrgMetadataCatalogChangePubSub,
+  metadataChangeFileUris,
+  type FileChangeEvent,
+  type MetadataChangeEvent,
+  type MetadataOperationEvent,
+  type OrgMetadataCatalogChange
+} from '@salesforce/vscode-services/v2';
+import * as Arr from 'effect/Array';
+import * as Cache from 'effect/Cache';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as PubSub from 'effect/PubSub';
-import * as Ref from 'effect/Ref';
-import * as Schema from 'effect/Schema';
-import { URI } from 'vscode-uri';
-import { MetadataChangeType } from './sdrGuards';
+import * as Semaphore from 'effect/Semaphore';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import type { URI } from 'vscode-uri';
 
-const WORKSPACE_CORRELATION_WINDOW = Duration.seconds(2);
-
-// URI has a protected constructor so Schema.instanceOf doesn't apply; use Schema.declare with URI.isUri
-const UriSchema = Schema.declare((u): u is URI => URI.isUri(u), {
-  identifier: 'URI',
-  description: 'vscode-uri URI'
-});
-
-export const MetadataChangeEvent = Schema.Struct({
-  metadataType: Schema.String,
-  fullName: Schema.String,
-  changeType: MetadataChangeType,
-  fileUri: Schema.optionalWith(UriSchema, { as: 'Option' }),
-  fileUris: UriSchema.pipe(Schema.Array, Schema.optional)
-});
-export type MetadataChangeEvent = Schema.Schema.Type<typeof MetadataChangeEvent>;
-
-export const MetadataOperationEvent = Schema.Struct({
-  orgId: Schema.optional(Schema.String),
-  operation: Schema.Literal('deploy', 'retrieve', 'delete'),
-  completedAt: Schema.String,
-  changes: Schema.Array(MetadataChangeEvent)
-});
-export type MetadataOperationEvent = Schema.Schema.Type<typeof MetadataOperationEvent>;
-
-const preferredFileUri = (existing: Option.Option<URI>, candidate: Option.Option<URI>): Option.Option<URI> => {
-  const existingUri = Option.getOrUndefined(existing);
-  const candidateUri = Option.getOrUndefined(candidate);
-  if (!existingUri) return candidate;
-  if (!candidateUri || !existingUri.path.endsWith('-meta.xml')) return existing;
-  return candidateUri.path.endsWith('-meta.xml') ? existing : candidate;
-};
-
-const allFileUris = (change: MetadataChangeEvent): readonly URI[] => [
-  ...(change.fileUris ?? []),
-  ...Option.toArray(change.fileUri)
-];
-
+const correlationWindow = Duration.seconds(2);
 const canonicalFilePath = (uri: URI): string => uri.path.toLowerCase().replace(/-meta\.xml$/u, '');
-
-const isExpectedOperationFileEvent = (
-  event: FileChangeEvent,
-  tracked: { readonly changeType: MetadataChangeEvent['changeType'] }
-): boolean =>
+type TrackedFile = { readonly changeType: MetadataChangeEvent['changeType']; readonly uri: URI };
+const isExpected = (event: FileChangeEvent, tracked: TrackedFile) =>
   tracked.changeType === 'deleted' ? event.type === 'delete' : event.type === 'create' || event.type === 'change';
 
-/** Collapse source/meta and bundle file responses to one change per metadata identity. */
-export const dedupeMetadataChanges = (changes: readonly MetadataChangeEvent[]): readonly MetadataChangeEvent[] => [
-  ...changes
-    .reduce((deduped, change) => {
-      const key = `${change.metadataType}\0${change.fullName}`;
-      const existing = deduped.get(key);
-      return deduped.set(
-        key,
-        existing
-          ? {
-              ...existing,
-              fileUri: preferredFileUri(existing.fileUri, change.fileUri),
-              fileUris: [
-                ...new Map(
-                  [...allFileUris(existing), ...allFileUris(change)].map(uri => [uri.toString(), uri])
-                ).values()
-              ]
-            }
-          : { ...change, fileUris: [...allFileUris(change)] }
-      );
-    }, new Map<string, MetadataChangeEvent>())
-    .values()
-];
-
-/** Publishes one event per successful metadata operation. */
-export class MetadataChangeNotificationService extends Effect.Service<MetadataChangeNotificationService>()(
-  'MetadataChangeNotificationService',
-  {
-    effect: Effect.gen(function* () {
-      const pubsub = yield* PubSub.sliding<MetadataOperationEvent>(1000);
-      const operationFileUris = yield* Ref.make<
-        ReadonlyMap<
-          string,
-          {
-            readonly changeType: MetadataChangeEvent['changeType'];
-            readonly expiresAt: number;
-            readonly uri: URI;
-          }
-        >
-      >(new Map());
-
-      const publishOperation = Effect.fn('MetadataChangeNotificationService.publishOperation')(function* (
-        event: MetadataOperationEvent
-      ) {
-        const now = yield* Clock.currentTimeMillis;
-        const fileUris = event.changes.flatMap(allFileUris);
-        yield* Effect.annotateCurrentSpan({
-          operation: event.operation,
-          componentChangeCount: event.changes.length,
-          operationFileCount: fileUris.length
-        });
-        yield* Ref.update(
-          operationFileUris,
-          current =>
-            new Map([
-              ...[...current].filter(([, tracked]) => tracked.expiresAt > now),
-              ...event.changes.flatMap(change =>
-                allFileUris(change).map(
-                  uri =>
-                    [
-                      canonicalFilePath(uri),
-                      {
-                        changeType: change.changeType,
-                        expiresAt: now + Duration.toMillis(WORKSPACE_CORRELATION_WINDOW),
-                        uri
-                      }
-                    ] as const
+export const MetadataChangeNotificationServiceLayer = Layer.effect(
+  MetadataChangeNotificationService,
+  Effect.gen(function* () {
+    const permit = yield* Semaphore.make(1);
+    const pubsub = yield* Effect.acquireRelease(PubSub.sliding<MetadataOperationEvent>(1000), PubSub.shutdown);
+    const files = yield* Cache.make({
+      capacity: Number.POSITIVE_INFINITY,
+      timeToLive: correlationWindow,
+      lookup: (_path: string) => Effect.succeed(Option.none<TrackedFile>())
+    });
+    yield* Effect.addFinalizer(() => Cache.invalidateAll(files));
+    // Iteration prunes every expired cache entry, not only paths observed in the current batch.
+    const activeFiles = Cache.entries(files).pipe(Effect.map(entries => Array.from(entries)));
+    const publishOperation = Effect.fn('MetadataChangeNotificationService.publishOperation')(
+      (event: MetadataOperationEvent) =>
+        permit.withPermit(
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              yield* activeFiles;
+              const uris = event.changes.flatMap(metadataChangeFileUris);
+              yield* Effect.annotateCurrentSpan({
+                operation: event.operation,
+                componentChangeCount: event.changes.length,
+                operationFileCount: uris.length
+              });
+              yield* Effect.forEach(
+                event.changes,
+                change =>
+                  Effect.forEach(
+                    metadataChangeFileUris(change),
+                    uri =>
+                      Cache.set(files, canonicalFilePath(uri), Option.some({ uri, changeType: change.changeType })),
+                    { discard: true }
+                  ),
+                { discard: true }
+              );
+              const published = yield* PubSub.publish(pubsub, event);
+              if (!published) return yield* Effect.interrupt;
+            })
+          )
+        )
+    );
+    const dedupeWorkspaceEvents = Effect.fn('MetadataChangeNotificationService.dedupeWorkspaceEvents')(
+      (events: readonly FileChangeEvent[]) =>
+        permit.withPermit(
+          Effect.gen(function* () {
+            const active = yield* activeFiles;
+            const unmatched = yield* Effect.forEach(events, event =>
+              Cache.getSuccess(files, canonicalFilePath(event.uri)).pipe(
+                Effect.map(Option.flatten),
+                Effect.map(tracked =>
+                  Option.match(tracked, {
+                    onNone: () => Option.some(event),
+                    onSome: value => (isExpected(event, value) ? Option.none<FileChangeEvent>() : Option.some(event))
+                  })
                 )
               )
-            ])
-        );
-        yield* PubSub.publish(pubsub, event);
-      });
+            ).pipe(Effect.map(Arr.getSomes));
+            yield* Effect.annotateCurrentSpan({
+              workspaceEventCount: events.length,
+              operationFileCount: active.length,
+              suppressedWorkspaceEventCount: events.length - unmatched.length
+            });
+            return unmatched;
+          })
+        )
+    );
+    return MetadataChangeNotificationService.of({ pubsub, publishOperation, dedupeWorkspaceEvents });
+  })
+);
 
-      const dedupeWorkspaceEvents = Effect.fn('MetadataChangeNotificationService.dedupeWorkspaceEvents')(function* (
-        events: readonly FileChangeEvent[]
-      ) {
-        const now = yield* Clock.currentTimeMillis;
-        const operationFiles = yield* Ref.updateAndGet(
-          operationFileUris,
-          current => new Map([...current].filter(([, tracked]) => tracked.expiresAt > now))
-        );
-        const unmatched = events.filter(event => {
-          const tracked = operationFiles.get(canonicalFilePath(event.uri));
-          return !tracked || !isExpectedOperationFileEvent(event, tracked);
-        });
-        yield* Effect.annotateCurrentSpan({
-          workspaceEventCount: events.length,
-          operationFileCount: operationFiles.size,
-          suppressedWorkspaceEventCount: events.length - unmatched.length
-        });
-        return unmatched;
-      });
-
-      return { dedupeWorkspaceEvents, publishOperation, pubsub };
-    })
-  }
-) {}
+export const ActiveMetadataOperationRefLayer = Layer.effect(
+  ActiveMetadataOperationRef,
+  Effect.acquireRelease(SubscriptionRef.make(0), ref => PubSub.shutdown(ref.pubsub))
+);
+export const OrgMetadataCatalogChangePubSubLayer = Layer.effect(
+  OrgMetadataCatalogChangePubSub,
+  Effect.acquireRelease(PubSub.sliding<OrgMetadataCatalogChange>(100), PubSub.shutdown)
+);

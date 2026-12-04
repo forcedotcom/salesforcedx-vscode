@@ -4,253 +4,144 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
 import { OrgConfigProperties } from '@salesforce/core';
-import type { ConfigAggregator } from '@salesforce/core/configAggregator';
-import type { SfProject } from '@salesforce/core/project';
+import { ComponentSet, type MetadataMember } from '@salesforce/source-deploy-retrieve';
 import {
-  ComponentSet,
-  type ComponentSet as ComponentSetType,
-  type FileResponseSuccess,
-  type MetadataMember
-} from '@salesforce/source-deploy-retrieve';
-import * as Brand from 'effect/Brand';
-import * as Effect from 'effect/Effect';
-import * as HashSet from 'effect/HashSet';
-import * as Schema from 'effect/Schema';
-import { type URI } from 'vscode-uri';
-import { HashableUri } from '../vscode/hashableUri';
-import { uriToPath } from '../vscode/paths';
-import { ConfigService } from './configService';
-import { MetadataRegistryService } from './metadataRegistryService';
-import { FailedToResolveSfProjectError, ProjectService } from './projectService';
-import {
+  ComponentSetService,
+  ConfigService,
+  EmptyComponentSetError,
+  FailedToBuildComponentSetError,
+  FailedToResolveSfProjectError,
+  HashableUri,
+  MetadataRegistryService,
+  ProjectService,
   isSDRFailure,
   isSDRSuccess,
   makeFileResponseFailure,
   toComponentStatusChangeType,
-  toRequestStatus
-} from './sdrGuards';
-import { unknownToErrorCause } from './shared';
+  toRequestStatus,
+  type NonEmptyComponentSet
+} from '@salesforce/vscode-services/v2';
+import * as Brand from 'effect/Brand';
+import * as Effect from 'effect/Effect';
+import * as HashSet from 'effect/HashSet';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import type { URI } from 'vscode-uri';
+import { uriToPath } from '../vscode/uriUtils.js';
+import { unknownToErrorCause } from './shared.js';
 
-/** A ComponentSet that is guaranteed to be non-empty */
-export type NonEmptyComponentSet = ComponentSet & Brand.Brand<'NonEmptyComponentSet'>;
-
-/** Constructor for NonEmptyComponentSet that validates the ComponentSet is non-empty */
-const EnsureNonEmptyComponentSet = Brand.refined<NonEmptyComponentSet>(
-  componentSet => componentSet.size > 0 || Array.from(componentSet.getSourceComponents()).length > 0,
-  componentSet => Brand.error(`Expected ComponentSet to be non-empty, but got size ${componentSet.size}`)
+const nonEmpty = Brand.make<NonEmptyComponentSet>(
+  components =>
+    components.size > 0 ||
+    [...components.getSourceComponents()].length > 0 ||
+    `Expected ComponentSet to be non-empty, but got size ${components.size}`
 );
-
-export class EmptyComponentSetError extends Schema.TaggedError<EmptyComponentSetError>()('EmptyComponentSetError', {
-  message: Schema.String,
-  size: Schema.Number
-}) {}
-
-export class FailedToBuildComponentSetError extends Schema.TaggedError<FailedToBuildComponentSetError>()(
-  'FailedToBuildComponentSetError',
-  {
-    message: Schema.String,
-    cause: Schema.optional(Schema.instanceOf(Error))
-  }
-) {}
-
-const getComponentState = (component: FileResponseSuccess) => toComponentStatusChangeType(component.state);
-
-export class ComponentSetService extends Effect.Service<ComponentSetService>()('ComponentSetService', {
-  accessors: true,
-  dependencies: [MetadataRegistryService.Default, ProjectService.Default, ConfigService.Default],
-  effect: Effect.gen(function* () {
-    const metadataRegistryService = yield* MetadataRegistryService;
-    const projectService = yield* ProjectService;
-    const configService = yield* ConfigService;
-
-    /** Effect that validates a ComponentSet is non-empty and returns NonEmptyComponentSet */
+const buildFailure = (cause: unknown) => new FailedToBuildComponentSetError(unknownToErrorCause(cause));
+export const ComponentSetServiceLayer = Layer.effect(
+  ComponentSetService,
+  Effect.gen(function* () {
+    const registry = yield* MetadataRegistryService;
+    const projects = yield* ProjectService;
+    const config = yield* ConfigService;
     const ensureNonEmptyComponentSet = Effect.fn('ComponentSetService.ensureNonEmptyComponentSet')(function* (
-      componentSet: ComponentSetType
+      components: ComponentSet
     ) {
-      return yield* Effect.try({
-        try: () => EnsureNonEmptyComponentSet(componentSet),
-        catch: () =>
-          new EmptyComponentSetError({
-            message: `Expected ComponentSet to be non-empty, but got size ${componentSet.size}`,
-            size: componentSet.size
-          })
+      const nonEmptyComponents = nonEmpty.option(components);
+      if (Option.isNone(nonEmptyComponents))
+        return yield* new EmptyComponentSetError({
+          message: `Expected ComponentSet to be non-empty, but got size ${components.size}`,
+          size: components.size
+        });
+      return nonEmptyComponents.value;
+    });
+    const setComponentSetProperties = Effect.fn('ComponentSetService.setComponentSetProperties')(function* (
+      components: ComponentSet,
+      directory?: URI
+    ) {
+      const [project, aggregator] = yield* Effect.all([projects.getSfProject(), config.getConfigAggregator()], {
+        concurrency: 'unbounded'
+      });
+      const json = yield* Effect.tryPromise({
+        try: () => project.retrieveSfProjectJson(),
+        catch: cause => new FailedToResolveSfProjectError(unknownToErrorCause(cause))
+      });
+      const apiVersion = aggregator.getPropertyValue<string>(OrgConfigProperties.ORG_API_VERSION);
+      const sourceApiVersion = json.get<string>('sourceApiVersion');
+      components.projectDirectory = directory ? uriToPath(directory) : project.getPath();
+      if (apiVersion) components.apiVersion = apiVersion;
+      if (sourceApiVersion) components.sourceApiVersion = String(sourceApiVersion);
+      yield* Effect.annotateCurrentSpan({
+        apiVersion: apiVersion ?? 'unset',
+        sourceApiVersion: sourceApiVersion ? String(sourceApiVersion) : 'unset'
       });
     });
-
-    /** Get ComponentSet from source URIs (files/directories).  Handles deduplication of URIs */
     const getComponentSetFromUris = Effect.fn('ComponentSetService.getComponentSetFromUris')(function* (
       uris: readonly URI[]
     ) {
-      return yield* Effect.gen(function* () {
-        const [registryAccess, project, configAggregator] = yield* Effect.all(
-          [
-            metadataRegistryService.getRegistryAccess(),
-            projectService.getSfProject(),
-            configService.getConfigAggregator()
-          ],
-          { concurrency: 'unbounded' }
-        );
-        const hashableUris = HashSet.fromIterable(uris.map(HashableUri.fromUri));
-        const paths = hashableUris.pipe(
-          HashSet.map(hu => uriToPath(hu.uri)),
-          HashSet.toValues
-        );
-        yield* Effect.annotateCurrentSpan({ paths });
-        const componentSet = yield* Effect.try({
-          try: () => ComponentSet.fromSource({ fsPaths: paths, registry: registryAccess }),
-          catch: e => {
-            const { cause } = unknownToErrorCause(e);
-            return new FailedToBuildComponentSetError({
-              message: `Failed to build ComponentSet from URIs: ${cause.message}`,
-              cause
-            });
-          }
-        });
-
-        yield* setComponentSetProperties({ componentSet, project, configAggregator });
-
-        yield* Effect.annotateCurrentSpan({ size: componentSet.size });
-        return componentSet;
-      }).pipe(Effect.withSpan('getComponentSetFromPaths'));
+      const access = yield* registry.getRegistryAccess();
+      const paths = [
+        ...HashSet.map(HashSet.fromIterable(uris.map(HashableUri.fromUri)), value => uriToPath(value.uri))
+      ];
+      const components = yield* Effect.try({
+        try: () => ComponentSet.fromSource({ fsPaths: paths, registry: access }),
+        catch: buildFailure
+      });
+      yield* setComponentSetProperties(components);
+      yield* Effect.annotateCurrentSpan({ paths, size: components.size });
+      return components;
     });
-
-    /** Get ComponentSet from manifest file */
     const getComponentSetFromManifest = Effect.fn('ComponentSetService.getComponentSetFromManifest')(function* (
       manifestUri: URI
     ) {
-      return yield* Effect.gen(function* () {
-        const manifestPath = uriToPath(manifestUri);
-        yield* Effect.annotateCurrentSpan({ manifestUri: manifestUri.toString() });
-        const [registryAccess, project, configAggregator] = yield* Effect.all(
-          [
-            metadataRegistryService.getRegistryAccess(),
-            projectService.getSfProject(),
-            configService.getConfigAggregator()
-          ],
-          { concurrency: 'unbounded' }
-        );
-
-        const componentSet = yield* Effect.tryPromise({
-          try: async () =>
-            ComponentSet.fromManifest({
-              manifestPath,
-              // Get package directories as full paths
-              resolveSourcePaths: project.getPackageDirectories().map(pkgDir => pkgDir.fullPath),
-              forceAddWildcards: true,
-              registry: registryAccess
-            }),
-          catch: e => {
-            const { cause } = unknownToErrorCause(e);
-            return new FailedToBuildComponentSetError({
-              message: `Failed to build ComponentSet from manifest: ${cause.message}`,
-              cause
-            });
-          }
-        });
-
-        yield* setComponentSetProperties({ componentSet, project, configAggregator });
-
-        yield* Effect.annotateCurrentSpan({ size: componentSet.size });
-        return componentSet;
-      }).pipe(Effect.withSpan('getComponentSetFromManifest'));
+      const [access, project] = yield* Effect.all([registry.getRegistryAccess(), projects.getSfProject()], {
+        concurrency: 'unbounded'
+      });
+      const components = yield* Effect.tryPromise({
+        try: () =>
+          ComponentSet.fromManifest({
+            manifestPath: uriToPath(manifestUri),
+            resolveSourcePaths: project.getPackageDirectories().map(directory => directory.fullPath),
+            forceAddWildcards: true,
+            registry: access
+          }),
+        catch: buildFailure
+      });
+      yield* setComponentSetProperties(components);
+      yield* Effect.annotateCurrentSpan({ manifestUri: manifestUri.toString(), size: components.size });
+      return components;
     });
-
-    // TODO: have all orgs, regardless of tracking, use the local source tracking; when there are no changes, this should not be recalculated
-    // this'll require local tracking updates from all retrieves/deletes/deploys
-    /** Get ComponentSet from all project package directories.
-     * @param options.metadataMembers optional list of `{ type, fullName }` members (typically wildcards like
-     * `{ type: 'LightningComponentBundle', fullName: '*' }`) used by SDR to narrow the resolved components by type.
-     * No filtering when omitted - includes everything in the package directories. */
     const getComponentSetFromProjectDirectories = Effect.fn(
       'ComponentSetService.getComponentSetFromProjectDirectories'
-    )(function* (options?: { metadataMembers?: readonly MetadataMember[] }) {
-      return yield* Effect.gen(function* () {
-        const [registryAccess, project, configAggregator] = yield* Effect.all(
-          [
-            metadataRegistryService.getRegistryAccess(),
-            projectService.getSfProject(),
-            configService.getConfigAggregator()
-          ],
-          { concurrency: 'unbounded' }
-        );
-        const sourcePaths = project.getPackageDirectories().map(pkgDir => pkgDir.fullPath);
-        yield* Effect.annotateCurrentSpan({ sourcePaths });
-
-        const include = options?.metadataMembers
-          ? new ComponentSet(options.metadataMembers, registryAccess)
-          : undefined;
-
-        const componentSet = yield* Effect.try({
-          try: () => ComponentSet.fromSource({ fsPaths: sourcePaths, include, registry: registryAccess }),
-          catch: e => {
-            const { cause } = unknownToErrorCause(e);
-            return new FailedToBuildComponentSetError({
-              message: `Failed to build ComponentSet from project directories: ${cause.message}`,
-              cause
-            });
-          }
-        });
-
-        yield* setComponentSetProperties({ componentSet, project, configAggregator });
-
-        yield* Effect.annotateCurrentSpan({ size: componentSet.size });
-        return componentSet;
-      }).pipe(Effect.withSpan('getComponentSetFromProjectDirectories'));
+    )(function* (options?: { readonly metadataMembers?: readonly MetadataMember[] }) {
+      const [access, project] = yield* Effect.all([registry.getRegistryAccess(), projects.getSfProject()], {
+        concurrency: 'unbounded'
+      });
+      const components = yield* Effect.try({
+        try: () =>
+          ComponentSet.fromSource({
+            fsPaths: project.getPackageDirectories().map(directory => directory.fullPath),
+            ...(options?.metadataMembers ? { include: new ComponentSet(options.metadataMembers, access) } : {}),
+            registry: access
+          }),
+        catch: buildFailure
+      });
+      yield* setComponentSetProperties(components);
+      yield* Effect.annotateCurrentSpan('size', components.size);
+      return components;
     });
 
-    return {
-      getComponentState,
+    return ComponentSetService.of({
+      getComponentState: response => toComponentStatusChangeType(response.state),
       isSDRSuccess,
       isSDRFailure,
       makeFileResponseFailure,
       toRequestStatus,
       ensureNonEmptyComponentSet,
+      setComponentSetProperties,
       getComponentSetFromUris,
       getComponentSetFromManifest,
       getComponentSetFromProjectDirectories
-    };
+    });
   })
-}) {}
-
-/**
- * Set project directory, API version, and source API version on ComponentSet
- * side effect: mutates the componentSet in place.  There's not a good way to return a new componentSet with the properties set.
- */
-export const setComponentSetProperties = Effect.fn('setComponentSetProperties')(function* ({
-  componentSet,
-  project,
-  configAggregator,
-  directory
-}: {
-  componentSet: ComponentSetType;
-  project: SfProject;
-  configAggregator: ConfigAggregator;
-  /** if not provided, uses the project path.  Useful it retrieving to a custom directory. */
-  directory?: URI;
-}) {
-  componentSet.projectDirectory = directory ? uriToPath(directory) : project.getPath();
-  const apiVersion = configAggregator.getPropertyValue<string>(OrgConfigProperties.ORG_API_VERSION);
-  if (apiVersion) {
-    componentSet.apiVersion = apiVersion;
-  }
-  const projectJson = yield* Effect.tryPromise({
-    try: () => project.retrieveSfProjectJson(),
-    catch: e => {
-      const { cause } = unknownToErrorCause(e);
-      return new FailedToResolveSfProjectError({
-        message: `Failed to resolve SfProject: ${cause.message}`,
-        cause
-      });
-    }
-  });
-  const sourceApiVersion = projectJson.get<string>('sourceApiVersion');
-  if (sourceApiVersion) {
-    componentSet.sourceApiVersion = String(sourceApiVersion);
-  }
-  yield* Effect.annotateCurrentSpan({
-    apiVersion: apiVersion ?? 'unset',
-    sourceApiVersion: sourceApiVersion ? String(sourceApiVersion) : 'unset'
-  });
-});
+);

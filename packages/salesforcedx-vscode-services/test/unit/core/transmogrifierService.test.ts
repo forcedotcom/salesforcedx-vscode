@@ -4,182 +4,263 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import {
+  TransmogrifierService,
+  SObjectSemanticModelSchema,
+  type DescribeSObjectResult
+} from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Schema from 'effect/Schema';
 import { URI } from 'vscode-uri';
-import { TransmogrifierService, type DescribeSObjectResult } from '../../../src/core/transmogrifierService';
+import { TransmogrifierServiceLayer } from '../../../src/core/transmogrifierService.js';
 
-const describeResult = {
+// REST fixtures intentionally omit SDK fields discarded by the normalization boundary.
+const describe = (value: unknown) => value as DescribeSObjectResult;
+const field = {
+  name: 'Zed__c',
+  label: 'Zed',
+  type: 'string',
+  custom: true,
+  aggregatable: true,
+  filterable: true,
+  groupable: true,
+  nillable: true,
+  sortable: true
+};
+const identity = { kind: 'sobject', namespace: null, name: 'Broker__c' } as const;
+const raw = describe({
   name: 'Broker__c',
   label: 'Broker',
   custom: true,
   queryable: true,
   fields: [
+    field,
     {
-      name: 'Zed__c',
-      label: 'Zed',
-      type: 'string',
-      custom: true,
-      aggregatable: true,
-      defaultValue: null,
-      extraTypeInfo: null,
-      filterable: true,
-      groupable: true,
-      inlineHelpText: null,
-      length: 80,
-      nillable: true,
-      picklistValues: [],
-      referenceTo: [],
-      relationshipName: null,
-      sortable: true
-    },
-    {
+      ...field,
       name: 'Account__c',
-      label: 'Account',
       type: 'reference',
-      custom: true,
-      aggregatable: false,
-      defaultValue: null,
-      extraTypeInfo: null,
-      filterable: true,
-      groupable: false,
-      inlineHelpText: 'Related account',
-      nillable: false,
-      picklistValues: [],
-      referenceTo: ['Account'],
-      relationshipName: 'Account__r',
-      sortable: true
+      referenceTo: ['Zebra', 'Account'],
+      length: null,
+      picklistValues: [
+        { active: true, value: 'Z' },
+        { active: false, value: 'A', label: null }
+      ]
     }
   ],
-  childRelationships: [{ childSObject: 'Deal__c', field: 'Broker__c', relationshipName: 'Deals__r' }]
-} as unknown as DescribeSObjectResult;
+  childRelationships: [{ childSObject: 'Deal__c', field: 'Broker__c' }]
+});
 
-const run = <A, E>(effect: Effect.Effect<A, E, TransmogrifierService>): Promise<A> =>
-  Effect.runPromise(effect.pipe(Effect.provide(TransmogrifierService.Default)));
-
-describe('TransmogrifierService', () => {
-  it('preserves the existing minimal SObject operation', async () => {
-    const result = await run(
-      TransmogrifierService.pipe(Effect.flatMap(service => service.toMinimalSObject(describeResult)))
-    );
-
-    expect(result.name).toBe('Broker__c');
-    expect(result.fields.map(field => field.name)).toEqual(['Zed__c', 'Account__c']);
-    expect(result.fields[1]).toMatchObject({ referenceTo: ['Account'], relationshipName: 'Account__r' });
-  });
-
-  it('transforms REST Describe through one discriminated canonical boundary', async () => {
-    const result = await run(
-      TransmogrifierService.pipe(
-        Effect.flatMap(service =>
-          service.toSemanticModel({
-            source: 'rest-sobject-describe',
-            identity: { kind: 'sobject', namespace: null, name: 'Broker__c' },
-            value: describeResult
+it('preserves minimal REST order, defaults, nulls, and rejects missing required capabilities', async () => {
+  const runtime = ManagedRuntime.make(TransmogrifierServiceLayer);
+  try {
+    const service = await runtime.runPromise(TransmogrifierService);
+    const result = await runtime.runPromise(service.toMinimalSObject(raw));
+    expect(result.fields.map(value => value.name)).toEqual(['Zed__c', 'Account__c']);
+    expect(result.fields[0]).toMatchObject({
+      defaultValue: null,
+      extraTypeInfo: null,
+      inlineHelpText: null,
+      relationshipName: null,
+      picklistValues: [],
+      referenceTo: []
+    });
+    expect(result.fields[1]).not.toHaveProperty('length');
+    expect(result.childRelationships[0].relationshipName).toBeNull();
+    expect(
+      await runtime.runPromise(
+        service.toMinimalSObject(
+          describe({
+            name: 'Empty',
+            label: 'Empty',
+            custom: false,
+            queryable: false,
+            fields: null,
+            childRelationships: undefined
           })
         )
       )
-    );
-
-    expect(result).toMatchObject({
-      kind: 'sobject',
-      value: {
-        identity: { kind: 'sobject', namespace: null, name: 'Broker__c' },
-        label: 'Broker',
-        custom: true,
-        queryable: true
-      }
+    ).toMatchObject({ fields: [], childRelationships: [] });
+    expect(
+      await runtime.runPromise(
+        service
+          .toMinimalSObject(
+            describe({ name: 'Bad', label: 'Bad', custom: true, queryable: true, fields: [{ name: 'Bad' }] })
+          )
+          .pipe(Effect.flip)
+      )
+    ).toMatchObject({ _tag: 'SchemaError' });
+    expect(await runtime.runPromise(service.decodeSObject({}).pipe(Effect.flip))).toMatchObject({
+      _tag: 'SchemaError'
     });
-    expect(result.value.fields.map(field => field.name)).toEqual(['Account__c', 'Zed__c']);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('sorts canonical REST facts and validates persisted identity including namespace', async () => {
+  const runtime = ManagedRuntime.make(TransmogrifierServiceLayer);
+  try {
+    const service = await runtime.runPromise(TransmogrifierService);
+    const result = await runtime.runPromise(
+      service.toSemanticModel({ source: 'rest-sobject-describe', identity, value: raw })
+    );
+    expect(result.value.fields.map(value => value.name)).toEqual(['Account__c', 'Zed__c']);
     expect(result.value.fields[0]).toMatchObject({
-      referenceTo: ['Account'],
-      runtimeCapabilities: { filterable: true, nillable: false }
+      referenceTo: ['Account', 'Zebra'],
+      picklistValues: [
+        { value: 'A', active: false },
+        { value: 'Z', active: true }
+      ],
+      runtimeCapabilities: { nillable: true }
     });
-  });
+    const encoded = Schema.encodeSync(SObjectSemanticModelSchema)(result);
+    expect(
+      await runtime.runPromise(
+        service.toSemanticModel({
+          source: 'persisted-semantic-model',
+          identity: { ...identity, name: 'BROKER__C' },
+          value: encoded
+        })
+      )
+    ).toEqual(result);
+    expect(
+      await runtime.runPromise(
+        service
+          .toSemanticModel({
+            source: 'persisted-semantic-model',
+            identity: { ...identity, namespace: 'pkg' },
+            value: encoded
+          })
+          .pipe(Effect.flip)
+      )
+    ).toMatchObject({ _tag: 'TransmogrifierError' });
+    expect(
+      await runtime.runPromise(
+        service.toSemanticModel({ source: 'rest-sobject-describe', identity, value: describe({}) }).pipe(Effect.flip)
+      )
+    ).toMatchObject({ _tag: 'TransmogrifierError', cause: { _tag: 'SchemaError' } });
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  it('transforms SDR-parsed workspace metadata without inventing runtime capabilities', async () => {
-    const objectUri = URI.file('/workspace/force-app/main/default/objects/Broker__c/Broker__c.object-meta.xml');
-    const accountFieldUri = URI.file(
-      '/workspace/force-app/main/default/objects/Broker__c/fields/Account__c.field-meta.xml'
-    );
-    const incompleteFieldUri = URI.file(
-      '/workspace/force-app/main/default/objects/Broker__c/fields/Incomplete__c.field-meta.xml'
-    );
-    const result = await run(
-      TransmogrifierService.pipe(
-        Effect.flatMap(service =>
-          service.toSemanticModel({
-            source: 'workspace-sobject-metadata',
-            identity: { kind: 'sobject', namespace: null, name: 'Broker__c' },
-            value: {
-              object: {
-                fullName: 'Broker__c',
-                definitionUri: objectUri,
-                metadata: {
-                  CustomObject: {
-                    label: 'Broker',
-                    pluralLabel: 'Brokers',
-                    nameField: { label: 'Broker Number', type: 'AutoNumber' },
-                    fields: {
-                      fullName: 'Legacy__c',
-                      label: 'Legacy',
-                      type: 'Checkbox',
-                      defaultValue: 'false'
-                    }
-                  }
-                }
-              },
-              fields: [
-                {
-                  fullName: 'Broker__c.Account__c',
-                  definitionUri: accountFieldUri,
-                  metadata: {
-                    CustomField: {
-                      fullName: 'Account__c',
-                      label: 'Account',
-                      type: 'Lookup',
-                      referenceTo: 'Account',
-                      relationshipName: 'Account__r',
-                      inlineHelpText: 'Related account'
-                    }
-                  }
-                },
-                {
-                  fullName: 'Broker__c.Incomplete__c',
-                  definitionUri: incompleteFieldUri,
-                  metadata: { CustomField: { label: 'Incomplete' } }
-                }
-              ]
+it('normalizes SDR workspace metadata, separate field precedence, native URIs, and unknown capabilities', async () => {
+  const runtime = ManagedRuntime.make(TransmogrifierServiceLayer);
+  try {
+    const service = await runtime.runPromise(TransmogrifierService);
+    const objectUri = URI.parse('memfs:/workspace/Broker__c.object-meta.xml');
+    const fieldUri = URI.parse('memfs:/workspace/Zed__c.field-meta.xml');
+    const result = await runtime.runPromise(
+      service.toSemanticModel({
+        source: 'workspace-sobject-metadata',
+        identity,
+        value: {
+          object: {
+            fullName: identity.name,
+            definitionUri: objectUri,
+            metadata: {
+              CustomObject: {
+                label: ' Broker ',
+                pluralLabel: 'Brokers',
+                nameField: { type: 'AutoNumber' },
+                fields: [
+                  { fullName: 'ZED__C', type: 'Checkbox' },
+                  { fullName: 'Old__c', length: ' 80 ', type: 'Text' }
+                ]
+              }
             }
-          })
-        )
-      )
+          },
+          fields: [
+            {
+              fullName: 'Broker__c.Zed__c',
+              definitionUri: fieldUri,
+              metadata: {
+                CustomField: {
+                  type: 'Lookup',
+                  referenceTo: [' Zebra ', 'Account', '', null],
+                  length: 'NaN',
+                  precision: ' 2 ',
+                  valueSet: {
+                    valueSetDefinition: {
+                      value: [
+                        { fullName: ' Z ', isActive: 'false' },
+                        { fullName: 'A', label: ' First ' }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            { fullName: 'Broker__c.Incomplete__c', definitionUri: fieldUri, metadata: { label: 'Incomplete' } }
+          ]
+        }
+      })
     );
-
-    expect(result).toMatchObject({
-      kind: 'sobject',
-      value: {
-        identity: { kind: 'sobject', namespace: null, name: 'Broker__c' },
-        label: 'Broker',
-        pluralLabel: 'Brokers',
-        custom: true,
-        definitionUri: objectUri
-      }
-    });
-    expect(result.value.fields.map(field => field.name)).toEqual(['Account__c', 'Incomplete__c', 'Legacy__c', 'Name']);
-    expect(result.value.fields[0]).toMatchObject({
+    expect(result.value.definitionUri).toBe(objectUri);
+    expect(result.value.label).toBe('Broker');
+    expect(result.value.fields.map(value => value.name)).toEqual(['Incomplete__c', 'Name', 'Old__c', 'Zed__c']);
+    expect(result.value.fields[3]).toMatchObject({
       type: 'reference',
-      referenceTo: ['Account'],
-      relationshipName: 'Account__r',
-      definitionUri: accountFieldUri
+      referenceTo: ['Account', 'Zebra'],
+      precision: 2,
+      picklistValues: [
+        { value: 'A', label: 'First' },
+        { value: 'Z', active: false }
+      ]
     });
-    expect(result.value.fields[0]).not.toHaveProperty('runtimeCapabilities');
-    expect(result.value.fields[1]).toEqual({
-      name: 'Incomplete__c',
-      label: 'Incomplete',
-      custom: true,
-      definitionUri: incompleteFieldUri
-    });
-    expect(result.value.fields[3]).toMatchObject({ name: 'Name', type: 'string', custom: false });
-  });
+    expect(result.value.fields[3].definitionUri).toBe(fieldUri);
+    expect(result.value.fields[3]).not.toHaveProperty('length');
+    expect(result.value.fields.every(value => value.runtimeCapabilities === undefined)).toBe(true);
+    const stored = Schema.encodeSync(SObjectSemanticModelSchema)(result);
+    const restored = await runtime.runPromise(
+      service.toSemanticModel({ source: 'persisted-semantic-model', identity, value: stored })
+    );
+    expect(restored.value.definitionUri?.toString()).toBe(objectUri.toString());
+    await runtime.dispose();
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('treats prototype-property metadata type names as strings, not inherited mappings or defects', async () => {
+  const runtime = ManagedRuntime.make(TransmogrifierServiceLayer);
+  try {
+    const service = await runtime.runPromise(TransmogrifierService);
+    const uri = URI.parse('memfs:/workspace/Object.object-meta.xml');
+    const result = await runtime.runPromise(
+      service.toSemanticModel({
+        source: 'workspace-sobject-metadata',
+        identity,
+        value: {
+          object: {
+            fullName: identity.name,
+            definitionUri: uri,
+            metadata: {
+              fields: ['constructor', '__proto__'].map((type, index) => ({
+                fullName: `Field${index}`,
+                type
+              }))
+            }
+          },
+          fields: []
+        }
+      })
+    );
+    expect(result.value.fields.map(value => value.type)).toEqual(['constructor', '__proto__']);
+    expect(
+      await runtime.runPromise(
+        service.toSemanticModel({
+          source: 'workspace-sobject-metadata',
+          identity,
+          value: {
+            object: { fullName: identity.name, definitionUri: uri, metadata: { label: { invalid: true } } },
+            fields: []
+          }
+        })
+      )
+    ).toMatchObject({ kind: 'sobject' });
+  } finally {
+    await runtime.dispose();
+  }
 });

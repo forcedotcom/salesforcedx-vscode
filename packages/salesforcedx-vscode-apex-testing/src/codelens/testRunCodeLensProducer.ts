@@ -5,8 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { isApexExtensionApi, type ApexCodeLensRegistry } from '@salesforce/apex-language-server-extension-api';
-import { ExtensionProviderService, getExtensionExports } from '@salesforce/effect-ext-utils';
+import { CallableSchema, ExtensionProviderService, getExtensionExports } from '@salesforce/effect-ext-utils';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
@@ -25,17 +24,29 @@ const commandMappings = new Map([
 const testRunDescriptors = [...commandMappings.keys()];
 const APEX_LANGUAGE_SERVER_EXTENSION_ID = 'salesforce.apex-language-server-extension';
 
-type ApexLanguageServerApi = { readonly codeLens: ApexCodeLensRegistry<vscode.CodeLens> };
+type ApexLanguageServerApi = {
+  readonly codeLens: {
+    register: (
+      descriptor: string,
+      callback: (lens: vscode.CodeLens) => vscode.CodeLens | null | Promise<vscode.CodeLens | null>
+    ) => vscode.Disposable;
+  };
+};
 
 class CodeLensRegistrationError extends Data.TaggedError('CodeLensRegistrationError')<{
   readonly cause: Error;
 }> {}
 
-const ApexLanguageServerApiSchema = Schema.declare<ApexLanguageServerApi>(
+const CodeLensApiSchema = Schema.Struct({
+  register: CallableSchema<ApexLanguageServerApi['codeLens']['register']>()
+});
+
+const ApexLanguageServerApiSchema = Schema.Struct({
   // Preserve the extension-owned CodeLens API because register may rely on its receiver.
-  (value): value is ApexLanguageServerApi => isApexExtensionApi(value) && value.codeLens !== undefined,
-  { identifier: 'ApexLanguageServerCodeLensApi' }
-);
+  codeLens: Schema.declare<ApexLanguageServerApi['codeLens']>(value => Schema.is(CodeLensApiSchema)(value), {
+    identifier: 'ApexLanguageServerCodeLensApi'
+  })
+});
 
 const getApexLanguageServerClient = () =>
   getExtensionExports({ extId: APEX_LANGUAGE_SERVER_EXTENSION_ID, schema: ApexLanguageServerApiSchema });
@@ -65,7 +76,7 @@ export const produceTestRunCodeLens = (lens: vscode.CodeLens): vscode.CodeLens |
 
 export const hasDefaultOrg = Effect.fn('ApexTesting.hasDefaultOrg')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const targetOrg = yield* SubscriptionRef.get(yield* api.services.TargetOrgRef());
+  const targetOrg = yield* SubscriptionRef.get(yield* api.v2.services.TargetOrgRef);
   return Boolean(targetOrg.orgId ?? targetOrg.username);
 });
 

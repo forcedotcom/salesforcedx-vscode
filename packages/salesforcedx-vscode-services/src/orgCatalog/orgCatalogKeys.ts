@@ -5,17 +5,19 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { OrgMetadataCatalogInternalEntry } from './orgMetadataCatalogTypes';
-import * as HashMap from 'effect/HashMap';
-import * as Option from 'effect/Option';
-import * as Schema from 'effect/Schema';
 import {
+  type OrgId,
+  type OrgMetadataCatalogInternalEntry,
   artifactIdentitiesEqual,
   artifactIdentityKey,
   type ArtifactNamespace,
-  type MetadataComponentArtifactIdentity
-} from '../core/artifactIdentity';
-import { OrgMetadataComponentReference } from './orgMetadataReference';
+  type MetadataComponentArtifactIdentity,
+  OrgMetadataComponentReference
+} from '@salesforce/vscode-services/v2';
+
+import * as HashMap from 'effect/HashMap';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
 const metadataComponentArtifactIdentity = (
   reference: OrgMetadataComponentReference,
@@ -73,8 +75,8 @@ export const referencesToAffectedSObjects = (
           : []
     )
   );
-export const typeCacheKey = (orgId: string, xmlName: string): string => `${orgId}\0${xmlName}`;
-export const sobjectDescriptionKey = (orgId: string, apiName: string): string => `${orgId}\0${apiName}`;
+export const typeCacheKey = (orgId: OrgId, xmlName: string): string => `${orgId}\0${xmlName}`;
+export const sobjectDescriptionKey = (orgId: OrgId, apiName: string): string => `${orgId}\0${apiName}`;
 
-export const metadataListingKey = (orgId: string, xmlName: string, folder?: string): string =>
+export const metadataListingKey = (orgId: OrgId, xmlName: string, folder?: string): string =>
   `${orgId}\0${xmlName}\0${folder ?? ''}`;

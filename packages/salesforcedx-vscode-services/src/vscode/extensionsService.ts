@@ -4,40 +4,51 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
-import * as Runtime from 'effect/Runtime';
+import * as Layer from 'effect/Layer';
+import * as PubSub from 'effect/PubSub';
 import type * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 
-const snapshotInstalledIds = (): ReadonlySet<string> => new Set(vscode.extensions.all.map(e => e.id));
+/** Private provider state; presence/enabled changes are distinct from extension activation. */
+export class ExtensionsService extends Context.Service<
+  ExtensionsService,
+  {
+    readonly changes: Stream.Stream<ReadonlySet<string>>;
+    readonly get: Effect.Effect<ReadonlySet<string>>;
+    readonly isInstalled: (id: string) => Effect.Effect<boolean>;
+  }
+>()('@salesforce/vscode-services/internal/ExtensionsService') {}
 
-/**
- * Single shared source of truth for the set of installed/enabled extension ids.
- * vscode.extensions.onDidChange fires on install/uninstall/enable/disable
- * (https://code.visualstudio.com/docs/configure/extensions/extension-marketplace),
- * but does NOT fire when an extension activates. Consumers needing presence/enabled
- * state should subscribe to `changes`; consumers needing isActive must read it directly.
- */
-export class ExtensionsService extends Effect.Service<ExtensionsService>()('ExtensionsService', {
-  accessors: true,
-  scoped: Effect.gen(function* () {
-    const ref = yield* SubscriptionRef.make<ReadonlySet<string>>(snapshotInstalledIds());
-    const runtime = yield* Effect.runtime();
-    const disposable = vscode.extensions.onDidChange(() => {
-      Runtime.runSync(runtime)(SubscriptionRef.set(ref, snapshotInstalledIds()));
-    });
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        disposable.dispose();
-      })
+const snapshot = (): ReadonlySet<string> => new Set(vscode.extensions.all.map(extension => extension.id));
+export const ExtensionsServiceLayer = Layer.effect(
+  ExtensionsService,
+  Effect.gen(function* () {
+    const context = yield* Effect.context<never>();
+    const ref = yield* Effect.acquireRelease(SubscriptionRef.make(snapshot()), value => PubSub.shutdown(value.pubsub));
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vscode.extensions.onDidChange(() => {
+          if (PubSub.isShutdownUnsafe(ref.pubsub)) return;
+          // Native callbacks publish before returning, as in the V3 service; no detached runner/fiber.
+          Effect.runSyncWith(context)(SubscriptionRef.set(ref, snapshot()));
+        })
+      ),
+      listener =>
+        Effect.sync(() => {
+          listener.dispose();
+        })
     );
-
-    const changes: Stream.Stream<ReadonlySet<string>> = ref.changes;
-    const get = SubscriptionRef.get(ref);
-    const isInstalled = (id: string) => Effect.map(get, ids => ids.has(id));
-
-    return { changes, get, isInstalled };
+    // Capture changes that happened synchronously while the listener was being installed.
+    yield* SubscriptionRef.set(ref, snapshot());
+    return ExtensionsService.of({
+      changes: SubscriptionRef.changes(ref),
+      get: SubscriptionRef.get(ref),
+      isInstalled: Effect.fn('ExtensionsService.isInstalled')((id: string) =>
+        SubscriptionRef.get(ref).pipe(Effect.map(ids => ids.has(id)))
+      )
+    });
   })
-}) {}
+);

@@ -6,8 +6,8 @@
  */
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { FsService, FsServiceError } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import { FsServiceError } from 'salesforcedx-vscode-services/src/vscode/fsService';
 import { URI } from 'vscode-uri';
 import { validateOpenApiDocument } from '../../../src/commands/oasDocumentChecker';
 import { OasValidationFailed } from '../../../src/errors';
@@ -19,12 +19,15 @@ const validateXml = (content: Effect.Effect<string, unknown>) =>
   validateOpenApiDocument(xmlUri).pipe(
     Effect.provideService(ExtensionProviderService, {
       getServicesApi: Effect.succeed({
-        services: {
-          FsService: { readFile: () => content },
-          NotificationModeService: Effect.succeed({})
+        v2: {
+          services: {
+            FsService,
+            NotificationModeService: Effect.succeed({})
+          }
         }
       })
-    } as unknown as ExtensionProviderService),
+    } as unknown as ExtensionProviderService['Service']),
+    Effect.provideService(FsService, { readFile: () => content } as unknown as FsService['Service']),
     Effect.flip,
     Effect.runPromise
   );

@@ -17,8 +17,6 @@ import {
 } from '@salesforce/playwright-vscode-ext';
 import { messages } from '../../../src/messages/i18n';
 
-// Re-exported from the shared package so existing spec imports from this module keep working.
-
 export const TEST_RESULTS_TAB = 'a.action-label[aria-label="Test Results"]';
 export const TEST_RESULTS_PANEL = '[id="workbench.panel.testResults"]';
 export const TEST_RESULT_MESSAGES_TREE = '[role="tree"][aria-label="Test Result Messages"]';

@@ -9,6 +9,7 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+import { TargetOrgRef, type DefaultOrgInfo } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
 import {
   hasDefaultOrg,
@@ -23,14 +24,22 @@ const lens = (command: string, arguments_: unknown[] = ['ExampleTest']) =>
 
 describe('testRunCodeLensProducer', () => {
   it('accepts a default org before its org ID is resolved', async () => {
-    const targetOrgRef = await Effect.runPromise(SubscriptionRef.make({ username: 'user@example.com' }));
+    const targetOrgRef = await Effect.runPromise(
+      SubscriptionRef.make<DefaultOrgInfo>({ username: 'user@example.com' })
+    );
     const extensionProviderLayer = Layer.succeed(ExtensionProviderService, {
       getServicesApi: Effect.succeed({
-        services: { TargetOrgRef: () => Effect.succeed(targetOrgRef) }
+        v2: { services: { TargetOrgRef } }
       })
-    } as unknown as ExtensionProviderService);
+    } as unknown as ExtensionProviderService['Service']);
 
-    await expect(Effect.runPromise(hasDefaultOrg().pipe(Effect.provide(extensionProviderLayer)))).resolves.toBe(true);
+    await expect(
+      Effect.runPromise(
+        hasDefaultOrg().pipe(
+          Effect.provide(Layer.mergeAll(extensionProviderLayer, Layer.succeed(TargetOrgRef, targetOrgRef)))
+        )
+      )
+    ).resolves.toBe(true);
   });
 
   it.each([

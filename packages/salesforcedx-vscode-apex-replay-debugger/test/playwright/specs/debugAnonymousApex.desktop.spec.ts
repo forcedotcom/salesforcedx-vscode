@@ -9,13 +9,13 @@ import {
   assertDebugToolbarVisible,
   clickCodeLens,
   continueDebugSession,
-  createAndOpenApexScript,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   focusMonacoInput,
   getCallStackRows,
+  openAnonymousApexScript,
   openFileByName,
   openVariablesView,
   resetContainerWorkbench,
@@ -55,9 +55,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
-  // Unique per-run name so the container's shared, persistent workbench never collides with a script
-  // left by a prior run.
-  const scriptName = isContainer ? `DebugAnon_${Date.now().toString(36)}` : 'DebugAnonApex';
+  const scriptName = 'anonymous.apex';
 
   await test.step('create and open a shared anonymous apex script', async () => {
     if (!isContainer) {
@@ -67,10 +65,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
     if (!isContainer) {
       await ensureOutputPanelOpen(page);
     }
-    await createAndOpenApexScript(page, {
-      name: scriptName,
-      content: ANON_APEX_CONTENT
-    });
+    await openAnonymousApexScript(page, ANON_APEX_CONTENT);
   });
 
   const videoName = [testInfo.project.name, ...testInfo.titlePath, 'debug-anonymous-apex', `retry-${testInfo.retry}`]
@@ -81,7 +76,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
   try {
     // ── Case 1: "Debug" code lens ──────────────────────────────────────────────
     await test.step('click "Debug" code lens — debugger must launch and complete', async () => {
-      await openFileByName(page, `${scriptName}.apex`);
+      await openFileByName(page, scriptName);
       // The Apex LS renders "Execute | Debug" above .apex files; click the "Debug" link
       // Long timeout covers Apex LS cold-start indexing before code lenses appear
       await clickCodeLens(page, 'Debug', { timeout: 120_000 });
@@ -90,7 +85,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
 
     // ── Case 2: "Launch Apex Replay Debugger with Selected File" on .apex ─────
     await test.step('"Launch Apex Replay Debugger with Selected File" on .apex — debugger must launch and complete', async () => {
-      await openFileByName(page, `${scriptName}.apex`);
+      await openFileByName(page, scriptName);
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
       const assertDebugViewRenderedContainer = async (): Promise<void> => {
         // This grew out of the spike that first proved a live apex-replay DAP session runs through
@@ -108,10 +103,10 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
 
     // ── Case 3: "Debug Anonymous Apex with Editor's Selected Text" ─────────────
     await test.step('select all text and run "Debug Anonymous Apex with Editor\'s Selected Text"', async () => {
-      await openFileByName(page, `${scriptName}.apex`);
+      await openFileByName(page, scriptName);
 
       // Select the entire file contents — keep editor focus so editorHasSelection is true
-      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${scriptName}.apex"]`);
+      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${scriptName}"]`);
       await focusMonacoInput(editor);
       await page.keyboard.press('Control+a');
 
