@@ -4,146 +4,59 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import { NotificationModeService, type ProgressAndSuccessMode, type ToastAction } from '@salesforce/vscode-services/v2';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Ref from 'effect/Ref';
-import * as Runtime from 'effect/Runtime';
 import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 import * as vscode from 'vscode';
+import { getInternalMode } from './notificationModes.js';
 
-class ToastActionError extends Schema.TaggedError<ToastActionError>()('ToastActionError', {
-  cause: Schema.Defect
-}) {}
-
-const STATUS_BAR_VISIBLE = Duration.seconds(5);
-
-/** An action button shown in a success or error toast, or when a status bar success notification is clicked. */
-export type ToastAction = { label: string; run: () => void | Promise<void> };
-
+class ToastActionError extends Schema.TaggedError<ToastActionError>()('ToastActionError', { cause: Schema.Defect() }) {}
 type ShowToast = (message: string, ...items: string[]) => Thenable<string | undefined>;
 const showInformationToast: ShowToast = (message, ...items) => vscode.window.showInformationMessage(message, ...items);
 const showErrorToast: ShowToast = (message, ...items) => vscode.window.showErrorMessage(message, ...items);
-
-const COMMAND_LEVEL_KEY = 'commandLevelNotifications';
-const EXTENSION_LEVEL_KEY = 'extensionLevelNotifications';
-const GLOBAL_SECTION = 'salesforcedx-vscode-services';
-const GLOBAL_KEY = 'notifications';
-
-/** Notification mode for commands that have both a progress phase and a success notification. */
-export type ProgressAndSuccessMode =
-  | 'progressToastSuccessToast'
-  | 'progressToastSuccessOff'
-  | 'progressStatusBarSuccessStatusBar'
-  | 'progressStatusBarSuccessOff';
-
-/** Notification mode for commands that have a progress phase but no success notification. */
-export type ProgressOnlyMode = 'progressToast' | 'progressStatusBar';
-
-/** Notification mode for commands that produce only a success notification. */
-export type SuccessOnlyMode = 'successToast' | 'successStatusBar' | 'successOff';
-
-const AnyModeSchema = Schema.Literal(
-  'progressToastSuccessToast',
-  'progressToastSuccessOff',
-  'progressStatusBarSuccessStatusBar',
-  'progressStatusBarSuccessOff',
-  'progressToast',
-  'progressStatusBar',
-  'successToast',
-  'successStatusBar',
-  'successOff'
-);
-type AnyMode = Schema.Schema.Type<typeof AnyModeSchema>;
-
-const ProgressAndSuccessModeSchema = Schema.Literal(
-  'progressToastSuccessToast',
-  'progressToastSuccessOff',
-  'progressStatusBarSuccessStatusBar',
-  'progressStatusBarSuccessOff'
-);
-
-const decodeAnyMode = Schema.decodeUnknownOption(AnyModeSchema);
-const decodeProgressAndSuccessMode = Schema.decodeUnknownOption(ProgressAndSuccessModeSchema);
-
-/** Normalizes a validated user-facing mode to the shared internal representation. */
-export const normalizeToInternal = (raw: AnyMode): ProgressAndSuccessMode => {
-  switch (raw) {
-    case 'progressToastSuccessToast':
-    case 'progressToastSuccessOff':
-    case 'progressStatusBarSuccessStatusBar':
-    case 'progressStatusBarSuccessOff':
-      return raw;
-    case 'progressToast':
-      return 'progressToastSuccessOff';
-    case 'progressStatusBar':
-      return 'progressStatusBarSuccessOff';
-    case 'successToast':
-      return 'progressToastSuccessToast';
-    case 'successStatusBar':
-      return 'progressStatusBarSuccessStatusBar';
-    case 'successOff':
-      return 'progressToastSuccessOff';
-  }
-};
-
-export const getInternalMode = (
-  extensionSection: string,
-  commandLevelSection: string,
-  command: string
-): ProgressAndSuccessMode => {
-  // Command-level: any of the three mode types; Schema rejects unknown strings before normalizing
-  const raw = vscode.workspace.getConfiguration(commandLevelSection).inspect<unknown>(command);
-  const cmdExplicit = raw?.workspaceFolderValue ?? raw?.workspaceValue ?? raw?.globalValue;
-  const fromCmd = Option.map(decodeAnyMode(cmdExplicit), normalizeToInternal);
-  if (Option.isSome(fromCmd)) return fromCmd.value;
-
-  // Extension-level (always stores ProgressAndSuccessMode)
-  const extCfg = vscode.workspace.getConfiguration(extensionSection).inspect<unknown>(EXTENSION_LEVEL_KEY);
-  const extExplicit = extCfg?.workspaceFolderValue ?? extCfg?.workspaceValue ?? extCfg?.globalValue;
-  const fromExt = decodeProgressAndSuccessMode(extExplicit);
-  if (Option.isSome(fromExt)) return fromExt.value;
-
-  // Global fallback (also ProgressAndSuccessMode)
-  return Option.getOrElse(
-    decodeProgressAndSuccessMode(vscode.workspace.getConfiguration(GLOBAL_SECTION).get<unknown>(GLOBAL_KEY)),
-    () => 'progressToastSuccessToast' as const
-  );
-};
-
 const applyForceShow = (mode: ProgressAndSuccessMode): ProgressAndSuccessMode => {
   if (mode === 'progressToastSuccessOff') return 'progressToastSuccessToast';
   if (mode === 'progressStatusBarSuccessOff') return 'progressStatusBarSuccessStatusBar';
   return mode;
 };
 
-/** Per-extension service for notification settings, progress placement, success notifications, and error
- * toasts with actions. */
-export class NotificationModeService extends Effect.Service<NotificationModeService>()('NotificationModeService', {
-  accessors: true,
-  scoped: (extensionSection: string, statusBarId: string, statusBarName: string) =>
+/** Per-extension UI resources and background work belong to the service scope. */
+export const makeNotificationModeServiceLayer = (
+  extensionSection: string,
+  statusBarId: string,
+  statusBarName: string
+) =>
+  Layer.effect(
+    NotificationModeService,
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
-      const item = yield* Effect.sync(() =>
-        vscode.window.createStatusBarItem(statusBarId, vscode.StatusBarAlignment.Left, 44)
+      const context = yield* Effect.context<never>();
+      const item = yield* Effect.acquireRelease(
+        Effect.sync(() => vscode.window.createStatusBarItem(statusBarId, vscode.StatusBarAlignment.Left, 44)),
+        value =>
+          Effect.sync(() => {
+            value.dispose();
+          })
       );
-      yield* Effect.addFinalizer(() => Effect.sync(() => item.dispose()));
       item.name = statusBarName;
-
-      const pendingToastRef = yield* Ref.make<Option.Option<{ message: string; actions: ToastAction[] }>>(
-        Option.none()
-      );
-      const hideTimerRef = yield* Ref.make<Option.Option<Fiber.RuntimeFiber<void, never>>>(Option.none());
-      const runtime = yield* Effect.runtime<never>();
+      const pending = yield* Ref.make<
+        Option.Option<{ readonly message: string; readonly actions: readonly ToastAction[] }>
+      >(Option.none());
+      const hideTimer = yield* Ref.make<Option.Option<Fiber.Fiber<void>>>(Option.none());
+      const statusChanges = yield* Semaphore.make(1);
 
       const awaitToastSelection = Effect.fn('NotificationModeService.awaitToastSelection')(function* (
-        pendingSelection: Thenable<string | undefined>,
-        actions: ToastAction[]
+        selection: Thenable<string | undefined>,
+        actions: readonly ToastAction[]
       ) {
-        const selection = yield* Effect.promise(() => Promise.resolve(pendingSelection));
-        const action = actions.find(candidate => candidate.label === selection);
+        const chosen = yield* Effect.promise(() => Promise.resolve(selection));
+        const action = actions.find(candidate => candidate.label === chosen);
         if (action)
           yield* Effect.tryPromise({
             try: async () => await action.run(),
@@ -154,91 +67,97 @@ export class NotificationModeService extends Effect.Service<NotificationModeServ
             )
           );
       });
-
-      // Never block the caller on VS Code's toast Thenable: it settles only when the user clicks a button or
-      // dismisses the toast (or never, in a headless/E2E session), so awaiting it would hold the caller's
-      // progress, TestRun, etc. open until then.
-      const showToastWithActions = Effect.fn('NotificationModeService.showToastWithActions')(function* (
-        show: ShowToast,
-        message: string,
-        actions: ToastAction[]
-      ) {
-        const pendingSelection = yield* Effect.sync(() => show(message, ...actions.map(candidate => candidate.label)));
-        // Buttons: await the selection in a fiber owned by the service scope so the action still runs after the
-        // caller has moved on. No buttons: nothing to react to, so fire-and-forget.
-        if (actions.length > 0) yield* awaitToastSelection(pendingSelection, actions).pipe(Effect.forkIn(scope));
-      });
-
-      const commandId = `${statusBarId}.showToast`;
-      const commandDisposable = yield* Effect.sync(() =>
-        vscode.commands.registerCommand(commandId, async () => {
-          const pending = pendingToastRef.pipe(Ref.get, Runtime.runSync(runtime));
-          await Option.match(pending, {
-            onNone: () => Promise.resolve(),
-            onSome: ({ message, actions }) =>
-              Runtime.runPromise(runtime)(showToastWithActions(showInformationToast, message, actions))
-          });
-        })
+      const showToastWithActions = Effect.fn('NotificationModeService.showToastWithActions')(
+        (show: ShowToast, message: string, actions: readonly ToastAction[]) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const selection = yield* Effect.sync(() => show(message, ...actions.map(action => action.label)));
+              // Waiting stays interruptible, and cancellation cannot split display from ownership registration.
+              if (actions.length > 0)
+                yield* awaitToastSelection(selection, actions).pipe(Effect.interruptible, Effect.forkIn(scope));
+            })
+          )
       );
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          commandDisposable.dispose();
-        })
+      const commandId = `${statusBarId}.showToast`;
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          vscode.commands.registerCommand(commandId, () =>
+            pending.pipe(
+              Ref.get,
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => Effect.void,
+                  onSome: value => showToastWithActions(showInformationToast, value.message, value.actions)
+                })
+              ),
+              Effect.runPromiseWith(context)
+            )
+          )
+        ),
+        command =>
+          Effect.sync(() => {
+            command.dispose();
+          })
       );
       item.command = commandId;
 
-      const showTransient = Effect.fn('NotificationModeService.showTransient')(function* (
-        message: string,
-        actions: ToastAction[]
-      ) {
-        yield* Effect.sync(() => {
-          item.text = `$(check) ${message}`;
-          item.show();
-        });
-        yield* Ref.set(pendingToastRef, Option.some({ message, actions }));
-        yield* Option.match(yield* Ref.get(hideTimerRef), {
-          onNone: () => Effect.void,
-          onSome: Fiber.interrupt
-        });
-        const newFiber = yield* Effect.sleep(STATUS_BAR_VISIBLE).pipe(
-          Effect.andThen(Effect.sync(() => item.hide())),
-          Effect.andThen(Ref.set(hideTimerRef, Option.none())),
-          Effect.interruptible,
-          Effect.forkIn(scope)
-        );
-        yield* Ref.set(hideTimerRef, Option.some(newFiber));
-      });
-
-      const commandLevelSection = `${extensionSection}.${COMMAND_LEVEL_KEY}`;
-
-      return {
+      const showTransient = Effect.fn('NotificationModeService.showTransient')(
+        (message: string, actions: readonly ToastAction[]) =>
+          statusChanges.withPermit(
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                yield* Ref.get(hideTimer).pipe(
+                  Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: Fiber.interrupt }))
+                );
+                yield* Ref.set(pending, Option.some({ message, actions }));
+                yield* Effect.sync(() => {
+                  item.text = `$(check) ${message}`;
+                  item.show();
+                });
+                const timer = yield* Effect.sleep(Duration.seconds(5)).pipe(
+                  Effect.andThen(
+                    statusChanges.withPermit(
+                      Effect.uninterruptible(
+                        Effect.sync(() => {
+                          item.hide();
+                        }).pipe(Effect.andThen(Ref.set(hideTimer, Option.none())))
+                      )
+                    )
+                  ),
+                  Effect.interruptible,
+                  Effect.forkIn(scope)
+                );
+                yield* Ref.set(hideTimer, Option.some(timer));
+              })
+            )
+          )
+      );
+      const commandLevelSection = `${extensionSection}.commandLevelNotifications`;
+      return NotificationModeService.of({
         showSuccessNotification: Effect.fn('NotificationModeService.showSuccessNotification')(function* (
           command: string,
           message: string,
           forceShow = false,
-          actions: ToastAction[] = []
+          actions: readonly ToastAction[] = []
         ) {
-          const mode = getInternalMode(extensionSection, commandLevelSection, command);
-          const effectiveMode = forceShow ? applyForceShow(mode) : mode;
-          if (effectiveMode === 'progressStatusBarSuccessStatusBar') return yield* showTransient(message, actions);
-          if (effectiveMode === 'progressToastSuccessToast')
-            return yield* showToastWithActions(showInformationToast, message, actions);
+          const configured = getInternalMode(extensionSection, commandLevelSection, command);
+          const mode = forceShow ? applyForceShow(configured) : configured;
+          if (mode === 'progressStatusBarSuccessStatusBar') yield* showTransient(message, actions);
+          else if (mode === 'progressToastSuccessToast')
+            yield* showToastWithActions(showInformationToast, message, actions);
         }),
-        /** Error toast with action buttons for an operation that completed with errors. Always shown as a toast:
-         * notification modes only govern progress and success. Returns without waiting for a click, and a
-         * failed action is surfaced as an error, same as success-toast actions. */
-        showErrorWithActions: Effect.fn('NotificationModeService.showErrorWithActions')(function* (
-          message: string,
-          actions: ToastAction[] = []
-        ) {
-          yield* showToastWithActions(showErrorToast, message, actions);
-        }),
-        getProgressLocation: Effect.fn('NotificationModeService.getProgressLocation')(function* (command: string) {
-          const mode = getInternalMode(extensionSection, commandLevelSection, command);
-          return mode === 'progressToastSuccessToast' || mode === 'progressToastSuccessOff'
-            ? vscode.ProgressLocation.Notification
-            : vscode.ProgressLocation.Window;
-        })
-      };
+        showErrorWithActions: Effect.fn('NotificationModeService.showErrorWithActions')(
+          (message: string, actions: readonly ToastAction[] = []) =>
+            showToastWithActions(showErrorToast, message, actions)
+        ),
+        getProgressLocation: Effect.fn('NotificationModeService.getProgressLocation')((command: string) =>
+          Effect.sync(() => {
+            const mode = getInternalMode(extensionSection, commandLevelSection, command);
+            return mode === 'progressToastSuccessToast' || mode === 'progressToastSuccessOff'
+              ? vscode.ProgressLocation.Notification
+              : vscode.ProgressLocation.Window;
+          })
+        )
+      });
     })
-}) {}
+  );

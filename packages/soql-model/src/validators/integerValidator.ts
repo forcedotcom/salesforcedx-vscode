@@ -4,24 +4,22 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as Either from 'effect/Either';
-import * as ParseResult from 'effect/ParseResult';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { messages } from '../messages/i18n';
 import { type ValidateResult, Validator } from './validator';
 
-const IntegerInput = Schema.Trim.pipe(
-  Schema.pattern(/^[+-]?[0-9]+$/),
-  Schema.annotations({ message: () => ({ message: messages.error_fieldInput_integer, override: true }) })
+const IntegerInput = Schema.Trim.check(
+  Schema.isPattern(/^[+-]?[0-9]+$/, { message: messages.error_fieldInput_integer })
 );
 
 export class IntegerValidator extends Validator {
   // eslint-disable-next-line class-methods-use-this
   public validate(input: string): ValidateResult {
-    return Schema.decodeUnknownEither(IntegerInput)(input).pipe(
-      Either.match({
-        onLeft: error => ({ isValid: false, message: ParseResult.TreeFormatter.formatErrorSync(error) }),
-        onRight: () => ({ isValid: true })
+    return Schema.decodeUnknownResult(IntegerInput)(input).pipe(
+      Result.match({
+        onFailure: error => ({ isValid: false, message: error.message }),
+        onSuccess: () => ({ isValid: true })
       })
     );
   }

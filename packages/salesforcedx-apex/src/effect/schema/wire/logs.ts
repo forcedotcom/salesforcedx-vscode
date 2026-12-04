@@ -6,26 +6,32 @@
  */
 
 import * as Schema from 'effect/Schema';
-import { ApexLogId, UserId } from '../../../schemas/salesforceId';
+import { QueryPageSchema } from '../queryPage.js';
+import { ApexLogId, UserId } from '../salesforceId.js';
+import { optionalToolingField } from '../toolingFields.js';
+
+const LogUserSchema = Schema.Struct({
+  Name: optionalToolingField(Schema.String),
+  attributes: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
+});
 
 /** ApexLog record from Tooling API query (Id, LogLength, StartTime, Status required per API reference). */
 export const ApexLogRecordSchema = Schema.Struct({
   Id: ApexLogId,
-  Application: Schema.optionalWith(Schema.String, { nullable: true }),
-  DurationMilliseconds: Schema.optionalWith(Schema.Number, { nullable: true }),
-  Location: Schema.optionalWith(Schema.String, { nullable: true }),
+  Application: optionalToolingField(Schema.String),
+  DurationMilliseconds: optionalToolingField(Schema.Number),
+  Location: optionalToolingField(Schema.String),
   LogLength: Schema.Number,
-  LogUserId: Schema.optionalWith(UserId, { nullable: true }),
-  LogUser: Schema.optionalWith(
-    Schema.Struct({
-      Name: Schema.optionalWith(Schema.String, { nullable: true }),
-      attributes: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.Unknown }))
-    }),
-    { nullable: true }
-  ),
-  Operation: Schema.optionalWith(Schema.String, { nullable: true }),
-  Request: Schema.optionalWith(Schema.String, { nullable: true }),
+  LogUserId: optionalToolingField(UserId),
+  LogUser: optionalToolingField(LogUserSchema),
+  Operation: optionalToolingField(Schema.String),
+  Request: optionalToolingField(Schema.String),
   StartTime: Schema.String,
   Status: Schema.String
-}).annotations({ identifier: 'ApexLogRecord' });
+}).annotate({ identifier: 'ApexLogRecord' });
 export type ApexLogRecord = typeof ApexLogRecordSchema.Type;
+
+export const ApexLogListItem = ApexLogRecordSchema.annotate({ identifier: 'ApexLogListItem' });
+export type ApexLogListItem = ApexLogRecord;
+
+export const ApexLogPageSchema = QueryPageSchema(ApexLogListItem).annotate({ identifier: 'ApexLogPage' });

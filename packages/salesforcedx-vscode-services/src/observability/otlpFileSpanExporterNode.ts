@@ -22,7 +22,7 @@ let sharedFilePath: string | undefined;
 export const getOtlpFilePath = (): string => {
   if (!sharedFilePath) {
     mkdirSync(SPANS_DIR, { recursive: true });
-    const timestamp = DateTime.unsafeNow().pipe(DateTime.formatIso).replaceAll(/[:.]/g, '-');
+    const timestamp = DateTime.nowUnsafe().pipe(DateTime.formatIso).replaceAll(/[:.]/g, '-');
     sharedFilePath = join(SPANS_DIR, `${timestamp}.jsonl`);
   }
   return sharedFilePath;

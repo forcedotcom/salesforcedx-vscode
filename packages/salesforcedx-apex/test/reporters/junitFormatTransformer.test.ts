@@ -37,6 +37,27 @@ describe('JUnitFormatTransformer', () => {
     expect(result).toContain('</failure>');
   });
 
+  it('preserves class-level failures without a method name', async () => {
+    const test = testResults.tests[0];
+    const result = await runPipeline(
+      new JUnitFormatTransformer({
+        ...testResults,
+        tests: [
+          {
+            ...test,
+            methodName: undefined,
+            fullName: test.apexClass.fullName,
+            outcome: 'Fail',
+            message: 'Class-level failure'
+          }
+        ]
+      })
+    );
+    expect(result).toContain(`<testcase name="${test.apexClass.fullName}"`);
+    expect(result).toContain('Class-level failure');
+    expect(result).not.toContain('undefined');
+  });
+
   it('should format tests with 0 failures', async () => {
     const result = await runPipeline(new JUnitFormatTransformer(successResult));
     expect(result).not.toHaveLength(0);

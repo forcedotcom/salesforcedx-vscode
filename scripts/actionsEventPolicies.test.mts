@@ -15,21 +15,21 @@ import policies from '../.github/actions-event-policies.json' with { type: 'json
 const workflow = (file: string) =>
   Schema.decodeUnknownSync(
     Schema.Struct({
-      on: Schema.Record({ key: Schema.String, value: Schema.Unknown }),
-      jobs: Schema.Record({
-        key: Schema.String,
-        value: Schema.Struct({
+      on: Schema.Record(Schema.String, Schema.Unknown),
+      jobs: Schema.Record(
+        Schema.String,
+        Schema.Struct({
           if: Schema.optional(Schema.String),
           steps: Schema.Array(
             Schema.Struct({
               if: Schema.optional(Schema.String),
               uses: Schema.optional(Schema.String),
-              with: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.Unknown })),
-              env: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String }))
+              with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+              env: Schema.optional(Schema.Record(Schema.String, Schema.String))
             })
           )
         })
-      })
+      )
     })
   )(parse(readFileSync(`.github/workflows/${file}`, 'utf8')));
 

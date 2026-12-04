@@ -1,6 +1,6 @@
 {
   "name": "@salesforce/effect-ext-utils",
-  "version": "68.19.0",
+  "version": "68.17.0",
   "description": "Utility functions and helpers for Effect-based VS Code extensions",
   "author": "Salesforce",
   "license": "BSD-3-Clause",
@@ -54,7 +54,6 @@
       "command": "tsc --pretty && tsc -p tsconfig.esm.json --pretty && node esbuild.esm.config.mjs",
       "clean": "if-file-deleted",
       "dependencies": [
-        "../salesforcedx-utils:compile",
         "../salesforcedx-vscode-i18n:compile",
         "../salesforcedx-vscode-services:compile"
       ],
@@ -143,12 +142,12 @@
   },
   "dependencies": {
     "@salesforce/salesforcedx-utils": "workspace:*",
-    "effect": "^3.22.4",
+    "effect": "^4.1.4",
     "@types/vscode": "^1.90.0",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
-    "salesforcedx-vscode-services": "workspace:*"
+    "@salesforce/vscode-services": "*"
   },
   "engines": {
     "node": ">=24.18.0"

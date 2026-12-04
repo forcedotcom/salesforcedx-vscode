@@ -5,11 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { type Connection, Logger } from '@salesforce/core';
-import * as Chunk from 'effect/Chunk';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import { elapsedTime } from '../../src/utils/elapsedTime';
-import * as apexUtils from '../../src/utils/dateUtil';
+import { getCurrentTime } from '../../src/utils/dateUtil';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import * as sinon from 'sinon';
 import { TestService, type OutputDirConfig, type ApexTestProgressReporter, CancellationTokenSource } from '../../src';
@@ -19,7 +18,7 @@ import {
   type ApexTestResult,
   type ApexTestQueueItemRecord,
   type TestRunIdResult
-} from '../../src/tests/types';
+} from '../../src/tests/apiTypes';
 import { fail } from 'node:assert';
 import { nls } from '../../src/i18n';
 import {
@@ -40,7 +39,8 @@ import * as diagnosticUtil from '../../src/tests/diagnosticUtil';
 import { AsyncTests } from '../../src/tests/asyncTests';
 import { QUERY_RECORD_LIMIT } from '../../src/tests/constants';
 import { Duration } from '@salesforce/kit';
-import { type FileOutput } from '../../src/effect/fileOutput';
+import { FileOutput } from '../../src/effect/fileOutput';
+import { writeResultFiles } from '../../src/effect/writeResultFiles';
 
 vi.mock(import('../../src/tests/diagnosticUtil'), async importOriginal => {
   const actual = await importOriginal();
@@ -55,7 +55,7 @@ let toolingRequestStub: sinon.SinonStub;
 let retrieveMaxApiVersionStub: sinon.SinonStub;
 const testData = new MockTestOrgData();
 const formatTestErrorsMock = vi.mocked(diagnosticUtil.formatTestErrors);
-const getCurrentTimeMock = vi.mocked(apexUtils.getCurrentTime);
+const getCurrentTimeMock = vi.mocked(getCurrentTime);
 const pollResponse: ApexTestQueueItem = {
   done: true,
   totalSize: 1,
@@ -123,13 +123,7 @@ describe('Run Apex tests asynchronously', () => {
       .resolves({
         done: true,
         totalSize: 1,
-        records: [
-          {
-            Status: 'Completed',
-            ClassesCompleted: 1,
-            ClassesEnqueued: 1
-          }
-        ]
+        records: [{ Status: 'Completed', ClassesCompleted: 1, ClassesEnqueued: 1 }]
       })
       .onSecondCall()
       .resolves({
@@ -201,6 +195,202 @@ describe('Run Apex tests asynchronously', () => {
     }
   });
 
+  describe('query response contracts', () => {
+    const apexRecord = {
+      Id: '07M000000000001',
+      QueueItemId: '709000000000001',
+      MethodName: null,
+      AsyncApexJobId: null,
+      Outcome: 'CompileFail',
+      RunTime: null,
+      ApexLogId: null,
+      ApexClass: { Name: 'ExampleTest' }
+    };
+    const flowRecord = {
+      Id: '2hU000000000001',
+      ApexTestQueueItemId: '709000000000002',
+      Result: 'Error',
+      FlowTest: { DeveloperName: 'ExampleFlowTest' },
+      FlowDefinition: { DeveloperName: 'ExampleFlow' },
+      TestStartDateTime: null,
+      TestEndDateTime: null
+    };
+
+    it('normalizes Apex null fields and builds canonical results without mutating the wire response', async () => {
+      const record = { ...apexRecord, ApexClass: { Name: 'ExampleTest', NamespacePrefix: 'ns' } };
+      $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({ done: true, totalSize: 99, records: [record] });
+
+      const [result] = await new AsyncTests(mockConnection).getApexTestResults(['709000000000001'], false);
+
+      expect(result).toEqual({
+        done: true,
+        totalSize: 1,
+        category: 'Apex',
+        records: [
+          {
+            Id: apexRecord.Id,
+            QueueItemId: apexRecord.QueueItemId,
+            Outcome: 'CompileFail',
+            RunTime: 0,
+            ApexLogId: null,
+            ApexClass: { Name: 'ExampleTest', NamespacePrefix: 'ns', FullName: 'ns.ExampleTest' }
+          }
+        ]
+      });
+      expect(record).not.toHaveProperty('ApexClass.FullName');
+      expect(record.RunTime).toBeNull();
+    });
+
+    it('normalizes Flow namespace, runtime, timestamps, and Error outcomes', async () => {
+      $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({ done: true, totalSize: 99, records: [flowRecord] });
+
+      const [result] = await new AsyncTests(mockConnection).getFlowTestResults(['709000000000002']);
+
+      expect(result).toMatchObject({ done: true, totalSize: 1, category: 'Flow' });
+      expect(result.records[0]).toMatchObject({
+        Outcome: 'Fail',
+        RunTime: 0,
+        MethodName: 'ExampleFlowTest',
+        ApexClass: { Name: 'ExampleFlow', NamespacePrefix: null, FullName: 'ExampleFlow' }
+      });
+      expect(result.records[0].TestTimestamp).toBeUndefined();
+    });
+
+    it.each([
+      { Id: 'not-an-id' },
+      { Outcome: 'Unknown' },
+      { RunTime: 1.5 },
+      { MethodName: 42 },
+      { ApexClass: { Name: 42 } }
+    ])('rejects malformed Apex records: %j', async fields => {
+      $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+        done: true,
+        totalSize: 1,
+        records: [{ ...apexRecord, ...fields }]
+      });
+
+      await expect(new AsyncTests(mockConnection).getApexTestResults(['709000000000001'], false)).rejects.toMatchObject(
+        {
+          _tag: 'ApexResponseDecodeError',
+          operation: 'getApexTestResults'
+        }
+      );
+    });
+
+    it.each([{ Id: 'not-an-id' }, { Result: 'Unknown' }, { FlowTest: null }])(
+      'rejects malformed Flow records: %j',
+      async fields => {
+        $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+          done: true,
+          totalSize: 1,
+          records: [{ ...flowRecord, ...fields }]
+        });
+
+        await expect(new AsyncTests(mockConnection).getFlowTestResults(['709000000000002'])).rejects.toMatchObject({
+          _tag: 'ApexResponseDecodeError',
+          operation: 'getFlowTestResults'
+        });
+      }
+    );
+
+    it.each(['Apex', 'Flow'] as const)(
+      'follows %s continuation pages and counts the collected records',
+      async category => {
+        const record = category === 'Apex' ? apexRecord : flowRecord;
+        $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+          done: false,
+          totalSize: 99,
+          records: [record],
+          nextRecordsUrl: '/next'
+        });
+        const queryMore = $$.SANDBOX.stub(mockConnection.tooling, 'queryMore').resolves({
+          done: true,
+          totalSize: 99,
+          records: [record]
+        });
+        const tests = new AsyncTests(mockConnection);
+        const [result] =
+          category === 'Apex'
+            ? await tests.getApexTestResults(['709000000000001'], false)
+            : await tests.getFlowTestResults(['709000000000002']);
+
+        expect(result).toMatchObject({ done: true, totalSize: 2, category });
+        expect(result.records).toHaveLength(2);
+        expect(queryMore.calledOnceWithExactly('/next')).toBe(true);
+      }
+    );
+
+    it.each(['Apex', 'Flow'] as const)(
+      'defaults omitted %s page records to an empty canonical result',
+      async category => {
+        // The wire decoder intentionally accepts omitted fields beyond jsforce's static contract.
+        $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+          totalSize: 0
+        } as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
+        const tests = new AsyncTests(mockConnection);
+
+        await expect(
+          category === 'Apex'
+            ? tests.getApexTestResults(['709000000000001'], false)
+            : tests.getFlowTestResults(['709000000000002'])
+        ).resolves.toEqual([{ done: true, totalSize: 0, records: [], category }]);
+      }
+    );
+
+    it.each(['Apex', 'Flow'] as const)('rejects a %s continuation page without a URL', async category => {
+      $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+        done: false,
+        totalSize: 1,
+        records: [category === 'Apex' ? apexRecord : flowRecord]
+      });
+      const queryMore = $$.SANDBOX.stub(mockConnection.tooling, 'queryMore');
+      const tests = new AsyncTests(mockConnection);
+
+      await expect(
+        category === 'Apex'
+          ? tests.getApexTestResults(['709000000000001'], false)
+          : tests.getFlowTestResults(['709000000000002'])
+      ).rejects.toMatchObject({ _tag: 'ApexResponseDecodeError' });
+      expect(queryMore.notCalled).toBe(true);
+    });
+
+    it.each(['runTests', 'reportAsyncResults'] as const)('validates raw queue records in %s', async operation => {
+      toolingRequestStub.resolves(testRunId);
+      $$.SANDBOX.stub(mockConnection.tooling, 'query')
+        .onFirstCall()
+        .resolves({
+          done: true,
+          totalSize: 1,
+          records: [
+            {
+              Status: 'Completed',
+              StartTime: testStartTime,
+              ClassesCompleted: 1,
+              ClassesEnqueued: 1
+            }
+          ]
+        })
+        .onSecondCall()
+        .resolves({
+          done: true,
+          totalSize: 1,
+          records: [
+            {
+              ...pollResponse.records[0],
+              Status: 'Unknown'
+            }
+          ]
+        });
+      const tests = new AsyncTests(mockConnection);
+
+      await expect(
+        operation === 'runTests'
+          ? tests.runTests({ testLevel: 'RunSpecifiedTests', classNames: 'ExampleTest' })
+          : tests.reportAsyncResults(testRunId)
+      ).rejects.toThrow('Invalid query response');
+    });
+  });
+
   it('should return flow test formatted test results', async () => {
     flowTestResultData.summary.orgId = mockConnection.getAuthInfoFields().orgId ?? '';
     flowTestResultData.summary.username = mockConnection.getUsername() ?? '';
@@ -259,7 +449,7 @@ describe('Run Apex tests asynchronously', () => {
     };
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponseForFlowTest, runId: testRunId },
-      apexUtils.getCurrentTime(),
+      getCurrentTime(),
       undefined,
       runResult.testRunSummary
     );
@@ -317,7 +507,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const testResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      apexUtils.getCurrentTime(),
+      getCurrentTime(),
       false,
       runResult.testRunSummary
     );
@@ -352,7 +542,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const result = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      apexUtils.getCurrentTime(),
+      getCurrentTime(),
       false,
       runResult.testRunSummary
     );
@@ -403,7 +593,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      apexUtils.getCurrentTime(),
+      getCurrentTime(),
       undefined,
       runResult.testRunSummary
     );
@@ -512,7 +702,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      apexUtils.getCurrentTime(),
+      getCurrentTime(),
       false,
       runResult.testRunSummary
     );
@@ -570,7 +760,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      apexUtils.getCurrentTime(),
+      getCurrentTime(),
       false,
       runResult.testRunSummary
     );
@@ -591,7 +781,7 @@ describe('Run Apex tests asynchronously', () => {
       const runResult = await asyncTestSrv.checkRunStatus(testRunId);
       await asyncTestSrv.formatAsyncResults(
         { queueItem: pollResponse, runId: testRunId },
-        apexUtils.getCurrentTime(),
+        getCurrentTime(),
         false,
         runResult.testRunSummary
       );
@@ -712,7 +902,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      apexUtils.getCurrentTime(),
+      getCurrentTime(),
       true,
       runResult.testRunSummary
     );
@@ -783,7 +973,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId, progressReporter);
     await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      apexUtils.getCurrentTime(),
+      getCurrentTime(),
       true,
       runResult.testRunSummary,
       progressReporter
@@ -1739,7 +1929,7 @@ describe('Create Result Files', () => {
     createDirectory: () => Effect.void,
     writeFile: (directory, fileName, content) =>
       Stream.runCollect(content).pipe(
-        Effect.map(Chunk.join('')),
+        Effect.map(chunks => chunks.join('')),
         Effect.map(content => {
           const path = join(directory, fileName);
           writtenFiles.push({ path, content });
@@ -1747,6 +1937,10 @@ describe('Create Result Files', () => {
         })
       )
   };
+  const writeFiles = (result: Parameters<typeof writeResultFiles>[0], config: OutputDirConfig, codeCoverage = false) =>
+    Effect.runPromise(
+      writeResultFiles(result, config, { codeCoverage }).pipe(Effect.provideService(FileOutput, fileOutput))
+    );
 
   beforeEach(() => {
     writtenFiles.length = 0;
@@ -1756,8 +1950,7 @@ describe('Create Result Files', () => {
     const config = {
       dirPath: 'path/to/directory'
     } as OutputDirConfig;
-    const testSrv = new TestService(mockConnection, fileOutput);
-    await testSrv.writeResultFiles(testResultData, config);
+    await writeFiles(testResultData, config);
 
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
@@ -1768,8 +1961,7 @@ describe('Create Result Files', () => {
       resultFormats: ['tap']
     };
 
-    const testSrv = new TestService(mockConnection, fileOutput);
-    await testSrv.writeResultFiles({ testRunId } as TestRunIdResult, config, false);
+    await writeFiles({ testRunId } as TestRunIdResult, config);
 
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
@@ -1779,9 +1971,7 @@ describe('Create Result Files', () => {
       dirPath: 'path/to/directory'
     };
 
-    const testSrv = new TestService(mockConnection, fileOutput);
-
-    await testSrv.writeResultFiles({ testRunId } as TestRunIdResult, config, true);
+    await writeFiles({ testRunId } as TestRunIdResult, config, true);
 
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
@@ -1791,8 +1981,7 @@ describe('Create Result Files', () => {
       dirPath: 'path/to/directory',
       resultFormats: ['json']
     } as OutputDirConfig;
-    const testSrv = new TestService(mockConnection, fileOutput);
-    await testSrv.writeResultFiles(testResultData, config);
+    await writeFiles(testResultData, config);
 
     expect(writtenFiles.map(file => file.path)).toEqual([
       join(config.dirPath, 'test-run-id.txt'),
@@ -1805,8 +1994,7 @@ describe('Create Result Files', () => {
       dirPath: 'path/to/directory',
       resultFormats: ['junit']
     } as OutputDirConfig;
-    const testSrv = new TestService(mockConnection, fileOutput);
-    await testSrv.writeResultFiles(testResultData, config);
+    await writeFiles(testResultData, config);
 
     expect(writtenFiles.map(file => file.path)).toEqual([
       join(config.dirPath, 'test-run-id.txt'),
@@ -1819,8 +2007,7 @@ describe('Create Result Files', () => {
       dirPath: 'path/to/directory',
       resultFormats: ['tap']
     } as OutputDirConfig;
-    const testSrv = new TestService(mockConnection, fileOutput);
-    await testSrv.writeResultFiles(testResultData, config);
+    await writeFiles(testResultData, config);
 
     expect(writtenFiles.map(file => file.path)).toEqual([
       join(config.dirPath, 'test-run-id.txt'),
@@ -1833,10 +2020,9 @@ describe('Create Result Files', () => {
       dirPath: 'path/to/directory',
       resultFormats: ['rando']
     };
-    const testSrv = new TestService(mockConnection, fileOutput);
     try {
       // @ts-ignore
-      await testSrv.writeResultFiles(testResultData, config, true);
+      await writeFiles(testResultData, config, true);
       fail();
     } catch (e) {
       expect(e.message).toBe('Specified result formats must be one of json, junit, tap, human, markdown, or text');
@@ -1847,8 +2033,7 @@ describe('Create Result Files', () => {
     const config = {
       dirPath: 'path/to/directory'
     } as OutputDirConfig;
-    const testSrv = new TestService(mockConnection, fileOutput);
-    await testSrv.writeResultFiles(testResultData, config, true);
+    await writeFiles(testResultData, config, true);
 
     expect(writtenFiles.map(file => file.path)).toEqual([
       join(config.dirPath, 'test-run-id.txt'),
@@ -1861,8 +2046,7 @@ describe('Create Result Files', () => {
       dirPath: 'path/to/directory',
       fileInfos: [{ filename: 'test-result-myFile.json', content: { summary: {} } }]
     } as OutputDirConfig;
-    const testSrv = new TestService(mockConnection, fileOutput);
-    await testSrv.writeResultFiles(testResultData, config);
+    await writeFiles(testResultData, config);
 
     expect(writtenFiles.map(file => file.path)).toEqual([
       join(config.dirPath, 'test-run-id.txt'),

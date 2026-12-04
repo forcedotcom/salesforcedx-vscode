@@ -179,9 +179,9 @@ export const selectFirstQuickInputOption = async (
     if (!committed) {
       // Poll until timeout before falling back to Enter — the predicate may take a moment
       // to become true (e.g. next prompt animating in).
-      const deadline = DateTime.unsafeNow().pipe(DateTime.toEpochMillis) + commitTimeout;
+      const deadline = DateTime.nowUnsafe().pipe(DateTime.toEpochMillis) + commitTimeout;
       let done = false;
-      while (DateTime.unsafeNow().pipe(DateTime.toEpochMillis) < deadline) {
+      while (DateTime.nowUnsafe().pipe(DateTime.toEpochMillis) < deadline) {
         if (await options.confirmCommitted().catch(() => false)) {
           done = true;
           break;

@@ -5,8 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ApexLogListItem, ListLogsOptions, TraceFlagItem } from './logTypes';
+import type { ListLogsOptions, TraceFlagItem } from './logTypes';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { ApexLogService } from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
@@ -25,6 +26,11 @@ import { nls } from '../messages';
 import { KnownLogIdsRef, LogCollectorStateRef, CurrentTraceFlags } from '../services/apexLogState';
 import { isTraceFlagActive } from '../traceFlags/traceFlagActive';
 import { getExecAnonLogIds, saveLog } from './logStorage';
+
+type ApexLogListItem = Extract<
+  Stream.Success<ReturnType<ApexLogService['Service']['streamLogs']>>,
+  { _tag: 'Log' }
+>['log'];
 
 type LogCursor = NonNullable<ListLogsOptions['cursor']>;
 
@@ -56,7 +62,7 @@ const isAfterTraceFlagStart =
 
 const getPollInterval = Effect.fn('ApexLog.getPollInterval')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const settings = yield* api.services.SettingsService;
+  const settings = yield* api.v2.services.SettingsService;
   return yield* settings
     .getValueOrElse(APEX_LOG_SETTINGS_SECTION, 'logPollIntervalSeconds', 30)
     .pipe(Effect.map(Duration.seconds));
@@ -100,12 +106,12 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
   cursorOverlap: Duration.Duration
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const logService = yield* api.services.ApexLogService;
-  const channelService = yield* api.services.ChannelService;
+  const logService = yield* api.v2.services.ApexLogService;
+  const channelService = yield* api.v2.services.ChannelService;
   const collectorRef = yield* LogCollectorStateRef;
   const knownIdsRef = yield* KnownLogIdsRef;
   const traceFlagsRef = yield* CurrentTraceFlags;
-  const logStorageContext = yield* Effect.context<Effect.Effect.Context<ReturnType<typeof getExecAnonLogIds>>>();
+  const logStorageContext = yield* Effect.context<Effect.Services<ReturnType<typeof getExecAnonLogIds>>>();
 
   const pollOptions = Effect.fn('LogAutoCollect.pollOptions')(function* () {
     const { activeItems, cursorKey, filters } = getTraceLogFilters(yield* SubscriptionRef.get(traceFlagsRef));
@@ -125,10 +131,7 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
     return Option.some(
       Option.match(cursor, {
         onNone: () => ({ ...filters, orderBy: 'ASC' as const }),
-        onSome: value =>
-          value.startTime < lookbackStart
-            ? { ...filters, cursor: value, orderBy: 'ASC' as const }
-            : { ...cursorPollOptions(value, filters, lookbackStart), orderBy: 'ASC' as const }
+        onSome: value => ({ ...cursorPollOptions(value, filters, lookbackStart), orderBy: 'ASC' as const })
       })
     );
   });
@@ -136,7 +139,8 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
   const filterLogs = Effect.fn('LogAutoCollect.filterLogs')(function* (logs: readonly ApexLogListItem[]) {
     const { startDateByUser } = getTraceLogFilters(yield* SubscriptionRef.get(traceFlagsRef));
     const lastLog = logs.at(-1);
-    if (!isUndefined(lastLog)) {
+    // A failed body/write pins the retry cursor; later pages must not advance past it.
+    if (!isUndefined(lastLog) && !(yield* Ref.get(pollFailedRef))) {
       const nextCursor = { startTime: lastLog.StartTime, id: lastLog.Id };
       const currentCursor = yield* Ref.get(cursorRef);
       yield* Ref.set(
@@ -156,7 +160,7 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
         NoWorkspaceOpenError: () => Effect.succeed(new Set<string>()),
         ExtensionNotFoundError: () => Effect.succeed(new Set<string>()),
         ExtensionActivationError: () => Effect.succeed(new Set<string>()),
-        ParseError: () => Effect.succeed(new Set<string>())
+        SchemaError: () => Effect.succeed(new Set<string>())
       })
     );
     const newLogs = logs
@@ -208,7 +212,8 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
                 FsServiceError: error => reportLogError(log, error),
                 NoWorkspaceOpenError: error => reportLogError(log, error),
                 ExtensionNotFoundError: error => reportLogError(log, error),
-                ExtensionActivationError: error => reportLogError(log, error)
+                ExtensionActivationError: error => reportLogError(log, error),
+                SchemaError: error => reportLogError(log, error)
               })
             )
           ),
@@ -222,7 +227,7 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
 const createPollTriggers = Effect.fn('LogAutoCollect.createPollTriggers')(function* (collectWhileInactive: boolean) {
   const interval = yield* getPollInterval();
   const cursorOverlap = Duration.max(Duration.minutes(1), Duration.times(interval, 2));
-  return Stream.repeatEffectWithSchedule(
+  return Stream.fromEffectSchedule(
     Effect.void,
     Duration.isZero(interval) ? Schedule.recurs(0) : Schedule.spaced(interval)
   ).pipe(
@@ -239,15 +244,17 @@ export const createLogAutoCollect = Effect.fn('ApexLog.createLogAutoCollect')(fu
   const cursorRef = yield* Ref.make(Option.none<LogCursor>());
   const cursorFilterKeyRef = yield* Ref.make(Option.none<string>());
   const pollFailedRef = yield* Ref.make(false);
-  const targetOrgRef = yield* api.services.TargetOrgRef();
-  const settingsChangePubSub = yield* api.services.SettingsChangePubSub;
+  const targetOrgRef = yield* api.v2.services.TargetOrgRef;
+  const settingsChangePubSub = yield* api.v2.services.SettingsChangePubSub;
   const pollInterval = yield* getPollInterval();
 
-  yield* targetOrgRef.changes.pipe(
-    Stream.map(orgInfo => orgInfo.orgId),
-    Stream.changes,
-    Stream.flatMap(
-      orgId =>
+  yield* SubscriptionRef.changes(targetOrgRef).pipe(
+    Stream.changesWith(
+      (previous, current) =>
+        previous.orgId === current.orgId && previous.username?.toLowerCase() === current.username?.toLowerCase()
+    ),
+    Stream.switchMap(
+      ({ orgId }) =>
         Stream.fromEffect(
           Effect.all([
             Ref.set(knownIdsRef, HashSet.empty<string>()),
@@ -260,7 +267,7 @@ export const createLogAutoCollect = Effect.fn('ApexLog.createLogAutoCollect')(fu
             isUndefined(orgId)
               ? Stream.empty
               : Stream.merge(
-                  traceFlagsRef.changes.pipe(Stream.as(true)),
+                  SubscriptionRef.changes(traceFlagsRef).pipe(Stream.as(true)),
                   Stream.fromPubSub(settingsChangePubSub).pipe(
                     Stream.filter(event =>
                       event.affectsConfiguration('salesforcedx-vscode-apex-log.logPollIntervalSeconds')
@@ -271,9 +278,7 @@ export const createLogAutoCollect = Effect.fn('ApexLog.createLogAutoCollect')(fu
                   // Coalesce trace-flag refresh with org readiness, including workspace reload.
                   Stream.debounce(calculateDebounce(pollInterval)),
                   // Replace only timer emissions. Serial collection downstream finishes before the next poll.
-                  Stream.flatMap(collectWhileInactive => Stream.unwrap(createPollTriggers(collectWhileInactive)), {
-                    switch: true
-                  }),
+                  Stream.switchMap(collectWhileInactive => Stream.unwrap(createPollTriggers(collectWhileInactive))),
                   Stream.flatMap(({ collectWhileInactive, cursorOverlap }) =>
                     Stream.unwrap(
                       createCollectionStream(
@@ -287,9 +292,8 @@ export const createLogAutoCollect = Effect.fn('ApexLog.createLogAutoCollect')(fu
                   )
                 )
           )
-        ),
+        )
       // Org changes interrupt the old connection's stream, including in-flight body retrieval/storage.
-      { switch: true }
     ),
     Stream.runDrain
   );

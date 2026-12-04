@@ -7,15 +7,16 @@
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 
-const openOneScriptAtATime = Effect.runSync(Effect.makeSemaphore(1)).withPermits(1);
+const openOneScriptAtATime = Effect.runSync(Semaphore.make(1)).withPermits(1);
 
 export const createAnonymousApexScriptCommand = Effect.fn('ApexLog.Command.createAnonymousApexScript')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fsService = yield* api.services.FsService;
-  const workspace = yield* api.services.WorkspaceService.getWorkspaceInfoOrThrow();
+  const fsService = yield* api.v2.services.FsService;
+  const workspace = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());
   const scriptUri = Utils.joinPath(workspace.uri, 'scripts', 'apex', 'anonymous.apex');
 
   const scriptExistsOnDisk = yield* fsService.stat(scriptUri).pipe(

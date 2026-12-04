@@ -258,7 +258,7 @@ const isProcessAlive = (pid: number): boolean => {
 };
 
 const isCacheLockStale = async (lockDir: string): Promise<boolean> => {
-  const lockAge = DateTime.unsafeNow().pipe(DateTime.toEpochMillis) - (await fs.stat(lockDir)).mtimeMs;
+  const lockAge = DateTime.nowUnsafe().pipe(DateTime.toEpochMillis) - (await fs.stat(lockDir)).mtimeMs;
   try {
     const owner = JSON.parse(await fs.readFile(path.join(lockDir, LOCK_OWNER_FILE), 'utf8')) as Partial<CacheLockOwner>;
     return typeof owner.pid !== 'number' || typeof owner.createdAt !== 'number' ||
@@ -284,7 +284,7 @@ const acquireCacheLock = async (lockDir: string): Promise<() => Promise<void>> =
   await fs.mkdir(path.dirname(lockDir), { recursive: true });
   const owner: CacheLockOwner = {
     pid: process.pid,
-    createdAt: DateTime.unsafeNow().pipe(DateTime.toEpochMillis),
+    createdAt: DateTime.nowUnsafe().pipe(DateTime.toEpochMillis),
     token: crypto.randomUUID()
   };
   while (true) {

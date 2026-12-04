@@ -4,344 +4,256 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
+import coreFs from '@salesforce/core/fs';
+import { OrgId } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Schema from 'effect/Schema';
+import type * as FsPromises from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
+import { FsServiceLayer } from '../../../src/vscode/fsService.js';
 import {
-  ORG_METADATA_SHADOW_REVISIONS_TO_KEEP,
   OrgMetadataShadowStore,
+  OrgMetadataShadowStoreLayer,
   isOrgMetadataShadowUri
-} from '../../../src/orgCatalog/orgMetadataShadowStore';
-import { FsService } from '../../../src/vscode/fsService';
-import { WorkspaceService } from '../../../src/vscode/workspaceService';
+} from '../../../src/orgCatalog/orgMetadataShadowStore.js';
+import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
+import { WorkspaceServiceLayer } from '../../../src/vscode/workspaceService.js';
+import { installVscodeFs } from '../support/vscodeFs.js';
 
-const workspaceUri = URI.file('/workspace');
-
-const makeFsService = () => {
-  const files = new Map<string, string>();
-  const failedDeletes = new Set<string>();
-  const service = new FsService({
-    createDirectory: () => Effect.void,
-    safeDelete: (uri: URI) =>
-      failedDeletes.has(uri.toString())
-        ? Effect.fail(new Error(`failed to delete ${uri.toString()}`))
-        : Effect.sync(() => {
-            const prefix = uri.toString();
-            [...files.keys()]
-              .filter(key => key === prefix || key.startsWith(`${prefix}/`))
-              .forEach(key => files.delete(key));
-          }),
-    safeWriteFile: (uri: URI, content: string) =>
-      Effect.sync(() => {
-        files.set(uri.toString(), content);
-      }),
-    rename: (from: string, to: string) =>
-      Effect.sync(() => {
-        [...files].forEach(([key, value]) => {
-          if (!key.startsWith(from)) return;
-          files.delete(key);
-          files.set(`${to}${key.slice(from.length)}`, value);
-        });
-      }),
-    readJSON: (path: string) => {
-      const value = files.get(path);
-      return value === undefined ? Effect.fail(new Error('not found')) : Effect.sync(() => JSON.parse(value));
-    },
-    readDirectory: (uri: URI) =>
-      Effect.sync(() => {
-        const prefix = `${uri.path}/`;
-        return [
-          ...new Map(
-            [...files.keys()].flatMap(key => {
-              const child = URI.parse(key);
-              if (child.scheme !== uri.scheme || !child.path.startsWith(prefix)) return [];
-              const name = child.path.slice(prefix.length).split('/')[0];
-              return name ? [[name, Utils.joinPath(uri, name)] as const] : [];
-            })
-          ).values()
-        ];
-      }),
-    fileOrFolderExists: (uri: URI) => Effect.succeed(files.has(uri.toString()))
-  } as unknown as FsService);
-  return { failedDeletes, files, service };
+const originalFs = coreFs.fs;
+const directories: string[] = [];
+const orgId = Schema.decodeUnknownSync(OrgId)('00D000000000001');
+const reference = { xmlName: 'ApexClass', fullName: 'Example' };
+const graph = OrgMetadataShadowStoreLayer.pipe(
+  Layer.provideMerge(Layer.mergeAll(FsServiceLayer, WorkspaceServiceLayer)),
+  Layer.provide(Layer.succeed(WebFileSystemProvider, { get: () => undefined }))
+);
+const setup = async (backend: 'node' | 'memfs') => {
+  vi.stubEnv('FORCE_MEMFS', backend === 'memfs' ? 'true' : 'false');
+  vi.stubEnv('ESBUILD_PLATFORM', backend === 'memfs' ? 'web' : 'node');
+  coreFs.setFs(coreFs.getVirtualFs());
+  installVscodeFs(coreFs.fs.promises as typeof FsPromises);
+  const directory =
+    backend === 'node' ? await mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'sf-v4-shadow-')) : '/v4-shadow';
+  if (backend === 'node') directories.push(directory);
+  else await coreFs.fs.promises.mkdir(directory, { recursive: true });
+  const uri = backend === 'node' ? URI.file(directory) : URI.parse(`memfs:${directory}`);
+  Object.defineProperty(vscode.workspace, 'workspaceFolders', {
+    configurable: true,
+    value: [{ uri, name: 'shadow', index: 0 }]
+  });
+  Object.defineProperty(vscode.workspace, 'textDocuments', { configurable: true, value: [] });
+  return { runtime: ManagedRuntime.make(graph), uri };
 };
+const stage = async (store: OrgMetadataShadowStore['Service'], revision: string, content = revision) => {
+  const prepared = await Effect.runPromise(store.prepare(orgId, reference, revision));
+  const primaryUri = Utils.joinPath(prepared.stagingUri, 'classes', 'Example.cls');
+  await vscode.workspace.fs.createDirectory(Utils.dirname(primaryUri));
+  await vscode.workspace.fs.writeFile(primaryUri, new TextEncoder().encode(content));
+  return {
+    orgId,
+    reference,
+    stagingUri: prepared.stagingUri,
+    primaryUri,
+    fileUris: [primaryUri],
+    remoteLastModifiedDate: revision
+  };
+};
+afterEach(async () => {
+  vi.restoreAllMocks();
+  coreFs.setFs(originalFs);
+  vi.unstubAllEnvs();
+  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
+});
 
-const workspaceService = new WorkspaceService({
-  getWorkspaceInfoOrThrow: () =>
-    Effect.succeed({
-      uri: workspaceUri,
-      path: workspaceUri.toString(),
-      fsPath: workspaceUri.fsPath,
-      isEmpty: false,
-      isVirtualFs: false,
-      cwd: workspaceUri.fsPath
-    })
-} as unknown as WorkspaceService);
+it.each(['node', 'memfs'] as const)(
+  'publishes actual %s files out of SDR-compatible staging, with isolated concurrent staging paths',
+  async backend => {
+    const { runtime, uri } = await setup(backend);
+    try {
+      const store = await runtime.runPromise(OrgMetadataShadowStore);
+      const [first, second] = await Promise.all([stage(store, '1'), stage(store, '1')]);
+      expect(first.stagingUri.toString()).not.toBe(second.stagingUri.toString());
+      expect(isOrgMetadataShadowUri(uri, first.stagingUri)).toBe(true);
+      const published = await runtime.runPromise(store.publish(first));
+      expect(published?.primaryUri.path).toContain(
+        '/metadata-shadow/ApexClass/Example/revisions/1/classes/Example.cls'
+      );
+      const restored = await runtime.runPromise(store.get(orgId, reference, '1'));
+      expect(restored?.rootUri.toString()).toBe(published?.rootUri.toString());
+      expect(restored?.primaryUri.toString()).toBe(published?.primaryUri.toString());
+      expect(restored?.fileUris.map(file => file.toString())).toEqual(published?.fileUris.map(file => file.toString()));
+      expect(restored?.materializedAt).toBe(published?.materializedAt);
+      expect(await runtime.runPromise(store.get(orgId, reference, '2'))).toBeUndefined();
+      expect(
+        await runtime.runPromise(store.get(Schema.decodeUnknownSync(OrgId)('00D000000000002'), reference, '1'))
+      ).toBeUndefined();
+      expect(new TextDecoder().decode(await vscode.workspace.fs.readFile(published!.primaryUri))).toBe('1');
+      await expect(vscode.workspace.fs.stat(first.stagingUri)).rejects.toBeDefined();
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);
 
-describe('OrgMetadataShadowStore', () => {
-  // vscode.workspace.textDocuments is shared mock state; isolate per test so open-editor protection doesn't leak.
-  const textDocuments = vscode.workspace.textDocuments as vscode.TextDocument[];
-  let originalTextDocuments: vscode.TextDocument[];
-
-  beforeEach(() => {
-    originalTextDocuments = [...textDocuments];
-    textDocuments.splice(0, textDocuments.length);
-  });
-
-  afterEach(() => {
-    textDocuments.splice(0, textDocuments.length, ...originalTextDocuments);
-  });
-
-  const publishRevision = (
-    store: InstanceType<typeof OrgMetadataShadowStore>,
-    files: Map<string, string>,
-    orgId: string,
-    reference: { readonly xmlName: string; readonly fullName: string },
-    revision: string
-  ) =>
-    Effect.gen(function* () {
-      const preparation = yield* store.prepare(orgId, reference, revision);
-      const primaryUri = Utils.joinPath(preparation.stagingUri, `${reference.fullName}.cls`);
-      files.set(primaryUri.toString(), revision);
-      return yield* store.publish({
-        orgId,
-        reference,
-        stagingUri: preparation.stagingUri,
-        primaryUri,
-        fileUris: [primaryUri],
-        remoteLastModifiedDate: revision
-      });
+it('retains three newest revisions plus any revision with an open document', async () => {
+  const { runtime } = await setup('memfs');
+  try {
+    const store = await runtime.runPromise(OrgMetadataShadowStore);
+    const first = await runtime.runPromise(store.publish(await stage(store, '1')));
+    Object.defineProperty(vscode.workspace, 'textDocuments', {
+      configurable: true,
+      value: [{ uri: first!.primaryUri }]
     });
+    for (const revision of ['2', '3', '4', '5']) await runtime.runPromise(store.publish(await stage(store, revision)));
+    expect(await runtime.runPromise(store.get(orgId, reference, '1'))).toBeDefined();
+    expect(await runtime.runPromise(store.get(orgId, reference, '2'))).toBeUndefined();
+    expect(await runtime.runPromise(store.get(orgId, reference, '3'))).toBeDefined();
+    Object.defineProperty(vscode.workspace, 'textDocuments', { configurable: true, value: [] });
+    await runtime.runPromise(store.publish(await stage(store, '6')));
+    expect(await runtime.runPromise(store.get(orgId, reference, '1'))).toBeUndefined();
+    expect(await runtime.runPromise(store.get(orgId, reference, '3'))).toBeUndefined();
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  it('stages SDR conversion under remoteMetadata and publishes under metadata-shadow', async () => {
-    const { service } = makeFsService();
-    const preparation = await Effect.runPromise(
-      Effect.gen(function* () {
-        return yield* (yield* OrgMetadataShadowStore).prepare(
-          'org/id % ü',
-          { xmlName: 'Type/% 名', fullName: 'Folder %/Component 名' },
-          'rev/% ü'
-        );
-      }).pipe(
-        Effect.provide(OrgMetadataShadowStore.DefaultWithoutDependencies),
-        Effect.provideService(FsService, service),
-        Effect.provideService(WorkspaceService, workspaceService)
-      )
-    );
-
-    expect(preparation.stagingUri.path).toBe(
-      '/workspace/.sf/orgs/org%2Fid%20%25%20%C3%BC/remoteMetadata/catalog-staging/Type%2F%25%20%E5%90%8D/Folder%20%25/Component%20%E5%90%8D/rev%2F%25%20%C3%BC.__staging__'
-    );
-    expect(preparation.rootUri.path).toBe(
-      '/workspace/.sf/orgs/org%2Fid%20%25%20%C3%BC/metadata-shadow/Type%2F%25%20%E5%90%8D/Folder%20%25/Component%20%E5%90%8D/revisions/rev%2F%25%20%C3%BC'
-    );
-  });
-
-  it('prepares a shared SDR staging directory for batch materialization', async () => {
-    const { service } = makeFsService();
-    const stagingUri = await Effect.runPromise(
-      Effect.gen(function* () {
-        return yield* (yield* OrgMetadataShadowStore).prepareBatch('00D');
-      }).pipe(
-        Effect.provide(OrgMetadataShadowStore.DefaultWithoutDependencies),
-        Effect.provideService(FsService, service),
-        Effect.provideService(WorkspaceService, workspaceService)
-      )
-    );
-
-    expect(stagingUri.path).toContain('/.sf/orgs/00D/remoteMetadata/catalog-staging/batch.__staging__');
-  });
-
-  it('keeps revision snapshots independently addressable', async () => {
-    const { files, service } = makeFsService();
-    const reference = { xmlName: 'ApexClass', fullName: 'FooTest' };
-    const program = Effect.gen(function* () {
-      const store = yield* OrgMetadataShadowStore;
-
-      const firstPreparation = yield* store.prepare('00D', reference, 'revision-1');
-      const firstPrimary = Utils.joinPath(firstPreparation.stagingUri, 'FooTest.cls');
-      files.set(firstPrimary.toString(), 'revision one');
-      yield* store.publish({
-        orgId: '00D',
-        reference,
-        stagingUri: firstPreparation.stagingUri,
-        primaryUri: firstPrimary,
-        fileUris: [firstPrimary],
-        remoteLastModifiedDate: 'revision-1'
-      });
-
-      const secondPreparation = yield* store.prepare('00D', reference, 'revision-2');
-      const secondPrimary = Utils.joinPath(secondPreparation.stagingUri, 'FooTest.cls');
-      files.set(secondPrimary.toString(), 'revision two');
-      yield* store.publish({
-        orgId: '00D',
-        reference,
-        stagingUri: secondPreparation.stagingUri,
-        primaryUri: secondPrimary,
-        fileUris: [secondPrimary],
-        remoteLastModifiedDate: 'revision-2'
-      });
-
-      return yield* Effect.all([
-        store.get('00D', reference, 'revision-1'),
-        store.get('00D', reference, 'revision-2'),
-        store.get('00D', reference, 'revision-3')
-      ]);
-    }).pipe(
-      Effect.provide(OrgMetadataShadowStore.DefaultWithoutDependencies),
-      Effect.provideService(FsService, service),
-      Effect.provideService(WorkspaceService, workspaceService)
-    );
-
-    const [first, second, missing] = await Effect.runPromise(program);
-    expect(first?.primaryUri.toString()).not.toBe(second?.primaryUri.toString());
-    expect(first?.remoteLastModifiedDate).toBe('revision-1');
-    expect(second?.remoteLastModifiedDate).toBe('revision-2');
-    expect(missing).toBeUndefined();
-  });
-
-  it('partitions identical component revisions by org', async () => {
-    const { files, service } = makeFsService();
-    const reference = { xmlName: 'ApexClass', fullName: 'FooTest' };
-    const program = Effect.gen(function* () {
-      const store = yield* OrgMetadataShadowStore;
-      const firstPreparation = yield* store.prepare('org-one', reference, 'revision-1');
-      const firstPrimary = Utils.joinPath(firstPreparation.stagingUri, 'FooTest.cls');
-      files.set(firstPrimary.toString(), 'org one');
-      yield* store.publish({
-        orgId: 'org-one',
-        reference,
-        stagingUri: firstPreparation.stagingUri,
-        primaryUri: firstPrimary,
-        fileUris: [firstPrimary],
-        remoteLastModifiedDate: 'revision-1'
-      });
-
-      const secondPreparation = yield* store.prepare('org-two', reference, 'revision-1');
-      const secondPrimary = Utils.joinPath(secondPreparation.stagingUri, 'FooTest.cls');
-      files.set(secondPrimary.toString(), 'org two');
-      yield* store.publish({
-        orgId: 'org-two',
-        reference,
-        stagingUri: secondPreparation.stagingUri,
-        primaryUri: secondPrimary,
-        fileUris: [secondPrimary],
-        remoteLastModifiedDate: 'revision-1'
-      });
-
-      return yield* Effect.all([
-        store.get('org-one', reference, 'revision-1'),
-        store.get('org-two', reference, 'revision-1')
-      ]);
-    }).pipe(
-      Effect.provide(OrgMetadataShadowStore.DefaultWithoutDependencies),
-      Effect.provideService(FsService, service),
-      Effect.provideService(WorkspaceService, workspaceService)
-    );
-
-    const [orgOne, orgTwo] = await Effect.runPromise(program);
-    expect(orgOne?.primaryUri.toString()).not.toBe(orgTwo?.primaryUri.toString());
-    expect(files.get(orgOne?.primaryUri.toString() ?? '')).toBe('org one');
-    expect(files.get(orgTwo?.primaryUri.toString() ?? '')).toBe('org two');
-  });
-
-  it('retains only the newest bounded revisions for a component', async () => {
-    const { files, service } = makeFsService();
-    const reference = { xmlName: 'ApexClass', fullName: 'FooTest' };
-    const revisions = Array.from(
-      { length: ORG_METADATA_SHADOW_REVISIONS_TO_KEEP + 1 },
-      (_, index) => `revision-${index + 1}`
-    );
-    const program = Effect.gen(function* () {
-      const store = yield* OrgMetadataShadowStore;
-      yield* Effect.forEach(revisions, revision => publishRevision(store, files, '00D', reference, revision), {
-        concurrency: 1
-      });
-      return yield* Effect.forEach(revisions, revision => store.get('00D', reference, revision), { concurrency: 1 });
-    }).pipe(
-      Effect.provide(OrgMetadataShadowStore.DefaultWithoutDependencies),
-      Effect.provideService(FsService, service),
-      Effect.provideService(WorkspaceService, workspaceService)
-    );
-
-    const artifacts = await Effect.runPromise(program);
-    expect(artifacts[0]).toBeUndefined();
-    expect(artifacts.slice(1).every(artifact => artifact !== undefined)).toBe(true);
-  });
-
-  it('preserves an older revision that backs an open editor document', async () => {
-    const { files, service } = makeFsService();
-    const reference = { xmlName: 'ApexClass', fullName: 'FooTest' };
-    const program = Effect.gen(function* () {
-      const store = yield* OrgMetadataShadowStore;
-      const first = yield* publishRevision(store, files, '00D', reference, 'revision-1');
-      if (first) textDocuments.push({ uri: first.primaryUri } as vscode.TextDocument);
-      yield* Effect.forEach(
-        ['revision-2', 'revision-3', 'revision-4'],
-        revision => publishRevision(store, files, '00D', reference, revision),
-        { concurrency: 1 }
-      );
-      return yield* Effect.forEach(
-        ['revision-1', 'revision-2', 'revision-3', 'revision-4'],
-        revision => store.get('00D', reference, revision),
-        { concurrency: 1 }
-      );
-    }).pipe(
-      Effect.provide(OrgMetadataShadowStore.DefaultWithoutDependencies),
-      Effect.provideService(FsService, service),
-      Effect.provideService(WorkspaceService, workspaceService)
-    );
-
-    const artifacts = await Effect.runPromise(program);
-    expect(artifacts.every(artifact => artifact !== undefined)).toBe(true);
-  });
-
-  it('does not fail publication when pruning an old revision fails', async () => {
-    const { failedDeletes, files, service } = makeFsService();
-    const reference = { xmlName: 'ApexClass', fullName: 'FooTest' };
-    const program = Effect.gen(function* () {
-      const store = yield* OrgMetadataShadowStore;
-      const first = yield* publishRevision(store, files, '00D', reference, 'revision-1');
-      if (first) failedDeletes.add(first.rootUri.toString());
-      yield* publishRevision(store, files, '00D', reference, 'revision-2');
-      yield* publishRevision(store, files, '00D', reference, 'revision-3');
-      return yield* publishRevision(store, files, '00D', reference, 'revision-4');
-    }).pipe(
-      Effect.provide(OrgMetadataShadowStore.DefaultWithoutDependencies),
-      Effect.provideService(FsService, service),
-      Effect.provideService(WorkspaceService, workspaceService)
-    );
-
-    const published = await Effect.runPromise(program);
-    expect(published?.remoteLastModifiedDate).toBe('revision-4');
-  });
-
-  it('recognizes only metadata shadow paths in the workspace', () => {
+it('restores an existing revision after failed replacement and rejects files outside staging', async () => {
+  const { runtime } = await setup('memfs');
+  try {
+    const store = await runtime.runPromise(OrgMetadataShadowStore);
+    const first = await runtime.runPromise(store.publish(await stage(store, '1', 'before')));
+    const second = await stage(store, '1', 'after');
+    const fs = coreFs.fs.promises as typeof FsPromises;
+    vi.mocked(vscode.workspace.fs.rename)
+      .mockImplementationOnce((source, target) => fs.rename(source.path, target.path))
+      .mockRejectedValueOnce(new Error('blocked replacement'));
+    expect(await runtime.runPromise(store.publish(second).pipe(Effect.flip))).toMatchObject({ _tag: 'FsServiceError' });
+    expect(new TextDecoder().decode(await vscode.workspace.fs.readFile(first!.primaryUri))).toBe('before');
     expect(
-      isOrgMetadataShadowUri(workspaceUri, URI.file('/workspace/.sf/orgs/00D/metadata-shadow/ApexClass/Foo.cls'))
-    ).toBe(true);
-    expect(
-      isOrgMetadataShadowUri(
-        workspaceUri,
-        URI.file('/workspace/.sf/orgs/00D/remoteMetadata/catalog-staging/ApexClass/Foo/revision.__staging__/Foo.cls')
+      await runtime.runPromise(
+        store.publish({ ...second, primaryUri: URI.parse('memfs:/outside.cls') }).pipe(Effect.flip)
       )
-    ).toBe(true);
-    expect(isOrgMetadataShadowUri(workspaceUri, URI.file('/workspace/.sf/orgs/00D/remoteMetadata/other/Foo.cls'))).toBe(
-      false
-    );
-    expect(isOrgMetadataShadowUri(workspaceUri, URI.file('/workspace/force-app/Foo.cls'))).toBe(false);
+    ).toMatchObject({ _tag: 'OrgMetadataCatalogError' });
     expect(
-      isOrgMetadataShadowUri(URI.file('/other-workspace'), URI.file('/workspace/.sf/orgs/00D/metadata-shadow/Foo.cls'))
-    ).toBe(false);
-  });
+      await runtime.runPromise(
+        store
+          .publish({ ...second, primaryUri: second.primaryUri.with({ scheme: 'https', authority: 'foreign.example' }) })
+          .pipe(Effect.flip)
+      )
+    ).toMatchObject({ _tag: 'OrgMetadataCatalogError' });
+    expect(
+      await runtime.runPromise(
+        store
+          .publish({ ...second, fileUris: [second.primaryUri.with({ authority: 'foreign.example' })] })
+          .pipe(Effect.flip)
+      )
+    ).toMatchObject({ _tag: 'OrgMetadataCatalogError' });
+    const restored = await runtime.runPromise(store.get(orgId, reference, '1'));
+    expect(restored?.primaryUri.toString()).toBe(first?.primaryUri.toString());
+    expect(restored?.materializedAt).toBe(first?.materializedAt);
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  it('recognizes shadow paths when Windows drive-letter casing differs', () => {
-    expect(
-      isOrgMetadataShadowUri(
-        URI.parse('file:///C:/workspace'),
-        URI.parse('file:///c:/workspace/.sf/orgs/00D/metadata-shadow/ApexClass/Foo.cls')
-      )
-    ).toBe(true);
-  });
+it('retains the previous complete revision when staged primary output is missing', async () => {
+  const { runtime } = await setup('memfs');
+  try {
+    const store = await runtime.runPromise(OrgMetadataShadowStore);
+    const before = await runtime.runPromise(store.publish(await stage(store, '1', 'before')));
+    const incomplete = await stage(store, '1', 'incomplete');
+    await vscode.workspace.fs.delete(incomplete.primaryUri);
+    expect(await runtime.runPromise(store.publish(incomplete).pipe(Effect.flip))).toMatchObject({
+      _tag: 'FsServiceError'
+    });
+    const restored = await runtime.runPromise(store.get(orgId, reference, '1'));
+    expect(restored?.materializedAt).toBe(before?.materializedAt);
+    expect(new TextDecoder().decode(await vscode.workspace.fs.readFile(restored!.primaryUri))).toBe('before');
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('does not let an undeletable obsolete backup block subsequent complete replacements', async () => {
+  const { runtime } = await setup('memfs');
+  try {
+    const store = await runtime.runPromise(OrgMetadataShadowStore);
+    await runtime.runPromise(store.publish(await stage(store, '1', 'first')));
+    const fs = coreFs.fs.promises as typeof FsPromises;
+    let blockBackupDelete = true;
+    vi.spyOn(vscode.workspace.fs, 'delete').mockImplementation(async (uri, options) => {
+      if (uri.path.endsWith('.__backup__') && blockBackupDelete) throw new Error('temporary backup lock');
+      await fs.rm(uri.path, { recursive: options?.recursive ?? false });
+    });
+    await runtime.runPromise(store.publish(await stage(store, '1', 'second')));
+    blockBackupDelete = false;
+    await runtime.runPromise(store.publish(await stage(store, '1', 'third')));
+    const latest = await runtime.runPromise(store.get(orgId, reference, '1'));
+    expect(new TextDecoder().decode(await vscode.workspace.fs.readFile(latest!.primaryUri))).toBe('third');
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('does not reuse abandoned component or batch staging directories after a new owner starts', async () => {
+  const { runtime } = await setup('memfs');
+  const store = await runtime.runPromise(OrgMetadataShadowStore);
+  const oldComponent = await stage(store, '1', 'abandoned');
+  const oldBatch = await runtime.runPromise(store.prepareBatch(orgId));
+  await runtime.dispose();
+  const next = ManagedRuntime.make(graph);
+  try {
+    const fresh = await next.runPromise(OrgMetadataShadowStore);
+    expect((await next.runPromise(fresh.prepare(orgId, reference, '1'))).stagingUri.toString()).not.toBe(
+      oldComponent.stagingUri.toString()
+    );
+    expect((await next.runPromise(fresh.prepareBatch(orgId))).toString()).not.toBe(oldBatch.toString());
+    expect(new TextDecoder().decode(await vscode.workspace.fs.readFile(oldComponent.primaryUri))).toBe('abandoned');
+  } finally {
+    await next.dispose();
+  }
+});
+
+it('settles native revision pruning before cancellation releases publication ownership', async () => {
+  const { runtime } = await setup('memfs');
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  try {
+    const store = await runtime.runPromise(OrgMetadataShadowStore);
+    for (const revision of ['1', '2', '3']) await runtime.runPromise(store.publish(await stage(store, revision)));
+    const fs = coreFs.fs.promises as typeof FsPromises;
+    vi.spyOn(vscode.workspace.fs, 'delete').mockImplementation(async (uri, options) => {
+      if (uri.path.endsWith('/revisions/1')) {
+        entered.resolve();
+        await release.promise;
+      }
+      await fs.rm(uri.path, { recursive: options?.recursive ?? false });
+    });
+    const publishing = Effect.runFork(store.publish(await stage(store, '4')));
+    await entered.promise;
+    const stopped = vi.fn<() => void>();
+    const stopping = Effect.runPromise(Fiber.interrupt(publishing)).then(stopped);
+    await Effect.runPromise(Effect.yieldNow);
+    expect(stopped).not.toHaveBeenCalled();
+    const replaced = vi.fn<() => void>();
+    const replacing = Effect.runPromise(store.publish(await stage(store, '1', 'replacement'))).then(replaced);
+    await Effect.runPromise(Effect.yieldNow);
+    expect(replaced).not.toHaveBeenCalled();
+    release.resolve();
+    await stopping;
+    await replacing;
+    const latest = await runtime.runPromise(store.get(orgId, reference, '1'));
+    expect(new TextDecoder().decode(await vscode.workspace.fs.readFile(latest!.primaryUri))).toBe('replacement');
+  } finally {
+    release.resolve();
+    await runtime.dispose();
+  }
 });
