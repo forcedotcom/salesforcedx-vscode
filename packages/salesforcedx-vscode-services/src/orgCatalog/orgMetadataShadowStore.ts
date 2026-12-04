@@ -4,34 +4,40 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import type { OrgMetadataComponentReference } from './orgMetadataReference';
-import * as Arr from 'effect/Array';
+import {
+  FsService,
+  HashableUri,
+  OrgMetadataCatalogError,
+  WorkspaceService,
+  type OrgId,
+  type OrgMetadataComponentReference
+} from '@salesforce/vscode-services/v2';
+import {
+  isUriEqualOrWithin,
+  pathSuffixWithin,
+  uriPathIncludesSegments
+} from '@salesforce/vscode-services/v2/uriComparison';
 import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import * as Encoding from 'effect/Encoding';
 import * as Equal from 'effect/Equal';
 import * as HashSet from 'effect/HashSet';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
-import * as Order from 'effect/Order';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { FsService } from '../vscode/fsService';
-import { HashableUri } from '../vscode/hashableUri';
-import { pathSuffixWithin } from '../vscode/uriComparison';
-import { isUriEqualOrWithin, uriPathIncludesSegments } from '../vscode/uriContainment';
-import { WorkspaceService } from '../vscode/workspaceService';
+import { fileExists } from '../vscode/fsService.js';
 
 const SHADOW_DIRECTORY = 'metadata-shadow';
 const SDR_STAGING_DIRECTORY = 'remoteMetadata';
 const CATALOG_STAGING_DIRECTORY = 'catalog-staging';
 const MANIFEST_FILE = '.catalog.json';
-export const ORG_METADATA_SHADOW_REVISIONS_TO_KEEP = 3;
-
-const ShadowManifest = Schema.Struct({
+const ORG_METADATA_SHADOW_REVISIONS_TO_KEEP = 3;
+const Manifest = Schema.Struct({
   version: Schema.Literal(1),
   xmlName: Schema.String,
   fullName: Schema.String,
@@ -40,246 +46,260 @@ const ShadowManifest = Schema.Struct({
   remoteLastModifiedDate: Schema.optional(Schema.String),
   materializedAt: Schema.String
 });
-
-type ShadowManifest = typeof ShadowManifest.Type;
-
-const encodedSegments = (value: string) => Effect.all(value.split('/').map(Encoding.encodeUriComponent));
-
-type RevisionManifest = {
-  readonly manifest: ShadowManifest;
-  readonly rootUri: HashableUri;
+type ShadowManifest = typeof Manifest.Type;
+export const isOrgMetadataShadowUri = (workspaceUri: URI, uri: URI) =>
+  isUriEqualOrWithin(Utils.joinPath(workspaceUri, '.sf', 'orgs'), uri) &&
+  (uriPathIncludesSegments(uri, [SHADOW_DIRECTORY]) ||
+    uriPathIncludesSegments(uri, [SDR_STAGING_DIRECTORY, CATALOG_STAGING_DIRECTORY]));
+const encodeSegment = (value: string) =>
+  Effect.try({
+    try: () =>
+      encodeURIComponent(value)
+        .replace(/^\.$/, '%2E')
+        .replace(/^\.\.$/, '%2E%2E'),
+    catch: cause => new OrgMetadataCatalogError({ message: 'Failed to encode metadata shadow path', cause })
+  });
+type PublishInput = {
+  readonly orgId: OrgId;
+  readonly reference: OrgMetadataComponentReference;
+  readonly stagingUri: URI;
+  readonly primaryUri: URI;
+  readonly fileUris: readonly URI[];
+  readonly remoteLastModifiedDate?: string;
 };
 
-const byNewestThenRoot = Order.combine(
-  Order.mapInput(Order.reverse(Order.string), (candidate: RevisionManifest) => candidate.manifest.materializedAt),
-  Order.mapInput(Order.string, (candidate: RevisionManifest) => candidate.rootUri.uri.path)
-);
-
-export const isOrgMetadataShadowUri = (workspaceUri: URI, uri: URI): boolean => {
-  const root = Utils.joinPath(workspaceUri, '.sf', 'orgs');
-  return (
-    isUriEqualOrWithin(root, uri) &&
-    (uriPathIncludesSegments(uri, [SHADOW_DIRECTORY]) ||
-      uriPathIncludesSegments(uri, [SDR_STAGING_DIRECTORY, CATALOG_STAGING_DIRECTORY]))
-  );
-};
-
-export class OrgMetadataShadowStore extends Effect.Service<OrgMetadataShadowStore>()('OrgMetadataShadowStore', {
-  accessors: true,
-  dependencies: [FsService.Default, WorkspaceService.Default],
-  effect: Effect.gen(function* () {
-    const [fsService, workspaceService] = yield* Effect.all([FsService, WorkspaceService]);
-    const lastMaterializedAtMs = yield* Ref.make(0);
-    const nextMaterializedAt = Clock.currentTimeMillis.pipe(
-      Effect.flatMap(now => Ref.updateAndGet(lastMaterializedAtMs, last => Math.max(now, last + 1))),
-      Effect.map(value => DateTime.unsafeMake(value).pipe(DateTime.formatIso))
+const makeOrgMetadataShadowStore = Effect.gen(function* () {
+  const fs = yield* FsService;
+  const workspace = yield* WorkspaceService;
+  const permit = yield* Semaphore.make(1);
+  const lastMaterializedAt = yield* Ref.make(0);
+  const stagingSequence = yield* Ref.make(0);
+  const getUnusedSiblingUri = Effect.fn('OrgMetadataShadowStore.getUnusedSiblingUri')(function* (
+    root: URI,
+    suffix: '.__backup__' | '.__staging__'
+  ) {
+    const candidate = yield* Ref.updateAndGet(stagingSequence, value => value + 1).pipe(
+      Effect.flatMap(sequence => {
+        const uri = Utils.joinPath(Utils.dirname(root), `${Utils.basename(root)}.${sequence}${suffix}`);
+        return fileExists(fs, uri).pipe(Effect.map(present => ({ uri, exists: present })));
+      }),
+      Effect.repeat({ while: value => value.exists })
     );
-
-    const getRootUri = Effect.fn('OrgMetadataShadowStore.getRootUri')(function* (
-      orgId: string,
-      reference: OrgMetadataComponentReference,
-      remoteLastModifiedDate?: string
-    ) {
-      const workspace = yield* workspaceService.getWorkspaceInfoOrThrow();
-      return Utils.joinPath(
-        workspace.uri,
-        '.sf',
-        'orgs',
-        yield* Encoding.encodeUriComponent(orgId),
-        SHADOW_DIRECTORY,
-        yield* Encoding.encodeUriComponent(reference.xmlName),
-        ...(yield* encodedSegments(reference.fullName)),
-        'revisions',
-        yield* Encoding.encodeUriComponent(remoteLastModifiedDate ?? 'unversioned')
-      );
-    });
-
-    const toArtifact = (rootUri: URI, manifest: ShadowManifest) =>
-      Effect.gen(function* () {
-        const primaryUri = Utils.joinPath(rootUri, ...manifest.primaryPath.split('/'));
-        if (!(yield* fsService.fileOrFolderExists(primaryUri))) return undefined;
-        return {
-          rootUri,
-          primaryUri,
-          fileUris: manifest.files.map(file => Utils.joinPath(rootUri, ...file.split('/'))),
-          remoteLastModifiedDate: manifest.remoteLastModifiedDate,
-          materializedAt: manifest.materializedAt
-        };
-      });
-
-    const get = Effect.fn('OrgMetadataShadowStore.get')(function* (
-      orgId: string,
-      reference: OrgMetadataComponentReference,
-      expectedRemoteLastModifiedDate?: string
-    ) {
-      const rootUri = yield* getRootUri(orgId, reference, expectedRemoteLastModifiedDate);
-      const manifest = yield* fsService
-        .readJSON(Utils.joinPath(rootUri, MANIFEST_FILE).toString(), ShadowManifest)
-        .pipe(Effect.option);
-      if (Option.isNone(manifest)) return undefined;
-      if (
-        manifest.value.xmlName !== reference.xmlName ||
-        manifest.value.fullName !== reference.fullName ||
-        manifest.value.remoteLastModifiedDate !== expectedRemoteLastModifiedDate
-      ) {
-        return undefined;
-      }
-      return yield* toArtifact(rootUri, manifest.value);
-    });
-
-    const prepare = Effect.fn('OrgMetadataShadowStore.prepare')(function* (
-      orgId: string,
-      reference: OrgMetadataComponentReference,
-      remoteLastModifiedDate?: string
-    ) {
-      const rootUri = yield* getRootUri(orgId, reference, remoteLastModifiedDate);
-      const workspace = yield* workspaceService.getWorkspaceInfoOrThrow();
-      // SDR's built-in ForceIgnore rules permit source conversion only beneath
-      // .sf/orgs/<org>/remoteMetadata. The completed artifact is then moved to
-      // the catalog-owned metadata-shadow tree.
-      const stagingUri = Utils.joinPath(
-        workspace.uri,
-        '.sf',
-        'orgs',
-        yield* Encoding.encodeUriComponent(orgId),
-        SDR_STAGING_DIRECTORY,
-        CATALOG_STAGING_DIRECTORY,
-        yield* Encoding.encodeUriComponent(reference.xmlName),
-        ...(yield* encodedSegments(reference.fullName)),
-        `${yield* Encoding.encodeUriComponent(remoteLastModifiedDate ?? 'unversioned')}.__staging__`
-      );
-      yield* fsService.safeDelete(stagingUri, { recursive: true });
-      yield* fsService.createDirectory(stagingUri);
-      return { rootUri, stagingUri };
-    });
-
-    const prepareBatch = Effect.fn('OrgMetadataShadowStore.prepareBatch')(function* (orgId: string) {
-      const workspace = yield* workspaceService.getWorkspaceInfoOrThrow();
-      const stagingUri = Utils.joinPath(
-        workspace.uri,
-        '.sf',
-        'orgs',
-        yield* Encoding.encodeUriComponent(orgId),
-        SDR_STAGING_DIRECTORY,
-        CATALOG_STAGING_DIRECTORY,
-        'batch.__staging__'
-      );
-      yield* fsService.safeDelete(stagingUri, { recursive: true });
-      yield* fsService.createDirectory(stagingUri);
-      return stagingUri;
-    });
-
-    const pruneRevisions = Effect.fn('OrgMetadataShadowStore.pruneRevisions')(function* (currentRootUri: URI) {
-      const revisionsUri = Utils.dirname(currentRootUri);
-      const revisionRoots = yield* fsService
-        .readDirectory(revisionsUri)
-        .pipe(Effect.map(uris => uris.filter(uri => !Utils.basename(uri).endsWith('.__staging__'))));
-      const manifests = yield* Effect.forEach(
-        revisionRoots,
-        rootUri =>
-          fsService.readJSON(Utils.joinPath(rootUri, MANIFEST_FILE).toString(), ShadowManifest).pipe(
-            Effect.option,
-            Effect.map(manifest => ({ manifest, rootUri }))
-          ),
-        { concurrency: 'unbounded' }
-      ).pipe(
-        Effect.map(
-          Arr.filterMap(({ manifest, rootUri }) =>
-            Option.map(manifest, value => ({ manifest: value, rootUri: HashableUri.fromUri(rootUri) }))
-          )
-        )
-      );
-      const currentRoot = HashableUri.fromUri(currentRootUri);
-      const protectedRoots = HashSet.fromIterable(
-        vscode.workspace.textDocuments.flatMap(document => {
-          const openUri = HashableUri.fromUri(URI.parse(document.uri.toString()));
-          return Option.toArray(
-            Arr.findFirst(manifests, candidate => isUriEqualOrWithin(candidate.rootUri.uri, openUri.uri)).pipe(
-              Option.map(candidate => candidate.rootUri)
-            )
-          );
-        })
-      );
-      const retainedRoots = HashSet.union(
-        HashSet.fromIterable([
-          currentRoot,
-          ...Arr.sort(
-            manifests.filter(candidate => !Equal.equals(candidate.rootUri, currentRoot)),
-            byNewestThenRoot
-          )
-            .slice(0, ORG_METADATA_SHADOW_REVISIONS_TO_KEEP - 1)
-            .map(candidate => candidate.rootUri)
-        ]),
-        protectedRoots
-      );
-      const staleRoots = manifests
-        .filter(candidate => !HashSet.has(retainedRoots, candidate.rootUri))
-        .map(candidate => candidate.rootUri.uri);
-      yield* Effect.forEach(staleRoots, rootUri => fsService.safeDelete(rootUri, { recursive: true }), {
-        concurrency: 'unbounded',
-        discard: true
-      });
-      yield* Effect.annotateCurrentSpan({
-        scannedRevisionCount: revisionRoots.length,
-        validRevisionCount: manifests.length,
-        protectedRevisionCount: HashSet.size(protectedRoots),
-        deletedRevisionCount: staleRoots.length
-      });
-    });
-
-    const publish = Effect.fn('OrgMetadataShadowStore.publish')(function* ({
+    return candidate.uri;
+  });
+  const getRootUri = Effect.fn('OrgMetadataShadowStore.getRootUri')(function* (
+    orgId: OrgId,
+    reference: OrgMetadataComponentReference,
+    revision?: string
+  ) {
+    const info = yield* workspace.getWorkspaceInfoOrThrow();
+    return Utils.joinPath(
+      info.uri,
+      '.sf',
+      'orgs',
       orgId,
-      reference,
-      stagingUri,
+      SHADOW_DIRECTORY,
+      yield* encodeSegment(reference.xmlName),
+      ...(yield* Effect.forEach(reference.fullName.split('/'), encodeSegment)),
+      'revisions',
+      yield* encodeSegment(revision ?? 'unversioned')
+    );
+  });
+  const toArtifact = Effect.fn('OrgMetadataShadowStore.toArtifact')(function* (rootUri: URI, manifest: ShadowManifest) {
+    const primaryUri = Utils.joinPath(rootUri, ...manifest.primaryPath.split('/'));
+    const fileUris = manifest.files.map(path => Utils.joinPath(rootUri, ...path.split('/')));
+    if (!pathSuffixWithin(rootUri, primaryUri) || fileUris.some(uri => !pathSuffixWithin(rootUri, uri)))
+      return yield* new OrgMetadataCatalogError({
+        message: 'Invalid metadata shadow manifest path',
+        cause: manifest
+      });
+    if (!(yield* fs.fileOrFolderExists(primaryUri))) return undefined;
+    return {
+      rootUri,
       primaryUri,
       fileUris,
-      remoteLastModifiedDate
-    }: {
-      readonly orgId: string;
-      readonly reference: OrgMetadataComponentReference;
-      readonly stagingUri: URI;
-      readonly primaryUri: URI;
-      readonly fileUris: readonly URI[];
-      readonly remoteLastModifiedDate?: string;
-    }) {
-      const rootUri = yield* getRootUri(orgId, reference, remoteLastModifiedDate);
-      const primaryPath = pathSuffixWithin(stagingUri, primaryUri);
-      const files = fileUris.flatMap(file => {
-        const path = pathSuffixWithin(stagingUri, file);
-        return path ? [path] : [];
-      });
-      if (!primaryPath) {
-        return yield* Effect.die(
-          new Error(`Primary shadow document is outside staging root: ${primaryUri.toString()}`)
-        );
-      }
-      const manifest: ShadowManifest = {
-        version: 1,
-        xmlName: reference.xmlName,
-        fullName: reference.fullName,
-        primaryPath,
-        files,
-        remoteLastModifiedDate,
-        materializedAt: yield* nextMaterializedAt
-      };
-      yield* fsService.safeWriteFile(
-        Utils.joinPath(stagingUri, MANIFEST_FILE),
-        yield* Schema.encode(Schema.parseJson(ShadowManifest))(manifest)
-      );
-      yield* fsService.safeDelete(rootUri, { recursive: true });
-      yield* fsService.rename(stagingUri.toString(), rootUri.toString());
-      const artifact = yield* toArtifact(rootUri, manifest);
-      yield* pruneRevisions(rootUri).pipe(
-        Effect.catchAll(error => Effect.logWarning('Failed to prune metadata shadow revisions', error))
-      );
-      return artifact;
-    });
-
-    return {
-      get,
-      prepare,
-      prepareBatch,
-      publish
+      remoteLastModifiedDate: manifest.remoteLastModifiedDate,
+      materializedAt: manifest.materializedAt
     };
-  })
-}) {}
+  });
+  const get = Effect.fn('OrgMetadataShadowStore.get')(
+    (orgId: OrgId, reference: OrgMetadataComponentReference, expectedRevision?: string) =>
+      permit.withPermit(
+        Effect.gen(function* () {
+          const root = yield* getRootUri(orgId, reference, expectedRevision);
+          const manifest = yield* fs
+            .readJSON(Utils.joinPath(root, MANIFEST_FILE).toString(), Schema.decodeUnknownEffect(Manifest))
+            .pipe(
+              Effect.map(Option.some),
+              Effect.catchTag('FsServiceError', () => Effect.succeed(Option.none()))
+            );
+          if (
+            Option.isNone(manifest) ||
+            manifest.value.xmlName !== reference.xmlName ||
+            manifest.value.fullName !== reference.fullName ||
+            manifest.value.remoteLastModifiedDate !== expectedRevision
+          )
+            return undefined;
+          return yield* toArtifact(root, manifest.value);
+        })
+      )
+  );
+  const prepare = Effect.fn('OrgMetadataShadowStore.prepare')(function* (
+    orgId: OrgId,
+    reference: OrgMetadataComponentReference,
+    revision?: string
+  ) {
+    const rootUri = yield* getRootUri(orgId, reference, revision);
+    const info = yield* workspace.getWorkspaceInfoOrThrow();
+    // SDR's ForceIgnore permits conversion beneath remoteMetadata, not metadata-shadow.
+    const stagingUri = yield* getUnusedSiblingUri(
+      Utils.joinPath(
+        info.uri,
+        '.sf',
+        'orgs',
+        orgId,
+        SDR_STAGING_DIRECTORY,
+        CATALOG_STAGING_DIRECTORY,
+        yield* encodeSegment(reference.xmlName),
+        ...(yield* Effect.forEach(reference.fullName.split('/'), encodeSegment)),
+        yield* encodeSegment(revision ?? 'unversioned')
+      ),
+      '.__staging__'
+    );
+    yield* fs.createDirectory(stagingUri).pipe(Effect.uninterruptible);
+    return { rootUri, stagingUri };
+  });
+  const prepareBatch = Effect.fn('OrgMetadataShadowStore.prepareBatch')(function* (orgId: OrgId) {
+    const info = yield* workspace.getWorkspaceInfoOrThrow();
+    const uri = yield* getUnusedSiblingUri(
+      Utils.joinPath(info.uri, '.sf', 'orgs', orgId, SDR_STAGING_DIRECTORY, CATALOG_STAGING_DIRECTORY, 'batch'),
+      '.__staging__'
+    );
+    yield* fs.createDirectory(uri).pipe(Effect.uninterruptible);
+    return uri;
+  });
+  const pruneRevisions = Effect.fn('OrgMetadataShadowStore.pruneRevisions')(function* (currentRoot: URI) {
+    const roots = (yield* fs.readDirectory(Utils.dirname(currentRoot))).filter(
+      uri => !Utils.basename(uri).endsWith('.__staging__') && !Utils.basename(uri).endsWith('.__backup__')
+    );
+    const manifests = (yield* Effect.forEach(
+      roots,
+      rootUri =>
+        fs.readJSON(Utils.joinPath(rootUri, MANIFEST_FILE).toString(), Schema.decodeUnknownEffect(Manifest)).pipe(
+          Effect.map(manifest => Option.some({ manifest, rootUri: HashableUri.fromUri(rootUri) })),
+          Effect.catchTag('FsServiceError', () => Effect.succeed(Option.none()))
+        ),
+      { concurrency: 'unbounded' }
+    )).flatMap(Option.toArray);
+    const current = HashableUri.fromUri(currentRoot);
+    const protectedRoots = vscode.workspace.textDocuments.flatMap(document =>
+      manifests
+        .filter(candidate => isUriEqualOrWithin(candidate.rootUri.uri, URI.parse(document.uri.toString())))
+        .map(candidate => candidate.rootUri)
+    );
+    const retained = HashSet.fromIterable([
+      current,
+      ...protectedRoots,
+      ...manifests
+        .filter(candidate => !Equal.equals(candidate.rootUri, current))
+        .toSorted(
+          (left, right) =>
+            right.manifest.materializedAt.localeCompare(left.manifest.materializedAt) ||
+            left.rootUri.uri.path.localeCompare(right.rootUri.uri.path)
+        )
+        .slice(0, ORG_METADATA_SHADOW_REVISIONS_TO_KEEP - 1)
+        .map(candidate => candidate.rootUri)
+    ]);
+    const stale = manifests.filter(candidate => !HashSet.has(retained, candidate.rootUri));
+    yield* Effect.forEach(
+      stale,
+      candidate => fs.safeDelete(candidate.rootUri.uri, { recursive: true }).pipe(Effect.uninterruptible),
+      { concurrency: 'unbounded', discard: true }
+    );
+    yield* Effect.annotateCurrentSpan({
+      scannedRevisionCount: roots.length,
+      validRevisionCount: manifests.length,
+      protectedRevisionCount: protectedRoots.length,
+      deletedRevisionCount: stale.length
+    });
+  });
+  const publish = Effect.fn('OrgMetadataShadowStore.publish')((input: PublishInput) =>
+    permit.withPermit(
+      Effect.gen(function* () {
+        const root = yield* getRootUri(input.orgId, input.reference, input.remoteLastModifiedDate);
+        const primaryPath = pathSuffixWithin(input.stagingUri, input.primaryUri);
+        const files = input.fileUris.map(uri => pathSuffixWithin(input.stagingUri, uri));
+        if (
+          !isUriEqualOrWithin(input.stagingUri, input.primaryUri) ||
+          input.fileUris.some(uri => !isUriEqualOrWithin(input.stagingUri, uri)) ||
+          !primaryPath ||
+          files.some(path => !path)
+        )
+          return yield* new OrgMetadataCatalogError({
+            reference: input.reference,
+            message: 'Retrieved source file is outside its staging directory',
+            cause: input.primaryUri.toString()
+          });
+        // A successful rename alone does not prove a readable replacement. Never discard an old revision for missing output.
+        yield* Effect.forEach([input.primaryUri, ...input.fileUris], uri => fs.stat(uri), { discard: true });
+        const now = yield* Clock.currentTimeMillis;
+        const manifest: ShadowManifest = {
+          version: 1,
+          ...input.reference,
+          primaryPath,
+          files: files.filter((path): path is string => Boolean(path)),
+          remoteLastModifiedDate: input.remoteLastModifiedDate,
+          materializedAt: DateTime.formatIso(
+            DateTime.makeUnsafe(yield* Ref.updateAndGet(lastMaterializedAt, previous => Math.max(now, previous + 1)))
+          )
+        };
+        const content = JSON.stringify(yield* Schema.encodeEffect(Manifest)(manifest), null, 2);
+        const backup = yield* getUnusedSiblingUri(root, '.__backup__');
+        // Readers share the publication permit; failed replacement restores the previous complete revision.
+        const artifact = yield* Effect.gen(function* () {
+          yield* fs.safeWriteFile(Utils.joinPath(input.stagingUri, MANIFEST_FILE), content);
+          yield* fs.createDirectory(Utils.dirname(root));
+          const existing = yield* fileExists(fs, root);
+          if (existing) yield* fs.rename(root.toString(), backup.toString());
+          const published = yield* fs.rename(input.stagingUri.toString(), root.toString()).pipe(
+            Effect.andThen(toArtifact(root, manifest)),
+            Effect.flatMap(value =>
+              value
+                ? Effect.succeed(value)
+                : Effect.fail(
+                    new OrgMetadataCatalogError({
+                      reference: input.reference,
+                      message: 'Published metadata shadow has no readable primary file',
+                      cause: input.primaryUri.toString()
+                    })
+                  )
+            ),
+            Effect.onError(() =>
+              fs
+                .safeDelete(root, { recursive: true })
+                .pipe(
+                  Effect.andThen(
+                    existing ? fs.rename(backup.toString(), root.toString()).pipe(Effect.orDie) : Effect.void
+                  )
+                )
+            )
+          );
+          yield* fs.safeDelete(backup, { recursive: true });
+          return published;
+        }).pipe(Effect.uninterruptible);
+        yield* pruneRevisions(root).pipe(
+          Effect.catchTag('FsServiceError', error =>
+            Effect.logWarning('Failed to prune metadata shadow revisions', error)
+          )
+        );
+        return artifact;
+      })
+    )
+  );
+  return { get, prepare, prepareBatch, publish };
+});
+export class OrgMetadataShadowStore extends Context.Service<
+  OrgMetadataShadowStore,
+  Effect.Success<typeof makeOrgMetadataShadowStore>
+>()('@salesforce/vscode-services/internal/OrgMetadataShadowStore') {}
+export const OrgMetadataShadowStoreLayer = Layer.effect(OrgMetadataShadowStore, makeOrgMetadataShadowStore);

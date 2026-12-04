@@ -4,252 +4,226 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import * as Command from '@effect/platform/Command';
-import * as CommandExecutor from '@effect/platform/CommandExecutor';
-import { type PlatformError } from '@effect/platform/Error';
-import * as Arr from 'effect/Array';
+import {
+  ConfigService,
+  SettingsService,
+  TerminalService,
+  TerminalServiceError,
+  type SimpleExecInput
+} from '@salesforce/vscode-services/v2';
 import * as Config from 'effect/Config';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import { pipe } from 'effect/Function';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
+import type * as PlatformError from 'effect/PlatformError';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
-import * as Rec from 'effect/Record';
-import * as Schema from 'effect/Schema';
+import * as ChildProcess from 'effect/process/ChildProcess';
+import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner';
 import * as Stream from 'effect/Stream';
 import * as String from 'effect/String';
-import { isNonEmpty, trim } from 'effect/String';
-import { SFDX_CORE_SECTION } from '../constants';
-import { ConfigService } from '../core/configService';
-import { SettingsService } from '../vscode/settingsService';
 
-export class TerminalServiceError extends Schema.TaggedError<TerminalServiceError>()('TerminalServiceError', {
-  message: Schema.String,
-  errorType: Schema.Literal('nonzero_exit', 'spawn_error', 'timeout', 'unknown', 'unsupported_platform'),
-  exitCode: Schema.optional(Schema.Number),
-  stdoutBytes: Schema.Number,
-  stderrBytes: Schema.Number
-}) {}
-
-/** 100MB drain cap. Node exec maxBuffer is 1MB (`ERR_CHILD_PROCESS_STDIO_MAXBUFFER`); retrieve-scale stdout exceeds it. Spawn has none. */
+/** 100MB per-stream cap, matching the existing spawn-based CLI execution contract. */
 const MAX_BUFFER = 100 * 1024 * 1024;
-
-const byteLength = (value: string): number => new TextEncoder().encode(value).byteLength;
-
+const coreSection = 'salesforcedx-vscode-core';
+const byteLength = (value: string) => new TextEncoder().encode(value).byteLength;
 const execError = ({
-  message,
-  errorType,
-  exitCode,
   stdoutBytes = 0,
-  stderrBytes = 0
+  stderrBytes = 0,
+  ...fields
 }: Pick<TerminalServiceError, 'message' | 'errorType'> &
   Partial<Pick<TerminalServiceError, 'exitCode' | 'stdoutBytes' | 'stderrBytes'>>) =>
-  new TerminalServiceError({ message, errorType, exitCode, stdoutBytes, stderrBytes });
-
-const nonEmptyTrimmed = (value: string | undefined) =>
-  Option.fromNullable(value).pipe(Option.map(trim), Option.filter(isNonEmpty));
-
-const commandFailed = ({
-  identifier,
-  stdout,
-  stderr
-}: {
-  identifier?: string | number;
-  stdout?: string;
-  stderr?: string;
-}): string =>
-  pipe(
-    Arr.getSomes([
-      Option.some(isUndefined(identifier) ? 'Command failed' : `Command failed (${identifier})`),
-      nonEmptyTrimmed(stderr),
-      nonEmptyTrimmed(stdout)
-    ]),
-    Arr.join('\n')
-  );
-
-const platformToExecFailure = Match.type<PlatformError>().pipe(
-  Match.tag('SystemError', err =>
-    execError({ errorType: 'spawn_error', message: commandFailed({ identifier: err.reason }) })
-  ),
-  Match.tag('BadArgument', () =>
-    execError({ errorType: 'spawn_error', message: commandFailed({ identifier: 'BadArgument' }) })
-  ),
-  Match.exhaustive
-);
-
-const collectUtf8 = (stream: Stream.Stream<Uint8Array, PlatformError>) =>
+  new TerminalServiceError({ ...fields, stdoutBytes, stderrBytes });
+const commandFailed = (identifier: string | number, stdout = '', stderr = '') =>
+  [
+    `Command failed (${identifier})`,
+    ...[stderr, stdout].map(value => value.trim()).filter(value => value.length > 0)
+  ].join('\n');
+const platformToExecFailure = (error: PlatformError.PlatformError) =>
+  execError({
+    errorType: 'spawn_error',
+    message: commandFailed(
+      error.reason.pipe(
+        Match.value,
+        Match.tag('BadArgument', () => 'BadArgument'),
+        Match.tag('AlreadyExists', () => 'AlreadyExists'),
+        Match.tag('BadResource', () => 'BadResource'),
+        Match.tag('Busy', () => 'Busy'),
+        Match.tag('InvalidData', () => 'InvalidData'),
+        Match.tag('NotFound', () => 'NotFound'),
+        Match.tag('PermissionDenied', () => 'PermissionDenied'),
+        Match.tag('TimedOut', () => 'TimedOut'),
+        Match.tag('UnexpectedEof', () => 'UnexpectedEof'),
+        Match.tag('Unknown', () => 'Unknown'),
+        Match.tag('WouldBlock', () => 'WouldBlock'),
+        Match.tag('WriteZero', () => 'WriteZero'),
+        Match.orElse(reason => reason.message)
+      )
+    )
+  });
+const collectUtf8 = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
   stream.pipe(
-    Stream.mapAccumEffect(0, (size, chunk) => {
-      const next = size + chunk.byteLength;
-      return next > MAX_BUFFER
-        ? execError({
-            errorType: 'unknown',
-            message: 'Command failed (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)',
-            stdoutBytes: next
-          })
-        : Effect.succeed([next, chunk] as const);
-    }),
+    Stream.mapAccumEffect(
+      () => 0,
+      (size, chunk) => {
+        const next = size + chunk.byteLength;
+        return next > MAX_BUFFER
+          ? execError({
+              errorType: 'unknown',
+              message: 'Command failed (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)',
+              stdoutBytes: next
+            })
+          : Effect.succeed([next, [chunk]] as const);
+      }
+    ),
     Stream.decodeText(),
     Stream.mkString
   );
-
-/** Log at debug and succeed with `fallback`. Settings/config/workspace misses must not fail a CLI command. */
+/** Settings/config/workspace misses must not fail a CLI command. */
 const fallbackTo =
   <A>(fallback: A) =>
   (error: unknown) =>
     Effect.logDebug(error).pipe(Effect.as(fallback));
 
-type SimpleExecInput<A> = {
-  executable: string;
-  args: readonly string[];
-  parse: (stdout: string) => A;
-  timeout?: Duration.DurationInput;
-  env?: Record<string, string>;
-  cwd?: string;
-};
-
-const unsupportedOnWeb = Effect.fn('TerminalService.simpleExec')(function* <A>(_: SimpleExecInput<A>) {
-  yield* Effect.annotateCurrentSpan({ 'error.type': 'unsupported_platform' });
-  return yield* execError({ errorType: 'unsupported_platform', message: 'Not available on web' });
-});
-
-export class TerminalService extends Effect.Service<TerminalService>()('TerminalService', {
-  accessors: false,
-  dependencies: [ConfigService.Default, SettingsService.Default, Layer.service(CommandExecutor.CommandExecutor)],
-  effect: Effect.gen(function* () {
-    const commandExecutor = yield* CommandExecutor.CommandExecutor;
-    const configService = yield* ConfigService;
-    const settingsService = yield* SettingsService;
-
-    /** NODE_EXTRA_CA_CERTS omitted when unset — empty value breaks node's TLS bootstrap. */
+export const TerminalServiceLayer = Layer.effect(
+  TerminalService,
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner;
+    const config = yield* ConfigService;
+    const settings = yield* SettingsService;
     const sfCliSettingsEnv = Effect.fn('TerminalService.sfCliSettingsEnv')(
       function* () {
-        const logLevel = yield* settingsService.getValueOrElse(SFDX_CORE_SECTION, 'SF_LOG_LEVEL', 'fatal');
+        const logLevel = yield* settings.getValueOrElse(coreSection, 'SF_LOG_LEVEL', 'fatal');
         const caCerts =
-          (yield* settingsService.getValue<string>(SFDX_CORE_SECTION, 'NODE_EXTRA_CA_CERTS')) ??
-          Option.getOrUndefined(yield* Config.string('NODE_EXTRA_CA_CERTS').pipe(Config.option));
-        const result: Record<string, string> = {
-          SF_LOG_LEVEL: logLevel,
-          ...(caCerts ? { NODE_EXTRA_CA_CERTS: caCerts } : {})
-        };
-        return result;
+          (yield* settings.getValue<string>(coreSection, 'NODE_EXTRA_CA_CERTS')) ??
+          Option.getOrUndefined(yield* Config.option(Config.String('NODE_EXTRA_CA_CERTS')));
+        // NODE_EXTRA_CA_CERTS omitted when unset — empty value breaks Node's TLS bootstrap.
+        return { SF_LOG_LEVEL: logLevel, ...(caCerts ? { NODE_EXTRA_CA_CERTS: caCerts } : {}) };
       },
       Effect.catchTags({
         MissingSettingsError: fallbackTo<Record<string, string>>({}),
         ConfigError: fallbackTo<Record<string, string>>({})
       })
     );
-
-    /** Keep in sync with utils-vscode `isTelemetryExtensionConfigurationEnabled` (same two settings, negated). */
     const isVscodeTelemetryOff = Effect.fn('TerminalService.isVscodeTelemetryOff')(
       function* () {
-        const level = yield* settingsService.getValueOrElse('telemetry', 'telemetryLevel', 'all');
-        const coreEnabled = yield* settingsService.getValueOrElse(SFDX_CORE_SECTION, 'telemetry.enabled', true);
-        return level === 'off' || !coreEnabled;
+        const level = yield* settings.getValueOrElse('telemetry', 'telemetryLevel', 'all');
+        const enabled = yield* settings.getValueOrElse(coreSection, 'telemetry.enabled', true);
+        return level === 'off' || !enabled;
       },
       Effect.catchTag('MissingSettingsError', fallbackTo(false))
     );
-
     const isTelemetryDisabled = Effect.fn('TerminalService.isTelemetryDisabled')(
       function* () {
-        return (yield* isVscodeTelemetryOff()) ? true : yield* configService.isCliTelemetryDisabled();
+        return (yield* isVscodeTelemetryOff()) ? true : yield* config.isCliTelemetryDisabled();
       },
       Effect.catchTags({
         FailedToCreateConfigAggregatorError: fallbackTo(false),
         NoWorkspaceOpenError: fallbackTo(false)
       })
     );
-
-    /**
-     * Run `executable` + `args` as an argv vector (never a shell string). Desktop-only.
-     * `sf` gets SF_LOG_LEVEL, optional NODE_EXTRA_CA_CERTS / SF_DISABLE_TELEMETRY, then
-     * SF_JSON_TO_STDOUT / FORCE_COLOR=0 / SFDX_TOOL; caller `env` wins.
-     */
-    const simpleExec = Effect.fn('TerminalService.simpleExec')(function* <A>({
-      executable,
-      args,
-      parse,
-      timeout = Duration.seconds(30),
-      env,
-      cwd
-    }: SimpleExecInput<A>) {
-      const timeoutMs = Duration.toMillis(timeout);
-      yield* Effect.annotateCurrentSpan({
-        'terminal.timeout.ms': timeoutMs,
-        'terminal.cwd.set': isNotUndefined(cwd)
-      });
-      const sfEnv =
-        executable === 'sf'
-          ? {
-              ...(yield* sfCliSettingsEnv()),
-              ...((yield* isTelemetryDisabled()) ? { SF_DISABLE_TELEMETRY: 'true' } : {}),
-              SF_JSON_TO_STDOUT: 'true',
-              FORCE_COLOR: '0',
-              SFDX_TOOL: 'salesforce-vscode-extensions'
-            }
-          : undefined;
-      const mergedEnv = sfEnv || env ? { ...sfEnv, ...env } : undefined;
-      if (isNotUndefined(mergedEnv))
-        yield* Effect.annotateCurrentSpan('envKeys', Rec.keys<string, string | undefined>(mergedEnv));
-      return yield* Effect.scoped(
-        Effect.gen(function* () {
-          const proc = yield* pipe(
-            Command.make(executable, ...args),
-            cmd => (isUndefined(mergedEnv) ? cmd : Command.env(mergedEnv)(cmd)),
-            cmd => (isUndefined(cwd) ? cmd : Command.workingDirectory(cwd)(cmd)),
-            commandExecutor.start
-          );
-          const [stdout, stderr, code] = yield* Effect.all(
-            [collectUtf8(proc.stdout), collectUtf8(proc.stderr), proc.exitCode],
-            { concurrency: 3 }
-          );
-          return code === 0
-            ? { stdout, stderr }
-            : yield* execError({
-                errorType: 'nonzero_exit',
-                message: commandFailed({ identifier: code, stdout, stderr }),
-                exitCode: code,
-                stdoutBytes: byteLength(stdout),
-                stderrBytes: byteLength(stderr)
-              });
-        })
-      ).pipe(
-        Effect.catchTags({
-          SystemError: platformToExecFailure,
-          BadArgument: platformToExecFailure
-        }),
-        Effect.timeoutFail({
-          duration: timeout,
-          onTimeout: () => execError({ errorType: 'timeout', message: 'Command failed' })
-        }),
-        Effect.tap(execution =>
-          Effect.annotateCurrentSpan({
-            'process.exit.code': 0,
-            'terminal.stdout.bytes': byteLength(execution.stdout),
-            'terminal.stderr.bytes': byteLength(execution.stderr)
-          })
-        ),
-        Effect.tapErrorTag('TerminalServiceError', failure =>
-          Effect.annotateCurrentSpan({
-            ...(isUndefined(failure.exitCode) ? {} : { 'process.exit.code': failure.exitCode }),
-            'error.type': failure.errorType,
-            'terminal.stdout.bytes': failure.stdoutBytes,
-            'terminal.stderr.bytes': failure.stderrBytes
-          })
-        ),
-        Effect.map(({ stdout }) => stdout),
-        Effect.map(String.trim),
-        Effect.map(parse)
-      );
+    const execute = Effect.fn('TerminalService.execute')(
+      function* (
+        executable: string,
+        args: readonly string[],
+        env: Record<string, string> | undefined,
+        cwd: string | undefined
+      ) {
+        const proc = yield* spawner.spawn(ChildProcess.make(executable, args, { env, cwd, shell: false }));
+        const [stdout, stderr, code] = yield* Effect.all(
+          [collectUtf8(proc.stdout), collectUtf8(proc.stderr), proc.exitCode],
+          { concurrency: 3 }
+        );
+        return code === 0
+          ? { stdout, stderr }
+          : yield* execError({
+              errorType: 'nonzero_exit',
+              message: commandFailed(code, stdout, stderr),
+              exitCode: code,
+              stdoutBytes: byteLength(stdout),
+              stderrBytes: byteLength(stderr)
+            });
+      },
+      Effect.catchTag('PlatformError', platformToExecFailure)
+    );
+    return TerminalService.of({
+      /** Run an argv vector, never a shell string. Caller env wins over sf settings/defaults. */
+      simpleExec: Effect.fn('TerminalService.simpleExec')(function* <A>({
+        executable,
+        args,
+        parse,
+        timeout = Duration.seconds(30),
+        env,
+        cwd
+      }: SimpleExecInput<A>) {
+        yield* Effect.annotateCurrentSpan({
+          'terminal.timeout.ms': Duration.toMillis(timeout),
+          'terminal.cwd.set': isNotUndefined(cwd)
+        });
+        const sfEnv =
+          executable === 'sf'
+            ? {
+                ...(yield* sfCliSettingsEnv()),
+                ...((yield* isTelemetryDisabled()) ? { SF_DISABLE_TELEMETRY: 'true' } : {}),
+                SF_JSON_TO_STDOUT: 'true',
+                FORCE_COLOR: '0',
+                SFDX_TOOL: 'salesforce-vscode-extensions'
+              }
+            : undefined;
+        const mergedEnv = sfEnv || env ? { ...sfEnv, ...env } : undefined;
+        if (isNotUndefined(mergedEnv)) yield* Effect.annotateCurrentSpan('envKeys', Object.keys(mergedEnv));
+        return yield* execute(executable, args, mergedEnv, cwd).pipe(
+          Effect.timeoutOrElse({
+            duration: timeout,
+            orElse: () => execError({ errorType: 'timeout', message: 'Command failed' })
+          }),
+          // Resource cleanup stays outside the timeout race, so native finalizer failures propagate.
+          Effect.scoped,
+          Effect.tap(result =>
+            Effect.annotateCurrentSpan({
+              'process.exit.code': 0,
+              'terminal.stdout.bytes': byteLength(result.stdout),
+              'terminal.stderr.bytes': byteLength(result.stderr)
+            })
+          ),
+          Effect.tapErrorTag('TerminalServiceError', failure =>
+            Effect.annotateCurrentSpan({
+              ...(isUndefined(failure.exitCode) ? {} : { 'process.exit.code': failure.exitCode }),
+              'error.type': failure.errorType,
+              'terminal.stdout.bytes': failure.stdoutBytes,
+              'terminal.stderr.bytes': failure.stderrBytes
+            })
+          ),
+          Effect.map(({ stdout }) => stdout),
+          Effect.map(String.trim),
+          Effect.map(parse)
+        );
+      })
     });
-    return { simpleExec };
   })
-}) {}
-
-export const TerminalServiceWebLive = Layer.succeed(
-  TerminalService,
-  TerminalService.make({ simpleExec: unsupportedOnWeb })
 );
+
+export const TerminalServiceWebLayer = Layer.succeed(
+  TerminalService,
+  TerminalService.of({
+    simpleExec: Effect.fn('TerminalService.simpleExec')(function* <A>(_: SimpleExecInput<A>) {
+      yield* Effect.annotateCurrentSpan('error.type', 'unsupported_platform');
+      return yield* execError({ errorType: 'unsupported_platform', message: 'Not available on web' });
+    })
+  })
+);
+
+// The web define removes this import and all native process code from browser bundles.
+export const terminalPlatformLayer =
+  // Build-time define must remain visible to esbuild for dead-code elimination.
+  // @effect-diagnostics-next-line effect/processEnv:off
+  process.env.ESBUILD_PLATFORM === 'web'
+    ? TerminalServiceWebLayer
+    : Layer.unwrap(
+        Effect.promise(() => import('./crossSpawnChildProcessSpawner.js')).pipe(
+          Effect.map(({ CrossSpawnChildProcessSpawnerLayer }) =>
+            TerminalServiceLayer.pipe(Layer.provide(CrossSpawnChildProcessSpawnerLayer))
+          )
+        )
+      );

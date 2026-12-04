@@ -7,23 +7,21 @@
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
-import type { AsyncTestOptions } from 'salesforcedx-vscode-services';
-import { ApexTestService } from 'salesforcedx-vscode-services/src/core/apexTestService';
-import { FailedToCreateConnectionError } from 'salesforcedx-vscode-services/src/core/connectionService';
+import { ApexTestService, FailedToCreateConnectionError, type AsyncTestOptions } from '@salesforce/vscode-services/v2';
 import type * as vscode from 'vscode';
 import { nls } from '../../../src/messages';
 import { buildTestPayload as buildTestPayloadEffect } from '../../../src/utils/payloadBuilder';
 
-const buildAsyncPayload = vi.fn<ApexTestService['buildAsyncPayload']>();
+const buildAsyncPayload = vi.fn<ApexTestService['Service']['buildAsyncPayload']>();
 const mockPayload: AsyncTestOptions = { testLevel: 'RunSpecifiedTests' };
 const createMockTestItem = (id: string): vscode.TestItem => ({ id, label: `Label for ${id}` }) as vscode.TestItem;
 
 const buildTestPayload = (testsToRun: vscode.TestItem[], codeCoverage = false) =>
   buildTestPayloadEffect(testsToRun, codeCoverage).pipe(
     Effect.provideService(ExtensionProviderService, {
-      getServicesApi: Effect.succeed({ services: { ApexTestService } })
-    } as unknown as ExtensionProviderService),
-    Effect.provideService(ApexTestService, { buildAsyncPayload } as unknown as ApexTestService)
+      getServicesApi: Effect.succeed({ v2: { services: { ApexTestService } } })
+    } as unknown as ExtensionProviderService['Service']),
+    Effect.provideService(ApexTestService, { buildAsyncPayload } as unknown as ApexTestService['Service'])
   );
 
 describe('payloadBuilder', () => {

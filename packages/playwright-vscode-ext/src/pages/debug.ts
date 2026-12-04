@@ -73,9 +73,9 @@ export const openVariablesView = async (page: Page, timeout = 30_000): Promise<L
  * scope exactly once. Clicking a twistie mutates the live list, so re-query after each click.
  */
 export const expandAllVariableScopes = async (variablesView: Locator, timeout = 30_000): Promise<void> => {
-  const deadline = DateTime.unsafeNow().pipe(DateTime.toEpochMillis) + timeout;
+  const deadline = DateTime.nowUnsafe().pipe(DateTime.toEpochMillis) + timeout;
   const attempted = new Set<string>();
-  while (DateTime.unsafeNow().pipe(DateTime.toEpochMillis) < deadline) {
+  while (DateTime.nowUnsafe().pipe(DateTime.toEpochMillis) < deadline) {
     const collapsed = variablesView.locator('.monaco-list-row[aria-level="1"][aria-expanded="false"]');
     const count = await collapsed.count();
     let clickedOne = false;

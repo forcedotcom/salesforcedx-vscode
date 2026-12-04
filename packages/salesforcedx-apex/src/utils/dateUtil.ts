@@ -11,7 +11,7 @@ import * as Option from 'effect/Option';
 export const MILLISECONDS_PER_MINUTE = 60_000;
 
 export function getCurrentTime(): number {
-  return DateTime.unsafeNow().pipe(DateTime.toEpochMillis);
+  return DateTime.nowUnsafe().pipe(DateTime.toEpochMillis);
 }
 
 /**
@@ -27,7 +27,7 @@ export function formatStartTime(startTime: string | number | undefined, format: 
 
   const timestamp = typeof startTime === 'string' ? Date.parse(startTime) : startTime;
   if (format === 'ISO') {
-    return DateTime.unsafeMake(timestamp).pipe(DateTime.formatIso);
+    return DateTime.makeUnsafe(timestamp).pipe(DateTime.formatIso);
   }
 
   return DateTime.make(timestamp).pipe(

@@ -5,10 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ExtensionProviderService, type SalesforceVSCodeServicesApi } from '@salesforce/effect-ext-utils';
+import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
+import { FsService, WorkspaceService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import { FsService } from 'salesforcedx-vscode-services/src/vscode/fsService';
-import { WorkspaceService } from 'salesforcedx-vscode-services/src/vscode/workspaceService';
+import { FsServiceLayer } from 'salesforcedx-vscode-services/src/vscode/fsService';
+import { WebFileSystemProvider } from 'salesforcedx-vscode-services/src/virtualFsProvider/webFileSystemProvider';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { createAnonymousApexScriptCommand } from '../../../src/commands/createAnonymousApexScript';
@@ -50,17 +51,18 @@ const run = () =>
   createAnonymousApexScriptCommand().pipe(
     Effect.provideService(ExtensionProviderService, {
       getServicesApi: Effect.succeed({
-        services: { FsService, WorkspaceService }
-      } as unknown as SalesforceVSCodeServicesApi)
+        v2: { services: { FsService, WorkspaceService } }
+      } as unknown as SalesforceVSCodeServicesApiV2)
     }),
     Effect.provideService(
       WorkspaceService,
-      new WorkspaceService({
+      WorkspaceService.of({
         getWorkspaceInfo: () => Effect.succeed(workspaceInfo),
         getWorkspaceInfoOrThrow: () => Effect.succeed(workspaceInfo)
       })
     ),
-    Effect.provide(FsService.Default),
+    Effect.provide(FsServiceLayer),
+    Effect.provideService(WebFileSystemProvider, { get: () => undefined }),
     Effect.runPromise
   );
 

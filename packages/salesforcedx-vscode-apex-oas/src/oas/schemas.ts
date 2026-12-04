@@ -7,7 +7,7 @@
 
 import * as Schema from 'effect/Schema';
 
-export const RegistrationProviderType = Schema.Literal('Custom', 'ApexRest', 'AuraEnabled');
+export const RegistrationProviderType = Schema.Literals(['Custom', 'ApexRest', 'AuraEnabled']);
 export type RegistrationProviderType = typeof RegistrationProviderType.Type;
 
 export const ExternalServiceRegistrationXml = Schema.Struct({

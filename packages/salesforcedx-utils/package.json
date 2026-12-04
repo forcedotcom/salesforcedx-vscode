@@ -88,7 +88,7 @@
       "output": []
     },
     "check:circular-deps": {
-      "command": "dpdm --no-warning --no-tree --exit-code circular:1 --output .circular-deps.json 'src/**/*.ts'",
+      "command": "dpdm --no-warning --no-tree --exit-code circular:1 --output .circular-deps.json src/index.ts",
       "dependencies": [
         "compile"
       ],
@@ -101,6 +101,6 @@
     }
   },
   "dependencies": {
-    "effect": "^3.22.4"
+    "effect": "^4.1.4"
   }
 }
