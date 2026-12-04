@@ -468,8 +468,7 @@
         "tsconfig.common.json",
         "test/fixtures/effect-v4/**/*.{ts,mjs,json}",
         "!test/fixtures/effect-v4/**/node_modules/**",
-        "package.json",
-        "pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },
@@ -492,8 +491,7 @@
         "scripts/bundling/*.{js,mjs}",
         "test/fixtures/effect-v4/bridgeConsumer/*.{ts,mjs,json}",
         "test/fixtures/effect-v4/legacyAbi/*.{ts,mjs,json}",
-        "package.json",
-        "pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },
@@ -513,8 +511,7 @@
         "test/fixtures/effect-v4/packedLegacy/*.{ts,json}",
         "test/fixtures/effect-v4/packedV2/*.{ts,json}",
         "test/fixtures/effect-v4/packedMixed/*.{ts,json}",
-        "package.json",
-        "pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },
@@ -541,8 +538,7 @@
         "config/effect-diagnostics.json",
         "test/fixtures/effect-v4/foundations/**",
         "test/fixtures/effect-v4/decoderConsumer/**",
-        "package.json",
-        "pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },
@@ -685,7 +681,6 @@
       "files": [
         "package.json",
         "packages/*/package.json",
-        "pnpm-lock.yaml",
         "pnpm-workspace.yaml"
       ],
       "output": []
