@@ -140,6 +140,7 @@
     "test": "wireit",
     "test:ai-safeguards": "wireit",
     "test:manual-test-plan": "wireit",
+    "manual-test-plan-videos": "wireit",
     "test:ci-ai": "wireit",
     "test:scripts": "wireit",
     "test:effect-v4-compat": "wireit",
@@ -395,6 +396,13 @@
         ".github/workflows/aiAutoApprove.yml"
       ],
       "output": []
+    },
+    "manual-test-plan-videos": {
+      "command": "node scripts/manualTestPlan/manualTestPlanVideos.mts",
+      "dependencies": [
+        "./packages/effect-octokit:compile",
+        "./packages/salesforcedx-utils:compile"
+      ]
     },
     "test:ci-ai": {
       "command": "node --test test/ci-ai.test.mts",
