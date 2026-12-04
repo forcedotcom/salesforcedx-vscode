@@ -1,4 +1,11 @@
 false_positive:
+  - id: .github/workflows/publishOctokitEffect.yml:eaf065b10b00100573446f124ac84c4f885f9eb780e67c65e0a6c4f9629627a7
+    justification: >-
+      The referenced getGithubUserInfo action belongs to salesforcecli/github-workflows,
+      a Salesforce-owned repository, not a third-party dependency. This is the same
+      first-party shared action used by this repository's existing publish workflows.
+      This entry only corrects the third-party classification; third-party actions
+      remain pinned to immutable commit SHAs.
   - id: packages/salesforcedx-apex/src/effect/asyncTests.ts:30a6e62266a749eb786faba61855035d231330e8356c0f6d6a5326350a8d8e07
     justification: >-
       This query interpolates `testRunId`, which is decoded from the Salesforce
