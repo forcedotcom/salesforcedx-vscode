@@ -1,0 +1,6 @@
+node_modules/
+out/
+coverage/
+Dependencies/package
+.DS_Store
+test-results/

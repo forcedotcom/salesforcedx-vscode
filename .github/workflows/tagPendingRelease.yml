@@ -1,5 +1,9 @@
 name: Tag Linked Issues/Discussions Pending Release
 
+# Post-merge metadata labeling needs write authorization, not CI or custom secrets.
+# No checkout: PR text is data passed through env, never executable code.
+# Requires the exact-path Actions event policy in .github/actions-event-policies.json.
+# Admin setup and verification: docs/github-actions-event-policies.md.
 on:
   pull_request_target:
     types: [closed]

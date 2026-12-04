@@ -4,9 +4,8 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import { NodeFileOutputLayer, readAsyncTestResults } from '@salesforce/apex-node';
 import {
+  readAsyncTestResults,
   buildAsyncPayload,
   buildSyncPayload,
   buildSuite,
@@ -22,32 +21,41 @@ import {
   TestResultSchema,
   writeResultFiles
 } from '@salesforce/apex-node/effect';
+import { NodeFileOutputLayer } from '@salesforce/apex-node/effect/node';
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import { ApexTestService, FsService, ConnectionService } from '@salesforce/vscode-services/v2';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import { isTagged } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { type URI } from 'vscode-uri';
-import { FsService } from '../vscode/fsService';
-import { ConnectionService } from './connectionService';
 
-export class ApexTestService extends Effect.Service<ApexTestService>()('ApexTestService', {
-  accessors: true,
-  dependencies: [ConnectionService.Default, FsService.Default, NodeFileOutputLayer],
-  effect: Effect.gen(function* () {
+export const ApexTestServiceLayer = Layer.effect(
+  ApexTestService,
+  Effect.gen(function* () {
     const connectionService = yield* ConnectionService;
     const fsService = yield* FsService;
     const fileOutput = yield* FileOutput;
     return {
       readTestResult: Effect.fn('ApexTestService.readTestResult')((uri: URI) =>
-        fsService.readFile(uri).pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(TestResultSchema))))
+        fsService
+          .readFile(uri)
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TestResultSchema))))
       ),
       buildAsyncPayload: Effect.fn('ApexTestService.buildAsyncPayload')(
         (options: Parameters<typeof buildAsyncPayload>[1]) =>
           connectionService.getConnection().pipe(
             Effect.flatMap(connection => buildAsyncPayload(connection, options)),
-            Effect.flatMap(Schema.decodeUnknown(AsyncTestOptionsSchema))
+            Effect.flatMap(Schema.decodeUnknownEffect(AsyncTestOptionsSchema))
           )
       ),
       buildSyncPayload: Effect.fn('ApexTestService.buildSyncPayload')(
@@ -120,4 +128,4 @@ export class ApexTestService extends Effect.Service<ApexTestService>()('ApexTest
       })
     };
   })
-}) {}
+).pipe(Layer.provide(NodeFileOutputLayer));

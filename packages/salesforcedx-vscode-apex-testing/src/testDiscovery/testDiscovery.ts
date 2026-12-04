@@ -6,11 +6,9 @@
  */
 
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
-
-import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
-import * as Either from 'effect/Either';
-import { isNotUndefined } from 'effect/Predicate';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { nls } from '../messages';
 import {
@@ -34,7 +32,7 @@ const testLevelMinApiVersion = 68.0;
 export const discoverTests = (options: DiscoverTestsOptions = {}) =>
   Effect.gen(function* () {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
-    const connection = yield* api.services.ConnectionService.getConnection();
+    const connection = yield* api.v2.services.ConnectionService.use(service => service.getConnection());
 
     const connectionApiVersion = parseFloat(connection.getApiVersion());
     // Ensure we use an API version that supports the Test Discovery API (>= 65.0)
@@ -67,56 +65,62 @@ export const discoverTests = (options: DiscoverTestsOptions = {}) =>
       nextUrl: baseUrl,
       partialResult: false
     };
-    const { classes, partialResult } = yield* Effect.iterate(initialState, {
-      while: (state): state is typeof state & { nextUrl: string } => isNotUndefined(state.nextUrl),
-      body: state =>
-        Effect.gen(function* () {
-          const urlToFetch = state.nextUrl;
+    type DiscoveryState = typeof initialState;
+    const fetchPage = Effect.fn('apexTestDiscovery.fetchPage')(function* (pageState: DiscoveryState) {
+      const urlToFetch = pageState.nextUrl;
+      if (isUndefined(urlToFetch)) return pageState;
 
-          const pageResult = yield* Effect.either(
-            Effect.tryPromise({
-              try: (): Promise<ToolingTestsPage> =>
-                connection.request<ToolingTestsPage>({ method: 'GET', url: urlToFetch, headers: requestHeaders }),
-              catch: (error): TestDiscoveryFetchError =>
-                new TestDiscoveryFetchError({
-                  message: nls.localize('apex_test_discovery_fetch_failed_message', getMessageFromError(error))
-                })
+      const pageResult = yield* Effect.result(
+        Effect.tryPromise({
+          try: (): Promise<ToolingTestsPage> =>
+            connection.request<ToolingTestsPage>({ method: 'GET', url: urlToFetch, headers: requestHeaders }),
+          catch: (error): TestDiscoveryFetchError =>
+            new TestDiscoveryFetchError({
+              message: nls.localize('apex_test_discovery_fetch_failed_message', getMessageFromError(error))
             })
-          );
-
-          if (Either.isLeft(pageResult)) {
-            const error = pageResult.left;
-            const errorMessage = error.message;
-            // Check if it's a 431 error (Request Header Fields Too Large)
-            if (errorMessage.includes('431') || errorMessage.includes('Request Header Fields Too Large')) {
-              return { ...state, nextUrl: undefined, partialResult: true };
-            }
-            // For other errors, rethrow
-            return yield* error;
-          }
-
-          const page: ToolingTestsPage = pageResult.right;
-          if (!page?.apexTestClasses?.length) {
-            return { ...state, nextUrl: page?.nextRecordsUrl ?? undefined };
-          }
-          // Decode the wire `""` sentinel to Option.none() at the parse boundary. Decode per-record so a
-          // single malformed record degrades to a partial result (mirroring the 431 path) instead of
-          // aborting the entire discovery.
-          const decodeRecord = Schema.decodeUnknown(ToolingTestClass);
-          const results = yield* Effect.forEach(page.apexTestClasses, record => Effect.either(decodeRecord(record)));
-          const failures = Array.getLefts(results);
-          if (failures.length > 0) {
-            yield* Effect.logWarning(
-              `Skipped ${failures.length} malformed test discovery record(s): ${failures.map(e => e.message).join('; ')}`
-            );
-          }
-          return {
-            ...state,
-            classes: [...state.classes, ...Array.getRights(results)],
-            nextUrl: page?.nextRecordsUrl ?? undefined
-          };
         })
+      );
+
+      if (Result.isFailure(pageResult)) {
+        const errorMessage = pageResult.failure.message;
+        // Check if it's a 431 error (Request Header Fields Too Large)
+        if (errorMessage.includes('431') || errorMessage.includes('Request Header Fields Too Large')) {
+          return { ...pageState, nextUrl: undefined, partialResult: true };
+        }
+        return yield* pageResult.failure;
+      }
+
+      const page = pageResult.success;
+      if (!page?.apexTestClasses?.length) {
+        return { ...pageState, nextUrl: page?.nextRecordsUrl ?? undefined };
+      }
+      // Decode the wire `""` sentinel to Option.none() at the parse boundary. Decode per-record so a
+      // single malformed record degrades to a partial result (mirroring the 431 path) instead of
+      // aborting the entire discovery.
+      const results = yield* Effect.forEach(page.apexTestClasses, record =>
+        Effect.result(Schema.decodeUnknownEffect(ToolingTestClass)(record))
+      );
+      const failures = results.filter(Result.isFailure).map(result => result.failure);
+      if (failures.length > 0) {
+        yield* Effect.logWarning(
+          `Skipped ${failures.length} malformed test discovery record(s): ${failures.map(e => e.message).join('; ')}`
+        );
+      }
+      return {
+        ...pageState,
+        classes: [...pageState.classes, ...results.filter(Result.isSuccess).map(result => result.success)],
+        nextUrl: page.nextRecordsUrl ?? undefined
+      };
     });
+
+    const fetchPages: (pageState: DiscoveryState) => Effect.Effect<DiscoveryState, TestDiscoveryFetchError> = Effect.fn(
+      'apexTestDiscovery.fetchPages'
+    )(function* (pageState: DiscoveryState) {
+      const nextState = yield* fetchPage(pageState);
+      return isNotUndefined(nextState.nextUrl) ? yield* fetchPages(nextState) : nextState;
+    });
+    const state = yield* fetchPages(initialState);
+    const { classes, partialResult } = state;
 
     if (partialResult) {
       // Log warning about partial results

@@ -384,19 +384,19 @@ describe('issue actions', () => {
     workflow => {
       const parsed = Schema.decodeUnknownSync(
         Schema.Struct({
-          jobs: Schema.Record({
-            key: Schema.String,
-            value: Schema.Struct({
+          jobs: Schema.Record(
+            Schema.String,
+            Schema.Struct({
               steps: Schema.Array(
                 Schema.Struct({
                   name: Schema.optional(Schema.String),
                   uses: Schema.optional(Schema.String),
                   run: Schema.optional(Schema.String),
-                  with: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String }))
+                  with: Schema.optional(Schema.Record(Schema.String, Schema.String))
                 })
               )
             })
-          })
+          )
         })
       )(parse(readFileSync(`.github/workflows/${workflow}.yml`, 'utf8')));
       Object.values(parsed.jobs).forEach(job => {
@@ -404,8 +404,8 @@ describe('issue actions', () => {
           step => step.uses?.startsWith('./.github/actions/') && step.uses !== './.github/actions/setup-pnpm'
         );
         expect(job.steps.slice(0, actionIndex)).toContainEqual({
-          name: 'Compile effect-octokit',
-          run: 'pnpm --filter @salesforce/effect-octokit compile'
+          name: 'Compile octokit-effect',
+          run: 'pnpm --filter @salesforce/octokit-effect compile'
         });
         expect(job.steps[actionIndex].with?.['repo-token']).toMatch(/secrets.IDEE_GH_TOKEN/);
       });

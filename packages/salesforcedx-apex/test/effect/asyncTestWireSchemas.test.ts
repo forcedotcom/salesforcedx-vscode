@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as Either from 'effect/Either';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import {
   ApexTestQueueItemRecordSchema,
@@ -17,7 +17,7 @@ import {
   ApexTestResultQueryRecordSchema,
   ApexTestRunResultStatusSchema,
   FlowTestResultRecordSchema
-} from '../../src/tests/types';
+} from '../../src/effect/testTypes';
 
 const summary = { Status: 'Completed', StartTime: '2026-11-28T10:00:00.000Z' };
 
@@ -45,17 +45,19 @@ describe('Tooling API asynchronous test wire contracts', () => {
 
   it.each(['TestTime', 'TestSetupTime'])('rejects fractional %s', field => {
     expect(
-      Schema.decodeUnknownEither(AsyncTestRunSummarySchema)({ ...summary, [field]: 1.5 }).pipe(Either.isLeft)
+      Schema.decodeUnknownResult(AsyncTestRunSummarySchema)({ ...summary, [field]: 1.5 }).pipe(Result.isFailure)
     ).toBe(true);
   });
 
   it('requires selected non-nillable start time and enqueued class count', () => {
     expect(
-      Schema.decodeUnknownEither(AsyncTestRunSummarySchema)({ Status: 'Queued', StartTime: null }).pipe(Either.isLeft)
+      Schema.decodeUnknownResult(AsyncTestRunSummarySchema)({ Status: 'Queued', StartTime: null }).pipe(
+        Result.isFailure
+      )
     ).toBe(true);
     expect(
-      Schema.decodeUnknownEither(summariesSchema)({ records: [{ Status: 'Queued', ClassesEnqueued: null }] }).pipe(
-        Either.isLeft
+      Schema.decodeUnknownResult(summariesSchema)({ records: [{ Status: 'Queued', ClassesEnqueued: null }] }).pipe(
+        Result.isFailure
       )
     ).toBe(true);
   });
@@ -64,8 +66,8 @@ describe('Tooling API asynchronous test wire contracts', () => {
     const queue = { Id: '709000000000001AAA', Status: 'Queued', ApexClassId: null };
     expect(Schema.decodeUnknownSync(ApexTestQueueItemRecordSchema)({ ...queue, TestRunResultId: null })).toEqual(queue);
     expect(
-      Schema.decodeUnknownEither(ApexTestQueueItemRecordSchema)({ ...queue, TestRunResultId: 'not-an-id' }).pipe(
-        Either.isLeft
+      Schema.decodeUnknownResult(ApexTestQueueItemRecordSchema)({ ...queue, TestRunResultId: 'not-an-id' }).pipe(
+        Result.isFailure
       )
     ).toBe(true);
   });

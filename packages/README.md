@@ -46,7 +46,7 @@ Type legend: `ext` ships a VS Code extension (`engines.vscode`). `lib` is import
 | `salesforcedx-vscode-services-types/` | `@salesforce/vscode-services` | Types for services extension API | Types only. Runtime lives in `salesforcedx-vscode-services/`. |
 | `salesforcedx-vscode-i18n/` | `@salesforce/vscode-i18n` | i18n helpers | Messages. See `.claude/skills/i18n-messages/SKILL.md`. |
 | `effect-ext-utils/` | `@salesforce/effect-ext-utils` | Effect helpers (`buildAllServicesLayer`, `ExtensionProviderService`) | Wire `AllServicesLayer` in any Effect extension. |
-| `effect-octokit/` | `@salesforce/effect-octokit` | Effect service over Octokit (REST + GraphQL) | GitHub automation. Not extension runtime. |
+| `effect-octokit/` | `@salesforce/octokit-effect` | Effect service over Octokit (REST + GraphQL) | GitHub automation. Not extension runtime. |
 | `soql-common/` | `@salesforce/soql-common` | SOQL parsing utilities | Parsing only. Model/validation in `soql-model/`. |
 | `soql-model/` | `@salesforce/soql-model` | SOQL query model, serialization, field validators | Model only. UI in `soql-builder-ui/`. |
 | `soql-builder-ui/` | `@salesforce/soql-builder-ui` | Browser-safe Lit + Effect SOQL Builder foundation | Browser UI. Extension host in `salesforcedx-vscode-soql/`. |

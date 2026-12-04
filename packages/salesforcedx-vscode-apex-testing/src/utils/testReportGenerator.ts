@@ -5,9 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { TestResult, OutputFormat, TestSortOrder } from '@salesforce/vscode-services/v2';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import type { TestResult, OutputFormat, TestSortOrder } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { APEX_TESTING_SECTION } from '../constants';
@@ -26,12 +26,14 @@ export const openTestReport = Effect.fn('writeAndOpenTestReport.openReport')(fun
 ) {
   if (format === 'markdown') {
     yield* Effect.tryPromise(() => vscode.commands.executeCommand('markdown.preview.refresh')).pipe(
-      Effect.catchAll(() => Effect.void)
+      Effect.catch(() => Effect.void)
     );
     yield* Effect.tryPromise(() => vscode.commands.executeCommand('markdown.showPreview', reportUri));
   } else {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
-    yield* api.services.FsService.showTextDocument(reportUri, { preview: false, preserveFocus: false });
+    yield* api.v2.services.FsService.use(service =>
+      service.showTextDocument(reportUri, { preview: false, preserveFocus: false })
+    );
   }
 });
 
@@ -45,8 +47,8 @@ export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(functi
 ) {
   yield* Effect.annotateCurrentSpan({ outputFormat: format });
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const channelSvc = yield* api.services.ChannelService;
-  const settings = yield* api.services.SettingsService;
+  const channelSvc = yield* api.v2.services.ChannelService;
+  const settings = yield* api.v2.services.SettingsService;
   const performanceThresholdMs = yield* settings.getValueOrElse(
     APEX_TESTING_SECTION,
     'testPerformanceThresholdMs',
@@ -58,20 +60,23 @@ export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(functi
     75
   );
 
-  yield* api.services.ApexTestService.writeResultFiles(
-    result,
-    outputDir,
-    { resultFormats: [format] },
-    {
-      format,
-      sortOrder,
-      performanceThresholdMs,
-      coverageThresholdPercent,
-      codeCoverage,
-      timestamp: yield* DateTime.nowAsDate,
-      lineEnding: '\n',
-      writeTestRunId: false
-    }
+  const timestamp = yield* DateTime.nowAsDate;
+  yield* api.v2.services.ApexTestService.use(service =>
+    service.writeResultFiles(
+      result,
+      outputDir,
+      { resultFormats: [format] },
+      {
+        format,
+        sortOrder,
+        performanceThresholdMs,
+        coverageThresholdPercent,
+        codeCoverage,
+        timestamp,
+        lineEnding: '\n',
+        writeTestRunId: false
+      }
+    )
   ).pipe(Effect.tapError(error => channelSvc.appendToChannel(`Failed to write test report: ${String(error)}`)));
 
   // Generate filename using library's format: test-result-{testRunId}.{ext}

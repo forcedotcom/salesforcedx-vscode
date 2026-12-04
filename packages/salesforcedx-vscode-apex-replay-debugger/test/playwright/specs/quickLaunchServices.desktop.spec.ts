@@ -17,10 +17,11 @@ import {
 import * as Schema from 'effect/Schema';
 import { readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import type { TestResult } from 'salesforcedx-vscode-services';
+import type { TestResult } from '@salesforce/vscode-services/v2';
+import { URI } from 'vscode-uri';
 import { quickLaunchTest as test } from '../fixtures/quickLaunchFixtures';
 
-const observationSchema = Schema.parseJson(
+const observationSchema = Schema.fromJsonString(
   Schema.Struct({
     extensionPaths: Schema.Array(Schema.String),
     sessions: Schema.Array(Schema.Unknown)
@@ -81,7 +82,8 @@ test('Packaged quick launch preserves selected results, log file, and debugger i
           request: 'launch',
           stopOnEntry: false,
           trace: true,
-          logFilePath: logPath,
+          // vscode-uri normalizes Windows drive letters when producing fsPath.
+          logFilePath: URI.file(logPath).fsPath,
           logFileName: `${logId}.log`,
           logFileContents: body
         });

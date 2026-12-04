@@ -1,4 +1,4 @@
-import type { CheckEvent, CheckRun, CommitStatus, PullFile, PullRequest, PullReview } from '@salesforce/effect-octokit';
+import type { CheckEvent, CheckRun, CommitStatus, PullFile, PullRequest, PullReview } from '@salesforce/octokit-effect';
 
 export declare const BASE_BRANCH: 'develop';
 export declare const BOT_LOGIN: 'svc-idee-bot';

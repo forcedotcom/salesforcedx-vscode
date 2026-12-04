@@ -5,9 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { NodeFileOutputLayer } from '@salesforce/apex-node';
+import { NodeFileOutputLayer } from '@salesforce/apex-node/effect/node';
+import { ApexTestService, ConnectionService, FsService } from '@salesforce/vscode-services/v2';
+import { ApexTestServiceLayer } from '../../../src/core/apexTestService';
 import type { Connection } from '@salesforce/core';
-import * as Chunk from 'effect/Chunk';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
@@ -16,9 +17,6 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { URI } from 'vscode-uri';
-import { ApexTestService } from '../../../src/core/apexTestService';
-import { ConnectionService } from '../../../src/core/connectionService';
-import { FsService } from '../../../src/vscode/fsService';
 
 const testRunId = '7073t000061uwZI';
 const classId = '01p3t0000000001';
@@ -105,11 +103,13 @@ const makeService = async (
   } as unknown as Connection;
   const service = await Effect.runPromise(
     ApexTestService.pipe(
-      Effect.provide(ApexTestService.DefaultWithoutDependencies),
+      Effect.provide(ApexTestServiceLayer),
       Effect.provideService(ConnectionService, {
         getConnection: () => Effect.succeed(connection)
-      } as unknown as ConnectionService),
-      Effect.provideService(FsService, { uriToPath: (uri: URI) => Effect.succeed(uri.fsPath) } as unknown as FsService),
+      } as unknown as ConnectionService['Service']),
+      Effect.provideService(FsService, {
+        uriToPath: (uri: URI) => Effect.succeed(uri.fsPath)
+      } as unknown as FsService['Service']),
       Effect.provide(NodeFileOutputLayer)
     )
   );
@@ -199,10 +199,9 @@ describe('ApexTestService', () => {
     const { service, update } = await makeService(namespacePrefix);
     const events = await Effect.runPromise(
       Effect.scoped(
-        service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
-          Effect.flatMap(run => Stream.runCollect(run.stream)),
-          Effect.map(Chunk.toReadonlyArray)
-        )
+        service
+          .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })
+          .pipe(Effect.flatMap(run => Stream.runCollect(run.stream)))
       )
     );
     expect(events.map(event => event._tag)).toEqual(['Progress', 'Result']);
@@ -247,10 +246,9 @@ describe('ApexTestService', () => {
     const { service } = await makeService('example', false, 'Pass', null);
     const events = await Effect.runPromise(
       Effect.scoped(
-        service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
-          Effect.flatMap(run => Stream.runCollect(run.stream)),
-          Effect.map(Chunk.toReadonlyArray)
-        )
+        service
+          .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })
+          .pipe(Effect.flatMap(run => Stream.runCollect(run.stream)))
       )
     );
     expect(events).toHaveLength(2);

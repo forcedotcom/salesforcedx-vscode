@@ -5,28 +5,28 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { TestRunId } from '../schemas/salesforceId';
+import type { TestRunId } from './schema/salesforceId.js';
 import type { Connection } from '@salesforce/core';
 import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import { isNotNull, isNull, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import { QUERY_RECORD_LIMIT } from '../tests/constants';
+import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
+import { formatStartTime } from '../utils/dateUtil.js';
+import { addCodeCoverage } from './codeCoverage.js';
+import { getDiagnostic } from './diagnostics.js';
+import { causeMessage } from './errors.js';
+import { queryRecords } from './records.js';
+import { ApexOperationError } from './schema/errors.js';
+import { ApexTestQueueItemRecordSchema, AsyncTestRunSummarySchema } from './schema/wire/asyncTests.js';
+import { calculatePercentage, transformTestResult } from './testResults.js';
 import {
   ApexTestResultQueryRecordSchema,
   FlowTestResultRecordSchema,
   TestResultRawSchema,
   TestResultSchema
-} from '../tests/types';
-import { formatStartTime } from '../utils/dateUtil';
-import { addCodeCoverage } from './codeCoverage';
-import { getDiagnostic } from './diagnostics';
-import { causeMessage } from './errors';
-import { queryRecords } from './records';
-import { ApexOperationError } from './schema/errors';
-import { ApexTestQueueItemRecordSchema, AsyncTestRunSummarySchema } from './schema/wire/asyncTests';
-import { calculatePercentage, transformTestResult } from './testResults';
+} from './testTypes.js';
 
 const operation = 'readAsyncTestResults';
 const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
@@ -44,7 +44,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
         connection,
         operation,
         soql: `SELECT Id, QueueItemId, StackTrace, Message, RunTime, TestTimestamp, AsyncApexJobId, MethodName, Outcome, ApexLogId, ${supportsSetup ? 'IsTestSetup, ' : ''}ApexClass.Id, ApexClass.Name, ApexClass.NamespacePrefix FROM ApexTestResult WHERE QueueItemId IN (${chunk.map(record => `'${record.Id}'`).join(',')})`,
-        recordSchema: ApexTestResultQueryRecordSchema,
+        record: ApexTestResultQueryRecordSchema,
         tooling: true
       }),
     { concurrency: 'unbounded' }
@@ -59,7 +59,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
         connection,
         operation,
         soql: `SELECT Id, ApexTestQueueItemId, Result, TestStartDateTime, TestEndDateTime, FlowTest.DeveloperName, FlowDefinition.DeveloperName, FlowDefinition.NamespacePrefix FROM FlowTestResult WHERE ApexTestQueueItemId IN (${chunk.map(record => `'${record.Id}'`).join(',')})`,
-        recordSchema: FlowTestResultRecordSchema,
+        record: FlowTestResultRecordSchema,
         tooling: true
       }),
     { concurrency: 'unbounded' }
@@ -73,7 +73,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
         ...(record.StackTrace ? { stackTrace: record.StackTrace } : {}),
         ...(record.Message ? { message: record.Message } : {}),
         asyncApexJobId: record.AsyncApexJobId,
-        methodName: record.MethodName,
+        methodName: record.MethodName ?? undefined,
         outcome: record.Outcome,
         apexLogId: record.ApexLogId,
         isTestSetup: record.IsTestSetup,
@@ -130,7 +130,7 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     connection,
     operation,
     soql: `SELECT Status, StartTime, TestTime, ${supportsSetup ? 'TestSetupTime, ' : ''}UserId FROM ApexTestRunResult WHERE AsyncApexJobId = '${testRunId}'`,
-    recordSchema: AsyncTestRunSummarySchema,
+    record: AsyncTestRunSummarySchema,
     tooling: true
   }).pipe(
     Effect.map(([summary]) => summary),
@@ -143,13 +143,13 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     connection,
     operation,
     soql: `SELECT Id, Status, ApexClassId, TestRunResultId FROM ApexTestQueueItem WHERE ParentJobId = '${testRunId}'`,
-    recordSchema: ApexTestQueueItemRecordSchema,
+    record: ApexTestQueueItemRecordSchema,
     tooling: true
   }).pipe(Effect.flatMap(records => readMethodResults(connection, records, supportsSetup)));
   const passing = tests.filter(test => test.outcome === 'Pass').length;
   const failing = tests.filter(test => test.outcome === 'Fail' || test.outcome === 'CompileFail').length;
   const skipped = tests.filter(test => test.outcome === 'Skip').length;
-  const result = yield* Schema.decodeUnknown(TestResultRawSchema)({
+  const result = yield* Schema.decodeUnknownEffect(TestResultRawSchema)({
     summary: {
       outcome:
         failing > 0 ? 'Failed' : passing === 0 ? 'Skipped' : summary.Status === 'Completed' ? 'Passed' : summary.Status,
@@ -175,6 +175,6 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
   });
   return yield* (codeCoverage ? addCodeCoverage(connection, result) : Effect.succeed(result)).pipe(
     Effect.map(transformTestResult),
-    Effect.flatMap(Schema.decodeUnknown(TestResultSchema))
+    Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema))
   );
 });

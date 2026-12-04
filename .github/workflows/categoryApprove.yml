@@ -90,9 +90,9 @@ jobs:
       - name: Install trusted approver dependencies
         if: steps.preflight.outputs.result == 'true'
         uses: ./.github/actions/pnpmInstallWithRetries
-      - name: Compile effect-octokit
+      - name: Compile octokit-effect
         if: steps.preflight.outputs.result == 'true'
-        run: pnpm --filter @salesforce/effect-octokit compile
+        run: pnpm --filter @salesforce/octokit-effect compile
       - name: Compile decision client
         if: steps.preflight.outputs.result == 'true'
         run: pnpm --filter @salesforce/opencode-decisions compile

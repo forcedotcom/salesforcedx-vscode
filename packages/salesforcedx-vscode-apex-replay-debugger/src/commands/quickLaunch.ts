@@ -5,21 +5,19 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
-import type { Context } from 'effect';
+import { ExtensionProviderService, getExtensionScope } from '@salesforce/effect-ext-utils';
+import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
-import * as Cause from 'effect/Cause';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
-import * as Schema from 'effect/Schema';
-import type { NotificationModeService } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { checkpointService, sfCreateCheckpointsCommand } from '../breakpoints/checkpointService';
 import { DEBUGGER_TYPE } from '../debuggerConstants';
 import { nls } from '../messages';
 import { ensureTraceFlagsForCurrentUser } from '../services/ensureTraceFlags';
+import { getRuntime } from '../services/runtime';
 import { type ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 import { retrieveTestCodeCoverage } from '../utils/settings';
 import { launchFromLogFile } from './launchFromLogFile';
@@ -29,21 +27,12 @@ const COMMAND: ProgressAndSuccessCommandKey = 'Debug Apex Test Class';
 /** Terminal toast for a debug batch: a "completed with failing tests" error when any test failed, otherwise
  * success. Shown after the replay debugger launches, which it does either way: a failing test is usually why
  * you're debugging it. */
-export const showDebugTestOutcome = (
-  notificationMode: Context.Tag.Service<typeof NotificationModeService>,
-  failing: number
-) =>
+export const showDebugTestOutcome = (notificationMode: NotificationModeService['Service'], failing: number) =>
   failing > 0
     ? Effect.sync(
         () => void vscode.window.showErrorMessage(nls.localize('debug_test_completed_with_failures_message', failing))
       )
     : notificationMode.showSuccessNotification(COMMAND, nls.localize('debug_test_success'), false);
-
-/** Show debug failures without turning fiber interruption into successful completion. */
-export const reportDebugTestFailure = (cause: Cause.Cause<unknown>) =>
-  Cause.isInterrupted(cause)
-    ? Effect.interrupt
-    : Effect.sync(() => void vscode.window.showErrorMessage(nls.localize('debug_test_failed', String(cause))));
 
 /** One synchronous test run: a whole class, or the listed methods of it. A sync run takes a single class, and
  * all its tests share one debug log. */
@@ -80,13 +69,16 @@ const runSyncTests = Effect.fn('ApexReplayDebugger.runSyncTests')(function* (
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   // Comma-separated methods of one class build a single-class payload
   const tests = methodNames?.map(methodName => `${className}.${methodName}`).join(',');
-  const result = yield* api.services.ApexTestService.buildSyncPayload({
-    testLevel: 'RunSpecifiedTests',
-    tests,
-    classNames: tests ? undefined : className,
-    skipCodeCoverage: !retrieveCodeCoverage
-  }).pipe(Effect.flatMap(payload => api.services.ApexTestService.runTestSynchronous(payload, true)));
-  yield* api.services.ApexTestService.writeResultFiles(
+  const apexTestService = yield* api.v2.services.ApexTestService;
+  const result = yield* apexTestService
+    .buildSyncPayload({
+      testLevel: 'RunSpecifiedTests',
+      tests,
+      classNames: tests ? undefined : className,
+      skipCodeCoverage: !retrieveCodeCoverage
+    })
+    .pipe(Effect.flatMap(payload => apexTestService.runTestSynchronous(payload, true)));
+  yield* apexTestService.writeResultFiles(
     result,
     outputDir,
     { resultFormats: ['json'] },
@@ -102,7 +94,7 @@ const disposeAll = (disposables: readonly vscode.Disposable[]): void => {
 /** Resolve once no debug session is active (or `token` is cancelled). launchFromLogFile skips launching while a
  * session is active, and VS Code may still report the previous replay as active when its terminate event fires. */
 const awaitNoActiveSession = (token: vscode.CancellationToken) =>
-  Effect.async<void>(resume => {
+  Effect.callback<void>(resume => {
     if (!vscode.debug.activeDebugSession || token.isCancellationRequested) {
       resume(Effect.void);
       return;
@@ -130,7 +122,7 @@ const launchAndAwaitEnd = Effect.fn('ApexReplayDebugger.launchAndAwaitEnd')(func
   token: vscode.CancellationToken
 ) {
   const ended = yield* Deferred.make<void>();
-  const end = () => Deferred.unsafeDone(ended, Exit.void);
+  const end = () => Deferred.doneUnsafe(ended, Exit.void);
   // Subscribe before launching: a log that hits no breakpoint can end its session immediately
   yield* Effect.acquireRelease(
     Effect.sync(() => [
@@ -151,12 +143,10 @@ const launchAndAwaitEnd = Effect.fn('ApexReplayDebugger.launchAndAwaitEnd')(func
  * debugged. Notification progress regardless of the user's mode: only a notification shows the Cancel button,
  * which stops before the next log.
  */
-export const replayInOrder = Effect.fn('ApexReplayDebugger.replayInOrder')(function* (logs: readonly ReplayLog[]) {
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const promptService = yield* api.services.PromptService;
-  yield* promptService
-    .withProgressReporting({
-      title: nls.localize('debug_test_replay_progress_title'),
+export const replayInOrder = (logs: readonly ReplayLog[]) =>
+  Effect.gen(function* () {
+    const prompt = yield* (yield* (yield* ExtensionProviderService).getServicesApi).v2.services.PromptService;
+    return yield* prompt.withProgressReporting(nls.localize('debug_test_replay_progress_title'), {
       location: vscode.ProgressLocation.Notification,
       cancellable: true,
       interruptOnCancel: false
@@ -180,21 +170,20 @@ export const replayInOrder = Effect.fn('ApexReplayDebugger.replayInOrder')(funct
               ),
         { concurrency: 1, discard: true }
       )
-    )
-    .pipe(
-      Effect.catchAllDefect(defect =>
-        Effect.sync(() => void vscode.window.showErrorMessage(nls.localize('debug_test_failed', String(defect))))
-      )
     );
-});
+  }).pipe(
+    Effect.catchDefect(defect =>
+      Effect.sync(() => void vscode.window.showErrorMessage(nls.localize('debug_test_failed', String(defect))))
+    )
+  );
 
 /** Run every target, show one notification for the whole batch, then replay each run's log. */
 const debugTests = Effect.fn('ApexReplayDebugger.debugTests')(function* (targets: readonly DebugTarget[]) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const notificationMode = yield* api.services.NotificationModeService;
+  const notificationMode = yield* api.v2.services.NotificationModeService;
   // ProjectService's folders (test results, debug logs) need an open workspace, so there's nothing to do
   // without one
-  const { isEmpty } = yield* api.services.WorkspaceService.getWorkspaceInfo();
+  const { isEmpty } = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfo());
   if (isEmpty) return false;
   if (!(yield* ensureTraceFlagsForCurrentUser())) return false;
 
@@ -203,7 +192,7 @@ const debugTests = Effect.fn('ApexReplayDebugger.debugTests')(function* (targets
   }
 
   const retrieveCodeCoverage = yield* retrieveTestCodeCoverage();
-  const outputDir = yield* api.services.ProjectService.getApexTestResultsFolder();
+  const outputDir = yield* api.v2.services.ProjectService.use(service => service.getApexTestResultsFolder());
   // A synchronous run takes a single class, so a multi-class selection runs one target at a time
   const syncRuns = yield* Effect.forEach(targets, target => runSyncTests(target, retrieveCodeCoverage, outputDir), {
     concurrency: 1
@@ -224,14 +213,15 @@ const debugTests = Effect.fn('ApexReplayDebugger.debugTests')(function* (targets
     return false;
   }
 
-  const debugLogsFolder = yield* api.services.ProjectService.getDebugLogsFolder();
-  yield* api.services.FsService.createDirectory(debugLogsFolder);
+  const debugLogsFolder = yield* api.v2.services.ProjectService.use(service => service.getDebugLogsFolder());
+  const fsService = yield* api.v2.services.FsService;
+  const apexLogService = yield* api.v2.services.ApexLogService;
+  yield* fsService.createDirectory(debugLogsFolder);
   const replayLogs: ReplayLog[] = yield* Effect.forEach(
     runsWithLogs,
     ({ label, logId }) =>
-      Schema.decodeUnknown(api.services.ApexLogId)(logId).pipe(
-        Effect.flatMap(api.services.ApexLogService.getLogBody),
-        Effect.flatMap(body => api.services.FsService.writeFile(Utils.joinPath(debugLogsFolder, `${logId}.log`), body)),
+      apexLogService.getLogBody(logId).pipe(
+        Effect.flatMap(body => fsService.writeFile(Utils.joinPath(debugLogsFolder, `${logId}.log`), body)),
         Effect.as({ label, logPath: Utils.joinPath(debugLogsFolder, `${logId}.log`).fsPath })
       ),
     { concurrency: 'unbounded' }
@@ -242,7 +232,8 @@ const debugTests = Effect.fn('ApexReplayDebugger.debugTests')(function* (targets
   if (replayLogs.length === 1) {
     yield* launchFromLogFile(replayLogs[0].logPath, false);
   } else {
-    yield* Effect.forkDaemon(replayInOrder(replayLogs));
+    const extensionScope = yield* getExtensionScope();
+    yield* Effect.forkIn(replayInOrder(replayLogs), extensionScope);
   }
   yield* showDebugTestOutcome(
     notificationMode,
@@ -251,20 +242,28 @@ const debugTests = Effect.fn('ApexReplayDebugger.debugTests')(function* (targets
   return true;
 });
 
-const setupAndDebugTests = Effect.fn('ApexReplayDebugger.setupAndDebugTests')(function* (
-  targets: readonly DebugTarget[]
-) {
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const promptService = yield* api.services.PromptService;
-  yield* debugTests(targets).pipe(
-    promptService.withProgress({
-      command: COMMAND,
-      title: `Running ${nls.localize('debug_test_exec_name')}`,
-      cancellable: false
-    }),
-    Effect.catchAllCause(reportDebugTestFailure)
+const setupAndDebugTests = async (targets: readonly DebugTarget[]): Promise<void> => {
+  const { promptService, progressLocation } = await getRuntime().runPromise(
+    Effect.gen(function* () {
+      const api = yield* (yield* ExtensionProviderService).getServicesApi;
+      const notificationMode = yield* api.v2.services.NotificationModeService;
+      return {
+        promptService: yield* api.v2.services.PromptService,
+        progressLocation: yield* notificationMode.getProgressLocation(COMMAND)
+      };
+    })
   );
-});
+  try {
+    await getRuntime().runPromise(
+      promptService.withProgress(
+        `Running ${nls.localize('debug_test_exec_name')}`,
+        progressLocation
+      )(debugTests(targets))
+    );
+  } catch (error) {
+    void vscode.window.showErrorMessage(nls.localize('debug_test_failed', String(error)));
+  }
+};
 
 /**
  * `{ name }`: one class (code lens, Launch Apex Replay Debugger with Current File).
@@ -275,9 +274,9 @@ export type DebugTestsArg = { name: string } | { classNames: readonly string[]; 
 
 export const debugTestsCommand = Effect.fn('debugTestsCommand')(function* (arg: DebugTestsArg) {
   const targets = 'name' in arg ? [{ className: arg.name }] : toDebugTargets(arg.classNames, arg.methodNames);
-  yield* setupAndDebugTests(targets);
+  yield* Effect.promise(() => setupAndDebugTests(targets));
 });
 
 export const debugSingleTestCommand = Effect.fn('debugSingleTestCommand')(function* (test: { name: string }) {
-  yield* setupAndDebugTests(toDebugTargets([], [test.name]));
+  yield* Effect.promise(() => setupAndDebugTests(toDebugTargets([], [test.name])));
 });

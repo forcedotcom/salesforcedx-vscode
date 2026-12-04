@@ -1,6 +1,9 @@
 name: Manual Test Plan Videos
 
 # Privileged updater: run only default-branch code. Artifact contents are data, never code.
+# Same-repository PRs only. Cleanup needs write authorization (IDEE_GH_TOKEN), not fork CI.
+# Requires the exact-path Actions event policy in .github/actions-event-policies.json.
+# Admin setup and verification: docs/github-actions-event-policies.md.
 on:
   check_suite:
     types: [completed]
@@ -53,7 +56,11 @@ permissions:
 
 jobs:
   resolve:
-    if: github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+      || (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository)
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'check_suite' && github.event.repository.full_name == github.repository && github.event.check_suite.head_branch != null)
     runs-on: ubuntu-latest
     outputs:
       pulls: ${{ steps.resolve.outputs.pulls }}
@@ -66,12 +73,11 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
-      - run: pnpm --filter @salesforce/effect-octokit compile
       - name: Resolve current open PR heads
         id: resolve
         env:
-          IDEE_GH_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
-        run: node scripts/manualTestPlan/manualTestPlanVideos.mts resolve
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm run manual-test-plan-videos -- resolve
 
   videos:
     needs: resolve
@@ -96,7 +102,6 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
-      - run: pnpm --filter @salesforce/effect-octokit compile
       - name: Confirm GitHub CLI attachment support
         run: gh pr edit --help | grep -- --attach
       - name: Update generated videos
@@ -105,4 +110,4 @@ jobs:
           VIDEO_PR: ${{ matrix.pull.pr }}
           VIDEO_SHA: ${{ matrix.pull.sha }}
           VIDEO_CLEAR: ${{ matrix.pull.clear }}
-        run: node scripts/manualTestPlan/manualTestPlanVideos.mts
+        run: pnpm run manual-test-plan-videos

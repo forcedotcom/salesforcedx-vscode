@@ -6,8 +6,8 @@
  */
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import type { TestResult } from 'salesforcedx-vscode-services';
 import { type URI, Utils } from 'vscode-uri';
 
 /** Reads test-run-id.txt using FsService (works in both desktop and web) */
@@ -15,7 +15,7 @@ export const readTestRunIdFile = Effect.fn('testUtils.readTestRunIdFile')(
   function* (apexTestDir: URI) {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const fileUri = Utils.joinPath(apexTestDir, 'test-run-id.txt');
-    const content = yield* api.services.FsService.readFile(fileUri);
+    const content = yield* api.v2.services.FsService.use(service => service.readFile(fileUri));
     return content.trim();
   },
   Effect.orElseSucceed(() => undefined)
@@ -28,7 +28,7 @@ export const writeTestResultJsonFile = Effect.fn('testUtils.writeTestResultJsonF
   codeCoverage: boolean
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  yield* api.services.ApexTestService.writeResultFiles(
+  yield* (yield* api.v2.services.ApexTestService).writeResultFiles(
     result,
     outputDir,
     { resultFormats: ['json'] },

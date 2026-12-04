@@ -5,52 +5,36 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import {
-  ExtensionProviderService,
-  LetterStartNamePattern,
-  parseErrorToValidationMessage
-} from '@salesforce/effect-ext-utils';
+import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
-import * as Schema from 'effect/Schema';
-import * as String from 'effect/String';
+import * as Semaphore from 'effect/Semaphore';
 import * as vscode from 'vscode';
-import { Utils } from 'vscode-uri';
-import { nls } from '../messages';
+import { type URI, Utils } from 'vscode-uri';
 
-const ScriptNameSchema = Schema.Trim.pipe(
-  Schema.minLength(1, { message: () => nls.localize('create_script_name_empty_error') }),
-  Schema.pattern(LetterStartNamePattern, { message: () => nls.localize('create_script_name_format_error') })
-);
-
-const promptForScriptName = Effect.fn('promptForScriptName')(function* () {
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const promptService = yield* api.services.PromptService;
-
-  return yield* Effect.promise(() =>
-    vscode.window.showInputBox({
-      prompt: nls.localize('create_script_name_prompt'),
-      validateInput: (value: string) =>
-        Schema.decodeUnknownEither(ScriptNameSchema)(value).pipe(parseErrorToValidationMessage)
-    })
-  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
-});
+const openOneScriptAtATime = Effect.runSync(Semaphore.make(1)).withPermits(1);
 
 export const createAnonymousApexScriptCommand = Effect.fn('ApexLog.Command.createAnonymousApexScript')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fsService = yield* api.services.FsService;
-  const promptService = yield* api.services.PromptService;
-  const workspaceInfo = yield* api.services.WorkspaceService.getWorkspaceInfoOrThrow();
+  const fsService = yield* api.v2.services.FsService;
+  const workspace = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());
+  const scriptUri = Utils.joinPath(workspace.uri, 'scripts', 'apex', 'anonymous.apex');
 
-  const scriptName = yield* promptForScriptName();
+  const scriptExistsOnDisk = yield* fsService.stat(scriptUri).pipe(
+    Effect.as(true),
+    Effect.catchTag('FsServiceError', error =>
+      isFileNotFound(error.cause) ? Effect.succeed(false) : Effect.fail(error)
+    )
+  );
 
-  const outputDir = yield* promptService.promptForOutputDir({
-    defaultUri: Utils.joinPath(workspaceInfo.uri, 'scripts', 'apex'),
-    description: nls.localize('create_script_output_dir_default_description'),
-    pickerPlaceHolder: nls.localize('create_script_output_dir_prompt')
-  });
+  if (!scriptExistsOnDisk && !hasUnsavedEdits(scriptUri)) {
+    yield* fsService.safeWriteFile(scriptUri, "System.debug('hello, world');\n");
+  }
 
-  const targetUri = Utils.joinPath(outputDir, `${scriptName}.apex`);
-  yield* promptService.ensureMetadataOverwriteOrThrow({ uris: [targetUri] });
-  yield* fsService.writeFile(targetUri, "System.debug('hello, world');\n");
-  yield* fsService.showTextDocument(targetUri);
-});
+  yield* fsService.showTextDocument(scriptUri);
+}, openOneScriptAtATime);
+
+const isFileNotFound = (cause: Error) =>
+  cause instanceof vscode.FileSystemError && (cause.code === 'FileNotFound' || cause.code === 'ENOENT');
+
+const hasUnsavedEdits = (scriptUri: URI) =>
+  vscode.workspace.textDocuments.some(document => document.isDirty && document.uri.toString() === scriptUri.toString());

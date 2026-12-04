@@ -12,19 +12,15 @@ import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import { OrgIdString, UserIdString } from '../schemas/salesforceId';
-import {
-  type ApexTestResultData,
-  type SyncTestConfiguration,
-  TestResultSchema,
-  type TestResultRaw
-} from '../tests/types';
-import { addCodeCoverage } from './codeCoverage';
-import { getDiagnostic } from './diagnostics';
-import { ApexOperationError, ApexResponseDecodeError } from './schema/errors';
-import { SyncTestConfigurationSchema } from './schema/testPayloads';
-import { calculatePercentage, computeTestCategory, transformTestResult } from './testResults';
-import { SyncTestResultSchema } from './testSchemas';
+import { type ApexTestResultData, type SyncTestConfiguration, type TestResultRaw } from '../tests/apiTypes.js';
+import { addCodeCoverage } from './codeCoverage.js';
+import { getDiagnostic } from './diagnostics.js';
+import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
+import { OrgIdString, UserIdString } from './schema/salesforceId.js';
+import { SyncTestConfigurationSchema } from './schema/testPayloads.js';
+import { calculatePercentage, computeTestCategory, transformTestResult } from './testResults.js';
+import { SyncTestResultSchema } from './testSchemas.js';
+import { TestResultSchema } from './testTypes.js';
 
 const operation = 'runTestSynchronous';
 type SyncTestResult = typeof SyncTestResultSchema.Type;
@@ -61,8 +57,8 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
   response: unknown,
   startTime: number
 ) {
-  const result = yield* Schema.decodeUnknown(SyncTestResultSchema)(response).pipe(
-    Effect.catchTag('ParseError', cause =>
+  const result = yield* Schema.decodeUnknownEffect(SyncTestResultSchema)(response).pipe(
+    Effect.catchTag('SchemaError', cause =>
       Effect.fail(
         new ApexResponseDecodeError({
           operation,
@@ -76,7 +72,7 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
   const failed = result.failures.length;
   const username = connection.getUsername();
   const userId = connection.getConnectionOptions().userId;
-  const orgId = yield* Schema.decodeUnknown(OrgIdString)(connection.getAuthInfoFields().orgId).pipe(
+  const orgId = yield* Schema.decodeUnknownEffect(OrgIdString)(connection.getAuthInfoFields().orgId).pipe(
     Effect.mapError(
       cause =>
         new ApexResponseDecodeError({
@@ -88,7 +84,7 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
   );
   const decodedUserId = isUndefined(userId)
     ? undefined
-    : yield* Schema.decodeUnknown(UserIdString)(userId).pipe(
+    : yield* Schema.decodeUnknownEffect(UserIdString)(userId).pipe(
         Effect.mapError(
           cause =>
             new ApexResponseDecodeError({
@@ -108,7 +104,7 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
       passRate: calculatePercentage(passed, result.numTestsRun),
       failRate: calculatePercentage(failed, result.numTestsRun),
       skipRate: calculatePercentage(0, result.numTestsRun),
-      testStartTime: startTime ? DateTime.formatIso(DateTime.unsafeMake(startTime)) : '',
+      testStartTime: startTime ? DateTime.formatIso(DateTime.makeUnsafe(startTime)) : '',
       testExecutionTimeInMs: result.totalTime,
       testTotalTimeInMs: result.totalTime,
       commandTimeInMs: (yield* Clock.currentTimeMillis) - startTime,
@@ -130,8 +126,8 @@ export const requestSyncTests = Effect.fn('Apex.requestSyncTests')(function* (
   connection: Connection,
   options: SyncTestConfiguration
 ) {
-  yield* Schema.decodeUnknown(SyncTestConfigurationSchema)(options).pipe(
-    Effect.catchTag('ParseError', cause =>
+  yield* Schema.decodeUnknownEffect(SyncTestConfigurationSchema)(options).pipe(
+    Effect.catchTag('SchemaError', cause =>
       Effect.fail(new ApexOperationError({ operation, message: getErrorMessage(cause), cause: getErrorMessage(cause) }))
     )
   );
@@ -157,7 +153,7 @@ export const runTestSynchronous = Effect.fn('Apex.runTestSynchronous')(
           Effect.flatMap(response => formatSyncResults(connection, response, startTime)),
           Effect.flatMap(result =>
             codeCoverage
-              ? addCodeCoverage(connection, result).pipe(Effect.flatMap(Schema.decodeUnknown(TestResultSchema)))
+              ? addCodeCoverage(connection, result).pipe(Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema)))
               : Effect.succeed(result)
           )
         )

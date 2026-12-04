@@ -1,5 +1,5 @@
-import * as NodeContext from '@effect/platform-node/NodeContext';
-import { GitHub, type CheckEvent } from '@salesforce/effect-octokit';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { GitHubLayer, type CheckEvent } from '@salesforce/octokit-effect';
 import { ConfigProvider, Effect, Layer } from 'effect';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,8 +32,8 @@ test('workflow completion discovery uses its SHA when PR arrays are empty and re
   };
   const run = (payload: CheckEvent) =>
     pullNumbers('forcedotcom', 'salesforcedx-vscode', payload).pipe(
-      Effect.provide(GitHub.Default),
-      Effect.withConfigProvider(ConfigProvider.fromMap(new Map([['IDEE_GH_TOKEN', 'test-token']]))),
+      Effect.provide(GitHubLayer),
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ IDEE_GH_TOKEN: 'test-token' }))),
       Effect.runPromise
     );
   assert.deepEqual(await run(event), [12]);
@@ -134,20 +134,24 @@ for (const scenario of [
     ).pipe(
       Effect.provide(
         Layer.mergeAll(
-          GitHub.Default,
+          GitHubLayer,
           commands(command => {
             assert.equal(command.command, 'git');
-            gitCommands.push(command.args);
-            assert.notEqual(command.args[0], 'checkout', 'PR code must never be checked out');
-            assert.ok(['fetch', 'show'].includes(command.args[0]));
+            const args = command.args.map(arg => {
+              assert.ok(typeof arg === 'string');
+              return arg;
+            });
+            gitCommands.push(args);
+            assert.notEqual(args[0], 'checkout', 'PR code must never be checked out');
+            assert.ok(['fetch', 'show'].includes(args[0]));
             return nodeCommand(
               command,
               `process.stdout.write(${JSON.stringify(command.args[0] === 'show' ? policy : '')})`
             );
-          }).pipe(Layer.provideMerge(NodeContext.layer))
+          }).pipe(Layer.provideMerge(NodeServices.layer))
         )
       ),
-      Effect.withConfigProvider(ConfigProvider.fromMap(new Map([['IDEE_GH_TOKEN', 'test-token']]))),
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ IDEE_GH_TOKEN: 'test-token' }))),
       Effect.runPromise
     );
     if (scenario === 'approve docs') {

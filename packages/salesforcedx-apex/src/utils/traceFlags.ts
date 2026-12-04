@@ -7,12 +7,12 @@
 import type { Connection } from '@salesforce/core';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Either from 'effect/Either';
 import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { queryRecords } from '../effect/records';
 import { ApexToolingMutationError } from '../effect/schema/errors';
-import { DebugLevelId } from '../effect/schema/salesforceId';
+import { DebugLevelId, UserId } from '../effect/schema/salesforceId';
 import {
   createDebugLevel,
   createTraceFlag,
@@ -23,12 +23,18 @@ import {
 } from '../effect/traceFlags';
 import { nls } from '../i18n';
 import { DEFAULT_DEBUG_LEVEL_NAME, LOG_TIMER_LENGTH_MINUTES, LOG_TYPE } from '../logs/constants';
-import { UserId } from '../schemas/salesforceId';
 import { escapeXml } from './authUtil';
 
 /** Unwrap outside the runtime so CLI errors do not acquire a FiberFailure prefix. */
 const run = async <A, E extends { readonly message: string }>(operation: Effect.Effect<A, E>): Promise<A> =>
-  operation.pipe(Effect.either, Effect.runPromise).then(Either.getOrThrowWith(error => new Error(error.message)));
+  operation.pipe(Effect.result, Effect.runPromise).then(
+    Result.match({
+      onFailure: error => {
+        throw new Error(error.message);
+      },
+      onSuccess: value => value
+    })
+  );
 
 const cliDebugLevels = { ApexCode: 'FINEST', Visualforce: 'FINER' } as const;
 const cliDuration = Duration.minutes(LOG_TIMER_LENGTH_MINUTES);
@@ -68,7 +74,7 @@ const getUserIdOrThrow = async (connection: Connection, username: string): Promi
       connection,
       operation: 'getTraceFlagUserId',
       soql: `SELECT Id FROM User WHERE username='${escapedUsername}'`,
-      recordSchema: Schema.Struct({ Id: UserId })
+      record: Schema.Struct({ Id: UserId })
     })
   );
 
@@ -90,7 +96,7 @@ export const ensureTraceFlags = async (connection: Connection, debugLevelName?: 
   if (Option.isSome(traceFlag)) {
     // Existing flags keep their level, even when the caller supplied a different name.
     return run(
-      Schema.decodeUnknown(DebugLevelId)(traceFlag.value.DebugLevelId).pipe(
+      Schema.decodeUnknownEffect(DebugLevelId)(traceFlag.value.DebugLevelId).pipe(
         Effect.flatMap(debugLevelId => updateDebugLevel(connection, debugLevelId, cliDebugLevels)),
         Effect.flatMap(() => extendTraceFlag(connection, traceFlag.value, cliDuration)),
         Effect.as(true),
