@@ -6,7 +6,7 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { GitHubLayer } from '@salesforce/effect-octokit';
+import { GitHubLayer } from '@salesforce/octokit-effect';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';

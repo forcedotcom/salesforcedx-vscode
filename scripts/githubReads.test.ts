@@ -6,7 +6,7 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { GitHub, GitHubLayer } from '@salesforce/effect-octokit';
+import { GitHub, GitHubLayer } from '@salesforce/octokit-effect';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';

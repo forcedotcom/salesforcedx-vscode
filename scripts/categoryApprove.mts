@@ -15,7 +15,7 @@ import {
   readCheckEvent,
   type CheckEvent,
   withoutWorkflowRun
-} from '@salesforce/effect-octokit';
+} from '@salesforce/octokit-effect';
 import * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';

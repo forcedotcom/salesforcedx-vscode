@@ -12,7 +12,7 @@ import {
   GitHubLayer,
   readPullRequestEvent,
   type PullRequestState
-} from '@salesforce/effect-octokit';
+} from '@salesforce/octokit-effect';
 import { Effect, Exit, Layer, Logger, Match, Option, Result, Schema } from 'effect';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import * as FileSystem from 'effect/FileSystem';

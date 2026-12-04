@@ -7,7 +7,7 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { GitHub, GitHubLayer, type WorkflowRunJob } from '@salesforce/effect-octokit';
+import { GitHub, GitHubLayer, type WorkflowRunJob } from '@salesforce/octokit-effect';
 import * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Config from 'effect/Config';
