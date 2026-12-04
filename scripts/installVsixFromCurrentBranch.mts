@@ -6,7 +6,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { GitHub } from '@salesforce/effect-octokit';
+import { GitHub } from '@salesforce/octokit-effect';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';

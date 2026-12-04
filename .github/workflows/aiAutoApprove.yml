@@ -94,9 +94,9 @@ jobs:
         if: steps.resolve.outputs.allowed == 'true'
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
-      - name: Compile effect-octokit
+      - name: Compile octokit-effect
         if: steps.resolve.outputs.allowed == 'true'
-        run: pnpm --filter @salesforce/effect-octokit compile
+        run: pnpm --filter @salesforce/octokit-effect compile
       - name: Decide and approve
         if: steps.resolve.outputs.allowed == 'true'
         env:

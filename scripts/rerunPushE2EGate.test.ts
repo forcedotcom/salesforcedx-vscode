@@ -16,7 +16,7 @@ import { isSeq, parseDocument } from 'yaml';
 const SCRIPT = join(process.cwd(), 'scripts', 'rerunPushE2EGate.mts');
 const WORKFLOW = join(process.cwd(), '.github', 'workflows', 'rerunPushE2E.yml');
 
-// Exercise the real effect-octokit reads without permitting any network request.
+// Exercise the real octokit-effect reads without permitting any network request.
 const FETCH_WRAPPER = `
   import childProcess from 'node:child_process';
   import { appendFileSync } from 'node:fs';
@@ -620,7 +620,7 @@ describe('rerunPushE2E workflow', () => {
     expect(text).toContain('uses: ./.github/actions/setup-pnpm');
     expect(text).toContain('node-version: 24');
     expect(text).toContain('uses: ./.github/actions/pnpmInstallWithRetries');
-    expect(text).toContain('run: pnpm --filter @salesforce/effect-octokit compile');
+    expect(text).toContain('run: pnpm --filter @salesforce/octokit-effect compile');
     expect(text).toContain('IDEE_GH_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}');
     expect(text).not.toContain('rerunPushE2EGate.sh');
     expect(text).not.toContain('head_sha');

@@ -4,7 +4,7 @@ import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { allGitHubChecksSuccessful as allChecksGreen, findApprovedReviewOnHead } from '@salesforce/effect-octokit';
+import { allGitHubChecksSuccessful as allChecksGreen, findApprovedReviewOnHead } from '@salesforce/octokit-effect';
 import {
   authorStandaloneAiAutoComments,
   decideAiAutoApprove,
@@ -179,6 +179,7 @@ const runCli = ({
         '--input-type=module',
         '--eval',
         `
+      import { fileURLToPath } from 'node:url';
       const { workflows, checkRuns, reviews, comments, membershipState, headShas, prAuthor, prState, prDraft, headRepository } =
         JSON.parse(process.env.MOCK_CHECKS);
       let pullReads = 0;
@@ -221,9 +222,8 @@ const runCli = ({
         if (pathname.endsWith('/pulls/8303/reviews')) return response(url, method === 'POST' ? {} : reviews);
         throw new Error('Unexpected API request: ' + pathname + ' ' + method + ' ' + String(requestBody ?? ''));
       };
-      const { aiAutoApproveMain } = await import('./scripts/ai-auto-approve-cli.mjs');
-      const { runPromise } = await import('effect/Effect');
-      await runPromise(aiAutoApproveMain);
+      process.argv[1] = fileURLToPath(new URL('./scripts/ai-auto-approve-cli.mjs', import.meta.url));
+      await import('./scripts/ai-auto-approve-cli.mjs');
     `
       ],
       {
@@ -301,6 +301,17 @@ const requests = output =>
     .split('\n')
     .filter(line => line.startsWith('request '))
     .map(line => line.slice(8));
+
+test('direct CLI reports configuration failures and exits unsuccessfully', () => {
+  const result = spawnSync(process.execPath, ['scripts/ai-auto-approve-cli.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    encoding: 'utf8',
+    env: {}
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /ConfigError/);
+  assert.doesNotMatch(result.stderr, /TypeError/);
+});
 const approvals = output => requests(output).filter(line => line.startsWith('POST ') && line.endsWith('/reviews'));
 const deletions = output => requests(output).filter(line => line.startsWith('DELETE '));
 
