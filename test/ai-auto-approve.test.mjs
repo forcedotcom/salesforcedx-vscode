@@ -221,9 +221,9 @@ const runCli = ({
         if (pathname.endsWith('/pulls/8303/reviews')) return response(url, method === 'POST' ? {} : reviews);
         throw new Error('Unexpected API request: ' + pathname + ' ' + method + ' ' + String(requestBody ?? ''));
       };
-      const { aiAutoApproveMain } = await import('./scripts/ai-auto-approve-cli.mjs');
-      const { runPromise } = await import('effect/Effect');
-      await runPromise(aiAutoApproveMain);
+      // Exercise the direct-run boundary after installing the fake fetch.
+      process.argv[1] = './scripts/ai-auto-approve-cli.mjs';
+      await import('./scripts/ai-auto-approve-cli.mjs');
     `
       ],
       {
@@ -303,6 +303,21 @@ const requests = output =>
     .map(line => line.slice(8));
 const approvals = output => requests(output).filter(line => line.startsWith('POST ') && line.endsWith('/reviews'));
 const deletions = output => requests(output).filter(line => line.startsWith('DELETE '));
+
+test('direct CLI reports configuration failures and exits unsuccessfully without approving', () => {
+  const result = spawnSync(process.execPath, ['scripts/ai-auto-approve-cli.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    encoding: 'utf8',
+    env: {},
+    timeout: 10_000
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /ConfigError: SchemaError\(Expected string[\s\S]*GITHUB_TOKEN/);
+  assert.doesNotMatch(result.stderr, /TypeError|is not a function/);
+  assert.deepEqual(approvals(result.stdout), []);
+  assert.doesNotMatch(result.stdout, /approved |decision: approve/);
+});
 
 test('CLI refuses fork PRs for comments, check completions and synchronize before privileged work', () => {
   for (const eventName of ['issue_comment', 'check_suite', 'workflow_run', 'pull_request_target']) {

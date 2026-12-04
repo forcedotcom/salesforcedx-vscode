@@ -273,7 +273,7 @@ const isDirectRun = process.argv[1] !== undefined && import.meta.url === pathToF
 
 if (isDirectRun) {
   await aiAutoApproveMain.pipe(
-    Effect.tapErrorCause(cause => Effect.sync(() => process.stderr.write(`${Cause.pretty(cause)}\n`))),
+    Effect.tapCause(cause => Effect.sync(() => process.stderr.write(`${Cause.pretty(cause)}\n`))),
     Effect.exit,
     Effect.tap(exit =>
       Effect.sync(() => {
