@@ -221,9 +221,8 @@ const runCli = ({
         if (pathname.endsWith('/pulls/8303/reviews')) return response(url, method === 'POST' ? {} : reviews);
         throw new Error('Unexpected API request: ' + pathname + ' ' + method + ' ' + String(requestBody ?? ''));
       };
-      const { aiAutoApproveMain } = await import('./scripts/ai-auto-approve-cli.mjs');
-      const { runPromise } = await import('effect/Effect');
-      await runPromise(aiAutoApproveMain);
+      process.argv[1] = new URL('./scripts/ai-auto-approve-cli.mjs', import.meta.url).pathname;
+      await import('./scripts/ai-auto-approve-cli.mjs');
     `
       ],
       {
@@ -301,6 +300,17 @@ const requests = output =>
     .split('\n')
     .filter(line => line.startsWith('request '))
     .map(line => line.slice(8));
+
+test('direct CLI reports configuration failures and exits unsuccessfully', () => {
+  const result = spawnSync(process.execPath, ['scripts/ai-auto-approve-cli.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    encoding: 'utf8',
+    env: {}
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /ConfigError/);
+  assert.doesNotMatch(result.stderr, /TypeError/);
+});
 const approvals = output => requests(output).filter(line => line.startsWith('POST ') && line.endsWith('/reviews'));
 const deletions = output => requests(output).filter(line => line.startsWith('DELETE '));
 
