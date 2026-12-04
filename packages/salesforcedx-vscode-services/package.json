@@ -51,7 +51,7 @@
     "@salesforce/vscode-services": "*",
     "@salesforce/vscode-services-v3-compat": "*",
     "@vscode/extension-telemetry": "^1.0.0",
-    "cross-spawn": "7.0.6",
+    "cross-spawn": "7.1.0",
     "effect": "^4.1.4",
     "jsforce": "^3.13.1",
     "o11y_schema": "^264.89.0",
