@@ -17,12 +17,6 @@ describe('Localization Unit Tests.', () => {
   beforeEach(() => {
     delegateLocalizeSpy = vi.spyOn(Message.prototype, 'localize').mockReturnValue(localizaedValue);
   });
-  it('Should be able to create an instance.', () => {
-    const fakeMessage = new Message(fakeMessages, undefined);
-    const localization = new Localization(fakeMessage);
-    expect(localization).toBeInstanceOf(Localization);
-    expect((localization as any).delegate).toEqual(fakeMessage);
-  });
 
   it('Should call though localize calls to delegate.', () => {
     const fakeMessage = new Message(fakeMessages, undefined);

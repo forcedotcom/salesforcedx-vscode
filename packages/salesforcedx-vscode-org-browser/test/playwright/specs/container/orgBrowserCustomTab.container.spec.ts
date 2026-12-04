@@ -24,7 +24,6 @@ import {
   DREAMHOUSE_ORG_ALIAS,
   MINIMAL_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors
@@ -48,7 +47,7 @@ test.beforeEach(async ({ page }) => {
   await normalizeOrgBrowserFilters(new OrgBrowserPage(page));
 });
 
-test('Org Browser (Code Builder): surfaces the switched Dreamhouse org CustomTab', async ({ page }) => {
+test('Org Browser (Code Builder): surfaces the switched Dreamhouse org CustomTab', async ({ page, recordFlow }) => {
   test.setTimeout(4 * 60 * 1000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -61,30 +60,29 @@ test('Org Browser (Code Builder): surfaces the switched Dreamhouse org CustomTab
   );
   const bootOrgLabel = bootOrgUsername!;
 
-  await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
-    await orgBrowserPage.openOrgBrowser();
-    await saveScreenshot(page, 'orgBrowserCustomTab.container.01-boot-org-open.png');
-  });
-
   let switched = false;
   try {
-    await test.step('switch the default org to the Dreamhouse org', async () => {
-      await switchToDreamhouseOrg(page, bootOrgLabel);
-      switched = true;
-      await saveScreenshot(page, 'orgBrowserCustomTab.container.02-switched-to-dreamhouse.png');
-    });
+    await recordFlow('switch-tab', async () => {
+      await test.step('open the Org Browser against the boot org (caches its describe)', async () => {
+        await orgBrowserPage.openOrgBrowser();
+      });
 
-    await test.step('refresh CustomTab so the tree re-queries the switched (Dreamhouse) org', async () => {
-      await orgBrowserPage.refreshMetadataType('CustomTab');
-    });
+      await test.step('switch the default org to the Dreamhouse org', async () => {
+        await switchToDreamhouseOrg(page, bootOrgLabel);
+        switched = true;
+      });
 
-    await test.step(`expand CustomTab and assert the Dreamhouse tab ${DREAMHOUSE_CUSTOM_TAB} is listed`, async () => {
-      await orgBrowserPage.expandFolder('CustomTab');
-      const item = await orgBrowserPage.getMetadataItem('CustomTab', DREAMHOUSE_CUSTOM_TAB);
-      await expect(item).toHaveRole('treeitem');
-      await expect(item).toHaveAttribute('aria-level', '2');
-      await expect(item).toHaveAccessibleName(new RegExp(DREAMHOUSE_CUSTOM_TAB));
-      await saveScreenshot(page, 'orgBrowserCustomTab.container.03-dreamhouse-custom-tab.png');
+      await test.step('refresh CustomTab so the tree re-queries the switched (Dreamhouse) org', async () => {
+        await orgBrowserPage.refreshMetadataType('CustomTab');
+      });
+
+      await test.step(`expand CustomTab and assert the Dreamhouse tab ${DREAMHOUSE_CUSTOM_TAB} is listed`, async () => {
+        await orgBrowserPage.expandFolder('CustomTab');
+        const item = await orgBrowserPage.getMetadataItem('CustomTab', DREAMHOUSE_CUSTOM_TAB);
+        await expect(item).toHaveRole('treeitem');
+        await expect(item).toHaveAttribute('aria-level', '2');
+        await expect(item).toHaveAccessibleName(new RegExp(DREAMHOUSE_CUSTOM_TAB));
+      });
     });
   } finally {
     // Defensive Escape closes any picker left open by a failed assertion.
@@ -92,7 +90,6 @@ test('Org Browser (Code Builder): surfaces the switched Dreamhouse org CustomTab
     if (switched) {
       await test.step('restore the default org back to the boot org', async () => {
         await restoreBootOrg(page, bootOrgLabel);
-        await saveScreenshot(page, 'orgBrowserCustomTab.container.04-restored-boot-org.png');
       });
     }
   }

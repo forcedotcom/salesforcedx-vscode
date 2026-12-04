@@ -7,7 +7,7 @@
 
 import * as Schema from 'effect/Schema';
 
-export const ApexSourceTypeSchema = Schema.Literal('ApexClass', 'ApexTrigger');
+export const ApexSourceTypeSchema = Schema.Literals(['ApexClass', 'ApexTrigger']);
 export type ApexSourceType = typeof ApexSourceTypeSchema.Type;
 
 export type ApexSourceToolingIdentity = {

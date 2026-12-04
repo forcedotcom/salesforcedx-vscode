@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Arr from 'effect/Array';
 import { type ErrorType } from '../../../src/model/model';
 import {
   REASON_UNMODELED_ALIAS,
@@ -821,9 +822,7 @@ describe('deserialize should', () => {
 
   const expectError = (query: string, expectedTypes: ErrorType | ErrorType[]): void => {
     const model = deserialize(query);
-    expect(model.errors?.map(error => error.type)).toEqual(
-      Array.isArray(expectedTypes) ? expectedTypes : [expectedTypes]
-    );
+    expect(model.errors?.map(error => error.type)).toEqual(Arr.ensure(expectedTypes));
   };
 });
 

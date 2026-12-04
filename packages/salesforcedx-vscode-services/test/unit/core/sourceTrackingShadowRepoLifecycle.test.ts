@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { releaseSourceTrackingShadowRepo } from '../../../src/core/sourceTrackingShadowRepoLifecycle';
+import { releaseSourceTrackingShadowRepo } from '../../../src/core/sourceTrackingShadowRepoLifecycle.js';
 
 describe('releaseSourceTrackingShadowRepo', () => {
   it('releases the project-scoped source tracking shadow repository', () => {

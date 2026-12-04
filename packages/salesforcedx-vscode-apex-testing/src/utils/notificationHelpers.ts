@@ -4,13 +4,18 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
 
 import type { ProgressAndSuccessCommandKey } from './notificationMode';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { TestResult, OutputFormat } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
-import * as Runtime from 'effect/Runtime';
-import type { OutputFormat, TestResult } from 'salesforcedx-vscode-services';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -47,14 +52,14 @@ export const showRunOutcomeNotification = Effect.fn('ApexTesting.showRunOutcomeN
   reportUri: URI | undefined,
   outputFormat: OutputFormat
 ) {
-  const notificationMode = yield* (yield* (yield* ExtensionProviderService).getServicesApi).services
+  const notificationMode = yield* (yield* (yield* ExtensionProviderService).getServicesApi).v2.services
     .NotificationModeService;
-  const runtime = yield* Effect.runtime<Effect.Effect.Context<ReturnType<typeof openTestReport>>>();
+  const context = yield* Effect.context<Effect.Services<ReturnType<typeof openTestReport>>>();
   const openReportActions = reportUri
     ? [
         {
           label: nls.localize('apex_test_report_open_action'),
-          run: () => Runtime.runPromise(runtime)(openTestReport(reportUri, outputFormat))
+          run: () => Effect.runPromiseWith(context)(openTestReport(reportUri, outputFormat))
         }
       ]
     : [];

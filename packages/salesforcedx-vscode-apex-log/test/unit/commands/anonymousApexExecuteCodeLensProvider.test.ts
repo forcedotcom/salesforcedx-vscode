@@ -11,14 +11,16 @@ import { provideAnonymousApexExecuteLenses } from '../../../src/commands/anonymo
 const documentWith = (text: string): vscode.TextDocument => ({ getText: () => text }) as unknown as vscode.TextDocument;
 
 describe('provideAnonymousApexExecuteLenses', () => {
-  it('returns Execute lens for non-empty script with a target org', () => {
+  it('shows only Execute and Open Log on the first line when a target org is set', () => {
     const lenses = provideAnonymousApexExecuteLenses(documentWith("System.debug('hi');\n"), true);
-    expect(lenses).toHaveLength(1);
-    expect(lenses[0].command).toEqual({
-      command: 'sf.anon.apex.execute.document',
-      title: 'Execute',
-      tooltip: 'Execute'
-    });
+    expect(lenses.map(lens => lens.command)).toEqual([
+      {
+        command: 'sf.anon.apex.execute.document',
+        title: '$(run)\u00a0Execute and Open Log',
+        tooltip: 'Execute and Open Log'
+      }
+    ]);
+    expect(lenses.map(lens => lens.range.start.line)).toEqual([0]);
   });
 
   it('returns no lens when the script is empty or whitespace', () => {

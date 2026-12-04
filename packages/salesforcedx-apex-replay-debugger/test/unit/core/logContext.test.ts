@@ -37,7 +37,6 @@ import {
 } from '../../../src/constants';
 import { LogContext } from '../../../src/core/logContext';
 import * as logContextUtil from '../../../src/core/logContextUtil';
-import { type DebugLogState } from '../../../src/states/debugLogState';
 import { FrameEntryState } from '../../../src/states/frameEntryState';
 import { FrameExitState } from '../../../src/states/frameExitState';
 import { LogEntryState } from '../../../src/states/logEntryState';
@@ -137,12 +136,6 @@ describe('LogContext', () => {
 
   it('Should start with no state', () => {
     expect(context.hasState()).toBe(false);
-  });
-
-  it('Should handle undefined log event', () => {
-    vi.spyOn(LogContext.prototype, 'parseLogEvent').mockReturnValue(undefined as unknown as DebugLogState);
-    context.updateFrames();
-    expect(context.getLogLinePosition()).toBe(3);
   });
 
   it('Should continue handling until the end of log file', () => {

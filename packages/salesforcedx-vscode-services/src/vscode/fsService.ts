@@ -4,252 +4,160 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import * as Data from 'effect/Data';
+import { FsService, FsServiceError, HashableUri } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import { isString } from 'effect/Predicate';
-import * as S from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { unknownToErrorCause } from '../core/shared';
-import { fsProviderRef } from '../virtualFsProvider/fsProviderRef';
-import { HashableUri } from './hashableUri';
-import { uriToPath } from './paths';
-import { toUri } from './uriUtils';
+import { isFileNotFound, unknownToErrorCause } from '../core/shared.js';
+import { WebFileSystemProvider } from '../virtualFsProvider/webFileSystemProvider.js';
+import { toUri, uriOrString, uriToPath } from './uriUtils.js';
 
-export class FsServiceError extends Data.TaggedError('FsServiceError')<{
-  readonly cause: Error;
-  readonly message: string;
-  readonly function: string;
-  readonly filePath: string;
-}> {}
-
-/**
- * Convert path string or URI to URI, handling both file:// and other schemes like memfs://
- * @param filePath - Either a URI object, URI string (e.g., "memfs:/dx-project/file.txt"), or a file path (e.g., "/path/to/file" or "C:\path\to\file")
- * @returns A properly parsed VS Code URI
- */
 const encoder = new TextEncoder();
+const failure = (cause: unknown, operation: string, filePath: string): FsServiceError =>
+  new FsServiceError({ ...unknownToErrorCause(cause), function: operation, filePath });
 
-// capture readFile for use in readJSON
-const readFile = Effect.fn('fsService.readFile')(function* (filePath: string | URI) {
-  return yield* Effect.tryPromise({
+const readFile = Effect.fn('fsService.readFile')((filePath: string | URI) =>
+  Effect.tryPromise({
     try: async () => Buffer.from(await vscode.workspace.fs.readFile(toUri(filePath))).toString('utf8'),
-    catch: e =>
-      new FsServiceError({
-        ...unknownToErrorCause(e),
-        function: 'readFile',
-        filePath: UriOrStringToString(filePath)
-      })
-  });
-});
-
-/**
- * Writes content to a file, creating the parent directory if it does not exist.
- * Use `writeFile` instead when the directory is guaranteed to exist (e.g. bulk writes
- * where directories are pre-created once) to avoid per-call `createDirectory` overhead.
- */
-const safeWriteFile = Effect.fn('fsService.safeWriteFile')(function* (filePath: string | URI, content: string) {
-  return yield* Effect.tryPromise({
+    catch: cause => failure(cause, 'readFile', uriOrString(filePath))
+  })
+);
+const safeWriteFile = Effect.fn('fsService.safeWriteFile')((filePath: string | URI, content: string) =>
+  Effect.tryPromise({
     try: async () => {
       const uri = toUri(filePath);
       await vscode.workspace.fs.createDirectory(Utils.dirname(uri));
       await vscode.workspace.fs.writeFile(uri, encoder.encode(content));
     },
-    catch: e =>
-      new FsServiceError({
-        ...unknownToErrorCause(e),
-        function: 'safeWriteFile',
-        filePath: isString(filePath) ? filePath : filePath.toString()
-      })
-  });
-});
+    catch: cause => failure(cause, 'safeWriteFile', uriOrString(filePath))
+  })
+);
+const writeFile = Effect.fn('fsService.writeFile')((filePath: string | URI, content: string) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(vscode.workspace.fs.writeFile(toUri(filePath), encoder.encode(content))),
+    catch: cause => failure(cause, 'writeFile', uriOrString(filePath))
+  })
+);
 
-/**
- * Writes content to a file. The parent directory must already exist.
- * Call `createDirectory` or `safeWriteFile` first if the directory may not exist.
- */
-const writeFile = Effect.fn('fsService.writeFile')(function* (filePath: string | URI, content: string) {
-  return yield* Effect.tryPromise({
-    try: async () => {
-      const uri = toUri(filePath);
-      const uint8Array = encoder.encode(content);
-      await vscode.workspace.fs.writeFile(uri, uint8Array);
-    },
-    catch: e =>
-      new FsServiceError({
-        ...unknownToErrorCause(e),
-        function: 'writeFile',
-        filePath: isString(filePath) ? filePath : filePath.toString()
-      })
-  });
-});
+export const fileExists = (fs: FsService['Service'], uri: URI) =>
+  fs.stat(uri).pipe(
+    Effect.as(true),
+    Effect.catchTag('FsServiceError', error =>
+      isFileNotFound(error.cause) ? Effect.succeed(false) : Effect.fail(error)
+    )
+  );
 
-const fileOrFolderExists = Effect.fn('fsService.fileOrFolderExists')(function* (filePath: string | URI) {
-  const uri = toUri(filePath);
+export const safeWriteFileAtomically = (fs: FsService['Service'], staging: URI, target: URI, content: string) =>
+  fs
+    .safeWriteFile(staging, content)
+    .pipe(
+      Effect.andThen(fs.rename(staging.toString(), target.toString(), { overwrite: true })),
+      Effect.uninterruptible,
+      Effect.ensuring(fs.safeDelete(staging))
+    );
 
-  return yield* Effect.tryPromise({
-    try: async () => {
-      await vscode.workspace.fs.stat(uri);
-      return true;
-    },
-    catch: e =>
-      new FsServiceError({
-        ...unknownToErrorCause(e),
-        function: 'fileOrFolderExists',
-        filePath: isString(filePath) ? filePath : filePath.toString()
-      })
-  }).pipe(Effect.catchAll(() => Effect.succeed(false)));
-});
-
-const showTextDocument = Effect.fn('fsService.showTextDocument')(function* (
-  filePath: string | URI,
-  options?: vscode.TextDocumentShowOptions
-) {
-  const uri = toUri(filePath);
-  return yield* Effect.tryPromise({
-    try: () => vscode.window.showTextDocument(uri, options),
-    catch: e =>
-      new FsServiceError({
-        ...unknownToErrorCause(e),
-        function: 'showTextDocument',
-        filePath: isString(filePath) ? filePath : filePath.toString()
-      })
-  });
-});
-
-export class FsService extends Effect.Service<FsService>()('FsService', {
-  accessors: true,
-  dependencies: [],
-  effect: Effect.gen(function* () {
-    return {
+export const FsServiceLayer = Layer.effect(
+  FsService,
+  Effect.gen(function* () {
+    const webProvider = yield* WebFileSystemProvider;
+    const stat = (filePath: string | URI) =>
+      Effect.tryPromise({
+        try: () => Promise.resolve(vscode.workspace.fs.stat(toUri(filePath))),
+        catch: cause => failure(cause, 'stat', uriOrString(filePath))
+      });
+    const fileOrFolderExists = Effect.fn('fsService.fileOrFolderExists')((filePath: string | URI) =>
+      stat(filePath).pipe(
+        Effect.as(true),
+        Effect.catchTag('FsServiceError', () => Effect.succeed(false))
+      )
+    );
+    const isType = (filePath: string | URI, type: vscode.FileType) =>
+      stat(filePath).pipe(
+        Effect.map(info => info.type === type),
+        Effect.catchTag('FsServiceError', () => Effect.succeed(false))
+      );
+    return FsService.of({
       readFile,
-      toUri: (filePath: string | URI) => Effect.succeed(toUri(filePath)),
-      HashableUri,
-      uriToPath: (uri: URI) => Effect.succeed(uriToPath(uri)),
-      /** Find files by glob. baseUri optional via RelativePattern; defaults to workspace folders. */
-      findFiles: (
-        include: vscode.GlobPattern,
-        exclude?: vscode.GlobPattern | null,
-        maxResults?: number,
-        token?: vscode.CancellationToken
-      ) =>
-        Effect.tryPromise({
-          try: () =>
-            process.env.ESBUILD_PLATFORM === 'web'
-              ? (fsProviderRef.current?.findFiles(include, exclude ?? undefined, maxResults) ?? Promise.resolve([]))
-              : vscode.workspace.findFiles(include, exclude ?? undefined, maxResults, token),
-          catch: e =>
-            new FsServiceError({
-              ...unknownToErrorCause(e),
-              function: 'findFiles',
-              filePath: isString(include) ? include : include.pattern
-            })
-        }),
-      /** Write file to filesystem, creating directories if they don't exist */
       safeWriteFile,
       writeFile,
+      HashableUri,
+      toUri: filePath => Effect.succeed(toUri(filePath)),
+      uriToPath: uri => Effect.succeed(uriToPath(uri)),
+      findFiles: (include, exclude, maxResults, token) =>
+        Effect.tryPromise({
+          try: () =>
+            Promise.resolve(
+              process.env.ESBUILD_PLATFORM === 'web'
+                ? (webProvider.get()?.findFiles(include, exclude ?? undefined, maxResults) ?? [])
+                : vscode.workspace.findFiles(include, exclude ?? undefined, maxResults, token)
+            ),
+          catch: cause => failure(cause, 'findFiles', isString(include) ? include : include.pattern)
+        }),
       fileOrFolderExists,
-      /** Open the file at the given path in an editor tab. Options passed to vscode.window.showTextDocument (e.g. preview, viewColumn). */
-      showTextDocument,
-      isDirectory: (path: string | URI) =>
-        Effect.tryPromise(
-          async () => (await vscode.workspace.fs.stat(toUri(path))).type === vscode.FileType.Directory
-        ).pipe(Effect.catchAll(() => Effect.succeed(false))),
-      isFile: (path: string | URI) =>
-        Effect.tryPromise(async () => (await vscode.workspace.fs.stat(toUri(path))).type === vscode.FileType.File).pipe(
-          Effect.catchAll(() => Effect.succeed(false))
-        ),
-      /** create a directory.  Creates any parent directories necessary.  Safe if directory already exists. */
+      showTextDocument: Effect.fn('fsService.showTextDocument')(
+        (filePath: string | URI, options?: vscode.TextDocumentShowOptions) =>
+          Effect.tryPromise({
+            try: () => Promise.resolve(vscode.window.showTextDocument(toUri(filePath), options)),
+            catch: cause => failure(cause, 'showTextDocument', uriOrString(filePath))
+          })
+      ),
+      isDirectory: filePath => isType(filePath, vscode.FileType.Directory),
+      isFile: filePath => isType(filePath, vscode.FileType.File),
       createDirectory: Effect.fn('fsService.createDirectory')(function* (dirPath: string | URI) {
-        const path = UriOrStringToString(dirPath);
+        const path = uriOrString(dirPath);
         yield* Effect.annotateCurrentSpan({ filePath: path });
         return yield* Effect.tryPromise({
-          try: async () => {
-            await vscode.workspace.fs.createDirectory(toUri(dirPath));
-          },
-          catch: e =>
-            new FsServiceError({
-              ...unknownToErrorCause(e),
-              function: 'createDirectory',
-              filePath: path
-            })
-        }).pipe(Effect.tapError(err => Effect.annotateCurrentSpan({ 'error.message': err.cause.message })));
+          try: () => Promise.resolve(vscode.workspace.fs.createDirectory(toUri(dirPath))),
+          catch: cause => failure(cause, 'createDirectory', path)
+        }).pipe(Effect.tapError(error => Effect.annotateCurrentSpan({ 'error.message': error.cause.message })));
       }),
-      deleteFile: (filePath: string, options = {}) =>
+      deleteFile: (filePath, options = {}) =>
         Effect.tryPromise({
-          try: async () => {
-            await vscode.workspace.fs.delete(toUri(filePath), options);
-          },
-          catch: e => new FsServiceError({ ...unknownToErrorCause(e), function: 'deleteFile', filePath })
+          try: () => Promise.resolve(vscode.workspace.fs.delete(toUri(filePath), options)),
+          catch: cause => failure(cause, 'deleteFile', filePath)
         }),
       readDirectory: Effect.fn('fsService.readDirectory')(function* (dirPath: string | URI) {
         const uri = toUri(dirPath);
-        const entries = yield* Effect.tryPromise({
-          try: async () => await vscode.workspace.fs.readDirectory(uri),
-          catch: e =>
-            new FsServiceError({
-              ...unknownToErrorCause(e),
-              function: 'readDirectory',
-              filePath: isString(dirPath) ? dirPath : uriToPath(dirPath)
-            })
-        });
-        return entries.map(([name]) => Utils.joinPath(uri, name));
+        return yield* Effect.tryPromise({
+          try: () => Promise.resolve(vscode.workspace.fs.readDirectory(uri)),
+          catch: cause => failure(cause, 'readDirectory', isString(dirPath) ? dirPath : uriToPath(dirPath))
+        }).pipe(Effect.map(entries => entries.map(([name]) => Utils.joinPath(uri, name))));
       }),
-      /** Like readDirectory but preserves FileType for each entry, enabling recursive traversal without extra stat calls. */
       readDirectoryWithTypes: Effect.fn('fsService.readDirectoryWithTypes')(function* (dirPath: string | URI) {
         const uri = toUri(dirPath);
-        const entries = yield* Effect.tryPromise({
-          try: async () => await vscode.workspace.fs.readDirectory(uri),
-          catch: e =>
-            new FsServiceError({
-              ...unknownToErrorCause(e),
-              function: 'readDirectoryWithTypes',
-              filePath: isString(dirPath) ? dirPath : uriToPath(dirPath)
-            })
-        });
-        return entries.map(([name, type]) => ({ uri: Utils.joinPath(uri, name), type }));
+        return yield* Effect.tryPromise({
+          try: () => Promise.resolve(vscode.workspace.fs.readDirectory(uri)),
+          catch: cause => failure(cause, 'readDirectoryWithTypes', isString(dirPath) ? dirPath : uriToPath(dirPath))
+        }).pipe(Effect.map(entries => entries.map(([name, type]) => ({ uri: Utils.joinPath(uri, name), type }))));
       }),
-      stat: (filePath: string | URI) =>
+      stat,
+      safeDelete: (filePath, options = {}) =>
         Effect.tryPromise({
-          try: async () => await vscode.workspace.fs.stat(toUri(filePath)),
-          catch: e =>
-            new FsServiceError({ ...unknownToErrorCause(e), function: 'stat', filePath: UriOrStringToString(filePath) })
+          try: () => Promise.resolve(vscode.workspace.fs.delete(toUri(filePath), options)),
+          catch: cause => failure(cause, 'safeDelete', uriOrString(filePath))
+        }).pipe(Effect.catchTag('FsServiceError', () => Effect.void)),
+      rename: (oldPath, newPath, options) =>
+        Effect.tryPromise({
+          try: () => Promise.resolve(vscode.workspace.fs.rename(toUri(oldPath), toUri(newPath), options)),
+          catch: cause => failure(cause, 'rename', oldPath)
         }),
-      safeDelete: (filePath: string | URI, options = {}) =>
+      copy: (source, target, options) =>
         Effect.tryPromise({
-          try: async () => {
-            await vscode.workspace.fs.delete(toUri(filePath), options);
-          },
-          catch: e =>
-            new FsServiceError({
-              ...unknownToErrorCause(e),
-              function: 'safeDelete',
-              filePath: isString(filePath) ? filePath : filePath.toString()
-            })
-        }).pipe(Effect.catchAll(() => Effect.void)),
-      rename: (oldPath: string, newPath: string, options?: { readonly overwrite?: boolean }) =>
-        Effect.tryPromise({
-          try: async () => vscode.workspace.fs.rename(toUri(oldPath), toUri(newPath), options),
-          catch: e => new FsServiceError({ ...unknownToErrorCause(e), function: 'rename', filePath: oldPath })
+          try: () => Promise.resolve(vscode.workspace.fs.copy(toUri(source), toUri(target), options)),
+          catch: cause => failure(cause, 'copy', uriOrString(source))
         }),
-      readJSON: <A>(filePath: string, schema: S.Schema<A>) =>
+      readJSON: <A, E, R>(filePath: string, decode: (input: unknown) => Effect.Effect<A, E, R>) =>
         readFile(filePath).pipe(
           Effect.flatMap(text =>
             Effect.try({
-              try: () => JSON.parse(text),
-              catch: (e: unknown) => new FsServiceError({ ...unknownToErrorCause(e), function: 'readJSON', filePath })
+              try: (): unknown => JSON.parse(text),
+              catch: cause => failure(cause, 'readJSON', filePath)
             })
           ),
-          Effect.flatMap((obj: unknown) =>
-            S.decodeUnknown(schema)(obj).pipe(
-              Effect.mapError(
-                (e: unknown) => new FsServiceError({ ...unknownToErrorCause(e), function: 'readJSON', filePath })
-              )
-            )
-          )
+          Effect.flatMap(value => decode(value).pipe(Effect.mapError(cause => failure(cause, 'readJSON', filePath))))
         )
-    };
+    });
   })
-}) {}
-const UriOrStringToString = (uri: URI | string) => (isString(uri) ? uri : uri.toString());
+);

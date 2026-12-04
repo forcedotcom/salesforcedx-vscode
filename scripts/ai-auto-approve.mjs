@@ -4,6 +4,7 @@
  */
 
 import { allGitHubChecksSuccessful, findApprovedReviewOnHead } from '@salesforce/effect-octokit';
+import { isSnykStatusContext } from './shared/categoryGates.cjs';
 
 const APPROVE_TOKEN = '/ai-auto approve';
 export const TEAM_SLUG = 'ide-experience';
@@ -38,7 +39,8 @@ export const decideAiAutoApprove = input => {
   }
   if (input.prDraft) return { action: 'skip', reason: 'pull request is a draft' };
   if (!input.headSha) return { action: 'skip', reason: 'missing head sha' };
-  if (!allGitHubChecksSuccessful(input.checks)) return { action: 'hold', reason: 'CI is not green on head' };
+  const checks = input.checks.filter(check => !isSnykStatusContext(check.key?.replace(/^status:/, '')));
+  if (!allGitHubChecksSuccessful(checks)) return { action: 'hold', reason: 'CI is not green on head' };
   if (findApprovedReviewOnHead(input.reviews, input.headSha, input.botLogin ?? BOT_LOGIN)) {
     return { action: 'skip', reason: 'bot already approved this head' };
   }

@@ -40,6 +40,29 @@ test('immediate: identity pass + green checks approves', () => {
   assert.deepEqual(decideAiAutoApprove(base), { action: 'approve', reason: 'gates passed' });
 });
 
+test('Snyk commit statuses do not hold approval, but cannot supply the only CI result', () => {
+  for (const context of ['security/snyk (Salesforce OSS )', 'license/snyk (Salesforce OSS )', 'license/snyk']) {
+    for (const state of ['failure', 'error', 'pending', 'success']) {
+      const snyk = { key: `status:${context}`, id: 2, state, conclusion: state };
+      assert.equal(decideAiAutoApprove({ ...base, checks: [green, snyk] }).action, 'approve');
+      assert.equal(decideAiAutoApprove({ ...base, checks: [snyk] }).action, 'hold');
+    }
+  }
+});
+
+test('Snyk filtering preserves other failing/pending statuses and similarly named check runs', () => {
+  for (const key of [
+    'status:salesforce-cla',
+    'status:security/snyk-other',
+    'status:other/security/snyk',
+    'check:42:security/snyk (Salesforce OSS )'
+  ]) {
+    for (const conclusion of ['failure', 'pending']) {
+      assert.equal(decideAiAutoApprove({ ...base, checks: [green, { key, id: 2, conclusion }] }).action, 'hold');
+    }
+  }
+});
+
 test('accepts the uppercase state returned by the pull request GraphQL API', () => {
   assert.equal(decideAiAutoApprove({ ...base, prState: 'OPEN' }).action, 'approve');
 });
@@ -113,7 +136,7 @@ test('invalidate-on-push selector returns only author exact standalone comments'
 const upstreamPullRequest = {
   number: 8303,
   base: { repo: { id: 95021029 } },
-  head: { repo: { id: 560319098 } }
+  head: { repo: { id: 95021029 } }
 };
 const forkTargetedPullRequest = {
   number: 706,
@@ -143,7 +166,8 @@ const runCli = ({
   headShas = ['abc123'],
   prAuthor = 'mshanemc',
   prState = 'OPEN',
-  prDraft = false
+  prDraft = false,
+  headRepository = 'forcedotcom/salesforcedx-vscode'
 }) => {
   const directory = mkdtempSync(join(tmpdir(), 'ai-auto-approve-'));
   const eventPath = join(directory, 'event.json');
@@ -155,7 +179,7 @@ const runCli = ({
         '--input-type=module',
         '--eval',
         `
-      const { workflows, checkRuns, reviews, comments, membershipState, headShas, prAuthor, prState, prDraft } =
+      const { workflows, checkRuns, reviews, comments, membershipState, headShas, prAuthor, prState, prDraft, headRepository } =
         JSON.parse(process.env.MOCK_CHECKS);
       let pullReads = 0;
       const pull = () => ({
@@ -165,7 +189,7 @@ const runCli = ({
         baseRefName: 'develop',
         headRefOid: headShas[Math.min(pullReads++, headShas.length - 1)],
         author: { login: prAuthor },
-        headRepository: { nameWithOwner: 'forcedotcom/salesforcedx-vscode' },
+        headRepository: { nameWithOwner: headRepository },
         baseRepository: { nameWithOwner: 'forcedotcom/salesforcedx-vscode' }
       });
       const response = (url, body, headers = {}) => {
@@ -250,6 +274,7 @@ const runCli = ({
           GITHUB_REF_TYPE: 'branch',
           RUNNER_DEBUG: '1',
           MOCK_CHECKS: JSON.stringify({
+            headRepository,
             workflows,
             checkRuns,
             reviews,
@@ -278,6 +303,21 @@ const requests = output =>
     .map(line => line.slice(8));
 const approvals = output => requests(output).filter(line => line.startsWith('POST ') && line.endsWith('/reviews'));
 const deletions = output => requests(output).filter(line => line.startsWith('DELETE '));
+
+test('CLI refuses fork PRs for comments, check completions and synchronize before privileged work', () => {
+  for (const eventName of ['issue_comment', 'check_suite', 'workflow_run', 'pull_request_target']) {
+    const event =
+      eventName === 'issue_comment'
+        ? eventPayloads.issue_comment
+        : eventName === 'pull_request_target'
+          ? { action: 'synchronize', pull_request: { number: 8303 } }
+          : { [eventName]: { head_sha: 'abc123', pull_requests: [upstreamPullRequest] } };
+    const output = runCli({ eventName, event, headRepository: 'someone/fork' });
+    assert.deepEqual(approvals(output), []);
+    assert.deepEqual(deletions(output), []);
+    assert.deepEqual(requests(output), ['POST /graphql']);
+  }
+});
 
 test('CLI pages workflow runs and ignores cancelled Actions jobs from superseded runs', () => {
   const path = '.github/workflows/metadataE2E.yml';
@@ -480,7 +520,7 @@ for (const eventName of ['check_suite', 'workflow_run']) {
     assert.deepEqual(requests(output), []);
   });
 
-  test(`${eventName}: skips fork-targeted associations and approves an upstream PR from a fork`, () => {
+  test(`${eventName}: skips fork-targeted associations and approves a same-repository PR`, () => {
     const output = runCli({
       eventName,
       event: { [eventName]: { head_sha: 'abc123', pull_requests: [forkTargetedPullRequest, upstreamPullRequest] } }
@@ -495,7 +535,7 @@ test('check/workflow completion for an old SHA never approves the new head', () 
   const event = { workflow_run: { head_sha: 'abc123', pull_requests: [upstreamPullRequest] } };
   const output = runCli({ eventName: 'workflow_run', event, headShas: ['new-sha'] });
   assert.equal(approvals(output).length, 0);
-  assert.match(output, /decision: skip \(#8303 head is not abc123\)/);
+  assert.match(output, /decision: skip \(#8303 head is not abc123 in forcedotcom\/salesforcedx-vscode\)/);
   assert.equal(requests(output).filter(line => line.includes('/issues/8303/comments')).length, 0);
 });
 

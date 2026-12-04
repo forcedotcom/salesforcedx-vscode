@@ -74,6 +74,10 @@
       ],
       "files": [
         "test/**/*.ts",
+        "../../config/effect-version-boundaries.json",
+        "../../pnpm-lock.yaml",
+        "../../package.json",
+        "../*/package.json",
         "../salesforcedx-utils/src/helpers/getErrorMessage.ts",
         "test/fixtures/no-nested-effect-gen-catch-tags/tsconfig.json",
         "vitest.config.mts",
@@ -134,7 +138,7 @@
     "@humanwhocodes/momoa": "^3.3.10",
     "@typescript-eslint/parser": "^8.72.0",
     "@typescript-eslint/utils": "^8.72.0",
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.8",
     "typescript": "6.0.3"
   },
   "devDependencies": {

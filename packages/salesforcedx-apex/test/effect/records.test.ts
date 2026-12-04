@@ -7,15 +7,16 @@
 
 import type { Connection } from '@salesforce/core';
 import * as Effect from 'effect/Effect';
+import * as Match from 'effect/Match';
 import * as Schema from 'effect/Schema';
-import { deleteRecord, queryRecords } from '../../src/effect/records';
-import { DebugLevelId } from '../../src/effect/schema/salesforceId';
-import { RecordSaveResultSchema } from '../../src/effect/schema/wire/records';
+import { createRecord, deleteRecord, queryRecords, updateRecord } from '../../src/effect/records.js';
+import { ApexTestSuiteId, SalesforceId } from '../../src/effect/schema/salesforceId.js';
+import { RecordSaveResultSchema } from '../../src/effect/schema/wire/records.js';
 
 const RecordSchema = Schema.Struct({ Name: Schema.String });
 
 describe('RecordSaveResultSchema', () => {
-  const saveResultSchema = RecordSaveResultSchema(DebugLevelId);
+  const saveResultSchema = RecordSaveResultSchema(SalesforceId);
 
   it('decodes successful writes with their record ID', () => {
     expect(
@@ -42,13 +43,13 @@ describe('RecordSaveResultSchema', () => {
     { success: false, id: null, errors: [{ message: 'bad field' }] },
     { success: false, id: '7dl000000000001', errors: [{ message: 'bad field' }] }
   ])('rejects malformed SaveResult branches: %j', result => {
-    expect(Schema.decodeUnknownEither(saveResultSchema)(result)._tag).toBe('Left');
+    expect(Schema.decodeUnknownExit(saveResultSchema)(result)._tag).toBe('Failure');
   });
 });
 
 describe('deleteRecord', () => {
   it('returns the validated SaveResult instead of discarding its ID', async () => {
-    const id = Schema.decodeUnknownSync(DebugLevelId)('7dl000000000001');
+    const id = Schema.decodeUnknownSync(SalesforceId)('7dl000000000001');
     const deleteSpy = vi.fn(async () => ({ success: true as const, id, errors: [] }));
     const connection = { tooling: { delete: deleteSpy } } as unknown as Connection;
 
@@ -58,7 +59,7 @@ describe('deleteRecord', () => {
         operation: 'deleteDebugLevel',
         type: 'DebugLevel',
         recordId: id,
-        idSchema: DebugLevelId
+        idSchema: SalesforceId
       })
     );
 
@@ -67,7 +68,67 @@ describe('deleteRecord', () => {
   });
 });
 
+describe('Tooling mutations', () => {
+  it.each(['create', 'update', 'delete'] as const)('rejects failed %s SaveResults', async method => {
+    const request = vi.fn(async () => ({ success: false, errors: [{ message: 'bad field' }] }));
+    const connection = { tooling: { [method]: request } } as unknown as Connection;
+    const params = {
+      connection,
+      operation: 'writeRecord',
+      type: 'DebugLevel',
+      recordId: Schema.decodeUnknownSync(SalesforceId)('7dl000000000001'),
+      fields: { DeveloperName: 'test' },
+      idSchema: SalesforceId
+    };
+    const effect = Match.value(method).pipe(
+      Match.when('create', () => createRecord(params)),
+      Match.when('update', () => updateRecord(params)),
+      Match.when('delete', () => deleteRecord(params)),
+      Match.exhaustive
+    );
+    expect(await Effect.runPromise(effect.pipe(Effect.flip))).toMatchObject({
+      _tag: 'ApexToolingMutationError',
+      operation: 'writeRecord',
+      message: 'Tooling writeRecord returned errors: [object Object]'
+    });
+  });
+
+  it('rejects successful creates with the wrong record ID type', async () => {
+    const connection = {
+      tooling: { create: vi.fn(async () => ({ success: true, id: '7dl000000000001', errors: [] })) }
+    } as unknown as Connection;
+    expect(
+      await Effect.runPromise(
+        createRecord({
+          connection,
+          operation: 'createSuite',
+          type: 'ApexTestSuite',
+          fields: {},
+          idSchema: ApexTestSuiteId
+        }).pipe(Effect.flip)
+      )
+    ).toMatchObject({ _tag: 'ApexResponseDecodeError' });
+  });
+});
+
 describe('queryRecords pagination', () => {
+  it.each([
+    { done: false, totalSize: 2, records: [{ Name: 'first' }] },
+    { done: true, totalSize: 2, records: [{ Name: 1 }] }
+  ])('rejects malformed query pages: %j', async page => {
+    const connection = { query: vi.fn(async () => page) } as unknown as Connection;
+    expect(
+      await Effect.runPromise(
+        queryRecords({
+          connection,
+          operation: 'testQuery',
+          soql: 'SELECT Name FROM Account',
+          record: RecordSchema
+        }).pipe(Effect.flip)
+      )
+    ).toMatchObject({ _tag: 'ApexResponseDecodeError' });
+  });
+
   it.each([
     ['REST', false],
     ['Tooling', true]
@@ -90,7 +151,7 @@ describe('queryRecords pagination', () => {
         connection,
         operation: 'testQuery',
         soql: 'SELECT Name FROM Account',
-        recordSchema: RecordSchema,
+        record: RecordSchema,
         tooling
       })
     );
