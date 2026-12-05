@@ -995,9 +995,6 @@ importers:
 
   packages/salesforcedx-vscode-apex:
     dependencies:
-      '@salesforce/apex-node':
-        specifier: workspace:*
-        version: link:../salesforcedx-apex
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
