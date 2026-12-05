@@ -7,6 +7,7 @@
 import * as Config from 'effect/Config';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Base64 from 'effect/encoding/Base64';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 import * as ChildProcess from 'effect/process/ChildProcess';
@@ -23,7 +24,7 @@ export const withJevServer = Effect.fn('jev.server')(function* (script: string) 
   const password = randomBytes(32).toString('hex');
   yield* Effect.sync(() => {
     console.log(`::add-mask::${password}`);
-    console.log(`::add-mask::${Buffer.from(`opencode:${password}`).toString('base64')}`);
+    console.log(`::add-mask::${Base64.encode(`opencode:${password}`)}`);
   });
   const serverEnvironment = {
     ...Object.fromEntries(Object.keys(process.env).map(key => [key, ''])),
@@ -50,7 +51,7 @@ export const withJevServer = Effect.fn('jev.server')(function* (script: string) 
   yield* Effect.tryPromise(async signal => {
     const response = await fetch('http://127.0.0.1:4096/api/info', {
       signal,
-      headers: { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}` }
+      headers: { authorization: `Basic ${Base64.encode(`opencode:${password}`)}` }
     });
     if (!response.ok) throw new Error(`OpenCode readiness HTTP ${response.status}`);
   }).pipe(Effect.retry(Schedule.spaced(Duration.seconds(1))), Effect.timeout(Duration.seconds(60)));

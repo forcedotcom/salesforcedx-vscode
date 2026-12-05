@@ -424,6 +424,7 @@
       "dependencies": [
         "compile:github-actions",
         "./packages/effect-octokit:compile",
+        "./packages/opencode-decisions:compile",
         "./packages/playwright-vscode-ext:compile"
       ],
       "files": [
@@ -452,6 +453,7 @@
         ".github/workflows/release-dashboard.yml",
         ".github/workflows/rerunPushE2E.yml",
         "scripts/tsconfig.json",
+        "test/ciAiFixtures.mts",
         "tsconfig.json"
       ],
       "output": []
