@@ -21,6 +21,7 @@ import * as Config from 'effect/Config';
 import * as Console from 'effect/Console';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Base64 from 'effect/encoding/Base64';
 import * as Exit from 'effect/Exit';
 import * as FiberSet from 'effect/FiberSet';
 import * as Layer from 'effect/Layer';
@@ -127,7 +128,7 @@ const callTool = Effect.fn('McpServer.callTool')(function* (name: string, args: 
             ({
               content: [
                 { type: 'text', text: JSON.stringify(redactValue(observation), undefined, 2) },
-                { type: 'image', data: Buffer.from(screenshot).toString('base64'), mimeType: 'image/png' }
+                { type: 'image', data: Base64.encode(screenshot), mimeType: 'image/png' }
               ]
             }) satisfies CallToolResult
         )

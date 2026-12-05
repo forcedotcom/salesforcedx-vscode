@@ -87,7 +87,7 @@
     "eslint-plugin-unicorn": "68.0.0",
     "eslint-plugin-workspaces": "0.12.1",
     "events": "3.3.0",
-    "glob": "11.1.0",
+    "glob": "14.0.6",
     "globals": "^15.14.0",
     "https-browserify": "1.0.0",
     "husky": "1.3.1",
@@ -422,6 +422,7 @@
       "dependencies": [
         "compile:github-actions",
         "./packages/effect-octokit:compile",
+        "./packages/opencode-decisions:compile",
         "./packages/playwright-vscode-ext:compile"
       ],
       "files": [
@@ -450,6 +451,7 @@
         ".github/workflows/release-dashboard.yml",
         ".github/workflows/rerunPushE2E.yml",
         "scripts/tsconfig.json",
+        "test/ciAiFixtures.mts",
         "tsconfig.json"
       ],
       "output": []
