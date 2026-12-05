@@ -9,6 +9,7 @@ import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { Effect, Schema, Stream } from 'effect';
 import * as Zip from 'effect/encoding/Zip';
 import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 import { createHash } from 'node:crypto';
 
 export class VideoArchiveError extends Schema.TaggedError<VideoArchiveError>()('VideoArchiveError', {
@@ -293,9 +294,10 @@ const collectVideos = Effect.fn('playwrightVideos.collectVideos')(function* (
   const wanted = new Set(digests);
   const results = yield* fileSystem.readFile(pair.results);
   const byDigest = yield* readMatchingVideos(results, wanted);
+  const pathService = yield* Path.Path;
   return yield* Effect.forEach(selectedWithPaths, (attachment, index) => {
     const digest = digests[index];
-    const path = `${output}/${digest}.webm`;
+    const path = pathService.join(output, `${digest}.webm`);
     const content = byDigest.get(digest);
     if (content === undefined) {
       return Effect.fail(new VideoArchiveError({ message: `Missing test-results video: ${attachment.test.title}` }));
