@@ -6,7 +6,7 @@
  */
 /// <reference types="vitest/globals" />
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -48,7 +48,7 @@ const withStubbedCommands = <T>(
     chmodSync(file, 0o755);
   };
 
-  stub('gh', 'printf \'%s\\n\' "${GH_IS_PRERELEASE:-${GH_ASSETS:-}}"; exit "${GH_STATUS:-0}"');
+  stub('gh', 'printf \'%s\\n\' "${GH_ASSETS:-}"; exit "${GH_STATUS:-0}"');
   stub('npm', 'if [ "$1" = view ]; then exit "${NPM_VIEW_STATUS:-1}"; fi');
   stub('pnpm', 'exit "${PNPM_STATUS:-0}"');
 
@@ -229,63 +229,15 @@ describe('Services types publishing', () => {
     });
   });
 
-  it.each([
-    ['true', 'prerelease'],
-    ['false', 'latest']
-  ])('uses release isPrerelease=%s to select npm %s', (isPrerelease, distTag) => {
-    const verify = workflowScript('publishVSCode.yml', 'verify-release', 'Verify release exists');
-    const publish = workflowScript('publishNpmTypes.yml', 'publish', 'Publish declarations');
-
-    withStubbedCommands((run, calls) => {
-      const output = join(tmpdir(), `release-type-${Date.now()}`);
-      try {
-        expect(
-          run(verify, {
-            GITHUB_OUTPUT: output,
-            RELEASE_TAG: 'v68.17.5',
-            GH_IS_PRERELEASE: isPrerelease
-          }).status
-        ).toBe(0);
-        expect(readFileSync(output, 'utf8')).toBe(`prerelease=${isPrerelease}\n`);
-        expect(run(publish, { PRERELEASE: readFileSync(output, 'utf8').trim().split('=')[1] }).status).toBe(0);
-        expect(calls()).toEqual([
-          'gh release view v68.17.5 --json isPrerelease --jq .isPrerelease',
-          `npm publish --access public --tag ${distTag}`
-        ]);
-      } finally {
-        rmSync(output, { force: true });
-      }
-    });
-  });
-
-  it('does not output a publication channel when the release lookup fails', () => {
-    const verify = workflowScript('publishVSCode.yml', 'verify-release', 'Verify release exists');
-
-    withStubbedCommands(run => {
-      const output = join(tmpdir(), `release-type-${Date.now()}`);
-      try {
-        expect(run(verify, { GITHUB_OUTPUT: output, RELEASE_TAG: 'v68.17.5', GH_STATUS: '1' }).status).toBe(1);
-        expect(existsSync(output)).toBe(false);
-      } finally {
-        rmSync(output, { force: true });
-      }
-    });
-  });
-
-  it('dispatches and waits for types publication only after the Services VSIX succeeds, using its release channel', () => {
+  it('dispatches and waits for types publication only after the stable Services VSIX succeeds', () => {
     const stable = workflow('publishVSCode.yml');
-    expect(stable.on).not.toHaveProperty('workflow_dispatch.inputs.prerelease');
-    expect(stable.jobs?.['verify-release']).toMatchObject({
-      outputs: { prerelease: '${{ steps.release.outputs.prerelease }}' }
-    });
     expect(stable.jobs?.['verify-services-vsix']).toMatchObject({
       needs: ['publish', 'prepare-release-metadata'],
       outputs: { published: '${{ steps.services-vsix.outputs.published }}' }
     });
     expect(stable.jobs?.['publish-services-types']).toMatchObject({
-      needs: ['publish', 'prepare-release-metadata', 'verify-release', 'verify-services-vsix'],
-      if: "always() && needs.publish.result == 'success' && needs.verify-services-vsix.outputs.published == 'true'",
-      env: { PRERELEASE: '${{ needs.verify-release.outputs.prerelease }}' }
+      needs: ['publish', 'prepare-release-metadata', 'verify-services-vsix'],
+      if: "always() && needs.publish.result == 'success' && needs.verify-services-vsix.outputs.published == 'true'"
     });
     const dispatch = workflowScript(
       'publishVSCode.yml',
