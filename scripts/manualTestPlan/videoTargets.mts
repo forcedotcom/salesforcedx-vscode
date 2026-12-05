@@ -7,7 +7,9 @@
 
 import type { VideoTarget } from './videoManifest.mts';
 import type { WorkflowArtifact, WorkflowRun, WorkflowRunJob } from '@salesforce/octokit-effect';
-import { Schema } from 'effect';
+import { Effect, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import { parse } from 'yaml';
 
 const Step = Schema.Struct({
   uses: Schema.optional(Schema.String),
@@ -25,11 +27,21 @@ export const Workflow = Schema.Struct({
   )
 });
 
+/** Read workflow data only from the caller's checkout. */
+export const readWorkflow = Effect.fn('videoTargets.readWorkflow')(function* (path: string) {
+  return yield* FileSystem.FileSystem.pipe(
+    Effect.flatMap(fs => fs.readFileString(path)),
+    Effect.flatMap(text => Effect.try((): unknown => parse(text))),
+    Effect.flatMap(Schema.decodeUnknownEffect(Workflow))
+  );
+});
+
 const expand = (template: string, matrix: Readonly<Record<string, string>>) =>
   template.replaceAll(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (match, key: string) => matrix[key] ?? match);
 
 /** Resolve artifact names from trusted workflow inputs, including every matrix combination. */
 export const targetLanes = (workflow: typeof Workflow.Type, target: VideoTarget) => {
+  if (workflow.name !== target.workflow) return [];
   const job = workflow.jobs[target.job];
   const steps = job?.steps ?? [];
   const action = steps.find(step => step.uses?.endsWith('/.github/actions/playwright-e2e'))?.with;
@@ -38,7 +50,12 @@ export const targetLanes = (workflow: typeof Workflow.Type, target: VideoTarget)
     action?.['report-name'] ?? uploads.find(step => String(step?.path).endsWith('/playwright-report'))?.name;
   const results = action?.['results-name'] ?? uploads.find(step => String(step?.path).endsWith('/test-results'))?.name;
   const workspace = action?.workspace ?? uploads.find(step => String(step?.path).endsWith('/test-results'))?.path;
-  if (typeof report !== 'string' || typeof results !== 'string' || typeof workspace !== 'string') return [];
+  if (
+    !Schema.is(Schema.NonEmptyString)(report) ||
+    !Schema.is(Schema.NonEmptyString)(results) ||
+    !Schema.is(Schema.NonEmptyString)(workspace)
+  )
+    return [];
   const matrices = Object.entries(job?.strategy?.matrix ?? {}).reduce<Readonly<Record<string, string>>[]>(
     (rows, [key, values]) => rows.flatMap(row => values.map(value => ({ ...row, [key]: value }))),
     [{}]
