@@ -31,7 +31,7 @@ const test = isContainer ? containerTest : noOrgTest;
     const networkErrors = setupNetworkMonitoring(page);
 
     await test.step('verify project-only commands are visible', async () => {
-      // Create Anonymous Apex Script should be visible with just a project
+      // Open Anonymous Apex Script should be visible with just a project
       await verifyCommandExists(page, packageNls['apexLog.command.createAnonymousApexScript'], 30_000);
 
       // Moved template commands should be visible with just a project

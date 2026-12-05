@@ -5,18 +5,22 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
+import '@vscode-elements/elements/dist/vscode-button/index.js';
+import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { createInitialSoqlBuilderState, type SoqlBuilderState } from '../domain.js';
+import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 import { soqlBuilderElementStyles } from './soqlBuilderElement.styles.js';
 
 export { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 
 export type SoqlBuilderLabels = {
   readonly allRows: string;
+  readonly canSetDefaultOrg: boolean;
   readonly clearAllFields: string;
   readonly count: string;
+  readonly editQueryAnyway: string;
   readonly fields: string;
   readonly from: string;
   readonly inputs: string;
@@ -27,7 +31,17 @@ export type SoqlBuilderLabels = {
   readonly noDefaultOrg: string;
   readonly noResults: string;
   readonly query: string;
+  readonly queryPlan: string;
+  readonly queryPlanRunning: string;
+  readonly runQuery: string;
+  readonly runQueryRunning: string;
   readonly selectAllFields: string;
+  readonly setDefaultOrg: string;
+  readonly syntaxErrorEditInfo: string;
+  readonly syntaxErrorTitle: string;
+  readonly unsupportedQueryEditInfo: string;
+  readonly unsupportedQueryRunInfo: string;
+  readonly unsupportedQueryTitle: string;
 };
 
 export type SoqlBuilderLifecycle = {
@@ -69,75 +83,142 @@ export class SoqlBuilderElement extends LitElement {
       ['EMPTY', 'NOSELECT', 'NOSELECTIONS'].includes(error.type)
     );
     const recoverableLimitError = state.query.parseErrors.find(error => error.type === 'INCOMPLETELIMIT');
+    const hasUnrecoverableSyntaxError = state.query.parseErrors.some(
+      error =>
+        !['EMPTY', 'INCOMPLETEFROM', 'INCOMPLETELIMIT', 'NOFROM', 'NOSELECT', 'NOSELECTIONS'].includes(error.type)
+    );
+    const unsupportedMessages = state.query.unsupportedSyntax
+      .filter(syntax => syntax.reason.reasonCode !== 'unmodeled:empty-condition')
+      .map(syntax => syntax.reason.message);
+    const isBlockedByQuery =
+      !state.notificationsDismissed && (hasUnrecoverableSyntaxError || unsupportedMessages.length > 0);
+    const notificationMessages = [...unsupportedMessages, ...state.query.parseErrors.map(error => error.message)];
+    const canRunQuery = !state.hasNoDefaultOrg && state.query.sObject !== undefined && state.query.fields.length > 0;
     // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty statement must still render as `nothing`, unlike a merely-unset one; `??` would not collapse ''
     const queryPreview = state.query.originalSoqlStatement ? state.query.originalSoqlStatement : nothing;
     return html`
       <main>
-        ${state.errorMessage || state.hasNoDefaultOrg
-          ? html`<p class="warning" role="alert">${state.errorMessage ?? this.labels.noDefaultOrg}</p>`
-          : html`
-              <div class="content">
-                <form
-                  class="form"
-                  aria-label=${this.labels.inputs}
-                  aria-busy=${state.isObjectsLoading || state.isFieldsLoading ? 'true' : 'false'}
-                  @submit=${this.preventSubmit}
-                >
-                  <div class="control">
-                    <soql-builder-from
-                      .invalid=${hasRecoverableFromError}
-                      .isLoading=${state.isObjectsLoading}
-                      .labels=${{
-                        from: this.labels.from,
-                        loading: this.labels.loading,
-                        noResults: this.labels.noResults
-                      }}
-                      .objects=${state.metadata.objects}
-                      .selectedObjectName=${state.query.sObject}
-                    ></soql-builder-from>
-                  </div>
-                  <div class="control">
-                    <soql-builder-fields
-                      .disabled=${state.query.sObject === undefined}
-                      .fields=${state.metadata.fields}
-                      .invalid=${hasRecoverableFieldsError}
-                      .isLoading=${state.isFieldsLoading}
-                      .labels=${{
-                        clearAll: this.labels.clearAllFields,
-                        count: this.labels.count,
-                        fields: this.labels.fields,
-                        loading: this.labels.loading,
-                        noResults: this.labels.noResults,
-                        selectAll: this.labels.selectAllFields
-                      }}
-                      .selectedFieldNames=${state.query.fields}
-                    ></soql-builder-fields>
-                  </div>
-                  <div class="control">
-                    <soql-builder-limit
-                      .allRows=${state.query.allRows}
-                      .labels=${{
-                        allRows: this.labels.allRows,
-                        invalid: this.labels.invalidLimit,
-                        limit: this.labels.limit,
-                        placeholder: this.labels.limitPlaceholder
-                      }}
-                      .limit=${state.query.limit}
-                      .recoverableErrorMessage=${recoverableLimitError?.message}
-                    ></soql-builder-limit>
-                  </div>
-                </form>
-                <section class="preview" role="status" aria-live="polite">
-                  <div class="preview-title">${this.labels.query}</div>
-                  <pre data-testid="query-preview">${queryPreview}</pre>
-                </section>
-              </div>
-            `}
+        ${state.errorMessage ? html`<p class="warning" role="alert">${state.errorMessage}</p>` : nothing}
+        <div class="content">
+          <section class="form-container">
+            ${state.hasNoDefaultOrg
+              ? html`<section class="notification info">
+                  <p role="alert">${this.labels.noDefaultOrg}</p>
+                  ${this.labels.canSetDefaultOrg
+                    ? html`<vscode-button @click=${this.setDefaultOrg}>${this.labels.setDefaultOrg}</vscode-button>`
+                    : nothing}
+                </section>`
+              : isBlockedByQuery
+                ? html`<section class="notification warning" role="alert">
+                    <strong
+                      >${hasUnrecoverableSyntaxError
+                        ? this.labels.syntaxErrorTitle
+                        : this.labels.unsupportedQueryTitle}</strong
+                    >
+                    ${hasUnrecoverableSyntaxError
+                      ? html`<p>${this.labels.syntaxErrorEditInfo}</p>`
+                      : html`<p>${this.labels.unsupportedQueryRunInfo}</p>
+                          <p>${this.labels.unsupportedQueryEditInfo}</p>`}
+                    <ol>
+                      ${notificationMessages.map(message => html`<li>${message}</li>`)}
+                    </ol>
+                    <vscode-button @click=${this.dismissNotifications}>${this.labels.editQueryAnyway}</vscode-button>
+                  </section>`
+                : html`<form
+                    class="form"
+                    aria-label=${this.labels.inputs}
+                    aria-busy=${state.isObjectsLoading || state.isFieldsLoading ? 'true' : 'false'}
+                    @submit=${this.preventSubmit}
+                  >
+                    <div class="control">
+                      <soql-builder-from
+                        .invalid=${hasRecoverableFromError}
+                        .isLoading=${state.isObjectsLoading}
+                        .labels=${{
+                          from: this.labels.from,
+                          loading: this.labels.loading,
+                          noResults: this.labels.noResults
+                        }}
+                        .objects=${state.metadata.objects}
+                        .selectedObjectName=${state.query.sObject}
+                      ></soql-builder-from>
+                    </div>
+                    <div class="control">
+                      <soql-builder-fields
+                        .disabled=${state.query.sObject === undefined}
+                        .fields=${state.metadata.fields}
+                        .invalid=${hasRecoverableFieldsError}
+                        .isLoading=${state.isFieldsLoading}
+                        .labels=${{
+                          clearAll: this.labels.clearAllFields,
+                          count: this.labels.count,
+                          fields: this.labels.fields,
+                          loading: this.labels.loading,
+                          noResults: this.labels.noResults,
+                          selectAll: this.labels.selectAllFields
+                        }}
+                        .selectedFieldNames=${state.query.fields}
+                      ></soql-builder-fields>
+                    </div>
+                    <div class="control">
+                      <soql-builder-limit
+                        .allRows=${state.query.allRows}
+                        .labels=${{
+                          allRows: this.labels.allRows,
+                          invalid: this.labels.invalidLimit,
+                          limit: this.labels.limit,
+                          placeholder: this.labels.limitPlaceholder
+                        }}
+                        .limit=${state.query.limit}
+                        .recoverableErrorMessage=${recoverableLimitError?.message}
+                      ></soql-builder-limit>
+                    </div>
+                  </form>`}
+          </section>
+          <section class="preview" role="status" aria-live="polite">
+            <div class="preview-title">${this.labels.query}</div>
+            <pre data-testid="query-preview">${queryPreview}</pre>
+          </section>
+        </div>
+        <section class="actions" aria-label=${this.labels.query}>
+          <vscode-button ?disabled=${!canRunQuery || state.isQueryRunning} @click=${this.runQuery}
+            >${this.labels.runQuery}</vscode-button
+          >
+          <vscode-button ?disabled=${!canRunQuery || state.isQueryPlanRunning} @click=${this.getQueryPlan}
+            >${this.labels.queryPlan}</vscode-button
+          >
+          ${state.isQueryRunning
+            ? html`<span class="action-progress" role="status"
+                ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.runQueryRunning}</span
+              >`
+            : nothing}
+          ${state.isQueryPlanRunning
+            ? html`<span class="action-progress" role="status"
+                ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.queryPlanRunning}</span
+              >`
+            : nothing}
+        </section>
       </main>
     `;
   }
 
   private readonly preventSubmit = (event: SubmitEvent): void => event.preventDefault();
+
+  private readonly runQuery = (): void => {
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'RunQueryRequested' }));
+  };
+
+  private readonly getQueryPlan = (): void => {
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'QueryPlanRequested' }));
+  };
+
+  private readonly dismissNotifications = (): void => {
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'NotificationsDismissed' }));
+  };
+
+  private readonly setDefaultOrg = (): void => {
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'SetDefaultOrgRequested' }));
+  };
 }
 
 declare global {

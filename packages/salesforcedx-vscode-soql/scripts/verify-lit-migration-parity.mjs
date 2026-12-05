@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const [desktopExtension, webExtension, application, html] = await Promise.all([
-  readFile(new URL('../dist-migration/index.js', import.meta.url), 'utf8'),
+  readFile(new URL('../dist-migration/index.mjs', import.meta.url), 'utf8'),
   readFile(new URL('../dist-migration/web/index.js', import.meta.url), 'utf8'),
   readFile(new URL('../dist-migration/soql-builder-ui/app.js', import.meta.url), 'utf8'),
   readFile(new URL('../dist-migration/soql-builder-ui/index.html', import.meta.url), 'utf8')

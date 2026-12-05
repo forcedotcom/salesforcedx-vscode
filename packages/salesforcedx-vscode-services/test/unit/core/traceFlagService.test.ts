@@ -4,630 +4,754 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
 import type { Connection } from '@salesforce/core';
-import type { Mock as VitestMock } from 'vitest';
+import {
+  ConnectionService,
+  DebugLevelItemSchema,
+  OrgId,
+  QueryService,
+  TargetOrgRef,
+  TraceFlagItemSchema,
+  TraceFlagItemStruct,
+  TraceFlagService,
+  type DefaultOrgInfo,
+  type QueryOptions
+} from '@salesforce/vscode-services/v2';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Stream from 'effect/Stream';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
 import * as Schema from 'effect/Schema';
-import type * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { ConnectionService } from '../../../src/core/connectionService';
-import { getDefaultOrgRef, clearDefaultOrgRef } from '../../../src/core/defaultOrgRef';
-import { QueryService } from '../../../src/core/queryService';
-import { OrgId } from '../../../src/core/schemas/salesforceId';
-import { TraceFlagService } from '../../../src/core/traceFlagService';
+import * as TestClock from 'effect/testing/TestClock';
+import { setImmediate } from 'node:timers/promises';
+import { TraceFlagServiceLayer } from '../../../src/core/traceFlagService.js';
 
-type IdName = { Id: string; Name: string };
-
-type TraceFlagRow = {
-  Id: string;
-  LogType: 'DEVELOPER_LOG' | 'USER_DEBUG' | 'CLASS_TRACING';
-  StartDate: string | null;
-  ExpirationDate: string;
-  DebugLevelId: string | null;
-  TracedEntityId: string | null;
-  DebugLevel?: { ApexCode?: string; Visualforce?: string; DeveloperName?: string };
-};
-
-type QuerySpy = VitestMock<(query: string) => Promise<{ records: unknown[]; totalSize: number }>>;
-
-const farFuture = () => new Date(Date.now() + 1000 * 60 * 60).toISOString();
-
-const makeTraceFlagRow = (id: string, tracedEntityId: string): TraceFlagRow => ({
+const NOW = Date.parse('2026-11-02T00:00:00.000Z');
+const row = (id = '7tf000000000001', entity: string | null = '005000000000001') => ({
   Id: id,
   LogType: 'DEVELOPER_LOG',
-  StartDate: new Date().toISOString(),
-  ExpirationDate: farFuture(),
+  StartDate: '2026-11-02T00:00:00.000Z',
+  ExpirationDate: '2030-01-01T00:00:00.000Z',
   DebugLevelId: '7dl000000000001',
-  TracedEntityId: tracedEntityId
+  TracedEntityId: entity
 });
-
-const queryServiceFromSpies = (toolingSpy: QuerySpy, restSpy: QuerySpy) =>
-  Layer.succeed(
-    QueryService,
-    QueryService.make({
-      query: (options: { soql: string; tooling?: boolean }) =>
-        Effect.tryPromise({
-          try: () => (options.tooling === false ? restSpy : toolingSpy)(options.soql),
-          catch: (error: unknown) => error
-        }).pipe(Effect.map(result => ({ totalSize: result.totalSize, records: Stream.fromIterable(result.records) })))
-    } as never)
-  );
-
-const withQueryService = (connectionLayer: Layer.Layer<ConnectionService>, toolingSpy: QuerySpy, restSpy: QuerySpy) =>
-  Layer.merge(connectionLayer, queryServiceFromSpies(toolingSpy, restSpy));
-
-const buildConnectionServiceLayer = (connection: unknown) =>
-  Layer.succeed(
-    ConnectionService,
-    ConnectionService.make({
-      getConnection: () => Effect.succeed(connection as Connection),
-      getConnectionForOrg: () => Effect.succeed(connection as Connection),
-      validateAccessTokenOrPromptReauth: () => Effect.void,
-      invalidateCachedConnections: () => Effect.void,
-      getAuthInfoFields: () => Effect.succeed({}),
-      listAllAuthorizations: () => Effect.succeed([])
-    })
-  );
-
-const buildMockConnectionLayer = (opts: {
-  traceFlagRowsBySequence: TraceFlagRow[][];
-  toolingNameRowsBySoql: Map<string, IdName[]>;
-  userNameRowsBySoql: Map<string, IdName[]>;
-}): { layer: Layer.Layer<ConnectionService | QueryService>; toolingSpy: QuerySpy; querySpy: QuerySpy } => {
-  let traceFlagCallIndex = 0;
-  const toolingSpy: QuerySpy = vi.fn(async (soql: string) => {
-    if (soql.includes('FROM TraceFlag')) {
-      const tfRows = opts.traceFlagRowsBySequence[traceFlagCallIndex] ?? [];
-      traceFlagCallIndex += 1;
-      return { records: tfRows, totalSize: tfRows.length };
-    }
-    const nameRows = opts.toolingNameRowsBySoql.get(soql) ?? [];
-    return { records: nameRows, totalSize: nameRows.length };
+const decodeFlag = Schema.decodeUnknownSync(TraceFlagItemSchema);
+const toolingCreate = vi.fn<(type: string, payload: unknown) => Promise<unknown>>();
+const toolingUpdate = vi.fn<(type: string, payload: { Id: string }) => Promise<unknown>>();
+const toolingDelete = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+const toolingQuery = vi.fn<(soql: string) => Promise<unknown>>();
+const toolingQueryMore = vi.fn<(url: string) => Promise<unknown>>();
+const connection = {
+  tooling: {
+    create: toolingCreate,
+    update: toolingUpdate,
+    delete: toolingDelete,
+    query: toolingQuery,
+    queryMore: toolingQueryMore
+  }
+} as unknown as Connection;
+let rows: unknown[];
+let nameRows: unknown[];
+let debugRows: unknown[];
+let queryFailure: Error | undefined;
+let queryDefect: unknown;
+const queries: QueryOptions[] = [];
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  rows = [];
+  nameRows = [];
+  debugRows = [];
+  queryFailure = undefined;
+  queryDefect = undefined;
+  queries.splice(0);
+  toolingQuery.mockImplementation(async soql => {
+    queries.push({ soql, tooling: true });
+    if (queryFailure) throw queryFailure;
+    const records = soql.includes('FROM TraceFlag') ? rows : debugRows;
+    return { totalSize: records.length, records, done: true };
   });
-  const querySpy: QuerySpy = vi.fn(async (soql: string) => {
-    const nameRows = opts.userNameRowsBySoql.get(soql) ?? [];
-    return { records: nameRows, totalSize: nameRows.length };
-  });
-  const layer = withQueryService(
-    buildConnectionServiceLayer({ tooling: { query: toolingSpy }, query: querySpy }),
-    toolingSpy,
-    querySpy
-  );
-  return { layer, toolingSpy, querySpy };
-};
-
-const brandedOrgId = (value: string) => Schema.decodeSync(OrgId)(value);
-const ORG_A = brandedOrgId('00D000000000001');
-const ORG_B = brandedOrgId('00D000000000002');
-
-const setOrg = (info: { orgId?: OrgId; username?: string; alias?: string }) =>
-  Effect.gen(function* () {
-    const ref = yield* getDefaultOrgRef();
-    yield* SubscriptionRef.set(ref, info);
-  });
-
-const userIdInClause = (ids: string[]) => `SELECT Id, Name FROM User WHERE Id IN (${ids.map(i => `'${i}'`).join(',')})`;
-const apexClassIdInClause = (ids: string[]) =>
-  `SELECT Id, Name FROM ApexClass WHERE Id IN (${ids.map(i => `'${i}'`).join(',')})`;
-const apexTriggerIdInClause = (ids: string[]) =>
-  `SELECT Id, Name FROM ApexTrigger WHERE Id IN (${ids.map(i => `'${i}'`).join(',')})`;
-
-const runScoped = <A, E>(
-  prog: Effect.Effect<A, E, TraceFlagService | QueryService | ConnectionService | Scope.Scope>,
-  layer: Layer.Layer<ConnectionService | QueryService>
-) =>
-  prog.pipe(
-    Effect.scoped,
-    Effect.provide(layer),
-    Effect.provide(Layer.provide(TraceFlagService.DefaultWithoutDependencies, layer)),
-    Effect.runPromise
-  );
-
-describe('TraceFlagService.getTraceFlags id->name cache', () => {
-  beforeEach(async () => {
-    await Effect.runPromise(clearDefaultOrgRef());
-  });
-
-  it('queries name lookups on first call, skips them on second call (warm cache)', async () => {
-    const u1 = '005000000000001';
-    const c1 = '01p000000000001';
-    const rows = [makeTraceFlagRow('7tf000000000001', u1), makeTraceFlagRow('7tf000000000002', c1)];
-    const { layer, toolingSpy, querySpy } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [rows, rows],
-      toolingNameRowsBySoql: new Map([[apexClassIdInClause([c1]), [{ Id: c1, Name: 'MyClass' }]]]),
-      userNameRowsBySoql: new Map([[userIdInClause([u1]), [{ Id: u1, Name: 'Alice' }]]])
-    });
-
-    const result = await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        const first = yield* svc.getTraceFlags();
-        const second = yield* svc.getTraceFlags();
-        return { first, second };
-      }),
-      layer
-    );
-
-    expect(result.first.find(f => f.id === '7tf000000000001')?.tracedEntityName).toBe('Alice');
-    expect(result.first.find(f => f.id === '7tf000000000002')?.tracedEntityName).toBe('MyClass');
-    expect(result.second.find(f => f.id === '7tf000000000001')?.tracedEntityName).toBe('Alice');
-
-    const userQueries = querySpy.mock.calls.filter(c => c[0].includes('FROM User'));
-    const classQueries = toolingSpy.mock.calls.filter(c => c[0].includes('FROM ApexClass'));
-    expect(userQueries).toHaveLength(1);
-    expect(classQueries).toHaveLength(1);
-  });
-
-  it('queries only the missing ID on second call when a new entity is added', async () => {
-    const u1 = '005000000000001';
-    const c1 = '01p000000000001';
-    const c2 = '01p000000000002';
-    const firstRows = [makeTraceFlagRow('7tf000000000001', u1), makeTraceFlagRow('7tf000000000002', c1)];
-    const secondRows = [...firstRows, makeTraceFlagRow('7tf000000000003', c2)];
-    const { layer, toolingSpy, querySpy } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [firstRows, secondRows],
-      toolingNameRowsBySoql: new Map([
-        [apexClassIdInClause([c1]), [{ Id: c1, Name: 'MyClass' }]],
-        [apexClassIdInClause([c2]), [{ Id: c2, Name: 'OtherClass' }]]
-      ]),
-      userNameRowsBySoql: new Map([[userIdInClause([u1]), [{ Id: u1, Name: 'Alice' }]]])
-    });
-
-    const result = await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        yield* svc.getTraceFlags();
-        return yield* svc.getTraceFlags();
-      }),
-      layer
-    );
-
-    expect(result.find(f => f.id === '7tf000000000003')?.tracedEntityName).toBe('OtherClass');
-    const classCalls = toolingSpy.mock.calls.filter(c => c[0].includes('FROM ApexClass')).map(c => c[0]);
-    expect(classCalls).toEqual([apexClassIdInClause([c1]), apexClassIdInClause([c2])]);
-    expect(querySpy.mock.calls.filter(c => c[0].includes('FROM User'))).toHaveLength(1);
-  });
-
-  it('does not cache misses — re-queries an ID whose Name was never returned', async () => {
-    const u1 = '005000000000001';
-    const u2 = '005000000000002';
-    const rows = [makeTraceFlagRow('7tf000000000001', u1), makeTraceFlagRow('7tf000000000002', u2)];
-    const { layer, querySpy } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [rows, rows],
-      toolingNameRowsBySoql: new Map(),
-      // first call returns only u1; u2 missing
-      userNameRowsBySoql: new Map([[userIdInClause([u1, u2]), [{ Id: u1, Name: 'Alice' }]]])
-    });
-
-    await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        yield* svc.getTraceFlags();
-        return yield* svc.getTraceFlags();
-      }),
-      layer
-    );
-
-    const userCalls = querySpy.mock.calls.filter(c => c[0].includes('FROM User')).map(c => c[0]);
-    // First: queries both ids. Second: u1 cached, u2 still uncached -> queries only u2.
-    expect(userCalls).toEqual([userIdInClause([u1, u2]), userIdInClause([u2])]);
-  });
-
-  it('invalidates the cache when default org changes', async () => {
-    const u1 = '005000000000001';
-    const rows = [makeTraceFlagRow('7tf000000000001', u1)];
-    const { layer, querySpy } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [rows, rows],
-      toolingNameRowsBySoql: new Map(),
-      userNameRowsBySoql: new Map([[userIdInClause([u1]), [{ Id: u1, Name: 'Alice' }]]])
-    });
-
-    await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        yield* svc.getTraceFlags();
-        yield* setOrg({ orgId: ORG_B, username: 'b@example.com' });
-        // Yield once to let the org-change subscription fiber process the invalidation.
-        yield* Effect.sleep(Duration.millis(0));
-        return yield* svc.getTraceFlags();
-      }),
-      layer
-    );
-
-    expect(querySpy.mock.calls.filter(c => c[0].includes('FROM User'))).toHaveLength(2);
-  });
-
-  it('does not invalidate the cache when a non-identity field (alias) changes on same org', async () => {
-    const u1 = '005000000000001';
-    const rows = [makeTraceFlagRow('7tf000000000001', u1)];
-    const { layer, querySpy } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [rows, rows],
-      toolingNameRowsBySoql: new Map(),
-      userNameRowsBySoql: new Map([[userIdInClause([u1]), [{ Id: u1, Name: 'Alice' }]]])
-    });
-
-    await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        yield* svc.getTraceFlags();
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com', alias: 'changed-alias' });
-        yield* Effect.sleep(Duration.millis(0));
-        return yield* svc.getTraceFlags();
-      }),
-      layer
-    );
-
-    expect(querySpy.mock.calls.filter(c => c[0].includes('FROM User'))).toHaveLength(1);
-  });
-
-  it('skips name resolution for unknown ID prefixes', async () => {
-    const unknown = '999000000000001';
-    const rows = [makeTraceFlagRow('7tf000000000001', unknown)];
-    const { layer, toolingSpy, querySpy } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [rows],
-      toolingNameRowsBySoql: new Map(),
-      userNameRowsBySoql: new Map()
-    });
-
-    const result = await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        return yield* svc.getTraceFlags();
-      }),
-      layer
-    );
-
-    expect(result.find(f => f.id === '7tf000000000001')?.tracedEntityName).toBeUndefined();
-    expect(toolingSpy.mock.calls.filter(c => !c[0].includes('FROM TraceFlag'))).toHaveLength(0);
-    expect(querySpy).not.toHaveBeenCalled();
-  });
-
-  it('populates debugLevelName from the DebugLevel.DeveloperName relationship join', async () => {
-    const u1 = '005000000000001';
-    const rows: TraceFlagRow[] = [
-      {
-        ...makeTraceFlagRow('7tf000000000001', u1),
-        DebugLevel: { DeveloperName: 'SFDC_DevConsole' }
-      }
-    ];
-    const { layer } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [rows],
-      toolingNameRowsBySoql: new Map(),
-      userNameRowsBySoql: new Map([[userIdInClause([u1]), [{ Id: u1, Name: 'Alice' }]]])
-    });
-
-    const result = await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        return yield* svc.getTraceFlags();
-      }),
-      layer
-    );
-
-    expect(result.find(f => f.id === '7tf000000000001')?.debugLevelName).toBe('SFDC_DevConsole');
-  });
-
-  it('leaves debugLevelName undefined when the DebugLevel relationship is absent (orphaned)', async () => {
-    const u1 = '005000000000001';
-    // DebugLevelId set, but the relationship row is missing — orphaned debug level
-    const rows: TraceFlagRow[] = [makeTraceFlagRow('7tf000000000001', u1)];
-    const { layer } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [rows],
-      toolingNameRowsBySoql: new Map(),
-      userNameRowsBySoql: new Map([[userIdInClause([u1]), [{ Id: u1, Name: 'Alice' }]]])
-    });
-
-    const result = await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        return yield* svc.getTraceFlags();
-      }),
-      layer
-    );
-
-    const flag = result.find(f => f.id === '7tf000000000001');
-    expect(flag?.debugLevelId).toBe('7dl000000000001');
-    expect(flag?.debugLevelName).toBeUndefined();
-  });
-
-  it('queries ApexTrigger names with the 01q prefix branch', async () => {
-    const t1 = '01q000000000001';
-    const rows = [makeTraceFlagRow('7tf000000000001', t1)];
-    const { layer, toolingSpy } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [rows],
-      toolingNameRowsBySoql: new Map([[apexTriggerIdInClause([t1]), [{ Id: t1, Name: 'MyTrigger' }]]]),
-      userNameRowsBySoql: new Map()
-    });
-
-    const result = await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        return yield* svc.getTraceFlags();
-      }),
-      layer
-    );
-
-    expect(result.find(f => f.id === '7tf000000000001')?.tracedEntityName).toBe('MyTrigger');
-    expect(toolingSpy.mock.calls.filter(c => c[0].includes('FROM ApexTrigger'))).toHaveLength(1);
-  });
-});
-
-describe('TraceFlagService.getTraceFlagForUser', () => {
-  beforeEach(async () => {
-    await Effect.runPromise(clearDefaultOrgRef());
-  });
-
-  it('returns Option.none when no trace flag records exist', async () => {
-    const { layer } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [[]],
-      toolingNameRowsBySoql: new Map(),
-      userNameRowsBySoql: new Map()
-    });
-
-    const result = await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        return yield* svc.getTraceFlagForUser('005000000000001');
-      }),
-      layer
-    );
-
-    expect(Option.isNone(result)).toBe(true);
-  });
-
-  it('returns Option.some with the decoded item when a record exists', async () => {
-    const row = makeTraceFlagRow('7tf000000000001', '005000000000001');
-    const { layer } = buildMockConnectionLayer({
-      traceFlagRowsBySequence: [[row]],
-      toolingNameRowsBySoql: new Map(),
-      userNameRowsBySoql: new Map()
-    });
-
-    const result = await runScoped(
-      Effect.gen(function* () {
-        yield* setOrg({ orgId: ORG_A, username: 'a@example.com' });
-        const svc = yield* TraceFlagService;
-        return yield* svc.getTraceFlagForUser('005000000000001');
-      }),
-      layer
-    );
-
-    const item = Option.getOrElse(result, () => undefined);
-    expect(item?.id).toBe('7tf000000000001');
-    expect(item?.debugLevelId).toBe('7dl000000000001');
-  });
-});
-
-type DebugLevelQuerySpy = VitestMock<(query: string) => Promise<{ records: { Id?: string }[]; totalSize: number }>>;
-
-const buildGetOrCreateLayer = (opts: {
-  debugLevelRows: { Id?: string }[];
-}): { layer: Layer.Layer<ConnectionService | QueryService>; querySpy: DebugLevelQuerySpy; createSpy: CreateSpy } => {
-  const querySpy: DebugLevelQuerySpy = vi.fn(async (_soql: string) => ({
-    records: opts.debugLevelRows,
-    totalSize: opts.debugLevelRows.length
+  toolingCreate.mockImplementation(async type => ({
+    success: true,
+    id: type === 'TraceFlag' ? '7tf000000000002' : '7dl000000000002',
+    errors: []
   }));
-  const createSpy: CreateSpy = vi.fn(async (_type, _payload) => ({ success: true, id: '7dl000000000002', errors: [] }));
-  const layer = withQueryService(
-    buildConnectionServiceLayer({ tooling: { query: querySpy, create: createSpy } }),
-    querySpy,
-    querySpy
+  toolingUpdate.mockImplementation(async (_type, payload) => ({
+    success: true,
+    id: payload.Id,
+    errors: []
+  }));
+  toolingDelete.mockImplementation(async (_type, id) => ({ success: true, id, errors: [] }));
+});
+afterEach(() => vi.restoreAllMocks());
+const query: QueryService['Service']['query'] = (options, recordSchema) => {
+  queries.push(options);
+  if (queryDefect) return Effect.die(queryDefect);
+  return Effect.tryPromise(() =>
+    queryFailure
+      ? Promise.reject(queryFailure)
+      : Promise.resolve(
+          options.soql.includes('FROM TraceFlag')
+            ? rows
+            : options.soql.includes('FROM DebugLevel')
+              ? debugRows
+              : nameRows
+        )
+  ).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(recordSchema))),
+    Effect.map(records => ({ totalSize: records.length, records: Stream.fromIterable(records) }))
   );
-  return { layer, querySpy, createSpy };
+};
+const fixture = async () => {
+  const ref = await Effect.runPromise(SubscriptionRef.make<DefaultOrgInfo>({ userId: '005000000000001' }));
+  const runtime = ManagedRuntime.make(
+    TraceFlagServiceLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ConnectionService, { getConnection: () => Effect.succeed(connection) }),
+          Layer.mock(QueryService, { query }),
+          Layer.effect(
+            TargetOrgRef,
+            Effect.acquireRelease(Effect.succeed(ref), value => PubSub.shutdown(value.pubsub))
+          )
+        )
+      ),
+      Layer.provideMerge(TestClock.layer())
+    )
+  );
+  await runtime.runPromise(TestClock.setTime(NOW));
+  const service = await runtime.runPromise(TraceFlagService);
+  return { runtime, ref, service };
 };
 
-describe('TraceFlagService.getOrCreateDebugLevel', () => {
-  beforeEach(async () => {
-    await Effect.runPromise(clearDefaultOrgRef());
+it.each([null, undefined, '', '   '])('preserves missing/blank start dates and orphaned relationships: %s', start => {
+  const result = decodeFlag({ ...row(), StartDate: start, DebugLevelId: null, DebugLevel: null, TracedEntityId: null });
+  expect(result).toMatchObject({
+    id: row().Id,
+    logType: 'DEVELOPER_LOG',
+    isActive: true,
+    expirationDate: new Date('2030-01-01T00:00:00.000Z')
   });
+  expect(result.startDate).toBeUndefined();
+  expect(result.debugLevelId).toBeUndefined();
+  expect(result.debugLevelName).toBeUndefined();
+});
+it('round-trips dates, debug-level relationships and entity names without accepting invalid dates', () => {
+  const value = { ...row(), DebugLevel: { DeveloperName: 'ReplayDebuggerLevels' }, TracedEntityName: 'Alice' };
+  const decoded = decodeFlag(value);
+  expect(decoded.startDate).toEqual(new Date(value.StartDate));
+  expect(Schema.encodeSync(TraceFlagItemSchema)(decoded)).toMatchObject(value);
+  expect(() => decodeFlag({ ...row(), ExpirationDate: 'invalid' })).toThrow();
+  expect(() => decodeFlag({ ...row(), StartDate: 'invalid' })).toThrow();
+  expect(() => decodeFlag({ ...row(), LogType: 'INVALID' })).toThrow();
+});
 
-  it('returns the existing debug level id without creating one', async () => {
-    const { layer, createSpy } = buildGetOrCreateLayer({ debugLevelRows: [{ Id: '7dl000000000003' }] });
-
-    const id = await runScoped(
-      Effect.gen(function* () {
-        const svc = yield* TraceFlagService;
-        return yield* svc.getOrCreateDebugLevel();
-      }),
-      layer
-    );
-
-    expect(id).toBe('7dl000000000003');
-    expect(createSpy).not.toHaveBeenCalled();
+it('preserves the separately exported JSON client-item date codec', () => {
+  const wire = {
+    id: '7tf1',
+    logType: 'DEVELOPER_LOG',
+    startDate: new Date(NOW).toISOString(),
+    expirationDate: '2030-01-01T00:00:00.000Z',
+    isActive: true
+  };
+  const codec = Schema.fromJsonString(TraceFlagItemStruct);
+  const value = Schema.decodeUnknownSync(codec)(JSON.stringify(wire));
+  expect(value.startDate).toEqual(new Date(NOW));
+  expect(value.expirationDate).toEqual(new Date(wire.expirationDate));
+  expect(JSON.parse(Schema.encodeSync(codec)(value))).toEqual(wire);
+});
+it('defaults null/missing categories to NONE and exposes camel-case DebugLevel fields', () => {
+  const decoded = Schema.decodeUnknownSync(DebugLevelItemSchema)({
+    Id: '7dl1',
+    DeveloperName: 'Custom',
+    MasterLabel: 'Custom label',
+    Language: null,
+    ApexCode: 'FINEST',
+    Visualforce: null
   });
-
-  it('creates a new debug level when none exists and returns the created id', async () => {
-    const { layer, createSpy } = buildGetOrCreateLayer({ debugLevelRows: [] });
-
-    const id = await runScoped(
-      Effect.gen(function* () {
-        const svc = yield* TraceFlagService;
-        return yield* svc.getOrCreateDebugLevel();
-      }),
-      layer
+  expect(decoded).toEqual({
+    id: '7dl1',
+    developerName: 'Custom',
+    masterLabel: 'Custom label',
+    language: null,
+    apexCode: 'FINEST',
+    visualforce: 'NONE',
+    apexProfiling: 'NONE',
+    callout: 'NONE',
+    database: 'NONE',
+    nba: 'NONE',
+    system: 'NONE',
+    validation: 'NONE',
+    wave: 'NONE',
+    workflow: 'NONE'
+  });
+  expect(() =>
+    Schema.decodeUnknownSync(DebugLevelItemSchema)({
+      Id: 'x',
+      DeveloperName: 'x',
+      MasterLabel: 'x',
+      Language: null,
+      ApexCode: 'INVALID'
+    })
+  ).toThrow();
+});
+it('batches entity names by prefix, keeps warm hits, and does not cache misses', async () => {
+  rows = [
+    row(),
+    row('7tf000000000002', '01p000000000001'),
+    row('7tf000000000003', '005000000000002'),
+    row('7tf000000000004', '999000000000001')
+  ];
+  nameRows = [
+    { Id: '005000000000001', Name: 'Alice' },
+    { Id: '01p000000000001', Name: 'ClassOne' }
+  ];
+  const { runtime, service } = await fixture();
+  try {
+    expect((await runtime.runPromise(service.getTraceFlags())).map(value => value.tracedEntityName)).toEqual([
+      'Alice',
+      'ClassOne',
+      undefined,
+      undefined
+    ]);
+    await runtime.runPromise(service.getTraceFlags());
+    expect(queries.filter(value => value.soql.includes('FROM User')).map(value => value.soql)).toEqual([
+      "SELECT Id, Name FROM User WHERE Id IN ('005000000000001','005000000000002')",
+      "SELECT Id, Name FROM User WHERE Id IN ('005000000000002')"
+    ]);
+    expect(queries.filter(value => value.soql.includes('FROM ApexClass'))).toHaveLength(1);
+    expect(queries.filter(value => value.soql.includes('999000000000001'))).toHaveLength(0);
+    expect(queries.find(value => value.soql.includes('FROM User'))?.tooling).toBe(false);
+  } finally {
+    await runtime.dispose();
+  }
+});
+it('invalidates names for org-ID changes, not alias-only changes, and closes owned state', async () => {
+  rows = [row()];
+  nameRows = [{ Id: '005000000000001', Name: 'Alice' }];
+  const { runtime, service, ref } = await fixture();
+  try {
+    await runtime.runPromise(service.getTraceFlags());
+    await runtime.runPromise(SubscriptionRef.set(ref, { userId: '005000000000001', alias: 'new alias' }));
+    await setImmediate();
+    await runtime.runPromise(service.getTraceFlags());
+    expect(queries.filter(value => value.soql.includes('FROM User'))).toHaveLength(1);
+    await runtime.runPromise(SubscriptionRef.set(ref, { userId: '005000000000001' }));
+    // Changing to a canonical org identity must invalidate the warmed cache.
+    await runtime.runPromise(
+      SubscriptionRef.set(ref, { orgId: Schema.decodeUnknownSync(OrgId)('00D000000000001'), userId: '005000000000001' })
     );
-
-    expect(id).toBe('7dl000000000002');
-    expect(createSpy).toHaveBeenCalledWith(
+    await setImmediate();
+    await runtime.runPromise(service.getTraceFlags());
+    expect(queries.filter(value => value.soql.includes('FROM User'))).toHaveLength(2);
+    await runtime.dispose();
+    expect(await Effect.runPromise(PubSub.isShutdown(service.traceFlagsChanged))).toBe(true);
+  } finally {
+    await runtime.dispose();
+  }
+});
+it('uses the latest user ID and returns a typed missing-user error', async () => {
+  const { runtime, service, ref } = await fixture();
+  try {
+    expect(await runtime.runPromise(service.getUserId())).toBe('005000000000001');
+    await runtime.runPromise(SubscriptionRef.set(ref, {}));
+    expect(await runtime.runPromise(service.getUserId().pipe(Effect.flip))).toMatchObject({
+      _tag: 'UserIdNotFoundError'
+    });
+  } finally {
+    await runtime.dispose();
+  }
+});
+it('lists debug levels and finds the newest user/log-type trace flag', async () => {
+  rows = [row()];
+  debugRows = [{ Id: '7dl000000000001', DeveloperName: 'Level', MasterLabel: 'Label', Language: null }];
+  const { runtime, service } = await fixture();
+  try {
+    expect((await runtime.runPromise(service.getDebugLevels()))[0]?.developerName).toBe('Level');
+    expect(Option.isSome(await runtime.runPromise(service.getTraceFlagForUser('005000000000001', 'USER_DEBUG')))).toBe(
+      true
+    );
+    expect(queries.at(-1)?.soql).toContain(
+      "WHERE LogType='USER_DEBUG' AND TracedEntityId='005000000000001' ORDER BY ExpirationDate DESC LIMIT 1"
+    );
+    rows = [];
+    expect(Option.isNone(await runtime.runPromise(service.getTraceFlagForUser('005000000000001')))).toBe(true);
+  } finally {
+    await runtime.dispose();
+  }
+});
+it('creates replay debug levels on demand and reuses a returned ID', async () => {
+  const { runtime, service } = await fixture();
+  try {
+    expect(await runtime.runPromise(service.getOrCreateDebugLevel())).toBe('7dl000000000002');
+    expect(toolingCreate).toHaveBeenCalledWith(
       'DebugLevel',
-      expect.objectContaining({ DeveloperName: 'ReplayDebuggerLevels' })
+      expect.objectContaining({
+        DeveloperName: 'ReplayDebuggerLevels',
+        MasterLabel: 'ReplayDebuggerLevels',
+        ApexCode: 'FINEST',
+        Visualforce: 'FINER',
+        ApexProfiling: 'NONE'
+      })
     );
-  });
+    debugRows = [{ Id: '7dl000000000001' }];
+    expect(await runtime.runPromise(service.getOrCreateDebugLevel())).toBe('7dl000000000001');
+    expect(toolingCreate).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.dispose();
+  }
+});
+it('preserves create duration/log type and updates DebugLevel before TraceFlag', async () => {
+  const { runtime, service } = await fixture();
+  try {
+    expect(
+      await runtime.runPromise(
+        service.createTraceFlag('01p000000000001', '7dl000000000001', Duration.hours(1), 'CLASS_TRACING')
+      )
+    ).toBe('7tf000000000002');
+    expect(toolingCreate).toHaveBeenCalledWith('TraceFlag', {
+      TracedEntityId: '01p000000000001',
+      DebugLevelId: '7dl000000000001',
+      LogType: 'CLASS_TRACING',
+      StartDate: new Date(NOW).toISOString(),
+      ExpirationDate: new Date(NOW + 3_600_000).toISOString()
+    });
+    await runtime.runPromise(
+      service.updateTraceFlag('7tf000000000001', {
+        debugLevelId: '7dl000000000001',
+        expirationDate: new Date(NOW + 1000)
+      })
+    );
+    expect(toolingUpdate.mock.calls).toEqual([
+      ['DebugLevel', { Id: '7dl000000000001', ApexCode: 'FINEST', Visualforce: 'FINER' }],
+      [
+        'TraceFlag',
+        {
+          Id: '7tf000000000001',
+          StartDate: new Date(NOW).toISOString(),
+          ExpirationDate: new Date(NOW + 1000).toISOString()
+        }
+      ]
+    ]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+it.each(['none', 'expired', 'valid', 'extend', 'change-level'] as const)(
+  'ensures a %s trace flag without unnecessary mutations',
+  async state => {
+    rows =
+      state === 'none'
+        ? []
+        : [
+            {
+              ...row(),
+              ExpirationDate: new Date(
+                state === 'expired' ? NOW - 1 : state === 'extend' ? NOW + 1 : NOW + 3_600_000
+              ).toISOString(),
+              DebugLevelId: state === 'change-level' ? '7dl000000000002' : '7dl000000000001'
+            }
+          ];
+    const { runtime, service } = await fixture();
+    try {
+      const result = await runtime.runPromise(
+        service.ensureTraceFlag('005000000000001', Duration.minutes(30), 'DEVELOPER_LOG', '7dl000000000001')
+      );
+      expect(result).toEqual({
+        created: state === 'none' || state === 'expired',
+        traceFlagId: state === 'none' || state === 'expired' ? '7tf000000000002' : row().Id
+      });
+      expect(toolingCreate).toHaveBeenCalledTimes(state === 'none' || state === 'expired' ? 1 : 0);
+      expect(toolingDelete).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
+      expect(toolingUpdate).toHaveBeenCalledTimes(state === 'extend' || state === 'change-level' ? 1 : 0);
+      if (state === 'none' || state === 'expired')
+        expect(toolingCreate).toHaveBeenCalledWith(
+          'TraceFlag',
+          expect.objectContaining({
+            TracedEntityId: '005000000000001',
+            DebugLevelId: '7dl000000000001',
+            LogType: 'DEVELOPER_LOG',
+            ExpirationDate: new Date(NOW + 1_800_000).toISOString()
+          })
+        );
+      if (state === 'expired') expect(toolingDelete).toHaveBeenCalledWith('TraceFlag', row().Id);
+      if (state === 'extend')
+        expect(toolingUpdate).toHaveBeenCalledWith('TraceFlag', {
+          Id: row().Id,
+          StartDate: new Date(NOW).toISOString(),
+          ExpirationDate: new Date(NOW + 1_800_000).toISOString()
+        });
+      if (state === 'change-level')
+        expect(toolingUpdate).toHaveBeenCalledWith('TraceFlag', { Id: row().Id, DebugLevelId: '7dl000000000001' });
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);
+it('keeps successful writes successful when optional refresh fails, but preserves write errors', async () => {
+  queryFailure = new Error('query unavailable');
+  const { runtime, service } = await fixture();
+  try {
+    await runtime.runPromise(service.deleteTraceFlag('7tf000000000001'));
+    const cause = new Error('delete failed');
+    toolingDelete.mockRejectedValueOnce(cause);
+    expect(await runtime.runPromise(service.deleteTraceFlag('7tf000000000001').pipe(Effect.flip))).toMatchObject({
+      _tag: 'TraceFlagUpdateError',
+      message: 'Failed to delete trace flag: delete failed',
+      cause: { _tag: 'ApexOperationError', cause: cause.message }
+    });
+    toolingCreate.mockResolvedValueOnce({ success: false, errors: [{ message: 'create rejected' }] });
+    expect(
+      await runtime.runPromise(service.createTraceFlag('005000000000001', '7dl000000000001').pipe(Effect.flip))
+    ).toMatchObject({
+      _tag: 'TraceFlagCreateError',
+      message: 'Failed to create trace flag: Tooling createTraceFlag returned errors: [object Object]'
+    });
+  } finally {
+    await runtime.dispose();
+  }
 });
 
-type CreateSpy = VitestMock<
-  (type: string, record: unknown) => Promise<{ success: boolean; id?: string; errors: unknown[] }>
->;
-type DeleteSpy = VitestMock<(type: string, id: string) => Promise<{ success: boolean; id: string; errors: unknown[] }>>;
+it('publishes refreshed flags, publishes [] for typed read failures, and propagates defects without publishing', async () => {
+  const { runtime, service } = await fixture();
+  const defect = new Error('query defect');
+  try {
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(service.traceFlagsChanged);
+        rows = [row('7tf000000000001', null)];
+        yield* service.deleteDebugLevel('7dl000000000001');
+        expect((yield* PubSub.take(subscription)).map(flag => flag.id)).toEqual(['7tf000000000001']);
+        queryFailure = new Error('optional refresh failed');
+        yield* service.deleteTraceFlag('7tf000000000001');
+        expect(yield* PubSub.take(subscription)).toEqual([]);
+        queryFailure = undefined;
+        queryDefect = defect;
+        rows = [row()];
+        const exit = yield* service.deleteTraceFlag('7tf000000000001').pipe(Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit))
+          expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
+        expect(yield* PubSub.takeUpTo(subscription, 1)).toEqual([]);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-const buildToolingMutationLayer = (opts: {
-  create?: CreateSpy;
-  delete?: DeleteSpy;
-}): { layer: Layer.Layer<ConnectionService | QueryService>; createSpy: CreateSpy; deleteSpy: DeleteSpy } => {
-  const createSpy: CreateSpy =
-    opts.create ?? vi.fn(async (_type, _payload) => ({ success: true, id: '7dl000000000004', errors: [] }));
-  const deleteSpy: DeleteSpy = opts.delete ?? vi.fn(async (_type, id) => ({ success: true, id, errors: [] }));
-  const querySpy: QuerySpy = vi.fn(async () => ({ records: [], totalSize: 0 }));
-  const layer = withQueryService(
-    buildConnectionServiceLayer({ tooling: { create: createSpy, delete: deleteSpy } }),
-    querySpy,
-    querySpy
+it('retains typed wire/date failures and shared SDK error details', async () => {
+  const { runtime, service } = await fixture();
+  try {
+    rows = [{ ...row(), Id: 1 }];
+    expect(await runtime.runPromise(service.getTraceFlags().pipe(Effect.flip))).toMatchObject({
+      _tag: 'TraceFlagNotFoundError',
+      message: 'Invalid query response'
+    });
+    rows = [{ ...row(), TracedEntityId: null, ExpirationDate: 'invalid date' }];
+    expect(await runtime.runPromise(service.getTraceFlags().pipe(Effect.flip))).toMatchObject({
+      _tag: 'TraceFlagNotFoundError'
+    });
+    const cause = { code: 'DENIED' };
+    toolingCreate.mockRejectedValueOnce(cause);
+    const failure = await runtime.runPromise(
+      service.createTraceFlag('005000000000001', '7dl000000000001').pipe(Effect.flip)
+    );
+    expect(failure).toMatchObject({
+      _tag: 'TraceFlagCreateError',
+      message: 'Failed to create trace flag: [object Object]'
+    });
+    if (failure._tag === 'TraceFlagCreateError')
+      expect(failure.cause).toMatchObject({ _tag: 'ApexOperationError', cause: '[object Object]' });
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('sets TraceFlag StartDate after updating the DebugLevel', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<unknown>();
+  toolingUpdate.mockImplementationOnce(() => {
+    started.resolve();
+    return release.promise;
+  });
+  const { runtime, service } = await fixture();
+  try {
+    const updating = runtime.runPromise(
+      service.updateTraceFlag('7tf000000000001', { debugLevelId: '7dl000000000001' })
+    );
+    await started.promise;
+    await runtime.runPromise(TestClock.adjust(Duration.seconds(10)));
+    release.resolve({ success: true, id: '7dl000000000001', errors: [] });
+    await updating;
+    expect(toolingUpdate.mock.calls[1]).toEqual([
+      'TraceFlag',
+      { Id: '7tf000000000001', StartDate: new Date(NOW + 10_000).toISOString() }
+    ]);
+  } finally {
+    release.resolve({ success: true, id: '7dl000000000001', errors: [] });
+    await runtime.dispose();
+  }
+});
+
+it.each([
+  { entityId: '005000000000001', logType: 'DEVELOPER_LOG' },
+  { entityId: '005000000000001', logType: 'USER_DEBUG' },
+  { entityId: '01p000000000001', logType: 'CLASS_TRACING' },
+  { entityId: '01q000000000001', logType: 'CLASS_TRACING' }
+] as const)('creates and finds a $logType flag for $entityId through Apex', async ({ entityId, logType }) => {
+  rows = [row()];
+  const { runtime, service } = await fixture();
+  try {
+    expect(
+      await runtime.runPromise(service.createTraceFlag(entityId, '7dl000000000001', Duration.minutes(15), logType))
+    ).toBe('7tf000000000002');
+    expect(
+      Option.getOrUndefined(await runtime.runPromise(service.getTraceFlagForUser(entityId, logType)))
+    ).toMatchObject({
+      id: row().Id,
+      logType
+    });
+    expect(toolingCreate).toHaveBeenCalledWith(
+      'TraceFlag',
+      expect.objectContaining({
+        TracedEntityId: entityId,
+        LogType: logType,
+        ExpirationDate: new Date(NOW + 900_000).toISOString()
+      })
+    );
+    expect(toolingQuery).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `LogType='${logType}' AND TracedEntityId='${entityId}' ORDER BY ExpirationDate DESC LIMIT 1`
+      )
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('follows Tooling continuation URLs and retains all DebugLevel categories', async () => {
+  const categories = {
+    ApexCode: 'FINEST',
+    ApexProfiling: 'FINE',
+    Callout: 'DEBUG',
+    Database: 'INFO',
+    Nba: 'WARN',
+    System: 'ERROR',
+    Validation: 'FINER',
+    Visualforce: 'FINER',
+    Wave: 'NONE',
+    Workflow: 'FINEST'
+  } as const;
+  const payload = { DeveloperName: 'Custom', MasterLabel: 'Custom label', ...categories };
+  const record = { ...payload, Id: '7dl000000000001', Language: null };
+  toolingQuery.mockResolvedValueOnce({
+    totalSize: 2,
+    done: false,
+    nextRecordsUrl: '/debug-levels/next',
+    records: [record]
+  });
+  toolingQueryMore.mockResolvedValueOnce({ totalSize: 2, done: true, records: [{ ...record, Id: '7dl000000000002' }] });
+  const { runtime, service } = await fixture();
+  try {
+    await runtime.runPromise(service.createDebugLevel(payload));
+    const levels = await runtime.runPromise(service.getDebugLevels());
+    expect(toolingCreate).toHaveBeenCalledWith('DebugLevel', payload);
+    expect(toolingQueryMore).toHaveBeenCalledWith('/debug-levels/next');
+    expect(levels).toHaveLength(2);
+    expect(levels[0]).toEqual({
+      id: record.Id,
+      developerName: payload.DeveloperName,
+      masterLabel: payload.MasterLabel,
+      language: null,
+      apexCode: 'FINEST',
+      apexProfiling: 'FINE',
+      callout: 'DEBUG',
+      database: 'INFO',
+      nba: 'WARN',
+      system: 'ERROR',
+      validation: 'FINER',
+      visualforce: 'FINER',
+      wave: 'NONE',
+      workflow: 'FINEST'
+    });
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(
+  (
+    [
+      { operation: 'createDebugLevel', tag: 'DebugLevelCreateError' },
+      { operation: 'deleteDebugLevel', tag: 'DebugLevelDeleteError' },
+      { operation: 'updateDebugLevel', tag: 'TraceFlagUpdateError' },
+      { operation: 'createTraceFlag', tag: 'TraceFlagCreateError' },
+      { operation: 'updateTraceFlag', tag: 'TraceFlagUpdateError' },
+      { operation: 'deleteTraceFlag', tag: 'TraceFlagUpdateError' },
+      { operation: 'changeTraceFlagDebugLevel', tag: 'TraceFlagUpdateError' }
+    ] as const
+  ).flatMap(testCase =>
+    (['rejection', 'unsuccessful', 'malformed'] as const).map(failure => ({ ...testCase, failure }))
+  )
+)('maps $operation $failure writes to $tag without publication', async ({ operation, tag, failure }) => {
+  if (failure === 'rejection') {
+    toolingCreate.mockRejectedValue(new Error('write rejected'));
+    toolingUpdate.mockRejectedValue(new Error('write rejected'));
+    toolingDelete.mockRejectedValue(new Error('write rejected'));
+  } else {
+    const response =
+      failure === 'unsuccessful'
+        ? { success: false, errors: [{ message: 'write rejected' }] }
+        : { success: true, errors: [] };
+    toolingCreate.mockResolvedValue(response);
+    toolingUpdate.mockResolvedValue(response);
+    toolingDelete.mockResolvedValue(response);
+  }
+  const { runtime, service } = await fixture();
+  try {
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(service.traceFlagsChanged);
+        const writes = {
+          createDebugLevel: service.createDebugLevel({
+            DeveloperName: 'Custom',
+            MasterLabel: 'Custom',
+            ApexCode: 'FINEST',
+            Visualforce: 'FINER',
+            ApexProfiling: 'NONE',
+            Callout: 'NONE',
+            Database: 'NONE',
+            Nba: 'NONE',
+            System: 'NONE',
+            Validation: 'NONE',
+            Wave: 'NONE',
+            Workflow: 'NONE'
+          }),
+          deleteDebugLevel: service.deleteDebugLevel('7dl000000000001'),
+          updateDebugLevel: service.updateDebugLevel('7dl000000000001', { ApexCode: 'DEBUG' }),
+          createTraceFlag: service.createTraceFlag('005000000000001', '7dl000000000001'),
+          updateTraceFlag: service.updateTraceFlag('7tf000000000001'),
+          deleteTraceFlag: service.deleteTraceFlag('7tf000000000001'),
+          changeTraceFlagDebugLevel: service.changeTraceFlagDebugLevel('7tf000000000001', '7dl000000000001')
+        };
+        const error = yield* Effect.all([writes[operation]]).pipe(Effect.flip);
+        expect(error._tag).toBe(tag);
+        expect(error.message).toContain(
+          {
+            rejection: 'write rejected',
+            unsuccessful: 'returned errors',
+            malformed: 'Invalid Tooling mutation response'
+          }[failure]
+        );
+        expect(yield* PubSub.takeUpTo(subscription, 1)).toEqual([]);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('publishes a successful deletion even when expired-flag recreation fails', async () => {
+  toolingQuery.mockResolvedValueOnce({
+    totalSize: 1,
+    done: true,
+    records: [{ ...row(), ExpirationDate: new Date(NOW - 1).toISOString() }]
+  });
+  toolingCreate.mockRejectedValueOnce(new Error('create rejected'));
+  const { runtime, service } = await fixture();
+  try {
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(service.traceFlagsChanged);
+        const error = yield* service
+          .ensureTraceFlag('005000000000001', Duration.minutes(15), 'DEVELOPER_LOG', '7dl000000000001')
+          .pipe(Effect.flip);
+        expect(error._tag).toBe('TraceFlagCreateError');
+        expect(yield* PubSub.takeUpTo(subscription, 2)).toEqual([[]]);
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(['missing', 'valid', 'expired', 'exact-expiry'] as const)(
+  'cleans up only an expired trace flag: %s',
+  async state => {
+    rows =
+      state === 'missing'
+        ? []
+        : [
+            {
+              ...row(),
+              ExpirationDate: new Date(state === 'valid' ? NOW + 1 : state === 'expired' ? NOW - 1 : NOW).toISOString()
+            }
+          ];
+    const { runtime, service } = await fixture();
+    try {
+      expect(await runtime.runPromise(service.cleanupExpired())).toBe(state === 'expired');
+      expect(toolingDelete).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
+      if (state === 'expired') expect(toolingDelete).toHaveBeenCalledWith('TraceFlag', row().Id);
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);
+
+it('settles a native write before returning caller cancellation without refreshing', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<unknown>();
+  toolingUpdate.mockImplementationOnce(() => {
+    started.resolve();
+    return release.promise;
+  });
+  const { runtime, service } = await fixture();
+  const controller = new AbortController();
+  const running = Effect.runPromiseExit(service.changeTraceFlagDebugLevel('7tf000000000001', '7dl000000000001'), {
+    signal: controller.signal
+  });
+  await started.promise;
+  controller.abort();
+  try {
+    await setImmediate();
+    expect(toolingDelete).not.toHaveBeenCalled();
+  } finally {
+    release.resolve({ success: true, id: '7tf000000000001', errors: [] });
+    await running;
+    await runtime.dispose();
+  }
+  expect(Exit.isFailure(await running)).toBe(true);
+  expect(queries).toHaveLength(0);
+  expect(await Effect.runPromise(PubSub.isShutdown(service.traceFlagsChanged))).toBe(true);
+});
+
+it('interrupts a cancelled ensure query without starting a write', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<unknown>();
+  toolingQuery.mockImplementationOnce(() => {
+    started.resolve();
+    return release.promise;
+  });
+  const { runtime, service } = await fixture();
+  const controller = new AbortController();
+  const running = Effect.runPromiseExit(
+    service.ensureTraceFlag('005000000000001', Duration.minutes(30), 'DEVELOPER_LOG', '7dl000000000001'),
+    { signal: controller.signal }
   );
-  return { layer, createSpy, deleteSpy };
-};
-
-describe('TraceFlagService.createDebugLevel', () => {
-  beforeEach(async () => {
-    await Effect.runPromise(clearDefaultOrgRef());
-  });
-
-  it('returns the created id and forwards the payload to tooling.create', async () => {
-    const { layer, createSpy } = buildToolingMutationLayer({
-      create: vi.fn(async (_type, _payload) => ({ success: true, id: '7dl000000000005', errors: [] }))
-    });
-    const payload = {
-      DeveloperName: 'Custom',
-      MasterLabel: 'Custom',
-      ApexCode: 'FINEST' as const,
-      ApexProfiling: 'NONE' as const,
-      Callout: 'NONE' as const,
-      Database: 'NONE' as const,
-      Nba: 'NONE' as const,
-      System: 'NONE' as const,
-      Validation: 'NONE' as const,
-      Visualforce: 'NONE' as const,
-      Wave: 'NONE' as const,
-      Workflow: 'NONE' as const
-    };
-
-    const id = await runScoped(
-      Effect.gen(function* () {
-        const svc = yield* TraceFlagService;
-        return yield* svc.createDebugLevel(payload);
-      }),
-      layer
-    );
-
-    expect(id).toBe('7dl000000000005');
-    expect(createSpy).toHaveBeenCalledWith('DebugLevel', payload);
-  });
-
-  it('fails with DebugLevelCreateError when create returns no id', async () => {
-    const { layer } = buildToolingMutationLayer({
-      create: vi.fn(async (_type, _payload) => ({ success: true, errors: [] }))
-    });
-
-    const exit = await Effect.gen(function* () {
-      const svc = yield* TraceFlagService;
-      return yield* svc.createDebugLevel({
-        DeveloperName: 'X',
-        MasterLabel: 'X',
-        ApexCode: 'NONE',
-        ApexProfiling: 'NONE',
-        Callout: 'NONE',
-        Database: 'NONE',
-        Nba: 'NONE',
-        System: 'NONE',
-        Validation: 'NONE',
-        Visualforce: 'NONE',
-        Wave: 'NONE',
-        Workflow: 'NONE'
-      });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(layer),
-      Effect.provide(Layer.provide(TraceFlagService.DefaultWithoutDependencies, layer)),
-      Effect.runPromiseExit
-    );
-
-    expect(exit._tag).toBe('Failure');
-  });
-
-  it('fails with DebugLevelCreateError when tooling.create rejects', async () => {
-    const { layer } = buildToolingMutationLayer({
-      create: vi.fn(async (_type, _payload) => {
-        throw new Error('boom');
-      })
-    });
-
-    const exit = await Effect.gen(function* () {
-      const svc = yield* TraceFlagService;
-      return yield* svc.createDebugLevel({
-        DeveloperName: 'X',
-        MasterLabel: 'X',
-        ApexCode: 'NONE',
-        ApexProfiling: 'NONE',
-        Callout: 'NONE',
-        Database: 'NONE',
-        Nba: 'NONE',
-        System: 'NONE',
-        Validation: 'NONE',
-        Visualforce: 'NONE',
-        Wave: 'NONE',
-        Workflow: 'NONE'
-      });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(layer),
-      Effect.provide(Layer.provide(TraceFlagService.DefaultWithoutDependencies, layer)),
-      Effect.runPromiseExit
-    );
-
-    expect(exit._tag).toBe('Failure');
-  });
-});
-
-describe('TraceFlagService.deleteDebugLevel', () => {
-  beforeEach(async () => {
-    await Effect.runPromise(clearDefaultOrgRef());
-  });
-
-  it('forwards the id to tooling.delete', async () => {
-    const { layer, deleteSpy } = buildToolingMutationLayer({});
-
-    await runScoped(
-      Effect.gen(function* () {
-        const svc = yield* TraceFlagService;
-        yield* svc.deleteDebugLevel('7dl000000000006');
-      }),
-      layer
-    );
-
-    expect(deleteSpy).toHaveBeenCalledWith('DebugLevel', '7dl000000000006');
-  });
-
-  it('fails with DebugLevelDeleteError when tooling.delete rejects', async () => {
-    const { layer } = buildToolingMutationLayer({
-      delete: vi.fn(async (_type, _id) => {
-        throw new Error('nope');
-      })
-    });
-
-    const exit = await Effect.gen(function* () {
-      const svc = yield* TraceFlagService;
-      yield* svc.deleteDebugLevel('7dl000000000006');
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(layer),
-      Effect.provide(Layer.provide(TraceFlagService.DefaultWithoutDependencies, layer)),
-      Effect.runPromiseExit
-    );
-
-    expect(exit._tag).toBe('Failure');
-  });
+  try {
+    await started.promise;
+    controller.abort();
+    expect(Exit.isFailure(await running)).toBe(true);
+    expect(toolingCreate).not.toHaveBeenCalled();
+    expect(toolingUpdate).not.toHaveBeenCalled();
+    expect(toolingDelete).not.toHaveBeenCalled();
+  } finally {
+    release.resolve({ totalSize: 0, done: true, records: [] });
+    await runtime.dispose();
+  }
 });

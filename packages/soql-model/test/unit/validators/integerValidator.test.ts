@@ -7,22 +7,22 @@
 
 import { messages } from '../../../src/messages/i18n';
 import { SObjectFieldType } from '../../../src/model/model';
-import { IntegerValidator } from '../../../src/validators/integerValidator';
+import { getFieldInputValidator } from '../../../src/validators/validatorFactory';
 
-describe('IntegerValidator should', () => {
-  const validator = new IntegerValidator({ type: SObjectFieldType.Integer });
+describe.each([SObjectFieldType.Integer, SObjectFieldType.Long])('%s integer input', type => {
+  const validator = getFieldInputValidator({ type });
   const validResult = { isValid: true };
   const notValidResult = { isValid: false, message: messages.error_fieldInput_integer };
-  it('return valid result for signed integer input', () => {
-    expect(validator.validate(' -42')).toEqual(validResult);
-  });
-  it('return valid result for unsigned integer input', () => {
-    expect(validator.validate('42')).toEqual(validResult);
-  });
-  it('return not valid result for floating point input', () => {
-    expect(validator.validate('3.14')).toEqual(notValidResult);
-  });
-  it('return not valid result for non-numeric input', () => {
-    expect(validator.validate('NaN')).toEqual(notValidResult);
-  });
+  it.each([' -42', '42', '\t+42\n', '0', '-0', '00042', '9223372036854775807', '-9223372036854775808'])(
+    'accepts %p without numeric conversion',
+    input => {
+      expect(validator.validate(input)).toEqual(validResult);
+    }
+  );
+  it.each(['3.14', 'NaN', '', '   ', '+', '-', '42abc', '42.0', '1e3', '0x10', '4 2', '--42', 'Infinity'])(
+    'rejects %p with the localized message',
+    input => {
+      expect(validator.validate(input)).toEqual(notValidResult);
+    }
+  );
 });

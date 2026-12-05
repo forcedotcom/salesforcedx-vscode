@@ -21,7 +21,7 @@ import { OrgBrowserPage } from '../pages/orgBrowserPage';
 
 (isDesktop() ? desktopTest : desktopTest.skip.bind(desktopTest))(
   'Org Browser marks workspace presence unknown when an Apex source file is deleted',
-  async ({ page, workspaceDir }) => {
+  async ({ page, workspaceDir, recordFlow }) => {
     desktopTest.setTimeout(600_000);
     const classesDir = path.join(workspaceDir, 'force-app', 'main', 'default', 'classes');
     const sourcePath = path.join(classesDir, 'PropertyController.cls');
@@ -46,35 +46,37 @@ import { OrgBrowserPage } from '../pages/orgBrowserPage';
       await orgBrowserPage.openOrgBrowser();
     });
 
-    await desktopTest.step('confirm local presence, delete source, and report the failed scan', async () => {
-      await orgBrowserPage.findMetadataType('ApexClass');
-      await orgBrowserPage.expandFolder('ApexClass');
-      const item = await orgBrowserPage.getMetadataItem('ApexClass', 'PropertyController');
-      const indicator = item.locator('div.custom-view-tree-node-item-icon');
-      await expect(item, 'PropertyController should load before its source is deleted').toBeVisible();
-      await expect(indicator, 'The source file is present').toContainClass('codicon-pass-filled');
+    await recordFlow('delete-source', async () => {
+      await desktopTest.step('confirm local presence, delete source, and report the failed scan', async () => {
+        await orgBrowserPage.findMetadataType('ApexClass');
+        await orgBrowserPage.expandFolder('ApexClass');
+        const item = await orgBrowserPage.getMetadataItem('ApexClass', 'PropertyController');
+        const indicator = item.locator('div.custom-view-tree-node-item-icon');
+        await expect(item, 'PropertyController should load before its source is deleted').toBeVisible();
+        await expect(indicator, 'The source file is present').toContainClass('codicon-pass-filled');
 
-      await fs.unlink(sourcePath);
-      await expect(fs.access(sourcePath)).rejects.toThrow();
-      const apexClass = await orgBrowserPage.findMetadataType('ApexClass');
-      await apexClass.hover();
-      await apexClass.getByRole('button', { name: 'Refresh Type' }).click();
+        await fs.unlink(sourcePath);
+        await expect(fs.access(sourcePath)).rejects.toThrow();
+        const apexClass = await orgBrowserPage.findMetadataType('ApexClass');
+        await apexClass.hover();
+        await apexClass.getByRole('button', { name: 'Refresh Type' }).click();
 
-      const notification = page
-        .locator(NOTIFICATION_LIST_ITEM)
-        .filter({
-          hasText:
-            /Could not check workspace presence for ApexClass: .*PropertyController\.cls-meta\.xml has no matching content file .*PropertyController\.cls/
-        })
-        .first();
-      await expect(notification).toBeVisible({ timeout: 30_000 });
-      await expect(notification).toContainText('PropertyController.cls-meta.xml');
-      await expect(notification).toContainText('PropertyController.cls');
-      await expect(notification.locator('.codicon-error')).toBeVisible();
-      await expect(item, 'The Org Browser component remains visible').toBeVisible();
-      await expect(indicator, 'Unknown workspace presence should use a question-mark icon').toContainClass(
-        'codicon-question'
-      );
+        const notification = page
+          .locator(NOTIFICATION_LIST_ITEM)
+          .filter({
+            hasText:
+              /Could not check workspace presence for ApexClass: .*PropertyController\.cls-meta\.xml has no matching content file .*PropertyController\.cls/
+          })
+          .first();
+        await expect(notification).toBeVisible({ timeout: 30_000 });
+        await expect(notification).toContainText('PropertyController.cls-meta.xml');
+        await expect(notification).toContainText('PropertyController.cls');
+        await expect(notification.locator('.codicon-error')).toBeVisible();
+        await expect(item, 'The Org Browser component remains visible').toBeVisible();
+        await expect(indicator, 'Unknown workspace presence should use a question-mark icon').toContainClass(
+          'codicon-question'
+        );
+      });
     });
   }
 );

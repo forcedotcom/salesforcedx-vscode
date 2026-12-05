@@ -113,6 +113,64 @@
       "problemMatcher": []
     },
     {
+      "label": "Package SOQL Lit Migration",
+      "command": "pnpm",
+      "type": "shell",
+      "args": ["--filter", "salesforcedx-vscode-soql", "run", "vscode:package:migration"],
+      "presentation": {
+        "focus": false,
+        "panel": "dedicated"
+      },
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
+      "label": "Install SOQL Lit Migration",
+      "command": "code",
+      "type": "shell",
+      "options": {
+        "env": {
+          "VSCODE_CLI": "1"
+        }
+      },
+      "args": [
+        "--install-extension",
+        "${workspaceFolder}/packages/salesforcedx-vscode-soql/salesforcedx-vscode-soql-lit-migration.vsix",
+        "--extensions-dir",
+        "${workspaceFolder}/.vscode/soql-lit-migration-extensions",
+        "--force"
+      ],
+      "presentation": {
+        "focus": false,
+        "panel": "dedicated"
+      },
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
+      "label": "Select SOQL Lit Migration Host Extensions",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/selectSoqlLitMigrationExtensions.mjs"],
+      "presentation": {
+        "reveal": "always",
+        "focus": false,
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Prepare SOQL Lit Migration",
+      "dependsOn": [
+        "Compile and Bundle",
+        "Package SOQL Lit Migration",
+        "Install SOQL Lit Migration",
+        "Select SOQL Lit Migration Host Extensions"
+      ],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
       "label": "Lint",
       "command": "pnpm",
       "type": "shell",

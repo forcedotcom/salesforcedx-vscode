@@ -9,7 +9,7 @@ import { defineConfig, devices } from '@playwright/test';
 import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 
-const isCI = Config.string('CI').pipe(Config.withDefault(''), Config.map(Boolean), Effect.runSync);
+const isCI = Config.String('CI').pipe(Config.withDefault(''), Config.map(Boolean), Effect.runSync);
 
 export default defineConfig({
   testDir: '.',

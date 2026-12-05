@@ -4,34 +4,22 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-/**
- * SOQL over `ConnectionService`. `records` is a lazy `Stream` that follows
- * `nextRecordsUrl`. Caps are `Stream.take` at the caller. Pass `orgId` to query a
- * specific org; otherwise the default org connection is used.
- */
-
+import { ConnectionService, QueryService, type QueryOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import { isUndefined } from 'effect/Predicate';
+import * as Layer from 'effect/Layer';
 import type * as Schema from 'effect/Schema';
-import { ConnectionService } from './connectionService';
-import { executeQuery, type QueryOptions } from './queryExecute';
+import { executeQuery } from './queryExecute.js';
 
-export class QueryService extends Effect.Service<QueryService>()('QueryService', {
-  accessors: true,
-  dependencies: [ConnectionService.Default],
-  effect: Effect.gen(function* () {
-    const connectionService = yield* ConnectionService;
-
-    const query = <A, I>(options: QueryOptions, recordSchema: Schema.Schema<A, I, never>) =>
-      (isUndefined(options.orgId)
-        ? connectionService.getConnection()
-        : connectionService.getConnectionForOrg(options.orgId)
-      ).pipe(
-        Effect.flatMap(connection => executeQuery(connection, options, recordSchema)),
-        Effect.withSpan('QueryService.query')
-      );
-
-    return { query };
+export const QueryServiceLayer = Layer.effect(
+  QueryService,
+  Effect.gen(function* () {
+    const connections = yield* ConnectionService;
+    const query = Effect.fn('QueryService.query')(
+      <S extends Schema.ConstraintDecoder<unknown, never>>(options: QueryOptions, recordSchema: S) =>
+        (options.orgId ? connections.getConnectionForOrg(options.orgId) : connections.getConnection()).pipe(
+          Effect.flatMap(connection => executeQuery(connection, options, recordSchema))
+        )
+    );
+    return QueryService.of({ query });
   })
-}) {}
+);

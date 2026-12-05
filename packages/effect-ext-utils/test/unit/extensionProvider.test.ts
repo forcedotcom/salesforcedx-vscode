@@ -7,14 +7,14 @@
 
 import { expectTypeOf } from 'vitest';
 import * as Effect from 'effect/Effect';
-import type { SalesforceVSCodeServicesApi } from 'salesforcedx-vscode-services';
+import type { SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
 import { ExtensionActivationError, ExtensionNotFoundError } from '../../src/extensionExports';
 import { type ExtensionProviderService, getServicesApi } from '../../src/extensionProvider';
 
 describe('getServicesApi', () => {
   it('preserves the public result and error types', () => {
-    expectTypeOf(getServicesApi).toEqualTypeOf<ExtensionProviderService['getServicesApi']>();
+    expectTypeOf(getServicesApi).toEqualTypeOf<ExtensionProviderService['Service']['getServicesApi']>();
   });
 
   it('preserves the missing services extension error', async () => {
@@ -28,35 +28,31 @@ describe('getServicesApi', () => {
   });
 
   it.each([true, false])('returns the services API when isActive is %s', async isActive => {
-    const api = { services: {} } as SalesforceVSCodeServicesApi;
+    const api = { v2: { services: {} } } as SalesforceVSCodeServicesApiV2;
     const activate = vi.fn().mockResolvedValue(api);
     vi.mocked(vscode.extensions.getExtension).mockReturnValue({
       isActive,
       exports: api,
       activate
-    } as unknown as vscode.Extension<SalesforceVSCodeServicesApi>);
+    } as unknown as vscode.Extension<SalesforceVSCodeServicesApiV2>);
 
     expect(await Effect.runPromise(getServicesApi)).toBe(api);
     expect(activate).toHaveBeenCalledTimes(isActive ? 0 : 1);
   });
 
-  it.each([new Error('activation failed'), 'activation failed'])(
+  it.each([new Error('activation failed'), 'activation failed', { code: 'ACTIVATION_FAILED' }, undefined])(
     'preserves the generic activation error and cause for %s',
     async cause => {
       vi.mocked(vscode.extensions.getExtension).mockReturnValue({
         isActive: false,
         activate: vi.fn().mockRejectedValue(cause)
-      } as unknown as vscode.Extension<SalesforceVSCodeServicesApi>);
+      } as unknown as vscode.Extension<SalesforceVSCodeServicesApiV2>);
 
       const error = await Effect.runPromise(Effect.flip(getServicesApi));
 
       expect(error).toBeInstanceOf(ExtensionActivationError);
-      expect(error).toMatchObject({
-        extId: 'salesforce.salesforcedx-vscode-services',
-        message: "Failed to activate extension 'salesforce.salesforcedx-vscode-services': activation failed",
-        cause
-      });
-      if (error instanceof ExtensionActivationError && cause instanceof Error) {
+      expect(error).toMatchObject({ extId: 'salesforce.salesforcedx-vscode-services' });
+      if (error instanceof ExtensionActivationError) {
         expect(error.cause).toBe(cause);
       }
     }

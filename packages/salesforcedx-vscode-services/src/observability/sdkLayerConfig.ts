@@ -4,33 +4,13 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import type { SdkLayerConfig } from '@salesforce/vscode-services/v2';
 import * as Config from 'effect/Config';
+import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Effect from 'effect/Effect';
 import type * as vscode from 'vscode';
 import { type ExtensionContext, ExtensionMode } from 'vscode';
 import { DEFAULT_AI_CONNECTION_STRING } from './appInsights';
-
-export type SdkLayerConfig = {
-  extensionName: string;
-  extensionVersion: string;
-  o11yEndpoint?: string;
-  productFeatureId?: string;
-  enableCustomEventsFromSpans?: boolean;
-  /**
-   * Full Azure Monitor connection string for the OTEL path.
-   * Expected format: "InstrumentationKey=...;IngestionEndpoint=..."
-   * Resolved from packageJSON: otelConnectionString preferred over aiKey (normalized),
-   * falling back to DEFAULT_AI_CONNECTION_STRING.
-   */
-  connectionString?: string;
-  /**
-   * Dev/test only: local HTTP endpoint to divert App Insights envelopes to instead of Azure.
-   * When set, NodeSdkLayerFor uses LocalDivertTraceExporter to POST envelopes here over plain HTTP.
-   * The connection string is left pristine (the Azure SDK force-upgrades http→https, so the
-   * endpoint cannot be carried inside it). Undefined in production = normal Azure export.
-   */
-  localIngestionEndpoint?: string;
-};
 
 /**
  * Resolves the OTEL connection string from packageJSON with precedence:
@@ -71,7 +51,11 @@ const isLoopbackHttpEndpoint = (endpoint: string | undefined): endpoint is strin
  * Node-only: the web exporter targets a hard-coded connection string and cannot be diverted.
  */
 const resolveLocalIngestionEndpoint = (isDevOrTest: boolean): string | undefined => {
-  const configured = Config.string('SF_OTEL_INGESTION_ENDPOINT').pipe(Config.withDefault(''), Effect.runSync);
+  const configured = Config.String('SF_OTEL_INGESTION_ENDPOINT').pipe(
+    Config.withDefault(''),
+    Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv()),
+    Effect.runSync
+  );
   return isDevOrTest ? (isLoopbackHttpEndpoint(configured) ? configured : DEFAULT_LOCAL_INGESTION_ENDPOINT) : undefined;
 };
 
@@ -90,7 +74,11 @@ export const getSdkLayerConfigFromPackageJSON = (
   isDevOrTest = false
 ): SdkLayerConfig => {
   const o11yEndpoint = isDevOrTest
-    ? Config.string('O11Y_ENDPOINT').pipe(Config.withDefault(''), Effect.runSync)
+    ? Config.String('O11Y_ENDPOINT').pipe(
+        Config.withDefault(''),
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv()),
+        Effect.runSync
+      )
     : undefined;
   return {
     extensionName: packageJSON.name,

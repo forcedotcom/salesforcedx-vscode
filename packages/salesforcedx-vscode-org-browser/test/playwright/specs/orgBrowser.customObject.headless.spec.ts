@@ -6,7 +6,7 @@
  */
 import { test } from '../fixtures';
 import { expect } from '@playwright/test';
-import { OrgBrowserPage } from '../pages/orgBrowserPage';
+import { clickRetrieveButton, OrgBrowserPage } from '../pages/orgBrowserPage';
 import {
   closeWelcomeTabs,
   createDreamhouseOrg,
@@ -28,62 +28,67 @@ test.beforeEach(async ({ page }) => {
   await ensureSecondarySideBarHidden(page);
 });
 
-test('Org Browser - CustomObject retrieval: customobject headless: retrieve Broker__c', async ({ page }) => {
+test('Org Browser - CustomObject retrieval: customobject headless: retrieve Broker__c', async ({
+  page,
+  recordFlow
+}) => {
   const orgBrowserPage = new OrgBrowserPage(page);
 
-  await test.step('open Org Browser', async () => {
-    await orgBrowserPage.openOrgBrowser();
-  });
+  await recordFlow('retrieve-object', async () => {
+    await test.step('open Org Browser', async () => {
+      await orgBrowserPage.openOrgBrowser();
+    });
 
-  await test.step('find CustomObject type', async () => {
-    const locator = await orgBrowserPage.findMetadataType('CustomObject');
-    await locator.hover();
-    // Expected structure: treeitem at level 1 with toolbar containing both Refresh Type and Retrieve Metadata buttons
-    await expect(locator).toHaveRole('treeitem');
-    await expect(locator).toHaveAttribute('aria-level', '1');
-    await expect(locator.locator('[aria-label="Refresh Type"]')).toBeVisible();
-    await expect(locator.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
-  });
+    await test.step('find CustomObject type', async () => {
+      const locator = await orgBrowserPage.findMetadataType('CustomObject');
+      await locator.hover();
+      // Expected structure: treeitem at level 1 with toolbar containing both Refresh Type and Retrieve Metadata buttons
+      await expect(locator).toHaveRole('treeitem');
+      await expect(locator).toHaveAttribute('aria-level', '1');
+      await expect(locator.locator('[aria-label="Refresh Type"]')).toBeVisible();
+      await expect(locator.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
+    });
 
-  const brokerItem = await test.step('expand CustomObject and locate Broker__c', async () => {
-    await orgBrowserPage.expandFolder('CustomObject');
-    const item = await orgBrowserPage.getMetadataItem('CustomObject', 'Broker__c');
-    await item.hover();
-    // Wait for toolbar buttons to appear before taking snapshot
-    await expect(
-      item.locator('.action-label[aria-label="Retrieve Metadata"]').first(),
-      'Retrieve button should be visible'
-    ).toBeVisible({ timeout: 3000 });
-    // Expected structure: treeitem at level 2 with accessible name containing "Broker__c",
-    // toolbar containing both Refresh Type and Retrieve Metadata buttons
-    await expect(item).toHaveRole('treeitem');
-    await expect(item).toHaveAttribute('aria-level', '2');
-    await expect(item).toHaveAccessibleName(/Broker__c/);
-    await expect(item.locator('[aria-label="Refresh Type"]')).toBeVisible();
-    await expect(item.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
-    return item;
-  });
+    const brokerItem = await test.step('expand CustomObject and locate Broker__c', async () => {
+      await orgBrowserPage.expandFolder('CustomObject');
+      const item = await orgBrowserPage.getMetadataItem('CustomObject', 'Broker__c');
+      await item.hover();
+      // Wait for toolbar buttons before checking the item structure
+      await expect(
+        item.locator('.action-label[aria-label="Retrieve Metadata"]').first(),
+        'Retrieve button should be visible'
+      ).toBeVisible({ timeout: 3000 });
+      // Expected structure: treeitem at level 2 with accessible name containing "Broker__c",
+      // toolbar containing both Refresh Type and Retrieve Metadata buttons
+      await expect(item).toHaveRole('treeitem');
+      await expect(item).toHaveAttribute('aria-level', '2');
+      await expect(item).toHaveAccessibleName(/Broker__c/);
+      await expect(item.locator('[aria-label="Refresh Type"]')).toBeVisible();
+      await expect(item.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
+      return item;
+    });
 
-  await test.step('trigger retrieval and observe progress', async () => {
-    const clicked = await retrieveAndHandleOverwrite(
-      page,
-      () => orgBrowserPage.clickRetrieveButton(brokerItem),
-      /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomObject\s*\?/i,
-      RETRIEVE_TIMEOUT_MS
-    );
-    expect(clicked).toBe(true);
-  });
+    await test.step('trigger retrieval and observe progress', async () => {
+      const clicked = await retrieveAndHandleOverwrite(
+        page,
+        () => clickRetrieveButton(brokerItem),
+        /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomObject\s*\?/i,
+        RETRIEVE_TIMEOUT_MS
+      );
+      expect(clicked).toBe(true);
+    });
 
-  await test.step('wait for editor file to open (completion signal)', async () => {
-    await orgBrowserPage.waitForFileToOpenInEditor(RETRIEVE_TIMEOUT_MS);
-  });
+    await test.step('wait for editor file to open (completion signal)', async () => {
+      await orgBrowserPage.waitForFileToOpenInEditor(RETRIEVE_TIMEOUT_MS);
+    });
 
-  await test.step('override confirmation for Broker__c', async () => {
-    await overwriteAndWaitForCompletion(
-      page,
-      () => orgBrowserPage.clickRetrieveButton(brokerItem),
-      /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomObject\s*\?/i,
-      RETRIEVE_TIMEOUT_MS
-    );
+    await test.step('override confirmation for Broker__c', async () => {
+      await overwriteAndWaitForCompletion(
+        page,
+        () => clickRetrieveButton(brokerItem),
+        /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomObject\s*\?/i,
+        RETRIEVE_TIMEOUT_MS
+      );
+    });
   });
 });

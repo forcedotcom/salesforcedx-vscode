@@ -13,14 +13,14 @@ import * as Schema from 'effect/Schema';
 
 await Effect.gen(function* () {
   const { mode, username, orgId, userId, instanceUrl } = yield* Config.all({
-    mode: Config.literal('save', 'verify')('SF_PROJECT_ACTIVATION_AUTH_MODE'),
-    username: Config.string('SF_PROJECT_ACTIVATION_USERNAME'),
-    orgId: Config.string('SF_PROJECT_ACTIVATION_ORG_ID'),
-    userId: Config.string('SF_PROJECT_ACTIVATION_USER_ID'),
-    instanceUrl: Config.string('SF_PROJECT_ACTIVATION_INSTANCE_URL')
+    mode: Config.Literals(['save', 'verify'], 'SF_PROJECT_ACTIVATION_AUTH_MODE'),
+    username: Config.String('SF_PROJECT_ACTIVATION_USERNAME'),
+    orgId: Config.String('SF_PROJECT_ACTIVATION_ORG_ID'),
+    userId: Config.String('SF_PROJECT_ACTIVATION_USER_ID'),
+    instanceUrl: Config.String('SF_PROJECT_ACTIVATION_INSTANCE_URL')
   });
   if (mode === 'save') {
-    const accessToken = Redacted.value(yield* Config.redacted('SF_ACCESS_TOKEN'));
+    const accessToken = Redacted.value(yield* Config.Redacted('SF_ACCESS_TOKEN'));
     yield* Effect.promise(() =>
       AuthInfo.create({
         username,
@@ -35,7 +35,7 @@ await Effect.gen(function* () {
     Effect.flatMap(authInfo => Effect.promise(() => Connection.create({ authInfo }))),
     Effect.flatMap(connection => Effect.promise(() => connection.identity()))
   );
-  yield* Schema.decodeUnknown(
+  yield* Schema.decodeUnknownEffect(
     Schema.Struct({ organization_id: Schema.Literal(orgId), username: Schema.Literal(username) })
   )(identity);
 }).pipe(Effect.runPromise);

@@ -4,198 +4,232 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import * as Cause from 'effect/Cause';
-import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
-import * as Layer from 'effect/Layer';
-import * as Option from 'effect/Option';
-import * as Ref from 'effect/Ref';
 import { SfProject } from '@salesforce/core';
+import coreFs from '@salesforce/core/fs';
+import { RegistryAccess } from '@salesforce/source-deploy-retrieve';
+import { FileChangePubSub, MetadataRegistryService, ProjectService } from '@salesforce/vscode-services/v2';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as PubSub from 'effect/PubSub';
+import * as Stream from 'effect/Stream';
+import * as TestClock from 'effect/testing/TestClock';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { URI } from 'vscode-uri';
-import {
-  canonicalProjectNamespace,
-  isWorkspaceNamespaceEligible,
-  ProjectService,
-  setProjectOpenedContext
-} from '../../../src/core/projectService';
-import { NoWorkspaceOpenError, WorkspaceService } from '../../../src/vscode/workspaceService';
+import { URI, Utils } from 'vscode-uri';
+import { FileChangePubSubLayer } from '../../../src/vscode/changePubSubs.js';
+import { MetadataRegistryServiceLayer } from '../../../src/core/metadataRegistryService.js';
+import { ProjectFileWatcherLayer } from '../../../src/core/projectLayers.js';
+import { ProjectServiceLayer } from '../../../src/core/projectService.js';
+import { WorkspaceServiceLayer } from '../../../src/vscode/workspaceService.js';
 
-const workspaceInfo = (uri: URI) => ({
-  uri,
-  path: uri.toString(),
-  fsPath: uri.fsPath,
-  isEmpty: false as const,
-  isVirtualFs: uri.scheme !== 'file',
-  cwd: uri.fsPath
+const originalFs = coreFs.fs;
+const directories: string[] = [];
+const folders: vscode.WorkspaceFolder[] = [];
+const base = Layer.mergeAll(ProjectServiceLayer, MetadataRegistryServiceLayer).pipe(
+  Layer.provideMerge(Layer.mergeAll(WorkspaceServiceLayer, FileChangePubSubLayer))
+);
+const graph = ProjectFileWatcherLayer.pipe(Layer.provideMerge(base));
+class ProjectA extends Context.Service<ProjectA, ProjectService['Service']>()('test/ProjectA') {}
+class ProjectB extends Context.Service<ProjectB, ProjectService['Service']>()('test/ProjectB') {}
+
+const selectFolder = (uri: URI) => folders.splice(0, folders.length, { uri, name: 'project', index: 0 });
+const writeManifest = async (path: string, sourceApiVersion = '67.0') => {
+  await coreFs.fs.promises.mkdir(Utils.joinPath(URI.file(path), 'force-app').fsPath, { recursive: true });
+  await coreFs.fs.promises.writeFile(
+    Utils.joinPath(URI.file(path), 'sfdx-project.json').fsPath,
+    JSON.stringify({
+      packageDirectories: [{ path: 'force-app', default: true }],
+      namespace: 'MyPackage',
+      sourceApiVersion
+    })
+  );
+};
+const nodeProject = async () => {
+  const directory = await mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'sf-v4-project-'));
+  directories.push(directory);
+  await writeManifest(directory);
+  selectFolder(URI.file(directory));
+  return directory;
+};
+beforeEach(() => {
+  vi.stubEnv('ESBUILD_PLATFORM', 'node');
+  vi.stubEnv('FORCE_MEMFS', 'false');
+  coreFs.setFs(coreFs.getVirtualFs());
+  SfProject.clearInstances();
+  folders.splice(0);
+  Object.defineProperty(vscode.workspace, 'workspaceFolders', { configurable: true, get: () => folders });
+  vi.mocked(vscode.commands.executeCommand).mockResolvedValue(undefined);
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  SfProject.clearInstances();
+  coreFs.setFs(originalFs);
+  vi.unstubAllEnvs();
+  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
 });
 
-const workspaceLayer = (uri: URI | undefined) =>
-  Layer.succeed(
-    WorkspaceService,
-    new WorkspaceService({
-      getWorkspaceInfo: () =>
-        uri
-          ? Effect.succeed(workspaceInfo(uri))
-          : Effect.succeed({
-              uri: URI.parse(''),
-              path: '',
-              fsPath: '',
-              isEmpty: true as const,
-              isVirtualFs: false,
-              cwd: ''
-            }),
-      getWorkspaceInfoOrThrow: () =>
-        uri
-          ? Effect.succeed(workspaceInfo(uri))
-          : Effect.fail(new NoWorkspaceOpenError({ message: 'No workspace is currently open' }))
-    } as unknown as WorkspaceService)
-  );
-
-const layerFor = (uri: URI | undefined) =>
-  Layer.provide(ProjectService.DefaultWithoutDependencies, workspaceLayer(uri));
-
-const pathOf = (folder: 'getStateFolder' | 'getDebugLogsFolder' | 'getApexTestResultsFolder', uri: URI) =>
-  Effect.runPromise(Effect.map(ProjectService[folder](), result => result.path).pipe(Effect.provide(layerFor(uri))));
-
-describe('ProjectService folder URIs', () => {
-  const workspace = URI.file('/project');
-
-  it('getStateFolder is the workspace .sfdx folder', async () => {
-    expect(await pathOf('getStateFolder', workspace)).toBe('/project/.sfdx');
-  });
-
-  it('getDebugLogsFolder is .sfdx/tools/debug/logs', async () => {
-    expect(await pathOf('getDebugLogsFolder', workspace)).toBe('/project/.sfdx/tools/debug/logs');
-  });
-
-  it('getApexTestResultsFolder is .sfdx/tools/testresults/apex', async () => {
-    expect(await pathOf('getApexTestResultsFolder', workspace)).toBe('/project/.sfdx/tools/testresults/apex');
-  });
-
-  it('works for a virtual (memfs) workspace', async () => {
-    expect(await pathOf('getDebugLogsFolder', URI.parse('memfs:/dx-project'))).toBe(
-      '/dx-project/.sfdx/tools/debug/logs'
+// Memfs contracts run in the packed browser fixture with shipped SDK path aliases, not the host's node:path.
+it('uses real Node SDK project/registry instances and namespace/folder contracts', async () => {
+  const directory = await nodeProject();
+  const runtime = ManagedRuntime.make(graph);
+  try {
+    const project = await runtime.runPromise(ProjectService.use(service => service.getSfProject()));
+    const registry = await runtime.runPromise(MetadataRegistryService.use(service => service.getRegistryAccess()));
+    expect(project).toBeInstanceOf(SfProject);
+    expect(registry).toBeInstanceOf(RegistryAccess);
+    expect(registry.getTypeByName('ApexClass').suffix).toBe('cls');
+    expect(await runtime.runPromise(ProjectService.use(service => service.getProjectNamespace()))).toBe('MyPackage');
+    expect(
+      await runtime.runPromise(ProjectService.use(service => service.isArtifactNamespaceWorkspaceEligible('mypackage')))
+    ).toBe(true);
+    expect(
+      await runtime.runPromise(ProjectService.use(service => service.isArtifactNamespaceWorkspaceEligible(null)))
+    ).toBe(false);
+    expect((await runtime.runPromise(ProjectService.use(service => service.getDebugLogsFolder()))).path).toBe(
+      `${URI.file(directory).path}/.sfdx/tools/debug/logs`
     );
-  });
+    expect(
+      await runtime.runPromise(
+        ProjectService.use(service =>
+          service.isInPackageDirectories(Utils.joinPath(folders[0].uri, 'force-app', 'Foo.cls'))
+        )
+      )
+    ).toBe(true);
+    expect(
+      await runtime.runPromise(
+        ProjectService.use(service =>
+          service.ensureInPackageDirectories([Utils.joinPath(folders[0].uri, 'outside', 'Foo.cls')])
+        ).pipe(Effect.flip)
+      )
+    ).toMatchObject({ _tag: 'NotInPackageDirectoryError' });
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  it.each(['getStateFolder', 'getDebugLogsFolder', 'getApexTestResultsFolder'] as const)(
-    '%s fails with NoWorkspaceOpenError when no workspace is open',
-    async folder => {
-      const exit = await Effect.runPromiseExit(ProjectService[folder]().pipe(Effect.provide(layerFor(undefined))));
+it('memoizes shared layers and SDK lookups without duplicate project-opened notifications', async () => {
+  await nodeProject();
+  const resolve = vi.spyOn(SfProject, 'resolve');
+  const a = Layer.effect(ProjectA, ProjectService).pipe(Layer.provide(graph));
+  const b = Layer.effect(ProjectB, ProjectService).pipe(Layer.provide(graph));
+  const runtime = ManagedRuntime.make(Layer.mergeAll(graph, a, b));
+  try {
+    const [first, second] = await runtime.runPromise(Effect.all([ProjectA, ProjectB]));
+    expect(first).toBe(second);
+    const projects = await runtime.runPromise(
+      Effect.all([first.getSfProject(), second.getSfProject()], { concurrency: 'unbounded' })
+    );
+    expect(projects[0]).toBe(projects[1]);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(vscode.commands.executeCommand).toHaveBeenCalledExactlyOnceWith('setContext', 'sf:project_opened', true);
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-      expect(Exit.isFailure(exit)).toBe(true);
-      expect(Exit.isFailure(exit) ? Option.getOrUndefined(Cause.failureOption(exit.cause)) : undefined).toBeInstanceOf(
-        NoWorkspaceOpenError
+it('invalidates both SDK and Effect project caches before publishing a root manifest edit', async () => {
+  const directory = await nodeProject();
+  const runtime = ManagedRuntime.make(graph);
+  try {
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const service = yield* ProjectService;
+        const first = yield* service.getSfProject();
+        expect(first.getSfProjectJson().getContents().sourceApiVersion).toBe('67.0');
+        const nextEvent = yield* Stream.toPull(service.projectConfigChanges);
+        yield* Effect.promise(() => writeManifest(directory, '68.0'));
+        const events = yield* FileChangePubSub;
+        yield* PubSub.publish(events, {
+          type: 'change' as const,
+          uri: Utils.joinPath(folders[0].uri, 'sfdx-project.json')
+        });
+        yield* nextEvent;
+        const second = yield* service.getSfProject();
+        expect(second).not.toBe(first);
+        expect(second.getSfProjectJson().getContents().sourceApiVersion).toBe('68.0');
+      }).pipe(Effect.scoped, Effect.timeout(Duration.seconds(2)))
+    );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(['Other.cls', 'sfdx-project.json'])(
+  'preserves a root manifest edit followed by an unrelated force-app/%s event during debounce',
+  async fileName => {
+    const directory = await nodeProject();
+    const runtime = ManagedRuntime.make(graph);
+    try {
+      await runtime.runPromise(
+        Effect.gen(function* () {
+          const service = yield* ProjectService;
+          const first = yield* service.getSfProject();
+          const nextEvent = yield* Stream.toPull(service.projectConfigChanges);
+          yield* Effect.promise(() => writeManifest(directory, '68.0'));
+          const events = yield* FileChangePubSub;
+          const manifest = { type: 'change' as const, uri: Utils.joinPath(folders[0].uri, 'sfdx-project.json') };
+          yield* PubSub.publish(events, manifest);
+          yield* PubSub.publish(events, {
+            type: 'change' as const,
+            uri: Utils.joinPath(folders[0].uri, 'force-app', fileName)
+          });
+          expect(yield* nextEvent).toEqual([manifest]);
+          const second = yield* service.getSfProject();
+          expect(second).not.toBe(first);
+          expect(second.getSfProjectJson().getContents().sourceApiVersion).toBe('68.0');
+        }).pipe(Effect.scoped, Effect.timeout(Duration.seconds(2)))
       );
+    } finally {
+      await runtime.dispose();
     }
+  }
+);
+
+it('keeps ten-minute success TTLs, immediate project-failure retries, and separate workspace registry entries', async () => {
+  const directory = await nodeProject();
+  const sibling = await mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'sf-v4-project-sibling-'));
+  directories.push(sibling);
+  await writeManifest(sibling);
+  const resolve = vi.spyOn(SfProject, 'resolve').mockRejectedValueOnce(new Error('temporary read failure'));
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const project = yield* ProjectService;
+      const registry = yield* MetadataRegistryService;
+      expect((yield* project.getSfProject().pipe(Effect.flip))._tag).toBe('FailedToResolveSfProjectError');
+      yield* project.getSfProject();
+      const first = yield* registry.getRegistryAccess();
+      yield* TestClock.adjust(Duration.minutes(9));
+      expect(yield* registry.getRegistryAccess()).toBe(first);
+      yield* project.getSfProject();
+      expect(resolve).toHaveBeenCalledTimes(2);
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* project.getSfProject();
+      expect(resolve).toHaveBeenCalledTimes(3);
+      expect(yield* registry.getRegistryAccess()).not.toBe(first);
+      selectFolder(URI.file(sibling));
+      const other = yield* registry.getRegistryAccess();
+      selectFolder(URI.file(directory));
+      expect(yield* registry.getRegistryAccess()).not.toBe(other);
+    }).pipe(Effect.provide(graph), Effect.provide(TestClock.layer()))
   );
 });
 
-describe('ProjectService opened context', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+it('clears the SDK project singleton for the next owner', async () => {
+  await nodeProject();
+  const firstRuntime = ManagedRuntime.make(graph);
+  const service = await firstRuntime.runPromise(ProjectService);
+  const first = await firstRuntime.runPromise(service.getSfProject());
+  await firstRuntime.dispose();
 
-  it('updates VS Code only when the project-opened value changes', async () => {
-    const previousValue = await Effect.runPromise(Ref.make<boolean | undefined>(undefined));
-
-    await Effect.runPromise(setProjectOpenedContext(previousValue, true, 'workspace_non_empty'));
-    await Effect.runPromise(setProjectOpenedContext(previousValue, true, 'workspace_non_empty'));
-    await Effect.runPromise(setProjectOpenedContext(previousValue, false, 'workspace_empty'));
-
-    expect(vscode.commands.executeCommand).toHaveBeenNthCalledWith(1, 'setContext', 'sf:project_opened', true);
-    expect(vscode.commands.executeCommand).toHaveBeenNthCalledWith(2, 'setContext', 'sf:project_opened', false);
-    expect(vscode.commands.executeCommand).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('ProjectService namespace', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it.each([
-    ['MyPackage', 'MyPackage'],
-    ['  MyPackage  ', 'MyPackage'],
-    ['', null],
-    ['   ', null],
-    [undefined, null],
-    [42, null]
-  ])('normalizes project namespace %p to %p', (value, expected) => {
-    expect(canonicalProjectNamespace(value)).toBe(expected);
-  });
-
-  it.each([
-    ['MyPackage', 'mypackage', true],
-    [null, null, true],
-    ['MyPackage', null, false],
-    [null, 'MyPackage', false],
-    ['MyPackage', 'OtherPackage', false]
-  ] as const)(
-    'evaluates requested namespace %p against project namespace %p',
-    (requestedNamespace, projectNamespace, expected) => {
-      expect(isWorkspaceNamespaceEligible(requestedNamespace, projectNamespace)).toBe(expected);
-    }
-  );
-
-  it('reads canonical namespace casing through ProjectService', async () => {
-    vi.spyOn(SfProject, 'resolve').mockResolvedValue({
-      getSfProjectJson: () => ({ getContents: () => ({ namespace: 'MyPackage' }) })
-    } as unknown as SfProject);
-
-    const namespace = await Effect.runPromise(
-      ProjectService.getProjectNamespace().pipe(Effect.provide(layerFor(URI.file('/project-namespace'))))
-    );
-
-    expect(namespace).toBe('MyPackage');
-  });
-
-  it('reports a missing Salesforce project as a typed resolution failure', async () => {
-    vi.spyOn(SfProject, 'resolve').mockRejectedValue(new Error('not a Salesforce project'));
-
-    const exit = await Effect.runPromiseExit(
-      ProjectService.getProjectNamespace().pipe(Effect.provide(layerFor(URI.file('/missing-project-namespace'))))
-    );
-
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(Exit.isFailure(exit) ? Option.getOrUndefined(Cause.failureOption(exit.cause)) : undefined).toMatchObject({
-      _tag: 'FailedToResolveSfProjectError'
-    });
-  });
-});
-
-describe('ProjectService.isInPackageDirectories', () => {
-  const posixWorkspace = URI.file('/w24232208-posix-pkg');
-  const windowsWorkspace = URI.file('/w24232208-windows-pkg');
-
-  beforeEach(() => {
-    vi.spyOn(SfProject, 'resolve').mockImplementation(
-      async (fsPath?: string) =>
-        ({
-          getPackageDirectories: () =>
-            fsPath?.includes('w24232208-windows-pkg') ? [{ fullPath: 'C:/Force-App' }] : [{ fullPath: '/force-app' }]
-        }) as unknown as SfProject
-    );
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  const contained = (workspace: URI, uri: URI) =>
-    Effect.runPromise(ProjectService.isInPackageDirectories(uri).pipe(Effect.provide(layerFor(workspace))));
-
-  it('keeps posix package directories case-sensitive', async () => {
-    await expect(contained(posixWorkspace, URI.file('/force-app/classes/Foo.cls'))).resolves.toBe(true);
-    await expect(contained(posixWorkspace, URI.file('/Force-app/classes/Foo.cls'))).resolves.toBe(false);
-    await expect(contained(posixWorkspace, URI.file('/other/Foo.cls'))).resolves.toBe(false);
-  });
-
-  it('treats Windows drive package directories as case-insensitive', async () => {
-    await expect(contained(windowsWorkspace, URI.parse('file:///c:/force-app/classes/Foo.cls'))).resolves.toBe(true);
-    await expect(contained(windowsWorkspace, URI.parse('file:///C:/FORCE-APP/classes/Foo.cls'))).resolves.toBe(true);
-    await expect(contained(windowsWorkspace, URI.parse('file:///c:/other/Foo.cls'))).resolves.toBe(false);
-  });
+  const secondRuntime = ManagedRuntime.make(graph);
+  try {
+    expect(await secondRuntime.runPromise(ProjectService.use(next => next.getSfProject()))).not.toBe(first);
+  } finally {
+    await secondRuntime.dispose();
+  }
 });

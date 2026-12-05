@@ -1,0 +1,76 @@
+{
+  "name": "@salesforce/vscode-services-effect-v3",
+  "version": "68.19.2",
+  "description": "Native Effect 3 telemetry and type dependency boundary for the Salesforce VS Code services API",
+  "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/forcedotcom/salesforcedx-vscode",
+    "directory": "packages/vscode-services-effect-v3"
+  },
+  "type": "module",
+  "main": "out/sdkLayer.js",
+  "types": "out/sdkLayer.d.ts",
+  "exports": {
+    ".": {
+      "types": "./out/sdkLayer.d.ts",
+      "browser": "./out/sdkLayerWeb.js",
+      "default": "./out/sdkLayer.js"
+    }
+  },
+  "files": [
+    "out/**"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@effect/opentelemetry": "0.64.0",
+    "@effect/platform": "0.97.3",
+    "effect": "^3.22.4",
+    "@types/vscode": "^1.129.0"
+  },
+  "scripts": {
+    "compile": "wireit",
+    "lint": "wireit",
+    "check:effect-diagnostics": "wireit"
+  },
+  "wireit": {
+    "compile": {
+      "command": "tsc --pretty",
+      "files": [
+        "src/**/*.ts",
+        "tsconfig.json",
+        "package.json",
+        "../../tsconfig.common.json",
+        "../../pnpm-lock.yaml"
+      ],
+      "output": [
+        "out/**"
+      ]
+    },
+    "lint": {
+      "command": "eslint --color src package.json",
+      "dependencies": [
+        "../eslint-local-rules:compile"
+      ],
+      "files": [
+        "src/**/*.ts",
+        "package.json",
+        "../../eslint.config.mjs"
+      ],
+      "output": []
+    },
+    "check:effect-diagnostics": {
+      "command": "node ../../scripts/effect-diagnostics.mjs .",
+      "dependencies": [
+        "compile"
+      ],
+      "files": [
+        "../../config/effect-diagnostics.json",
+        "../../scripts/effect-diagnostics.mjs"
+      ],
+      "output": []
+    }
+  }
+}

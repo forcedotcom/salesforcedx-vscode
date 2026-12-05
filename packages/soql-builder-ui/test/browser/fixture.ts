@@ -35,7 +35,7 @@ export type SoqlBuilderBrowserHarness = {
   readonly mount: (overrides?: StateOverrides) => Promise<void>;
   readonly reconnect: () => Promise<void>;
   readonly recordedActions: () => Promise<readonly SoqlBuilderAction[]>;
-  readonly setDispatchLatency: (latency: Duration.DurationInput) => Promise<void>;
+  readonly setDispatchLatency: (latency: Duration.Input) => Promise<void>;
   readonly stats: () => Promise<FakeSoqlBuilderServiceStats>;
   readonly unmount: () => Promise<void>;
 };
@@ -77,7 +77,7 @@ const mergeState = (base: SoqlBuilderState, overrides: StateOverrides = {}): Soq
   query: { ...base.query, ...overrides.query }
 });
 
-const nextFrame = Effect.async<void>(resume => {
+const nextFrame = Effect.callback<void>(resume => {
   requestAnimationFrame(() => resume(Effect.void));
 });
 
@@ -165,6 +165,7 @@ window.soqlBuilderHarness = {
     element = document.createElement('soql-builder-app');
     element.labels = {
       allRows: 'Include deleted/archived records',
+      canSetDefaultOrg: true,
       clearAllFields: 'Clear All',
       count: 'COUNT()',
       fields: 'Fields',
@@ -177,7 +178,18 @@ window.soqlBuilderHarness = {
       noDefaultOrg: 'No default org',
       noResults: 'No results found.',
       query: 'Query preview',
-      selectAllFields: 'Select All'
+      queryPlan: 'Get Query Plan',
+      queryPlanRunning: 'Getting Plan...',
+      runQuery: 'Run Query',
+      runQueryRunning: 'Running...',
+      setDefaultOrg: 'Set a Default Org',
+      syntaxErrorEditInfo: 'Edit Query Anyway can rewrite invalid syntax.',
+      syntaxErrorTitle: "Your query contains syntax errors that SOQL Builder can't parse.",
+      selectAllFields: 'Select All',
+      unsupportedQueryEditInfo: 'Edit Query Anyway can rewrite unsupported syntax.',
+      unsupportedQueryRunInfo: 'Run Query can run unsupported syntax as is.',
+      unsupportedQueryTitle: "Your query contains statements that SOQL Builder doesn't currently support.",
+      editQueryAnyway: 'Edit Query Anyway'
     };
     application = new SoqlBuilderApplication(element, fake.layer);
     element.lifecycle = application;

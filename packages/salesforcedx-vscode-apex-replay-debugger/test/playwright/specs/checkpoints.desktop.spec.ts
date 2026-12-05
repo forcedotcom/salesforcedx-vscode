@@ -10,22 +10,22 @@ import {
   clearOutputChannel,
   continueDebugSession,
   countOutputChannelOptions,
-  createAndOpenApexScript,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   NOTIFICATION_LIST_ITEM,
+  openAnonymousApexScript,
   openFileByName,
   removeAllDebugLevels,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  startVideoRecording,
   stopDebugSession,
   validateNoCriticalErrors,
   waitForOutputChannelText,
@@ -58,7 +58,7 @@ test.afterEach(async ({ page }) => {
   }
 });
 
-test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump replay', async ({ page }) => {
+test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump replay', async ({ page }, testInfo) => {
   test.setTimeout(600_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -66,7 +66,6 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
   // Unique per-run name so the container's shared, persistent workbench never collides with a class
   // left by a prior run.
   const className = isContainer ? `AccountService_${Date.now().toString(36)}` : 'AccountService';
-  const runScript = isContainer ? `RunCheckpoint_${Date.now().toString(36)}` : 'RunCheckpoint';
 
   const accountServiceContent = [
     `public with sharing class ${className} {`,
@@ -95,133 +94,135 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
     );
     await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
-    await saveScreenshot(page, 'setup.class-deployed.png');
   });
 
-  await test.step('toggle a checkpoint at the `return newAcct;` line', async () => {
+  const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
+  await test.step('open the class and wait for indexing', async () => {
     await openFileByName(page, `${className}.cls`);
-
-    // Click directly on the `return newAcct;` line text — `sfToggleCheckpointCommand` reads
-    // `vscode.window.activeTextEditor.selection.start.line`, so the caret must sit on a valid
-    // Apex statement (not the closing `}` on line 10). Scope to this test's class editor (unique
-    // name in container mode, `AccountService` on desktop) so the click can't land in a different
-    // editor's view-lines.
-    const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
     // Update Checkpoints in Org's step 2 ("Retrieving source and line information") asks the Apex LS for
     // line info and only waits ~3s for it, so gate on the Apex language-status "Indexing complete"
     // button first — it renders only while an Apex editor is active (the .cls above is).
     await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
-    const returnLine = editor.locator('.view-line').filter({ hasText: 'return newAcct;' }).first();
-    await expect(returnLine).toBeVisible({ timeout: 15_000 });
-    await returnLine.click();
+  });
 
-    // preserveSelection so the palette opener doesn't click the workbench root and reset the caret.
-    await executeCommandWithCommandPalette(page, packageNls.sf_toggle_checkpoint as string, undefined, {
-      preserveSelection: true
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'checkpoint-replay', `retry-${testInfo.retry}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
+  try {
+    await test.step('toggle a checkpoint at the `return newAcct;` line', async () => {
+      // Click directly on the `return newAcct;` line text — `sfToggleCheckpointCommand` reads
+      // `vscode.window.activeTextEditor.selection.start.line`, so the caret must sit on a valid
+      // Apex statement (not the closing `}` on line 10). Scope to this test's class editor (unique
+      // name in container mode, `AccountService` on desktop) so the click can't land in a different
+      // editor's view-lines.
+      const returnLine = editor.locator('.view-line').filter({ hasText: 'return newAcct;' }).first();
+      await expect(returnLine).toBeVisible({ timeout: 15_000 });
+      await returnLine.click();
+
+      // preserveSelection so the palette opener doesn't click the workbench root and reset the caret.
+      await executeCommandWithCommandPalette(page, packageNls.sf_toggle_checkpoint as string, undefined, {
+        preserveSelection: true
+      });
+
+      const checkpointGlyph = page.locator('div.codicon-debug-breakpoint-conditional');
+      await expect(checkpointGlyph.first()).toBeVisible({ timeout: 15_000 });
     });
 
-    const checkpointGlyph = page.locator('div.codicon-debug-breakpoint-conditional');
-    await expect(checkpointGlyph.first()).toBeVisible({ timeout: 15_000 });
-    await saveScreenshot(page, 'step.checkpoint-toggled.png');
-  });
+    await test.step('update checkpoints in org', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Replay Debugger');
+      // Dedupe guard (W-23465461): exactly one 'Apex Replay Debugger' output channel.
+      const channelCount = await countOutputChannelOptions(page, 'Apex Replay Debugger');
+      expect(channelCount, "expected exactly one 'Apex Replay Debugger' output channel").toBe(1);
 
-  await test.step('update checkpoints in org', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Replay Debugger');
-    // Dedupe guard (W-23465461): exactly one 'Apex Replay Debugger' output channel.
-    const channelCount = await countOutputChannelOptions(page, 'Apex Replay Debugger');
-    expect(channelCount, "expected exactly one 'Apex Replay Debugger' output channel").toBe(1);
+      await clearOutputChannel(page);
+      await executeCommandWithCommandPalette(page, packageNls.sf_update_checkpoints_in_org as string);
+      await waitForOutputChannelText(page, {
+        expectedText: 'SFDX: Update Checkpoints in Org, Step 6 of 6: Confirming successful checkpoint creation',
+        timeout: 120_000
+      });
 
-    await clearOutputChannel(page);
-    await executeCommandWithCommandPalette(page, packageNls.sf_update_checkpoints_in_org as string);
-    await waitForOutputChannelText(page, {
-      expectedText: 'SFDX: Update Checkpoints in Org, Step 6 of 6: Confirming successful checkpoint creation',
-      timeout: 120_000
+      await waitForOutputChannelText(page, {
+        expectedText: 'Ended SFDX: Update Checkpoints in Org',
+        timeout: 60_000
+      });
     });
 
-    await waitForOutputChannelText(page, {
-      expectedText: 'Ended SFDX: Update Checkpoints in Org',
-      timeout: 60_000
-    });
-    await saveScreenshot(page, 'step.checkpoints-updated.png');
-  });
-
-  // The steps below restore the heap-dump replay flow dropped in the WDIO→Playwright port
-  // (old trailApexReplayDebugger.e2e.ts). They exercise the host-side overlay fetch + the
-  // host↔adapter `heapDumpResults` wiring + the multi-dump fetch fix (W-23355895).
-  await test.step('remove all debug levels so ReplayDebuggerLevels is auto-created', async () => {
-    await removeAllDebugLevels(page);
-  });
-
-  await test.step('create trace flag for current user', async () => {
-    await executeCommandWithCommandPalette(
-      page,
-      apexLogNls['apexLog.command.traceFlagsCreateForCurrentUser'] as string
-    );
-    const statusBar = page.locator(APEX_TRACE_FLAG_STATUS_BAR).filter({ hasText: /Tracing until/ });
-    await expect(statusBar).toBeVisible({ timeout: 60_000 });
-  });
-
-  await test.step('exec anon that hits the checkpoint line so the org captures a heap dump', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Apex Log');
-    await clearOutputChannel(page);
-
-    await createAndOpenApexScript(page, {
-      name: runScript,
-      content: `new ${className}().createAccount('Acme', '123', 'ACME');`
+    // The steps below restore the heap-dump replay flow dropped in the WDIO→Playwright port
+    // (old trailApexReplayDebugger.e2e.ts). They exercise the host-side overlay fetch + the
+    // host↔adapter `heapDumpResults` wiring + the multi-dump fetch fix (W-23355895).
+    await test.step('remove all debug levels so ReplayDebuggerLevels is auto-created', async () => {
+      await removeAllDebugLevels(page);
     });
 
-    await page.keyboard.press('F1');
-    await selectQuickInputOptionByTyping(page, apexLogNls['apexLog.command.executeDocument'] as string);
+    await test.step('create trace flag for current user', async () => {
+      await executeCommandWithCommandPalette(
+        page,
+        apexLogNls['apexLog.command.traceFlagsCreateForCurrentUser'] as string
+      );
+      const statusBar = page.locator(APEX_TRACE_FLAG_STATUS_BAR).filter({ hasText: /Tracing until/ });
+      await expect(statusBar).toBeVisible({ timeout: 60_000 });
+    });
 
-    const successNotification = page
-      .locator(NOTIFICATION_LIST_ITEM)
-      .filter({ hasText: /executed successfully/i })
-      .first();
-    await expect(successNotification).toBeVisible({ timeout: 30_000 });
-    await successNotification.getByRole('button', { name: /Open Log/i }).click();
-    const logTab = page.locator('.tab').filter({ hasText: /\.log$/ });
-    await expect(logTab).toBeVisible({ timeout: 10_000 });
-    await saveScreenshot(page, 'step.checkpoint-exec-anon-done.png');
-  });
+    await test.step('exec anon that hits the checkpoint line so the org captures a heap dump', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Apex Log');
+      await clearOutputChannel(page);
 
-  await test.step('launch replay against the heap-dump log and assert no heap_dump_error', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Replay Debugger');
-    await clearOutputChannel(page);
+      await openAnonymousApexScript(page, `new ${className}().createAccount('Acme', '123', 'ACME');`);
 
-    const logTab = page.locator('.tab').filter({ hasText: /\.log$/ });
-    await expect(logTab).toBeVisible({ timeout: 10_000 });
-    if (isContainer) {
-      // eslint-disable-next-line playwright/no-force-option -- browser-served (code-server) workbench tab intercepts pointer events; the desktop twin clicks this same tab without force
-      await logTab.click({ force: true });
-    } else {
-      await logTab.click();
-    }
-    await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
-    // Replay pauses on entry first (debug toolbar appears), then continue through the heap-dump line.
-    await expect(page.locator('.debug-toolbar')).toBeVisible({ timeout: isContainer ? 60_000 : 30_000 });
-    await continueDebugSession(page, 3);
+      await page.keyboard.press('F1');
+      await selectQuickInputOptionByTyping(page, apexLogNls['apexLog.command.executeDocument'] as string);
 
-    // Regression guard: the Apex Replay Debugger output/Debug Console must NOT contain the
-    // heap-dump error wrap-up text. Its presence means the host fetch failed or the
-    // heapDumpResults never reached the adapter.
-    await expect(
-      page.locator(`${WORKBENCH} .repl .monaco-list-row`).filter({ hasText: HEAP_DUMP_ERROR_TEXT })
-    ).toHaveCount(0);
-    await saveScreenshot(page, 'step.checkpoint-replay-done.png');
-  });
+      const successNotification = page
+        .locator(NOTIFICATION_LIST_ITEM)
+        .filter({ hasText: /executed successfully/i })
+        .first();
+      await expect(successNotification).toBeVisible({ timeout: 30_000 });
+      const logTab = page.getByRole('tab', { name: /debug\.log/, selected: true });
+      await expect(logTab).toBeVisible({ timeout: 10_000 });
+    });
 
-  await test.step('turn off trace flag', async () => {
-    await executeCommandWithCommandPalette(
-      page,
-      apexLogNls['apexLog.command.traceFlagsDeleteForCurrentUser'] as string
-    );
-    const statusBar = page.locator(APEX_TRACE_FLAG_STATUS_BAR).filter({ hasText: /No Tracing/ });
-    await expect(statusBar).toBeVisible({ timeout: 30_000 });
-  });
+    await test.step('launch replay against the heap-dump log and assert no heap_dump_error', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Replay Debugger');
+      await clearOutputChannel(page);
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+      const logTab = page.locator('.tab').filter({ hasText: /\.log$/ });
+      await expect(logTab).toBeVisible({ timeout: 10_000 });
+      if (isContainer) {
+        // eslint-disable-next-line playwright/no-force-option -- browser-served (code-server) workbench tab intercepts pointer events; the desktop twin clicks this same tab without force
+        await logTab.click({ force: true });
+      } else {
+        await logTab.click();
+      }
+      await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
+      // Replay pauses on entry first (debug toolbar appears), then continue through the heap-dump line.
+      await expect(page.locator('.debug-toolbar')).toBeVisible({ timeout: isContainer ? 60_000 : 30_000 });
+      await continueDebugSession(page, 3);
+
+      // Regression guard: the Apex Replay Debugger output/Debug Console must NOT contain the
+      // heap-dump error wrap-up text. Its presence means the host fetch failed or the
+      // heapDumpResults never reached the adapter.
+      await expect(
+        page.locator(`${WORKBENCH} .repl .monaco-list-row`).filter({ hasText: HEAP_DUMP_ERROR_TEXT })
+      ).toHaveCount(0);
+    });
+
+    await test.step('turn off trace flag', async () => {
+      await executeCommandWithCommandPalette(
+        page,
+        apexLogNls['apexLog.command.traceFlagsDeleteForCurrentUser'] as string
+      );
+      const statusBar = page.locator(APEX_TRACE_FLAG_STATUS_BAR).filter({ hasText: /No Tracing/ });
+      await expect(statusBar).toBeVisible({ timeout: 30_000 });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  } finally {
+    await stopRecording();
+  }
 });

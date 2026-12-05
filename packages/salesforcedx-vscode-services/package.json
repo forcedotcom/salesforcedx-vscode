@@ -15,7 +15,7 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.17.5",
+  "version": "68.19.2",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
@@ -32,9 +32,7 @@
   ],
   "dependencies": {
     "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.43",
-    "@effect/opentelemetry": "0.64.0",
-    "@effect/platform": "^0.97.3",
-    "@effect/platform-node-shared": "0.61.2",
+    "@effect/opentelemetry": "^4.1.4",
     "@jsforce/jsforce-node": "^3.13.1",
     "@opentelemetry/api": "1.9.1",
     "@opentelemetry/core": "2.8.0",
@@ -53,16 +51,18 @@
     "@salesforce/source-tracking": "^8.1.16",
     "@salesforce/templates": "^66.21.3",
     "@salesforce/vscode-i18n": "workspace:*",
+    "@salesforce/vscode-services": "*",
+    "@salesforce/vscode-services-v3-compat": "*",
     "@vscode/extension-telemetry": "^1.0.0",
     "cross-spawn": "7.0.6",
-    "effect": "^3.22.4",
+    "effect": "^4.1.4",
     "jsforce": "^3.13.1",
     "o11y_schema": "^264.89.0",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",
-    "@salesforce/playwright-vscode-ext": "workspace:*",
+    "@salesforce/playwright-vscode-ext": "*",
     "jest-mock": "30.4.1",
     "memfs": "^4.38.1",
     "svgtofont": "^6.5.2"
@@ -110,6 +110,8 @@
         "build:icons",
         "generate-types",
         "../salesforcedx-apex:compile",
+        "../salesforcedx-vscode-services-types:compile",
+        "../salesforcedx-vscode-services-v3-compat:compile",
         "../salesforcedx-utils:compile",
         "../salesforcedx-vscode-i18n:compile"
       ],
@@ -128,12 +130,9 @@
       ]
     },
     "generate-types": {
-      "command": "node ../salesforcedx-vscode-services-types/scripts/generateEntry.mts && node ../salesforcedx-vscode-services-types/scripts/syncDeps.mts",
-      "files": [
-        "src/**/*.ts",
-        "../salesforcedx-vscode-services-types/scripts/*.mts"
-      ],
-      "output": []
+      "dependencies": [
+        "../salesforcedx-vscode-services-types:generate-src"
+      ]
     },
     "vscode:bundle": {
       "env": {
@@ -150,7 +149,6 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
-        "../../scripts/bundling/process-polyfill.js",
         "../../scripts/bundling/fs-polyfill.js",
         "out/**",
         "node_modules/@salesforce/templates/lib/**",
@@ -176,7 +174,6 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
-        "../../scripts/bundling/process-polyfill.js",
         "../../scripts/bundling/fs-polyfill.js",
         "out/**",
         "../../.esbuild-web-extra-settings.json",
@@ -245,6 +242,7 @@
       ],
       "files": [
         "package.json",
+        ".vscodeignore",
         "package.nls*.json",
         "README.md",
         "CHANGELOG.md",

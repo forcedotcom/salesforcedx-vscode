@@ -4,163 +4,430 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-
-import type * as sourceDeployRetrieve from '@salesforce/source-deploy-retrieve';
-import * as Cause from 'effect/Cause';
+import { AuthInfo, Connection, Global, SfProject, StateAggregator } from '@salesforce/core';
+import coreFs from '@salesforce/core/fs';
+import { ComponentSet, MetadataApiRetrieve } from '@salesforce/source-deploy-retrieve';
+import {
+  ActiveMetadataOperationRef,
+  ComponentSetService,
+  ConnectionService,
+  MetadataRetrieveError,
+  MetadataRetrieveService,
+  OrgId
+} from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Schema from 'effect/Schema';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import assert from 'node:assert/strict';
+import type * as FsPromises from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { URI } from 'vscode-uri';
-import type { NonEmptyComponentSet } from '../../../src/core/componentSetService';
-import { ConfigService } from '../../../src/core/configService';
-import { ConnectionService } from '../../../src/core/connectionService';
-import { MetadataRetrieveError, MetadataRetrieveService } from '../../../src/core/metadataRetrieveService';
-import { MetadataChangeNotificationService } from '../../../src/core/metadataChangeNotificationService';
-import { MetadataDescribeService } from '../../../src/core/metadataDescribeService';
-import { MetadataRegistryService } from '../../../src/core/metadataRegistryService';
-import { ProjectService } from '../../../src/core/projectService';
-import { SourceTrackingService } from '../../../src/core/sourceTrackingService';
-import { redactingConsoleLoggerLayer } from '../../../src/observability/redactingConsoleLogger';
-import { OrgMetadataCatalogRecorder } from '../../../src/orgCatalog/orgMetadataCatalogRecorder';
-import { FsService } from '../../../src/vscode/fsService';
-import { WorkspaceService } from '../../../src/vscode/workspaceService';
-import { PromptService } from '../../../src/vscode/prompts/promptService';
+import { URI, Utils } from 'vscode-uri';
+import { catalogReaderLayers } from '../../../src/catalogLayers.js';
+import { ConnectionHost } from '../../../src/core/connectionHost.js';
+import { OrgCatalogState } from '../../../src/orgCatalog/orgCatalogState.js';
+import { OrgCatalogRemoteRetrieve } from '../../../src/orgCatalog/orgCatalogRemoteRetrieve.js';
+import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
+import { installVscodeFs } from '../support/vscodeFs.js';
 
-const { construct, start, cancel, pollStatus } = vi.hoisted(() => ({
-  construct: vi.fn<() => void>(),
-  start: vi.fn<() => Promise<void>>(),
-  cancel: vi.fn<() => Promise<void>>(),
-  pollStatus: vi.fn<() => Promise<never>>()
-}));
-
-vi.mock('@salesforce/source-deploy-retrieve', async () => {
-  const actual = await vi.importActual<typeof sourceDeployRetrieve>('@salesforce/source-deploy-retrieve');
-  return {
-    ...actual,
-    MetadataApiRetrieve: function metadataApiRetrieve(this: {
-      start: () => Promise<void>;
-      cancel: () => Promise<void>;
-      pollStatus: () => Promise<void>;
-    }) {
-      construct();
-      this.start = start;
-      this.cancel = cancel;
-      this.pollStatus = pollStatus;
+const originalFs = coreFs.fs;
+const sdkCreateConnection = Connection.create.bind(Connection);
+const orgId = Schema.decodeUnknownSync(OrgId)('00D000000000001');
+const directories: string[] = [];
+// Metadata API ZIP: unpackaged/classes/Remote.cls, its descriptor, and package.xml (API 67.0).
+const metadataZip =
+  'UEsDBBQAAAAIAAAAXl1Bt1XwGAAAABYAAAAdAAAAdW5wYWNrYWdlZC9jbGFzc2VzL1JlbW90ZS5jbHMrKE3KyUxWSM5JLC5WCErNzS9JVaiuBQBQSwMEFAAAAAgAAABeXS43Yz1jAAAAewAAACYAAAB1bnBhY2thZ2VkL2NsYXNzZXMvUmVtb3RlLmNscy1tZXRhLnhtbE3NwQmAMAxA0VXEAZoioiCxIO7gPdSIBWuLieL4XkQ8/nf5OGS+x41Eijtuu/Tlqpo7AEmUjSzp8Gx8ilBZ24CtIbLSTEqlQ8ph4kNC2l3TGovwAxQlPcUNXsPFCG8ifD/3AFBLAwQUAAAACAAAAF5dS7BNbnYAAACYAAAAFgAAAHVucGFja2FnZWQvcGFja2FnZS54bWw1zm0KwkAMRdGtSBcwGUQqSAyIGxB3EMf4gc1kaILU3SvS/jxwHzw8cXnxXVaTDtX33SOi7QDcuCW/2VgkFVNY59xD3oBK8JWDO8L4NHFCFb3I6HQWtRCExVhZhQ5NpuPA7gh/I8yz9695WqV+mzLCIoT5Dn0BUEsBAhQDFAAAAAgAAABeXUG3VfAYAAAAFgAAAB0AAAAAAAAAAAAAAIABAAAAAHVucGFja2FnZWQvY2xhc3Nlcy9SZW1vdGUuY2xzUEsBAhQDFAAAAAgAAABeXS43Yz1jAAAAewAAACYAAAAAAAAAAAAAAIABUwAAAHVucGFja2FnZWQvY2xhc3Nlcy9SZW1vdGUuY2xzLW1ldGEueG1sUEsBAhQDFAAAAAgAAABeXUuwTW52AAAAmAAAABYAAAAAAAAAAAAAAIAB+gAAAHVucGFja2FnZWQvcGFja2FnZS54bWxQSwUGAAAAAAMAAwDjAAAApAEAAAAA';
+const binaryMetadataZip =
+  'UEsDBBQAAAAIAAAAXl15gOphCAAAAAYAAAAoAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZWP438DAyAQAUEsDBBQAAAAIAAAAXl25MvtsegAAAKcAAAAxAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZS1tZXRhLnhtbFWOwQrCMBBEf0V6txtEPEjMxR+Q6g+s60oLSTYkU9C/N0d7G2beMOPvYCwyabO1iu4+KeZ2GWagnImacRnb23oyiiU6OHcid6Sk4BeDh+CFZdarZVSL4bY+4yKeNqaXLjTj8S0auJRO9EnLZALFvqEqp975ozxtb4UfUEsDBBQAAAAIAAAAXl3+6OwVeQAAAJsAAAAWAAAAdW5wYWNrYWdlZC9wYWNrYWdlLnhtbDWOUQrCQAxEryI9wGYRqSAxH55A6gnSNWqxu1maKHp7i7Sfb5g3DJ45Pfkum08eix2bh3s9AJhyDXbTKUlImmEbYwtxB1mcr+zcEPq3ihFmyb1MRqdRe4SVsHAWujj7kDoxfc1DCP8QYTHfc3HQQu0+RISVEJZH9ANQSwECFAMUAAAACAAAAF5deYDqYQgAAAAGAAAAKAAAAAAAAAAAAAAAgAEAAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZVBLAQIUAxQAAAAIAAAAXl25MvtsegAAAKcAAAAxAAAAAAAAAAAAAACAAU4AAAB1bnBhY2thZ2VkL3N0YXRpY3Jlc291cmNlcy9CbG9iLnJlc291cmNlLW1ldGEueG1sUEsBAhQDFAAAAAgAAABeXf7o7BV5AAAAmwAAABYAAAAAAAAAAAAAAIABFwEAAHVucGFja2FnZWQvcGFja2FnZS54bWxQSwUGAAAAAAMAAwD5AAAAxAEAAAAA';
+let cancelListener: (() => void) | undefined;
+let listenerDisposals = 0;
+const host = Layer.succeed(ConnectionHost, {
+  globalState: { get: vi.fn(), update: () => Promise.resolve(undefined), keys: () => [], setKeysForSync: vi.fn() },
+  messages: {
+    expired: 'expired',
+    expiredDetail: 'expired',
+    login: 'login',
+    refreshFailed: 'failed',
+    orgChanged: id => `Org changed: ${id}`
+  }
+});
+const graph = catalogReaderLayers.pipe(
+  Layer.provide(Layer.merge(host, Layer.succeed(WebFileSystemProvider, { get: () => undefined })))
+);
+const jsonResponse = <T>(promise: Promise<T>) =>
+  Object.assign(promise, {
+    stream: () => {
+      throw new Error('JSON fixture only');
+    }
+  });
+const readRemoteFromOutput = async (output: URI): Promise<string> => {
+  // SDR's native directory conversion creates a metadataPackage_* child; do not replace that behavior in a fake.
+  const files = await coreFs.fs.promises.readdir(output.fsPath, { recursive: true });
+  const source = files.find(file => file.endsWith('Remote.cls'));
+  assert.ok(source, 'native extraction must produce a source file beneath the requested output');
+  return String(await coreFs.fs.promises.readFile(join(output.fsPath, source)));
+};
+const start = async () => {
+  const directory = await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-retrieve-`);
+  directories.push(directory);
+  const root = URI.file(directory);
+  vi.stubEnv('HOME', directory);
+  vi.spyOn(Global, 'SF_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sf').fsPath);
+  vi.spyOn(Global, 'SFDX_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
+  vi.spyOn(Global, 'DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
+  const classes = Utils.joinPath(root, 'force-app', 'main', 'default', 'classes');
+  await coreFs.fs.promises.mkdir(classes.fsPath, { recursive: true });
+  await coreFs.fs.promises.writeFile(
+    Utils.joinPath(root, 'sfdx-project.json').fsPath,
+    JSON.stringify({
+      packageDirectories: [{ path: 'force-app', default: true }],
+      namespace: '',
+      sourceApiVersion: '67.0'
+    })
+  );
+  await coreFs.fs.promises.mkdir(Utils.joinPath(root, '.sf').fsPath, { recursive: true });
+  await coreFs.fs.promises.writeFile(
+    Utils.joinPath(root, '.sf', 'config.json').fsPath,
+    '{"target-org":"retrieve@example.com","org-api-version":"67.0"}'
+  );
+  const source = Utils.joinPath(classes, 'Remote.cls');
+  await coreFs.fs.promises.writeFile(source.fsPath, 'public class Remote {}');
+  await coreFs.fs.promises.writeFile(
+    Utils.joinPath(classes, 'Remote.cls-meta.xml').fsPath,
+    '<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata"><apiVersion>67.0</apiVersion><status>Active</status></ApexClass>'
+  );
+  await coreFs.fs.promises.writeFile(source.fsPath, 'public class Remote { /* local */ }');
+  Object.defineProperty(vscode.workspace, 'workspaceFolders', {
+    configurable: true,
+    value: [{ uri: root, name: 'retrieve', index: 0 }]
+  });
+  // Real connection watchers acknowledge registration against fixture-owned global paths.
+  await coreFs.fs.promises.mkdir(Global.SF_DIR, { recursive: true });
+  await coreFs.fs.promises.mkdir(Global.SFDX_DIR, { recursive: true });
+  await coreFs.fs.promises.writeFile(
+    Utils.joinPath(URI.file(Global.SF_DIR), 'config.json').fsPath,
+    '{"target-org":"retrieve@example.com","org-api-version":"67.0"}'
+  );
+  await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(Global.SFDX_DIR), 'alias.json').fsPath, '{"orgs":{}}');
+  const auth = await AuthInfo.create({
+    accessTokenOptions: {
+      instanceUrl: 'https://fixture.example',
+      accessToken: 'fixture-secret',
+      username: 'retrieve@example.com',
+      orgId,
+      isDevHub: false,
+      namespacePrefix: '',
+      isScratch: false,
+      isSandbox: false
+    }
+  });
+  auth.update({ refreshToken: 'fixture-refresh-secret', tracksSource: false });
+  await auth.save();
+  const runtime = ManagedRuntime.make(graph);
+  const connection = await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
+  const service = await runtime.runPromise(MetadataRetrieveService);
+  const components = await runtime.runPromise(
+    service
+      .buildComponentSet([{ type: 'ApexClass', fullName: 'Remote' }])
+      .pipe(
+        Effect.flatMap(value =>
+          ComponentSetService.use(componentService => componentService.ensureNonEmptyComponentSet(value))
+        )
+      )
+  );
+  const output = Utils.joinPath(
+    root,
+    '.sf',
+    'orgs',
+    orgId,
+    'remoteMetadata',
+    'catalog-staging',
+    'retrieve.__staging__'
+  );
+  const response = {
+    id: '09S000000000001',
+    done: true,
+    success: true,
+    status: 'Succeeded',
+    zipFile: metadataZip,
+    fileProperties: [
+      {
+        fullName: 'Remote',
+        type: 'ApexClass',
+        fileName: 'unpackaged/classes/Remote.cls',
+        lastModifiedDate: '2026-10-30T00:00:00.000Z'
+      }
+    ]
+  } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>;
+  vi.spyOn(connection.metadata, 'retrieve').mockResolvedValue({ id: response.id, done: false, state: 'InProgress' });
+  vi.spyOn(connection.metadata, 'checkRetrieveStatus').mockResolvedValue(response);
+  return { runtime, connection, service, components, output, source, response, root };
+};
+beforeEach(async () => {
+  vi.stubEnv('FORCE_MEMFS', 'false');
+  vi.stubEnv('ESBUILD_PLATFORM', 'node');
+  vi.stubEnv('SF_USE_GENERIC_UNIX_KEYCHAIN', 'true');
+  coreFs.setFs(coreFs.getVirtualFs());
+  SfProject.clearInstances();
+  await StateAggregator.clearInstanceAsync();
+  // FORCE_MEMFS=false selects actual Node operations; the SDK's VirtualFs declaration erases some overloads.
+  installVscodeFs(coreFs.fs.promises as typeof FsPromises);
+  cancelListener = undefined;
+  listenerDisposals = 0;
+  const settings: Record<string, unknown> = {
+    instanceUrl: 'https://fixture.example',
+    accessToken: 'fixture-secret',
+    apiVersion: '67.0',
+    sessionContext: {
+      username: 'retrieve@example.com',
+      orgId,
+      userId: '005000000000001',
+      namespacePrefix: '',
+      isDevHub: false,
+      isScratch: false,
+      isSandbox: false
     }
   };
+  vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+    get: (key: string) => settings[key],
+    update: vi.fn()
+  } as unknown as vscode.WorkspaceConfiguration);
+  vi.spyOn(Connection, 'create').mockImplementation(options =>
+    sdkCreateConnection({ ...options, connectionOptions: { version: '67.0' } })
+  );
+  vi.spyOn(Connection.prototype, 'retrieveMaxApiVersion').mockResolvedValue('67.0');
+  vi.spyOn(Connection.prototype, 'request').mockImplementation(function (this: Connection) {
+    return jsonResponse(
+      Promise.resolve({ totalSize: 1, done: true, records: [{ Id: '005000000000001', Username: this.getUsername() }] })
+    );
+  });
+  vi.mocked(vscode.commands.executeCommand).mockResolvedValue(undefined);
+  vi.mocked(vscode.workspace.createFileSystemWatcher).mockImplementation(() => ({
+    onDidCreate: () => ({ dispose: () => undefined }),
+    onDidChange: () => ({ dispose: () => undefined }),
+    onDidDelete: () => ({ dispose: () => undefined }),
+    dispose: () => undefined,
+    ignoreCreateEvents: false,
+    ignoreChangeEvents: false,
+    ignoreDeleteEvents: false
+  }));
+  vi.mocked(vscode.workspace.onDidChangeConfiguration).mockImplementation(() => ({ dispose: () => undefined }));
+  vi.mocked(vscode.window.withProgress).mockImplementation((_options, task) =>
+    Promise.resolve(
+      task(
+        { report: () => undefined },
+        {
+          isCancellationRequested: false,
+          onCancellationRequested: listener => {
+            cancelListener = () => {
+              listener(undefined);
+            };
+            return {
+              dispose: () => {
+                cancelListener = undefined;
+                listenerDisposals++;
+              }
+            };
+          }
+        }
+      )
+    )
+  );
+});
+afterEach(async () => {
+  await StateAggregator.clearInstanceAsync();
+  SfProject.clearInstances();
+  vi.restoreAllMocks();
+  coreFs.setFs(originalFs);
+  vi.unstubAllEnvs();
+  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
 });
 
-const TOKEN = 'retrieve-secret';
-
-const deps = Layer.mergeAll(
-  PromptService.Default,
-  Layer.succeed(WorkspaceService, {
-    getWorkspaceInfoOrThrow: () => Effect.void
-  } as never),
-  Layer.succeed(ConnectionService, {
-    getConnection: () => Effect.succeed({ getAuthInfoFields: () => ({}) })
-  } as never),
-  Layer.succeed(SourceTrackingService, {} as never),
-  Layer.succeed(MetadataRegistryService, {
-    getRegistryAccess: () => Effect.succeed({})
-  } as never),
-  Layer.succeed(ProjectService, {
-    getSfProject: () =>
-      Effect.succeed({
-        getPath: () => '/tmp/project',
-        retrieveSfProjectJson: () => Promise.resolve({ get: () => undefined })
-      })
-  } as never),
-  Layer.succeed(ConfigService, {
-    getConfigAggregator: () => Effect.succeed({ getPropertyValue: () => undefined })
-  } as never),
-  Layer.succeed(MetadataChangeNotificationService, {} as never),
-  Layer.succeed(MetadataDescribeService, {} as never),
-  Layer.succeed(OrgMetadataCatalogRecorder, {} as never),
-  Layer.succeed(FsService, {} as never)
-);
-
-const loggedOutput = (): string =>
-  vi
-    .spyOn(console, 'log')
-    .mock.calls.map(call => String(call[0]))
-    .join('\n');
-
-describe('MetadataRetrieveService retrieve failure', () => {
-  let tokenSource: vscode.CancellationTokenSource;
-
-  beforeEach(() => {
-    start.mockRejectedValue(new Error('retrieve failed 00D000000000000!retrieve-secret'));
-    cancel.mockResolvedValue(undefined);
-    vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    tokenSource = new vscode.CancellationTokenSource();
-    vi.spyOn(vscode.window, 'withProgress').mockImplementation((_opts, task) =>
-      task({ report: () => undefined }, tokenSource.token)
+it('runs native SDK nonmerge retrieve/extraction, records evidence, preserves workspace source, and disposes the progress listener', async () => {
+  const { runtime, service, components, output, source } = await start();
+  try {
+    const result = await runtime.runPromise(
+      service.retrieveComponentSetToDirectory(components, output, { expectedOrgId: orgId })
     );
-  });
+    expect(result.components).toBeInstanceOf(ComponentSet);
+    expect(await readRemoteFromOutput(output)).toBe('public class Remote {}');
+    expect(String(await coreFs.fs.promises.readFile(source.fsPath))).toBe('public class Remote { /* local */ }');
+    expect(result.getFileResponses().map(response => response.fullName)).toContain('Remote');
+    const state = await runtime.runPromise(OrgCatalogState);
+    expect((await runtime.runPromise(state.getInventory(orgId, 'ApexClass')))?.componentIdentityOrder).toHaveLength(1);
+    expect(await runtime.runPromise(ActiveMetadataOperationRef.pipe(Effect.flatMap(SubscriptionRef.get)))).toBe(0);
+    expect(listenerDisposals).toBe(1);
+    expect(cancelListener).toBeUndefined();
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-  afterEach(() => {
-    tokenSource.dispose();
-    vi.restoreAllMocks();
-  });
-
-  it('maps a synchronous retrieve constructor failure to MetadataRetrieveError', async () => {
-    const cause = new Error('invalid retrieve options');
-    construct.mockImplementation(() => {
-      throw cause;
-    });
-    const exit = await MetadataRetrieveService.retrieveComponentSetToDirectory(
-      { size: 1 } as NonEmptyComponentSet,
-      URI.parse('file:///tmp/out')
-    ).pipe(
-      Effect.provide(MetadataRetrieveService.DefaultWithoutDependencies.pipe(Layer.provide(deps))),
-      Effect.runPromiseExit
+it('materializes native binary metadata into an org/revision shadow without text decoding or leftover staging', async () => {
+  const { runtime, connection, source, root } = await start();
+  try {
+    vi.mocked(connection.metadata.checkRetrieveStatus).mockResolvedValue({
+      id: '09S000000000001',
+      done: true,
+      success: true,
+      status: 'Succeeded',
+      zipFile: binaryMetadataZip,
+      fileProperties: [
+        {
+          fullName: 'Blob',
+          type: 'StaticResource',
+          fileName: 'unpackaged/staticresources/Blob.resource',
+          lastModifiedDate: '2026-10-30T00:00:00.000Z'
+        }
+      ]
+    } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>);
+    const remote = await runtime.runPromise(OrgCatalogRemoteRetrieve);
+    const artifacts = await runtime.runPromise(
+      remote.materializeRetrievedComponents(orgId, [{ reference: { xmlName: 'StaticResource', fullName: 'Blob' } }])
     );
-
-    expect(exit).toEqual(Exit.fail(new MetadataRetrieveError({ cause })));
-    expect(start).not.toHaveBeenCalled();
-  });
-
-  it('cancels the server retrieve and surfaces UserCancellationError', async () => {
-    const { promise: polling, resolve: startedPolling } = Promise.withResolvers<void>();
-    start.mockResolvedValue(undefined);
-    pollStatus.mockImplementation(() => {
-      startedPolling();
-      return new Promise<never>(() => undefined);
-    });
-    const done = Effect.runPromiseExit(
-      MetadataRetrieveService.retrieveComponentSetToDirectory(
-        { size: 1 } as NonEmptyComponentSet,
-        URI.parse('file:///tmp/out')
-      ).pipe(Effect.provide(MetadataRetrieveService.DefaultWithoutDependencies.pipe(Layer.provide(deps))))
+    expect(artifacts).toHaveLength(1);
+    const artifact = artifacts[0]!.artifact;
+    expect(artifact.primaryUri.path).toContain('/metadata-shadow/StaticResource/Blob/revisions/');
+    expect(Buffer.from(await coreFs.fs.promises.readFile(artifact.primaryUri.fsPath))).toEqual(
+      Buffer.from([0, 255, 128, 0, 1, 2])
     );
-    await polling;
-    tokenSource.cancel();
-    const exit = await done;
-    expect(cancel).toHaveBeenCalledOnce();
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(JSON.stringify(exit)).toContain('UserCancellationError');
-  });
-
-  it('logs the cause through the redacting logger', async () => {
-    const exit = await Effect.runPromiseExit(
-      MetadataRetrieveService.retrieveComponentSetToDirectory(
-        { size: 1 } as NonEmptyComponentSet,
-        URI.parse('file:///tmp/out')
-      ).pipe(
-        Effect.provide(MetadataRetrieveService.DefaultWithoutDependencies.pipe(Layer.provide(deps))),
-        Effect.provide(redactingConsoleLoggerLayer)
+    expect(artifact.remoteLastModifiedDate).toBe('2026-10-30T00:00:00.000Z');
+    expect(artifact.fileUris.some(uri => uri.path.endsWith('Blob.resource-meta.xml'))).toBe(true);
+    expect(String(await coreFs.fs.promises.readFile(source.fsPath))).toBe('public class Remote { /* local */ }');
+    const stagingRoot = Utils.joinPath(root, '.sf', 'orgs', orgId, 'remoteMetadata', 'catalog-staging');
+    expect(
+      (await coreFs.fs.promises.readdir(stagingRoot.fsPath, { recursive: true })).some(name =>
+        name.endsWith('.__staging__')
       )
-    );
+    ).toBe(false);
+  } finally {
+    await runtime.dispose();
+  }
+});
 
-    const pretty = Exit.match(exit, {
-      onFailure: cause => Cause.pretty(cause),
-      onSuccess: () => undefined
-    });
-    expect(pretty).toContain(TOKEN);
-    const output = loggedOutput();
-    expect(output).toContain('<REDACTED ACCESS TOKEN>');
-    expect(output).not.toContain(TOKEN);
+it('interrupts retrieval and calls cancel immediately when UI cancellation arrives during native start', async () => {
+  const { runtime, service, components, output } = await start();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const polled = Promise.withResolvers<void>();
+  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving each native SDK operation's receiver.
+  const nativeStart = MetadataApiRetrieve.prototype.start;
+  vi.spyOn(MetadataApiRetrieve.prototype, 'start').mockImplementationOnce(async function (this: MetadataApiRetrieve) {
+    entered.resolve();
+    await release.promise;
+    return nativeStart.call(this);
   });
+  const cancel = vi.spyOn(MetadataApiRetrieve.prototype, 'cancel');
+  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .apply(this), preserving the native operation's receiver.
+  const nativePoll = MetadataApiRetrieve.prototype.pollStatus;
+  vi.spyOn(MetadataApiRetrieve.prototype, 'pollStatus').mockImplementationOnce(function (
+    this: MetadataApiRetrieve,
+    ...args
+  ) {
+    return nativePoll.apply(this, args).finally(polled.resolve);
+  });
+  try {
+    const reading = runtime.runPromise(service.retrieveComponentSetToDirectory(components, output).pipe(Effect.flip));
+    await Promise.race([
+      entered.promise,
+      reading.then(() => assert.fail('Retrieve ended before the pending native start'))
+    ]);
+    cancelListener?.();
+    expect(await reading).toMatchObject({ _tag: 'UserCancellationError' });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(listenerDisposals).toBe(1);
+    expect(cancelListener).toBeUndefined();
+  } finally {
+    release.resolve();
+    // Base retrieve does not await its non-abortable start/poll promise. Settle it before deleting the fixture.
+    await polled.promise;
+    await runtime.dispose();
+  }
+});
+
+it.each(['ui', 'cancel'] as const)('%s awaits retrieve cancel() but does not await native polling', async action => {
+  const { runtime, connection, service, components, output, response } = await start();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<typeof response>();
+  vi.mocked(connection.metadata.checkRetrieveStatus).mockImplementationOnce(() => {
+    entered.resolve();
+    return release.promise;
+  });
+  const polled = Promise.withResolvers<void>();
+  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .apply(this), preserving the native operation's receiver.
+  const nativePoll = MetadataApiRetrieve.prototype.pollStatus;
+  vi.spyOn(MetadataApiRetrieve.prototype, 'pollStatus').mockImplementationOnce(function (
+    this: MetadataApiRetrieve,
+    ...args
+  ) {
+    return nativePoll.apply(this, args).finally(polled.resolve);
+  });
+  const cancelEntered = Promise.withResolvers<void>();
+  const cancelRelease = Promise.withResolvers<void>();
+  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the native operation's receiver.
+  const nativeCancel = MetadataApiRetrieve.prototype.cancel;
+  vi.spyOn(MetadataApiRetrieve.prototype, 'cancel').mockImplementationOnce(async function (this: MetadataApiRetrieve) {
+    cancelEntered.resolve();
+    await cancelRelease.promise;
+    return nativeCancel.call(this);
+  });
+  try {
+    const active = await runtime.runPromise(ActiveMetadataOperationRef);
+    const reading = Effect.runFork(service.retrieveComponentSetToDirectory(components, output));
+    await Promise.race([
+      entered.promise,
+      Effect.runPromise(Fiber.await(reading)).then(() =>
+        assert.fail('Retrieve ended before the pending status response')
+      )
+    ]);
+    const stopped = vi.fn<() => void>();
+    const stopping = (
+      action === 'cancel'
+        ? Effect.runPromise(Fiber.interrupt(reading))
+        : Promise.resolve(cancelListener?.()).then(() => Effect.runPromise(Fiber.await(reading)))
+    ).then(stopped);
+    await cancelEntered.promise;
+    expect(stopped).not.toHaveBeenCalled();
+    cancelRelease.resolve();
+    await stopping;
+    const exit = await Effect.runPromise(Fiber.await(reading));
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (action === 'ui')
+      expect(Exit.isFailure(exit) ? exit.cause.reasons : []).toMatchObject([
+        { _tag: 'Fail', error: { _tag: 'UserCancellationError' } }
+      ]);
+    expect(await Effect.runPromise(SubscriptionRef.get(active))).toBe(0);
+    expect(listenerDisposals).toBe(1);
+    expect(cancelListener).toBeUndefined();
+  } finally {
+    release.resolve(response);
+    cancelRelease.resolve();
+    await polled.promise;
+    await runtime.dispose();
+  }
+});
+
+it.each(['retrieve', 'checkRetrieveStatus'] as const)('preserves the native SDK %s failure', async method => {
+  const { runtime, connection, service, components, output } = await start();
+  try {
+    const failure = new Error('native retrieve failed');
+    vi.mocked(connection.metadata[method]).mockRejectedValue(failure);
+    const error = await runtime.runPromise(
+      service.retrieveComponentSetToDirectory(components, output).pipe(Effect.flip)
+    );
+    expect(error).toBeInstanceOf(MetadataRetrieveError);
+    expect('cause' in error ? error.cause : undefined).toMatchObject(
+      method === 'retrieve' ? failure : { name: 'MetadataTransferError' }
+    );
+    expect(listenerDisposals).toBe(1);
+    expect(cancelListener).toBeUndefined();
+  } finally {
+    await runtime.dispose();
+  }
 });

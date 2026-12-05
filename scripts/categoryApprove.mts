@@ -6,12 +6,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as Command from '@effect/platform/Command';
-import * as NodeContext from '@effect/platform-node/NodeContext';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import {
   actionsEnvironment,
   findApprovedReviewOnHead,
   GitHub,
+  GitHubLayer,
   readCheckEvent,
   type CheckEvent,
   withoutWorkflowRun
@@ -22,8 +22,9 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
-import { isNumber, isUndefined } from 'effect/Predicate';
-import * as Stream from 'effect/Stream';
+import * as Result from 'effect/Result';
+import { isNumber, isTagged, isUndefined } from 'effect/Predicate';
+import { commandOutput } from './commandOutput.mts';
 import {
   BASE_BRANCH,
   BOT_LOGIN,
@@ -38,30 +39,14 @@ import {
   pathsForFile,
   rejectedPath
 } from './shared/categoryDecision.mts';
+import { categoryEventGate, categoryEventHeadSha, preClassifyPull } from './shared/categoryGates.cjs';
 import { classifyWithJev } from './shared/categoryJev.mts';
 import { GitError } from './shared/scriptErrors.mts';
 
-const commandOutput = Effect.fn('categoryApprove.commandOutput')(function* (command: Command.Command) {
-  const handle = yield* Command.start(command);
-  return yield* Effect.all(
-    [
-      Stream.mkString(Stream.decodeText(handle.stdout)),
-      Stream.mkString(Stream.decodeText(handle.stderr)),
-      handle.exitCode
-    ],
-    { concurrency: 'unbounded' }
-  );
-});
-
 const gitText = (args: readonly string[]) =>
-  commandOutput(Command.make('git', ...args)).pipe(
-    Effect.scoped,
-    Effect.filterOrFail(
-      ([, , code]) => code === 0,
-      ([, stderr, code]) =>
-        new GitError({ message: stderr.length === 0 ? `git ${args.join(' ')} exited ${code}` : stderr })
-    ),
-    Effect.map(([stdout]) => stdout)
+  commandOutput({ executable: 'git', args }).pipe(
+    Effect.map(({ stdout }) => stdout),
+    Effect.catchTag('CommandFailed', error => Effect.fail(new GitError({ message: error.message })))
   );
 
 const listChecks = Effect.fn('categoryApprove.listChecks')(function* (
@@ -103,7 +88,9 @@ export const classify = Effect.fn('categoryApprove.classify')(function* (input: 
   }
   const paths = Arr.dedupe(files.flatMap(pathsForFile));
   if (paths.some(rejectedPath)) return { categories: [], uncoveredFiles: paths.filter(rejectedPath) };
-  const categories = Arr.dedupe(Arr.filterMap(paths, categoryForPath));
+  const categories = Arr.dedupe(
+    Arr.filterMap(paths, filename => Result.fromOption(categoryForPath(filename), () => undefined))
+  );
   const remainingPaths = paths.filter(filename => Option.isNone(categoryForPath(filename)));
   if (remainingPaths.length === 0) return { categories, uncoveredFiles: [] };
   // Literal pathspecs and --no-renames keep covered files out, including either side of a rename.
@@ -172,7 +159,7 @@ const act = (
     Match.tag('Dismiss', dismissed =>
       Effect.log(`#${pullNumber} dismiss (${dismissed.reason})`).pipe(
         Effect.andThen(
-          Option.match(Option.fromNullable(findApprovedReviewOnHead(reviews, headSha, BOT_LOGIN)), {
+          Option.match(Option.fromUndefinedOr(findApprovedReviewOnHead(reviews, headSha, BOT_LOGIN)), {
             onNone: () => Effect.void,
             onSome: review => dismiss(owner, repo, pullNumber, review.id)
           })
@@ -188,16 +175,19 @@ const act = (
     Match.exhaustive
   );
 
-const onePull = Effect.fn('categoryApprove.onePull')(function* (
+export const onePull = Effect.fn('categoryApprove.onePull')(function* (
   owner: string,
   repo: string,
   pullNumber: number,
-  runId: string
+  runId: string,
+  expectedHeadSha?: string
 ) {
   const github = yield* GitHub;
   const pull = yield* github.pullRequest(owner, repo, pullNumber);
-  const headSha = pull?.headRefOid ?? '';
-  const authorLogin = pull?.author?.login;
+  const pullGate = preClassifyPull(pull, 'active', expectedHeadSha);
+  if (pullGate || isUndefined(pull)) return yield* Effect.log(`#${pullNumber} skip (${pullGate?.reason})`);
+  const headSha = pull.headRefOid;
+  const authorLogin = pull.author?.login;
   const [files, reviews, checks, membership] = yield* Effect.all(
     [
       github.pullFiles(owner, repo, pullNumber),
@@ -214,31 +204,46 @@ const onePull = Effect.fn('categoryApprove.onePull')(function* (
     checkRuns: checks.checkRuns,
     reviews,
     teamMembershipState: membership,
-    botLogin: BOT_LOGIN
+    botLogin: BOT_LOGIN,
+    expectedHeadSha
   };
   const gated = decideCategoryApprove(facts);
-  if (gated._tag !== 'Classify' || isUndefined(pull))
-    return yield* act(gated, owner, repo, pullNumber, headSha, reviews);
+  if (!isTagged(gated, 'Classify')) return yield* act(gated, owner, repo, pullNumber, headSha, reviews);
   yield* act(gated, owner, repo, pullNumber, headSha, reviews);
-  if ((yield* gitText(['rev-parse', 'HEAD'])).trim() !== headSha) {
-    return yield* Effect.log(`#${pullNumber} skip (checkout does not match PR head ${headSha})`);
-  }
+  // Fetch PR objects as diff data only. HEAD and all local actions stay on trusted develop.
+  yield* gitText(['fetch', 'origin', headSha]);
   const baseRef = pull.baseRefName;
   yield* gitText(['fetch', 'origin', baseRef]);
   const policy = yield* gitText(['show', `origin/${baseRef}:APPROVAL_POLICY.md`]);
   yield* classify({ policy, files, baseRef: `origin/${baseRef}`, headSha }).pipe(
     Effect.flatMap(classification =>
-      listChecks(owner, repo, headSha, runId).pipe(
-        Effect.map(freshChecks =>
-          decideCategoryApprove({
-            ...facts,
-            statuses: freshChecks.statuses,
-            checkRuns: freshChecks.checkRuns,
-            ...classification,
-            allowedCategories: categoryIdsFromPolicy(policy)
-          })
-        ),
-        Effect.flatMap(decision => act(decision, owner, repo, pullNumber, headSha, reviews))
+      Effect.all(
+        [
+          listChecks(owner, repo, headSha, runId),
+          github.pullRequest(owner, repo, pullNumber),
+          github.pullReviews(owner, repo, pullNumber)
+        ],
+        { concurrency: 'unbounded' }
+      ).pipe(
+        Effect.flatMap(([freshChecks, freshPull, freshReviews]) =>
+          act(
+            decideCategoryApprove({
+              ...facts,
+              pull: freshPull,
+              expectedHeadSha: headSha,
+              reviews: freshReviews,
+              statuses: freshChecks.statuses,
+              checkRuns: freshChecks.checkRuns,
+              ...classification,
+              allowedCategories: categoryIdsFromPolicy(policy)
+            }),
+            owner,
+            repo,
+            pullNumber,
+            headSha,
+            freshReviews
+          )
+        )
       )
     )
   );
@@ -246,17 +251,23 @@ const onePull = Effect.fn('categoryApprove.onePull')(function* (
 
 const pullActions = new Set(['opened', 'ready_for_review', 'reopened', 'edited', 'submitted', 'dismissed']);
 
-const pullNumbers = Effect.fn('categoryApprove.pullNumbers')(function* (
+export const pullNumbers = Effect.fn('categoryApprove.pullNumbers')(function* (
   owner: string,
   repo: string,
   event: CheckEvent
 ) {
+  if (categoryEventGate(event, `${owner}/${repo}`)) return [];
   if (!isUndefined(event.pull_request) && !isUndefined(event.action) && pullActions.has(event.action)) {
     return [event.pull_request.number];
   }
-  const listed = (event.check_run?.pull_requests ?? event.check_suite?.pull_requests ?? []).map(pull => pull.number);
+  const listed = (
+    event.workflow_run?.pull_requests ??
+    event.check_run?.pull_requests ??
+    event.check_suite?.pull_requests ??
+    []
+  ).map(pull => pull.number);
   if (listed.length > 0) return listed;
-  const sha = event.check_run?.head_sha ?? event.check_suite?.head_sha;
+  const sha = categoryEventHeadSha(event);
   if (isUndefined(sha)) return [];
   return yield* GitHub.pipe(
     Effect.flatMap(github => github.pullsForCommit(owner, repo, sha)),
@@ -272,24 +283,29 @@ const pullNumbers = Effect.fn('categoryApprove.pullNumbers')(function* (
 const categoryApprove = Effect.fn('categoryApprove')(function* () {
   const env = yield* actionsEnvironment;
   const event = yield* readCheckEvent(env.eventPath);
-  if (event.check_run?.name === 'category-approve') {
-    yield* Effect.log('skip: own check run');
+  const eventGate = categoryEventGate(event, `${env.owner}/${env.repo}`);
+  if (eventGate) {
+    yield* Effect.log(`skip: ${eventGate.reason}`);
     return;
   }
   const numbers = yield* pullNumbers(env.owner, env.repo, event);
   if (numbers.length === 0) {
-    yield* Effect.log('skip: no pull request for this check suite');
+    yield* Effect.log('skip: no pull request for this completion');
     return;
   }
-  yield* Effect.forEach(numbers, number => onePull(env.owner, env.repo, number, String(env.runId)), {
-    discard: true
-  });
+  yield* Effect.forEach(
+    numbers,
+    number => onePull(env.owner, env.repo, number, String(env.runId), categoryEventHeadSha(event)),
+    {
+      discard: true
+    }
+  );
 });
 
 if (import.meta.main) {
   await categoryApprove().pipe(
-    Effect.provide(Layer.mergeAll(GitHub.Default, NodeContext.layer)),
-    Effect.tapErrorCause(cause => Effect.logError(Cause.pretty(cause))),
+    Effect.provide(Layer.mergeAll(GitHubLayer, NodeServices.layer)),
+    Effect.tapCause(cause => Effect.logError(Cause.pretty(cause))),
     Effect.runPromise
   );
 }
