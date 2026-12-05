@@ -116,7 +116,6 @@
         "src/effect/package.json",
         "scripts/tsconfig.json",
         "../../scripts/tsconfig.native.json",
-        "../../pnpm-lock.yaml",
         "tsconfig.json",
         "../../tsconfig.common.json",
         "package.json"

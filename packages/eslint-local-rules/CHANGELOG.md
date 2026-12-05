@@ -1,3 +1,7 @@
+## [65.15.2](https://github.com/forcedotcom/salesforcedx-vscode/compare/eslint-plugin-vscode-extensions-v65.15.1...eslint-plugin-vscode-extensions-v65.15.2) (2026-12-05)
+
+
+
 ## [65.15.1](https://github.com/forcedotcom/salesforcedx-vscode/compare/eslint-plugin-vscode-extensions-v65.15.0...eslint-plugin-vscode-extensions-v65.15.1) (2026-11-30)
 
 

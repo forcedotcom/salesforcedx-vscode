@@ -79,7 +79,6 @@
         "../salesforcedx-vscode-services-types/legacy/services.d.ts",
         "tsconfig.json",
         "../../tsconfig.common.json",
-        "../../pnpm-lock.yaml",
         "package.json"
       ],
       "output": [

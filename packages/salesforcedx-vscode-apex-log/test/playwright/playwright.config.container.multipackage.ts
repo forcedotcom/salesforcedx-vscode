@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { defineConfig } from '@playwright/test';
 import { createContainerConfig } from '@salesforce/playwright-vscode-ext';
 
 // A workspace shape distinct from the dx-project phase (single-package DX project) and
@@ -14,7 +15,10 @@ import { createContainerConfig } from '@salesforce/playwright-vscode-ext';
 // (test:container:multipackage). The specs are shared with desktop (they branch on `isContainer`); the
 // dx-project config's testMatch leaves them out so they never run against a single-package shape where
 // the "both dirs appear" assertion would fail.
-export default createContainerConfig({
-  testDir: './specs',
-  testMatch: ['apexGenerateClassMultiPackageDirs.headless.spec.ts']
-});
+export default defineConfig(
+  createContainerConfig({
+    testDir: './specs',
+    testMatch: ['apexGenerateClassMultiPackageDirs.headless.spec.ts']
+  }),
+  { use: { video: 'off' } }
+);

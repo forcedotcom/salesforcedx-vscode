@@ -13,12 +13,14 @@ import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { type ApexTestResultData, type SyncTestConfiguration, type TestResultRaw } from '../tests/apiTypes.js';
+import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import { OrgIdString, UserIdString } from './schema/salesforceId.js';
 import { SyncTestConfigurationSchema } from './schema/testPayloads.js';
 import { calculatePercentage, computeTestCategory, transformTestResult } from './testResults.js';
 import { SyncTestResultSchema } from './testSchemas.js';
+import { TestResultSchema } from './testTypes.js';
 
 const operation = 'runTestSynchronous';
 type SyncTestResult = typeof SyncTestResultSchema.Type;
@@ -144,11 +146,16 @@ export const requestSyncTests = Effect.fn('Apex.requestSyncTests')(function* (
 
 /** Executes tests using a caller-selected connection; failed tests remain result data. */
 export const runTestSynchronous = Effect.fn('Apex.runTestSynchronous')(
-  (connection: Connection, options: SyncTestConfiguration) =>
+  (connection: Connection, options: SyncTestConfiguration, codeCoverage = false) =>
     Clock.currentTimeMillis.pipe(
       Effect.flatMap(startTime =>
         requestSyncTests(connection, options).pipe(
-          Effect.flatMap(response => formatSyncResults(connection, response, startTime))
+          Effect.flatMap(response => formatSyncResults(connection, response, startTime)),
+          Effect.flatMap(result =>
+            codeCoverage
+              ? addCodeCoverage(connection, result).pipe(Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema)))
+              : Effect.succeed(result)
+          )
         )
       )
     )

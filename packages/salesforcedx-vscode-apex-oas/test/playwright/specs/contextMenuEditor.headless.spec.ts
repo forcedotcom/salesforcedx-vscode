@@ -29,7 +29,7 @@ import {
 test.setTimeout(360_000);
 
 // Editor context menu doesn't fire reliably on macOS Electron — legacy test fell back to palette there.
-test('OAS: editor context menu generates OAS doc', async ({ page, workspaceDir }) => {
+test('OAS: editor context menu generates OAS doc', async ({ page, workspaceDir, recordFlow }) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -46,15 +46,17 @@ test('OAS: editor context menu generates OAS doc', async ({ page, workspaceDir }
     await pushSource(page);
   });
 
-  await test.step('invoke OAS via editor context menu (palette fallback on macOS)', async () => {
-    await openFileByName(page, 'CaseManager.cls');
-    await (isMacDesktop()
-      ? executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class')
-      : executeEditorContextMenuCommand(page, 'SFDX: Create OpenAPI Document from This Class'));
-    await confirmEsrFolderPrompt(page);
-    // A monthly A4V quota outage surfaces a rate-limit notification instead of an ESR — skip, don't fail.
-    await assertGenerationOrSkipOnRateLimit(test, page, waitForEsrFile(workspaceDir, 'CaseManager'));
-  });
+  await recordFlow('editor-context-menu', async () => {
+    await test.step('invoke OAS via editor context menu (palette fallback on macOS)', async () => {
+      await openFileByName(page, 'CaseManager.cls');
+      await (isMacDesktop()
+        ? executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class')
+        : executeEditorContextMenuCommand(page, 'SFDX: Create OpenAPI Document from This Class'));
+      await confirmEsrFolderPrompt(page);
+      // A monthly A4V quota outage surfaces a rate-limit notification instead of an ESR — skip, don't fail.
+      await assertGenerationOrSkipOnRateLimit(test, page, waitForEsrFile(workspaceDir, 'CaseManager'));
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

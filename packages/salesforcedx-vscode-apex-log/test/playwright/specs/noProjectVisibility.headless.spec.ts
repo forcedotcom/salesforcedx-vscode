@@ -24,33 +24,35 @@ const test = isContainer ? containerTest : emptyWorkspaceTest;
 
 (isDesktop() || isContainer ? test : test.skip.bind(test))(
   'Apex Log commands are hidden when no project is open',
-  async ({ page }) => {
+  async ({ page, recordFlow }) => {
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
 
-    await test.step('verify all apex log commands are hidden', async () => {
-      // Moved template commands
-      await verifyCommandDoesNotExist(page, packageNls.apex_generate_class_text);
-      await verifyCommandDoesNotExist(page, packageNls.apex_generate_trigger_text);
+    await recordFlow('no-project-commands', async () => {
+      await test.step('verify all apex log commands are hidden', async () => {
+        // Moved template commands
+        await verifyCommandDoesNotExist(page, packageNls.apex_generate_class_text);
+        await verifyCommandDoesNotExist(page, packageNls.apex_generate_trigger_text);
 
-      // Open Anonymous Apex Script
-      await verifyCommandDoesNotExist(page, packageNls['apexLog.command.createAnonymousApexScript']);
+        // Open Anonymous Apex Script
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.createAnonymousApexScript']);
 
-      // Get Apex Debug Logs
-      await verifyCommandDoesNotExist(page, packageNls['apexLog.command.logGet']);
+        // Get Apex Debug Logs
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.logGet']);
 
-      // Open Trace Flags
-      await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsOpen']);
+        // Open Trace Flags
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsOpen']);
 
-      // Execute Anonymous Apex (Document)
-      await verifyCommandDoesNotExist(page, packageNls['apexLog.command.executeDocument']);
+        // Execute Anonymous Apex (Document)
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.executeDocument']);
 
-      // Execute Anonymous Apex (Selection)
-      await verifyCommandDoesNotExist(page, packageNls['apexLog.command.executeSelection']);
+        // Execute Anonymous Apex (Selection)
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.executeSelection']);
 
-      // Trace Flag commands
-      await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsCreateForCurrentUser']);
-      await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']);
+        // Trace Flag commands
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsCreateForCurrentUser']);
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']);
+      });
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);

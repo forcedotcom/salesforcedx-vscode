@@ -482,6 +482,16 @@ Validates view ID references in `package.json`:
 - View IDs in `when` clauses must match defined views in `contributes.views`
 - View IDs in `viewsWelcome` must reference defined views
 
+### package-json-wireit-no-redundant-lockfile
+
+Rejects explicit `pnpm-lock.yaml` entries in every `wireit.<task>.files` array when Wireit already tracks them through `packageLocks`. Includes `./pnpm-lock.yaml`, `../pnpm-lock.yaml`, and deeper ancestor-relative paths; tasks need not appear in `scripts`.
+
+With no `packageLocks` override, detection uses `packageManager` in the linted manifest or the nearest ancestor manifest declaring it. Only `pnpm@...` enables the default check. An explicit `packageLocks` array replaces that default: `[]` or an array without `pnpm-lock.yaml` permits the input; including `pnpm-lock.yaml` rejects redundant inputs regardless of package manager.
+
+Preserves `node_modules/.pnpm/lock.yaml`, exclusions (`!../../pnpm-lock.yaml`), globs, descendant/sibling lockfiles, and other inputs. Remove reported entries from `files`; no autofix. See [Wireit package locks](https://github.com/google/wireit#package-locks).
+
+Enable as `'local/package-json-wireit-no-redundant-lockfile': 'error'` with `@eslint/json`, as shown below. This repository enables it for root and workspace manifests.
+
 ### package-json-salesforce-dep-versions
 
 Requires caret ranges for external `@salesforce/*` entries in `dependencies` and `devDependencies` in root `package.json` and `packages/*/package.json`. Workspace references (`*`, `workspace:*`, `workspace:^`, `workspace:~`) remain allowed.
@@ -533,7 +543,8 @@ export default [
       'local/package-json-extension-icon': 'error',
       'local/package-json-icon-paths': 'error',
       'local/package-json-command-refs': 'error',
-      'local/package-json-view-refs': 'error'
+      'local/package-json-view-refs': 'error',
+      'local/package-json-wireit-no-redundant-lockfile': 'error'
     }
   },
   // Enable TypeScript linting for notificationMode.ts files

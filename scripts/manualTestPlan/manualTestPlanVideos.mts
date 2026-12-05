@@ -27,7 +27,6 @@ import { pipeline } from 'node:stream/promises';
 import { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { parse } from 'yaml';
 import { isSnykStatusContext } from '../shared/categoryGates.cjs';
 import { collectLane, type VideoArchiveError } from './playwrightVideos.mts';
 import { CommandFailed } from './schema.mts';
@@ -39,7 +38,7 @@ import {
   videosEnd,
   videosStart
 } from './videoManifest.mts';
-import { jobArtifact, targetLanes, Workflow } from './videoTargets.mts';
+import { jobArtifact, readWorkflow, targetLanes } from './videoTargets.mts';
 
 const updaterPath = '.github/workflows/manual-test-plan-videos.yml';
 const exec = promisify(execFile);
@@ -290,10 +289,7 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
       const runVideos = Effect.fn('manualTestPlanVideos.run')(function* (sha: string, run: WorkflowRun) {
         if (!/^\.github\/workflows\/[\w-]+\.ya?ml$/.test(run.path)) return [];
         if (sha !== input.sha && changedFiles.has(run.path)) return [];
-        const workflow = yield* fs.readFileString(run.path).pipe(
-          Effect.flatMap(text => Effect.try((): unknown => parse(text))),
-          Effect.flatMap(Schema.decodeUnknownEffect(Workflow))
-        );
+        const workflow = yield* readWorkflow(run.path);
         const lanes = targetLanes(workflow, target);
         if (lanes.length === 0) yield* warning(`No artifact targets: ${target.workflow} / ${target.job}`);
         const jobs = yield* github.workflowRunJobs(repository, String(run.id), 'all');

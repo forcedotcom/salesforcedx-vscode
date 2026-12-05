@@ -47,36 +47,9 @@ const isSfdxPackageDirectoryConfig = (value: unknown): value is SfdxPackageDirec
 const JSON_INDENT = 2;
 
 /**
- * Schema for JSON-serializable values (primitives, arrays, nested objects).
- * Uses Schema.suspend for recursive types (arrays and objects can contain JSON values).
- * This allows Effect Schema to validate and provide structural equality checking.
- */
-const JsonValueSchema: Schema.Codec<JsonValue, JsonValue, never, never> = Schema.suspend(() =>
-  Schema.Union([
-    Schema.Null,
-    Schema.Undefined,
-    Schema.String,
-    Schema.Number,
-    Schema.Boolean,
-    Schema.Array(JsonValueSchema),
-    Schema.Record(Schema.String, JsonValueSchema)
-  ])
-);
-
-// Type representing a JSON-serializable value
-type JsonValue =
-  | null
-  | undefined
-  | string
-  | number
-  | boolean
-  | readonly JsonValue[]
-  | { readonly [key: string]: JsonValue };
-
-/**
  * Compares two JSON-serializable values for deep structural equality using Effect Schema.
  *
- * Uses Schema.equivalence() which provides proper structural equality for:
+ * Uses Schema.toEquivalence() which provides proper structural equality for:
  * - Nested objects (key order independent)
  * - Arrays (order dependent)
  * - All JSON primitives
@@ -91,10 +64,10 @@ export const areJsonValuesEqual = (a: unknown, b: unknown): boolean => {
   try {
     // Decode both values through the schema to validate they're valid JSON
     // Then use the schema-derived equivalence to compare them
-    const decodedA = Schema.decodeUnknownSync(JsonValueSchema)(a);
-    const decodedB = Schema.decodeUnknownSync(JsonValueSchema)(b);
+    const decodedA = Schema.decodeUnknownSync(Schema.Json)(a);
+    const decodedB = Schema.decodeUnknownSync(Schema.Json)(b);
 
-    return Schema.toEquivalence(JsonValueSchema)(decodedA, decodedB);
+    return Schema.toEquivalence(Schema.Json)(decodedA, decodedB);
   } catch {
     // If schema validation fails, values are not equal
     return false;

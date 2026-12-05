@@ -28,6 +28,7 @@ import {
 import * as Arr from 'effect/Array';
 import * as Cache from 'effect/Cache';
 import * as Context from 'effect/Context';
+import * as Digest from 'effect/crypto/Digest';
 import * as Data from 'effect/Data';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -163,6 +164,7 @@ export const ConnectionServiceLayer = Layer.effectContext(
     const alias = yield* AliasService;
     const orgChanges = yield* OrgChanges;
     const host = yield* ConnectionHost;
+    const digest = yield* Digest.Digest;
     const scope = yield* Effect.scope;
     const cliId = yield* Effect.cached(fetchCliId());
     const desktopCache = yield* Cache.makeWith(
@@ -362,7 +364,10 @@ export const ConnectionServiceLayer = Layer.effectContext(
         ));
       const webUserId =
         before.webUserId === UNAUTHENTICATED_USER && orgId && userId
-          ? yield* setWebUserId(orgId, userId).pipe(Effect.provideService(ConnectionHost, host))
+          ? yield* setWebUserId(orgId, userId).pipe(
+              Effect.provideService(ConnectionHost, host),
+              Effect.provideService(Digest.Digest, digest)
+            )
           : (before.webUserId ?? UNAUTHENTICATED_USER);
       const updates: DefaultOrgInfo = Rec.filter(
         {
@@ -508,4 +513,4 @@ export const ConnectionServiceLayer = Layer.effectContext(
       })
     );
   })
-);
+).pipe(Layer.provide(Digest.layerWebCrypto));

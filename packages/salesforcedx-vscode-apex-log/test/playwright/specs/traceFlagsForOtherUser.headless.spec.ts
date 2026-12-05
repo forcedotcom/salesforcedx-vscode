@@ -16,7 +16,6 @@ import {
   QUICK_INPUT_LIST_ROW,
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
@@ -51,7 +50,7 @@ const openTraceFlagsAndExpectContent = async (page: Page, query: string): Promis
   }).toPass({ timeout: 30_000 });
 };
 
-test('Trace flag for another user: SOSL picker, verify in virtual doc, cleanup', async ({ page }) => {
+test('Trace flag for another user: SOSL picker, verify in virtual doc, cleanup', async ({ page, recordFlow }) => {
   test.setTimeout(240_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -66,52 +65,50 @@ test('Trace flag for another user: SOSL picker, verify in virtual doc, cleanup',
     await removeAllDebugLevels(page);
   });
 
-  await test.step('open trace flags', async () => {
-    await verifyCommandExists(page, packageNls['apexLog.command.traceFlagsOpen'], 30_000);
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsOpen']);
-    await expect(page.locator('.tab').filter({ hasText: /traceFlags\.json/ })).toBeVisible({ timeout: 30_000 });
-    await saveScreenshot(page, 'trace-other-user.opened.png');
-  });
-
-  await test.step('create trace flag for Integration User via SOSL picker', async () => {
-    await verifyCommandExists(page, packageNls['apexLog.command.traceFlagsCreateForUser'], 30_000);
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsCreateForUser']);
-
-    const userPicker = page.locator(QUICK_INPUT_WIDGET);
-    await userPicker.waitFor({ state: 'visible', timeout: 10_000 });
-    const pickerInput = userPicker.locator('input.input');
-    await pickerInput.click();
-    await pickerInput.fill('Integration');
-
-    const integrationUserRow = page
-      .locator(QUICK_INPUT_LIST_ROW)
-      .filter({ hasText: /Integration User/i })
-      .first();
-    await expect(integrationUserRow).toBeVisible({ timeout: 45_000 });
-    await integrationUserRow.evaluate(el => {
-      el.scrollIntoView({ block: 'center', behavior: 'instant' });
-      (el as HTMLElement).click();
+  await recordFlow('trace-other-user', async () => {
+    await test.step('open trace flags', async () => {
+      await verifyCommandExists(page, packageNls['apexLog.command.traceFlagsOpen'], 30_000);
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsOpen']);
+      await expect(page.locator('.tab').filter({ hasText: /traceFlags\.json/ })).toBeVisible({ timeout: 30_000 });
     });
-    await saveScreenshot(page, 'trace-other-user.user-selected.png');
-  });
 
-  await test.step('verify trace flag appears in virtual doc under USER_DEBUG for Integration User', async () => {
-    await openTraceFlagsAndExpectContent(page, 'Integration User');
-    await saveScreenshot(page, 'trace-other-user.verified.png');
-  });
+    await test.step('create trace flag for Integration User via SOSL picker', async () => {
+      await verifyCommandExists(page, packageNls['apexLog.command.traceFlagsCreateForUser'], 30_000);
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsCreateForUser']);
 
-  await test.step('cleanup: delete trace flag via Remove code lens', async () => {
-    const traceFlagsTab = page.locator('.tab').filter({ hasText: /traceFlags\.json/ });
-    await expect(traceFlagsTab).toBeVisible({ timeout: 10_000 });
-    await traceFlagsTab.click();
-    const editor = page.locator(EDITOR_WITH_URI).first();
-    await editor.click();
-    await findInEditor(page, 'Integration User');
-    const removeLens = page.locator(CODELENS_ITEM).filter({ hasText: /^Remove$/ });
-    await expect(removeLens.first()).toBeVisible({ timeout: 15_000 });
-    await removeLens.first().click();
-    await openTraceFlagsAndExpectContent(page, '"USER_DEBUG"');
-    await saveScreenshot(page, 'trace-other-user.cleanup.png');
+      const userPicker = page.locator(QUICK_INPUT_WIDGET);
+      await userPicker.waitFor({ state: 'visible', timeout: 10_000 });
+      const pickerInput = userPicker.locator('input.input');
+      await pickerInput.click();
+      await pickerInput.fill('Integration');
+
+      const integrationUserRow = page
+        .locator(QUICK_INPUT_LIST_ROW)
+        .filter({ hasText: /Integration User/i })
+        .first();
+      await expect(integrationUserRow).toBeVisible({ timeout: 45_000 });
+      await integrationUserRow.evaluate(el => {
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+        (el as HTMLElement).click();
+      });
+    });
+
+    await test.step('verify trace flag appears in virtual doc under USER_DEBUG for Integration User', async () => {
+      await openTraceFlagsAndExpectContent(page, 'Integration User');
+    });
+
+    await test.step('cleanup: delete trace flag via Remove code lens', async () => {
+      const traceFlagsTab = page.locator('.tab').filter({ hasText: /traceFlags\.json/ });
+      await expect(traceFlagsTab).toBeVisible({ timeout: 10_000 });
+      await traceFlagsTab.click();
+      const editor = page.locator(EDITOR_WITH_URI).first();
+      await editor.click();
+      await findInEditor(page, 'Integration User');
+      const removeLens = page.locator(CODELENS_ITEM).filter({ hasText: /^Remove$/ });
+      await expect(removeLens.first()).toBeVisible({ timeout: 15_000 });
+      await removeLens.first().click();
+      await openTraceFlagsAndExpectContent(page, '"USER_DEBUG"');
+    });
   });
 
   await validateNoCriticalErrors(test, consoleErrors, networkErrors);
