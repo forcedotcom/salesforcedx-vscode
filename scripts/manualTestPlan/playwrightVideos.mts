@@ -42,59 +42,6 @@ type PlaywrightTest = Schema.Schema.Type<typeof PlaywrightTest>;
 type TestResult = Schema.Schema.Type<typeof TestResult>;
 type ArchivePair = { readonly report: string; readonly results: string };
 
-const ZipMemberPath = Schema.String.check(
-  Schema.makeFilter(
-    path =>
-      (!path.startsWith('/') && !/^[A-Za-z]:/.test(path) && !path.includes('\\') && !path.split('/').includes('..')) ||
-      `Unsafe ZIP member path: ${JSON.stringify(path)}`
-  )
-);
-
-// Zip.decode stops at the first central-directory signature; check the unread archive tail separately.
-const CompleteZipArchive = Schema.Uint8Array.check(
-  Schema.makeFilter(bytes => {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    // The end record is 22 bytes plus an optional 16-bit-length comment.
-    for (let end = bytes.length - 22; end >= Math.max(0, bytes.length - 22 - 0xff_ff); end--) {
-      if (view.getUint32(end, true) !== 0x06_05_4b_50 || end + 22 + view.getUint16(end + 20, true) !== bytes.length) {
-        continue;
-      }
-      let count = view.getUint16(end + 10, true);
-      let size = view.getUint32(end + 12, true);
-      let offset = view.getUint32(end + 16, true);
-      let directoryEnd = end;
-      const locator = end - 20;
-      if (locator >= 0 && view.getUint32(locator, true) === 0x07_06_4b_50) {
-        const end64 = Number(view.getBigUint64(locator + 8, true));
-        if (end64 > locator - 56 || view.getUint32(end64, true) !== 0x06_06_4b_50) {
-          return 'Missing or truncated ZIP64 end-of-central-directory record';
-        }
-        if (BigInt(end64) + 12n + view.getBigUint64(end64 + 4, true) !== BigInt(locator)) {
-          return 'Invalid ZIP64 end-of-central-directory record length';
-        }
-        count = Number(view.getBigUint64(end64 + 32, true));
-        size = Number(view.getBigUint64(end64 + 40, true));
-        offset = Number(view.getBigUint64(end64 + 48, true));
-        directoryEnd = end64;
-      } else if (count === 0xff_ff || size === 0xff_ff_ff_ff || offset === 0xff_ff_ff_ff) {
-        return 'Missing ZIP64 end-of-central-directory locator';
-      }
-      if (offset > directoryEnd || size !== directoryEnd - offset) {
-        return 'Missing or truncated ZIP central directory';
-      }
-      let at = offset;
-      for (let entry = 0; entry < count; entry++) {
-        if (at + 46 > directoryEnd || view.getUint32(at, true) !== 0x02_01_4b_50) {
-          return 'Missing or truncated ZIP central-directory entry';
-        }
-        at += 46 + view.getUint16(at + 28, true) + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-      }
-      return at === directoryEnd || 'Invalid ZIP central-directory size or entry count';
-    }
-    return 'Missing or truncated ZIP end-of-central-directory record';
-  })
-);
-
 // Bound decompression work, including bodies we don't retain and entries with data descriptors (no header size).
 const archiveLimits = { maxEntryBytes: 256 * 1024 ** 2, maxTotalBytes: 1024 ** 3, maxEntries: 10_000 };
 const invalidArchive = (cause: { readonly message: string }) =>
@@ -105,16 +52,13 @@ export const readZipEntries = (
   limits: typeof archiveLimits = archiveLimits
 ) =>
   Effect.fn('playwrightVideos.readZipEntries')(function* (bytes: Uint8Array) {
-    yield* Schema.decodeUnknownEffect(CompleteZipArchive)(bytes).pipe(Effect.mapError(invalidArchive));
     let totalBytes = 0;
     let entryCount = 0;
     return yield* Stream.succeed(bytes).pipe(
       Stream.pipeThroughChannel(Zip.decode()),
       Stream.runForEach(
         Effect.fn('playwrightVideos.readZipEntry')(function* (entry) {
-          const path = yield* Schema.decodeUnknownEffect(ZipMemberPath)(entry.header.path).pipe(
-            Effect.mapError(invalidArchive)
-          );
+          const path = entry.header.path;
           if (++entryCount > limits.maxEntries) {
             return yield* new VideoArchiveError({ message: `ZIP entry count exceeds ${limits.maxEntries}` });
           }
