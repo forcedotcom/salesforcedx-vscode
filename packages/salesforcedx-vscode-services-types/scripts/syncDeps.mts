@@ -22,7 +22,9 @@ const parentPkg = parsePackageJson(fs.readFileSync(parentPkgPath, 'utf8'));
 const typesPkg = parsePackageJson(fs.readFileSync(typesPkgPath, 'utf8'));
 const updatedTypesPkg = {
   ...typesPkg,
-  version: packageVersion(parentPkg).version
+  // CI supplies the version of the Services VSIX being published. This can differ from the
+  // checked-out manifest when a Marketplace prerelease is assembled from a nightly source ref.
+  version: process.env.TYPES_PACKAGE_VERSION || packageVersion(parentPkg).version
 };
 
 const temporaryTypesPkgPath = `${typesPkgPath}.${process.pid}.tmp`;

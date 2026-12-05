@@ -108,6 +108,6 @@ const extractErrorRange = (
 };
 
 const documentRange = (textDocument: TextDocument): Range => ({
-    start: { line: 0, character: 0 },
-    end: { line: textDocument.lineCount, character: 0 }
-  });
+  start: { line: 0, character: 0 },
+  end: { line: textDocument.lineCount, character: 0 }
+});

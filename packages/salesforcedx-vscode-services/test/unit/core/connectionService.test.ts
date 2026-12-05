@@ -41,6 +41,7 @@ import { ApexLogServiceLayer } from '../../../src/core/apexLogService.js';
 import { ConnectionServiceLayer } from '../../../src/core/connectionService.js';
 import { createConnectionRuntime } from '../../../src/core/connectionRuntime.js';
 import { ConnectionWatcherLayer } from '../../../src/core/connectionWatchers.js';
+import { UNAUTHENTICATED_USER } from '../../../src/core/connectionTelemetry.js';
 import { HostFileSystem } from '../../../src/core/hostFileSystem.js';
 import { NativeConnectionOperations } from '../../../src/core/nativeConnectionOperations.js';
 import { foundationalLayers } from '../../../src/foundationalLayers.js';
@@ -259,6 +260,29 @@ it('shares native SDK connections and real foundational aliases/config across ca
     ).not.toHaveProperty('accessToken');
     await runtime.runPromise(ConnectionService.use(service => service.invalidateCachedConnections()));
     expect(await runtime.runPromise(getConnection('AliasA'))).not.toBe(connections[0]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each(['node', 'web'])('hashes and publishes telemetry identity through the %s connection layer', async platform => {
+  vi.stubEnv('ESBUILD_PLATFORM', platform);
+  auths.forEach(auth => {
+    vi.spyOn(auth, 'save').mockResolvedValue(auth);
+  });
+  const runtime = await start();
+  try {
+    await runtime.runPromise(
+      OrgChanges.use(changes =>
+        changes.update(current => Effect.succeed({ ...current, webUserId: UNAUTHENTICATED_USER }))
+      )
+    );
+    await runtime.runPromise(getConnection());
+    await runtime.runPromise(enriched);
+
+    const expected = 'fd084eb9b58a105ff8616fa3ed44e065984421fefb599d8c8ab7e5eb4ddbc683';
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ webUserId: expected });
+    expect(globalState.update).toHaveBeenCalledWith('telemetryWebUserId', expected);
   } finally {
     await runtime.dispose();
   }

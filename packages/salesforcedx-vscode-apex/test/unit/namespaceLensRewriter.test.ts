@@ -6,8 +6,10 @@
  */
 
 import * as Effect from 'effect/Effect';
+import { isSpanValidForProductionTelemetry } from 'salesforcedx-vscode-services/out/src/observability/spanUtils';
 import * as vscode from 'vscode';
 import { rewriteNamespaceLens } from '../../src/namespaceLensRewriter';
+import { createRecordingRuntimeMock, type RecordedSpan } from './testUtils/recordingTracer';
 
 vi.mock('../../src/services/runtime', () => ({
   getRuntime: () => ({ runFork: () => undefined })
@@ -22,6 +24,50 @@ describe('rewriteNamespaceLens Unit Tests', () => {
       command: 'test.command',
       arguments: args
     }
+  });
+
+  describe('production telemetry', () => {
+    it.each([
+      { title: 'Run Test', namespaceFromProject: 'MyNamespace' },
+      { title: 'Debug Test', namespaceFromProject: 'MyNamespace' },
+      { title: 'Run All Tests', namespaceFromProject: 'MyNamespace' },
+      { title: 'Debug All Tests', namespaceFromProject: 'MyNamespace' },
+      { title: 'Run Test', namespaceFromProject: 'MyNamespace', namespaceFromOrg: 'MyNamespace' },
+      { title: 'Run Test' },
+      { title: '' },
+      { title: 'Other Command', namespaceFromProject: 'MyNamespace' }
+    ])('excludes per-lens spans for %j but retains command telemetry', options => {
+      const spans: RecordedSpan[] = [];
+      const runtime = createRecordingRuntimeMock(() => spans).getRuntime();
+      const rewriter = rewriteNamespaceLens(options.namespaceFromOrg)(options.namespaceFromProject);
+
+      // CodeLens rendering runs without a parent span, so each lens would otherwise export.
+      runtime.runSync(rewriter(createMockCodeLens(options.title, ['MyNamespace.MyClass.testMethod'])));
+      runtime.runSync(
+        rewriter(createMockCodeLens(options.title)).pipe(
+          Effect.withSpan('sf.apex.test.method.run', { attributes: { command: 'sf.apex.test.method.run' } })
+        )
+      );
+
+      const lensSpans = spans.filter(span => span.name === 'apex.rewriteNamespaceLens');
+      expect(lensSpans).toHaveLength(2);
+      lensSpans.forEach(span => {
+        expect(span.ended).toBe(true);
+        expect(span.attributes.get('telemetryIgnore')).toBe(true);
+      });
+      // The production filter only reads attributes and parentSpanContext. Treat every recorded
+      // span as top-level to prove exclusion does not depend on having a parent.
+      expect(
+        spans
+          .filter(span =>
+            isSpanValidForProductionTelemetry({
+              attributes: Object.fromEntries(span.attributes),
+              parentSpanContext: undefined
+            } as Parameters<typeof isSpanValidForProductionTelemetry>[0])
+          )
+          .map(span => span.name)
+      ).toEqual(['sf.apex.test.method.run']);
+    });
   });
 
   describe('when the org has a namespace set in it', () => {
