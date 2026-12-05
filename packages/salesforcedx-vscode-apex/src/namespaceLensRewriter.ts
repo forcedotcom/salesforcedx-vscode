@@ -14,8 +14,9 @@ const allTests = new Set(['Run All Tests', 'Debug All Tests']);
 // Jorje sticks the namespace from sfdx-project.json (namespaceFromProject) on the arguments, like ns.class.method
 // org may or may not actually use the namespace (ex: scratch org with --no-namespace)
 // namespaceFromOrg represents the namespace that came from auth files (ie, when the org is created/auth'd)
+// Per-lens rendering is local-debug-only; test execution keeps its separate command telemetry.
 export const rewriteNamespaceLens = (namespaceFromOrg?: string) => (namespaceFromProject?: string) =>
-  Effect.fn('apex.rewriteNamespaceLens')(function* (lens: vscode.CodeLens) {
+  Effect.fn('apex.rewriteNamespaceLens', { attributes: { telemetryIgnore: true } })(function* (lens: vscode.CodeLens) {
     if (isNotUndefined(namespaceFromOrg) || !lens.command?.title || isUndefined(namespaceFromProject)) {
       // if the org is a namespaces, we preserve the namespace from the LS.
       // if the project has no namespace, we want to use what the LS provides (its use of the namespace is the cause of https://github.com/forcedotcom/salesforcedx-vscode/issues/6458 )
