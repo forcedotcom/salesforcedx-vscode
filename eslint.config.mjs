@@ -1105,7 +1105,7 @@ export default [
       'local/no-pass-through-exports': 'error'
     }
   },
-  // Dependency ranges apply to root and workspace manifests
+  // Shared package validation applies to root and workspace manifests
   {
     files: ['package.json', 'packages/*/package.json'],
     language: 'json/json',
@@ -1115,7 +1115,8 @@ export default [
     },
     rules: {
       ...jsonPlugin.configs.recommended.rules,
-      'local/package-json-salesforce-dep-versions': 'error'
+      'local/package-json-salesforce-dep-versions': 'error',
+      'local/package-json-wireit-no-redundant-lockfile': 'error'
     }
   },
   // Extension-specific validation applies only to workspace manifests

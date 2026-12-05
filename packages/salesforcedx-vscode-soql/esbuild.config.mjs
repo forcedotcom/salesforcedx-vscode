@@ -47,7 +47,7 @@ await build({
 await build({
   ...nodeConfig,
   ...commonConfig,
-  entryPoints: [require.resolve('@salesforce/soql-language-server/lib/server.js')],
+  entryPoints: [require.resolve('@salesforce/soql-language-server/server')],
   outfile: `${distDir}/server.js`
 });
 
@@ -67,6 +67,6 @@ await build({
 await build({
   ...commonConfigBrowser,
   format: 'iife', // Workers run as plain browser scripts — no module system, no `exports`
-  entryPoints: [require.resolve('@salesforce/soql-language-server/lib/serverWorker.js')],
+  entryPoints: [require.resolve('@salesforce/soql-language-server/serverWorker')],
   outfile: `${distDir}/serverWorker.js`
 });

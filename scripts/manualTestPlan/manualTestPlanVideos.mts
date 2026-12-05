@@ -17,13 +17,12 @@ import {
   readWorkflowDispatchEvent,
   WorkflowArtifact,
   WorkflowRun
-} from '@salesforce/effect-octokit';
+} from '@salesforce/octokit-effect';
 import * as Stream from 'effect/Stream';
 import { Config, Effect, Layer, Option, Redacted, Schema } from 'effect';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { parse } from 'yaml';
 import { commandOutput } from '../commandOutput.mts';
 import { isSnykStatusContext } from '../shared/categoryGates.cjs';
 import { collectLane, type VideoArchiveError } from './playwrightVideos.mts';
@@ -36,7 +35,7 @@ import {
   videosEnd,
   videosStart
 } from './videoManifest.mts';
-import { jobArtifact, targetLanes, Workflow } from './videoTargets.mts';
+import { jobArtifact, readWorkflow, targetLanes } from './videoTargets.mts';
 
 const updaterPath = '.github/workflows/manual-test-plan-videos.yml';
 export const downloadArtifact = Effect.fn('manualTestPlanVideos.downloadArtifact')(function* (
@@ -297,10 +296,7 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
       const runVideos = Effect.fn('manualTestPlanVideos.run')(function* (sha: string, run: WorkflowRun) {
         if (!/^\.github\/workflows\/[\w-]+\.ya?ml$/.test(run.path)) return [];
         if (sha !== input.sha && changedFiles.has(run.path)) return [];
-        const workflow = yield* fs.readFileString(run.path).pipe(
-          Effect.flatMap(text => Effect.try((): unknown => parse(text))),
-          Effect.flatMap(Schema.decodeUnknownEffect(Workflow))
-        );
+        const workflow = yield* readWorkflow(run.path);
         const lanes = targetLanes(workflow, target);
         if (lanes.length === 0) yield* warning(`No artifact targets: ${target.workflow} / ${target.job}`);
         const jobs = yield* github.workflowRunJobs(repository, String(run.id), 'all');

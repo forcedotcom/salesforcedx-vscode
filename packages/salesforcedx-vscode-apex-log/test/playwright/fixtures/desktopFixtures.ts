@@ -5,13 +5,15 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { createDesktopTest, MINIMAL_ORG_ALIAS } from '@salesforce/playwright-vscode-ext';
+import { mergeTests } from '@playwright/test';
+import { createDesktopTest, flowTest, MINIMAL_ORG_ALIAS } from '@salesforce/playwright-vscode-ext';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
 const desktopTestOptions = {
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
   additionalExtensionDirs: ['salesforcedx-vscode-metadata'],
   disableOtherExtensions: false,
@@ -22,31 +24,38 @@ const desktopTestOptions = {
   }
 };
 
-export const desktopTest = createDesktopTest(desktopTestOptions);
-export const traceFlagsCrudDesktopTest = createDesktopTest({ ...desktopTestOptions, recordVideo: false });
+export const desktopTest = mergeTests(createDesktopTest(desktopTestOptions), flowTest);
 
-export const noOrgDesktopTest = createDesktopTest({
-  fixturesDir: __dirname,
-  additionalExtensionDirs: ['salesforcedx-vscode-metadata'],
-  disableOtherExtensions: false,
-  userSettings: {
-    'chat.disableAIFeatures': true,
-    'git.terminalAuthentication': false,
-    'git.autofetch': false
-  }
-});
+export const noOrgDesktopTest = mergeTests(
+  createDesktopTest({
+    fixturesDir: __dirname,
+    recordVideo: false,
+    additionalExtensionDirs: ['salesforcedx-vscode-metadata'],
+    disableOtherExtensions: false,
+    userSettings: {
+      'chat.disableAIFeatures': true,
+      'git.terminalAuthentication': false,
+      'git.autofetch': false
+    }
+  }),
+  flowTest
+);
 
-export const emptyWorkspaceDesktopTest = createDesktopTest({
-  fixturesDir: __dirname,
-  emptyWorkspace: true,
-  additionalExtensionDirs: ['salesforcedx-vscode-metadata'],
-  disableOtherExtensions: false,
-  userSettings: {
-    'chat.disableAIFeatures': true,
-    'git.terminalAuthentication': false,
-    'git.autofetch': false
-  }
-});
+export const emptyWorkspaceDesktopTest = mergeTests(
+  createDesktopTest({
+    fixturesDir: __dirname,
+    recordVideo: false,
+    emptyWorkspace: true,
+    additionalExtensionDirs: ['salesforcedx-vscode-metadata'],
+    disableOtherExtensions: false,
+    userSettings: {
+      'chat.disableAIFeatures': true,
+      'git.terminalAuthentication': false,
+      'git.autofetch': false
+    }
+  }),
+  flowTest
+);
 
 const createMultiPackageWorkspace = async (): Promise<string> => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vscode-e2e-multi-pkg-'));

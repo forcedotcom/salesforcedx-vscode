@@ -7,8 +7,8 @@
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { path as platformPath } from '@salesforce/effect-ext-utils/path';
-import { GitHubLayer } from '@salesforce/effect-octokit';
-import { ConfigProvider, Effect, Layer, Schema } from 'effect';
+import { GitHubLayer } from '@salesforce/octokit-effect';
+import { ConfigProvider, Effect, Layer, Option, Schema } from 'effect';
 import assert from 'node:assert/strict';
 // Synchronous fixture setup and subprocess assertions exercise the real CLI/filesystem boundary.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -28,7 +28,7 @@ import {
   spliceManualTestPlan,
   type PromptInput
 } from '../../manualTestPlan.mts';
-import { videosEnd, videosStart } from '../../videoManifest.mts';
+import { readVideoManifest, videosEnd, videosStart } from '../../videoManifest.mts';
 
 const { join } = platformPath;
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
@@ -164,6 +164,74 @@ const replies =
     return Effect.succeed(lines[index] ?? '');
   };
 
+const videoTarget = {
+  spec: 'packages/salesforcedx-vscode-core/test/playwright/specs/feature.spec.ts',
+  workflow: 'Video E2E',
+  job: 'e2e-desktop'
+};
+const initVideoRepo = () => {
+  const cwd = initRepo(true);
+  for (const name of ['core', 'apex-log', 'apex-testing']) {
+    const dir = join(cwd, 'packages', `salesforcedx-vscode-${name}`, 'test', 'playwright', 'specs');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'feature.spec.ts'), '// spec\n');
+  }
+  writeFileSync(
+    join(cwd, '.github', 'workflows', 'videoE2E.yml'),
+    `name: Video E2E
+jobs:
+  "e2e-desktop":
+    name: Video \${{ matrix.package }} / \${{ matrix.os }}
+    strategy:
+      matrix:
+        package: [salesforcedx-vscode-core, salesforcedx-vscode-apex-log]
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: $/.github/actions/playwright-e2e
+        with:
+          workspace: packages/\${{ matrix.package }}
+          report-name: report-\${{ matrix.package }}-\${{ matrix.os }}
+          results-name: results-\${{ matrix.package }}-\${{ matrix.os }}
+  missing-report:
+    steps:
+      - uses: $/.github/actions/playwright-e2e
+        with:
+          workspace: packages/salesforcedx-vscode-core
+          results-name: results
+  missing-results:
+    steps:
+      - uses: $/.github/actions/playwright-e2e
+        with:
+          workspace: packages/salesforcedx-vscode-core
+          report-name: report
+  empty-report:
+    steps:
+      - uses: $/.github/actions/playwright-e2e
+        with:
+          workspace: packages/salesforcedx-vscode-core
+          report-name: ''
+          results-name: results
+  upload-artifacts:
+    strategy:
+      matrix:
+        package: [salesforcedx-vscode-core, salesforcedx-vscode-apex-log]
+    steps:
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-\${{ matrix.package }}
+          path: packages/\${{ matrix.package }}/playwright-report
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-\${{ matrix.package }}
+          path: packages/\${{ matrix.package }}/test-results
+  no-artifacts:
+    steps:
+      - run: echo no artifacts
+`
+  );
+  return cwd;
+};
+
 test('splice keeps surrounding sections and replaces only the marked block', () => {
   const prefix = '## Summary\n\nkept\n\n## Plan\n\nlink\n';
   const first = spliceManualTestPlan(
@@ -219,6 +287,89 @@ test('a real core spec and job pass; a missing job does not', async () => {
     items: [{ _tag: 'WatchVideo', spec, workflow: 'Core E2E (Playwright)', job: 'e2e-web' }]
   }).pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
   assert.equal(missing, 'job e2e-web is not in Core E2E (Playwright)');
+});
+
+test('generation accepts matrix package targets and emits a readable video manifest', async () => {
+  const cwd = initVideoRepo();
+  for (const [name, job] of [
+    ['core', 'e2e-desktop'],
+    ['apex-log', 'e2e-desktop'],
+    ['core', 'upload-artifacts'],
+    ['apex-log', 'upload-artifacts']
+  ]) {
+    const target = { ...videoTarget, spec: videoTarget.spec.replace('-core/', `-${name}/`), job };
+    const state = { body: 'Summary\n', writes: new Array<string>() };
+    const outcome = await run(
+      cwd,
+      input => {
+        assert.equal(input.correction, undefined);
+        return Effect.succeed(JSON.stringify({ _tag: 'Checklist', items: [{ ...target, _tag: 'WatchVideo' }] }));
+      },
+      state
+    );
+    assert.deepEqual(outcome, { edited: true });
+    assert.deepEqual(
+      readVideoManifest(state.body).pipe(Option.map(manifest => manifest.targets)),
+      Option.some([target])
+    );
+  }
+});
+
+test('incompatible and malformed targets reach correction and can be repaired', async () => {
+  const cwd = initVideoRepo();
+  const invalid = [
+    { ...videoTarget, spec: videoTarget.spec.replace('-core/', '-apex-testing/') },
+    { ...videoTarget, spec: videoTarget.spec.replace('feature.spec.ts', 'missing.spec.ts') },
+    ...['missing-report', 'missing-results', 'empty-report', 'no-artifacts', 'absent'].map(job => ({
+      ...videoTarget,
+      job
+    })),
+    { ...videoTarget, workflow: 'Not a leaf E2E workflow' },
+    { ...videoTarget, job: 'e2e-web | e2e-desktop' },
+    ...[
+      '/absolute/test/playwright/feature.spec.ts',
+      'test/playwright/feature.spec.ts',
+      videoTarget.spec.replace('feature.spec.ts', 'bad$.spec.ts'),
+      videoTarget.spec.replace('feature.spec.ts', '../feature.spec.ts')
+    ].map(spec => ({ ...videoTarget, spec }))
+  ];
+  for (const target of invalid) {
+    const state = { body: 'Summary\n', writes: new Array<string>() };
+    const corrections: string[] = [];
+    const outcome = await run(
+      cwd,
+      input => {
+        if (input.correction !== undefined) corrections.push(input.correction);
+        return Effect.succeed(
+          JSON.stringify({
+            _tag: 'Checklist',
+            items: [{ ...(input.correction === undefined ? target : videoTarget), _tag: 'WatchVideo' }]
+          })
+        );
+      },
+      state
+    );
+    assert.deepEqual(outcome, { edited: true }, JSON.stringify(target));
+    assert.equal(corrections.length, 1, JSON.stringify(target));
+    assert.match(corrections[0], /Previous reply:/);
+    assert.equal(state.writes.length, 1);
+    assert.deepEqual(
+      readVideoManifest(state.body).pipe(Option.map(manifest => manifest.targets)),
+      Option.some([videoTarget])
+    );
+  }
+});
+
+test('incompatible targets after correction leave the existing plan untouched', async () => {
+  const cwd = initVideoRepo();
+  const text = JSON.stringify({
+    _tag: 'Checklist',
+    items: [{ ...videoTarget, job: 'missing-results', _tag: 'WatchVideo' }]
+  });
+  const state = { body: 'Keep existing plan', writes: new Array<string>() };
+  assert.deepEqual(await run(cwd, replies([text, text]), state), { edited: false });
+  assert.equal(state.body, 'Keep existing plan');
+  assert.deepEqual(state.writes, []);
 });
 
 test('missing skill ref leaves the body unchanged', async () => {
@@ -373,7 +524,7 @@ test('workflow uses the OpenCode secret and model variable with the actions toke
   assert.equal(workflow.includes('GH_TOKEN'), false);
   assert.equal(workflow.includes('PR_NUMBER'), false);
   assert.equal(workflow.includes('BASE_REF'), false);
-  assert.match(workflow, /pnpm --filter @salesforce\/effect-octokit compile/);
+  assert.match(workflow, /pnpm --filter @salesforce\/octokit-effect compile/);
   assert.match(workflow, /uses: \.\/\.github\/actions\/setup-pnpm/);
   assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
   assert.match(workflow, /fetch-depth: 0/);

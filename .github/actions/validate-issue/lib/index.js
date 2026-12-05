@@ -10,7 +10,7 @@ exports.actionPromise = exports.IssueRouteSchema = void 0;
 const core_1 = require("@actions/core");
 const github_1 = require("@actions/github");
 const NodeServices = require("@effect/platform-node/NodeServices");
-const effect_octokit_1 = require("@salesforce/effect-octokit");
+const octokit_effect_1 = require("@salesforce/octokit-effect");
 const Cause = require("effect/Cause");
 const Effect = require("effect/Effect");
 const FileSystem = require("effect/FileSystem");
@@ -139,7 +139,7 @@ const run = () => Effect.gen(function* () {
     }
     // Use only the action input, never a token inherited from the runner environment.
     const token = (0, core_1.getInput)('repo-token', { required: true });
-    const github = yield* (0, effect_octokit_1.githubFromToken)(token);
+    const github = yield* (0, octokit_effect_1.githubFromToken)(token);
     // Get owner and repo from context
     const owner = github_1.context.repo.owner;
     const repo = github_1.context.repo.repo;

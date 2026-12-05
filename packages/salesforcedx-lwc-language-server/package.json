@@ -116,7 +116,7 @@
     "comment-parser": "^0.7.6",
     "effect": "^4.1.4",
     "ejs": "^3.1.10",
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.10",
     "vscode-html-languageservice": "^5.5.1",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-textdocument": "^1.0.12",

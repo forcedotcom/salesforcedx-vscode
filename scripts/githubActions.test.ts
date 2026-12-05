@@ -437,8 +437,8 @@ describe('issue actions', () => {
           step => step.uses?.startsWith('./.github/actions/') && step.uses !== './.github/actions/setup-pnpm'
         );
         expect(job.steps.slice(0, actionIndex)).toContainEqual({
-          name: 'Compile effect-octokit',
-          run: 'pnpm --filter @salesforce/effect-octokit compile'
+          name: 'Compile octokit-effect',
+          run: 'pnpm --filter @salesforce/octokit-effect compile'
         });
         expect(job.steps[actionIndex].with?.['repo-token']).toMatch(/secrets.IDEE_GH_TOKEN/);
       });

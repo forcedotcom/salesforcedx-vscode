@@ -9,7 +9,7 @@ import { getInput, setFailed } from '@actions/core';
 import { context } from '@actions/github';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import type { Label } from '@octokit/webhooks-types';
-import { githubFromToken } from '@salesforce/effect-octokit';
+import { githubFromToken } from '@salesforce/octokit-effect';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';

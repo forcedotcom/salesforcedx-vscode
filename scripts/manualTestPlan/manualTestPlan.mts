@@ -12,7 +12,7 @@ import {
   GitHubLayer,
   readPullRequestEvent,
   type PullRequestState
-} from '@salesforce/effect-octokit';
+} from '@salesforce/octokit-effect';
 import { Effect, Exit, Layer, Logger, Match, Option, Result, Schema } from 'effect';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import * as FileSystem from 'effect/FileSystem';
@@ -23,6 +23,7 @@ import { gitLocalEnv } from '../shared/gitLocalEnv.mts';
 import { openCodePrompt } from '../shared/openCode.mts';
 import { CommandFailed, InvalidBaseRef, Judgment, type Item } from './schema.mts';
 import { removeVideoSection, renderVideoManifest } from './videoManifest.mts';
+import { readWorkflow, targetLanes, type Workflow } from './videoTargets.mts';
 
 const skillPath = '.opencode/skills/manual-test-plan-judgment/SKILL.md';
 const startMarker = '<!-- manual-test-plan -->';
@@ -48,36 +49,6 @@ type Attempt =
 const baseRefOk = (ref: string) => /^[A-Za-z0-9._/-]+$/.test(ref) && !ref.split('/').includes('..');
 
 const isLeafE2E = (name: string) => name.endsWith('E2E.yml') && !excludedWorkflows.has(name);
-
-const workflowName = (text: string) =>
-  text
-    .split('\n')
-    .find(line => line.startsWith('name:'))
-    ?.slice('name:'.length)
-    .trim()
-    .replaceAll(/^['"]|['"]$/g, '');
-
-const jobKeys = (text: string) => {
-  const lines = text.split('\n');
-  const start = lines.indexOf('jobs:');
-  const rest = start < 0 ? [] : lines.slice(start + 1);
-  const end = rest.findIndex(line => line.length > 0 && !line.startsWith(' ') && !line.startsWith('#'));
-  return (end < 0 ? rest : rest.slice(0, end)).flatMap(
-    line => /^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$/.exec(line)?.[1] ?? []
-  );
-};
-
-const playwrightSpec = (spec: string) => {
-  const parts = spec.split('/');
-  const testAt = parts.indexOf('test');
-  return (
-    spec.endsWith('.spec.ts') &&
-    !spec.startsWith('/') &&
-    !parts.includes('..') &&
-    testAt >= 0 &&
-    parts[testAt + 1] === 'playwright'
-  );
-};
 
 const itemLine = (item: Item) =>
   Match.value(item).pipe(
@@ -130,38 +101,27 @@ const git = Effect.fn('manualTestPlan.git')(function* (cwd: string, args: readon
   );
 });
 
-type WorkflowName = { readonly name: string; readonly jobs: readonly string[] };
-
 const workflowCatalog = Effect.fn('manualTestPlan.workflowCatalog')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dir = path.join(cwd, '.github', 'workflows');
   const names = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => new Array<string>()));
-  const rows = yield* Effect.forEach(names.filter(isLeafE2E), name =>
-    fs.readFileString(path.join(dir, name)).pipe(
-      Effect.map(text => {
-        const nameOf = workflowName(text);
-        return nameOf === undefined || nameOf.length === 0
-          ? Option.none<WorkflowName>()
-          : Option.some<WorkflowName>({ name: nameOf, jobs: jobKeys(text) });
-      })
-    )
-  );
-  return rows.flatMap(row => (Option.isNone(row) ? [] : [row.value]));
+  return yield* Effect.forEach(names.filter(isLeafE2E), name => readWorkflow(path.join(dir, name)));
 });
 
 const watchVideoProblem = (
   exists: boolean,
-  workflows: readonly WorkflowName[],
+  workflows: readonly (typeof Workflow.Type)[],
   item: Item & { readonly _tag: 'WatchVideo' }
 ) => {
   const named = workflows.filter(workflow => workflow.name === item.workflow);
+  const jobs = named.filter(workflow => Object.hasOwn(workflow.jobs, item.job));
   const problems = [
-    playwrightSpec(item.spec) ? undefined : `spec ${item.spec} is not a test/playwright .spec.ts path`,
-    playwrightSpec(item.spec) && !exists ? `spec ${item.spec} does not exist` : undefined,
+    exists ? undefined : `spec ${item.spec} does not exist`,
     named.length === 0 ? `workflow ${item.workflow} is not a leaf E2E workflow name` : undefined,
-    named.length > 0 && !named.some(workflow => workflow.jobs.includes(item.job))
-      ? `job ${item.job} is not in ${item.workflow}`
+    named.length > 0 && jobs.length === 0 ? `job ${item.job} is not in ${item.workflow}` : undefined,
+    jobs.length > 0 && !jobs.some(workflow => targetLanes(workflow, item).length > 0)
+      ? `spec ${item.spec} has no compatible report/results artifacts in ${item.workflow} / ${item.job}`
       : undefined
   ].flatMap(problem => (problem === undefined ? [] : [problem]));
   return problems.length === 0 ? undefined : problems.join('; ');

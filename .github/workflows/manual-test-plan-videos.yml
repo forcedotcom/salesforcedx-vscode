@@ -73,12 +73,11 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
-      - run: pnpm --filter @salesforce/effect-octokit compile
       - name: Resolve current open PR heads
         id: resolve
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/manualTestPlan/manualTestPlanVideos.mts resolve
+        run: pnpm run manual-test-plan-videos -- resolve
 
   videos:
     needs: resolve
@@ -103,7 +102,6 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
-      - run: pnpm --filter @salesforce/effect-octokit compile
       - name: Confirm GitHub CLI attachment support
         run: gh pr edit --help | grep -- --attach
       - name: Update generated videos
@@ -112,4 +110,4 @@ jobs:
           VIDEO_PR: ${{ matrix.pull.pr }}
           VIDEO_SHA: ${{ matrix.pull.sha }}
           VIDEO_CLEAR: ${{ matrix.pull.clear }}
-        run: node scripts/manualTestPlan/manualTestPlanVideos.mts
+        run: pnpm run manual-test-plan-videos

@@ -19,6 +19,7 @@ const chromiumProject = baseConfig.projects?.[0];
 
 export default defineConfig({
   ...baseConfig,
+  use: { ...baseConfig.use, video: 'off' },
   projects: chromiumProject
     ? [
         {

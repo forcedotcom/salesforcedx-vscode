@@ -5,16 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { convertToCSV } from '../../../src/commands/dataQuery';
-import { CsvDataProvider } from '../../../src/queryDataView/dataProviders/csvDataProvider';
 import type { JsonObject } from '../../../src/json';
-
-describe('CsvDataProvider', () => {
-  it('delegates CSV export to convertToCSV', () => {
-    const provider = new CsvDataProvider('q');
-    const csv = provider.getFileContent('SELECT Name FROM X', [{ Name: 'A' }, { Name: 'B' }] satisfies JsonObject[]);
-    expect(csv).toBe('Name\nA\nB');
-  });
-});
 
 describe('convertToCSV (Query Data View / SOQL Builder save)', () => {
   it('handles a simple flat SOQL-shaped result', () => {

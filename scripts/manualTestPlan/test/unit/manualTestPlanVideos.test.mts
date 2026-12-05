@@ -7,7 +7,7 @@
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { path as platformPath } from '@salesforce/effect-ext-utils/path';
-import { GitHub, GitHubLayer } from '@salesforce/effect-octokit';
+import { GitHub, GitHubLayer } from '@salesforce/octokit-effect';
 import { ConfigProvider, Effect, Layer, Option, Schema } from 'effect';
 import assert from 'node:assert/strict';
 // Native synchronous fixture setup/assertions, not the Effect filesystem under test.
@@ -195,9 +195,9 @@ const withGitHub = async <A, E>(
   }
 };
 
-const withSingleTarget = (state: ReturnType<typeof fixture>) => {
+const withSingleTarget = (state: ReturnType<typeof fixture>, selected = target) => {
   state.body = `${checklist}${renderManualTestPlan(
-    { _tag: 'Checklist', items: [{ ...target, _tag: 'WatchVideo' }] },
+    { _tag: 'Checklist', items: [{ ...selected, _tag: 'WatchVideo' }] },
     'head'
   )}\n`;
 };
@@ -483,6 +483,51 @@ test('missing, invalid and stale video manifests skip downloads and publication'
   }
 });
 
+test('wrong-package, wrong-job and malformed targets never download or publish', async () => {
+  for (const selected of [
+    { ...target, spec: testingTarget.spec },
+    { ...target, job: 'absent' },
+    { ...target, job: 'e2e-web | e2e-desktop' },
+    ...[
+      '/absolute/test/playwright/feature.spec.ts',
+      'test/playwright/feature.spec.ts',
+      target.spec.replace('executeAnonymous', 'bad$'),
+      target.spec.replace('executeAnonymous', '../executeAnonymous')
+    ].map(spec => ({ ...target, spec }))
+  ]) {
+    const state = fixture();
+    withSingleTarget(state, selected);
+    const body = state.body;
+    await update(state);
+    assert.equal(state.body, body);
+    assert.deepEqual(state.downloads, [], JSON.stringify(selected));
+    assert.deepEqual(state.publishes, []);
+    assert.deepEqual(state.writes, []);
+  }
+});
+
+test('publication uses the checked-out workflow, not a matching run name alone', async () => {
+  const state = fixture();
+  withSingleTarget(state, { ...testingTarget, workflow: target.workflow });
+  state.runs = [run(10, target.workflow, 'apexTestingE2E.yml')];
+  await update(state);
+  assert.deepEqual(state.downloads, []);
+  assert.deepEqual(state.publishes, []);
+});
+
+test('either missing artifact in a report/results pair prevents publication', async () => {
+  for (const name of ['playwright-report-apex-log-web', 'playwright-test-results-apex-log-web']) {
+    const state = fixture();
+    withSingleTarget(state);
+    state.artifacts = state.artifacts.filter(value => value.name !== name);
+    const body = state.body;
+    await update(state);
+    assert.equal(state.body, body);
+    assert.deepEqual(state.downloads, []);
+    assert.deepEqual(state.publishes, []);
+  }
+});
+
 test('missing and expired artifacts preserve the plan, and absent videos do not write', async () => {
   for (const expired of [false, true]) {
     const state = fixture();
@@ -610,6 +655,8 @@ test('manifest escapes HTML comments; updater triggers match approval workflows 
   const workflow = readFileSync('.github/workflows/manual-test-plan-videos.yml', 'utf8');
   assert.match(workflow, /group: manual-test-plan-\$\{\{ matrix.pull.pr \}\}/);
   assert.match(workflow, /persist-credentials: false/);
+  assert.equal(workflow.match(/ref: \$\{\{ github\.event\.repository\.default_branch \}\}/g)?.length, 2);
+  assert.doesNotMatch(workflow, /ref:.*(?:head|VIDEO_SHA)|git (?:checkout|show)|\/contents\//);
   assert.match(workflow, /queue: max/);
   assert.match(readFileSync('.github/workflows/manual-test-plan.yml', 'utf8'), /cancel-in-progress: true/);
   assert.match(workflow, /github.event.pull_request.head.repo.full_name == github.repository/);

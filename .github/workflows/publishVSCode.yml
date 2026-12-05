@@ -23,6 +23,11 @@ on:
         required: false
         default: false
         type: boolean
+      prerelease:
+        description: 'Publish to the Marketplace prerelease channel and npm prerelease dist-tag'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   prepare-release-metadata:
@@ -188,6 +193,72 @@ jobs:
         with:
           release-tag: ${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}
           dry-run: ${{ inputs.dry-run == true }}
+
+  verify-services-vsix:
+    needs: [publish, prepare-release-metadata]
+    if: always() && needs.publish.result == 'success' && inputs.dry-run != true
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.services-vsix.outputs.published }}
+    steps:
+      - id: services-vsix
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}
+          RELEASE_VERSION: ${{ needs.prepare-release-metadata.outputs.CBW_RELEASE_VERSION }}
+        run: |
+          VSIX="salesforcedx-vscode-services-$RELEASE_VERSION.vsix"
+          if ! ASSETS=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); then
+            echo "::error::Could not list assets for release $RELEASE_TAG"
+            exit 1
+          fi
+          if grep -Fxq "$VSIX" <<< "$ASSETS"; then
+            echo 'published=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Services VSIX $VSIX is not part of $RELEASE_TAG; skipping types publication."
+            echo 'published=false' >> "$GITHUB_OUTPUT"
+          fi
+
+  publish-services-types:
+    needs: [publish, prepare-release-metadata, verify-services-vsix]
+    if: always() && needs.publish.result == 'success' && needs.verify-services-vsix.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
+      RELEASE_TAG: ${{ needs.prepare-release-metadata.outputs.RELEASE_TAG }}
+      PACKAGE_VERSION: ${{ needs.prepare-release-metadata.outputs.CBW_RELEASE_VERSION }}
+      PRERELEASE: ${{ inputs.prerelease == true }}
+    steps:
+      - name: Dispatch and verify Services types publication
+        run: |
+          DISPATCH_ID="services-types-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}"
+          gh workflow run publishNpmTypes.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref develop \
+            -f githubTag="$RELEASE_TAG" \
+            -f packageVersion="$PACKAGE_VERSION" \
+            -f prerelease="$PRERELEASE" \
+            -f dispatchId="$DISPATCH_ID"
+
+          for attempt in {1..30}; do
+            RUN_ID=$(gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow publishNpmTypes.yml \
+              --event workflow_dispatch \
+              --limit 100 \
+              --json databaseId,displayTitle \
+              --jq ".[] | select(.displayTitle | endswith(\"($DISPATCH_ID)\")) | .databaseId" \
+              | head -1)
+            if [ -n "$RUN_ID" ]; then
+              gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
+              exit $?
+            fi
+            sleep 2
+          done
+
+          echo "::error::Could not find the dispatched Services types publication run ($DISPATCH_ID)."
+          exit 1
 
   ctcCloseSuccess:
     needs: [ctc-open, publish]

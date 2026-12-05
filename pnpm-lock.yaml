@@ -260,7 +260,7 @@ importers:
       '@salesforce/dev-config':
         specifier: ^4.3.2
         version: 4.3.3
-      '@salesforce/effect-octokit':
+      '@salesforce/octokit-effect':
         specifier: workspace:*
         version: link:packages/effect-octokit
       '@salesforce/opencode-decisions':
@@ -296,9 +296,6 @@ importers:
       '@types/xml2js':
         specifier: 0.4.14
         version: 0.4.14
-      '@types/yauzl':
-        specifier: 3.4.0
-        version: 3.4.0
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.72.0
         version: 8.74.0(@typescript-eslint/parser@8.74.0(eslint@10.15.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3))(eslint@10.15.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
@@ -408,8 +405,8 @@ importers:
         specifier: 3.3.0
         version: 3.3.0
       glob:
-        specifier: 11.1.0
-        version: 11.1.0
+        specifier: 14.0.6
+        version: 14.0.6
       globals:
         specifier: ^15.14.0
         version: 15.15.0
@@ -509,9 +506,6 @@ importers:
       yaml:
         specifier: ^2.9.0
         version: 2.9.1
-      yauzl:
-        specifier: 3.4.0
-        version: 3.4.0
 
   packages/drivable-vscode:
     dependencies:
@@ -576,9 +570,6 @@ importers:
       '@octokit/types':
         specifier: ^16.0.0
         version: 16.0.0
-      '@salesforce/salesforcedx-utils':
-        specifier: '*'
-        version: link:../salesforcedx-utils
       effect:
         specifier: ^4.1.4
         version: 4.1.4
@@ -601,8 +592,8 @@ importers:
         specifier: '>=9.0.0'
         version: 10.15.0(jiti@2.7.0)(supports-color@8.1.1)
       minimatch:
-        specifier: ^11.0.8
-        version: 11.0.9
+        specifier: ^11.0.10
+        version: 11.0.10
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -821,8 +812,8 @@ importers:
         specifier: ^1.0.2
         version: 1.0.2
       minimatch:
-        specifier: ^11.0.8
-        version: 11.0.9
+        specifier: ^11.0.10
+        version: 11.0.10
       vscode-html-languageservice:
         specifier: ^5.0.0
         version: 5.6.2
@@ -854,8 +845,8 @@ importers:
         specifier: ^3.1.10
         version: 3.1.10
       minimatch:
-        specifier: ^11.0.8
-        version: 11.0.9
+        specifier: ^11.0.10
+        version: 11.0.10
       tiny-jsonc:
         specifier: ^1.0.2
         version: 1.0.2
@@ -939,8 +930,8 @@ importers:
         specifier: ^3.1.10
         version: 3.1.10
       minimatch:
-        specifier: ^11.0.8
-        version: 11.0.9
+        specifier: ^11.0.10
+        version: 11.0.10
       vscode-html-languageservice:
         specifier: ^5.5.1
         version: 5.6.2
@@ -1188,9 +1179,6 @@ importers:
 
   packages/salesforcedx-vscode-apex-replay-debugger:
     dependencies:
-      '@salesforce/apex-node':
-        specifier: workspace:*
-        version: link:../salesforcedx-apex
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
@@ -1219,6 +1207,9 @@ importers:
       '@playwright/test':
         specifier: ^1.64.1
         version: 1.65.1
+      '@salesforce/apex-node':
+        specifier: '*'
+        version: link:../salesforcedx-apex
       '@salesforce/core':
         specifier: ^9.4.1
         version: 9.6.0
@@ -1750,8 +1741,8 @@ importers:
         specifier: workspace:*
         version: link:../soql-common
       '@salesforce/soql-language-server':
-        specifier: ^1.1.0
-        version: 1.1.0
+        specifier: workspace:*
+        version: link:../soql-language-server
       '@salesforce/soql-model':
         specifier: workspace:*
         version: link:../soql-model
@@ -1895,6 +1886,34 @@ importers:
       antlr4ts:
         specifier: ^0.5.0-alpha.3
         version: 0.5.0-alpha.4
+
+  packages/soql-language-server:
+    dependencies:
+      '@salesforce/soql-common':
+        specifier: workspace:*
+        version: link:../soql-common
+      antlr4-c3:
+        specifier: ^1.1.13
+        version: 1.1.16
+      antlr4ts:
+        specifier: ^0.5.0-alpha.3
+        version: 0.5.0-alpha.4
+      vscode-languageclient:
+        specifier: ^9.0.1
+        version: 9.0.1
+      vscode-languageserver:
+        specifier: ^9.0.1
+        version: 9.0.1
+      vscode-languageserver-protocol:
+        specifier: ^3.17.5
+        version: 3.17.5
+      vscode-languageserver-textdocument:
+        specifier: 1.0.12
+        version: 1.0.12
+    devDependencies:
+      '@types/vscode':
+        specifier: ^1.90.0
+        version: 1.146.0
 
   packages/soql-model:
     dependencies:
@@ -4762,12 +4781,6 @@ packages:
   '@salesforce/schema@0.0.21':
     resolution: {integrity: sha512-4Ol0ZsF+vKcnc1j+Ld0RIKGAJrRcuYdaRNjyre/ae8IBqMG3ZykOgfAyJdtGFirJO1y4v4eAAqnTVSinrAZ44Q==}
 
-  '@salesforce/soql-common@2.0.0':
-    resolution: {integrity: sha512-9MR2q4TGh74UzdA6vdrI9h9cidf+RItU1FOkfZi4s2Oa2IcjWrzlSWCnVSJZtMUqLadqCa9AzBotPsewK2MfUQ==}
-
-  '@salesforce/soql-language-server@1.1.0':
-    resolution: {integrity: sha512-zlUe2knV7Hd7VoJGfB78PU7JtybOLiJFU7YR6vY0PrTc3vCUzfl+eQBO+fvZH8UI18qfNMEY0+tzysY+ifejcQ==}
-
   '@salesforce/source-deploy-retrieve@13.14.1':
     resolution: {integrity: sha512-eSeN2QaPUy9Ph0xOmVA24jus0cbospOhzeWM6ud+SKY45E4MeGW8E0pYl8AQJH9ufnKyuLZO4NfiE+dIY8gNuQ==}
     engines: {node: '>=22.0.0'}
@@ -5231,9 +5244,6 @@ packages:
 
   '@types/yargs@17.0.35':
     resolution: {integrity: sha512-qUHkeCyQFxMXg79wQfTtfndEC+N9ZZg76HJftDJp+qH2tV7Gj4OJi7l+PiWwJ+pWtW8GwSmqsDj/oymhrTWXjg==}
-
-  '@types/yauzl@3.4.0':
-    resolution: {integrity: sha512-NRPn5w6h8dhcnmx3YIRQcqMywY/+nND/uOkJessedcrowO3C0AssHp3tMJpxKAwOhFOo0OV1y9VtsC5hbKKBAw==}
 
   '@typescript-eslint/eslint-plugin@8.74.0':
     resolution: {integrity: sha512-z3KXk1+Vm+d82ZRplOoC89ho4Rf1da5ju6sx8//92GnN532U62DGPjECXkkVqtYzIv0zoJlpO39SX2Z9tk6LVw==}
@@ -6634,9 +6644,6 @@ packages:
 
   dateformat@4.6.3:
     resolution: {integrity: sha512-2P0p0pFGzHS5EMnhdxQi7aJN+iMheud0UhG4dlE1DLAlvL8JHjJJTX/CSm4JXwV0Ka5nGk3zC5mcb5bUQUxxMA==}
-
-  debounce@1.2.1:
-    resolution: {integrity: sha512-XRRe6Glud4rd/ZGQfiV1ruXSfbvfJedlV9Y6zOlP+2K04vBYiJEte6stfFkCP03aMnY5tsipamumUjL14fofug==}
 
   debounce@2.2.0:
     resolution: {integrity: sha512-Xks6RUDLZFdz8LIdR6q0MTH44k7FikOmnh5xkSjMig6ch45afc8sjTjRQf3P6ax8dMgcQrYO/AR2RGWURrruqw==}
@@ -9305,8 +9312,8 @@ packages:
     resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
     engines: {node: 18 || 20 || >=22}
 
-  minimatch@11.0.9:
-    resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
+  minimatch@11.0.10:
+    resolution: {integrity: sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==}
     engines: {node: 20 || >=22}
 
   minimatch@3.1.5:
@@ -11512,8 +11519,8 @@ packages:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
     engines: {node: '>=20'}
 
-  websocket-driver@0.8.0:
-    resolution: {integrity: sha512-upjjWCo/1ZysdZ3rMvXXUDk9PmbYne+wSD1t78HAvIvjmR+avda0MsLWhtkn5PW8Ht34EXhhWF6OseWJ8nTGlg==}
+  websocket-driver@0.8.3:
+    resolution: {integrity: sha512-p8+UX0d2H+gKfbaHOhr201sNQ/+vmkCULSGqRJp5pOxzOG8KKGnbuzqDuhoPqnKNC/vgM1c0COdMKSTjasDNpA==}
     engines: {node: '>=0.10.0'}
 
   websocket-extensions@0.2.0:
@@ -12948,7 +12955,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.9
+      minimatch: 11.0.10
     transitivePeerDependencies:
       - supports-color
 
@@ -14913,21 +14920,6 @@ snapshots:
 
   '@salesforce/schema@0.0.21': {}
 
-  '@salesforce/soql-common@2.0.0':
-    dependencies:
-      antlr4ts: 0.5.0-alpha.4
-
-  '@salesforce/soql-language-server@1.1.0':
-    dependencies:
-      '@salesforce/soql-common': 2.0.0
-      antlr4-c3: 1.1.16
-      antlr4ts: 0.5.0-alpha.4
-      debounce: 1.2.1
-      vscode-languageclient: 9.0.1
-      vscode-languageserver: 9.0.1
-      vscode-languageserver-protocol: 3.17.5
-      vscode-languageserver-textdocument: 1.0.12
-
   '@salesforce/source-deploy-retrieve@13.14.1(bare-buffer@3.7.3)(supports-color@8.1.1)':
     dependencies:
       '@salesforce/core': 9.6.0
@@ -14942,7 +14934,7 @@ snapshots:
       ignore: 5.3.2
       jszip: 3.10.2
       mime: 2.6.0
-      minimatch: 11.0.9
+      minimatch: 11.0.10
       proxy-agent: 8.0.3(supports-color@8.1.1)
       tar-stream: 3.3.0(bare-buffer@3.7.3)
       yaml: 2.9.1
@@ -15641,10 +15633,6 @@ snapshots:
     dependencies:
       '@types/yargs-parser': 21.0.3
 
-  '@types/yauzl@3.4.0':
-    dependencies:
-      '@types/node': 24.19.2
-
   '@typescript-eslint/eslint-plugin@8.74.0(@typescript-eslint/parser@8.74.0(eslint@10.15.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3))(eslint@10.15.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)':
     dependencies:
       '@eslint-community/regexpp': 4.12.3
@@ -15730,7 +15718,7 @@ snapshots:
       '@typescript-eslint/types': 8.74.0
       '@typescript-eslint/visitor-keys': 8.74.0
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.9
+      minimatch: 11.0.10
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@6.0.3)
@@ -17232,8 +17220,6 @@ snapshots:
 
   dateformat@4.6.3: {}
 
-  debounce@1.2.1: {}
-
   debounce@2.2.0: {}
 
   debug@2.6.9(supports-color@8.1.1):
@@ -17973,7 +17959,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.9
+      minimatch: 11.0.10
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -18234,7 +18220,7 @@ snapshots:
 
   faye-websocket@0.12.0:
     dependencies:
-      websocket-driver: 0.8.0
+      websocket-driver: 0.8.3
 
   faye@1.4.1:
     dependencies:
@@ -18566,7 +18552,7 @@ snapshots:
 
   glob@14.0.6:
     dependencies:
-      minimatch: 11.0.9
+      minimatch: 11.0.10
       minipass: 7.1.3
       path-scurry: 3.0.0
 
@@ -20484,7 +20470,7 @@ snapshots:
     dependencies:
       brace-expansion: 5.1.0
 
-  minimatch@11.0.9:
+  minimatch@11.0.10:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.1.0
@@ -23075,7 +23061,7 @@ snapshots:
 
   webidl-conversions@8.0.1: {}
 
-  websocket-driver@0.8.0:
+  websocket-driver@0.8.3:
     dependencies:
       http-parser-js: 0.5.10
       safe-buffer: 5.2.1

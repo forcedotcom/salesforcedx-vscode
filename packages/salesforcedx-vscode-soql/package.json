@@ -10,7 +10,7 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.19.1",
+  "version": "68.19.3",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
@@ -39,7 +39,7 @@
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/soql-builder-ui": "workspace:*",
     "@salesforce/soql-common": "workspace:*",
-    "@salesforce/soql-language-server": "^1.1.0",
+    "@salesforce/soql-language-server": "workspace:*",
     "@salesforce/soql-model": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
     "antlr4ts": "^0.5.0-alpha.3",
@@ -116,6 +116,7 @@
         "../effect-ext-utils:compile",
         "compile:lit-ui",
         "../soql-common:compile",
+        "../soql-language-server:compile",
         "../soql-model:compile",
         "../salesforcedx-vscode-i18n:compile",
         "../salesforcedx-vscode-services:compile"

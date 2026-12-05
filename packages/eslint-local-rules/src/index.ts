@@ -50,6 +50,7 @@ import { packageJsonNoServicesDependency } from './packageJsonNoServicesDependen
 import { packageJsonRequireRootInstall } from './packageJsonRequireRootInstall';
 import { packageJsonSalesforceDepVersions } from './packageJsonSalesforceDepVersions';
 import { packageJsonViewRefs } from './packageJsonViewRefs';
+import { packageJsonWireitNoRedundantLockfile } from './packageJsonWireitNoRedundantLockfile';
 import { preferEffectArrayEnsure } from './preferEffectArrayEnsure';
 import { preferEffectStringTrim } from './preferEffectStringTrim';
 import { queryBuilderHtmlI18nKeys } from './queryBuilderHtmlI18nKeys';
@@ -111,6 +112,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'package-json-require-root-install': packageJsonRequireRootInstall,
     'package-json-salesforce-dep-versions': packageJsonSalesforceDepVersions,
     'package-json-view-refs': packageJsonViewRefs,
+    'package-json-wireit-no-redundant-lockfile': packageJsonWireitNoRedundantLockfile,
     'vscodeignore-contributes-conflict': vscodeignoreContributesConflict,
     'vscodeignore-required-patterns': vscodeignoreRequiredPatterns
   }
