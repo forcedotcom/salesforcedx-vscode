@@ -26,9 +26,19 @@ if (packageDirArg === undefined) {
 
 const pkgDir = path.resolve(process.cwd(), packageDirArg);
 const name = path.basename(pkgDir);
-const tsconfig = path.join(pkgDir, 'tsconfig.json');
+const tsconfig = path.join(pkgDir, process.argv[3] ?? 'tsconfig.json');
 
-const enforcedRules = JSON.parse(fs.readFileSync(configPath, 'utf8')).enforcedRules;
+const diagnosticsConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+const enforceAllRules =
+  (diagnosticsConfig.allRulesPackages?.includes(name) ?? false) ||
+  (diagnosticsConfig.allRulesProjects?.includes(path.relative(repoRoot, tsconfig).split(path.sep).join('/')) ?? false);
+// Derive rule names from the installed plugin so upgrades cannot silently leave new rules disabled.
+const enforcedRules = enforceAllRules
+  ? Object.keys(
+      JSON.parse(fs.readFileSync(path.join(repoRoot, 'node_modules/@effect/language-service/schema.json'), 'utf8'))
+        .definitions.effectLanguageServicePluginDiagnosticSeverityDefinition.properties
+    )
+  : diagnosticsConfig.enforcedRules;
 if (!Array.isArray(enforcedRules)) {
   console.error(
     `config/effect-diagnostics.json: "enforcedRules" must be an array of rule names (got ${JSON.stringify(enforcedRules)})`
@@ -49,11 +59,11 @@ if (configError !== undefined) {
 const projectDiagnosticSeverity = projectTsconfig.compilerOptions?.plugins?.find(
   plugin => plugin.name === '@effect/language-service'
 )?.diagnosticSeverity;
+const ruleSeverities = Object.fromEntries(enforcedRules.map(name => [name, 'error']));
 const lspConfig = JSON.stringify({
-  diagnosticSeverity: {
-    ...Object.fromEntries(enforcedRules.map(name => [name, 'error'])),
-    ...projectDiagnosticSeverity
-  }
+  diagnosticSeverity: enforceAllRules
+    ? { ...projectDiagnosticSeverity, ...ruleSeverities }
+    : { ...ruleSeverities, ...projectDiagnosticSeverity }
 });
 
 // Per-package CLI budget: bound a hung/runaway invocation instead of hanging the whole CI job.

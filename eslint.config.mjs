@@ -64,10 +64,8 @@ export default [
       '**/jest.integration.config.js',
       '**/.wireit/**',
       '.opencode/**',
-      'packages/salesforcedx-aura-language-server/src/tern/**',
-      'packages/salesforcedx-vscode-lightning/tern/**',
-      'packages/salesforcedx-vscode-lightning/extension/tern/**',
       'packages/salesforcedx-vscode-lightning/src/resources/**',
+      'packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/**',
       'test-assets/**',
       'packages/salesforcedx-vscode-soql/test/ui-test/resources/.mocharc-debug.ts',
       // HTML: only SOQL query builder templates use @html-eslint + local i18n rule; silence other *.html
@@ -619,6 +617,13 @@ export default [
     // effect/Predicate, so applying it there would point at an unimportable API.
     files: [
       'packages/effect-ext-utils/**/*.ts',
+      'packages/aura-typescript-plugin/**/*.{ts,mts}',
+      'scripts/aura/*.{mts,ts}',
+      'packages/salesforcedx-lightning-lsp-common/src/fileSystemErrorCode.ts',
+      'packages/salesforcedx-lightning-lsp-common/src/lspCustomRequests.ts',
+      'packages/salesforcedx-lightning-lsp-common/src/workspaceReadFileHandler.ts',
+      'packages/salesforcedx-lightning-lsp-common/test/workspaceReadFileHandler.test.ts',
+      'packages/salesforcedx-aura-language-server/**/*.{ts,mts}',
       'packages/effect-octokit/**/*.ts',
       'packages/salesforcedx-lightning-lsp-common/**/*.ts',
       'packages/salesforcedx-vscode-apex/**/*.ts',
@@ -821,8 +826,14 @@ export default [
       'packages/salesforcedx-vscode-apex-log/**/*.{ts,mts}',
       'packages/salesforcedx-vscode-apex-oas/**/*.ts',
       'packages/salesforcedx-vscode-apex-testing/**/*.ts',
-      'packages/salesforcedx-vscode-lightning/src/services/**/*.ts',
-      'packages/salesforcedx-vscode-lightning/src/commands/**/*.ts',
+      'packages/salesforcedx-vscode-lightning/**/*.{ts,mts}',
+      'packages/salesforcedx-aura-language-server/**/*.{ts,mts}',
+      'packages/aura-typescript-plugin/**/*.{ts,mts}',
+      'scripts/aura/*.{mts,ts}',
+      'packages/salesforcedx-lightning-lsp-common/src/fileSystemErrorCode.ts',
+      'packages/salesforcedx-lightning-lsp-common/src/lspCustomRequests.ts',
+      'packages/salesforcedx-lightning-lsp-common/src/workspaceReadFileHandler.ts',
+      'packages/salesforcedx-lightning-lsp-common/test/workspaceReadFileHandler.test.ts',
       'packages/drivable-vscode/**/*.ts',
       'packages/effect-ext-utils/**/*.ts',
       'packages/effect-octokit/**/*.ts',
@@ -1205,7 +1216,11 @@ export default [
     }
   },
   {
-    files: ['**/vitest*.config.mts'],
+    files: [
+      '**/vitest*.config.mts',
+      'packages/aura-typescript-plugin/scripts/**/*.mts',
+      'packages/salesforcedx-aura-language-server/scripts/**/*.mts'
+    ],
     rules: {
       'import/no-extraneous-dependencies': [
         'error',

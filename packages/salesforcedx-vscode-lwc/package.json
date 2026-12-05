@@ -121,6 +121,8 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "../../scripts/bundling/process-polyfill.js",
         "../../scripts/bundling/fs-polyfill.js",
         "src/**"
       ],
@@ -254,6 +256,8 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "../../scripts/bundling/process-polyfill.js",
         "../../scripts/bundling/fs-polyfill.js",
         "src/**"
       ],
@@ -370,6 +374,7 @@
     }
   },
   "activationEvents": [
+    "onLanguage:aura",
     "workspaceContains:sfdx-project.json"
   ],
   "main": "./dist/index.mjs",

@@ -507,6 +507,15 @@ importers:
         specifier: ^2.9.0
         version: 2.9.1
 
+  packages/aura-typescript-plugin:
+    dependencies:
+      effect:
+        specifier: ^4.1.4
+        version: 4.1.4
+      typescript:
+        specifier: '>=5.7 <7'
+        version: 6.0.3
+
   packages/drivable-vscode:
     dependencies:
       '@effect/platform-node':
@@ -781,30 +790,15 @@ importers:
       '@salesforce/salesforcedx-lightning-lsp-common':
         specifier: workspace:*
         version: link:../salesforcedx-lightning-lsp-common
-      '@salesforce/salesforcedx-utils':
-        specifier: '*'
-        version: link:../salesforcedx-utils
-      '@salesforce/vscode-i18n':
-        specifier: workspace:*
-        version: link:../salesforcedx-vscode-i18n
-      acorn:
-        specifier: ^6.0.0
-        version: 6.4.2
-      acorn-loose:
-        specifier: ^6.0.0
-        version: 6.1.0
-      acorn-walk:
-        specifier: ^6.0.0
-        version: 6.2.0
       effect:
         specifier: ^4.1.4
         version: 4.1.4
-      line-column:
-        specifier: ^1.0.2
-        version: 1.0.2
-      minimatch:
-        specifier: ^11.0.10
-        version: 11.0.10
+      entities:
+        specifier: ^6.0.1
+        version: 6.0.1
+      vscode-css-languageservice:
+        specifier: ^6.3.7
+        version: 6.3.10
       vscode-html-languageservice:
         specifier: ^5.0.0
         version: 5.6.2
@@ -814,9 +808,6 @@ importers:
       vscode-languageserver-textdocument:
         specifier: 1.0.12
         version: 1.0.12
-      vscode-languageserver-types:
-        specifier: 3.17.5
-        version: 3.17.5
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -1298,6 +1289,9 @@ importers:
 
   packages/salesforcedx-vscode-lightning:
     dependencies:
+      '@salesforce/aura-typescript-plugin':
+        specifier: workspace:*
+        version: link:../aura-typescript-plugin
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
@@ -1310,27 +1304,15 @@ importers:
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
-      acorn:
-        specifier: ^6.0.0
-        version: 6.4.2
-      acorn-loose:
-        specifier: ^6.0.0
-        version: 6.1.0
-      acorn-walk:
-        specifier: ^6.0.0
-        version: 6.2.0
-      applicationinsights:
-        specifier: 1.8.10
-        version: 1.8.10
       effect:
         specifier: ^4.1.4
         version: 4.1.4
-      vscode-html-languageservice:
-        specifier: ^5.5.1
-        version: 5.6.2
       vscode-languageclient:
         specifier: ^9.0.1
         version: 9.0.1
+      vscode-languageserver-protocol:
+        specifier: ^3.17.5
+        version: 3.17.5
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -1338,6 +1320,9 @@ importers:
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
         version: link:../playwright-vscode-ext
+      '@salesforce/vscode-services':
+        specifier: workspace:*
+        version: link:../salesforcedx-vscode-services-types
       salesforcedx-vscode-services:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-services
@@ -5590,19 +5575,6 @@ packages:
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
     peerDependencies:
       acorn: ^6.0.0 || ^7.0.0 || ^8.0.0
-
-  acorn-loose@6.1.0:
-    resolution: {integrity: sha512-FHhXoiF0Uch3IqsrnPpWwCtiv5PYvipTpT1k9lDMgQVVYc9iDuSl5zdJV358aI8twfHCYMFBRVYvAVki9wC/ng==}
-    engines: {node: '>=0.4.0'}
-
-  acorn-walk@6.2.0:
-    resolution: {integrity: sha512-7evsyfH1cLOCdAzZAd43Cic04yKydNx0cF+7tiA19p1XnLLPU4dpCQOqpjqwokFe//vS0QqfqqjCS2JkiIs0cA==}
-    engines: {node: '>=0.4.0'}
-
-  acorn@6.4.2:
-    resolution: {integrity: sha512-XtGIhXwF8YM8bJhGxG5kXgjkEuNGLTkoYqVE+KMR+aspr4KGYmKYg7yUe3KghyQ9yheNwLnjmzh/7+gfDBmHCQ==}
-    engines: {node: '>=0.4.0'}
-    hasBin: true
 
   acorn@7.4.1:
     resolution: {integrity: sha512-nQyp0o1/mNdbTO1PO6kHkwSrmgZ0MT/jCCpNiwbUjGoRN4dlBhqJtoQuCnEOKzgTVwg0ZWiCoQy6SxMebQVh8A==}
@@ -16047,14 +16019,6 @@ snapshots:
   acorn-jsx@5.3.2(acorn@8.19.0):
     dependencies:
       acorn: 8.19.0
-
-  acorn-loose@6.1.0:
-    dependencies:
-      acorn: 6.4.2
-
-  acorn-walk@6.2.0: {}
-
-  acorn@6.4.2: {}
 
   acorn@7.4.1: {}
 

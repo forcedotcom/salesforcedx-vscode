@@ -13,6 +13,6 @@ export default defineConfig({
     ...baseConfig.test,
     include: ['test/**/*.{spec,test}.{ts,js}'],
     mockReset: false,
-    setupFiles: [...vitestSetupFiles, './vitest.setup.js']
+    setupFiles: vitestSetupFiles
   }
 });

@@ -11,6 +11,11 @@
   "typings": "out/src/index.d.ts",
   "sideEffects": false,
   "exports": {
+    "./lspCustomRequests": {
+      "types": "./out/src/lspCustomRequests.d.ts",
+      "import": "./out/src/lspCustomRequests.js",
+      "require": "./out/src/lspCustomRequests.js"
+    },
     ".": {
       "types": "./out/src/index.d.ts",
       "import": "./out/src/index.js",
@@ -113,12 +118,18 @@
       "output": []
     },
     "check:effect-diagnostics": {
-      "command": "node ../../scripts/effect-diagnostics.mjs .",
+      "command": "node ../../scripts/effect-diagnostics.mjs . && node ../../scripts/effect-diagnostics.mjs . tsconfig.protocol.json",
       "dependencies": [
         "compile"
       ],
       "files": [
         "package.json",
+        "src/fileSystemErrorCode.ts",
+        "src/lspCustomRequests.ts",
+        "src/workspaceReadFileHandler.ts",
+        "test/workspaceReadFileHandler.test.ts",
+        "test/tsconfig.json",
+        "tsconfig.protocol.json",
         "../../config/effect-diagnostics.json",
         "../../scripts/effect-diagnostics.mjs"
       ],
