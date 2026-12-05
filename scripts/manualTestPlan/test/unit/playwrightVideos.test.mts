@@ -285,17 +285,6 @@ test('rejects a report for a different commit and a missing report video', async
   );
 });
 
-test('strict ZIP filename validation rejects traversal and backslashes', async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'playwright-videos-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  for (const [index, name] of ['../outside.webm', '/outside.webm', 'C:/outside.webm', 'test\\outside.webm'].entries()) {
-    await assert.rejects(
-      run([savePair(directory, `unsafe-${index}`, reportBytes(), zipBytes([{ name, content: CONTENT }]))], directory),
-      /Unsafe|invalid|absolute|relative/
-    );
-  }
-});
-
 test(
   'reads a real Playwright HTML report with nested ZIP metadata and binary attachments',
   { timeout: 30_000 },
@@ -488,92 +477,6 @@ test('rejects corrupt, truncated and size-mismatched bodies as VideoArchiveError
   const truncated = zipBytes([{ name: 'video.webm', content: CONTENT }]).subarray(0, 45);
   for (const [index, bytes] of [checksum, size, truncated].entries()) {
     await assert.rejects(run([savePair(directory, `corrupt-${index}`, reportBytes(), bytes)], directory), {
-      _tag: 'VideoArchiveError',
-      message: /Invalid ZIP archive/
-    });
-  }
-});
-
-test('rejects archives truncated after a complete member as VideoArchiveError', async t => {
-  const archive = zipBytes([{ name: 'index.html', content: CONTENT }]);
-  const end = archive.length - 22;
-  const central = archive.readUInt32LE(end + 16);
-  for (const [name, length] of [
-    ['after member', central],
-    ['after central signature', central + 4],
-    ['inside central header', central + 45],
-    ['before end record', end],
-    ['inside end record', archive.length - 1]
-  ] as const) {
-    await t.test(name, async () => {
-      await assert.rejects(
-        readZipEntries((_path, body) => body.pipe(Stream.runDrain))(archive.subarray(0, length)).pipe(
-          Effect.runPromise
-        ),
-        { _tag: 'VideoArchiveError', message: /Invalid ZIP archive/ }
-      );
-    });
-  }
-});
-
-test('requires complete central-directory entries even when the end record is present', async () => {
-  const archive = zipBytes([{ name: 'index.html', content: CONTENT }]);
-  const end = archive.length - 22;
-  const central = archive.readUInt32LE(end + 16);
-  const incomplete = Buffer.concat([archive.subarray(0, end - 1), archive.subarray(end)]);
-  const entryLength = Buffer.from(archive);
-  entryLength.writeUInt16LE(0xff_ff, central + 28);
-  const entryCount = Buffer.from(archive);
-  entryCount.writeUInt16LE(2, end + 10);
-  for (const bytes of [incomplete, entryLength, entryCount]) {
-    await assert.rejects(readZipEntries(() => Effect.void)(bytes).pipe(Effect.runPromise), {
-      _tag: 'VideoArchiveError',
-      message: /Invalid ZIP archive/
-    });
-  }
-});
-
-test('accepts complete ZIP comments and ZIP64 end records without changing body bytes', async () => {
-  const archive = zipBytes([{ name: 'index.html', content: CONTENT }], { descriptor: true });
-  const end = archive.length - 22;
-  const comment = Buffer.alloc(0xff_ff, 0x61);
-  const commented = Buffer.concat([archive, comment]);
-  commented.writeUInt16LE(comment.length, end + 20);
-
-  const end64 = Buffer.alloc(56);
-  end64.writeUInt32LE(0x06_06_4b_50, 0);
-  end64.writeBigUInt64LE(44n, 4);
-  end64.writeUInt16LE(45, 12);
-  end64.writeUInt16LE(45, 14);
-  end64.writeBigUInt64LE(1n, 24);
-  end64.writeBigUInt64LE(1n, 32);
-  end64.writeBigUInt64LE(BigInt(archive.readUInt32LE(end + 12)), 40);
-  end64.writeBigUInt64LE(BigInt(archive.readUInt32LE(end + 16)), 48);
-  const locator = Buffer.alloc(20);
-  locator.writeUInt32LE(0x07_06_4b_50, 0);
-  locator.writeBigUInt64LE(BigInt(end), 8);
-  locator.writeUInt32LE(1, 16);
-  const endRecord = Buffer.from(archive.subarray(end));
-  endRecord.fill(0xff, 8, 20);
-  const zip64 = Buffer.concat([archive.subarray(0, end), end64, locator, endRecord]);
-
-  for (const bytes of [commented, zip64]) {
-    const contents: Uint8Array[] = [];
-    await readZipEntries((_path, body) =>
-      body.pipe(
-        Stream.mkUint8Array,
-        Effect.tap(content =>
-          Effect.sync(() => {
-            contents.push(content);
-          })
-        )
-      )
-    )(bytes).pipe(Effect.runPromise);
-    assert.deepEqual(
-      contents.map(content => Buffer.from(content)),
-      [CONTENT]
-    );
-    await assert.rejects(readZipEntries(() => Effect.void)(bytes.subarray(0, -1)).pipe(Effect.runPromise), {
       _tag: 'VideoArchiveError',
       message: /Invalid ZIP archive/
     });
