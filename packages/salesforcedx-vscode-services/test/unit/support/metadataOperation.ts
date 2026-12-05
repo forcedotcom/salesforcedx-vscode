@@ -8,6 +8,7 @@ import { AuthInfo, Connection, Global, SfProject, StateAggregator } from '@sales
 import coreFs from '@salesforce/core/fs';
 import type { ComponentSet } from '@salesforce/source-deploy-retrieve';
 import {
+  CliId,
   ComponentSetService,
   ConnectionService,
   MetadataRetrieveService,
@@ -28,6 +29,7 @@ import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { catalogLayers } from '../../../src/catalogLayers.js';
 import { ConnectionHost } from '../../../src/core/connectionHost.js';
+import { OrgChanges } from '../../../src/core/defaultOrgRef.js';
 import { LightningComponentServiceLayer } from '../../../src/core/lightningComponentService.js';
 import { MetadataDeleteServiceLayer } from '../../../src/core/metadataDeleteService.js';
 import { MetadataDeployServiceLayer } from '../../../src/core/metadataDeployService.js';
@@ -224,6 +226,14 @@ export const createMetadataOperationTest = async ({
     )
   );
   const runtime = ManagedRuntime.make(graph);
+  // Keep connection enrichment from launching the installed CLI against this temporary home.
+  await runtime.runPromise(
+    OrgChanges.use(changes =>
+      changes.update(() =>
+        Effect.succeed({ cliId: Schema.decodeUnknownSync(CliId)('00000000-0000-4000-8000-000000000001') })
+      )
+    )
+  );
   const connection = await runtime.runPromise(ConnectionService.use(service => service.getConnection()));
   // Source tracking reads the asynchronously enriched capability, as it did before migration.
   await runtime.runPromise(
