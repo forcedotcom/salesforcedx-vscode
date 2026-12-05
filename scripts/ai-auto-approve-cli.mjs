@@ -7,7 +7,7 @@ import {
   readCompletedChecksEvent,
   readIssueCommentEvent,
   readSynchronizeEvent
-} from '@salesforce/effect-octokit';
+} from '@salesforce/octokit-effect';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -273,7 +273,7 @@ const isDirectRun = process.argv[1] !== undefined && import.meta.url === pathToF
 
 if (isDirectRun) {
   await aiAutoApproveMain.pipe(
-    Effect.tapErrorCause(cause => Effect.sync(() => process.stderr.write(`${Cause.pretty(cause)}\n`))),
+    Effect.tapCause(cause => Effect.sync(() => process.stderr.write(`${Cause.pretty(cause)}\n`))),
     Effect.exit,
     Effect.tap(exit =>
       Effect.sync(() => {

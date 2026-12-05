@@ -102,7 +102,7 @@
     "acorn-walk": "^6.0.0",
     "effect": "^4.1.4",
     "line-column": "^1.0.2",
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.10",
     "vscode-html-languageservice": "^5.0.0",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-textdocument": "^1.0.12",

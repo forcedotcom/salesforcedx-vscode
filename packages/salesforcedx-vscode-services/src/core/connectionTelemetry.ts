@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { CliId, type OrgId } from '@salesforce/vscode-services/v2';
+import * as Digest from 'effect/crypto/Digest';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -40,10 +41,9 @@ export const fetchCliId = Effect.fn('fetchCliId')(function* () {
 
 export const setWebUserId = Effect.fn('setWebUserId')(function* (orgId: OrgId, userId: string) {
   const host = yield* ConnectionHost;
-  const hash = yield* Effect.promise(() =>
-    globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${orgId}-${userId}`))
+  const webUserId = yield* Digest.Digest.use(digest =>
+    digest.digestHex(Digest.sha256, new TextEncoder().encode(`${orgId}-${userId}`))
   );
-  const webUserId = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
   yield* Effect.promise(() => host.globalState.update('telemetryWebUserId', webUserId));
   return webUserId;
 });

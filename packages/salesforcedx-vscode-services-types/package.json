@@ -83,7 +83,6 @@
         "scripts/*.mjs",
         "tsconfig.json",
         "../../tsconfig.common.json",
-        "../../pnpm-lock.yaml",
         "package.json"
       ],
       "output": [
@@ -100,7 +99,6 @@
       "files": [
         "v2/**/*.{ts,cts,json}",
         "../../tsconfig.common.json",
-        "../../pnpm-lock.yaml",
         "package.json"
       ],
       "output": [

@@ -16,7 +16,7 @@ import {
   readWorkflowDispatchEvent,
   WorkflowArtifact,
   WorkflowRun
-} from '@salesforce/effect-octokit';
+} from '@salesforce/octokit-effect';
 import { Config, Effect, Layer, Option, Redacted, Schema } from 'effect';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import { execFile } from 'node:child_process';

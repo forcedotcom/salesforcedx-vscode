@@ -194,6 +194,25 @@ describe('areJsonValuesEqual', () => {
   });
 
   describe('edge cases', () => {
+    it('should reject undefined nested in objects', () => {
+      expect(
+        areJsonValuesEqual({ compilerOptions: { target: undefined } }, { compilerOptions: { target: undefined } })
+      ).toBe(false);
+      expect(areJsonValuesEqual({ compilerOptions: { target: undefined } }, { compilerOptions: {} })).toBe(false);
+      expect(areJsonValuesEqual({ compilerOptions: {} }, { compilerOptions: { target: undefined } })).toBe(false);
+    });
+
+    it('should reject undefined nested in arrays', () => {
+      expect(areJsonValuesEqual({ include: ['**/*', undefined] }, { include: ['**/*', undefined] })).toBe(false);
+      expect(areJsonValuesEqual({ include: [undefined] }, { include: [null] })).toBe(false);
+      expect(areJsonValuesEqual({ include: [null] }, { include: [undefined] })).toBe(false);
+    });
+
+    it.each([() => 'value', Symbol('value'), 1n])('should reject non-JSON value %s', value => {
+      expect(areJsonValuesEqual(value, {})).toBe(false);
+      expect(areJsonValuesEqual({}, value)).toBe(false);
+    });
+
     it('should handle objects with special characters in keys', () => {
       const obj1 = { 'key-with-dash': 1, 'key.with.dot': 2 };
       const obj2 = { 'key.with.dot': 2, 'key-with-dash': 1 };

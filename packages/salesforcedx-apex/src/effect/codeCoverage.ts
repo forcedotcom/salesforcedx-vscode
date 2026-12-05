@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { TestResultRaw } from '../tests/apiTypes.js';
 import type { Connection } from '@salesforce/core';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Arr from 'effect/Array';
@@ -23,6 +24,7 @@ import {
   ApexOrgWideCoverageQueryRecordSchema,
   type ApexCodeCoverageRecord
 } from './schema/wire/coverage.js';
+import { calculatePercentage } from './testResults.js';
 
 const perClassQuery =
   'SELECT ApexTestClassId, ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, TestMethodName, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverage WHERE ApexTestClassId IN (%s)';
@@ -148,4 +150,36 @@ export const getAggregateCodeCoverage = Effect.fn('Apex.getAggregateCodeCoverage
       } satisfies AggregateCodeCoverageResult;
     })
   );
+});
+
+/** Adds per-test, aggregate, and org-wide coverage to a test result. */
+export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
+  connection: Connection,
+  result: TestResultRaw
+) {
+  const perClass = yield* getPerClassCodeCoverage(
+    connection,
+    new Set(result.tests.flatMap(test => (test.apexClass.id ? [test.apexClass.id] : [])))
+  );
+  const tests = result.tests.map(test => {
+    const coverage =
+      test.methodName === undefined ? undefined : perClass.get(`${test.apexClass.id}-${test.methodName}`);
+    return coverage ? { ...test, perClassCoverage: coverage } : test;
+  });
+  const aggregate = yield* getAggregateCodeCoverage(
+    connection,
+    new Set(tests.flatMap(test => test.perClassCoverage?.map(item => item.apexClassOrTriggerId) ?? []))
+  );
+  return {
+    ...result,
+    tests,
+    codecoverage: aggregate.codeCoverageResults,
+    summary: {
+      ...result.summary,
+      totalLines: aggregate.totalLines,
+      coveredLines: aggregate.coveredLines,
+      testRunCoverage: calculatePercentage(aggregate.coveredLines, aggregate.totalLines),
+      orgWideCoverage: yield* getOrgWideCoverage(connection)
+    }
+  };
 });

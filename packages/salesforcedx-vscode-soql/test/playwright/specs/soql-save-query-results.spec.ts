@@ -29,7 +29,8 @@ import { openNamedQueryInBuilder, test } from '../fixtures';
 import { messages } from '../../../src/messages/i18n';
 
 const SOQL_FILE = 'MySoqlSaveFile';
-const SOQL_QUERY = 'SELECT Id, Name FROM Account LIMIT 5';
+// Users exist even in an otherwise empty scratch org; IDs need neither display truncation nor CSV quoting.
+const SOQL_QUERY = 'SELECT Id, ProfileId FROM User LIMIT 5';
 
 /**
  * Accept the save target after a save button is clicked. The webview posts `save_records`,
@@ -113,13 +114,13 @@ test('SOQL Builder: save query results to CSV and JSON', async ({ page }, testIn
       soqlFrame = await webviewActiveFrame(page, hasContent('#main'));
 
       await soqlFrame.getByPlaceholder('Search object...').click();
-      await soqlFrame.getByPlaceholder('Search object...').fill('Account');
-      await soqlFrame.locator('p.option[data-option-value="Account"]').click();
+      await soqlFrame.getByPlaceholder('Search object...').fill('User');
+      await soqlFrame.locator('p.option[data-option-value="User"]').click();
 
       await soqlFrame.getByPlaceholder('Search fields...').first().click();
       await soqlFrame.locator('querybuilder-fields p.option[data-option-value="Id"]').click();
       await soqlFrame.getByPlaceholder('Search fields...').first().click();
-      await soqlFrame.locator('querybuilder-fields p.option[data-option-value="Name"]').click();
+      await soqlFrame.locator('querybuilder-fields p.option[data-option-value="ProfileId"]').click();
 
       await soqlFrame.getByPlaceholder('Limit...').fill('5');
       await soqlFrame.getByPlaceholder('Limit...').press('Tab');
@@ -132,13 +133,18 @@ test('SOQL Builder: save query results to CSV and JSON', async ({ page }, testIn
       await saveFile(page);
     });
 
-    await test.step('run query from SOQL Builder', async () => {
+    const expectedCsvLines = await test.step('run query from SOQL Builder', async () => {
       await soqlFrame.getByRole('button', { name: 'Run Query' }).click();
 
       const resultsTab = page.locator('[role="tab"]').filter({ hasText: messages.soql_query_results });
       await expect(resultsTab, 'SOQL Query Results tab should appear').toBeVisible({ timeout: 30_000 });
 
       resultsFrame = await webviewActiveFrame(page, hasTitle(messages.soql_query_results));
+      const rows = resultsFrame.locator('.tabulator-row');
+      await expect(rows.first(), 'query should return users before exporting').toBeVisible({ timeout: 30_000 });
+      const ids = await rows.locator('[tabulator-field="Id"]').allTextContents();
+      const profileIds = await rows.locator('[tabulator-field="ProfileId"]').allTextContents();
+      return ['Id,ProfileId', ...ids.map((id, index) => `${id},${profileIds[index]}`)];
     });
 
     await test.step('save results as CSV', async () => {
@@ -153,9 +159,15 @@ test('SOQL Builder: save query results to CSV and JSON', async ({ page }, testIn
 
     await test.step('verify CSV file contents', async () => {
       await openSavedFile(page, `${SOQL_FILE}.csv`);
-      const editorText = page.locator(`${EDITOR}[data-uri$="${SOQL_FILE}.csv"] .view-lines`);
-      await expect(editorText, 'CSV header should include the queried columns').toContainText('Id');
-      await expect(editorText).toContainText('Name');
+      const editor = page.locator(`${EDITOR}[data-uri$="${SOQL_FILE}.csv"]`);
+      await expect(editor, 'export should persist in the host workspace filesystem').toHaveAttribute(
+        'data-uri',
+        new RegExp(`^${isDesktop() ? 'file' : 'memfs'}:`)
+      );
+      await expect(
+        editor.locator('.view-line'),
+        'saved CSV should contain every queried user in SELECT order'
+      ).toHaveText(expectedCsvLines);
     });
 
     await test.step('save results as JSON', async () => {
@@ -174,7 +186,7 @@ test('SOQL Builder: save query results to CSV and JSON', async ({ page }, testIn
     await test.step('verify JSON file contents', async () => {
       await openSavedFile(page, `${SOQL_FILE}.json`);
       const editorText = page.locator(`${EDITOR}[data-uri$="${SOQL_FILE}.json"] .view-lines`);
-      await expect(editorText, 'JSON export should contain the queried fields').toContainText('Name');
+      await expect(editorText, 'JSON export should contain the queried fields').toContainText('ProfileId');
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
