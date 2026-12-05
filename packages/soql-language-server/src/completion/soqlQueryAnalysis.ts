@@ -67,7 +67,6 @@ export class SoqlQueryAnalyzer {
   }
 }
 
- 
 class SoqlInnerQueriesListener implements SoqlParserListener {
   private innerSoqlQueries = new Map<number, InnerSoqlQueryInfo>();
 
@@ -105,7 +104,8 @@ class SoqlInnerQueriesListener implements SoqlParserListener {
       soqlInnerQueryNode &&
       ![SoqlParser.RULE_soqlInnerQuery, SoqlParser.RULE_soqlSemiJoin].includes(soqlInnerQueryNode.ruleContext.ruleIndex)
     ) {
-      soqlInnerQueryNode = soqlInnerQueryNode.parent instanceof ParserRuleContext ? soqlInnerQueryNode.parent : undefined;
+      soqlInnerQueryNode =
+        soqlInnerQueryNode.parent instanceof ParserRuleContext ? soqlInnerQueryNode.parent : undefined;
     }
 
     return soqlInnerQueryNode;

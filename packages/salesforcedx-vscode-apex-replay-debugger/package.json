@@ -28,7 +28,6 @@
     "Debuggers"
   ],
   "dependencies": {
-    "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/salesforcedx-apex-replay-debugger": "workspace:*",
     "@salesforce/salesforcedx-utils": "workspace:*",
@@ -39,6 +38,7 @@
     "@salesforce/vscode-services": "*"
   },
   "devDependencies": {
+    "@salesforce/apex-node": "*",
     "@playwright/test": "^1.64.1",
     "@salesforce/core": "^9.4.1",
     "@salesforce/playwright-vscode-ext": "workspace:*",
@@ -74,7 +74,6 @@
       "command": "tsc --pretty",
       "clean": "if-file-deleted",
       "dependencies": [
-        "../salesforcedx-apex:compile",
         "../salesforcedx-apex-replay-debugger:compile",
         "../salesforcedx-utils:compile",
         "../salesforcedx-vscode-apex-log:compile",
@@ -237,6 +236,7 @@
       ],
       "files": [
         "test/playwright/**/*.ts",
+        "test/playwright/fixtureExtensions/**/package.json",
         "package*.json",
         "../../.github/**"
       ],

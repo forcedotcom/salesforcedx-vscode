@@ -143,7 +143,7 @@ const findCursorTokenIndex = (tokenStream: TokenStream, cursor: CursorPosition):
         i > 0 &&
         tokenStartLine === cursor.line &&
         tokenStartCol === cursorCol &&
-          possibleIdentifierPrefix.test(tokenStream.get(i - 1).text ?? '')
+        possibleIdentifierPrefix.test(tokenStream.get(i - 1).text ?? '')
       ) {
         return i - 1;
       } else if (tokenStream.get(i).type === SoqlLexer.WS) {
@@ -258,7 +258,9 @@ const generateCandidatesFromRules = (
   const queryInfos = soqlQueryAnalyzer.queryInfosAt(tokenIndex);
   const innermostQueryInfo = queryInfos.at(0);
   const fromSObject =
-    sobjectNameAtCursor(tokenStream, tokenIndex) ?? validSobjectName(innermostQueryInfo?.sobjectName) ?? DEFAULT_SOBJECT;
+    sobjectNameAtCursor(tokenStream, tokenIndex) ??
+    validSobjectName(innermostQueryInfo?.sobjectName) ??
+    DEFAULT_SOBJECT;
   const soqlItemContext: SoqlItemContext = {
     sobjectName: fromSObject
   };
@@ -357,7 +359,7 @@ const generateCandidatesFromRules = (
             isInnerQuery
               ? withSoqlContext(newFieldItem(RELATIONSHIP_FIELDS_PLACEHOLDER), {
                   ...soqlItemContext,
-                   sobjectName: parentQuerySObject ?? '',
+                  sobjectName: parentQuerySObject ?? '',
                   relationshipName,
                   onlySortable: true
                 })
@@ -424,7 +426,10 @@ const handleSpecialCases = (
     completionItems.push(newKeywordItem(SET_OPTIONS));
   }
 
-  if (completionItems.some(item => item.label === 'INCLUDES (') || completionItems.some(item => item.label === 'EXCLUDES (')) {
+  if (
+    completionItems.some(item => item.label === 'INCLUDES (') ||
+    completionItems.some(item => item.label === 'EXCLUDES (')
+  ) {
     const operatorWhereField = whereFieldAtCursor(tokenStream, tokenIndex, soqlQueryAnalyzer);
     if (operatorWhereField) {
       completionItems.forEach(item => {
@@ -442,11 +447,7 @@ const handleSpecialCases = (
   }
 
   const whereField = whereFieldAtCursor(tokenStream, tokenIndex, soqlQueryAnalyzer);
-  if (
-    whereField &&
-    completionItems.some(item => item.label === 'SELECT') &&
-    isInLiteralList(tokenStream, tokenIndex)
-  ) {
+  if (whereField && completionItems.some(item => item.label === 'SELECT') && isInLiteralList(tokenStream, tokenIndex)) {
     completionItems.push(...createItemsForLiterals(whereField));
   }
 
@@ -504,7 +505,11 @@ const whereFieldAtCursor = (
   inListFieldAtCursor(tokenStream, tokenIndex, sobjectNameAtCursor(tokenStream, tokenIndex) ?? DEFAULT_SOBJECT) ??
   fieldAfterWhere(tokenStream, tokenIndex, sobjectNameAtCursor(tokenStream, tokenIndex) ?? DEFAULT_SOBJECT);
 
-const fieldAfterWhere = (tokenStream: TokenStream, tokenIndex: number, sobjectName: string): ParsedSoqlField | undefined => {
+const fieldAfterWhere = (
+  tokenStream: TokenStream,
+  tokenIndex: number,
+  sobjectName: string
+): ParsedSoqlField | undefined => {
   for (let index = tokenIndex - 1; index >= 0; index--) {
     if (tokenStream.get(index).type !== SoqlLexer.WHERE) {
       continue;
@@ -518,13 +523,22 @@ const fieldAfterWhere = (tokenStream: TokenStream, tokenIndex: number, sobjectNa
 const sobjectNameAtCursor = (tokenStream: TokenStream, tokenIndex: number): string | undefined => {
   const cursorDepth = parenthesisDepthAt(tokenStream, tokenIndex);
   const sourceAfterCursor = sourceNameFrom(tokenStream, tokenIndex, cursorDepth, 1);
-  return sourceAfterCursor ?? sourceNameFrom(tokenStream, tokenIndex - 1, cursorDepth, -1) ?? sourceNameBefore(tokenStream, tokenIndex);
+  return (
+    sourceAfterCursor ??
+    sourceNameFrom(tokenStream, tokenIndex - 1, cursorDepth, -1) ??
+    sourceNameBefore(tokenStream, tokenIndex)
+  );
 };
 
 const validSobjectName = (sobjectName: string | undefined): string | undefined =>
   sobjectName && sobjectName !== '<EOF>' && sobjectName !== 'WHERE' ? sobjectName : undefined;
 
-const sourceNameFrom = (tokenStream: TokenStream, fromIndex: number, depth: number, direction: 1 | -1): string | undefined => {
+const sourceNameFrom = (
+  tokenStream: TokenStream,
+  fromIndex: number,
+  depth: number,
+  direction: 1 | -1
+): string | undefined => {
   for (let index = fromIndex; index >= 0 && index < tokenStream.size; index += direction) {
     if (tokenStream.get(index).type !== SoqlLexer.FROM || parenthesisDepthAt(tokenStream, index) !== depth) {
       continue;
@@ -561,16 +575,18 @@ const parenthesisDepthAt = (tokenStream: TokenStream, tokenIndex: number): numbe
   return depth;
 };
 
-const inListFieldAtCursor = (tokenStream: TokenStream, tokenIndex: number, sobjectName: string): ParsedSoqlField | undefined => {
+const inListFieldAtCursor = (
+  tokenStream: TokenStream,
+  tokenIndex: number,
+  sobjectName: string
+): ParsedSoqlField | undefined => {
   for (let index = tokenIndex - 1; index >= 0; index--) {
     const token = tokenStream.get(index);
     if (token.type !== SoqlLexer.IN) {
       continue;
     }
     const fieldToken = previousVisibleToken(tokenStream, index);
-    return fieldToken?.type === SoqlLexer.IDENTIFIER
-      ? { sobjectName, fieldName: fieldToken.text ?? '' }
-      : undefined;
+    return fieldToken?.type === SoqlLexer.IDENTIFIER ? { sobjectName, fieldName: fieldToken.text ?? '' } : undefined;
   }
   return undefined;
 };

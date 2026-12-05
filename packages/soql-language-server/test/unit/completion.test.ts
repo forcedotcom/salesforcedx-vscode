@@ -53,12 +53,12 @@ const newLiteralItem = (
   label: string,
   extraOptions: Partial<CompletionItem> = {}
 ): CompletionItem => ({
-    label,
-    kind,
-    ...extraOptions,
-    data: {
-      soqlContext: soqlItemContext
-    }
+  label,
+  kind,
+  ...extraOptions,
+  data: {
+    soqlContext: soqlItemContext
+  }
 });
 const expectedItemsForLiterals = (soqlContext: SoqlItemContext, nillableOperator: boolean): CompletionItem[] => {
   const items: CompletionItem[] = [
@@ -87,18 +87,13 @@ const expectedItemsForLiterals = (soqlContext: SoqlItemContext, nillableOperator
       preselect: true,
       sortText: ' YYYY-MM-DD'
     }),
-    newLiteralItem(
-      { ...soqlContext, onlyTypes: ['datetime'] },
-      CompletionItemKind.Snippet,
-      'YYYY-MM-DDThh:mm:ssZ',
-      {
-        insertText:
-          '${1:${CURRENT_YEAR}}-${2:${CURRENT_MONTH}}-${3:${CURRENT_DATE}}T${4:${CURRENT_HOUR}}:${5:${CURRENT_MINUTE}}:${6:${CURRENT_SECOND}}Z$0',
-        insertTextFormat: InsertTextFormat.Snippet,
-        preselect: true,
-        sortText: ' YYYY-MM-DDThh:mm:ssZ'
-      }
-    ),
+    newLiteralItem({ ...soqlContext, onlyTypes: ['datetime'] }, CompletionItemKind.Snippet, 'YYYY-MM-DDThh:mm:ssZ', {
+      insertText:
+        '${1:${CURRENT_YEAR}}-${2:${CURRENT_MONTH}}-${3:${CURRENT_DATE}}T${4:${CURRENT_HOUR}}:${5:${CURRENT_MINUTE}}:${6:${CURRENT_SECOND}}Z$0',
+      insertTextFormat: InsertTextFormat.Snippet,
+      preselect: true,
+      sortText: ' YYYY-MM-DDThh:mm:ssZ'
+    }),
     ...soqlDateRangeLiterals.map(k =>
       newLiteralItem({ ...soqlContext, onlyTypes: ['date', 'datetime'] }, CompletionItemKind.Value, k)
     ),
@@ -117,12 +112,11 @@ const expectedItemsForLiterals = (soqlContext: SoqlItemContext, nillableOperator
   return items;
 };
 
-const newKeywordItem = (word: string, extraOptions: Partial<CompletionItem> = {}): CompletionItem =>
-  ({
-    kind: CompletionItemKind.Keyword,
-    label: word,
-    ...extraOptions
-  });
+const newKeywordItem = (word: string, extraOptions: Partial<CompletionItem> = {}): CompletionItem => ({
+  kind: CompletionItemKind.Keyword,
+  label: word,
+  ...extraOptions
+});
 
 const newKeywordItems = (...words: string[]): CompletionItem[] =>
   words.map(s => ({
@@ -144,11 +138,11 @@ const newKeywordItemsWithContext = (sobjectName: string, fieldName: string, word
   }));
 
 const newFunctionCallItem = (name: string, soqlItemContext?: SoqlItemContext): CompletionItem => ({
-    kind: CompletionItemKind.Function,
-    label: `${name}(...)`,
-    insertText: `${name}($1)`,
-    insertTextFormat: InsertTextFormat.Snippet,
-    ...(soqlItemContext ? { data: { soqlContext: soqlItemContext } } : {})
+  kind: CompletionItemKind.Function,
+  label: `${name}(...)`,
+  insertText: `${name}($1)`,
+  insertTextFormat: InsertTextFormat.Snippet,
+  ...(soqlItemContext ? { data: { soqlContext: soqlItemContext } } : {})
 });
 const expectedSObjectCompletions: CompletionItem[] = [
   {
@@ -158,14 +152,14 @@ const expectedSObjectCompletions: CompletionItem[] = [
 ];
 
 const relationshipsItem = (sobjectName: string): CompletionItem => ({
-    kind: CompletionItemKind.Class,
-    label: '__RELATIONSHIPS_PLACEHOLDER',
-    data: {
-      soqlContext: {
-        sobjectName
-      }
+  kind: CompletionItemKind.Class,
+  label: '__RELATIONSHIPS_PLACEHOLDER',
+  data: {
+    soqlContext: {
+      sobjectName
     }
-  });
+  }
+});
 
 describe('Code Completion on invalid cursor position', () => {
   it('Should return empty if cursor is on non-exitent line', () => {
@@ -395,7 +389,16 @@ describe('Code Completion for GROUP BY', () => {
   ]);
 
   validateCompletionsFor('SELECT id FROM Account GROUP BY id |', [
-    ...newKeywordItems('FOR', 'OFFSET', 'HAVING', 'LIMIT', 'ORDER BY', 'SET OPTIONS', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
+    ...newKeywordItems(
+      'FOR',
+      'OFFSET',
+      'HAVING',
+      'LIMIT',
+      'ORDER BY',
+      'SET OPTIONS',
+      'UPDATE TRACKING',
+      'UPDATE VIEWSTAT'
+    )
   ]);
 
   // When there are aggregated fields on SELECT, the GROUP BY clause
@@ -468,7 +471,17 @@ describe('Code Completion for GROUP BY', () => {
 describe('Some keyword candidates after FROM clause', () => {
   validateCompletionsFor('SELECT id FROM Account |', [
     newKeywordItem('WHERE', { preselect: true }),
-    ...newKeywordItems('FOR', 'OFFSET', 'LIMIT', 'ORDER BY', 'GROUP BY', 'WITH', 'SET OPTIONS', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
+    ...newKeywordItems(
+      'FOR',
+      'OFFSET',
+      'LIMIT',
+      'ORDER BY',
+      'GROUP BY',
+      'WITH',
+      'SET OPTIONS',
+      'UPDATE TRACKING',
+      'UPDATE VIEWSTAT'
+    )
   ]);
 
   validateCompletionsFor('SELECT id FROM Account FOR |', newKeywordItems('VIEW', 'REFERENCE'));
@@ -478,7 +491,16 @@ describe('Some keyword candidates after FROM clause', () => {
   // NOTE: GROUP BY not supported on nested (parent-child relationship) SELECTs
   validateCompletionsFor('SELECT Account.Name, (SELECT FirstName, LastName FROM Contacts |) FROM Account', [
     newKeywordItem('WHERE', { preselect: true }),
-    ...newKeywordItems('FOR', 'OFFSET', 'LIMIT', 'ORDER BY', 'WITH', 'SET OPTIONS', 'UPDATE TRACKING', 'UPDATE VIEWSTAT')
+    ...newKeywordItems(
+      'FOR',
+      'OFFSET',
+      'LIMIT',
+      'ORDER BY',
+      'WITH',
+      'SET OPTIONS',
+      'UPDATE TRACKING',
+      'UPDATE VIEWSTAT'
+    )
   ]);
 
   validateCompletionsFor('SELECT id FROM Account LIMIT |', []);
@@ -828,29 +850,27 @@ const getCursorPosition = (text: string, cursorChar: string): [number, number] =
   throw new Error(`Cursor ${cursorChar} not found in ${text} !`);
 };
 
-const sobjectsFieldsFor = (sobjectName: string): CompletionItem[] =>
-  [
-    {
-      kind: CompletionItemKind.Field,
-      label: '__SOBJECT_FIELDS_PLACEHOLDER',
-      data: { soqlContext: { sobjectName } }
-    },
-    ...newKeywordItems('TYPEOF'),
-    newFunctionCallItem('AVG'),
-    newFunctionCallItem('MIN'),
-    newFunctionCallItem('MAX'),
-    newFunctionCallItem('SUM'),
-    newFunctionCallItem('COUNT'),
-    newFunctionCallItem('COUNT_DISTINCT'),
-    INNER_SELECT_SNIPPET
-  ];
+const sobjectsFieldsFor = (sobjectName: string): CompletionItem[] => [
+  {
+    kind: CompletionItemKind.Field,
+    label: '__SOBJECT_FIELDS_PLACEHOLDER',
+    data: { soqlContext: { sobjectName } }
+  },
+  ...newKeywordItems('TYPEOF'),
+  newFunctionCallItem('AVG'),
+  newFunctionCallItem('MIN'),
+  newFunctionCallItem('MAX'),
+  newFunctionCallItem('SUM'),
+  newFunctionCallItem('COUNT'),
+  newFunctionCallItem('COUNT_DISTINCT'),
+  INNER_SELECT_SNIPPET
+];
 
-const relationshipFieldsFor = (sobjectName: string, relationshipName?: string): CompletionItem[] =>
-  [
-    {
-      kind: CompletionItemKind.Field,
-      label: '__RELATIONSHIP_FIELDS_PLACEHOLDER',
-      data: { soqlContext: { sobjectName, relationshipName } }
-    },
-    ...newKeywordItems('TYPEOF')
-  ];
+const relationshipFieldsFor = (sobjectName: string, relationshipName?: string): CompletionItem[] => [
+  {
+    kind: CompletionItemKind.Field,
+    label: '__RELATIONSHIP_FIELDS_PLACEHOLDER',
+    data: { soqlContext: { sobjectName, relationshipName } }
+  },
+  ...newKeywordItems('TYPEOF')
+];
