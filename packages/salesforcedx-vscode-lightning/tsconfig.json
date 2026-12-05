@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.common.json",
   "compilerOptions": {
+    "lib": ["ESNext", "DOM"],
     "rootDir": ".",
     "outDir": "out",
     "types": ["node", "vitest/globals", "vscode"]

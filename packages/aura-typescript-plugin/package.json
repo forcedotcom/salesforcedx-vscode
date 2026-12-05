@@ -1,0 +1,123 @@
+{
+  "name": "@salesforce/aura-typescript-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aura contextual assistance in the injected TypeScript language service",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "browser": "dist/index.mjs",
+  "exports": {
+    ".": "./dist/index.cjs",
+    "./configuration": {
+      "types": "./out/configuration.d.ts",
+      "default": "./dist/configuration.mjs"
+    }
+  },
+  "scripts": {
+    "compile": "wireit",
+    "bundle": "wireit",
+    "test:compile": "wireit",
+    "test": "wireit",
+    "lint": "wireit",
+    "check:effect-diagnostics": "wireit"
+  },
+  "wireit": {
+    "compile": {
+      "command": "tsc --pretty",
+      "files": [
+        "src/**/*.ts",
+        "tsconfig.json",
+        "../../tsconfig.common.json",
+        "package.json"
+      ],
+      "output": [
+        "out/**"
+      ]
+    },
+    "bundle": {
+      "command": "node scripts/build.mts",
+      "dependencies": [
+        "compile"
+      ],
+      "files": [
+        "scripts/build.mts"
+      ],
+      "output": [
+        "dist/**"
+      ]
+    },
+    "test:compile": {
+      "command": "tsc -p test/tsconfig.json && tsc -p scripts/tsconfig.json",
+      "dependencies": [
+        "compile"
+      ],
+      "files": [
+        "test/**/*.ts",
+        "test/tsconfig.json",
+        "scripts/**/*.mts",
+        "scripts/tsconfig.json"
+      ],
+      "output": []
+    },
+    "test": {
+      "command": "vitest run",
+      "dependencies": [
+        "test:compile",
+        "bundle"
+      ],
+      "files": [
+        "test/**/*.ts",
+        "vitest.config.mts",
+        "../salesforcedx-vscode-lightning/src/resources/typings/aura.d.ts",
+        "../../config/vitest.base.config.mts",
+        "../../scripts/setupVitest.ts"
+      ],
+      "output": []
+    },
+    "lint": {
+      "command": "eslint --config eslint.config.mjs .",
+      "dependencies": [
+        "../eslint-local-rules:compile",
+        "compile"
+      ],
+      "files": [
+        "src/**/*.ts",
+        "test/**/*.ts",
+        "scripts/**/*.{mts,json}",
+        "tsconfig.json",
+        "test/tsconfig.json",
+        "*.mts",
+        "eslint.config.mjs",
+        "../../eslint.config.mjs",
+        "package.json"
+      ],
+      "output": []
+    },
+    "check:effect-diagnostics": {
+      "command": "node ../../scripts/effect-diagnostics.mjs . && node ../../scripts/effect-diagnostics.mjs . test/tsconfig.json && node ../../scripts/effect-diagnostics.mjs . scripts/tsconfig.json",
+      "dependencies": [
+        "compile"
+      ],
+      "files": [
+        "../../config/effect-diagnostics.json",
+        "../../scripts/effect-diagnostics.mjs",
+        "test/**/*.ts",
+        "test/tsconfig.json",
+        "scripts/**/*.{mts,json}"
+      ],
+      "output": []
+    }
+  },
+  "dependencies": {
+    "effect": "^4.1.4"
+  },
+  "peerDependencies": {
+    "typescript": ">=5.7 <7"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
+  }
+}
