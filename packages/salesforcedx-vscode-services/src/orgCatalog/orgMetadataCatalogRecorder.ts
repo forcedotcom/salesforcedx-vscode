@@ -26,6 +26,7 @@ import {
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Equal from 'effect/Equal';
 import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -41,7 +42,7 @@ import {
   referencesToAffectedSObjects,
   typeCacheKey
 } from './orgCatalogKeys.js';
-import { OrgCatalogState } from './orgCatalogState.js';
+import { OrgCatalogState, withoutUndefinedFields } from './orgCatalogState.js';
 
 type MetadataTypeResult = {
   readonly xmlName: string;
@@ -204,12 +205,11 @@ const makeOrgMetadataCatalogRecorder = Effect.gen(function* () {
         ...(type.folderContentType ? { folderContentType: type.folderContentType } : {}),
         inFolder: type.inFolder ?? false,
         metaFile: type.metaFile ?? false,
-        childXmlNames: [...(type.childXmlNames ?? [])].toSorted(),
-        observedAt: ''
+        childXmlNames: [...(type.childXmlNames ?? [])].toSorted()
       }))
       .toSorted((left, right) => left.xmlName.localeCompare(right.xmlName));
-    const previousComparable = previous?.map(type => ({ ...type, observedAt: '' }));
-    const changed = JSON.stringify(previousComparable) !== JSON.stringify(normalized);
+    const previousComparable = previous?.map(type => Struct.omit(type, ['observedAt']));
+    const changed = !Equal.equals(withoutUndefinedFields(previousComparable), withoutUndefinedFields(normalized));
     if (changed) {
       const observedAt = DateTime.formatIso(yield* DateTime.now);
       yield* state.setMetadataTypes(
@@ -232,7 +232,7 @@ const makeOrgMetadataCatalogRecorder = Effect.gen(function* () {
     const normalized = components
       .map(componentObservation)
       .toSorted((left, right) => left.fullName.localeCompare(right.fullName));
-    const changed = JSON.stringify(previous?.components) !== JSON.stringify(normalized);
+    const changed = !Equal.equals(withoutUndefinedFields(previous?.components), withoutUndefinedFields(normalized));
     if (changed) {
       yield* state.setMetadataListing(orgId, {
         xmlName,
@@ -259,7 +259,7 @@ const makeOrgMetadataCatalogRecorder = Effect.gen(function* () {
       }))
       .toSorted((left, right) => left.name.localeCompare(right.name));
     const previousComparable = previous?.map(({ name, custom, queryable }) => ({ name, custom, queryable }));
-    const changed = JSON.stringify(previousComparable) !== JSON.stringify(comparable);
+    const changed = !Equal.equals(previousComparable, comparable);
     if (changed) {
       const observedAt = DateTime.formatIso(yield* DateTime.now);
       const observations: readonly OrgSObjectSummary[] = comparable.map(sobject => ({
@@ -284,7 +284,7 @@ const makeOrgMetadataCatalogRecorder = Effect.gen(function* () {
     const previousComparable = previous
       ? Struct.omit(previous, ['orgId', 'observedAt', 'provenance', 'remoteLastModifiedDate'])
       : undefined;
-    const changed = JSON.stringify(previousComparable) !== JSON.stringify(sobject);
+    const changed = !Equal.equals(withoutUndefinedFields(previousComparable), withoutUndefinedFields(sobject));
     if (changed) {
       const observation: OrgSObjectDescription = {
         ...sobject,
