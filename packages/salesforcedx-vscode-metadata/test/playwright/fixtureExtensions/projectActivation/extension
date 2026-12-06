@@ -36,17 +36,25 @@ const activate = async context => {
     vscode.commands.registerCommand('sf.internal.projectActivation.waitForOrg', async () => {
       if (!services().isActive) throw new Error('Services must be activated by the template consumer first');
       await writeState({ orgProcessing: true });
-      const api = services().exports.services;
+      const api = services().exports.v2.services;
       const org = await Effect.gen(function* () {
-        yield* api.ConnectionService.getConnection();
-        const targetOrg = yield* api.ConfigService.getTargetOrg();
-        const ref = yield* api.TargetOrgRef();
-        const { orgId } = yield* SubscriptionRef.get(ref);
+        yield* api.ConnectionService.use(service => service.getConnection());
+        const targetOrg = yield* api.ConfigService.use(service => service.getTargetOrg());
+        const ref = yield* api.TargetOrgRef;
+        const currentOrg = yield* SubscriptionRef.get(ref);
+        const { orgId } = currentOrg;
         if (!orgId) throw new Error('Global target org did not resolve to an authenticated connection');
         // Observe the real org-change handler finishing hydration, invalidation and persistence.
         const changes = yield* PubSub.subscribe(yield* api.OrgMetadataCatalogChangePubSub);
-        yield* SubscriptionRef.update(ref, current => ({ ...current }));
-        yield* Stream.fromQueue(changes).pipe(
+        // The provider deduplicates org IDs, so cloning the same org never triggers processing.
+        // Wait for the cleared org before restoring it, ensuring both changes are observed.
+        yield* SubscriptionRef.set(ref, {});
+        yield* Stream.fromSubscription(changes).pipe(
+          Stream.filter(change => change.kind === 'org' && change.orgId === undefined),
+          Stream.runHead
+        );
+        yield* SubscriptionRef.set(ref, currentOrg);
+        yield* Stream.fromSubscription(changes).pipe(
           Stream.filter(change => change.kind === 'org' && change.orgId === orgId),
           Stream.runHead
         );
