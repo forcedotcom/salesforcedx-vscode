@@ -17,7 +17,8 @@ on:
     types: [created]
   check_suite:
     types: [completed]
-  # Names must match the `name:` of each CI workflow on the default branch.
+  # Every PR/push workflow that can hold approval needs a completion trigger.
+  # Names must match `name:` on the default branch; never subscribe to ourselves.
   workflow_run:
     workflows:
       - Validate PR
@@ -39,7 +40,12 @@ on:
       - SOQL E2E (Playwright)
       - Visualforce E2E (Playwright)
       - Apex Consumer NUTs
-      - Doc-Only Auto-Merge
+      - Category Approve
+      - CI AI smoke
+      - Drivable VS Code macOS E2E (Playwright)
+      - Manual test plan
+      - Populate pnpm dependency caches
+      - Verify octokit-effect
       - Build and Test
       - Unit Tests
       - Unit Tests Linux
@@ -74,12 +80,17 @@ jobs:
           script: |
             const { payload, repo } = context;
             const completed = payload.workflow_run ?? payload.check_suite;
+            // Completion payloads can have no PR associations. Resolve by SHA, not that array.
+            const pulls = completed ? await github.paginate('GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls', {
+              ...repo, commit_sha: completed.head_sha, per_page: 100
+            }) : [];
             const numbers = payload.issue ? [payload.issue.number]
               : payload.pull_request ? [payload.pull_request.number]
-              : (completed?.pull_requests ?? []).filter(pull => pull.base.repo.id === payload.repository.id).map(pull => pull.number);
+              : pulls.filter(pull => pull.base.repo.id === payload.repository.id).map(pull => pull.number);
             for (const pull_number of numbers) {
               const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number });
-              if (pull.state === 'open' && pull.head.repo?.full_name === `${repo.owner}/${repo.repo}`) {
+              if (pull.state === 'open' && pull.head.repo?.full_name === `${repo.owner}/${repo.repo}`
+                && (!completed || pull.head.sha === completed.head_sha)) {
                 core.setOutput('allowed', 'true');
                 return;
               }

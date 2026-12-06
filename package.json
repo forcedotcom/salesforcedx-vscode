@@ -362,7 +362,7 @@
         "scripts/shared/jevDecisions.mts",
         "scripts/shared/openCode.mts",
         "scripts/shared/scriptErrors.mts",
-        ".github/workflows/categoryApprove.yml",
+        ".github/workflows/*.yml",
         "APPROVAL_POLICY.md",
         "test/ai-safeguards.test.mjs",
         "test/ai-auto-approve.test.mjs",
