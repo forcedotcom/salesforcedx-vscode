@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import coreFs from '@salesforce/core/fs';
-import { OrgId } from '@salesforce/vscode-services/v2';
+import { OrgId, type OrgSObjectDescription, type OrgSObjectSummary } from '@salesforce/vscode-services/v2';
 import * as Duration from 'effect/Duration';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -15,7 +15,10 @@ import type * as FsPromises from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { FsServiceLayer } from '../../../src/vscode/fsService.js';
-import type { MetadataTypeObservation } from '../../../src/orgCatalog/orgCatalogInternalTypes.js';
+import type {
+  MetadataListingObservation,
+  MetadataTypeObservation
+} from '../../../src/orgCatalog/orgCatalogInternalTypes.js';
 import { OrgCatalogState, OrgCatalogStateLayer } from '../../../src/orgCatalog/orgCatalogState.js';
 import {
   OrgMetadataCatalogStore,
@@ -57,6 +60,168 @@ afterEach(() => {
   vi.restoreAllMocks();
   coreFs.setFs(originalFs);
   vi.unstubAllEnvs();
+});
+
+describe('cache change detection', () => {
+  it.each([false, true])('compares SObject lists structurally (stored undefined: %s)', async explicitUndefined => {
+    const runtime = ManagedRuntime.make(graph);
+    const summaries: readonly OrgSObjectSummary[] = ['Account', 'Contact'].map(name => ({
+      name,
+      orgId,
+      observedAt: '2026-10-30T00:00:00.000Z',
+      provenance: 'rest-api',
+      custom: false,
+      queryable: true,
+      ...(explicitUndefined ? { remoteLastModifiedDate: undefined } : {})
+    }));
+    try {
+      const state = await runtime.runPromise(OrgCatalogState);
+      expect(await runtime.runPromise(state.setSObjectList(orgId, summaries))).toBe(true);
+      expect(await runtime.runPromise(state.setSObjectList(orgId, structuredClone(summaries)))).toBe(false);
+      const reorderedKeys = summaries.map(({ name, ...rest }) => ({ ...rest, name }));
+      expect(await runtime.runPromise(state.setSObjectList(orgId, reorderedKeys))).toBe(false);
+      const undefinedFields = summaries.map(({ remoteLastModifiedDate: _, ...rest }) => ({
+        ...rest,
+        ...(!explicitUndefined ? { remoteLastModifiedDate: undefined } : {})
+      }));
+      expect(await runtime.runPromise(state.setSObjectList(orgId, undefinedFields))).toBe(false);
+      expect(await runtime.runPromise(state.getSObjectList(orgId))).toBe(summaries);
+
+      const reordered = summaries.toReversed();
+      expect(await runtime.runPromise(state.setSObjectList(orgId, reordered))).toBe(true);
+      expect(await runtime.runPromise(state.getSObjectList(orgId))).toBe(reordered);
+      const changed = reordered.map(summary => ({ ...summary, queryable: false }));
+      expect(await runtime.runPromise(state.setSObjectList(orgId, changed))).toBe(true);
+      expect(await runtime.runPromise(state.getSObjectList(orgId))).toBe(changed);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it.each([false, true])('compares SObject descriptions structurally (undefined: %s)', async explicitUndefined => {
+    const runtime = ManagedRuntime.make(graph);
+    const description: OrgSObjectDescription = {
+      name: 'Account',
+      label: 'Account',
+      custom: false,
+      queryable: true,
+      fields: [],
+      childRelationships: ['Contact', 'Opportunity'].map(childSObject => ({
+        childSObject,
+        field: 'AccountId',
+        relationshipName: childSObject
+      })),
+      orgId,
+      observedAt: '2026-10-30T00:00:00.000Z',
+      provenance: 'rest-api',
+      ...(explicitUndefined ? { remoteLastModifiedDate: undefined } : {})
+    };
+    try {
+      const state = await runtime.runPromise(OrgCatalogState);
+      expect(await runtime.runPromise(state.setSObjectDescription(orgId, description))).toBe(true);
+      expect(await runtime.runPromise(state.setSObjectDescription(orgId, structuredClone(description)))).toBe(false);
+      const { name, childRelationships, remoteLastModifiedDate: _, ...rest } = description;
+      const reorderedKeys = {
+        ...rest,
+        childRelationships: childRelationships.map(({ childSObject, ...relationship }) => ({
+          ...relationship,
+          childSObject
+        })),
+        name,
+        ...(!explicitUndefined ? { remoteLastModifiedDate: undefined } : {})
+      };
+      expect(await runtime.runPromise(state.setSObjectDescription(orgId, reorderedKeys))).toBe(false);
+      expect(await runtime.runPromise(state.getSObjectDescription(orgId, name))).toBe(description);
+
+      const reordered = { ...description, childRelationships: childRelationships.toReversed() };
+      expect(await runtime.runPromise(state.setSObjectDescription(orgId, reordered))).toBe(true);
+      expect(await runtime.runPromise(state.getSObjectDescription(orgId, name))).toBe(reordered);
+      const changed = { ...reordered, label: 'Accounts' };
+      expect(await runtime.runPromise(state.setSObjectDescription(orgId, changed))).toBe(true);
+      expect(await runtime.runPromise(state.getSObjectDescription(orgId, name))).toBe(changed);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it.each([false, true])('compares metadata types structurally (stored undefined: %s)', async explicitUndefined => {
+    const runtime = ManagedRuntime.make(graph);
+    const types = ['CustomObject', 'ApexClass'].map(xmlName => ({
+      ...observation(xmlName),
+      childXmlNames: ['CustomField', 'ValidationRule'],
+      ...(explicitUndefined ? { suffix: undefined } : {})
+    }));
+    try {
+      const state = await runtime.runPromise(OrgCatalogState);
+      expect(await runtime.runPromise(state.setMetadataTypes(orgId, types))).toBe(true);
+      expect(await runtime.runPromise(state.setMetadataTypes(orgId, structuredClone(types)))).toBe(false);
+      const reorderedKeys = types.map(({ xmlName, suffix: _, ...rest }) => ({
+        ...rest,
+        xmlName,
+        ...(!explicitUndefined ? { suffix: undefined } : {})
+      }));
+      expect(await runtime.runPromise(state.setMetadataTypes(orgId, reorderedKeys))).toBe(false);
+      expect(await runtime.runPromise(state.getMetadataTypes(orgId))).toBe(types);
+
+      const reordered = types.toReversed();
+      expect(await runtime.runPromise(state.setMetadataTypes(orgId, reordered))).toBe(true);
+      expect(await runtime.runPromise(state.getMetadataTypes(orgId))).toBe(reordered);
+      const reorderedChildren = reordered.map(type => ({ ...type, childXmlNames: type.childXmlNames.toReversed() }));
+      expect(await runtime.runPromise(state.setMetadataTypes(orgId, reorderedChildren))).toBe(true);
+      expect(await runtime.runPromise(state.getMetadataTypes(orgId))).toBe(reorderedChildren);
+      const changed = reorderedChildren.map(type => ({ ...type, observedAt: '2026-10-31T00:00:00.000Z' }));
+      expect(await runtime.runPromise(state.setMetadataTypes(orgId, changed))).toBe(true);
+      expect(await runtime.runPromise(state.getMetadataTypes(orgId))).toBe(changed);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it.each([false, true])('compares metadata listings structurally (stored undefined: %s)', async explicitUndefined => {
+    const runtime = ManagedRuntime.make(graph);
+    const listing: MetadataListingObservation = {
+      xmlName: 'ApexClass',
+      observedAt: '2026-10-30T00:00:00.000Z',
+      components: ['First', 'Second'].map(fullName => ({
+        fullName,
+        fileName: `classes/${fullName}.cls`,
+        ...(explicitUndefined ? { namespacePrefix: undefined } : {})
+      })),
+      ...(explicitUndefined ? { folder: undefined } : {})
+    };
+    try {
+      const state = await runtime.runPromise(OrgCatalogState);
+      expect(await runtime.runPromise(state.setMetadataListing(orgId, listing))).toBe(true);
+      expect(await runtime.runPromise(state.setMetadataListing(orgId, structuredClone(listing)))).toBe(false);
+      const { xmlName, folder: _folder, ...rest } = listing;
+      const reorderedKeys = {
+        ...rest,
+        components: listing.components.map(({ fullName, namespacePrefix: _namespacePrefix, ...component }) => ({
+          ...component,
+          fullName,
+          ...(!explicitUndefined ? { namespacePrefix: undefined } : {})
+        })),
+        xmlName,
+        ...(!explicitUndefined ? { folder: undefined } : {})
+      };
+      expect(await runtime.runPromise(state.setMetadataListing(orgId, reorderedKeys))).toBe(false);
+      expect(await runtime.runPromise(state.getMetadataListing(orgId, xmlName))).toBe(listing);
+
+      const reordered = { ...listing, components: listing.components.toReversed() };
+      expect(await runtime.runPromise(state.setMetadataListing(orgId, reordered))).toBe(true);
+      expect(await runtime.runPromise(state.getMetadataListing(orgId, xmlName))).toBe(reordered);
+      const changed = {
+        ...reordered,
+        components: reordered.components.map(component => ({ ...component, namespacePrefix: 'package' }))
+      };
+      expect(await runtime.runPromise(state.setMetadataListing(orgId, changed))).toBe(true);
+      expect(await runtime.runPromise(state.getMetadataListing(orgId, xmlName))).toBe(changed);
+      expect(await runtime.runPromise(state.setMetadataListing(orgId, reordered))).toBe(true);
+      expect(await runtime.runPromise(state.getMetadataListing(orgId, xmlName))).toBe(reordered);
+    } finally {
+      await runtime.dispose();
+    }
+  });
 });
 
 it.each(['type', 'org', 'workspace'] as const)('advances inventory snapshots after %s invalidation', async mode => {

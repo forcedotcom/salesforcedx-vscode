@@ -5,11 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as FileSystem from 'effect/FileSystem';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
-import { Effect, Schema } from 'effect';
+import { Effect, Schema, Stream } from 'effect';
+import * as Zip from 'effect/encoding/Zip';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 import { createHash } from 'node:crypto';
-import * as yauzl from 'yauzl';
 
 export class VideoArchiveError extends Schema.TaggedError<VideoArchiveError>()('VideoArchiveError', {
   message: Schema.String
@@ -42,50 +43,84 @@ type PlaywrightTest = Schema.Schema.Type<typeof PlaywrightTest>;
 type TestResult = Schema.Schema.Type<typeof TestResult>;
 type ArchivePair = { readonly report: string; readonly results: string };
 
-const openArchive = Effect.fn('playwrightVideos.openArchive')(function* (bytes: Buffer) {
-  return yield* Effect.tryPromise({
-    try: () => yauzl.fromBufferPromise(bytes, { lazyEntries: true, strictFileNames: true, validateEntrySizes: true }),
-    catch: cause => new VideoArchiveError({ message: `Invalid ZIP archive: ${getErrorMessage(cause)}` })
-  });
-});
+// Bound decompression work, including bodies we don't retain and entries with data descriptors (no header size).
+const archiveLimits = { maxEntryBytes: 256 * 1024 ** 2, maxTotalBytes: 1024 ** 3, maxEntries: 10_000 };
+const invalidArchive = (cause: { readonly message: string }) =>
+  new VideoArchiveError({ message: `Invalid ZIP archive: ${cause.message}` });
 
-const withArchive = <A,>(
-  use: (archive: yauzl.ZipFile, entries: readonly yauzl.Entry[]) => Effect.Effect<A, VideoArchiveError>
+export const readZipEntries = (
+  use: (path: string, body: Stream.Stream<Uint8Array, VideoArchiveError>) => Effect.Effect<unknown, VideoArchiveError>,
+  limits: typeof archiveLimits = archiveLimits
 ) =>
-  Effect.fn('playwrightVideos.withArchive')(function* (bytes: Buffer) {
-    return yield* Effect.acquireUseRelease(
-      openArchive(bytes),
-      current =>
-        Effect.tryPromise({
-          try: async () => {
-            const entries: yauzl.Entry[] = [];
-            for await (const entry of current.eachEntry()) entries.push(entry);
-            return entries;
-          },
-          catch: cause => new VideoArchiveError({ message: `Cannot read ZIP entries: ${getErrorMessage(cause)}` })
-        }).pipe(Effect.flatMap(entries => use(current, entries))),
-      current => Effect.sync(() => current.close())
+  Effect.fn('playwrightVideos.readZipEntries')(function* (bytes: Uint8Array) {
+    let totalBytes = 0;
+    let entryCount = 0;
+    return yield* Stream.succeed(bytes).pipe(
+      Stream.pipeThroughChannel(Zip.decode()),
+      Stream.runForEach(
+        Effect.fn('playwrightVideos.readZipEntry')(function* (entry) {
+          const path = entry.header.path;
+          if (++entryCount > limits.maxEntries) {
+            return yield* new VideoArchiveError({ message: `ZIP entry count exceeds ${limits.maxEntries}` });
+          }
+          const checkSize = Effect.fnUntraced(function* (size: number, additionalBytes = size) {
+            if (size > limits.maxEntryBytes) {
+              return yield* new VideoArchiveError({
+                message: `ZIP member exceeds ${limits.maxEntryBytes} bytes: ${path}`
+              });
+            }
+            if (totalBytes + additionalBytes > limits.maxTotalBytes) {
+              return yield* new VideoArchiveError({
+                message: `ZIP expanded size exceeds ${limits.maxTotalBytes} bytes`
+              });
+            }
+          });
+          yield* checkSize(entry.header.size ?? 0);
+          let entryBytes = 0;
+          const body = entry.body.pipe(
+            Stream.mapError(invalidArchive),
+            Stream.tap(chunk =>
+              checkSize(entryBytes + chunk.length, chunk.length).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    entryBytes += chunk.length;
+                    totalBytes += chunk.length;
+                  })
+                )
+              )
+            )
+          );
+          // Never pull ahead or retain entry streams: advancing invalidates the previous body.
+          yield* use(path, body);
+          yield* Stream.runDrain(body);
+        })
+      ),
+      Effect.catchTag('ZipError', cause => Effect.fail(invalidArchive(cause)))
     );
   });
 
-const readEntry = Effect.fn('playwrightVideos.readEntry')(function* (archive: yauzl.ZipFile, entry: yauzl.Entry) {
-  return yield* Effect.tryPromise({
-    try: async () => {
-      const stream = await archive.openReadStreamPromise(entry);
-      const chunks: Uint8Array[] = [];
-      for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-      return Buffer.concat(chunks);
-    },
-    catch: cause => new VideoArchiveError({ message: getErrorMessage(cause) })
+const readMember = (name: string) =>
+  Effect.fn('playwrightVideos.readMember')(function* (bytes: Uint8Array) {
+    let content: Buffer | undefined;
+    yield* readZipEntries((path, body) =>
+      path === name && content === undefined
+        ? body.pipe(
+            Stream.mkUint8Array,
+            Effect.tap(value =>
+              Effect.sync(() => {
+                content = Buffer.from(value);
+              })
+            )
+          )
+        : Effect.void
+    )(bytes);
+    return yield* Effect.succeed(content).pipe(
+      Effect.filterOrFail(
+        value => value !== undefined,
+        () => new VideoArchiveError({ message: `Missing ZIP member: ${name}` })
+      )
+    );
   });
-});
-
-const readMember = (archive: yauzl.ZipFile, entries: readonly yauzl.Entry[], name: string) => {
-  const entry = entries.find(candidate => candidate.fileName === name);
-  return entry === undefined
-    ? Effect.fail(new VideoArchiveError({ message: `Missing ZIP member: ${name}` }))
-    : readEntry(archive, entry);
-};
 
 const decodeUtf8 = (bytes: Buffer) => Effect.sync(() => bytes.toString('utf8'));
 
@@ -101,7 +136,7 @@ const readReportTests = Effect.fn('playwrightVideos.readReportTests')(function* 
   sha: string
 ) {
   const match = yield* Effect.succeed(report).pipe(
-    Effect.flatMap(withArchive((archive, entries) => readMember(archive, entries, 'index.html'))),
+    Effect.flatMap(readMember('index.html')),
     Effect.flatMap(decodeUtf8),
     Effect.map(html => /id="playwrightReportBase64"[^>]*>\s*data:application\/zip;base64,([A-Za-z0-9+/=]+)/.exec(html))
   );
@@ -110,7 +145,7 @@ const readReportTests = Effect.fn('playwrightVideos.readReportTests')(function* 
   }
   const metadata = Buffer.from(match[1], 'base64');
   const summary = yield* Effect.succeed(metadata).pipe(
-    Effect.flatMap(withArchive((archive, entries) => readMember(archive, entries, 'report.json'))),
+    Effect.flatMap(readMember('report.json')),
     Effect.flatMap(bytes => parseJson(bytes, ReportSummary))
   );
   if (summary.metadata.ci.commitHash !== sha) {
@@ -126,7 +161,7 @@ const readReportTests = Effect.fn('playwrightVideos.readReportTests')(function* 
     return [];
   }
   return yield* Effect.succeed(metadata).pipe(
-    Effect.flatMap(withArchive((archive, entries) => readMember(archive, entries, `${matchingFile.fileId}.json`))),
+    Effect.flatMap(readMember(`${matchingFile.fileId}.json`)),
     Effect.flatMap(bytes => parseJson(bytes, PlaywrightFile)),
     Effect.map(data => data.tests)
   );
@@ -141,18 +176,23 @@ const successfulTests = (tests: readonly PlaywrightTest[]) =>
   });
 
 const readMatchingVideos = Effect.fn('playwrightVideos.readMatchingVideos')(function* (
-  archive: yauzl.ZipFile,
-  entries: readonly yauzl.Entry[],
+  bytes: Uint8Array,
   wanted: ReadonlySet<string>
 ) {
   const videos = new Map<string, Buffer>();
-  for (const entry of entries) {
-    if (!entry.fileName.endsWith('.webm')) continue;
-    const content = yield* readEntry(archive, entry);
-    const digest = createHash('sha256').update(content).digest('hex');
-    if (!wanted.has(digest)) continue;
-    videos.set(digest, content);
-  }
+  yield* readZipEntries((path, body) =>
+    path.endsWith('.webm')
+      ? body.pipe(
+          Stream.mkUint8Array,
+          Effect.tap(content =>
+            Effect.sync(() => {
+              const digest = createHash('sha256').update(content).digest('hex');
+              if (wanted.has(digest)) videos.set(digest, Buffer.from(content));
+            })
+          )
+        )
+      : Effect.void
+  )(bytes);
   return videos;
 });
 
@@ -170,29 +210,38 @@ const collectVideos = Effect.fn('playwrightVideos.collectVideos')(function* (
   );
   const fileSystem = yield* FileSystem.FileSystem;
   const report = yield* fileSystem.readFile(pair.report);
-  const digests = yield* Effect.succeed(Buffer.from(report)).pipe(
-    Effect.flatMap(
-      withArchive((archive, entries) => {
-        const entriesByName = new Map(entries.map(entry => [entry.fileName, entry] as const));
-        const selectedEntries = selectedWithPaths.map(attachment => entriesByName.get(attachment.path));
-        if (selectedEntries.includes(undefined)) {
-          return Effect.fail(new VideoArchiveError({ message: 'Missing Playwright report video' }));
-        }
-        const resolvedEntries = selectedEntries.filter((entry): entry is yauzl.Entry => entry !== undefined);
-        return Effect.forEach(resolvedEntries, entry =>
-          readEntry(archive, entry).pipe(Effect.map(content => createHash('sha256').update(content).digest('hex')))
-        );
-      })
+  const digestsByPath = new Map<string, string>();
+  const selectedPaths = new Set(selectedWithPaths.map(attachment => attachment.path));
+  yield* readZipEntries((path, body) =>
+    selectedPaths.has(path)
+      ? body.pipe(
+          Stream.runFold(
+            () => createHash('sha256'),
+            (hash, chunk) => hash.update(chunk)
+          ),
+          Effect.tap(hash =>
+            Effect.sync(() => {
+              digestsByPath.set(path, hash.digest('hex'));
+            })
+          )
+        )
+      : Effect.void
+  )(report);
+  const digests = yield* Effect.forEach(selectedWithPaths, attachment =>
+    Effect.succeed(digestsByPath.get(attachment.path)).pipe(
+      Effect.filterOrFail(
+        digest => digest !== undefined,
+        () => new VideoArchiveError({ message: 'Missing Playwright report video' })
+      )
     )
   );
   const wanted = new Set(digests);
   const results = yield* fileSystem.readFile(pair.results);
-  const byDigest = yield* Effect.succeed(Buffer.from(results)).pipe(
-    Effect.flatMap(withArchive((archive, entries) => readMatchingVideos(archive, entries, wanted)))
-  );
+  const byDigest = yield* readMatchingVideos(results, wanted);
+  const pathService = yield* Path.Path;
   return yield* Effect.forEach(selectedWithPaths, (attachment, index) => {
     const digest = digests[index];
-    const path = `${output}/${digest}.webm`;
+    const path = pathService.join(output, `${digest}.webm`);
     const content = byDigest.get(digest);
     if (content === undefined) {
       return Effect.fail(new VideoArchiveError({ message: `Missing test-results video: ${attachment.test.title}` }));

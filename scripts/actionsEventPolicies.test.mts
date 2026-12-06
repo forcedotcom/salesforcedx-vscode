@@ -64,6 +64,7 @@ it.each(['issue_comment', 'pull_request_target', 'check_suite', 'workflow_run'])
     ];
     for (const heads of scenarios) {
       let allowed = false;
+      let commitLookups = 0;
       await runInNewContext(`(async () => { ${script} })()`, {
         context: {
           repo: { owner: 'forcedotcom', repo: 'salesforcedx-vscode' },
@@ -83,13 +84,18 @@ it.each(['issue_comment', 'pull_request_target', 'check_suite', 'workflow_run'])
           }
         },
         github: {
+          paginate: (_route: string, parameters: { commit_sha: string }) => {
+            expect(parameters.commit_sha).toBe('sha');
+            commitLookups++;
+            return Promise.resolve(heads.map((_, i) => ({ number: i + 1, base: { repo: { id: 1 } } })));
+          },
           rest: {
             pulls: {
               get: ({ pull_number }: { pull_number: number }) =>
                 Promise.resolve({
                   data: {
                     state: 'open',
-                    head: { repo: { full_name: heads[pull_number - 1] } }
+                    head: { sha: 'sha', repo: { full_name: heads[pull_number - 1] } }
                   }
                 })
             }
@@ -101,9 +107,46 @@ it.each(['issue_comment', 'pull_request_target', 'check_suite', 'workflow_run'])
           'forcedotcom/salesforcedx-vscode'
         )
       );
+      expect(commitLookups).toBe(eventName === 'check_suite' || eventName === 'workflow_run' ? 1 : 0);
     }
   }
 );
+
+it('resolves Category Approve completions with empty associations only for current same-repository heads', async () => {
+  const script = Schema.decodeUnknownSync(Schema.String)(
+    workflow('aiAutoApprove.yml').jobs.approve.steps[0].with?.script
+  );
+  for (const sha of ['completed-head', 'new-head']) {
+    let allowed = false;
+    await runInNewContext(`(async () => { ${script} })()`, {
+      context: {
+        repo: { owner: 'forcedotcom', repo: 'salesforcedx-vscode' },
+        payload: {
+          repository: { id: 1 },
+          workflow_run: { name: 'Category Approve', head_sha: 'completed-head', pull_requests: [] }
+        }
+      },
+      core: { setOutput: () => (allowed = true) },
+      github: {
+        paginate: (_route: string, parameters: { commit_sha: string }) => {
+          expect(parameters.commit_sha).toBe('completed-head');
+          return Promise.resolve([{ number: 8748, base: { repo: { id: 1 } } }]);
+        },
+        rest: {
+          pulls: {
+            get: ({ pull_number }: { pull_number: number }) => {
+              expect(pull_number).toBe(8748);
+              return Promise.resolve({
+                data: { state: 'open', head: { sha, repo: { full_name: 'forcedotcom/salesforcedx-vscode' } } }
+              });
+            }
+          }
+        }
+      }
+    });
+    expect(allowed).toBe(sha === 'completed-head');
+  }
+});
 
 it('resolves videos without custom secrets and checks out only trusted code', () => {
   expect(workflow('manual-test-plan-videos.yml').jobs.resolve.steps.at(-1)?.env).toEqual({

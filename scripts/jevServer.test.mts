@@ -15,6 +15,7 @@ import { withJevServer } from './shared/jevServer.mts';
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 // This exercises an isolated subprocess used by Ubuntu-only workflows.
@@ -26,7 +27,9 @@ it.skipIf(process.platform === 'win32')(
     vi.stubEnv('GITHUB_TOKEN', 'test-github-token');
     vi.stubEnv('GITHUB_REPOSITORY', 'forcedotcom/salesforcedx-vscode');
     vi.stubEnv('OPENCODE_PASSWORD', 'stale-password');
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}')));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     await Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -66,5 +69,12 @@ it.skipIf(process.platform === 'win32')(
         )
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise);
+
+    const serverPassword = process.env.EXPECTED_PASSWORD;
+    const encoded = Buffer.from(`opencode:${serverPassword}`).toString('base64');
+    expect(log.mock.calls).toEqual([[`::add-mask::${serverPassword}`], [`::add-mask::${encoded}`]]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][0]).toBe('http://127.0.0.1:4096/api/info');
+    expect(new Headers(fetch.mock.calls[0][1]?.headers).get('authorization')).toBe(`Basic ${encoded}`);
   }
 );
