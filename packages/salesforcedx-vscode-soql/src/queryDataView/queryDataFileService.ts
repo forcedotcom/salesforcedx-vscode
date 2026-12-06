@@ -11,21 +11,18 @@ import type { DataProvider } from './dataProviders/iDataProvider';
 import { getServicesApi } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Match from 'effect/Match';
 import * as String from 'effect/String';
 import * as vscode from 'vscode';
-import { type URI, Utils } from 'vscode-uri';
+import { Utils } from 'vscode-uri';
 import { getDocumentName } from '../commonUtils';
 import { nls } from '../messages';
 import { messages } from '../messages/i18n';
-import { getSoqlRuntime } from '../services/extensionProvider';
 import { type SuccessOnlyCommandKey } from '../utils/notificationMode';
 import { CsvDataProvider } from './dataProviders/csvDataProvider';
 import { JsonDataProvider } from './dataProviders/jsonDataProvider';
 
-export enum FileFormat {
-  JSON = 'json',
-  CSV = 'csv'
-}
+export type FileFormat = CsvDataProvider['fileExtension'] | JsonDataProvider['fileExtension'];
 
 /**
  * Matches a single character that must not appear in an export file name (user input before `.csv` / `.json`).
@@ -77,119 +74,72 @@ const normalizeExportResultsFileBaseName = (value: string, fileExtension: string
 
 const SAVE_COMMAND: SuccessOnlyCommandKey = messages.save_query_results_text;
 
-const writeQueryResultsAndNotify = Effect.fn('queryDataFileService.writeQueryResultsAndNotify')(function* (params: {
-  fileUri: URI;
-  fileContentString: string;
+const selectExportDestination = Effect.fn('queryDataFileService.selectExportDestination')(function* (params: {
+  dataProvider: DataProvider;
+  document: vscode.TextDocument;
 }) {
-  const { fileUri, fileContentString } = params;
+  const { dataProvider, document } = params;
   const api = yield* getServicesApi;
-  const notificationMode = yield* api.v2.services.NotificationModeService;
-  yield* api.v2.services.FsService.use(service => service.writeFile(fileUri, fileContentString));
-  const { fsPath } = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());
-  showFileInExplorer(fileUri, fsPath);
-  yield* notificationMode.showSuccessNotification(
-    SAVE_COMMAND,
-    nls.localize('info_file_save_success', Utils.basename(fileUri))
-  );
+  const promptService = yield* api.v2.services.PromptService;
+  if (document.uri.scheme === 'file') {
+    return yield* Effect.promise(() =>
+      vscode.window.showSaveDialog({
+        defaultUri: Utils.joinPath(Utils.dirname(document.uri), dataProvider.getFileName())
+      })
+    ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation));
+  }
+
+  const workspaceInfo = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());
+
+  const defaultStem = getExportFileStemFromDocument(document, dataProvider.fileExtension);
+
+  const rawName = yield* Effect.promise(() =>
+    vscode.window.showInputBox({
+      prompt: nls.localize('soql_export_results_file_name_prompt'),
+      value: defaultStem,
+      validateInput: (v: string) => validateExportResultsFileNameInput(v, dataProvider.fileExtension)
+    })
+  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
+
+  const fileNameBase = normalizeExportResultsFileBaseName(rawName, dataProvider.fileExtension);
+
+  const outputDir = yield* promptService.promptForOutputDir({
+    defaultUri: Utils.joinPath(workspaceInfo.uri, 'scripts', 'soql'),
+    description: nls.localize('soql_output_dir_default_description'),
+    pickerPlaceHolder: nls.localize('soql_output_dir_prompt')
+  });
+
+  const fileUri = Utils.joinPath(outputDir, `${fileNameBase}.${dataProvider.fileExtension}`);
+
+  yield* promptService.ensureMetadataOverwriteOrThrow({ uris: [fileUri] });
+
   return fileUri;
 });
 
-const saveQueryResultsViaMemfsPrompts = Effect.fn('queryDataFileService.saveQueryResultsViaMemfsPrompts')(
-  function* (params: {
-    queryText: string;
-    queryData: QueryResult<JsonObject>;
-    dataProvider: DataProvider;
-    document: vscode.TextDocument;
-  }) {
-    const { queryText, queryData, dataProvider, document } = params;
-    const api = yield* getServicesApi;
-    const promptService = yield* api.v2.services.PromptService;
-    const workspaceInfo = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());
-
-    const defaultStem = getExportFileStemFromDocument(document, dataProvider.fileExtension);
-
-    const rawName = yield* Effect.promise(() =>
-      vscode.window.showInputBox({
-        prompt: nls.localize('soql_export_results_file_name_prompt'),
-        value: defaultStem,
-        validateInput: (v: string) => validateExportResultsFileNameInput(v, dataProvider.fileExtension)
-      })
-    ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation), Effect.map(String.trim));
-
-    const fileNameBase = normalizeExportResultsFileBaseName(rawName, dataProvider.fileExtension);
-
-    const outputDir = yield* promptService.promptForOutputDir({
-      defaultUri: Utils.joinPath(workspaceInfo.uri, 'scripts', 'soql'),
-      description: nls.localize('soql_output_dir_default_description'),
-      pickerPlaceHolder: nls.localize('soql_output_dir_prompt')
-    });
-
-    const fileUri = Utils.joinPath(outputDir, `${fileNameBase}.${dataProvider.fileExtension}`);
-
-    yield* promptService.ensureMetadataOverwriteOrThrow({ uris: [fileUri] });
-
-    const fileContentString = dataProvider.getFileContent(queryText, queryData.records);
-    return yield* writeQueryResultsAndNotify({ fileUri, fileContentString });
-  }
-);
-
-export class QueryDataFileService {
-  private dataProvider: DataProvider;
-  private documentName: string;
-
-  constructor(
-    private queryText: string,
-    private queryData: QueryResult<JsonObject>,
-    private format: FileFormat,
-    private document: vscode.TextDocument
-  ) {
-    this.documentName = stripTrailingExtension(getDocumentName(document), 'soql');
-    this.dataProvider = this.getDataProvider();
-  }
-
-  protected getDataProvider(): DataProvider {
-    switch (this.format) {
-      case FileFormat.CSV:
-        return new CsvDataProvider(this.documentName);
-      case FileFormat.JSON:
-        return new JsonDataProvider(this.documentName);
-      default:
-        throw new Error('No DataProvider Found');
-    }
-  }
-
-  public async save(): Promise<URI | undefined> {
-    const defaultFileName = this.dataProvider.getFileName();
-    const docUri = this.document.uri;
-    if (docUri.scheme === 'file') {
-      const defaultUri = Utils.joinPath(Utils.dirname(docUri), defaultFileName);
-      const fileInfo: URI | undefined = await vscode.window.showSaveDialog({ defaultUri });
-      if (!fileInfo) {
-        return undefined;
-      }
-      return this.persistExportedResults(fileInfo);
-    }
-
-    const uriOrNull = await getSoqlRuntime().runPromise(
-      saveQueryResultsViaMemfsPrompts({
-        queryText: this.queryText,
-        queryData: this.queryData,
-        dataProvider: this.dataProvider,
-        document: this.document
-      }).pipe(Effect.catchTag('UserCancellationError', () => Effect.succeed(null)))
-    );
-    return uriOrNull ?? undefined;
-  }
-
-  private async persistExportedResults(fileUri: URI): Promise<URI> {
-    const fileContentString = this.dataProvider.getFileContent(this.queryText, this.queryData.records);
-    return getSoqlRuntime().runPromise(writeQueryResultsAndNotify({ fileUri, fileContentString }));
-  }
-}
-
-const showFileInExplorer = (fileUri: URI, workspacePath: string): void => {
+export const saveQueryResults = Effect.fn('queryDataFileService.saveQueryResults')(function* (params: {
+  queryText: string;
+  queryData: QueryResult<JsonObject>;
+  format: FileFormat;
+  document: vscode.TextDocument;
+}) {
+  const { queryText, queryData, format, document } = params;
+  const documentName = stripTrailingExtension(getDocumentName(document), 'soql');
+  const dataProvider = Match.value(format).pipe(
+    Match.when('csv', () => new CsvDataProvider(documentName)),
+    Match.when('json', () => new JsonDataProvider(documentName)),
+    Match.exhaustive
+  );
+  const fileUri = yield* selectExportDestination({ dataProvider, document });
+  const fileContentString = dataProvider.getFileContent(queryText, queryData.records);
+  const api = yield* getServicesApi;
+  yield* api.v2.services.FsService.use(service => service.writeFile(fileUri, fileContentString));
+  const { fsPath } = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());
   // Only reveal saved file if its inside current workspace
-  if (fileUri.fsPath.startsWith(workspacePath)) {
-    vscode.commands.executeCommand('revealInExplorer', fileUri);
+  if (fileUri.fsPath.startsWith(fsPath)) {
+    yield* Effect.promise(() => vscode.commands.executeCommand('revealInExplorer', fileUri));
   }
-};
+  yield* api.v2.services.NotificationModeService.use(service =>
+    service.showSuccessNotification(SAVE_COMMAND, nls.localize('info_file_save_success', Utils.basename(fileUri)))
+  );
+  return fileUri;
+});

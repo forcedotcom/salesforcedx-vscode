@@ -29,7 +29,7 @@ import {
 } from '../constants';
 import { nls } from '../messages';
 import { getSoqlRuntime } from '../services/extensionProvider';
-import { type FileFormat, QueryDataFileService as FileService } from './queryDataFileService';
+import { type FileFormat, saveQueryResults } from './queryDataFileService';
 import { extendQueryData } from './queryDataHelper';
 import { getHtml } from './queryDataHtml';
 
@@ -58,27 +58,6 @@ const getWebViewContent = async (webview: vscode.Webview, extensionUri: URI): Pr
     webview
   );
 };
-
-const saveRecordsEffect = Effect.fn('QueryDataView.save_records')(function* ({
-  queryText,
-  queryData,
-  format,
-  document
-}: {
-  queryText: string;
-  queryData: QueryResult<JsonObject>;
-  format: FileFormat;
-  document: vscode.TextDocument;
-}) {
-  const fileService = new FileService(queryText, queryData, format, document);
-  yield* Effect.promise(() => fileService.save()).pipe(
-    Effect.catchCause(() =>
-      Effect.sync(() => {
-        vscode.window.showErrorMessage(nls.localize('error_data_view_save'));
-      })
-    )
-  );
-});
 
 type DataViewEvent = {
   type: string;
@@ -194,22 +173,34 @@ export class QueryDataViewService {
 
   private handleMessageEffect = (message: DataViewEvent) => {
     const { type, format } = message;
-    switch (type) {
-      case 'activate':
-        return this.updateWebviewWith(this.queryData).pipe(Effect.withSpan('QueryDataView.activate'));
+    const view = this;
+    return Effect.gen(function* () {
+      switch (type) {
+        case 'activate':
+          return yield* view.updateWebviewWith(view.queryData).pipe(Effect.withSpan('QueryDataView.activate'));
 
-      case 'save_records':
-        return saveRecordsEffect({
-          queryText: this.queryText,
-          queryData: this.queryData,
-          format: format!,
-          document: this.document
-        });
+        case 'save_records':
+          return yield* saveQueryResults({
+            queryText: view.queryText,
+            queryData: view.queryData,
+            format: format!,
+            document: view.document
+          }).pipe(
+            Effect.asVoid,
+            Effect.catchTag('UserCancellationError', () => Effect.void),
+            Effect.catchCause(() =>
+              Effect.sync(() => {
+                void vscode.window.showErrorMessage(nls.localize('error_data_view_save'));
+              })
+            ),
+            Effect.withSpan('QueryDataView.save_records')
+          );
 
-      default:
-        return appendToChannel(nls.localize('error_unknown_error', type)).pipe(
-          Effect.withSpan('QueryDataView.unknown_message', { attributes: { messageType: type } })
-        );
-    }
+        default:
+          return yield* appendToChannel(nls.localize('error_unknown_error', type)).pipe(
+            Effect.withSpan('QueryDataView.unknown_message', { attributes: { messageType: type } })
+          );
+      }
+    });
   };
 }
