@@ -9,6 +9,7 @@ import type { JsonObject } from '../json';
 import type { QueryResult } from '../types';
 import type { DataProvider } from './dataProviders/iDataProvider';
 import { getServicesApi } from '@salesforce/effect-ext-utils';
+import { isUriEqualOrWithin } from '@salesforce/vscode-services/v2/uriComparison';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
@@ -133,9 +134,11 @@ export const saveQueryResults = Effect.fn('queryDataFileService.saveQueryResults
   const fileContentString = dataProvider.getFileContent(queryText, queryData.records);
   const api = yield* getServicesApi;
   yield* api.v2.services.FsService.use(service => service.writeFile(fileUri, fileContentString));
-  const { fsPath } = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());
+  const { uri: workspaceUri } = yield* api.v2.services.WorkspaceService.use(service =>
+    service.getWorkspaceInfoOrThrow()
+  );
   // Only reveal saved file if its inside current workspace
-  if (fileUri.fsPath.startsWith(fsPath)) {
+  if (isUriEqualOrWithin(workspaceUri, fileUri)) {
     yield* Effect.promise(() => vscode.commands.executeCommand('revealInExplorer', fileUri));
   }
   yield* api.v2.services.NotificationModeService.use(service =>
