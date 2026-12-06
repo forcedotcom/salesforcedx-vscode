@@ -6,7 +6,7 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { GitHub, GitHubLayer } from '@salesforce/octokit-effect';
+import { type GitHub, GitHubLayer } from '@salesforce/octokit-effect';
 import { ConfigProvider, Effect, Layer, Option, Schema } from 'effect';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -639,16 +639,16 @@ test('manifest lookup returns one Option shape for missing and invalid manifests
   assert.deepEqual(readVideoManifest(renderVideoManifest(manifest)), Option.some(manifest));
 });
 
-test('manifest escapes HTML comments; updater triggers match approval workflows plus manual plan', () => {
+test('manifest escapes HTML comments; updater subscribes to video workflows and manual plan', () => {
   assert.ok(renderVideoManifest({ sha: 'head', targets: [{ ...target, workflow: '-->bad' }] }).includes('\\u003e'));
   const workflows = (path: string) =>
     Schema.decodeUnknownSync(
       Schema.Struct({ on: Schema.Struct({ workflow_run: Schema.Struct({ workflows: Schema.Array(Schema.String) }) }) })
     )(parse(readFileSync(path, 'utf8'))).on.workflow_run.workflows;
-  assert.deepEqual(workflows('.github/workflows/manual-test-plan-videos.yml'), [
-    ...workflows('.github/workflows/aiAutoApprove.yml'),
-    'Manual test plan'
-  ]);
+  const subscriptions = workflows('.github/workflows/manual-test-plan-videos.yml');
+  for (const name of [target.workflow, testingTarget.workflow, 'Manual test plan']) {
+    assert.ok(subscriptions.includes(name), name);
+  }
   const workflow = readFileSync('.github/workflows/manual-test-plan-videos.yml', 'utf8');
   assert.match(workflow, /group: manual-test-plan-\$\{\{ matrix.pull.pr \}\}/);
   assert.match(workflow, /persist-credentials: false/);
