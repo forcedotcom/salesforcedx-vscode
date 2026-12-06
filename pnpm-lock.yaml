@@ -404,9 +404,6 @@ importers:
       events:
         specifier: 3.3.0
         version: 3.3.0
-      glob:
-        specifier: 14.0.6
-        version: 14.0.6
       globals:
         specifier: ^15.14.0
         version: 15.15.0
