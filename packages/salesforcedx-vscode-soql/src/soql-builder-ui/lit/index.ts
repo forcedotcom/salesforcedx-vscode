@@ -60,6 +60,7 @@ app.labels = {
   setDefaultOrg: messages.action_set_default_org,
   scopeNavigation: messages.label_scope_navigation,
   scopeNavigationHelp: messages.label_scope_navigation_help,
+  source: messages.label_soql_source,
   syntaxErrorEditInfo: messages.label_syntax_error_edit_info,
   syntaxErrorTitle: messages.label_syntax_error_title,
   unsupportedQueryEditInfo: messages.label_unsupported_query_edit_info,

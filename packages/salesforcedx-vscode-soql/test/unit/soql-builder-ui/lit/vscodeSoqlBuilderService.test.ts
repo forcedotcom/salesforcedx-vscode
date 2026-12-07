@@ -233,6 +233,16 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query.originalSoqlStatement).toBe(statement);
   });
 
+  it('applies complete source text without dropping unsupported syntax', async () => {
+    const statement = 'SELECT Id, (SELECT Id FROM Contacts) FROM Account';
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+
+    await runWithService(harness.layer, service => service.dispatch({ _tag: 'FullQueryTextApplied', text: statement }));
+
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toBe(statement);
+    expect(lastSavedState(harness.states).query.originalSoqlStatement).toBe(statement);
+  });
+
   it('retains the edited query workspace when the host echoes a saved WHERE clause', async () => {
     const harness = makeMessageHarness({
       originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account'

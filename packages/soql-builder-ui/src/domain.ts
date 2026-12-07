@@ -306,6 +306,9 @@ export const SoqlBuilderActionSchema = Schema.Union([
     address: SoqlScopeAddressSchema
   }),
   Schema.TaggedStruct('ScopeFocusCleared', {}),
+  Schema.TaggedStruct('FullQueryTextApplied', {
+    text: Schema.String
+  }),
   Schema.TaggedStruct('OrderByUpserted', {
     orderBy: SoqlOrderBySchema
   }),

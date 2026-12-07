@@ -52,6 +52,33 @@ export const soqlBuilderElementStyles = css`
     margin-bottom: 24px;
   }
 
+  soql-source-editor {
+    display: block;
+    margin-bottom: 24px;
+  }
+
+  soql-source-editor .source-editor {
+    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, transparent));
+  }
+
+  soql-source-editor .source-editor-title {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    padding: 8px;
+  }
+
+    border-bottom: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, transparent));
+    font-weight: 600;
+  }
+
+  soql-source-editor .cm-editor {
+    background: var(--vscode-editor-background, transparent);
+    color: var(--vscode-editor-foreground, inherit);
+    font-family: var(--vscode-editor-font-family, monospace);
+    min-height: 9rem;
+  }
+
   .scope-navigation-help {
     color: var(--vscode-descriptionForeground, inherit);
     margin: 4px 0 0;

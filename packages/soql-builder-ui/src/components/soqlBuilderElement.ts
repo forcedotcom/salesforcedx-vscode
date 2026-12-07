@@ -55,6 +55,7 @@ export type SoqlBuilderLabels = {
   readonly setDefaultOrg: string;
   readonly scopeNavigation: string;
   readonly scopeNavigationHelp: string;
+  readonly source: string;
   readonly syntaxErrorEditInfo: string;
   readonly syntaxErrorTitle: string;
   readonly unsupportedQueryEditInfo: string;
@@ -132,6 +133,10 @@ export class SoqlBuilderElement extends LitElement {
     return html`
       <main>
         ${state.errorMessage ? html`<p class="warning" role="alert">${state.errorMessage}</p>` : nothing}
+        <soql-source-editor
+          .labels=${{ source: this.labels.source }}
+          .text=${state.query.originalSoqlStatement ?? ''}
+        ></soql-source-editor>
         ${this.renderScopeNavigator(state)} ${this.renderActions(state, canRunQuery)}
         <div class="content">
           <section class="form-container">

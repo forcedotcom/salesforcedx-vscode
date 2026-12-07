@@ -636,6 +636,16 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       AllRowsChanged: Effect.fn('VscodeSoqlBuilderService.dispatchAllRowsChanged')(action =>
         modifyQuery(({ query }) => ({ ...query, allRows: action.allRows }))
       ),
+      FullQueryTextApplied: Effect.fn('VscodeSoqlBuilderService.dispatchFullQueryTextApplied')(function* (action) {
+        const current = yield* SubscriptionRef.get(state);
+        const query = yield* tryQueryOperation(() =>
+          parseSoqlBuilderQuery(action.text, current.query.scopeNavigation.focusedAddress)
+        );
+        const nextState: SoqlBuilderState = { ...current, notificationsDismissed: false, query };
+        yield* SubscriptionRef.set(state, nextState);
+        yield* trySendMessage(() => messageService.sendMessage({ payload: action.text, type: MessageType.UI_SOQL_CHANGED }));
+        yield* saveViewState(messageService, nextState);
+      }),
       NotificationsDismissed: Effect.fn('VscodeSoqlBuilderService.dispatchNotificationsDismissed')(
         function* () {
           const current = yield* SubscriptionRef.get(state);

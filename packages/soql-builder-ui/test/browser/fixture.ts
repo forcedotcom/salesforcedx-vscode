@@ -201,6 +201,7 @@ window.soqlBuilderHarness = {
       scopeNavigation: 'Editor Scope',
       scopeNavigationHelp:
         'Select a query region to open its structured editor. Click blank space or press Escape to clear the selection.',
+      source: 'SOQL Source',
       syntaxErrorEditInfo: 'Edit Query Anyway can rewrite invalid syntax.',
       syntaxErrorTitle: "Your query contains syntax errors that SOQL Builder can't parse.",
       selectAllFields: 'Select All',

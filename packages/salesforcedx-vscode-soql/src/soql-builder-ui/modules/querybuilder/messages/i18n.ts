@@ -91,6 +91,7 @@ export const messages = {
   label_soql_query_inputs: 'SOQL Query Inputs',
   label_scope_navigation: 'Editor Scope',
   label_scope_navigation_help: 'Select a query region to open its structured editor. Click blank space or press Escape to clear the selection.',
+  label_soql_source: 'SOQL Source',
 
   // placeholders
   placeholder_search_object: 'Search object...',
