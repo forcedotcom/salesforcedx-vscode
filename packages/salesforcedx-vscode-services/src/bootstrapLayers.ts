@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Layer from 'effect/Layer';
 import { orgLayers } from './core/defaultOrgRef.js';
 import { MetadataRegistryServiceLayer } from './core/metadataRegistryService.js';
@@ -19,6 +20,7 @@ export const MetadataRegistryWorkspaceLayer = MetadataRegistryServiceLayer.pipe(
 
 /** Stable, network-free services needed by ordered activation bootstrap. */
 export const bootstrapServiceLayers = Layer.mergeAll(
+  SecureRandom.layerWebCrypto,
   ChannelServiceLayer,
   WorkspaceServiceLayer,
   orgLayers,
