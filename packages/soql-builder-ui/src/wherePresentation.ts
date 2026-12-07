@@ -25,6 +25,7 @@ export type WhereOperatorOption = {
 export const whereOperatorOptions: readonly WhereOperatorOption[] = [
   { displayValue: '=', modelValue: '=', value: 'EQ' },
   { displayValue: '≠', modelValue: '!=', value: 'NOT_EQ' },
+  { displayValue: '<>', modelValue: '<>', value: 'NOT_EQ' },
   { displayValue: '<', modelValue: '<', value: 'LT' },
   { displayValue: '≤', modelValue: '<=', value: 'LT_EQ' },
   { displayValue: '>', modelValue: '>', value: 'GT' },
@@ -112,23 +113,28 @@ export const validateWhereCondition = (
   value: string
 ): WhereConditionValidation => {
   if (!fieldName || !operator || !value) return { _tag: 'Incomplete' };
-  const field = fields.find(candidate => candidate.name === fieldName);
+  const field = fields.find(
+    candidate => candidate.name.localeCompare(fieldName, undefined, { sensitivity: 'accent' }) === 0
+  );
   const fieldType = toFieldType(field?.type ?? '');
   const displayValue = toDisplayString(value);
+  const hasResolvedField = field !== undefined;
   const normalized = isMultipleWhereOperator(operator)
     ? value
-    : fieldType === SObjectFieldType.Boolean ||
-        fieldType === SObjectFieldType.Integer ||
-        fieldType === SObjectFieldType.Long ||
-        fieldType === SObjectFieldType.Double ||
-        fieldType === SObjectFieldType.Currency ||
-        fieldType === SObjectFieldType.Percent ||
-        fieldType === SObjectFieldType.Date ||
-        fieldType === SObjectFieldType.DateTime ||
-        fieldType === SObjectFieldType.Time ||
-        value.toLowerCase().trim() === 'null'
+    : !hasResolvedField
       ? value
-      : toSoqlStringLiteral(withWildcards(operator, displayValue));
+      : fieldType === SObjectFieldType.Boolean ||
+          fieldType === SObjectFieldType.Integer ||
+          fieldType === SObjectFieldType.Long ||
+          fieldType === SObjectFieldType.Double ||
+          fieldType === SObjectFieldType.Currency ||
+          fieldType === SObjectFieldType.Percent ||
+          fieldType === SObjectFieldType.Date ||
+          fieldType === SObjectFieldType.DateTime ||
+          fieldType === SObjectFieldType.Time ||
+          value.toLowerCase().trim() === 'null'
+        ? value
+        : toSoqlStringLiteral(withWildcards(operator, displayValue));
   const options = {
     nillable: field?.nillable,
     picklistValues: field?.picklistValues.map(item => `'${item.value}'`) ?? [],

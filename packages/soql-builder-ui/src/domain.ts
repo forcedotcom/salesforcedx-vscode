@@ -25,10 +25,9 @@ const SoqlObjectMetadataSchema = Schema.Struct({
 });
 
 const SoqlBuilderMetadataSchema = Schema.Struct({
-  byObjectName: Schema.Record({
-    key: Schema.String,
-    value: Schema.Struct({ childRelationships: Schema.Array(ChildRelationshipSchema) })
-  }),
+  byObjectName: Schema.optional(
+    Schema.Record(Schema.String, Schema.Struct({ childRelationships: Schema.Array(ChildRelationshipSchema) }))
+  ),
   objects: Schema.Array(SoqlObjectMetadataSchema),
   fields: Schema.Array(SObjectFieldSchema),
   childRelationships: Schema.Array(ChildRelationshipSchema),
@@ -66,12 +65,12 @@ const SoqlWhereConditionSchema = Schema.Struct({
 export type SoqlWhereCondition = typeof SoqlWhereConditionSchema.Type;
 
 const SoqlWhereLeafSchema = Schema.Struct({
-  kind: Schema.Literal('fieldCompare', 'includes', 'inList'),
+  kind: Schema.Literals(['fieldCompare', 'includes', 'inList']),
   field: Schema.Struct({
     kind: Schema.optional(Schema.Literal('fieldRef')),
-    fieldName: Schema.NonEmptyTrimmedString
+    fieldName: NonEmptyTrimmedString
   }),
-  operator: Schema.Literal('=', '!=', '<>', '<=', '>=', '<', '>', 'LIKE', 'IN', 'NOT IN', 'INCLUDES', 'EXCLUDES'),
+  operator: Schema.Literals(['=', '!=', '<>', '<=', '>=', '<', '>', 'LIKE', 'IN', 'NOT IN', 'INCLUDES', 'EXCLUDES']),
   compareValue: Schema.optional(SoqlLiteralSchema),
   values: Schema.optional(SoqlLiteralSchema.pipe(Schema.Array))
 });
@@ -88,12 +87,25 @@ export type SoqlWhereNode =
     }
   | { readonly kind: 'nested' | 'not'; readonly condition: SoqlWhereNode };
 
-const SoqlScopeSegmentSchema = Schema.Union(
-  Schema.Struct({ clause: Schema.Literal('select', 'from', 'where', 'orderBy', 'limit') }),
-  Schema.Struct({ selectItem: Schema.NonNegativeInt }),
-  Schema.Struct({ member: Schema.NonNegativeInt }),
+const ScopeKinds = [
+  'query',
+  'fieldList',
+  'selectItem',
+  'from',
+  'conjunctionGroup',
+  'condition',
+  'orderBy',
+  'limit',
+  'subquery',
+  'passthrough'
+] as const;
+
+const SoqlScopeSegmentSchema = Schema.Union([
+  Schema.Struct({ clause: Schema.Literals(['select', 'from', 'where', 'orderBy', 'limit']) }),
+  Schema.Struct({ selectItem: NonNegativeInt }),
+  Schema.Struct({ member: NonNegativeInt }),
   Schema.Struct({ subquery: Schema.Literal(true) })
-);
+]);
 
 export type SoqlScopeSegment = typeof SoqlScopeSegmentSchema.Type;
 
@@ -103,19 +115,8 @@ export type SoqlScopeAddress = typeof SoqlScopeAddressSchema.Type;
 
 const SoqlScopeSchema = Schema.Struct({
   address: SoqlScopeAddressSchema,
-  conjunction: Schema.optional(Schema.Literal('AND', 'OR')),
-  kind: Schema.Literal(
-    'query',
-    'fieldList',
-    'selectItem',
-    'from',
-    'conjunctionGroup',
-    'condition',
-    'orderBy',
-    'limit',
-    'subquery',
-    'passthrough'
-  ),
+  conjunction: Schema.optional(Schema.Literals(['AND', 'OR'])),
+  kind: Schema.Literals(ScopeKinds),
   negated: Schema.optional(Schema.Boolean),
   parenthesized: Schema.optional(Schema.Boolean),
   source: Schema.optional(Schema.String)
@@ -125,54 +126,32 @@ export type SoqlScope = typeof SoqlScopeSchema.Type;
 
 const SoqlScopeSpanSchema = Schema.Struct({
   address: SoqlScopeAddressSchema,
-  kind: Schema.Literal(
-    'query',
-    'fieldList',
-    'selectItem',
-    'from',
-    'conjunctionGroup',
-    'condition',
-    'orderBy',
-    'limit',
-    'subquery',
-    'passthrough'
-  ),
-  range: Schema.Struct({ end: Schema.NonNegativeInt, start: Schema.NonNegativeInt })
+  kind: Schema.Literals(ScopeKinds),
+  range: Schema.Struct({ end: NonNegativeInt, start: NonNegativeInt })
 });
 
 const SoqlEditableScopeSchema = Schema.Struct({
   address: SoqlScopeAddressSchema,
-  fields: Schema.Array(Schema.NonEmptyTrimmedString).pipe(Schema.optional),
-  kind: Schema.Literal(
-    'query',
-    'fieldList',
-    'selectItem',
-    'from',
-    'conjunctionGroup',
-    'condition',
-    'orderBy',
-    'limit',
-    'subquery',
-    'passthrough'
-  ),
-  parentSObject: Schema.optional(Schema.NonEmptyTrimmedString),
-  sObject: Schema.optional(Schema.NonEmptyTrimmedString),
+  fields: Schema.Array(NonEmptyTrimmedString).pipe(Schema.optional),
+  kind: Schema.Literals(ScopeKinds),
+  parentSObject: Schema.optional(NonEmptyTrimmedString),
+  sObject: Schema.optional(NonEmptyTrimmedString),
   queryAddress: SoqlScopeAddressSchema
 });
 
 export type SoqlEditableScope = typeof SoqlEditableScopeSchema.Type;
 
 export const SoqlWhereNodeSchema: Schema.Schema<SoqlWhereNode> = Schema.suspend(() =>
-  Schema.Union(
+  Schema.Union([
     SoqlWhereLeafSchema,
     Schema.Struct({
       kind: Schema.Literal('andOr'),
-      andOr: Schema.Literal('AND', 'OR'),
+      andOr: Schema.Literals(['AND', 'OR']),
       left: SoqlWhereNodeSchema,
       right: SoqlWhereNodeSchema
     }),
-    Schema.Struct({ kind: Schema.Literal('nested', 'not'), condition: SoqlWhereNodeSchema })
-  )
+    Schema.Struct({ kind: Schema.Literals(['nested', 'not']), condition: SoqlWhereNodeSchema })
+  ])
 );
 
 const SoqlParseErrorSchema = Schema.Struct({
@@ -208,14 +187,14 @@ const SoqlQueryWorkspaceSchema = Schema.Struct({
   canRemoveSubquery: Schema.Boolean,
   canRemoveWhere: Schema.Boolean,
   hasChildSubqueries: Schema.Boolean,
-  fields: Schema.Array(Schema.NonEmptyTrimmedString),
+  fields: Schema.Array(NonEmptyTrimmedString),
   limit: SoqlLimitSchema,
-  parentSObject: Schema.optional(Schema.NonEmptyTrimmedString),
+  parentSObject: Schema.optional(NonEmptyTrimmedString),
   queryAddress: SoqlScopeAddressSchema,
-  sObject: Schema.optional(Schema.NonEmptyTrimmedString),
+  sObject: Schema.optional(NonEmptyTrimmedString),
   where: Schema.Struct({
     root: Schema.optional(SoqlWhereNodeSchema),
-    andOr: Schema.optional(Schema.Literal('AND', 'OR')),
+    andOr: Schema.optional(Schema.Literals(['AND', 'OR'])),
     conditions: Schema.Array(SoqlWhereConditionSchema)
   })
 });
@@ -258,8 +237,8 @@ const SoqlBuilderQuerySchema = Schema.Struct({
 });
 
 const SoqlSubqueryValidationSchema = Schema.Struct({
-  childSObject: Schema.NonEmptyTrimmedString,
-  parentSObject: Schema.NonEmptyTrimmedString
+  childSObject: NonEmptyTrimmedString,
+  parentSObject: NonEmptyTrimmedString
 });
 
 export type SoqlBuilderQuery = typeof SoqlBuilderQuerySchema.Type;
@@ -281,7 +260,7 @@ export type SoqlBuilderState = typeof SoqlBuilderStateSchema.Type;
 
 export const SoqlBuilderActionSchema = Schema.Union([
   Schema.TaggedStruct('ObjectSelected', {
-    objectName: NonEmptyTrimmedString
+    objectName: NonEmptyTrimmedString,
     scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('FieldsSelected', {
@@ -291,8 +270,8 @@ export const SoqlBuilderActionSchema = Schema.Union([
   Schema.TaggedStruct('AllFieldsSelected', { scopeAddress: Schema.optional(SoqlScopeAddressSchema) }),
   Schema.TaggedStruct('AllFieldsCleared', { scopeAddress: Schema.optional(SoqlScopeAddressSchema) }),
   Schema.TaggedStruct('SubqueryAdded', {
-    childSObject: Schema.NonEmptyTrimmedString,
-    parentSObject: Schema.NonEmptyTrimmedString,
+    childSObject: NonEmptyTrimmedString,
+    parentSObject: NonEmptyTrimmedString,
     scopeAddress: SoqlScopeAddressSchema
   }),
   Schema.TaggedStruct('SubqueryRemoved', {
@@ -300,16 +279,16 @@ export const SoqlBuilderActionSchema = Schema.Union([
   }),
   Schema.TaggedStruct('WhereConditionUpserted', {
     condition: SoqlWhereConditionSchema,
-    andOr: Schema.optional(Schema.Literals(['AND', 'OR']))
+    andOr: Schema.optional(Schema.Literals(['AND', 'OR'])),
     scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('WhereDraftDiagnostic', {
-    index: Schema.NonNegativeInt,
-    stage: Schema.Literal('input-received', 'validation-incomplete', 'validation-invalid', 'validation-valid'),
-    valueLength: Schema.NonNegativeInt
+    index: NonNegativeInt,
+    stage: Schema.Literals(['input-received', 'validation-incomplete', 'validation-invalid', 'validation-valid']),
+    valueLength: NonNegativeInt
   }),
   Schema.TaggedStruct('WhereConditionRemoved', {
-    index: NonNegativeInt
+    index: NonNegativeInt,
     scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('WhereRemoved', {
@@ -387,9 +366,9 @@ export type SoqlBuilderServiceError =
   | InvalidSoqlBuilderMetadataError;
 
 export const decodeSoqlBuilderMetadata = (input: unknown) =>
-  Schema.decodeUnknownEffect(SoqlBuilderMetadataSchema)(input).pipe(
-    Effect.mapError(error => new InvalidSoqlBuilderMetadataError({ details: error.message }))
-  );
+  Schema.is(SoqlBuilderMetadataSchema)(input)
+    ? Effect.succeed({ byObjectName: {}, ...input })
+    : Effect.fail(new InvalidSoqlBuilderMetadataError({ details: 'Invalid SOQL builder metadata' }));
 
 export const createInitialSoqlBuilderQuery = (): SoqlBuilderQuery => ({
   allRows: false,

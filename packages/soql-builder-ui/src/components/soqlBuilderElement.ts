@@ -8,7 +8,7 @@
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-checkbox/index.js';
 import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
-import { scopeAddressAtOffset } from '@salesforce/soql-model';
+import { scopeAddressAtOffset, type ScopeSpan } from '@salesforce/soql-model';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { createInitialSoqlBuilderState, type SoqlBuilderState, type SoqlScopeAddress } from '../domain.js';
@@ -178,8 +178,8 @@ export class SoqlBuilderElement extends LitElement {
                               }}
                               .objects=${state.metadata.objects}
                               .childRelationships=${parentSObject
-                                ? (state.metadata.byObjectName[parentSObject.toLocaleLowerCase()]?.childRelationships ??
-                                  [])
+                                ? (state.metadata.byObjectName?.[parentSObject.toLocaleLowerCase()]
+                                    ?.childRelationships ?? [])
                                 : undefined}
                               .scopeAddress=${workspace
                                 ? workspace.queryAddress
@@ -365,7 +365,8 @@ ${this.renderScopeText(text, focusedScope)}</pre
     if (focusedAddress === undefined) return undefined;
     const matching = spans.filter(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress));
     const lastSegment = focusedAddress.at(-1);
-    const isWhereClause = lastSegment !== undefined && 'clause' in lastSegment && lastSegment.clause === 'where';
+    const isWhereClause =
+      lastSegment !== undefined && lastSegment !== null && 'clause' in lastSegment && lastSegment.clause === 'where';
     return matching.toSorted((left, right) => {
       const sizeDifference = left.range.end - left.range.start - (right.range.end - right.range.start);
       return isWhereClause ? -sizeDifference : sizeDifference;
@@ -381,7 +382,8 @@ ${this.renderScopeText(text, focusedScope)}</pre
       this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocusCleared' }));
       return;
     }
-    const address = scopeAddressAtOffset(spans, offset);
+    const scopeSpans: readonly ScopeSpan[] = spans.map(span => ({ address: [...span.address], range: span.range }));
+    const address = scopeAddressAtOffset(scopeSpans, offset);
     if (address === undefined) {
       this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocusCleared' }));
       return;
