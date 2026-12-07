@@ -29,15 +29,15 @@ test('uses the CodeMirror source editor as the sole scope navigator', async ({ p
   await expect(page.locator('soql-source-editor .cm-scope-highlight')).toHaveText('abc');
 });
 
-test('focuses the smallest source scope at the CodeMirror cursor', async ({ page }) => {
+test('focuses the owning query when the CodeMirror cursor is in SELECT', async ({ page }) => {
   await mountBuilder(page, {
     query: {
-      originalSoqlStatement: 'abc',
+      originalSoqlStatement: 'SELECT Id',
       scopeNavigation: {
         spans: [
-          { address: [], kind: 'query', range: { start: 0, end: 3 } },
-          { address: [{ clause: 'select' }], kind: 'fieldList', range: { start: 0, end: 3 } },
-          { address: [{ clause: 'select' }, { selectItem: 1 }], kind: 'selectItem', range: { start: 0, end: 2 } }
+          { address: [], kind: 'query', range: { start: 0, end: 9 } },
+          { address: [{ clause: 'select' }], kind: 'fieldList', range: { start: 0, end: 9 } },
+          { address: [{ clause: 'select' }, { selectItem: 0 }], kind: 'selectItem', range: { start: 7, end: 9 } }
         ],
         scopes: []
       }
@@ -50,7 +50,7 @@ test('focuses the smallest source scope at the CodeMirror cursor', async ({ page
   await page.keyboard.press('ArrowRight');
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toContainEqual({ _tag: 'ScopeFocused', address: [{ clause: 'select' }, { selectItem: 1 }] });
+    .toContainEqual({ _tag: 'ScopeFocused', address: [] });
 });
 
 test('uses the smallest duplicate source span as the highlight', async ({ page }) => {

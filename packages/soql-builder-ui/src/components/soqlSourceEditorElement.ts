@@ -148,7 +148,7 @@ export class SoqlSourceEditorElement extends LitElement {
   }
 
   private focusScopeAtOffset(offset: number): void {
-    const address = scopeAddressAtOffset(this.spans, offset);
+    const address = this.queryAddressAtSelectKeyword(offset) ?? scopeAddressAtOffset(this.spans, offset);
     const key = address === undefined ? undefined : JSON.stringify(address);
     if (key === this.focusedAddressKey) return;
     this.focusedAddressKey = key;
@@ -157,5 +157,21 @@ export class SoqlSourceEditorElement extends LitElement {
         address === undefined ? { _tag: 'ScopeFocusCleared' } : { _tag: 'ScopeFocused', address }
       )
     );
+  }
+
+  /** Selecting a SELECT keyword focuses its owning query, while its expressions retain their narrower scopes. */
+  private queryAddressAtSelectKeyword(offset: number): SoqlScopeAddress | undefined {
+    const selectSpan = this.spans.find(span => {
+      const last = span.address.at(-1);
+      return (
+        last !== undefined &&
+        'clause' in last &&
+        last.clause === 'select' &&
+        offset >= span.range.start &&
+        offset < span.range.start + 'SELECT'.length &&
+        this.text.slice(span.range.start, span.range.start + 'SELECT'.length).toLocaleUpperCase() === 'SELECT'
+      );
+    });
+    return selectSpan?.address.slice(0, -1);
   }
 }
