@@ -6,5 +6,7 @@
  */
 import { type ExecuteService, type ExecuteAnonymousResponse } from '@salesforce/apex-node';
 
+export type { MarkdownTextReporterOptions, OutputFormat, TestSortOrder } from '@salesforce/apex-node';
+
 export const consumePromise = (service: ExecuteService): Promise<ExecuteAnonymousResponse> =>
   service.executeAnonymous({ apexCode: 'System.debug(1);' });

@@ -562,8 +562,5 @@ export type ApexTestProgressValue =
       testRunId: string;
     };
 
-/** @internal Progress callback used by the co-repo Apex Testing extension. */
+/** Progress callback for asynchronous test runs through TestService. */
 export type ApexTestProgressReporter = { report: (value: ApexTestProgressValue) => void };
-
-/** @internal Used by the co-repo Apex Testing extension; not part of the supported npm API. */
-export type TestSuiteMembershipRecord = { ApexClassId: string };

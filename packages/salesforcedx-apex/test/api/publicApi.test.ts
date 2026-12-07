@@ -43,10 +43,7 @@ describe('@salesforce/apex-node public API', () => {
   });
 
   it('exports the target major-version runtime symbols', () => {
-    const coRepoOnlySymbols = new Set(['MarkdownTextFormatTransformer']);
-    const supportedSymbols = Object.keys(publicApi).filter(symbol => !coRepoOnlySymbols.has(symbol));
-
-    expect(supportedSymbols.sort()).toEqual([
+    expect(Object.keys(publicApi).sort()).toEqual([
       'CancellationTokenSource',
       'CoverageReporter',
       'DefaultReportOptions',

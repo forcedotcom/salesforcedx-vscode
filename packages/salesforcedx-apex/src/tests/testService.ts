@@ -12,26 +12,17 @@ import type {
   SyncTestConfiguration,
   TestLevel,
   TestResult,
-  TestRunIdResult,
-  TestSuiteMembershipRecord
+  TestRunIdResult
 } from './apiTypes';
 import { type Connection } from '@salesforce/core';
 import { type Duration } from '@salesforce/kit';
-import * as Arr from 'effect/Array';
-import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import * as Logger from 'effect/Logger';
-import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
-import * as Schema from 'effect/Schema';
 import { CoreFileOutput } from '../effect/coreFileOutput';
 import { FileOutput } from '../effect/fileOutput';
-import { ApexOperationError, ApexResponseDecodeError } from '../effect/schema/errors';
-import { ApexTestSuiteId } from '../effect/schema/salesforceId';
 import { buildAsyncPayload, buildSyncPayload } from '../effect/testPayloads';
-import { buildSuite, getTestsInSuite, retrieveAllSuites, retrieveSuiteId } from '../effect/testSuites';
+import { retrieveAllSuites } from '../effect/testSuites';
 import { writeResultFiles as writeResultFilesEffect } from '../effect/writeResultFiles';
-import { nls } from '../i18n';
 import { elapsedTime } from '../utils/elapsedTime';
 import { AsyncTests } from './asyncTests';
 import { type CancellationToken } from './cancellation';
@@ -51,9 +42,6 @@ type WriteTestResultOptions = {
 /** Keeps typed failures as ordinary Promise rejections for existing class consumers. */
 const runTestServiceOperation = async <A, E extends Error>(operation: Effect.Effect<A, E>): Promise<A> =>
   Result.getOrThrowWith(await operation.pipe(Effect.result, Effect.runPromise), formatTestErrors);
-
-// Preserve the class API's plain console messages while Effect consumers select their own logger.
-const suiteConsoleLogger = Logger.make(({ message }) => Console.log(...Arr.ensure(message)).pipe(Effect.runSync));
 
 export class TestService {
   private readonly connection: Connection;
@@ -75,70 +63,6 @@ export class TestService {
    */
   public async retrieveAllSuites(): Promise<{ id: string; TestSuiteName: string }[]> {
     return runTestServiceOperation(retrieveAllSuites(this.connection).pipe(Effect.map(suites => [...suites])));
-  }
-
-  /**
-   * Retrieves the test classes in a given suite
-   * @param suitename name of suite
-   * @param suiteId id of suite
-   * @returns list of test classes in the suite
-   * @internal Used by the co-repo Apex Testing extension; not part of the supported npm API.
-   */
-  public async getTestsInSuite(suitename?: string, suiteId?: string): Promise<TestSuiteMembershipRecord[]> {
-    const suiteIdLookup: Effect.Effect<Option.Option<string>, ApexOperationError | ApexResponseDecodeError> = suitename
-      ? retrieveSuiteId(this.connection, suitename)
-      : Effect.succeed(Option.fromNullishOr(suiteId));
-    return runTestServiceOperation(
-      suiteIdLookup.pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                new ApexOperationError({
-                  operation: 'getTestsInSuite',
-                  message: nls.localize(
-                    suitename === undefined && suiteId === undefined ? 'suitenameErr' : 'missingSuiteErr'
-                  )
-                })
-              ),
-            onSome: id =>
-              Schema.decodeUnknownEffect(ApexTestSuiteId)(id).pipe(
-                Effect.mapError(
-                  cause =>
-                    new ApexResponseDecodeError({
-                      operation: 'getTestsInSuite',
-                      message: 'Invalid suite id',
-                      cause: cause.message
-                    })
-                ),
-                Effect.flatMap(id => getTestsInSuite(this.connection, id))
-              )
-          })
-        ),
-        Effect.map(members => [...members])
-      )
-    );
-  }
-
-  /**
-   * Builds a test suite with the given test classes. Creates the test suite if it doesn't exist already
-   * @param suitename name of suite
-   * @param testClasses
-   * @internal Used by the co-repo Apex Testing extension; not part of the supported npm API.
-   */
-  public async buildSuite(suitename: string, testClasses: string[]): Promise<void> {
-    const connection = this.connection;
-    return runTestServiceOperation(
-      Effect.gen(function* () {
-        const loggers = yield* Effect.service(Logger.CurrentLoggers);
-        return yield* buildSuite(connection, suitename, testClasses).pipe(
-          Effect.provideService(
-            Logger.CurrentLoggers,
-            new Set([...loggers].filter(logger => logger !== Logger.defaultLogger).concat(suiteConsoleLogger))
-          )
-        );
-      })
-    );
   }
 
   /**
