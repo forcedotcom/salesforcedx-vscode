@@ -152,7 +152,8 @@ const handleOtlpSpans = (body: string, res: http.ServerResponse): void => {
 /**
  * Receives O11y events diverted in dev/test (POST /o11y from O11ySpanExporter's local divert). Each
  * event is the payload O11ySpanExporter would upload through the org connection:
- * { name, success, properties, measurements }. Writes one event per line to ~/.sf/vscode-o11y/.
+ * { name, success, properties, measurements }, plus PFT events tagged { schema: 'pdp', eventName, componentId, ... }
+ * for command spans when the extension sets productFeatureId. Writes one event per line to ~/.sf/vscode-o11y/.
  */
 const handleO11y = (body: string, res: http.ServerResponse): void => {
   const parsed = JSON.parse(body) as { extensionName?: string; events?: unknown[] };
