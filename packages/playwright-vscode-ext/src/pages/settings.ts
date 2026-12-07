@@ -8,7 +8,9 @@ import type { OrgAuthResult } from '../orgs/types';
 import { type Locator, type Page, expect } from '@playwright/test';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
+import { Jsonc } from 'effect/encoding';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 import {
   ACCESS_TOKEN_KEY,
   API_VERSION_KEY,
@@ -30,6 +32,21 @@ import { WORKBENCH, SETTINGS_SEARCH_INPUT, EDITOR_WITH_URI, QUICK_INPUT_WIDGET }
 import { executeCommandWithCommandPalette } from './commands';
 
 const settingsLocator = (page: Page): Locator => page.locator(SETTINGS_SEARCH_INPUT.join(','));
+
+const decodeSettings = Schema.decodeUnknownResult(Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown)));
+
+class InvalidSettingsJsonError extends Schema.TaggedError<InvalidSettingsJsonError>()('InvalidSettingsJsonError', {
+  message: Schema.String,
+  cause: Schema.Unknown
+}) {}
+
+export const parseSettingsJson = (document: string): Record<string, unknown> =>
+  Jsonc.parse(document).pipe(
+    Result.flatMap(decodeSettings),
+    Result.getOrThrowWith(
+      cause => new InvalidSettingsJsonError({ message: `Invalid settings.json: ${cause.message}`, cause })
+    )
+  );
 
 export const openSettingsUI = async (page: Page): Promise<void> => {
   await closeWelcomeTabs(page);
@@ -119,13 +136,7 @@ export const upsertSettings = async (
     await editor.waitFor({ state: 'visible', timeout: 10_000 });
     await focusMonacoInput(editor);
     const document = (await editor.locator('.view-line').allTextContents()).join('\n').replaceAll('\u00a0', ' ');
-    const errors: ParseError[] = [];
-    const parsedDocument = (parse(document, errors) ?? {}) as Record<string, unknown>;
-    if (errors.length > 0)
-      throw new Error(
-        `Invalid workspace settings JSON: ${errors.map(error => printParseErrorCode(error.error)).join(', ')}`
-      );
-    const updatedSettings = parsedDocument;
+    const updatedSettings = parseSettingsJson(document);
     for (const [settingId, value] of objectSettings) {
       const settingPath = settingId.split('.');
       const key = settingPath.pop();
@@ -155,11 +166,7 @@ export const upsertSettings = async (
       const editedDocument = (await editor.locator('.view-line').allTextContents())
         .join('\n')
         .replaceAll('\u00a0', ' ');
-      const editedErrors: ParseError[] = [];
-      const parsedEditedDocument: unknown = parse(editedDocument, editedErrors);
-      expect(editedErrors).toEqual([]);
       expect(editedDocument).toBe(replacement);
-      expect(parsedEditedDocument).toEqual(JSON.parse(replacement));
     }).toPass({ timeout: 5000 });
     await page.keyboard.press('Control+S');
     await page.waitForTimeout(500);
@@ -175,9 +182,6 @@ export const upsertSettings = async (
     const savedDocument = (await savedEditor.locator('.view-line').allTextContents())
       .join('\n')
       .replaceAll('\u00a0', ' ');
-    const savedErrors: ParseError[] = [];
-    parse(savedDocument, savedErrors);
-    expect(savedErrors).toEqual([]);
     expect(savedDocument).toBe(replacement);
     for (const [id, value] of objectSettings) {
       const actual = id.split('.').reduce<unknown>((section, key) => {

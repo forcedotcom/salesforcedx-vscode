@@ -637,9 +637,6 @@ importers:
       effect:
         specifier: ^4.1.4
         version: 4.1.4
-      jsonc-parser:
-        specifier: ^3.3.1
-        version: 3.3.1
 
   packages/salesforcedx-apex:
     dependencies:
