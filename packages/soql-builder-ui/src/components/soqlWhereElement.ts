@@ -128,7 +128,7 @@ export class SoqlWhereElement extends LitElement {
   @state()
   private accessor isDirty = false;
 
-  private inputFiber: Fiber.RuntimeFiber<void, never> | undefined;
+  private inputFiber: Fiber.Fiber<void, never> | undefined;
 
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
     // Keep the form-associated VSCode controls in the builder form's tree.
@@ -136,7 +136,7 @@ export class SoqlWhereElement extends LitElement {
   }
 
   protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
-    if (changed.has('conditions') || changed.has('root')) {
+    if (!this.isDirty && (changed.has('conditions') || changed.has('root'))) {
       this.cancelPendingInput();
       this.drafts = this.root
         ? this.draftsFromRoot(this.root)
@@ -432,7 +432,7 @@ export class SoqlWhereElement extends LitElement {
   private rootFromDrafts(): SoqlWhereNode | undefined {
     const operands: SoqlWhereNode[] = [];
     const operators: WhereExpressionOperator[] = [];
-    const reduce = (): boolean => {
+    const reduce = (parenthesize = false): boolean => {
       const operator = operators.pop();
       if (operator === 'NOT') {
         const condition = operands.pop();
@@ -443,7 +443,8 @@ export class SoqlWhereElement extends LitElement {
       const right = operands.pop();
       const left = operands.pop();
       if ((operator !== 'AND' && operator !== 'OR') || !left || !right) return false;
-      operands.push({ kind: 'andOr', andOr: operator, left, right });
+      const combined: SoqlWhereNode = { kind: 'andOr', andOr: operator, left, right };
+      operands.push(parenthesize ? { kind: 'nested', condition: combined } : combined);
       return true;
     };
     for (const draft of this.drafts) {
@@ -468,7 +469,7 @@ export class SoqlWhereElement extends LitElement {
       }
       if (draft.connector) {
         while (shouldReduceFor(operators.at(-1), draft.connector)) {
-          if (!reduce()) return undefined;
+          if (!reduce(operators.at(-1) !== draft.connector)) return undefined;
         }
         operators.push(draft.connector);
       }

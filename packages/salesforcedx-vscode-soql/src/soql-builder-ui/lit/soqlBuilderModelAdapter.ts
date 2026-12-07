@@ -163,8 +163,7 @@ const editableScopeFromModel = (model: Query, focusedAddress: ScopeAddress | und
     scope => scope.kind === 'query' && SoqlScopes.resolve(model, scope.address)?.target === resolution.query
   );
   if (!queryScope) return undefined;
-  const parentAddress = queryScope.address.slice(0, -3);
-  const parent = queryScope.address.length >= 3 ? SoqlScopes.resolve(model, parentAddress)?.query.from?.sobjectName : undefined;
+  const parent = queryScope.address.length >= 3 ? SoqlScopes.resolve(model, queryScope.address.slice(0, -3))?.query.from?.sobjectName : undefined;
   return {
     address: container.address.map(segment => ({ ...segment })),
     ...(container.kind === 'fieldList' ? { fields: fieldsFromSelect(resolution.query.select) } : {}),
@@ -204,8 +203,7 @@ const queryWorkspaceFromModel = (model: Query, focusedAddress: ScopeAddress | un
     scope => scope.kind === 'query' && SoqlScopes.resolve(model, scope.address)?.target === query
   );
   if (!queryScope) return undefined;
-  const parentAddress = queryScope.address.slice(0, -3);
-  const parent = queryScope.address.length >= 3 ? SoqlScopes.resolve(model, parentAddress)?.query.from?.sobjectName : undefined;
+  const parent = queryScope.address.length >= 3 ? SoqlScopes.resolve(model, queryScope.address.slice(0, -3))?.query.from?.sobjectName : undefined;
   const selectedCondition =
     resolution.scope.kind === 'condition' || resolution.scope.kind === 'conjunctionGroup'
       ? SoqlScopes.conditionAtAddress(model, focusedAddress)
@@ -332,6 +330,7 @@ export const replaceScopedFrom = (
 };
 
 export const replaceScopedLimit = (statement: string, queryAddress: ScopeAddress, limit: SoqlBuilderQuery['limit']) => {
+  if (Predicate.isTagged('Invalid')(limit)) return undefined;
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
   const updated = SoqlScopes.replaceLimit(model, queryAddress, limitToModel(limit));
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
@@ -392,7 +391,7 @@ const conditionFromWhereNode = (node: SoqlWhereNode): Condition | undefined => {
   }
   if (node.kind === 'not') {
     const condition = conditionFromWhereNode(node.condition);
-    return condition ? new NestedConditionImpl(new NotConditionImpl(condition)) : undefined;
+    return condition ? new NotConditionImpl(condition) : undefined;
   }
   if (node.kind !== 'fieldCompare' && node.kind !== 'includes' && node.kind !== 'inList') return undefined;
   const field = new FieldRefImpl(node.field.fieldName);
@@ -432,7 +431,9 @@ export const upsertScopedWhereCondition = (
     ? SoqlModelUtils.tryToSimpleGroup(resolution.query.where.condition)
     : undefined;
   if (resolution.query.where?.condition && !current) return undefined;
-  const conditions = [...(current?.conditions ?? []), condition];
+  const conditions = current
+    ? current.conditions.map((existing, index) => (index === whereCondition.index ? condition : existing))
+    : [condition];
   const conjunction = andOr ?? current?.andOr;
   const where = new WhereImpl(
     SoqlModelUtils.arrayToSimpleGroup(

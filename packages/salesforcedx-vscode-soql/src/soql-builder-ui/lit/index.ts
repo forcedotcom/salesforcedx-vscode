@@ -15,7 +15,7 @@ import { VscodeSoqlBuilderServiceLive } from './vscodeSoqlBuilderService';
 
 registerSoqlBuilderElements();
 
-const serviceLayer = VscodeSoqlBuilderServiceLive.pipe(Layer.provide(VscodeMessageServiceLive));
+const serviceLayer = VscodeSoqlBuilderServiceLive.pipe(Layer.provideMerge(VscodeMessageServiceLive));
 
 const main = document.querySelector('#main') ?? document.body.appendChild(document.createElement('main'));
 const app = new SoqlBuilderElement();

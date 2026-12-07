@@ -18,9 +18,7 @@ import {
   type SoqlBuilderServiceError as ServiceError,
   type SoqlBuilderState
 } from '@salesforce/soql-builder-ui/domain';
-import {
-  SoqlBuilderService
-} from '@salesforce/soql-builder-ui/service';
+import { SoqlBuilderService } from '@salesforce/soql-builder-ui/service';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
@@ -76,8 +74,14 @@ const isSameSObject = (left: string | undefined, right: string): boolean =>
 
 const sObjectKey = (name: string): string => name.toLocaleLowerCase();
 
-const resolveRelationshipSObject = (metadata: SoqlBuilderState['metadata'], relationshipOrSObject: string): string =>
-  Object.values(metadata.byObjectName)
+const resolveRelationshipSObject = (
+  metadata: SoqlBuilderState['metadata'],
+  relationshipOrSObject: string,
+  parentSObject?: string
+): string =>
+  (parentSObject ? metadata.byObjectName?.[sObjectKey(parentSObject)]?.childRelationships : undefined)
+    ?.find(relationship => isSameSObject(relationship.relationshipName ?? undefined, relationshipOrSObject))?.childSObject ??
+  Object.values(metadata.byObjectName ?? {})
     .flatMap(entry => entry.childRelationships)
     .find(relationship => isSameSObject(relationship.relationshipName ?? undefined, relationshipOrSObject))?.childSObject ??
   relationshipOrSObject;
@@ -99,16 +103,15 @@ const LegacySavedStateSchema = Schema.Struct({
 
 const limitsEqual = Schema.toEquivalence(SoqlLimitSchema);
 
-const decodeSavedState = (input: unknown) =>
-  Schema.decodeUnknownEffect(SoqlBuilderStateSchema)(input).pipe(
-    Effect.catchTag('SchemaError', () =>
-      Schema.decodeUnknownEffect(LegacySavedStateSchema)(input).pipe(
-        Effect.flatMap(saved => parseExternalQuery(saved.originalSoqlStatement)),
-        Effect.map(query => ({ ...createInitialSoqlBuilderState(), query }))
-      )
-    ),
-    Effect.mapError(error => new SoqlBuilderQueryError({ details: String(error) }))
-  );
+const decodeSavedState: (input: unknown) => Effect.Effect<SoqlBuilderState, ServiceError> = input => {
+  if (Schema.is(SoqlBuilderStateSchema)(input)) return Effect.succeed(input);
+  if (Schema.is(LegacySavedStateSchema)(input)) {
+    return parseExternalQuery(input.originalSoqlStatement).pipe(
+      Effect.map(query => ({ ...createInitialSoqlBuilderState(), query }))
+    );
+  }
+  return Effect.fail(new SoqlBuilderQueryError({ details: 'Invalid SOQL builder state' }));
+};
 
 const saveViewState = (messageService: IMessageService, state: SoqlBuilderState) =>
   trySendMessage(() => messageService.setState(state));
@@ -161,7 +164,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
   const publishQuery = (current: SoqlBuilderState, query: SoqlBuilderQuery) =>
     Effect.fn('VscodeSoqlBuilderService.publishQuery')(function* () {
       const originalSoqlStatement = yield* serializeQuery(query);
-      const refreshed = parseSoqlBuilderQuery(originalSoqlStatement);
+      const refreshed = parseSoqlBuilderQuery(originalSoqlStatement, current.query.scopeNavigation.focusedAddress);
       const scopeNavigation = {
         ...refreshed.scopeNavigation
       };
@@ -367,7 +370,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           const scoped = replaceScopedFrom(current.query.originalSoqlStatement, action.scopeAddress, action.objectName);
           if (scoped) {
             yield* publishScopedQuery(current, scoped);
-            yield* loadMetadata(resolveRelationshipSObject(current.metadata, action.objectName));
+            yield* loadMetadata(
+              resolveRelationshipSObject(current.metadata, action.objectName, current.query.scopeNavigation.queryWorkspace?.parentSObject)
+            );
             return;
           }
         }
@@ -396,7 +401,8 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
             const queryAddress = action.scopeAddress;
             const statement = query.originalSoqlStatement;
             const scoped = queryAddress && statement ? replaceScopedFields(statement, queryAddress, action.fieldNames) : undefined;
-            return scoped ? publishScopedQuery(current, scoped) : modifyQuery(() => ({ ...query, fields: [...action.fieldNames] }));
+            if (scoped) return publishScopedQuery(current, scoped);
+            return queryAddress ? Effect.void : modifyQuery(() => ({ ...query, fields: [...action.fieldNames] }));
           })
         )
       ),
@@ -408,7 +414,8 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
               action.scopeAddress && current.query.originalSoqlStatement
                 ? replaceScopedFields(current.query.originalSoqlStatement, action.scopeAddress, fieldNames)
                 : undefined;
-            return scoped ? publishScopedQuery(current, scoped) : modifyQuery(({ query }) => ({ ...query, fields: fieldNames }));
+            if (scoped) return publishScopedQuery(current, scoped);
+            return action.scopeAddress ? Effect.void : modifyQuery(({ query }) => ({ ...query, fields: fieldNames }));
           })
         )
       ),
@@ -419,7 +426,8 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
               action.scopeAddress && current.query.originalSoqlStatement
                 ? replaceScopedFields(current.query.originalSoqlStatement, action.scopeAddress, [])
                 : undefined;
-            return scoped ? publishScopedQuery(current, scoped) : modifyQuery(({ query }) => ({ ...query, fields: [] }));
+            if (scoped) return publishScopedQuery(current, scoped);
+            return action.scopeAddress ? Effect.void : modifyQuery(({ query }) => ({ ...query, fields: [] }));
           })
         )
       ),
@@ -429,7 +437,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
             const statement = current.query.originalSoqlStatement;
             const parentSObject = resolveRelationshipSObject(current.metadata, action.parentSObject);
             const parentObjectKey = sObjectKey(parentSObject);
-            const parentMetadata = current.metadata.byObjectName[parentObjectKey];
+            const parentMetadata = current.metadata.byObjectName?.[parentObjectKey];
             const relationship = parentMetadata?.childRelationships.find(
               candidate =>
                 isSameSObject(candidate.childSObject, action.childSObject) ||
@@ -476,6 +484,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
                   )
                 : undefined;
             if (scoped) return publishScopedQuery(current, scoped);
+            if (action.scopeAddress) return Effect.void;
             return modifyQuery(({ query }) => {
               const existingIndex = query.where.conditions.findIndex(
                 condition => condition.index === action.condition.index
@@ -512,9 +521,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
               action.scopeAddress && current.query.originalSoqlStatement
                 ? removeScopedWhereCondition(current.query.originalSoqlStatement, action.scopeAddress, action.index)
                 : undefined;
-            return scoped
-              ? publishScopedQuery(current, scoped)
-              : modifyQuery(({ query }) => ({
+            if (scoped) return publishScopedQuery(current, scoped);
+            if (action.scopeAddress) return Effect.void;
+            return modifyQuery(({ query }) => ({
                   ...query,
                   where: {
                     ...query.where,
@@ -553,9 +562,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
                     : replaceScopedWhere(current.query.originalSoqlStatement, action.scopeAddress, action.root)
                   : replaceScopedWhere(current.query.originalSoqlStatement, action.scopeAddress, action.root)
                 : undefined;
-            return scoped
-              ? publishScopedQuery(current, scoped)
-              : modifyQuery(({ query }) => ({ ...query, where: { ...query.where, root: action.root } }));
+            if (scoped) return publishScopedQuery(current, scoped);
+            if (action.scopeAddress) return Effect.void;
+            return modifyQuery(({ query }) => ({ ...query, where: { ...query.where, root: action.root } }));
           })
         )
       ),
@@ -571,9 +580,11 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
               ...query,
               scopeNavigation: scoped ?? { ...query.scopeNavigation, focusedAddress: action.address }
             });
-            const metadataSObject = sObject ? resolveRelationshipSObject(current.metadata, sObject) : undefined;
+            const metadataSObject = sObject
+              ? resolveRelationshipSObject(current.metadata, sObject, scoped?.queryWorkspace?.parentSObject)
+              : undefined;
             return metadataSObject && !isSameSObject(current.metadata.selectedObjectName, metadataSObject)
-              ? Effect.zipRight(save, loadMetadata(metadataSObject))
+              ? save.pipe(Effect.andThen(() => loadMetadata(metadataSObject)))
               : save;
           })
         )
@@ -616,9 +627,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
               action.scopeAddress && current.query.originalSoqlStatement
                 ? replaceScopedLimit(current.query.originalSoqlStatement, action.scopeAddress, action.limit)
                 : undefined;
-            return scoped
-              ? publishScopedQuery(current, scoped)
-              : modifyQuery(({ query }) => (limitsEqual(query.limit, action.limit) ? query : { ...query, limit: action.limit }));
+            if (scoped) return publishScopedQuery(current, scoped);
+            if (action.scopeAddress) return Effect.void;
+            return modifyQuery(({ query }) => (limitsEqual(query.limit, action.limit) ? query : { ...query, limit: action.limit }));
           })
         )
       ),
@@ -648,7 +659,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       })
     })
   );
-  const dispatch: SoqlBuilderServiceShape['dispatch'] = action =>
+  const dispatch = (action: SoqlBuilderAction) =>
     dispatchAction(action).pipe(Effect.withSpan('VscodeSoqlBuilderService.dispatchAction'));
 
   return SoqlBuilderService.of({
@@ -661,4 +672,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
   });
 });
 
-export const VscodeSoqlBuilderServiceLive = Layer.effect(SoqlBuilderService, makeVscodeSoqlBuilderService);
+export const VscodeSoqlBuilderServiceLive: Layer.Layer<SoqlBuilderService, ServiceError, MessageService> = Layer.effect(
+  SoqlBuilderService,
+  makeVscodeSoqlBuilderService
+);

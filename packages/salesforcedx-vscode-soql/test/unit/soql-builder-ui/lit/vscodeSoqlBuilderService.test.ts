@@ -191,7 +191,7 @@ describe('VscodeSoqlBuilderService', () => {
       expect.arrayContaining([
         { address: [{ clause: 'select' }], kind: 'fieldList' },
         { address: [{ clause: 'select' }, { selectItem: 1 }], kind: 'selectItem' },
-        { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'subquery' },
+        { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'query' },
         { address: [{ clause: 'select' }, { selectItem: 2 }], kind: 'selectItem' }
       ])
     );
@@ -461,7 +461,7 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain('FROM Cases )');
     expect(query?.scopeNavigation.scopes).toEqual(
       expect.arrayContaining([
-        { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'subquery' }
+        { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'query' }
       ])
     );
   });
@@ -686,7 +686,7 @@ describe('VscodeSoqlBuilderService', () => {
     );
 
     expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
-      "WHERE ( NOT Name = 'Acme' ) AND Industry = 'Technology'"
+      "WHERE NOT Name = 'Acme' AND Industry = 'Technology'"
     );
   });
 
