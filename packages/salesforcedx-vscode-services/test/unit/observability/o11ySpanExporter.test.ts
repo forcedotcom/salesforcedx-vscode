@@ -5,12 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
-import {
-  DEFAULT_PFT_EVENT_NAME,
-  PFT_EVENT_NAME_ATTR,
-  toO11yEvent,
-  toPftEvent
-} from '../../../src/observability/o11ySpanExporter';
+import { PFT_EVENT_NAME_ATTR, toO11yEvent, toPftEvent } from '../../../src/observability/o11ySpanExporter';
 import { getSpanCreationIdentity, SpanTransformProcessor } from '../../../src/observability/spanTransformProcessor';
 import {
   LEGACY_TELEMETRY_SOURCE_ATTR,
@@ -72,7 +67,7 @@ describe('O11ySpanExporter attribution', () => {
 
     it('defaults eventName to vscodeExtension.executed', () => {
       expect(toEvent(spanWith({ command: 'ext.doThing' }), identity, 'ext')).toEqual({
-        eventName: DEFAULT_PFT_EVENT_NAME,
+        eventName: 'vscodeExtension.executed',
         productFeatureId: 'aJC123',
         contextName: 'orgId::devhubId',
         contextValue: '00Dorg::00Dhub',
@@ -89,7 +84,7 @@ describe('O11ySpanExporter attribution', () => {
     it.each([[''], ['   '], [42]])('falls back to the default for invalid pftEventName %j', value => {
       expect(
         toEvent(spanWith({ command: 'ext.publish', [PFT_EVENT_NAME_ATTR]: value }), identity, 'ext')?.eventName
-      ).toBe(DEFAULT_PFT_EVENT_NAME);
+      ).toBe('vscodeExtension.executed');
     });
 
     it('returns undefined for non-command spans', () => {

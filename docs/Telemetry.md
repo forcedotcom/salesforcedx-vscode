@@ -60,12 +60,12 @@ IDs must start with `aJC` (see `packages/salesforcedx-vscode-core/src/telemetry/
 
 By default command spans emit `eventName: 'vscodeExtension.executed'` with action in `componentId` (`${extname}.${command}`). PDP dashboards group by `eventName`, so set `pftEventName` attribute on root span for per-action rows:
 
-- New services extension: inside `registerCommandWithRuntime` handler, before `withSpan`/`Effect.fn`: `yield* Effect.annotateCurrentSpan('pftEventName', 'publishModel')`
+- New services extension: inside your `registerCommandWithRuntime` handler, use `yield* annotateRootSpan({ pftEventName: 'publishModel' })` (`annotateRootSpan` from `@salesforce/effect-ext-utils`).
 - Old telemetry: add `pftEventName: 'publishModel'` to `sendCommandEvent` properties
 
 Missing/blank falls back to default. `componentId` unchanged, so existing Huron/Superset queries work. Implementation: `toPftEvent` in [o11ySpanExporter.ts](../packages/salesforcedx-vscode-services/src/observability/o11ySpanExporter.ts).
 
-Verify locally: `npm run spans:server -w salesforcedx-vscode-services`, launch extension (F5), run command. Dev/test diverts O11y to `~/.sf/vscode-o11y/`; view PFT events:
+Verify on VS Code desktop: run `pnpm --filter salesforcedx-vscode-services spans:server`, launch the extension (F5), and run the command. In desktop Development/Test mode, O11y span events post to `http://localhost:3003/o11y` instead of uploading through the org connection. The span file server writes them to `~/.sf/vscode-o11y/`. This diversion does not apply to web or production mode. Inspect PFT events:
 
 ```sh
 cat ~/.sf/vscode-o11y/*.jsonl | jq -c 'select(.schema=="pdp") | {eventName, componentId}'
