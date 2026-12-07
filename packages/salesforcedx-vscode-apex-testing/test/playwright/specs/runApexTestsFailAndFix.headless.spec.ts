@@ -19,8 +19,8 @@ import {
   NOTIFICATION_LIST_ITEM,
   openFileByName,
   replaceLineInOpenFile,
+  recordFlow,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
@@ -96,7 +96,7 @@ test.beforeEach(async ({ page }) => {
 // Drives the Apex test runner via Command Palette and asserts the failing run shows the failure
 // notification, then the passing run shows the success notification with an "Open Report" action button
 // on both desktop and web.
-test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }) => {
+test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, testInfo) => {
   test.setTimeout(TEST_SETUP_TIMEOUT + TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -117,7 +117,6 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }) =
       className,
       ACCOUNT_SERVICE_CONTENT.replaceAll('AccountService', className)
     );
-    await saveScreenshot(page, 'setup.account-service-deployed.png');
   });
 
   await test.step('deploy AccountServiceTest class', async () => {
@@ -126,7 +125,6 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }) =
       testClassName,
       ACCOUNT_SERVICE_TEST_CONTENT.replaceAll('AccountService', className)
     );
-    await saveScreenshot(page, 'setup.account-service-test-deployed.png');
   });
 
   await test.step('clear Apex Testing output before failing run', async () => {
@@ -135,101 +133,97 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }) =
     await clearOutputChannel(page);
   });
 
-  await test.step('run AccountServiceTest via Command Palette (expected to fail)', async () => {
-    await runAccountServiceTestViaPalette(page, testClassName);
-    await saveScreenshot(page, 'step.fail.test-started.png');
-  });
+  await recordFlow(page, testInfo, 'fail-fix-rerun', async () => {
+    await test.step('run AccountServiceTest via Command Palette (expected to fail)', async () => {
+      await runAccountServiceTestViaPalette(page, testClassName);
+    });
 
-  await test.step('verify failing test output', async () => {
-    await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-    const failureNotification = await waitForNotification(page, FAILURE_NOTIFICATION_PATTERN, { timeout: 60_000 });
-    await saveScreenshot(page, 'step.fail.failure-notification.png');
-    await failureNotification.waitFor({ state: 'visible', timeout: 5000 });
-    await expect(page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: SUCCESS_NOTIFICATION_PATTERN })).toHaveCount(0);
+    await test.step('verify failing test output', async () => {
+      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+      const failureNotification = await waitForNotification(page, FAILURE_NOTIFICATION_PATTERN, { timeout: 60_000 });
+      await failureNotification.waitFor({ state: 'visible', timeout: 5000 });
+      await expect(page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: SUCCESS_NOTIFICATION_PATTERN })).toHaveCount(
+        0
+      );
 
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-    await waitForApexRunOutputLine(page, 'System.AssertException: Assertion Failed:');
-    await waitForApexRunOutputLine(page, 'incorrect ticker symbol: Expected: CRM, Actual: SFDC');
-    await saveScreenshot(page, 'step.fail.assert-failed.png');
-    // Restore panel before continuing
-    await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-    await clearOutputChannel(page);
-    await verifyNoTestRunInProgress(page);
-    // Clear the failure toast so the passing run's toast is verified against a clean notification list.
-    await clearAllNotifications(page);
-  });
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      await waitForApexRunOutputLine(page, 'System.AssertException: Assertion Failed:');
+      await waitForApexRunOutputLine(page, 'incorrect ticker symbol: Expected: CRM, Actual: SFDC');
+      // Restore panel before continuing
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      await clearOutputChannel(page);
+      await verifyNoTestRunInProgress(page);
+      // Clear the failure toast so the passing run's toast is verified against a clean notification list.
+      await clearAllNotifications(page);
+    });
 
-  await test.step('clear Salesforce Metadata channel before redeploy', async () => {
-    // Clear so the wait below sees only the redeploy's output, not the previous deploys'.
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await clearOutputChannel(page);
-  });
-
-  await test.step('open AccountService.cls and fix bug on line 6', async () => {
-    await openFileByName(page, `${className}.cls`);
-    await replaceLineInOpenFile(page, 6, '\t\t\tTickerSymbol = tickerSymbol');
-    await saveScreenshot(page, 'step.fix.line-replaced.png');
-  });
-
-  await test.step('redeploy fixed AccountService.cls', async () => {
-    if (isDesktop() || isContainer) {
-      // Desktop and the container (no push-or-deploy-on-save) both need an explicit redeploy.
-      await deployCurrentSourceToOrg(page, { waitViaOutputChannel: true });
-    } else {
-      // Web: save-on-deploy already triggered by replaceLineInOpenFile's File: Save.
-      // Wait for the deploy completion line — same signal desktop uses — instead of just the
-      // class name (which would also match the prior AccountServiceTest deploy line).
+    await test.step('clear Salesforce Metadata channel before redeploy', async () => {
+      // Clear so the wait below sees only the redeploy's output, not the previous deploys'.
       await ensureOutputPanelOpen(page);
       await selectOutputChannel(page, 'Salesforce Metadata');
-      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: TEST_RUN_TIMEOUT });
-    }
-    await saveScreenshot(page, 'step.fix.redeployed.png');
-  });
-
-  await test.step('clear Apex Testing output before passing run', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await clearOutputChannel(page);
-  });
-
-  await test.step('rerun AccountServiceTest (expected to pass)', async () => {
-    await runAccountServiceTestViaPalette(page, testClassName);
-    await saveScreenshot(page, 'step.pass.test-started.png');
-  });
-
-  await test.step('verify passing run success notification and Open Report flow', async () => {
-    await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-
-    // Click Open Report on the success notification toast BEFORE doing any palette/maximize ops.
-    // Palette opens/closes and a maximized output panel can hide or collapse the toast,
-    // after which the locator never matches. acceptNotification waits for the notification
-    // internally — no separate waitForNotification call needed.
-    await acceptNotification(page, SUCCESS_NOTIFICATION_PATTERN, 'Open Report', { timeout: 60_000 });
-    // Confirm a markdown preview tab opened for the test-result-*.md report.
-    await expect(page.getByRole('tab', { name: /test-result-[a-zA-Z0-9]+\.md/ }).first()).toBeVisible({
-      timeout: 10_000
+      await clearOutputChannel(page);
     });
-    await saveScreenshot(page, 'step.pass.open-report-clicked.png');
-  });
 
-  await test.step('verify passing run output channel content', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-    // The output panel virtualizes older lines; assert the summary values below, while the Apex formatter unit
-    // snapshots cover the section title.
-    await waitForApexRunOutputLine(page, 'Outcome              Passed');
-    await waitForApexRunOutputLine(page, 'Tests Ran            1');
-    await waitForApexRunOutputLine(page, 'Pass Rate            100%');
-    await waitForApexMethodPassLine(page, `${testClassName}.should_create_account`);
-    await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.pass.results-visible.png');
-    await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-  });
+    await test.step('open AccountService.cls and fix bug on line 6', async () => {
+      await openFileByName(page, `${className}.cls`);
+      await replaceLineInOpenFile(page, 6, '\t\t\tTickerSymbol = tickerSymbol');
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await test.step('redeploy fixed AccountService.cls', async () => {
+      if (isDesktop() || isContainer) {
+        // Desktop and the container (no push-or-deploy-on-save) both need an explicit redeploy.
+        await deployCurrentSourceToOrg(page, { waitViaOutputChannel: true });
+      } else {
+        // Web: save-on-deploy already triggered by replaceLineInOpenFile's File: Save.
+        // Wait for the deploy completion line — same signal desktop uses — instead of just the
+        // class name (which would also match the prior AccountServiceTest deploy line).
+        await ensureOutputPanelOpen(page);
+        await selectOutputChannel(page, 'Salesforce Metadata');
+        await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: TEST_RUN_TIMEOUT });
+      }
+    });
+
+    await test.step('clear Apex Testing output before passing run', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await clearOutputChannel(page);
+    });
+
+    await test.step('rerun AccountServiceTest (expected to pass)', async () => {
+      await runAccountServiceTestViaPalette(page, testClassName);
+    });
+
+    await test.step('verify passing run success notification and Open Report flow', async () => {
+      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+
+      // Click Open Report on the success notification toast BEFORE doing any palette/maximize ops.
+      // Palette opens/closes and a maximized output panel can hide or collapse the toast,
+      // after which the locator never matches. acceptNotification waits for the notification
+      // internally — no separate waitForNotification call needed.
+      await acceptNotification(page, SUCCESS_NOTIFICATION_PATTERN, 'Open Report', { timeout: 60_000 });
+      // Confirm a markdown preview tab opened for the test-result-*.md report.
+      await expect(page.getByRole('tab', { name: /test-result-[a-zA-Z0-9]+\.md/ }).first()).toBeVisible({
+        timeout: 10_000
+      });
+    });
+
+    await test.step('verify passing run output channel content', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      // The output panel virtualizes older lines; assert the summary values below, while the Apex formatter unit
+      // snapshots cover the section title.
+      await waitForApexRunOutputLine(page, 'Outcome              Passed');
+      await waitForApexRunOutputLine(page, 'Tests Ran            1');
+      await waitForApexRunOutputLine(page, 'Pass Rate            100%');
+      await waitForApexMethodPassLine(page, `${testClassName}.should_create_account`);
+      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+      await verifyNoTestRunInProgress(page);
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

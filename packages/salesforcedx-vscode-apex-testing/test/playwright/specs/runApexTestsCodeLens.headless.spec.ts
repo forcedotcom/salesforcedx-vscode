@@ -13,8 +13,8 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   isDesktop,
+  recordFlow,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNonTrackingOrgAndAuth,
@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
 // desktop build in a Node host).
 (isDesktop() || isContainer ? test : test.skip.bind(test))(
   'Run Apex Tests via code lens: Run All Tests, then Run Test (single method)',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     test.setTimeout(TEST_SETUP_TIMEOUT + TEST_RUN_TIMEOUT);
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
@@ -70,111 +70,104 @@ test.beforeEach(async ({ page }) => {
         '}'
       ].join('\n');
       await createAndDeployApexTestClass(page, testClassName, testClassContent);
-      await saveScreenshot(page, 'setup.code-lens-class-created.png');
     });
 
-    await test.step('click Run All Tests code lens (class-level)', async () => {
-      await clickCodeLens(page, 'Run All Tests', { timeout: 180_000 });
-      await saveScreenshot(page, 'step.run-all.code-lens-clicked.png');
-    });
+    await recordFlow(page, testInfo, 'run-code-lens', async () => {
+      await test.step('click Run All Tests code lens (class-level)', async () => {
+        await clickCodeLens(page, 'Run All Tests', { timeout: 180_000 });
+      });
 
-    await test.step('verify Run All Tests output', async () => {
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await waitForApexRunOutputLine(page, '=== Test Summary');
-      await waitForApexRunOutputLine(page, 'Outcome              Passed');
-      await waitForApexRunOutputLine(page, 'Tests Ran            1');
-      await waitForApexRunOutputLine(page, 'Pass Rate            100%');
-      await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
-      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-      await verifyNoTestRunInProgress(page);
-      await saveScreenshot(page, 'step.run-all.done.png');
-      // Restore panel before next step
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await clearOutputChannel(page);
-    });
+      await test.step('verify Run All Tests output', async () => {
+        await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+        await ensureOutputPanelOpen(page);
+        await selectOutputChannel(page, 'Apex Testing');
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+        await waitForApexRunOutputLine(page, '=== Test Summary');
+        await waitForApexRunOutputLine(page, 'Outcome              Passed');
+        await waitForApexRunOutputLine(page, 'Tests Ran            1');
+        await waitForApexRunOutputLine(page, 'Pass Rate            100%');
+        await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
+        await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+        await verifyNoTestRunInProgress(page);
+        // Restore panel before next step
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+        await clearOutputChannel(page);
+      });
 
-    await test.step('click Run Test code lens (method-level)', async () => {
-      await clickCodeLens(page, 'Run Test', { timeout: 180_000 });
-      await saveScreenshot(page, 'step.run-single.code-lens-clicked.png');
-    });
+      await test.step('click Run Test code lens (method-level)', async () => {
+        await clickCodeLens(page, 'Run Test', { timeout: 180_000 });
+      });
 
-    await test.step('verify Run Test (single method) output', async () => {
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await waitForApexRunOutputLine(page, '=== Test Summary');
-      await waitForApexRunOutputLine(page, 'Outcome              Passed');
-      await waitForApexRunOutputLine(page, 'Tests Ran            1');
-      await waitForApexRunOutputLine(page, 'Pass Rate            100%');
-      await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
-      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-      await verifyNoTestRunInProgress(page);
-      await saveScreenshot(page, 'step.run-single.done.png');
-      // Restore panel before next step
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await clearOutputChannel(page);
-    });
+      await test.step('verify Run Test (single method) output', async () => {
+        await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+        await ensureOutputPanelOpen(page);
+        await selectOutputChannel(page, 'Apex Testing');
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+        await waitForApexRunOutputLine(page, '=== Test Summary');
+        await waitForApexRunOutputLine(page, 'Outcome              Passed');
+        await waitForApexRunOutputLine(page, 'Tests Ran            1');
+        await waitForApexRunOutputLine(page, 'Pass Rate            100%');
+        await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
+        await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+        await verifyNoTestRunInProgress(page);
+        // Restore panel before next step
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+        await clearOutputChannel(page);
+      });
 
-    // The Run All Tests / Run Test code lenses above populated the class/method re-run caches,
-    // so the "Re-Run Last Run …" palette commands are now reachable. (These commands cache only
-    // via the code-lens entrypoints, hence this spec is their only happy-path home.)
-    await test.step('clear output before Re-Run Last Run Apex Test Class', async () => {
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
-      await clearOutputChannel(page);
-    });
+      // The Run All Tests / Run Test code lenses above populated the class/method re-run caches,
+      // so the "Re-Run Last Run …" palette commands are now reachable. (These commands cache only
+      // via the code-lens entrypoints, hence this spec is their only happy-path home.)
+      await test.step('clear output before Re-Run Last Run Apex Test Class', async () => {
+        await ensureOutputPanelOpen(page);
+        await selectOutputChannel(page, 'Apex Testing');
+        await clearOutputChannel(page);
+      });
 
-    await test.step('re-run last test class via command palette', async () => {
-      // sf:has_cached_test_class is set via async setContext after the code-lens run; wait for the
-      // when-gated command to appear before invoking it.
-      await verifyCommandExists(page, packageNls.apex_test_last_class_run_text);
-      await executeCommandWithCommandPalette(page, packageNls.apex_test_last_class_run_text);
-      await saveScreenshot(page, 'step.rerun-last-class.after-command.png');
-    });
+      await test.step('re-run last test class via command palette', async () => {
+        // sf:has_cached_test_class is set via async setContext after the code-lens run; wait for the
+        // when-gated command to appear before invoking it.
+        await verifyCommandExists(page, packageNls.apex_test_last_class_run_text);
+        await executeCommandWithCommandPalette(page, packageNls.apex_test_last_class_run_text);
+      });
 
-    await test.step('verify Re-Run Last Run Apex Test Class output', async () => {
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await waitForApexRunOutputLine(page, '=== Test Summary');
-      await waitForApexRunOutputLine(page, 'Outcome              Passed');
-      await waitForApexRunOutputLine(page, 'Tests Ran            1');
-      await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
-      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-      await verifyNoTestRunInProgress(page);
-      await saveScreenshot(page, 'step.rerun-last-class.done.png');
-      // Restore panel before next step
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await clearOutputChannel(page);
-    });
+      await test.step('verify Re-Run Last Run Apex Test Class output', async () => {
+        await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+        await ensureOutputPanelOpen(page);
+        await selectOutputChannel(page, 'Apex Testing');
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+        await waitForApexRunOutputLine(page, '=== Test Summary');
+        await waitForApexRunOutputLine(page, 'Outcome              Passed');
+        await waitForApexRunOutputLine(page, 'Tests Ran            1');
+        await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
+        await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+        await verifyNoTestRunInProgress(page);
+        // Restore panel before next step
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+        await clearOutputChannel(page);
+      });
 
-    await test.step('re-run last test method via command palette', async () => {
-      // sf:has_cached_test_method is set via async setContext after the code-lens run; wait for the
-      // when-gated command to appear before invoking it.
-      await verifyCommandExists(page, packageNls.apex_test_last_method_run_text);
-      await executeCommandWithCommandPalette(page, packageNls.apex_test_last_method_run_text);
-      await saveScreenshot(page, 'step.rerun-last-method.after-command.png');
-    });
+      await test.step('re-run last test method via command palette', async () => {
+        // sf:has_cached_test_method is set via async setContext after the code-lens run; wait for the
+        // when-gated command to appear before invoking it.
+        await verifyCommandExists(page, packageNls.apex_test_last_method_run_text);
+        await executeCommandWithCommandPalette(page, packageNls.apex_test_last_method_run_text);
+      });
 
-    await test.step('verify Re-Run Last Run Apex Test Method output', async () => {
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await waitForApexRunOutputLine(page, '=== Test Summary');
-      await waitForApexRunOutputLine(page, 'Outcome              Passed');
-      await waitForApexRunOutputLine(page, 'Tests Ran            1');
-      await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
-      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-      await verifyNoTestRunInProgress(page);
-      await saveScreenshot(page, 'step.rerun-last-method.done.png');
-    });
+      await test.step('verify Re-Run Last Run Apex Test Method output', async () => {
+        await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+        await ensureOutputPanelOpen(page);
+        await selectOutputChannel(page, 'Apex Testing');
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+        await waitForApexRunOutputLine(page, '=== Test Summary');
+        await waitForApexRunOutputLine(page, 'Outcome              Passed');
+        await waitForApexRunOutputLine(page, 'Tests Ran            1');
+        await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
+        await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+        await verifyNoTestRunInProgress(page);
+      });
 
-    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+      await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    });
   }
 );

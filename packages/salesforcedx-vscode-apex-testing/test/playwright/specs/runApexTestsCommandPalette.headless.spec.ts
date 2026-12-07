@@ -11,8 +11,8 @@ import {
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
+  recordFlow,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   selectQuickInputOption,
   selectQuickInputOptionByTyping,
@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
   }
 });
 
-test('Run Apex Tests via Command Palette: run all, then run single class', async ({ page }) => {
+test('Run Apex Tests via Command Palette: run all, then run single class', async ({ page }, testInfo) => {
   test.setTimeout(TEST_SETUP_TIMEOUT + TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -75,7 +75,6 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
       '}'
     ].join('\n');
     await createAndDeployApexTestClass(page, testClassName, testClassContent);
-    await saveScreenshot(page, 'setup.first-class-created.png');
 
     await ensureOutputPanelOpen(page);
     await selectOutputChannel(page, 'Salesforce Metadata');
@@ -97,73 +96,62 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
     await ensureOutputPanelOpen(page);
     await selectOutputChannel(page, 'Apex Testing');
     await clearOutputChannel(page);
-    await saveScreenshot(page, 'step.output-cleared.png');
   });
 
-  await test.step('run single test class via command palette', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.apex_test_run_text);
-    await saveScreenshot(page, 'step.run-single.after-command.png');
-    await selectQuickInputOptionByTyping(page, testClassName, { optionTimeout: 5000 });
-    await saveScreenshot(page, 'step.run-single.class-selected.png');
-  });
-
-  await test.step('verify single-class test execution output', async () => {
-    await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-    await saveScreenshot(page, 'step.run-single.output-open.png');
-    await waitForSingleClassPass(page, testClassName);
-    await saveScreenshot(page, 'step.run-single.results-visible.png');
-    await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.run-single.done.png');
-    await clearOutputChannel(page);
-    if (isContainer) {
-      // Restore panel before next step
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-    }
-  });
-
-  await test.step('re-run last class populated by the single-class palette run', async () => {
-    // Single-class palette run set sf:has_cached_test_class; the Re-Run Last Class command's when-clause is gated on it.
-    await verifyCommandExists(page, packageNls.apex_test_last_class_run_text);
-    await executeCommandWithCommandPalette(page, packageNls.apex_test_last_class_run_text);
-    await saveScreenshot(page, 'step.rerun-last-class.after-command.png');
-    await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await waitForSingleClassPass(page, testClassName);
-    await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.rerun-last-class.done.png');
-    await clearOutputChannel(page);
-  });
-
-  await test.step('run all Apex tests via command palette', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.apex_test_run_text);
-    await saveScreenshot(page, 'step.run-all.after-command.png');
-    await selectQuickInputOption(page, 'All Tests, Runs all tests in the current org', {
-      quickInputVisibleTimeout: 10_000,
-      optionVisibleTimeout: 5000
+  await recordFlow(page, testInfo, 'run-command-palette', async () => {
+    await test.step('run single test class via command palette', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.apex_test_run_text);
+      await selectQuickInputOptionByTyping(page, testClassName, { optionTimeout: 5000 });
     });
-    await saveScreenshot(page, 'step.run-all.selected.png');
-  });
 
-  await test.step('verify run-all test execution output', async () => {
-    await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-    await saveScreenshot(page, 'step.run-all.output-open.png');
-    await waitForApexRunOutputLine(page, '=== Test Summary');
-    await saveScreenshot(page, 'step.run-all.results-visible.png');
-    await waitForApexRunOutputLine(page, testClassName);
-    await waitForApexRunOutputLine(page, testClassName2);
-    await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.run-all.done.png');
-  });
+    await test.step('verify single-class test execution output', async () => {
+      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      await waitForSingleClassPass(page, testClassName);
+      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+      await verifyNoTestRunInProgress(page);
+      await clearOutputChannel(page);
+      if (isContainer) {
+        // Restore panel before next step
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      }
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await test.step('re-run last class populated by the single-class palette run', async () => {
+      // Single-class palette run set sf:has_cached_test_class; the Re-Run Last Class command's when-clause is gated on it.
+      await verifyCommandExists(page, packageNls.apex_test_last_class_run_text);
+      await executeCommandWithCommandPalette(page, packageNls.apex_test_last_class_run_text);
+      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await waitForSingleClassPass(page, testClassName);
+      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+      await verifyNoTestRunInProgress(page);
+      await clearOutputChannel(page);
+    });
+
+    await test.step('run all Apex tests via command palette', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.apex_test_run_text);
+      await selectQuickInputOption(page, 'All Tests, Runs all tests in the current org', {
+        quickInputVisibleTimeout: 10_000,
+        optionVisibleTimeout: 5000
+      });
+    });
+
+    await test.step('verify run-all test execution output', async () => {
+      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      await waitForApexRunOutputLine(page, '=== Test Summary');
+      await waitForApexRunOutputLine(page, testClassName);
+      await waitForApexRunOutputLine(page, testClassName2);
+      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+      await verifyNoTestRunInProgress(page);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

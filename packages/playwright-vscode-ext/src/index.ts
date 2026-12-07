@@ -206,6 +206,7 @@ export {
 export { resetContainerWorkbench } from './pages/containerWorkbench';
 
 // Shared
+export { recordFlow } from './shared/recordFlow';
 export { saveScreenshot } from './shared/screenshotUtils';
 export { startVideoRecording } from './shared/videoUtils';
 

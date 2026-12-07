@@ -11,7 +11,8 @@ import {
   validateNoCriticalErrors,
   verifyCommandDoesNotExist,
   verifyCommandExists,
-  isDesktop
+  isDesktop,
+  recordFlow
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedNoOrgTest as noOrgTest } from '../fixtures';
@@ -25,35 +26,37 @@ import { isContainer, sharedNoOrgTest as noOrgTest } from '../fixtures';
 // failure to load the extension.
 (isDesktop() || isContainer ? noOrgTest : noOrgTest.skip.bind(noOrgTest))(
   'Apex Testing commands visibility when project is open but no org is connected',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
 
-    await noOrgTest.step('verify project-only commands are visible', async () => {
-      // Open Apex Test Explorer Walkthrough should be visible with just a project
-      await verifyCommandExists(page, packageNls.apex_testing_walkthrough_open_command, 60_000);
+    await recordFlow(page, testInfo, 'no-org-commands', async () => {
+      await noOrgTest.step('verify project-only commands are visible', async () => {
+        // Open Apex Test Explorer Walkthrough should be visible with just a project
+        await verifyCommandExists(page, packageNls.apex_testing_walkthrough_open_command, 60_000);
+      });
+
+      await noOrgTest.step('verify org-dependent commands are hidden', async () => {
+        // Run Apex Tests requires an org
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_run_text);
+
+        // Run Apex Test Suite requires an org
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_run_text);
+
+        // Create Apex Test Suite requires an org
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_create_text);
+
+        // Edit Apex Test Suite requires an org
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_edit_text);
+
+        // Re-Run Last Run Apex Test Class requires an org
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_last_class_run_text);
+
+        // Re-Run Last Run Apex Test Method requires an org
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_last_method_run_text);
+      });
+
+      await validateNoCriticalErrors(noOrgTest, consoleErrors, networkErrors);
     });
-
-    await noOrgTest.step('verify org-dependent commands are hidden', async () => {
-      // Run Apex Tests requires an org
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_run_text);
-
-      // Run Apex Test Suite requires an org
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_run_text);
-
-      // Create Apex Test Suite requires an org
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_create_text);
-
-      // Edit Apex Test Suite requires an org
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_edit_text);
-
-      // Re-Run Last Run Apex Test Class requires an org
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_last_class_run_text);
-
-      // Re-Run Last Run Apex Test Method requires an org
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_last_method_run_text);
-    });
-
-    await validateNoCriticalErrors(noOrgTest, consoleErrors, networkErrors);
   }
 );

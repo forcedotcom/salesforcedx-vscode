@@ -14,8 +14,8 @@ import {
   ensureSecondarySideBarHidden,
   focusAndTypeInFilter,
   isDesktop,
+  recordFlow,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   setupNonTrackingOrgAndAuth,
@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
 // The container runs the desktop build in a Node host, so it's exercisable there.
 (isDesktop() || isContainer ? test : test.skip.bind(test))(
   'Apex @in-workspace filter shows local classes and hides org-only classes',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     test.setTimeout(TEST_RUN_TIMEOUT);
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
@@ -72,33 +72,33 @@ test.beforeEach(async ({ page }) => {
       await ensureSecondarySideBarHidden(page);
       await createApexClass(page, workspaceClassName, makeApexTestClass(workspaceClassName));
       await deployApexTestClassesFromHost([workspaceClassName, orgOnlyClassName]);
-      await saveScreenshot(page, 'in-workspace.classes-deployed.png');
     });
 
-    let panel: Awaited<ReturnType<typeof openTestExplorerAndDiscover>>;
-    await test.step('discover both classes in the Test Explorer', async () => {
-      panel = await openTestExplorerAndDiscover(page);
-      await expect(treeRow(panel, workspaceClassName).first()).toBeVisible({ timeout: 60_000 });
-      await expect(treeRow(panel, orgOnlyClassName).first()).toBeVisible({ timeout: 60_000 });
-    });
+    await recordFlow(page, testInfo, 'filter-in-workspace', async () => {
+      let panel: Awaited<ReturnType<typeof openTestExplorerAndDiscover>>;
+      await test.step('discover both classes in the Test Explorer', async () => {
+        panel = await openTestExplorerAndDiscover(page);
+        await expect(treeRow(panel, workspaceClassName).first()).toBeVisible({ timeout: 60_000 });
+        await expect(treeRow(panel, orgOnlyClassName).first()).toBeVisible({ timeout: 60_000 });
+      });
 
-    await test.step('apply @in-workspace — local class visible, org-only class hidden', async () => {
-      panel = page.locator(TEST_EXPLORER_PANEL);
-      await expect(async () => {
+      await test.step('apply @in-workspace — local class visible, org-only class hidden', async () => {
+        panel = page.locator(TEST_EXPLORER_PANEL);
+        await expect(async () => {
+          await clearFilter(page);
+          await focusAndTypeInFilter(page, '@in-workspace');
+          await expect(treeRow(panel, workspaceClassName).first()).toBeVisible({ timeout: 3000 });
+          await expect(treeRow(panel, orgOnlyClassName).first()).toBeHidden({ timeout: 3000 });
+        }).toPass({ timeout: 60_000 });
+      });
+
+      await test.step('clear filter — both classes visible again', async () => {
         await clearFilter(page);
-        await focusAndTypeInFilter(page, '@in-workspace');
-        await expect(treeRow(panel, workspaceClassName).first()).toBeVisible({ timeout: 3000 });
-        await expect(treeRow(panel, orgOnlyClassName).first()).toBeHidden({ timeout: 3000 });
-      }).toPass({ timeout: 60_000 });
-      await saveScreenshot(page, 'in-workspace.filtered.png');
-    });
+        await expect(treeRow(panel, workspaceClassName).first()).toBeVisible({ timeout: 15_000 });
+        await expect(treeRow(panel, orgOnlyClassName).first()).toBeVisible({ timeout: 15_000 });
+      });
 
-    await test.step('clear filter — both classes visible again', async () => {
-      await clearFilter(page);
-      await expect(treeRow(panel, workspaceClassName).first()).toBeVisible({ timeout: 15_000 });
-      await expect(treeRow(panel, orgOnlyClassName).first()).toBeVisible({ timeout: 15_000 });
+      await validateNoCriticalErrors(test, consoleErrors, networkErrors);
     });
-
-    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   }
 );

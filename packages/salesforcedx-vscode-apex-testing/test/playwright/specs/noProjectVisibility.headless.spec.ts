@@ -10,7 +10,8 @@ import {
   setupNetworkMonitoring,
   validateNoCriticalErrors,
   verifyCommandDoesNotExist,
-  isDesktop
+  isDesktop,
+  recordFlow
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedEmptyWorkspaceTest as test } from '../fixtures';
@@ -22,33 +23,35 @@ import { isContainer, sharedEmptyWorkspaceTest as test } from '../fixtures';
 // the palette is the project gate hiding it, not a failure to load the extension.
 (isDesktop() || isContainer ? test : test.skip.bind(test))(
   'Apex Testing commands are hidden when no project is open',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
 
-    await test.step('verify all apex testing commands are hidden', async () => {
-      // Open Apex Test Explorer Walkthrough
-      await verifyCommandDoesNotExist(page, packageNls.apex_testing_walkthrough_open_command);
+    await recordFlow(page, testInfo, 'no-project-commands', async () => {
+      await test.step('verify all apex testing commands are hidden', async () => {
+        // Open Apex Test Explorer Walkthrough
+        await verifyCommandDoesNotExist(page, packageNls.apex_testing_walkthrough_open_command);
 
-      // Run Apex Tests
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_run_text);
+        // Run Apex Tests
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_run_text);
 
-      // Run Apex Test Suite
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_run_text);
+        // Run Apex Test Suite
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_run_text);
 
-      // Create Apex Test Suite
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_create_text);
+        // Create Apex Test Suite
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_create_text);
 
-      // Edit Apex Test Suite
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_edit_text);
+        // Edit Apex Test Suite
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_suite_edit_text);
 
-      // Re-Run Last Run Apex Test Class
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_last_class_run_text);
+        // Re-Run Last Run Apex Test Class
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_last_class_run_text);
 
-      // Re-Run Last Run Apex Test Method
-      await verifyCommandDoesNotExist(page, packageNls.apex_test_last_method_run_text);
+        // Re-Run Last Run Apex Test Method
+        await verifyCommandDoesNotExist(page, packageNls.apex_test_last_method_run_text);
+      });
+
+      await validateNoCriticalErrors(test, consoleErrors, networkErrors);
     });
-
-    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   }
 );

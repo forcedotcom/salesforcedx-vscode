@@ -14,8 +14,8 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   openFileFromExplorerTree,
+  recordFlow,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -43,7 +43,7 @@ test.beforeEach(async ({ page }) => {
 
 test('Apex Test Suite: delete suite and verify it disappears from Testing sidebar without refresh', async ({
   page
-}) => {
+}, testInfo) => {
   test.setTimeout(TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -69,13 +69,11 @@ test('Apex Test Suite: delete suite and verify it disappears from Testing sideba
       '}'
     ].join('\n');
     await createAndDeployApexTestClass(page, testClassName, testClassContent);
-    await saveScreenshot(page, 'setup.test-class-created.png');
   });
 
   await test.step('create Apex Test Suite', async () => {
     testSuiteName = `DelSuite${Date.now()}`;
     await createApexTestSuiteViaPalette(page, testSuiteName, testClassName);
-    await saveScreenshot(page, 'step.create-suite.done.png');
   });
 
   await test.step('verify suite creation', async () => {
@@ -85,7 +83,6 @@ test('Apex Test Suite: delete suite and verify it disappears from Testing sideba
       expectedText: 'Ended SFDX: Create Apex Test Suite',
       timeout: 60_000
     });
-    await saveScreenshot(page, 'step.verify-creation.png');
   });
 
   await test.step('verify suite appears in Testing sidebar', async () => {
@@ -111,61 +108,56 @@ test('Apex Test Suite: delete suite and verify it disappears from Testing sideba
         { timeout: 120_000, intervals: [3000] }
       )
       .toBe(true);
-    await saveScreenshot(page, 'step.suite-visible-in-sidebar.png');
   });
 
   await test.step('create the test suite metadata file locally', async () => {
     await upsertSettings(page, { 'salesforcedx-vscode-core.push-or-deploy-on-save.enabled': 'false' });
     await createLocalApexTestSuiteFile(page, testSuiteName, testClassName);
-    await saveScreenshot(page, 'step.local-suite-file-created.png');
   });
 
-  await test.step('open the .testSuite-meta.xml file and delete from project and org', async () => {
-    // Open the test suite file via the Explorer tree (Quick Open can't find newly-created files on web).
-    // force-app/main/default is already expanded by default; just expand testSuites to reach the file.
-    await openFileFromExplorerTree(page, `${testSuiteName}.testSuite-meta.xml`, ['testSuites']);
-    await saveScreenshot(page, 'step.suite-file-opened.png');
+  await recordFlow(page, testInfo, 'delete-suite', async () => {
+    await test.step('open the .testSuite-meta.xml file and delete from project and org', async () => {
+      // Open the test suite file via the Explorer tree (Quick Open can't find newly-created files on web).
+      // force-app/main/default is already expanded by default; just expand testSuites to reach the file.
+      await openFileFromExplorerTree(page, `${testSuiteName}.testSuite-meta.xml`, ['testSuites']);
 
-    // Run "SFDX: Delete from Project and Org" via command palette
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await clearOutputChannel(page);
-    await executeCommandWithCommandPalette(page, 'SFDX: Delete from Project and Org');
-    await saveScreenshot(page, 'step.delete-command-executed.png');
+      // Run "SFDX: Delete from Project and Org" via command palette
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await clearOutputChannel(page);
+      await executeCommandWithCommandPalette(page, 'SFDX: Delete from Project and Org');
 
-    // A modal warning (PromptService.confirmOrThrow) on both: desktop's custom dialogStyle and the
-    // container's browser-served workbench render it as an in-DOM dialog.
-    const deleteConfirmation = page.locator('.monaco-dialog-box, .dialog-shadow').first();
-    await expect(deleteConfirmation, 'delete source confirmation modal').toContainText(
-      /Deleting source files deletes the files from your computer/,
-      { timeout: 15_000 }
-    );
-    await clickModalDialogButton(page, 'Delete Source', 15_000);
-    await saveScreenshot(page, 'step.delete-confirmed.png');
-  });
-
-  await test.step('wait for deletion to complete', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await waitForOutputChannelText(page, {
-      expectedText: 'Deleted Source',
-      timeout: 120_000
+      // A modal warning (PromptService.confirmOrThrow) on both: desktop's custom dialogStyle and the
+      // container's browser-served workbench render it as an in-DOM dialog.
+      const deleteConfirmation = page.locator('.monaco-dialog-box, .dialog-shadow').first();
+      await expect(deleteConfirmation, 'delete source confirmation modal').toContainText(
+        /Deleting source files deletes the files from your computer/,
+        { timeout: 15_000 }
+      );
+      await clickModalDialogButton(page, 'Delete Source', 15_000);
     });
-    await saveScreenshot(page, 'step.delete-completed.png');
+
+    await test.step('wait for deletion to complete', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await waitForOutputChannelText(page, {
+        expectedText: 'Deleted Source',
+        timeout: 120_000
+      });
+    });
+
+    await test.step('verify suite disappears from Testing sidebar without manual refresh', async () => {
+      // Re-focus the Test Explorer — the delete flow leaves focus on the Output panel.
+      await executeCommandWithCommandPalette(page, 'Testing: Focus on Test Explorer View');
+      const panel = page.locator(TEST_EXPLORER_PANEL);
+      await panel.waitFor({ state: 'visible', timeout: 10_000 });
+
+      // The deleted suite should disappear without manual refresh. Other suites can legitimately
+      // remain in the shared org, including suites left by a previous failed test attempt.
+      const suiteItem = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: testSuiteName });
+      await expect(suiteItem).toBeHidden({ timeout: 60_000 });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('verify suite disappears from Testing sidebar without manual refresh', async () => {
-    // Re-focus the Test Explorer — the delete flow leaves focus on the Output panel.
-    await executeCommandWithCommandPalette(page, 'Testing: Focus on Test Explorer View');
-    const panel = page.locator(TEST_EXPLORER_PANEL);
-    await panel.waitFor({ state: 'visible', timeout: 10_000 });
-
-    // The deleted suite should disappear without manual refresh. Other suites can legitimately
-    // remain in the shared org, including suites left by a previous failed test attempt.
-    const suiteItem = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: testSuiteName });
-    await expect(suiteItem).toBeHidden({ timeout: 60_000 });
-    await saveScreenshot(page, 'step.suite-gone-from-sidebar.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

@@ -18,7 +18,7 @@ import {
   executeCommandWithCommandPalette,
   isDesktop,
   ORG_METADATA_EDITOR,
-  saveScreenshot,
+  recordFlow,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   setupLogoutTestOrgAndAuth,
@@ -41,7 +41,7 @@ const LOGOUT_CONFIRM_LABEL = 'Logout';
 
 (isDesktop() ? test : test.skip.bind(test))(
   'Apex Testing view clears on Log Out from Default Org without a window reload',
-  async ({ page, workspaceDir }) => {
+  async ({ page, workspaceDir }, testInfo) => {
     test.setTimeout(TEST_RUN_TIMEOUT);
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
@@ -67,7 +67,6 @@ public class ${className} {
       await setupLogoutTestOrgAndAuth(page);
       await ensureSecondarySideBarHidden(page);
       await createAndDeployApexTestClass(page, className, classContent);
-      await saveScreenshot(page, 'setup.class-deployed.png');
     });
 
     await test.step('delete local source so the class is org-only', async () => {
@@ -78,13 +77,11 @@ public class ${className} {
       await expect(async () => {
         await expect(fs.access(localClsPath)).rejects.toThrow();
       }).toPass({ timeout: 10_000 });
-      await saveScreenshot(page, 'setup.local-source-removed.png');
     });
 
     await test.step('discover tests and confirm the class is in the tree', async () => {
       await openTestExplorerAndDiscover(page);
       await classItem.waitFor({ state: 'visible', timeout: 60_000 });
-      await saveScreenshot(page, 'step.class-discovered.png');
     });
 
     await test.step('open the class org-catalog document', async () => {
@@ -98,28 +95,26 @@ public class ${className} {
       await methodItem.waitFor({ state: 'visible', timeout: 60_000 });
       await methodItem.dblclick();
       await expect(page.locator(ORG_METADATA_EDITOR).first()).toBeVisible({ timeout: 60_000 });
-      await saveScreenshot(page, 'step.virtual-doc-opened.png');
     });
 
-    await test.step('log out from the default org and confirm the scratch-org prompt', async () => {
-      await executeCommandWithCommandPalette(page, LOGOUT_COMMAND);
-      await clickModalDialogButton(page, LOGOUT_CONFIRM_LABEL, 60_000);
-      await saveScreenshot(page, 'step.logged-out.png');
-    });
+    await recordFlow(page, testInfo, 'clear-on-logout', async () => {
+      await test.step('log out from the default org and confirm the scratch-org prompt', async () => {
+        await executeCommandWithCommandPalette(page, LOGOUT_COMMAND);
+        await clickModalDialogButton(page, LOGOUT_CONFIRM_LABEL, 60_000);
+      });
 
-    await test.step('the org-discovered class disappears from the tree without a reload', async () => {
-      // This is the bug: before the fix, the tree kept org-discovered tests until a window reload.
-      // The org -> no-org transition alone must empty the tree.
-      await expect(classItem).toBeHidden({ timeout: 60_000 });
-      await saveScreenshot(page, 'step.tree-cleared.png');
-    });
+      await test.step('the org-discovered class disappears from the tree without a reload', async () => {
+        // This is the bug: before the fix, the tree kept org-discovered tests until a window reload.
+        // The org -> no-org transition alone must empty the tree.
+        await expect(classItem).toBeHidden({ timeout: 60_000 });
+      });
 
-    await test.step('the org-catalog editor closes on the org -> no-org transition', async () => {
-      // no-org reactor closes the stale-org tab alongside clearing the tree.
-      await expect(page.locator(ORG_METADATA_EDITOR)).toBeHidden({ timeout: 60_000 });
-      await saveScreenshot(page, 'step.virtual-doc-closed.png');
-    });
+      await test.step('the org-catalog editor closes on the org -> no-org transition', async () => {
+        // no-org reactor closes the stale-org tab alongside clearing the tree.
+        await expect(page.locator(ORG_METADATA_EDITOR)).toBeHidden({ timeout: 60_000 });
+      });
 
-    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+      await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    });
   }
 );

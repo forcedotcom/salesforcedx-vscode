@@ -16,8 +16,8 @@ import {
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
+  recordFlow,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNonTrackingOrgAndAuth,
@@ -44,7 +44,7 @@ test.beforeEach(async ({ page }) => {
   }
 });
 
-test('Clear Apex Test Results removes result files', async ({ page }) => {
+test('Clear Apex Test Results removes result files', async ({ page }, testInfo) => {
   test.setTimeout(TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -71,23 +71,21 @@ test('Clear Apex Test Results removes result files', async ({ page }) => {
   await test.step('discover and run tests', async () => {
     await openTestExplorerAndDiscover(page);
     await runAllTestsAndWaitForCompletion(page, TEST_RUN_TIMEOUT);
-    await saveScreenshot(page, 'clear.step.after-run.png');
   });
 
-  await test.step('execute clear apex test results command', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.apex_test_clear_results_text);
-    await saveScreenshot(page, 'clear.step.after-clear.png');
-  });
+  await recordFlow(page, testInfo, 'clear-results', async () => {
+    await test.step('execute clear apex test results command', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.apex_test_clear_results_text);
+    });
 
-  await test.step('refresh and verify results are not restored', async () => {
-    await refreshTestsAndWaitForRebuild(page, page.locator(TEST_EXPLORER_PANEL));
-    await saveScreenshot(page, 'clear.step.after-refresh.png');
-    await focusAndTypeInFilter(page, '@');
-    const staleOption = page.getByText(STALE_AUTOCOMPLETE_OPTION);
-    await expect(staleOption).not.toBeVisible({ timeout: 5000 });
-    await clearFilter(page);
-    await saveScreenshot(page, 'clear.step.no-stale-after-clear.png');
-  });
+    await test.step('refresh and verify results are not restored', async () => {
+      await refreshTestsAndWaitForRebuild(page, page.locator(TEST_EXPLORER_PANEL));
+      await focusAndTypeInFilter(page, '@');
+      const staleOption = page.getByText(STALE_AUTOCOMPLETE_OPTION);
+      await expect(staleOption).not.toBeVisible({ timeout: 5000 });
+      await clearFilter(page);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

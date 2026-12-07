@@ -13,8 +13,8 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   QUICK_INPUT_WIDGET,
+  recordFlow,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
@@ -81,7 +81,7 @@ test.beforeEach(async ({ page }) => {
   }
 });
 
-test('Apex Test Suite: create, verify creation, edit tests, run suite', async ({ page }) => {
+test('Apex Test Suite: create, verify creation, edit tests, run suite', async ({ page }, testInfo) => {
   test.setTimeout(TEST_SETUP_TIMEOUT + TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -108,7 +108,6 @@ test('Apex Test Suite: create, verify creation, edit tests, run suite', async ({
       '}'
     ].join('\n');
     await createAndDeployApexTestClass(page, testClassName1, testClassContent1);
-    await saveScreenshot(page, 'setup.first-test-class-created.png');
 
     await ensureOutputPanelOpen(page);
     await selectOutputChannel(page, 'Salesforce Metadata');
@@ -124,152 +123,132 @@ test('Apex Test Suite: create, verify creation, edit tests, run suite', async ({
       '}'
     ].join('\n');
     await createAndDeployApexTestClass(page, testClassName2, testClassContent2);
-    await saveScreenshot(page, 'setup.second-test-class-created.png');
   });
 
-  await test.step('create Apex Test Suite with first class', async () => {
-    testSuiteName = `ApexTestSuite${Date.now()}`;
-    await saveScreenshot(page, 'step.create-suite.before.png');
-    await createApexTestSuiteViaPalette(page, testSuiteName, testClassName1);
-    await saveScreenshot(page, 'step.create-suite.done.png');
-  });
-
-  await test.step('verify suite creation', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await waitForOutputChannelText(page, {
-      expectedText: 'Ended SFDX: Create Apex Test Suite',
-      timeout: 60_000
+  await recordFlow(page, testInfo, 'create-edit-run-suite', async () => {
+    await test.step('create Apex Test Suite with first class', async () => {
+      testSuiteName = `ApexTestSuite${Date.now()}`;
+      await createApexTestSuiteViaPalette(page, testSuiteName, testClassName1);
     });
-    await saveScreenshot(page, 'step.verify-creation.png');
-    await clearOutputChannel(page);
-  });
 
-  await test.step('edit suite to add second test class', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_edit_text);
-    await saveScreenshot(page, 'step.edit-add-tests.after-command.png');
-    await selectSuiteInQuickPick(page, testSuiteName, { waitForListRowMs: 10_000 });
-    await saveScreenshot(page, 'step.edit-add-tests.suite-selected.png');
-    // Multi-select: first class is pre-checked, toggle second class checkbox
-    await selectTestClassInQuickPick(page, testClassName2);
-    await saveScreenshot(page, 'step.edit-add-tests.done.png');
-  });
-
-  await test.step('verify edit completed', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await waitForOutputChannelText(page, {
-      expectedText: 'Ended SFDX: Edit Apex Test Suite',
-      timeout: 60_000
+    await test.step('verify suite creation', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await waitForOutputChannelText(page, {
+        expectedText: 'Ended SFDX: Create Apex Test Suite',
+        timeout: 60_000
+      });
+      await clearOutputChannel(page);
     });
-    await saveScreenshot(page, 'step.verify-edit-add.png');
-    await clearOutputChannel(page);
-  });
 
-  await test.step('run Apex Test Suite', async () => {
-    // Gate on command registration to avoid racing extension-command registration
-    await verifyCommandExists(page, packageNls.apex_test_suite_run_text, 30_000);
-    await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_run_text);
-    await saveScreenshot(page, 'step.run.after-command.png');
-    await selectSuiteInQuickPick(page, testSuiteName);
-    await saveScreenshot(page, 'step.run.suite-selected.png');
+    await test.step('edit suite to add second test class', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_edit_text);
+      await selectSuiteInQuickPick(page, testSuiteName, { waitForListRowMs: 10_000 });
+      // Multi-select: first class is pre-checked, toggle second class checkbox
+      await selectTestClassInQuickPick(page, testClassName2);
+    });
 
-    // The async org run appends nothing to the Apex Testing channel until it completes, so a
-    // channel-content poll would burn the whole test budget on an empty channel while the run is
-    // still healthy (times out on slower ubuntu/windows runners). Gate on the run's progress toast
-    // instead: wait for it to appear (so the gone-check below can't false-pass before the run
-    // started), then wait for it to clear. Mirrors the passing testExplorer tree-item run path.
-    await waitForNotification(page, /SFDX: Run Apex Tests/, { timeout: 60_000 });
-    await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-    await saveScreenshot(page, 'step.run.progress-gone.png');
-  });
+    await test.step('verify edit completed', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await waitForOutputChannelText(page, {
+        expectedText: 'Ended SFDX: Edit Apex Test Suite',
+        timeout: 60_000
+      });
+      await clearOutputChannel(page);
+    });
 
-  await test.step('verify test suite execution output', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-    await saveScreenshot(page, 'step.verify-run.output-open.png');
-    // Backstop; normally immediate because the channel is already populated.
-    await waitForApexRunOutputLine(page, '=== Test Results');
-    await saveScreenshot(page, 'step.verify-run.results-visible.png');
-    await waitForApexRunOutputLine(page, testClassName1);
-    await waitForApexRunOutputLine(page, testClassName2);
-    await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.verify-run.done.png');
-    await clearOutputChannel(page);
-    if (isContainer) {
-      // Restore panel before next step
+    await test.step('run Apex Test Suite', async () => {
+      // Gate on command registration to avoid racing extension-command registration
+      await verifyCommandExists(page, packageNls.apex_test_suite_run_text, 30_000);
+      await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_run_text);
+      await selectSuiteInQuickPick(page, testSuiteName);
+
+      // The async org run appends nothing to the Apex Testing channel until it completes, so a
+      // channel-content poll would burn the whole test budget on an empty channel while the run is
+      // still healthy (times out on slower ubuntu/windows runners). Gate on the run's progress toast
+      // instead: wait for it to appear (so the gone-check below can't false-pass before the run
+      // started), then wait for it to clear. Mirrors the passing testExplorer tree-item run path.
+      await waitForNotification(page, /SFDX: Run Apex Tests/, { timeout: 60_000 });
+      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+    });
+
+    await test.step('verify test suite execution output', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-    }
-  });
-
-  await test.step('edit suite to remove second test class', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_edit_text);
-    await saveScreenshot(page, 'step.edit-remove-tests.after-command.png');
-    await selectSuiteInQuickPick(page, testSuiteName, { waitForListRowMs: 10_000 });
-    await saveScreenshot(page, 'step.edit-remove-tests.suite-selected.png');
-    // Multi-select: both classes are pre-checked, uncheck second class
-    await selectTestClassInQuickPick(page, testClassName2);
-    await saveScreenshot(page, 'step.edit-remove-tests.done.png');
-  });
-
-  await test.step('verify edit completed', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await waitForOutputChannelText(page, {
-      expectedText: 'Ended SFDX: Edit Apex Test Suite',
-      timeout: 60_000
+      // Backstop; normally immediate because the channel is already populated.
+      await waitForApexRunOutputLine(page, '=== Test Results');
+      await waitForApexRunOutputLine(page, testClassName1);
+      await waitForApexRunOutputLine(page, testClassName2);
+      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+      await verifyNoTestRunInProgress(page);
+      await clearOutputChannel(page);
+      if (isContainer) {
+        // Restore panel before next step
+        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      }
     });
-    await saveScreenshot(page, 'step.verify-edit-remove.png');
-    await clearOutputChannel(page);
+
+    await test.step('edit suite to remove second test class', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_edit_text);
+      await selectSuiteInQuickPick(page, testSuiteName, { waitForListRowMs: 10_000 });
+      // Multi-select: both classes are pre-checked, uncheck second class
+      await selectTestClassInQuickPick(page, testClassName2);
+    });
+
+    await test.step('verify edit completed', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await waitForOutputChannelText(page, {
+        expectedText: 'Ended SFDX: Edit Apex Test Suite',
+        timeout: 60_000
+      });
+      await clearOutputChannel(page);
+    });
+
+    await test.step('verify removed class absent from test explorer tree', async () => {
+      const panel = await openTestExplorerAndDiscover(page);
+      await expandApexTestSuite(panel, testSuiteName);
+      // Suite children are lazy-loaded from the org after expand — poll until testClassName1 appears
+      // AND testClassName2 is gone (both must be true; checking only presence lets the poll pass
+      // while testClassName2 is still present due to eventual-consistency lag in the org).
+      await expect
+        .poll(
+          async () => {
+            const children = await getSuiteChildrenText(panel, testSuiteName);
+            return {
+              hasClass1: children.some(t => t.includes(testClassName1)),
+              hasClass2: children.some(t => t.includes(testClassName2))
+            };
+          },
+          { timeout: 30_000 }
+        )
+        .toEqual({ hasClass1: true, hasClass2: false });
+      const suiteChildren = await getSuiteChildrenText(panel, testSuiteName);
+      expect(suiteChildren.some(t => t.includes(testClassName2))).toBe(false);
+    });
+
+    await test.step('re-run suite and verify removed class does not execute', async () => {
+      await verifyCommandExists(page, packageNls.apex_test_suite_run_text, 30_000);
+      await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_run_text);
+      await selectSuiteInQuickPick(page, testSuiteName);
+
+      await waitForNotification(page, /SFDX: Run Apex Tests/, { timeout: 60_000 });
+      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      // Backstop; normally immediate because the channel is already populated.
+      await waitForApexRunOutputLine(page, '=== Test Results');
+      await waitForApexRunOutputLine(page, testClassName1);
+      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+
+      // Verify removed class does NOT appear in test results (use retry-capable assertion)
+      const outputPanel = page.locator('.output-view .view-lines');
+      await expect(outputPanel).not.toContainText(testClassName2, { timeout: 30_000 });
+      await verifyNoTestRunInProgress(page);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('verify removed class absent from test explorer tree', async () => {
-    const panel = await openTestExplorerAndDiscover(page);
-    await saveScreenshot(page, 'step.verify-remove-tree.after-discover.png');
-    await expandApexTestSuite(panel, testSuiteName);
-    // Suite children are lazy-loaded from the org after expand — poll until testClassName1 appears
-    // AND testClassName2 is gone (both must be true; checking only presence lets the poll pass
-    // while testClassName2 is still present due to eventual-consistency lag in the org).
-    await expect
-      .poll(
-        async () => {
-          const children = await getSuiteChildrenText(panel, testSuiteName);
-          return {
-            hasClass1: children.some(t => t.includes(testClassName1)),
-            hasClass2: children.some(t => t.includes(testClassName2))
-          };
-        },
-        { timeout: 30_000 }
-      )
-      .toEqual({ hasClass1: true, hasClass2: false });
-    const suiteChildren = await getSuiteChildrenText(panel, testSuiteName);
-    expect(suiteChildren.some(t => t.includes(testClassName2))).toBe(false);
-    await saveScreenshot(page, 'step.verify-remove-tree.done.png');
-  });
-
-  await test.step('re-run suite and verify removed class does not execute', async () => {
-    await verifyCommandExists(page, packageNls.apex_test_suite_run_text, 30_000);
-    await executeCommandWithCommandPalette(page, packageNls.apex_test_suite_run_text);
-    await selectSuiteInQuickPick(page, testSuiteName);
-    await saveScreenshot(page, 'step.rerun-suite.suite-selected.png');
-
-    await waitForNotification(page, /SFDX: Run Apex Tests/, { timeout: 60_000 });
-    await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    // Backstop; normally immediate because the channel is already populated.
-    await waitForApexRunOutputLine(page, '=== Test Results');
-    await waitForApexRunOutputLine(page, testClassName1);
-    await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
-
-    // Verify removed class does NOT appear in test results (use retry-capable assertion)
-    const outputPanel = page.locator('.output-view .view-lines');
-    await expect(outputPanel).not.toContainText(testClassName2, { timeout: 30_000 });
-    await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.rerun-suite.done.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });
