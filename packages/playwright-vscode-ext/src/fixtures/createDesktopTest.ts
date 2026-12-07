@@ -229,7 +229,6 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
         const { extensionsDir } = await prepareVsixExtensions({
           repoRoot,
           packageDirs: [
-            'salesforcedx-vscode-project-detection',
             'salesforcedx-vscode-services',
             packageDir,
             ...additionalExtensionDirs
@@ -349,7 +348,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
             // Extension path is the package root (contains package.json and bundled dist/index.js)
             ...(skipCurrentPackage ? [] : [packageRoot]),
             ...additionalExtensionDirs
-              .concat(['salesforcedx-vscode-project-detection', 'salesforcedx-vscode-services'])
+              .concat(['salesforcedx-vscode-services'])
               .map(dir => path.resolve(packageRoot, '..', dir))
           ].map(p => `--extensionDevelopmentPath=${p}`);
           return [

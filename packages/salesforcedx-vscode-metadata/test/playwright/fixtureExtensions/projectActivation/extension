@@ -5,8 +5,6 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 const Effect = require('effect/Effect');
-const PubSub = require('effect/PubSub');
-const Stream = require('effect/Stream');
 const SubscriptionRef = require('effect/SubscriptionRef');
 const os = require('node:os');
 const vscode = require('vscode');
@@ -25,7 +23,6 @@ const activate = async context => {
   const writeState = async (org = {}) => {
     await vscode.workspace.fs.writeFile(stateUri, Buffer.from(JSON.stringify({
       servicesActive: services().isActive,
-      projectDetectionActive: vscode.extensions.getExtension('salesforce.salesforcedx-vscode-project-detection').isActive,
       salesforceHome: os.homedir(),
       usesFileKeychain: process.env.SF_USE_GENERIC_UNIX_KEYCHAIN === 'true',
       ...org
@@ -44,21 +41,7 @@ const activate = async context => {
         const currentOrg = yield* SubscriptionRef.get(ref);
         const { orgId } = currentOrg;
         if (!orgId) throw new Error('Global target org did not resolve to an authenticated connection');
-        // Observe the real org-change handler finishing hydration, invalidation and persistence.
-        const changes = yield* PubSub.subscribe(yield* api.OrgMetadataCatalogChangePubSub);
-        // The provider deduplicates org IDs, so cloning the same org never triggers processing.
-        // Wait for the cleared org before restoring it, ensuring both changes are observed.
-        yield* SubscriptionRef.set(ref, {});
-        yield* Stream.fromSubscription(changes).pipe(
-          Stream.filter(change => change.kind === 'org' && change.orgId === undefined),
-          Stream.runHead
-        );
-        yield* SubscriptionRef.set(ref, currentOrg);
-        yield* Stream.fromSubscription(changes).pipe(
-          Stream.filter(change => change.kind === 'org' && change.orgId === orgId),
-          Stream.runHead
-        );
-        return { targetOrg, orgId, orgProcessed: true };
+        return { targetOrg, orgId, orgResolved: true };
       }).pipe(
         Effect.scoped,
         Effect.provide(api.prebuiltServicesLayer),
@@ -68,8 +51,12 @@ const activate = async context => {
       await writeState(org);
     })
   );
-  // onStartupFinished runs after eager activation; capture without activating any Salesforce consumer.
-  await writeState();
+  // Set Salesforce's isolated HOME before Services can start; its API remains usable outside projects.
+  const api = (await services().activate()).v2.services;
+  const initialOrg = await Effect.runPromise(
+    api.TargetOrgRef.pipe(Effect.flatMap(SubscriptionRef.get), Effect.provide(api.prebuiltServicesLayer))
+  );
+  await writeState({ initialOrg });
 };
 
 module.exports = { activate };

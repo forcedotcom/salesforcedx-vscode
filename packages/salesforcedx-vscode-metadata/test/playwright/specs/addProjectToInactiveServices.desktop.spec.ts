@@ -15,19 +15,19 @@ import {
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
-import { inactiveServicesTest as test, verifyServicesInactive } from '../fixtures/projectActivationFixtures';
+import { nonProjectServicesTest as test, verifyProjectWorkDeferred } from '../fixtures/projectActivationFixtures';
 
 test.skip(!isDesktop(), 'Requires the desktop extension host');
 
-test('adding a manifest activates previously inactive Services without reloading', async ({
+test('adding a manifest starts deferred Services project work without reloading', async ({
   page,
   workspaceDir
 }, testInfo) => {
   await waitForVSCodeWorkbench(page);
   const stopRecording = await startVideoRecording(page, testInfo);
   try {
-    await test.step('verify Services is inactive before any Salesforce command', async () => {
-      await verifyServicesInactive(workspaceDir);
+    await test.step('verify Services defers project work before any Salesforce command', async () => {
+      await verifyProjectWorkDeferred(workspaceDir);
       await verifyCommandDoesNotExist(page, packageNls.project_info_text);
     });
 

@@ -6,11 +6,8 @@
   "engines": {
     "vscode": "^1.129.0"
   },
-  "extensionDependencies": [
-    "salesforce.salesforcedx-vscode-project-detection"
-  ],
   "activationEvents": [
-    "onStartupFinished"
+    "*"
   ],
   "main": "./extension",
   "contributes": {

@@ -210,7 +210,6 @@
         "./packages/salesforcedx-vscode-soql:compile",
         "./packages/salesforcedx-vscode-visualforce:compile",
         "./packages/salesforcedx-vscode-services:compile",
-        "./packages/salesforcedx-vscode-project-detection:compile",
         "./packages/salesforcedx-vscode-metadata:compile",
         "./packages/salesforcedx-vscode-services-types:compile",
         "./packages/salesforcedx-vscode-services-v3-compat:compile",
@@ -250,7 +249,6 @@
         "./packages/salesforcedx-vscode-soql:lint",
         "./packages/salesforcedx-vscode-visualforce:lint",
         "./packages/salesforcedx-vscode-services:lint",
-        "./packages/salesforcedx-vscode-project-detection:lint",
         "./packages/salesforcedx-vscode-services-types:lint",
         "./packages/salesforcedx-vscode-services-v3-compat:lint",
         "./packages/vscode-services-effect-v3:lint",
@@ -567,7 +565,6 @@
         "./packages/salesforcedx-vscode-soql:vscode:bundle",
         "./packages/salesforcedx-vscode-visualforce:vscode:bundle",
         "./packages/salesforcedx-vscode-services:vscode:bundle",
-        "./packages/salesforcedx-vscode-project-detection:vscode:bundle",
         "./packages/salesforcedx-vscode-org:vscode:bundle",
         "./packages/salesforcedx-vscode-org-browser:vscode:bundle",
         "./packages/salesforcedx-vscode-apex-log:vscode:bundle",
@@ -601,7 +598,6 @@
         "./packages/salesforcedx-vscode-soql:vscode:package",
         "./packages/salesforcedx-vscode-org:vscode:package",
         "./packages/salesforcedx-vscode-services:vscode:package",
-        "./packages/salesforcedx-vscode-project-detection:vscode:package",
         "./packages/salesforcedx-vscode-org-browser:vscode:package",
         "./packages/salesforcedx-vscode-metadata:vscode:package"
       ]
@@ -622,7 +618,6 @@
         "./packages/salesforcedx-vscode-soql:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-org:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-services:vscode:package:prerelease",
-        "./packages/salesforcedx-vscode-project-detection:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-org-browser:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-metadata:vscode:package:prerelease"
       ]

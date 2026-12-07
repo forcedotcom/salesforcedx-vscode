@@ -7,7 +7,8 @@
 import * as Layer from 'effect/Layer';
 import { ApexLogServiceLayer } from './core/apexLogService.js';
 import { ApexTestServiceLayer } from './core/apexTestService.js';
-import { connectionWatcherLayers } from './core/connectionLayers.js';
+import { connectionLayers } from './core/connectionLayers.js';
+import { ConnectionWatcherLayer } from './core/connectionWatchers.js';
 import { ExecuteAnonymousServiceLayer } from './core/executeAnonymousService.js';
 import { LightningComponentServiceLayer } from './core/lightningComponentService.js';
 import {
@@ -47,7 +48,7 @@ import { ExtensionsServiceLayer } from './vscode/extensionsService.js';
 import { MediaServiceLayer } from './vscode/mediaService.js';
 import { PromptServiceLayer } from './vscode/prompts/promptService.js';
 
-const connections = connectionWatcherLayers.pipe(Layer.provideMerge(ChannelServiceLayer));
+const connections = connectionLayers.pipe(Layer.provideMerge(ChannelServiceLayer));
 const projects = projectLayers.pipe(Layer.provideMerge(connections));
 const stores = Layer.mergeAll(
   OrgMetadataCatalogStoreLayer,
@@ -80,8 +81,8 @@ const metadataOperations = Layer.mergeAll(
   MetadataDeleteServiceLayer,
   LightningComponentServiceLayer
 ).pipe(Layer.provideMerge(catalogLayers));
-export const catalogProviderLayers = Layer.mergeAll(
-  OrgMetadataDocumentProviderLayer,
+/** Public service implementations; project activation owns their background work separately. */
+export const catalogServiceLayers = Layer.mergeAll(
   ApexLogServiceLayer,
   ApexTestServiceLayer,
   EditorServiceLayer,
@@ -93,3 +94,7 @@ export const catalogProviderLayers = Layer.mergeAll(
   TraceFlagServiceLayer,
   terminalPlatformLayer
 ).pipe(Layer.provideMerge(metadataOperations));
+
+export const catalogProviderLayers = Layer.mergeAll(OrgMetadataDocumentProviderLayer, ConnectionWatcherLayer).pipe(
+  Layer.provideMerge(catalogServiceLayers)
+);

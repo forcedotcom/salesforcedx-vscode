@@ -62,7 +62,6 @@ import { type ExtensionContext } from 'vscode';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import * as Duration from 'effect/Duration';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as PubSub from 'effect/PubSub';
 import * as Schema from 'effect/Schema';
@@ -71,8 +70,8 @@ import * as vscode from 'vscode';
 import { isServicesRuntimeReady } from '../../src/servicesRuntime';
 import {
   ConnectionService,
+  FileChangePubSub,
   OrgId,
-  OrgMetadataCatalogChangePubSub,
   publicServiceKeys,
   TargetOrgRef
 } from '@salesforce/vscode-services/v2';
@@ -377,21 +376,23 @@ describe('Extension', () => {
     } as unknown as ExtensionContext);
 
     try {
-      // Wait for a full org-change notification, including hydration, invalidation and persistence.
-      const change = await Effect.gen(function* () {
-        const subscription = yield* PubSub.subscribe(yield* OrgMetadataCatalogChangePubSub);
+      expect(
+        await Effect.runPromise(
+          TargetOrgRef.pipe(
+            Effect.flatMap(SubscriptionRef.get),
+            Effect.map(org => org.username),
+            Effect.provide(api.v2.services.prebuiltServicesLayer)
+          )
+        )
+      ).toBeUndefined();
+      await Effect.gen(function* () {
         yield* SubscriptionRef.set(yield* TargetOrgRef, {
           orgId: Schema.decodeUnknownSync(OrgId)('00D000000000001'),
           username: 'global-target@example.com'
         });
-        return yield* PubSub.take(subscription);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(api.v2.services.prebuiltServicesLayer),
-        Effect.timeout(Duration.seconds(2)),
-        Effect.runPromise
-      );
-      expect(change).toEqual({ kind: 'org', orgId: '00D000000000001' });
+      }).pipe(Effect.provide(api.v2.services.prebuiltServicesLayer), Effect.runPromise);
+      // Explicit API consumers may resolve an org, but project listeners remain deferred.
+      expect(vscode.workspace.registerTextDocumentContentProvider).not.toHaveBeenCalled();
     } finally {
       await deactivate();
     }
@@ -399,6 +400,39 @@ describe('Extension', () => {
     expect(vscode.workspace.fs.createDirectory).not.toHaveBeenCalled();
     expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
     expect(vscode.commands.executeCommand).toHaveBeenCalledWith('setContext', 'sf:project_opened', false);
+  });
+
+  it('starts deferred project listeners through the existing file publisher when a manifest is added', async () => {
+    vi.mocked(vscode.workspace.fs.stat).mockRejectedValue(vscode.FileSystemError.FileNotFound());
+    const dispose = vi.fn();
+    vi.mocked(vscode.workspace.registerTextDocumentContentProvider).mockReturnValue({ dispose });
+    const api = await activate({
+      subscriptions: [],
+      extension: { packageJSON: { name: 'test-extension', version: '1.0.0', enableO11y: 'false' } },
+      globalState: { get: () => undefined, update: async () => undefined }
+    } as unknown as ExtensionContext);
+    try {
+      expect(vscode.workspace.registerTextDocumentContentProvider).not.toHaveBeenCalled();
+      vi.mocked(vscode.workspace.fs.stat).mockResolvedValue({
+        type: vscode.FileType.File,
+        ctime: 0,
+        mtime: 0,
+        size: 2
+      });
+      await Effect.runPromise(
+        FileChangePubSub.pipe(
+          Effect.flatMap(events =>
+            PubSub.publish(events, { type: 'create' as const, uri: URI.file('/mock/workspace/sfdx-project.json') })
+          ),
+          Effect.provide(api.v2.services.prebuiltServicesLayer)
+        )
+      );
+      await vi.waitFor(() => expect(vscode.workspace.registerTextDocumentContentProvider).toHaveBeenCalledTimes(1));
+      expect(dispose).not.toHaveBeenCalled();
+    } finally {
+      await deactivate();
+    }
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   it('cleans up the V4 owner and allows activation to retry after startup fails', async () => {

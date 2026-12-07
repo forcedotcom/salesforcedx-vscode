@@ -13,14 +13,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 
-export const inactiveServicesTest = createDesktopTest({
+export const nonProjectServicesTest = createDesktopTest({
   fixturesDir: __dirname,
   emptyWorkspace: true,
   recordVideo: false,
   testExtensionPaths: ['test/playwright/fixtureExtensions/projectActivation']
 });
 
-export const globalTargetOrgTest = inactiveServicesTest.extend<{
+export const globalTargetOrgTest = nonProjectServicesTest.extend<{
   globalOrg: Awaited<ReturnType<typeof createMinimalOrg>>;
 }>({
   globalOrg: async ({}, use) => {
@@ -71,11 +71,11 @@ export const globalTargetOrgTest = inactiveServicesTest.extend<{
   }
 });
 
-export const verifyServicesInactive = async (workspaceDir: string): Promise<void> => {
+export const verifyProjectWorkDeferred = async (workspaceDir: string): Promise<void> => {
   await expect(async () => {
     expect(JSON.parse(await fs.readFile(path.join(workspaceDir, '.activation-state.json'), 'utf8'))).toMatchObject({
-      servicesActive: false,
-      projectDetectionActive: true
+      servicesActive: true,
+      initialOrg: expect.not.objectContaining({ username: expect.any(String) })
     });
-  }, 'Services stays inactive after startup in a folder without a project manifest').toPass({ timeout: 30_000 });
+  }, 'Services exposes its API without eagerly resolving an org outside a project').toPass({ timeout: 30_000 });
 };

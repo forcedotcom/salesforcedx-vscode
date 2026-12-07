@@ -1484,12 +1484,6 @@ importers:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-services
 
-  packages/salesforcedx-vscode-project-detection:
-    dependencies:
-      vscode-uri:
-        specifier: ^3.1.0
-        version: 3.2.0
-
   packages/salesforcedx-vscode-services:
     dependencies:
       '@azure/monitor-opentelemetry-exporter':

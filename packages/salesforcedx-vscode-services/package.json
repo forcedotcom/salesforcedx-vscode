@@ -27,9 +27,6 @@
   "categories": [
     "Other"
   ],
-  "extensionDependencies": [
-    "salesforce.salesforcedx-vscode-project-detection"
-  ],
   "dependencies": {
     "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.43",
     "@effect/opentelemetry": "^4.1.4",
@@ -142,8 +139,7 @@
       },
       "command": "node esbuild.config.mjs",
       "dependencies": [
-        "compile",
-        "../salesforcedx-vscode-project-detection:vscode:bundle"
+        "compile"
       ],
       "files": [
         "esbuild.config.mjs",
@@ -161,8 +157,7 @@
     "vscode:bundle:local": {
       "command": "node esbuild.config.mjs",
       "dependencies": [
-        "compile",
-        "../salesforcedx-vscode-project-detection:vscode:bundle"
+        "compile"
       ],
       "env": {
         "ESBUILD_WEB_LOCAL": "1",
@@ -237,8 +232,7 @@
     "vscode:package": {
       "command": "vsce package --allow-package-all-secrets --no-dependencies",
       "dependencies": [
-        "vscode:bundle",
-        "../salesforcedx-vscode-project-detection:vscode:package"
+        "vscode:bundle"
       ],
       "files": [
         "package.json",
@@ -339,8 +333,7 @@
     "vscode:package:prerelease": {
       "command": "vsce package --allow-package-all-secrets --no-dependencies --pre-release",
       "dependencies": [
-        "vscode:bundle",
-        "../salesforcedx-vscode-project-detection:vscode:package:prerelease"
+        "vscode:bundle"
       ],
       "files": [
         "package.json",
@@ -368,6 +361,7 @@
     }
   },
   "activationEvents": [
+    "onStartupFinished",
     "workspaceContains:sfdx-project.json",
     "onFileSystem:memfs"
   ],

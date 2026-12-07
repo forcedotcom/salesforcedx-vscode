@@ -18,7 +18,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import testNls from '../fixtureExtensions/projectActivation/package.nls.json';
-import { globalTargetOrgTest as test, verifyServicesInactive } from '../fixtures/projectActivationFixtures';
+import { globalTargetOrgTest as test, verifyProjectWorkDeferred } from '../fixtures/projectActivationFixtures';
 
 test.skip(!isDesktop(), 'Requires the desktop extension host');
 
@@ -33,8 +33,8 @@ test('a non-SFDX folder with a global target org never receives metadata catalog
   await waitForVSCodeWorkbench(page);
   const stopRecording = await startVideoRecording(page, testInfo);
   try {
-    await test.step('verify the global target org does not activate Services on startup', async () => {
-      await verifyServicesInactive(workspaceDir);
+    await test.step('verify Services does not eagerly resolve the global target org', async () => {
+      await verifyProjectWorkDeferred(workspaceDir);
       expect(
         await electronApp.app.evaluate(({ app }) => app.getPath('home')),
         'Electron keeps the real home and macOS keychain'
@@ -55,7 +55,7 @@ test('a non-SFDX folder with a global target org never receives metadata catalog
       ).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
-    await test.step('activate the template consumer and wait for real global-org processing', async () => {
+    await test.step('activate the template consumer and explicitly resolve the global org', async () => {
       await executeCommandWithCommandPalette(page, packageNls.project_generate_text);
       await expect(
         page.locator(QUICK_INPUT_WIDGET).getByRole('option', { name: /Standard/ }),
@@ -66,11 +66,11 @@ test('a non-SFDX folder with a global target org never receives metadata catalog
       await expect(async () => {
         expect(JSON.parse(await fs.readFile(path.join(workspaceDir, '.activation-state.json'), 'utf8'))).toMatchObject({
           servicesActive: true,
-          orgProcessed: true,
+          orgResolved: true,
           orgId: globalOrg.sessionContext.orgId,
           targetOrg: globalOrg.sessionContext.username
         });
-      }, 'Services resolved the authenticated global target org and completed catalog persistence processing').toPass({
+      }, 'The public API can resolve the authenticated global org without project initialization').toPass({
         timeout: 60_000
       });
     });

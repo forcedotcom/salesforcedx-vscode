@@ -42,7 +42,6 @@
         "--disable-extension=salesforce.salesforcedx-vscode-metadata",
         "--disable-extension=salesforce.salesforcedx-vscode-org",
         "--disable-extension=salesforce.salesforcedx-vscode-org-browser",
-        "--disable-extension=salesforce.salesforcedx-vscode-project-detection",
         "--disable-extension=salesforce.salesforcedx-vscode-services",
         "--disable-extension=salesforce.salesforcedx-vscode-soql",
         "--disable-extension=salesforce.salesforcedx-vscode-visualforce"
