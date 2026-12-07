@@ -39,7 +39,6 @@ import {
   MINIMAL_ORG_ALIAS,
   NON_TRACKING_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOrgInPicker,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -67,7 +66,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('org extension (Code Builder): org picker surfaces the boot org AND the extra multi-org (nonTrackingTestOrg)', async ({
-  page
+  page,
+  recordFlow
 }) => {
   // Switching the default org + restoring it are quick config writes; the generous budget only covers
   // slow container startup / async status-bar refresh, not org creation (there is none here).
@@ -92,7 +92,6 @@ test('org extension (Code Builder): org picker surfaces the boot org AND the ext
     // The containerTest fixture already awaited workbench readiness before handing over `page`.
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'orgPicker.container.01-ready.png');
   });
 
   // Gate on an always-present activation command so we don't get a false negative on slow startup.
@@ -104,24 +103,24 @@ test('org extension (Code Builder): org picker surfaces the boot org AND the ext
   // the switch (the picker is then closed defensively below either way).
   let switchedToExtra = false;
   try {
-    await test.step('org picker lists BOTH the boot org and nonTrackingTestOrg (core capability proof)', async () => {
-      // The boot org is the default, so the status bar shows its username (not "No Default Org Set").
-      await expectOrgPickerStatusBar(page, bootOrgLabel);
-      await clickOrgPickerStatusBar(page, bootOrgLabel);
-      // Both orgs must be listed in the same freshly-opened picker. The extra-org row is THE proof that
-      // an org authed after boot (pre-restart) surfaces without a window reload.
-      await expectOrgPickerListsOrg(page, bootOrgLabel);
-      await expectOrgPickerListsOrg(page, NON_TRACKING_ORG_ALIAS);
-      await saveScreenshot(page, 'orgPicker.container.02-both-orgs-listed.png');
-    });
+    await recordFlow('switch-default-org', async () => {
+      await test.step('org picker lists BOTH the boot org and nonTrackingTestOrg (core capability proof)', async () => {
+        // The boot org is the default, so the status bar shows its username (not "No Default Org Set").
+        await expectOrgPickerStatusBar(page, bootOrgLabel);
+        await clickOrgPickerStatusBar(page, bootOrgLabel);
+        // Both orgs must be listed in the same freshly-opened picker. The extra-org row is THE proof that
+        // an org authed after boot (pre-restart) surfaces without a window reload.
+        await expectOrgPickerListsOrg(page, bootOrgLabel);
+        await expectOrgPickerListsOrg(page, NON_TRACKING_ORG_ALIAS);
+      });
 
-    await test.step('switch default org to nonTrackingTestOrg and assert it took', async () => {
-      // Picker is still open from the step above; select the extra org row to set it as the default.
-      await selectOrgInPicker(page, NON_TRACKING_ORG_ALIAS);
-      switchedToExtra = true;
-      // The TargetOrgRef watcher refreshes the status bar after the config write — no reload needed.
-      await expectOrgPickerStatusBar(page, NON_TRACKING_ORG_ALIAS);
-      await saveScreenshot(page, 'orgPicker.container.03-switched-to-extra.png');
+      await test.step('switch default org to nonTrackingTestOrg and assert it took', async () => {
+        // Picker is still open from the step above; select the extra org row to set it as the default.
+        await selectOrgInPicker(page, NON_TRACKING_ORG_ALIAS);
+        switchedToExtra = true;
+        // The TargetOrgRef watcher refreshes the status bar after the config write — no reload needed.
+        await expectOrgPickerStatusBar(page, NON_TRACKING_ORG_ALIAS);
+      });
     });
   } finally {
     // REQUIRED save/restore: this shared serial session must not be left with nonTrackingTestOrg as the
@@ -133,7 +132,6 @@ test('org extension (Code Builder): org picker surfaces the boot org AND the ext
         await clickOrgPickerStatusBar(page, NON_TRACKING_ORG_ALIAS);
         await selectOrgInPicker(page, bootOrgLabel);
         await expectOrgPickerStatusBar(page, bootOrgLabel);
-        await saveScreenshot(page, 'orgPicker.container.04-restored-boot-org.png');
       });
     }
   }

@@ -52,7 +52,7 @@ const DEFAULT_LOGOUT_ORG_ALIAS = 'logoutDefaultThrowawayOrg';
 // The fixture sets a SCRATCH org (MINIMAL_ORG_ALIAS) as default, satisfying sf:project_opened +
 // sf:has_target_org + sf:default_org_deletable. The delete confirm modal is cancelled so the fixture
 // org is never deleted; only the throwaway org is actually logged out.
-test('org pickers: display, delete, logout pick + confirm + cancel flows', async ({ page }) => {
+test('org pickers: display, delete, logout pick + confirm + cancel flows', async ({ page, recordFlow }) => {
   test.setTimeout(180_000);
 
   await test.step('setup scratch default org + throwaway logout orgs', async () => {
@@ -73,112 +73,114 @@ test('org pickers: display, delete, logout pick + confirm + cancel flows', async
     await verifyCommandExists(page, packageNls.org_login_web_authorize_org_text, 60_000);
   });
 
-  await test.step('DISPLAY: selectOrgForDisplay lists the org, pick it, assert output table', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_display_username_text);
-    // selectOrgForDisplay (single-pick) lists the seeded scratch org.
-    await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
-    await selectOrgInPicker(page, MINIMAL_ORG_ALIAS);
-    // orgDisplay shells out to `sf org display --target-org <picked> --json` and renders a table
-    // containing the org's Username row to the output channel.
-    await selectOutputChannel(page, ORG_OUTPUT_CHANNEL);
-    await waitForOutputChannelText(page, { expectedText: 'Username', timeout: 60_000 });
-  });
+  await recordFlow('display-delete-logout', async () => {
+    await test.step('DISPLAY: selectOrgForDisplay lists the org, pick it, assert output table', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_display_username_text);
+      // selectOrgForDisplay (single-pick) lists the seeded scratch org.
+      await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
+      await selectOrgInPicker(page, MINIMAL_ORG_ALIAS);
+      // orgDisplay shells out to `sf org display --target-org <picked> --json` and renders a table
+      // containing the org's Username row to the output channel.
+      await selectOutputChannel(page, ORG_OUTPUT_CHANNEL);
+      await waitForOutputChannelText(page, { expectedText: 'Username', timeout: 60_000 });
+    });
 
-  await test.step('DISPLAY cancel: Esc on the picker maps to CANCEL (no error toast)', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_display_username_text);
-    await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
-    await page.keyboard.press('Escape');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-    await expectNoErrorNotification(page);
-  });
+    await test.step('DISPLAY cancel: Esc on the picker maps to CANCEL (no error toast)', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_display_username_text);
+      await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
+      await page.keyboard.press('Escape');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+      await expectNoErrorNotification(page);
+    });
 
-  await test.step('DELETE: selectDeletableOrg multi-pick lists the scratch org, then cancel confirm', async () => {
-    // sf.org.delete.username routes to orgDeleteUsernameCommand (index.ts), which yields the selectDeletableOrg `gather`.
-    await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
-    await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
-    // Toggle the scratch org row (canPickMany), then accept to reach the confirm modal.
-    await toggleMultiPickRow(page, MINIMAL_ORG_ALIAS);
-    await page.keyboard.press('Enter');
-    // Cancel the confirm modal so the fixture org is NOT deleted; this maps to CANCEL.
-    await page.keyboard.press('Escape');
-    await expectNoErrorNotification(page);
-  });
+    await test.step('DELETE: selectDeletableOrg multi-pick lists the scratch org, then cancel confirm', async () => {
+      // sf.org.delete.username routes to orgDeleteUsernameCommand (index.ts), which yields the selectDeletableOrg `gather`.
+      await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
+      await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
+      // Toggle the scratch org row (canPickMany), then accept to reach the confirm modal.
+      await toggleMultiPickRow(page, MINIMAL_ORG_ALIAS);
+      await page.keyboard.press('Enter');
+      // Cancel the confirm modal so the fixture org is NOT deleted; this maps to CANCEL.
+      await page.keyboard.press('Escape');
+      await expectNoErrorNotification(page);
+    });
 
-  await test.step('DELETE cancel: multi-pick pick-nothing + Enter ([] empty-array) maps to CANCEL', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
-    await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
-    // Accept with nothing selected -> [] -> Phase 2 empty-array guard -> CANCEL (no confirm modal).
-    await page.keyboard.press('Enter');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-    await expectNoErrorNotification(page);
-  });
+    await test.step('DELETE cancel: multi-pick pick-nothing + Enter ([] empty-array) maps to CANCEL', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
+      await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
+      // Accept with nothing selected -> [] -> Phase 2 empty-array guard -> CANCEL (no confirm modal).
+      await page.keyboard.press('Enter');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+      await expectNoErrorNotification(page);
+    });
 
-  await test.step('LOGOUT: orgLogoutAllCommand multi-pick lists the org, then cancel confirm', async () => {
-    // sf.org.logout.all routes to orgLogoutAllCommand (index.ts), whose inline multi-pick lists the org.
-    await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
-    await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
-    await toggleMultiPickRow(page, MINIMAL_ORG_ALIAS);
-    await page.keyboard.press('Enter');
-    // Cancel the confirm modal so the fixture org is NOT logged out; this maps to CANCEL.
-    await page.keyboard.press('Escape');
-    await expectNoErrorNotification(page);
-  });
+    await test.step('LOGOUT: orgLogoutAllCommand multi-pick lists the org, then cancel confirm', async () => {
+      // sf.org.logout.all routes to orgLogoutAllCommand (index.ts), whose inline multi-pick lists the org.
+      await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
+      await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
+      await toggleMultiPickRow(page, MINIMAL_ORG_ALIAS);
+      await page.keyboard.press('Enter');
+      // Cancel the confirm modal so the fixture org is NOT logged out; this maps to CANCEL.
+      await page.keyboard.press('Escape');
+      await expectNoErrorNotification(page);
+    });
 
-  await test.step('LOGOUT cancel: Esc on the picker maps to CANCEL', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
-    await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
-    await page.keyboard.press('Escape');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-    await expectNoErrorNotification(page);
-  });
+    await test.step('LOGOUT cancel: Esc on the picker maps to CANCEL', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
+      await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
+      await page.keyboard.press('Escape');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+      await expectNoErrorNotification(page);
+    });
 
-  // Real logout against the dedicated THROWAWAY org (never MINIMAL_ORG_ALIAS). Confirm the modal
-  // (do NOT Escape) so sf org logout actually runs, then assert removal durably via the CLI.
-  await test.step('LOGOUT real: confirm removes auth for the throwaway org', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
-    await expectOrgPickerListsOrg(page, THROWAWAY_ORG_ALIAS);
-    await toggleMultiPickRow(page, THROWAWAY_ORG_ALIAS);
-    await page.keyboard.press('Enter');
-    // CONFIRM (not cancel): click the modal's confirm button so the logout proceeds.
-    await clickModalDialogButton(page, 'Logout', 10_000);
-    await expectNoErrorNotification(page);
+    // Real logout against the dedicated THROWAWAY org (never MINIMAL_ORG_ALIAS). Confirm the modal
+    // (do NOT Escape) so sf org logout actually runs, then assert removal durably via the CLI.
+    await test.step('LOGOUT real: confirm removes auth for the throwaway org', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
+      await expectOrgPickerListsOrg(page, THROWAWAY_ORG_ALIAS);
+      await toggleMultiPickRow(page, THROWAWAY_ORG_ALIAS);
+      await page.keyboard.press('Enter');
+      // CONFIRM (not cancel): click the modal's confirm button so the logout proceeds.
+      await clickModalDialogButton(page, 'Logout', 10_000);
+      await expectNoErrorNotification(page);
 
-    // Primary durable signal: poll the CLI until the throwaway org is no longer authorized.
-    await expectOrgLoggedOut(THROWAWAY_ORG_ALIAS);
-  });
+      // Primary durable signal: poll the CLI until the throwaway org is no longer authorized.
+      await expectOrgLoggedOut(THROWAWAY_ORG_ALIAS);
+    });
 
-  // Secondary UI signal: the logout picker no longer lists the throwaway org.
-  await test.step('LOGOUT real: picker no longer lists the throwaway org', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
-    // MINIMAL_ORG_ALIAS is still authed, so the picker opens and lists it; the throwaway is gone.
-    await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
-    await expect(
-      activeQuickInputWidget(page).locator(QUICK_INPUT_LIST_ROW).filter({ hasText: THROWAWAY_ORG_ALIAS }),
-      `logged-out org "${THROWAWAY_ORG_ALIAS}" should no longer be listed`
-    ).toHaveCount(0, { timeout: 15_000 });
-    await page.keyboard.press('Escape');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-  });
+    // Secondary UI signal: the logout picker no longer lists the throwaway org.
+    await test.step('LOGOUT real: picker no longer lists the throwaway org', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
+      // MINIMAL_ORG_ALIAS is still authed, so the picker opens and lists it; the throwaway is gone.
+      await expectOrgPickerListsOrg(page, MINIMAL_ORG_ALIAS);
+      await expect(
+        activeQuickInputWidget(page).locator(QUICK_INPUT_LIST_ROW).filter({ hasText: THROWAWAY_ORG_ALIAS }),
+        `logged-out org "${THROWAWAY_ORG_ALIAS}" should no longer be listed`
+      ).toHaveCount(0, { timeout: 15_000 });
+      await page.keyboard.press('Escape');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+    });
 
-  // Real logout of the CURRENT DEFAULT org via sf.org.logout.default (W-23069609). Set the dedicated
-  // second throwaway AS the default first (so CLI logout unsets the current default — the path that
-  // must clear the in-process ref), confirm the scratch modal, then assert removal durably via the CLI.
-  // Sequenced last: it leaves the workspace with no default org. MINIMAL_ORG_ALIAS stays authed.
-  await test.step('LOGOUT DEFAULT real: confirm removes auth for the default org', async () => {
-    // Switch default from the fixture's MINIMAL org to the throwaway via the picker.
-    await clickOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS);
-    await expectOrgPickerListsOrg(page, DEFAULT_LOGOUT_ORG_ALIAS);
-    await selectOrgInPicker(page, DEFAULT_LOGOUT_ORG_ALIAS);
-    await expectOrgPickerStatusBar(page, DEFAULT_LOGOUT_ORG_ALIAS);
+    // Real logout of the CURRENT DEFAULT org via sf.org.logout.default (W-23069609). Set the dedicated
+    // second throwaway AS the default first (so CLI logout unsets the current default — the path that
+    // must clear the in-process ref), confirm the scratch modal, then assert removal durably via the CLI.
+    // Sequenced last: it leaves the workspace with no default org. MINIMAL_ORG_ALIAS stays authed.
+    await test.step('LOGOUT DEFAULT real: confirm removes auth for the default org', async () => {
+      // Switch default from the fixture's MINIMAL org to the throwaway via the picker.
+      await clickOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS);
+      await expectOrgPickerListsOrg(page, DEFAULT_LOGOUT_ORG_ALIAS);
+      await selectOrgInPicker(page, DEFAULT_LOGOUT_ORG_ALIAS);
+      await expectOrgPickerStatusBar(page, DEFAULT_LOGOUT_ORG_ALIAS);
 
-    await executeCommandWithCommandPalette(page, packageNls.org_logout_default_text);
-    // Throwaway is a scratch org -> confirm the scratch modal (do NOT Escape) so removeAuth runs.
-    await clickModalDialogButton(page, 'Logout', 10_000);
-    await expectNoErrorNotification(page);
+      await executeCommandWithCommandPalette(page, packageNls.org_logout_default_text);
+      // Throwaway is a scratch org -> confirm the scratch modal (do NOT Escape) so removeAuth runs.
+      await clickModalDialogButton(page, 'Logout', 10_000);
+      await expectNoErrorNotification(page);
 
-    // Durable signal: poll the CLI until the default org is no longer authorized.
-    await expectOrgLoggedOut(DEFAULT_LOGOUT_ORG_ALIAS);
-    await expectOrgPickerStatusBar(page, 'No Default Org Set');
+      // Durable signal: poll the CLI until the default org is no longer authorized.
+      await expectOrgLoggedOut(DEFAULT_LOGOUT_ORG_ALIAS);
+      await expectOrgPickerStatusBar(page, 'No Default Org Set');
+    });
   });
 });
 
