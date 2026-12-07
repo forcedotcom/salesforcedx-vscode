@@ -5,7 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
-import { toO11yEvent } from '../../../src/observability/o11ySpanExporter';
+import {
+  DEFAULT_PFT_EVENT_NAME,
+  PFT_EVENT_NAME_ATTR,
+  toO11yEvent,
+  toPftEvent
+} from '../../../src/observability/o11ySpanExporter';
 import { getSpanCreationIdentity, SpanTransformProcessor } from '../../../src/observability/spanTransformProcessor';
 import {
   LEGACY_TELEMETRY_SOURCE_ATTR,
@@ -58,6 +63,38 @@ describe('O11ySpanExporter attribution', () => {
     } as unknown as ReadableSpan;
     const event = toO11yEvent(legacy, {});
     expect(event.measurements).toEqual({ executionTime: 50, customMetric: 42, duration: 50 });
+  });
+
+  describe('toPftEvent', () => {
+    const spanWith = (attributes: Record<string, unknown>) => ({ attributes }) as unknown as ReadableSpan;
+    const identity = { orgId: '00Dorg', devHubOrgId: '00Dhub' };
+    const toEvent = toPftEvent('aJC123');
+
+    it('defaults eventName to vscodeExtension.executed', () => {
+      expect(toEvent(spanWith({ command: 'ext.doThing' }), identity, 'ext')).toEqual({
+        eventName: DEFAULT_PFT_EVENT_NAME,
+        productFeatureId: 'aJC123',
+        contextName: 'orgId::devhubId',
+        contextValue: '00Dorg::00Dhub',
+        componentId: 'ext.ext.doThing'
+      });
+    });
+
+    it('uses the pftEventName attribute as eventName and keeps componentId unchanged', () => {
+      expect(
+        toEvent(spanWith({ command: 'ext.publish', [PFT_EVENT_NAME_ATTR]: ' publishModel ' }), identity, 'ext')
+      ).toMatchObject({ eventName: 'publishModel', componentId: 'ext.ext.publish' });
+    });
+
+    it.each([[''], ['   '], [42]])('falls back to the default for invalid pftEventName %j', value => {
+      expect(
+        toEvent(spanWith({ command: 'ext.publish', [PFT_EVENT_NAME_ATTR]: value }), identity, 'ext')?.eventName
+      ).toBe(DEFAULT_PFT_EVENT_NAME);
+    });
+
+    it('returns undefined for non-command spans', () => {
+      expect(toEvent(spanWith({ [PFT_EVENT_NAME_ATTR]: 'publishModel' }), identity, 'ext')).toBeUndefined();
+    });
   });
 
   it('emits duration-only measurements for non-legacy spans', () => {

@@ -56,6 +56,21 @@ If you need events to go to a Product Feature Taxonomy Id other than VSCode Exte
 
 IDs must start with `aJC` (see `packages/salesforcedx-vscode-core/src/telemetry/schema.ts`).
 
+### Custom PFT event name (opt-in)
+
+By default command spans emit `eventName: 'vscodeExtension.executed'` with action in `componentId` (`${extname}.${command}`). PDP dashboards group by `eventName`, so set `pftEventName` attribute on root span for per-action rows:
+
+- New services extension: inside `registerCommandWithRuntime` handler, before `withSpan`/`Effect.fn`: `yield* Effect.annotateCurrentSpan('pftEventName', 'publishModel')`
+- Old telemetry: add `pftEventName: 'publishModel'` to `sendCommandEvent` properties
+
+Missing/blank falls back to default. `componentId` unchanged, so existing Huron/Superset queries work. Implementation: `toPftEvent` in [o11ySpanExporter.ts](../packages/salesforcedx-vscode-services/src/observability/o11ySpanExporter.ts).
+
+Verify locally: `npm run spans:server -w salesforcedx-vscode-services`, launch extension (F5), run command. Dev/test diverts O11y to `~/.sf/vscode-o11y/`; view PFT events:
+
+```sh
+cat ~/.sf/vscode-o11y/*.jsonl | jq -c 'select(.schema=="pdp") | {eventName, componentId}'
+```
+
 ### Using old telemetry
 
 If using the old TelemetryService stuff from core extension, you'll get events for CommandExecution. From an extension outside this repo (with `extensionDependency` on `salesforce.salesforcedx-vscode-core`):
