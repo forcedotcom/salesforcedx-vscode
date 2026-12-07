@@ -636,6 +636,9 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       AllRowsChanged: Effect.fn('VscodeSoqlBuilderService.dispatchAllRowsChanged')(action =>
         modifyQuery(({ query }) => ({ ...query, allRows: action.allRows }))
       ),
+      ToolingApiChanged: Effect.fn('VscodeSoqlBuilderService.dispatchToolingApiChanged')(action =>
+        modifyQuery(({ query }) => ({ ...query, useToolingApi: action.useToolingApi }))
+      ),
       FullQueryTextApplied: Effect.fn('VscodeSoqlBuilderService.dispatchFullQueryTextApplied')(function* (action) {
         const current = yield* SubscriptionRef.get(state);
         const query = yield* tryQueryOperation(() =>
@@ -658,14 +661,20 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         trySendMessage(() => messageService.sendMessage({ type: MessageType.SET_DEFAULT_ORG }))
       ),
       RunQueryRequested: Effect.fn('VscodeSoqlBuilderService.dispatchRunQueryRequested')(function* () {
-        if ((yield* SubscriptionRef.get(state)).isQueryRunning) return;
-        yield* SubscriptionRef.update(state, current => ({ ...current, isQueryRunning: true }));
-        yield* trySendMessage(() => messageService.sendMessage({ type: MessageType.RUN_SOQL_QUERY }));
+        const current = yield* SubscriptionRef.get(state);
+        if (current.isQueryRunning) return;
+        yield* SubscriptionRef.update(state, nextState => ({ ...nextState, isQueryRunning: true }));
+        yield* trySendMessage(() =>
+          messageService.sendMessage({ payload: current.query.useToolingApi, type: MessageType.RUN_SOQL_QUERY })
+        );
       }),
       QueryPlanRequested: Effect.fn('VscodeSoqlBuilderService.dispatchQueryPlanRequested')(function* () {
-        if ((yield* SubscriptionRef.get(state)).isQueryPlanRunning) return;
-        yield* SubscriptionRef.update(state, current => ({ ...current, isQueryPlanRunning: true }));
-        yield* trySendMessage(() => messageService.sendMessage({ type: MessageType.GET_QUERY_PLAN }));
+        const current = yield* SubscriptionRef.get(state);
+        if (current.isQueryPlanRunning) return;
+        yield* SubscriptionRef.update(state, nextState => ({ ...nextState, isQueryPlanRunning: true }));
+        yield* trySendMessage(() =>
+          messageService.sendMessage({ payload: current.query.useToolingApi, type: MessageType.GET_QUERY_PLAN })
+        );
       })
     })
   );

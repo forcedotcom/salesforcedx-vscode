@@ -221,6 +221,7 @@ export const soqlLimitFromInput = (input: string): SoqlLimit => {
 const SoqlBuilderQuerySchema = Schema.Struct({
   headerComments: Schema.optional(Schema.String),
   allRows: Schema.Boolean,
+  useToolingApi: Schema.Boolean,
   fields: Schema.Array(NonEmptyTrimmedString),
   limit: SoqlLimitSchema,
   orderBy: Schema.Array(SoqlOrderBySchema),
@@ -322,6 +323,9 @@ export const SoqlBuilderActionSchema = Schema.Union([
   Schema.TaggedStruct('AllRowsChanged', {
     allRows: Schema.Boolean
   }),
+  Schema.TaggedStruct('ToolingApiChanged', {
+    useToolingApi: Schema.Boolean
+  }),
   Schema.TaggedStruct('NotificationsDismissed', {}),
   Schema.TaggedStruct('SetDefaultOrgRequested', {}),
   Schema.TaggedStruct('RunQueryRequested', {}),
@@ -375,6 +379,7 @@ export const decodeSoqlBuilderMetadata = (input: unknown) =>
 
 export const createInitialSoqlBuilderQuery = (): SoqlBuilderQuery => ({
   allRows: false,
+  useToolingApi: false,
   fields: [],
   limit: { _tag: 'Empty' },
   orderBy: [],

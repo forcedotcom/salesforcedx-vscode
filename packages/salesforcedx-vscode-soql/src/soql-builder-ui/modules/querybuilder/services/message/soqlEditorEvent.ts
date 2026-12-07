@@ -36,11 +36,11 @@ const UiActivatedEventSchema = eventWithoutPayload(MessageType.UI_ACTIVATED);
 const SObjectsRequestEventSchema = Schema.Struct({
   type: Schema.Literal(MessageType.SOBJECTS_REQUEST)
 });
-const RunSoqlQueryEventSchema = eventWithoutPayload(MessageType.RUN_SOQL_QUERY);
+const RunSoqlQueryEventSchema = Schema.Struct({ type: Schema.Literal(MessageType.RUN_SOQL_QUERY), payload: Schema.Boolean });
 const RunSoqlQueryDoneEventSchema = eventWithoutPayload(MessageType.RUN_SOQL_QUERY_DONE);
 const ConnectionChangedEventSchema = eventWithoutPayload(MessageType.CONNECTION_CHANGED);
 const NoDefaultOrgEventSchema = eventWithoutPayload(MessageType.NO_DEFAULT_ORG);
-const GetQueryPlanEventSchema = eventWithoutPayload(MessageType.GET_QUERY_PLAN);
+const GetQueryPlanEventSchema = Schema.Struct({ type: Schema.Literal(MessageType.GET_QUERY_PLAN), payload: Schema.Boolean });
 const GetQueryPlanDoneEventSchema = eventWithoutPayload(MessageType.GET_QUERY_PLAN_DONE);
 const SetDefaultOrgEventSchema = eventWithoutPayload(MessageType.SET_DEFAULT_ORG);
 const UiSoqlChangedEventSchema = Schema.Struct({

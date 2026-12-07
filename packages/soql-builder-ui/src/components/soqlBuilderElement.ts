@@ -59,6 +59,7 @@ export type SoqlBuilderLabels = {
   readonly syntaxErrorTitle: string;
   readonly unsupportedQueryEditInfo: string;
   readonly unsupportedQueryRunInfo: string;
+  readonly toolingApi: string;
   readonly unsupportedQueryTitle: string;
   readonly value: string;
 };
@@ -313,6 +314,9 @@ export class SoqlBuilderElement extends LitElement {
       <vscode-checkbox name="allRows" .checked=${state.query.allRows} @change=${this.changeAllRows}
         >${this.labels.allRows}</vscode-checkbox
       >
+      <vscode-checkbox name="toolingApi" .checked=${state.query.useToolingApi} @change=${this.changeToolingApi}
+        >${this.labels.toolingApi}</vscode-checkbox
+      >
       ${state.isQueryRunning
         ? html`<span class="action-progress" role="status"
             ><vscode-progress-ring aria-hidden="true"></vscode-progress-ring>${this.labels.runQueryRunning}</span
@@ -340,6 +344,13 @@ export class SoqlBuilderElement extends LitElement {
     const checkbox = event.currentTarget;
     if (checkbox !== null && 'checked' in checkbox && typeof checkbox.checked === 'boolean') {
       this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'AllRowsChanged', allRows: checkbox.checked }));
+    }
+  };
+
+  private readonly changeToolingApi = (event: Event): void => {
+    const checkbox = event.currentTarget;
+    if (checkbox !== null && 'checked' in checkbox && typeof checkbox.checked === 'boolean') {
+      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ToolingApiChanged', useToolingApi: checkbox.checked }));
     }
   };
 

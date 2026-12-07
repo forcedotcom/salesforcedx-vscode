@@ -63,6 +63,7 @@ app.labels = {
   source: messages.label_soql_source,
   syntaxErrorEditInfo: messages.label_syntax_error_edit_info,
   syntaxErrorTitle: messages.label_syntax_error_title,
+  toolingApi: messages.label_use_tooling_api,
   unsupportedQueryEditInfo: messages.label_unsupported_query_edit_info,
   unsupportedQueryRunInfo: messages.label_unsupported_query_run_info,
   unsupportedQueryTitle: messages.label_unsupported_query_title,

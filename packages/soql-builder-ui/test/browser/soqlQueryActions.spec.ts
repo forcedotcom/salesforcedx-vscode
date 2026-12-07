@@ -32,6 +32,26 @@ test('dispatches query actions once and reflects their independent progress stat
   await expect(queryPlanButton(page)).toHaveAttribute('disabled', '');
 });
 
+test('uses the selected Tooling API mode for query actions', async ({ page }) => {
+  await mountBuilder(page, { query: { fields: ['Id'], sObject: 'Account' } });
+
+  const toolingApi = page.locator('vscode-checkbox[name="toolingApi"]');
+  await toolingApi.evaluate((node: HTMLElement & { checked: boolean }) => {
+    node.checked = true;
+    node.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+  });
+  await runQueryButton(page).click();
+  await queryPlanButton(page).click();
+
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([
+      { _tag: 'ToolingApiChanged', useToolingApi: true },
+      { _tag: 'RunQueryRequested' },
+      { _tag: 'QueryPlanRequested' }
+    ]);
+});
+
 test('disables query actions until the query is runnable', async ({ page }) => {
   await mountBuilder(page);
 

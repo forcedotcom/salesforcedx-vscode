@@ -12,11 +12,14 @@ import * as Stream from 'effect/Stream';
 import { JsonObject } from '../json';
 import { prepareQuery } from '../prepareQuery';
 
-export const runQuery = Effect.fn('runQuery')(function* (queryText: string, options?: { readonly maxRows?: number }) {
+export const runQuery = Effect.fn('runQuery')(function* (
+  queryText: string,
+  options?: { readonly maxRows?: number; readonly useToolingApi?: boolean }
+) {
   const maxRows = options?.maxRows ?? 50_000;
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const queryResult = yield* api.v2.services.QueryService.use(service =>
-    service.query(prepareQuery(queryText), JsonObject)
+    service.query({ ...prepareQuery(queryText), ...(options?.useToolingApi ? { tooling: true } : {}) }, JsonObject)
   );
   const records = yield* Stream.take(queryResult.records, maxRows).pipe(Stream.runCollect);
   return {

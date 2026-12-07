@@ -255,6 +255,7 @@ export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeA
   return {
     ...(model.headerComments ? { headerComments: model.headerComments.text } : {}),
     allRows: model.allRows ?? false,
+    useToolingApi: false,
     fields,
     limit: model.limit ? { _tag: 'Valid', value: model.limit.limit } : { _tag: 'Empty' },
     orderBy: (model.orderBy?.orderByExpressions ?? []).flatMap(expression =>

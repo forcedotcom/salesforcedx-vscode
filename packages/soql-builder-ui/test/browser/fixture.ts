@@ -204,6 +204,7 @@ window.soqlBuilderHarness = {
       source: 'SOQL Source',
       syntaxErrorEditInfo: 'Edit Query Anyway can rewrite invalid syntax.',
       syntaxErrorTitle: "Your query contains syntax errors that SOQL Builder can't parse.",
+      toolingApi: 'Use Tooling API',
       selectAllFields: 'Select All',
       unsupportedQueryEditInfo: 'Edit Query Anyway can rewrite unsupported syntax.',
       unsupportedQueryRunInfo: 'Run Query can run unsupported syntax as is.',

@@ -73,6 +73,7 @@ export const messages = {
 
   // all rows
   label_all_rows: 'Include deleted/archived records',
+  label_use_tooling_api: 'Use Tooling API',
   action_add_subquery: 'Add Subquery',
   action_cancel: 'Cancel',
   action_confirm_remove_subquery: 'Remove Nested Subqueries',

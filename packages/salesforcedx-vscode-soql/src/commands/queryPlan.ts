@@ -72,7 +72,7 @@ export const formatQueryPlanResults = (response: Schema.Schema.Type<typeof Query
   return `${table}\n${nls.localize('query_plan_notes_header')}:\n${notesLines.join('\n\n')}`;
 };
 
-export const executeQueryPlan = Effect.fn('executeQueryPlan')(function* (query: string) {
+export const executeQueryPlan = Effect.fn('executeQueryPlan')(function* (query: string, useToolingApi = false) {
   const servicesApi = yield* getServicesApi;
   const channelService = yield* servicesApi.v2.services.ChannelService;
 
@@ -84,10 +84,12 @@ export const executeQueryPlan = Effect.fn('executeQueryPlan')(function* (query: 
 
   yield* Effect.gen(function* () {
     const connection = yield* servicesApi.v2.services.ConnectionService.use(service => service.getConnection());
-    yield* channelService.appendToChannel(nls.localize('query_plan_running', nls.localize('REST_API')));
+    yield* channelService.appendToChannel(
+      nls.localize('query_plan_running', nls.localize(useToolingApi ? 'tooling_API' : 'REST_API'))
+    );
 
     const encodedQuery = encodeURIComponent(query);
-    const path = `/query?explain=${encodedQuery}`;
+    const path = `${useToolingApi ? '/tooling' : ''}/query?explain=${encodedQuery}`;
 
     const result = yield* Effect.promise(() => connection.request(path)).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(QueryPlanResponse))
