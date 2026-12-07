@@ -77,6 +77,9 @@
   "wireit": {
     "compile": {
       "command": "tsc --pretty --project tsconfig.build.json && esbuild src/sObjectSchema.ts --bundle --platform=node --format=cjs --external:effect/* --outfile=out/src/sObjectSchema.cjs && shx cp types/sObjectSchema.d.cts out/src/sObjectSchema.d.cts",
+      "dependencies": [
+        "../soql-model:compile"
+      ],
       "clean": "if-file-deleted",
       "files": [
         "src/**/*.ts",

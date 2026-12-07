@@ -8,7 +8,6 @@
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-checkbox/index.js';
 import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
-import { scopeAddressAtOffset, type ScopeSpan } from '@salesforce/soql-model';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { createInitialSoqlBuilderState, type SoqlBuilderState, type SoqlScopeAddress } from '../domain.js';
@@ -136,8 +135,10 @@ export class SoqlBuilderElement extends LitElement {
         <soql-source-editor
           .labels=${{ source: this.labels.source }}
           .text=${state.query.originalSoqlStatement ?? ''}
+          .spans=${state.query.scopeNavigation.spans ?? []}
+          .focusedAddress=${state.query.scopeNavigation.focusedAddress}
         ></soql-source-editor>
-        ${this.renderScopeNavigator(state)} ${this.renderActions(state, canRunQuery)}
+        ${this.renderActions(state, canRunQuery)}
         <div class="content">
           <section class="form-container">
             ${state.hasNoDefaultOrg
@@ -323,162 +324,6 @@ export class SoqlBuilderElement extends LitElement {
           >`
         : nothing}
     </section>`;
-  }
-
-  private renderScopeNavigator(viewState: SoqlBuilderState) {
-    const { focusedAddress, spans, text } = viewState.query.scopeNavigation;
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty statement remains an intentionally empty preview.
-    const previewText = text === undefined ? viewState.query.originalSoqlStatement || '' : text;
-    if (spans === undefined || text === undefined) {
-      return html`<section class="scope-navigator preview" role="status" aria-live="polite">
-        <div class="preview-title">${this.labels.query}</div>
-        <pre data-testid="query-preview">${previewText}</pre>
-      </section>`;
-    }
-    const focusedScope = this.focusedSpan(spans, focusedAddress);
-    return html`<section class="scope-navigator preview" aria-label=${this.labels.scopeNavigation}>
-      <div class="preview-title">${this.labels.query}</div>
-      <p class="scope-navigation-help">${this.labels.scopeNavigationHelp}</p>
-      <pre
-        data-testid="query-preview"
-        tabindex="0"
-        aria-label=${this.labels.scopeNavigation}
-        aria-keyshortcuts="ArrowLeft ArrowRight"
-        @click=${(event: MouseEvent) => this.focusScopeAtPoint(event, spans)}
-        @keydown=${(event: KeyboardEvent) => this.focusAdjacentScope(event, spans, focusedAddress)}
-      >
-${this.renderScopeText(text, focusedScope)}</pre
-      >
-    </section>`;
-  }
-
-  private renderScopeText(
-    text: string,
-    focusedScope: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>[number] | undefined
-  ) {
-    if (focusedScope === undefined) return text;
-    const { start, end } = focusedScope.range;
-    return html`${text.slice(0, start)}<mark class="scope-highlight" data-focused-scope-kind=${focusedScope.kind}
-        >${text.slice(start, end)}</mark
-      >${text.slice(end)}`;
-  }
-
-  private focusedSpan(
-    spans: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>,
-    focusedAddress: SoqlScopeAddress | undefined
-  ) {
-    if (focusedAddress === undefined) return undefined;
-    const matching = spans.filter(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress));
-    const lastSegment = focusedAddress.at(-1);
-    const isWhereClause =
-      lastSegment !== undefined && lastSegment !== null && 'clause' in lastSegment && lastSegment.clause === 'where';
-    return matching.toSorted((left, right) => {
-      const sizeDifference = left.range.end - left.range.start - (right.range.end - right.range.start);
-      return isWhereClause ? -sizeDifference : sizeDifference;
-    })[0];
-  }
-
-  private readonly focusScopeAtPoint = (
-    event: MouseEvent,
-    spans: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>
-  ): void => {
-    const offset = this.caretOffsetAtPoint(event.clientX, event.clientY);
-    if (offset === undefined) {
-      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocusCleared' }));
-      return;
-    }
-    const scopeSpans: readonly ScopeSpan[] = spans.map(span => ({ address: [...span.address], range: span.range }));
-    const address = scopeAddressAtOffset(scopeSpans, offset);
-    if (address === undefined) {
-      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocusCleared' }));
-      return;
-    }
-    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocused', address }));
-  };
-
-  private readonly focusAdjacentScope = (
-    event: KeyboardEvent,
-    spans: NonNullable<SoqlBuilderState['query']['scopeNavigation']['spans']>,
-    focusedAddress: SoqlScopeAddress | undefined
-  ): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocusCleared' }));
-      return;
-    }
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    const currentIndex = spans.findIndex(scopeSpan => this.addressesEqual(scopeSpan.address, focusedAddress));
-    const nextIndex =
-      event.key === 'ArrowLeft' ? Math.max(0, currentIndex - 1) : Math.min(spans.length - 1, currentIndex + 1);
-    const next = spans[nextIndex === -1 ? 0 : nextIndex];
-    if (next !== undefined)
-      this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocused', address: next.address }));
-  };
-
-  private caretOffsetAtPoint(x: number, y: number): number | undefined {
-    const preview = this.renderRoot.querySelector<HTMLElement>('[data-testid="query-preview"]');
-    if (preview === null) return undefined;
-    // Browser caret APIs return a position in the <pre> even for clicks in its empty gutter. Resolve through a
-    // rendered character instead so a blank-area click cannot select the nearest clause.
-    const characterOffset = this.caretOffsetFromTextGeometry(preview, x, y);
-    if (characterOffset === undefined) return undefined;
-    const root = this.renderRoot;
-    const shadowPosition = this.hasCaretPositionFromPoint(root) ? root.caretPositionFromPoint(x, y) : undefined;
-    const documentPosition = document.caretPositionFromPoint?.(x, y);
-    const range =
-      (this.hasCaretRangeFromPoint(root) ? root.caretRangeFromPoint(x, y) : undefined) ??
-      document.caretRangeFromPoint?.(x, y);
-    const position =
-      shadowPosition ?? documentPosition ?? (range && { offset: range.startOffset, offsetNode: range.startContainer });
-    if (position === null || position === undefined || !preview.contains(position.offsetNode)) {
-      return characterOffset;
-    }
-    const prefix = document.createRange();
-    prefix.selectNodeContents(preview);
-    prefix.setEnd(position.offsetNode, position.offset);
-    return characterOffset;
-  }
-
-  private hasCaretPositionFromPoint(root: typeof this.renderRoot): root is typeof this.renderRoot & {
-    readonly caretPositionFromPoint: (x: number, y: number) => CaretPosition | null;
-  } {
-    return 'caretPositionFromPoint' in root && typeof root.caretPositionFromPoint === 'function';
-  }
-
-  private hasCaretRangeFromPoint(
-    root: typeof this.renderRoot
-  ): root is typeof this.renderRoot & { readonly caretRangeFromPoint: (x: number, y: number) => Range | null } {
-    return 'caretRangeFromPoint' in root && typeof root.caretRangeFromPoint === 'function';
-  }
-
-  private caretOffsetFromTextGeometry(preview: HTMLElement, x: number, y: number): number | undefined {
-    const textNodes = [...preview.childNodes].flatMap(node =>
-      node instanceof Text ? [node] : [...node.childNodes].filter((child): child is Text => child instanceof Text)
-    );
-    const candidates = textNodes.flatMap(node =>
-      Array.from({ length: node.length }, (_, offset) => {
-        const range = document.createRange();
-        range.setStart(node, offset);
-        range.setEnd(node, offset + 1);
-        const rect = range.getBoundingClientRect();
-        return { node, offset, rect };
-      })
-    );
-    const closest = candidates.toSorted(
-      (left, right) => this.distanceFromRect(left.rect, x, y) - this.distanceFromRect(right.rect, x, y)
-    )[0];
-    if (closest === undefined || this.distanceFromRect(closest.rect, x, y) > 0) return undefined;
-    const prefix = document.createRange();
-    prefix.selectNodeContents(preview);
-    prefix.setEnd(closest.node, closest.offset + (x > closest.rect.x + closest.rect.width / 2 ? 1 : 0));
-    return prefix.toString().length;
-  }
-
-  private distanceFromRect(rect: DOMRect, x: number, y: number): number {
-    const horizontal = Math.max(rect.x - x, 0, x - rect.right);
-    const vertical = Math.max(rect.y - y, 0, y - rect.bottom);
-    return horizontal ** 2 + vertical ** 2;
   }
 
   private readonly addressesEqual = (left: SoqlScopeAddress, right: SoqlScopeAddress | undefined): boolean =>

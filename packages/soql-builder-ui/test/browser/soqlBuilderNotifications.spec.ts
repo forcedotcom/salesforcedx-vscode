@@ -27,7 +27,7 @@ test('blocks unsupported queries with ordered guidance and permits editing anywa
   await expect(alert).toContainText('OFFSET is not supported.');
   await expect(fromSelect(page)).toHaveCount(0);
   await expect(fieldsSelect(page)).toHaveCount(0);
-  await expect(page.getByTestId('query-preview')).toHaveText('');
+  await expect(page.locator('soql-source-editor .cm-content')).toHaveText('');
 
   await page.getByRole('button', { name: 'Edit Query Anyway' }).click();
   await expect
@@ -40,7 +40,7 @@ test('blocks the builder for a missing default org and requests the existing def
 
   await expect(page.getByRole('alert')).toHaveText('No default org');
   await expect(page.getByRole('button', { name: 'Set a Default Org' })).toBeVisible();
-  await expect(page.getByTestId('query-preview')).toBeVisible();
+  await expect(page.locator('soql-source-editor .cm-content')).toBeVisible();
   await page.getByRole('button', { name: 'Set a Default Org' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))

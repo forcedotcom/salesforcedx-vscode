@@ -48,10 +48,6 @@ export const soqlBuilderElementStyles = css`
     min-width: 0;
   }
 
-  .scope-navigator {
-    margin-bottom: 24px;
-  }
-
   soql-source-editor {
     display: block;
     margin-bottom: 24px;
@@ -66,8 +62,6 @@ export const soqlBuilderElementStyles = css`
     display: flex;
     gap: 8px;
     padding: 8px;
-  }
-
     border-bottom: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, transparent));
     font-weight: 600;
   }
@@ -77,40 +71,6 @@ export const soqlBuilderElementStyles = css`
     color: var(--vscode-editor-foreground, inherit);
     font-family: var(--vscode-editor-font-family, monospace);
     min-height: 9rem;
-  }
-
-  .scope-navigation-help {
-    color: var(--vscode-descriptionForeground, inherit);
-    margin: 4px 0 0;
-  }
-
-  .scope-navigator pre {
-    cursor: text;
-  }
-
-  .scope-navigator pre:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder, #007fd4);
-    outline-offset: 2px;
-  }
-
-  .scope-highlight {
-    background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
-    color: inherit;
-    outline: 1px solid var(--vscode-focusBorder, transparent);
-  }
-
-  .scope-highlight[data-focused-scope-kind='query'] {
-    background: rgba(55, 148, 255, 0.28);
-  }
-
-  .scope-highlight[data-focused-scope-kind='subquery'],
-  .scope-highlight[data-focused-scope-kind='conjunctionGroup'] {
-    background: rgba(177, 128, 215, 0.28);
-  }
-
-  .scope-highlight[data-focused-scope-kind='condition'],
-  .scope-highlight[data-focused-scope-kind='selectItem'] {
-    background: rgba(137, 209, 133, 0.24);
   }
 
   .control {
