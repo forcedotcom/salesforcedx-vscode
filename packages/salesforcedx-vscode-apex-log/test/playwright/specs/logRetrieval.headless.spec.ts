@@ -17,7 +17,6 @@ import {
   NOTIFICATION_LIST_ITEM,
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
-  saveScreenshot,
   selectAll,
   selectFirstQuickInputOption,
   setupConsoleMonitoring,
@@ -41,7 +40,7 @@ test.afterEach(async ({ page }) => {
   );
 });
 
-test('Log retrieval: get logs, open folder', async ({ page }) => {
+test('Log retrieval: get logs, open folder', async ({ page, recordFlow }) => {
   test.setTimeout(180_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -98,47 +97,45 @@ test('Log retrieval: get logs, open folder', async ({ page }) => {
     const generatedLogTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
     await expect(generatedLogTab).toBeVisible({ timeout: 10_000 });
     await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
-    await saveScreenshot(page, 'log-retrieval.executed.png');
     await closeEditor(page);
     await expect(generatedLogTab).toBeHidden();
   });
 
-  await test.step('get apex debug log and verify quick pick shows entries', async () => {
-    await verifyCommandExists(page, packageNls['apexLog.command.logGet'], 30_000);
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
-    const widget = page.locator(QUICK_INPUT_WIDGET);
-    await expect(widget).toBeVisible({ timeout: 30_000 });
-    await selectFirstQuickInputOption(page, {
-      quickInputVisibleTimeout: 30_000,
-      optionVisibleTimeout: 30_000,
-      retryTimeout: 30_000
+  await recordFlow('retrieve-log', async () => {
+    await test.step('get apex debug log and verify quick pick shows entries', async () => {
+      await verifyCommandExists(page, packageNls['apexLog.command.logGet'], 30_000);
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
+      const widget = page.locator(QUICK_INPUT_WIDGET);
+      await expect(widget).toBeVisible({ timeout: 30_000 });
+      await selectFirstQuickInputOption(page, {
+        quickInputVisibleTimeout: 30_000,
+        optionVisibleTimeout: 30_000,
+        retryTimeout: 30_000
+      });
     });
-    await saveScreenshot(page, 'log-retrieval.quick-pick.png');
-  });
 
-  await test.step('verify log file opens in editor', async () => {
-    await expect(page.locator(TAB).filter({ hasText: /\.log$/ })).toBeVisible({ timeout: 15_000 });
-    const editor = page.locator(EDITOR_WITH_URI).first();
-    await expect(editor).toContainText(/logtest|USER_DEBUG|DEBUG/, { timeout: 10_000 });
-    await saveScreenshot(page, 'log-retrieval.log-opened.png');
-  });
+    await test.step('verify log file opens in editor', async () => {
+      await expect(page.locator(TAB).filter({ hasText: /\.log$/ })).toBeVisible({ timeout: 15_000 });
+      const editor = page.locator(EDITOR_WITH_URI).first();
+      await expect(editor).toContainText(/logtest|USER_DEBUG|DEBUG/, { timeout: 10_000 });
+    });
 
-  await test.step('open logs folder and verify explorer', async () => {
-    // Ensure Explorer is visible (may already be open)
-    const explorerHeading = page.getByRole('heading', { name: 'Explorer' }).first();
-    const isExplorerVisible = await explorerHeading.isVisible().catch(() => false);
-    if (!isExplorerVisible) {
-      await showExplorer(page);
-    }
-    await expect(explorerHeading).toBeVisible({ timeout: 10_000 });
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.openLogsFolder']);
-    await expect(page.locator('[id="workbench.view.explorer"]')).toBeVisible({ timeout: 10_000 });
-    await saveScreenshot(page, 'log-retrieval.explorer.png');
-  });
+    await test.step('open logs folder and verify explorer', async () => {
+      // Ensure Explorer is visible (may already be open)
+      const explorerHeading = page.getByRole('heading', { name: 'Explorer' }).first();
+      const isExplorerVisible = await explorerHeading.isVisible().catch(() => false);
+      if (!isExplorerVisible) {
+        await showExplorer(page);
+      }
+      await expect(explorerHeading).toBeVisible({ timeout: 10_000 });
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.openLogsFolder']);
+      await expect(page.locator('[id="workbench.view.explorer"]')).toBeVisible({ timeout: 10_000 });
+    });
 
-  await test.step('turn off trace flag', async () => {
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']);
-    await waitForTraceFlagStatusBar(page, /No Tracing/);
+    await test.step('turn off trace flag', async () => {
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']);
+      await waitForTraceFlagStatusBar(page, /No Tracing/);
+    });
   });
 
   await validateNoCriticalErrors(test, consoleErrors, networkErrors);

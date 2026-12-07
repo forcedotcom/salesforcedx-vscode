@@ -14,7 +14,7 @@ import { isNotNull, isNull, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
 import { formatStartTime } from '../utils/dateUtil.js';
-import { getAggregateCodeCoverage, getOrgWideCoverage, getPerClassCodeCoverage } from './codeCoverage.js';
+import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { causeMessage } from './errors.js';
 import { queryRecords } from './records.js';
@@ -173,35 +173,8 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     },
     tests
   });
-  if (codeCoverage) {
-    const perClass = yield* getPerClassCodeCoverage(
-      connection,
-      new Set(result.tests.flatMap(test => (test.apexClass.id ? [test.apexClass.id] : [])))
-    );
-    const coveredIds = new Set<string>();
-    const tests = result.tests.map(test => {
-      if (test.methodName === undefined) return test;
-      const coverage = perClass.get(`${test.apexClass.id}-${test.methodName}`);
-      if (coverage) {
-        coverage.forEach(item => coveredIds.add(item.apexClassOrTriggerId));
-      }
-      return coverage ? { ...test, perClassCoverage: coverage } : test;
-    });
-    const aggregate = yield* getAggregateCodeCoverage(connection, coveredIds);
-    return yield* Schema.decodeUnknownEffect(TestResultSchema)(
-      transformTestResult({
-        ...result,
-        tests,
-        codecoverage: aggregate.codeCoverageResults,
-        summary: {
-          ...result.summary,
-          totalLines: aggregate.totalLines,
-          coveredLines: aggregate.coveredLines,
-          testRunCoverage: calculatePercentage(aggregate.coveredLines, aggregate.totalLines),
-          orgWideCoverage: yield* getOrgWideCoverage(connection)
-        }
-      })
-    );
-  }
-  return yield* Schema.decodeUnknownEffect(TestResultSchema)(transformTestResult(result));
+  return yield* (codeCoverage ? addCodeCoverage(connection, result) : Effect.succeed(result)).pipe(
+    Effect.map(transformTestResult),
+    Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema))
+  );
 });

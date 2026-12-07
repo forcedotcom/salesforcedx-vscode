@@ -1,6 +1,6 @@
 {
   "name": "@salesforce/vscode-services-effect-v3",
-  "version": "68.19.2",
+  "version": "68.19.4",
   "description": "Native Effect 3 telemetry and type dependency boundary for the Salesforce VS Code services API",
   "license": "BSD-3-Clause",
   "repository": {
@@ -42,8 +42,7 @@
         "src/**/*.ts",
         "tsconfig.json",
         "package.json",
-        "../../tsconfig.common.json",
-        "../../pnpm-lock.yaml"
+        "../../tsconfig.common.json"
       ],
       "output": [
         "out/**"

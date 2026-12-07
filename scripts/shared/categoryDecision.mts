@@ -36,7 +36,12 @@ const isGated = (input: Facts): input is GatedFacts => !isUndefined(input.catego
 export const categoryIdsFromPolicy = (markdown: string) =>
   [...markdown.matchAll(/^### ([a-z0-9-]+)\s*$/gm)].map(match => match[1] ?? '');
 
+const matchesTestPath = (filename: string) =>
+  /(?:^|\/)(?:test|playwright)\//.test(filename) ||
+  ['.test.ts', '.test.tsx', '.spec.ts', '.spec.tsx', '.snap'].some(suffix => filename.endsWith(suffix));
+
 const pathCategories = {
+  'tests-only': matchesTestPath,
   claude: ['.claude/**', '.agents/skills/**'],
   cursor: ['.cursor/**'],
   eslint: ['**/eslint.config.*', '**/.eslintrc', '**/.eslintrc.*', 'packages/eslint-local-rules/**'],
@@ -70,8 +75,8 @@ const pathCategories = {
 };
 
 export const categoryForPath = (filename: string) =>
-  Arr.findFirst(Object.entries(pathCategories), ([, patterns]) =>
-    patterns.some(pattern => matchesGlob(filename, pattern))
+  Arr.findFirst(Object.entries(pathCategories), ([, match]) =>
+    typeof match === 'function' ? match(filename) : match.some(pattern => matchesGlob(filename, pattern))
   ).pipe(Option.map(([category]) => category));
 
 export const pathsForFile = (file: Pick<PreClassifyFacts['files'][number], 'filename' | 'previous_filename'>) =>

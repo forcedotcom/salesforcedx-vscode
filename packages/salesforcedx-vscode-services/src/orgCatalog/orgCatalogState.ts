@@ -27,14 +27,18 @@ import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Equal from 'effect/Equal';
 import * as Fiber from 'effect/Fiber';
 import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
+import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
+import { isNotUndefined, isObject } from 'effect/Predicate';
 import * as Queue from 'effect/Queue';
+import * as Record from 'effect/Record';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
@@ -59,6 +63,14 @@ const byMetadataListing = Order.combine(
   Order.mapInput(Order.String, (value: PersistedMetadataListingObservation) => value.folder ?? '')
 );
 const hierarchyGenerationKey = (orgId: OrgId, xmlName?: string): string => `${orgId}\0${xmlName ?? ''}`;
+
+/** Keep absent and undefined object fields equivalent, including after JSON cache hydration. */
+export const withoutUndefinedFields = (value: unknown): unknown =>
+  Match.value(value).pipe(
+    Match.when(Arr.isArray, Arr.map(withoutUndefinedFields)),
+    Match.when(isObject, record => pipe(record, Record.filter(isNotUndefined), Record.map(withoutUndefinedFields))),
+    Match.orElse(primitive => primitive)
+  );
 
 const toPersistedInventory = (xmlName: string, value: TypeInventory): PersistedTypeInventory => ({
   xmlName,
@@ -470,7 +482,7 @@ const makeOrgCatalogState = Effect.gen(function* () {
   ) {
     return yield* Ref.modify(sobjectListCache, current => {
       const previous = Option.getOrUndefined(HashMap.get(current, orgId));
-      const changed = JSON.stringify(previous) !== JSON.stringify(observations);
+      const changed = !Equal.equals(withoutUndefinedFields(previous), withoutUndefinedFields(observations));
       return [changed, changed ? HashMap.set(current, orgId, observations) : current];
     });
   });
@@ -486,7 +498,10 @@ const makeOrgCatalogState = Effect.gen(function* () {
   ) {
     return yield* Ref.modify(sobjectDescriptionCache, current => {
       const key = sobjectDescriptionKey(orgId, description.name);
-      const changed = JSON.stringify(Option.getOrUndefined(HashMap.get(current, key))) !== JSON.stringify(description);
+      const changed = !Equal.equals(
+        HashMap.get(current, key).pipe(Option.getOrUndefined, withoutUndefinedFields),
+        withoutUndefinedFields(description)
+      );
       return [changed, changed ? HashMap.set(current, key, description) : current];
     });
   });
@@ -528,8 +543,10 @@ const makeOrgCatalogState = Effect.gen(function* () {
     observations: readonly MetadataTypeObservation[]
   ) {
     return yield* Ref.modify(metadataTypeCache, current => {
-      const changed =
-        JSON.stringify(Option.getOrUndefined(HashMap.get(current, orgId))) !== JSON.stringify(observations);
+      const changed = !Equal.equals(
+        HashMap.get(current, orgId).pipe(Option.getOrUndefined, withoutUndefinedFields),
+        withoutUndefinedFields(observations)
+      );
       return [changed, changed ? HashMap.set(current, orgId, observations) : current];
     });
   });
@@ -546,7 +563,10 @@ const makeOrgCatalogState = Effect.gen(function* () {
   ) {
     return yield* Ref.modify(metadataListingCache, current => {
       const key = metadataListingKey(orgId, observation.xmlName, observation.folder);
-      const changed = JSON.stringify(Option.getOrUndefined(HashMap.get(current, key))) !== JSON.stringify(observation);
+      const changed = !Equal.equals(
+        HashMap.get(current, key).pipe(Option.getOrUndefined, withoutUndefinedFields),
+        withoutUndefinedFields(observation)
+      );
       return [changed, changed ? HashMap.set(current, key, observation) : current];
     });
   });

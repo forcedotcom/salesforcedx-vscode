@@ -13,7 +13,6 @@ import {
   QUICK_INPUT_LIST_ROW,
   QUICK_INPUT_WIDGET,
   resetContainerWorkbench,
-  saveScreenshot,
   selectQuickInputOption,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -47,7 +46,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Apex Generate Class: both package directory classes folders appear in output directory picker', async ({
-  page
+  page,
+  recordFlow
 }) => {
   test.setTimeout(3 * 60 * 1000);
   const consoleErrors = setupConsoleMonitoring(page);
@@ -59,53 +59,49 @@ test('Apex Generate Class: both package directory classes folders appear in outp
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
     await waitForWorkspaceReady(page);
-    await saveScreenshot(page, 'setup.after-workbench.png');
   });
 
   await test.step('command is present', async () => {
     await verifyCommandExists(page, packageNls.apex_generate_class_text, 120_000);
   });
 
-  await test.step('run Apex Generate Class command', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.apex_generate_class_text);
-    await saveScreenshot(page, 'step.command-triggered.png');
-  });
-
-  await test.step('select template in QuickPick', async () => {
-    await selectQuickInputOption(page, 'DefaultApexClass');
-    await saveScreenshot(page, 'step.template-selected.png');
-  });
-
-  await test.step('enter class name in InputBox', async () => {
-    const quickInput = page.locator(QUICK_INPUT_WIDGET);
-    await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
-    await quickInput.getByText(messages.apex_class_name_prompt).waitFor({ state: 'visible', timeout: 10_000 });
-    await page.keyboard.type(className);
-    await page.keyboard.press('Enter');
-    await saveScreenshot(page, 'step.class-name-entered.png');
-  });
-
-  await test.step('both package directory classes folders appear as choices', async () => {
-    await waitForQuickInputFirstOption(page);
-    await saveScreenshot(page, 'step.directory-prompt-visible.png');
-
-    const quickInput = page.locator(QUICK_INPUT_WIDGET);
-    const rows = quickInput.locator(QUICK_INPUT_LIST_ROW);
-
-    const forceAppRow = rows.filter({ hasText: 'force-app/main/default/classes' });
-    const extraPkgRow = rows.filter({ hasText: 'extra-pkg/classes' });
-
-    await expect(forceAppRow, 'force-app/main/default/classes should appear as a choice').toBeVisible({
-      timeout: 10_000
-    });
-    await expect(extraPkgRow, 'extra-pkg/classes should appear as a choice').toBeVisible({
-      timeout: 10_000
+  await recordFlow('choose-package-directory', async () => {
+    await test.step('run Apex Generate Class command', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.apex_generate_class_text);
     });
 
-    await saveScreenshot(page, 'step.both-dirs-visible.png');
-    // Escape the picker without scaffolding — this spec only proves the choices appear.
-    await page.keyboard.press('Escape');
-    await quickInput.waitFor({ state: 'hidden', timeout: 10_000 });
+    await test.step('select template in QuickPick', async () => {
+      await selectQuickInputOption(page, 'DefaultApexClass');
+    });
+
+    await test.step('enter class name in InputBox', async () => {
+      const quickInput = page.locator(QUICK_INPUT_WIDGET);
+      await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
+      await quickInput.getByText(messages.apex_class_name_prompt).waitFor({ state: 'visible', timeout: 10_000 });
+      await page.keyboard.type(className);
+      await page.keyboard.press('Enter');
+    });
+
+    await test.step('both package directory classes folders appear as choices', async () => {
+      await waitForQuickInputFirstOption(page);
+
+      const quickInput = page.locator(QUICK_INPUT_WIDGET);
+      const rows = quickInput.locator(QUICK_INPUT_LIST_ROW);
+
+      const forceAppRow = rows.filter({ hasText: 'force-app/main/default/classes' });
+      const extraPkgRow = rows.filter({ hasText: 'extra-pkg/classes' });
+
+      await expect(forceAppRow, 'force-app/main/default/classes should appear as a choice').toBeVisible({
+        timeout: 10_000
+      });
+      await expect(extraPkgRow, 'extra-pkg/classes should appear as a choice').toBeVisible({
+        timeout: 10_000
+      });
+
+      // Escape the picker without scaffolding — this spec only proves the choices appear.
+      await page.keyboard.press('Escape');
+      await quickInput.waitFor({ state: 'hidden', timeout: 10_000 });
+    });
   });
 
   await validateNoCriticalErrors(test, consoleErrors, networkErrors);

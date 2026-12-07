@@ -52,7 +52,6 @@
     "@types/semver": "7.5.8",
     "@types/vscode": "1.90.0",
     "@types/xml2js": "0.4.14",
-    "@types/yauzl": "3.4.0",
     "@typescript-eslint/eslint-plugin": "^8.72.0",
     "@typescript-eslint/parser": "^8.72.0",
     "@vitest/coverage-v8": "5.0.1",
@@ -88,7 +87,6 @@
     "eslint-plugin-unicorn": "68.0.0",
     "eslint-plugin-workspaces": "0.12.1",
     "events": "3.3.0",
-    "glob": "11.1.0",
     "globals": "^15.14.0",
     "https-browserify": "1.0.0",
     "husky": "1.3.1",
@@ -121,8 +119,7 @@
     "vitest": "5.0.1",
     "wireit": "0.15.0",
     "xml2js": "0.6.2",
-    "yaml": "^2.9.0",
-    "yauzl": "3.4.0"
+    "yaml": "^2.9.0"
   },
   "scripts": {
     "build": "pnpm compile",
@@ -140,6 +137,7 @@
     "test": "wireit",
     "test:ai-safeguards": "wireit",
     "test:manual-test-plan": "wireit",
+    "manual-test-plan-videos": "wireit",
     "test:ci-ai": "wireit",
     "test:scripts": "wireit",
     "test:effect-v4-compat": "wireit",
@@ -363,7 +361,7 @@
         "scripts/shared/jevDecisions.mts",
         "scripts/shared/openCode.mts",
         "scripts/shared/scriptErrors.mts",
-        ".github/workflows/categoryApprove.yml",
+        ".github/workflows/*.yml",
         "APPROVAL_POLICY.md",
         "test/ai-safeguards.test.mjs",
         "test/ai-auto-approve.test.mjs",
@@ -396,6 +394,13 @@
       ],
       "output": []
     },
+    "manual-test-plan-videos": {
+      "command": "node scripts/manualTestPlan/manualTestPlanVideos.mts",
+      "dependencies": [
+        "./packages/effect-octokit:compile",
+        "./packages/salesforcedx-utils:compile"
+      ]
+    },
     "test:ci-ai": {
       "command": "node --test test/ci-ai.test.mts",
       "files": [
@@ -416,6 +421,7 @@
       "dependencies": [
         "compile:github-actions",
         "./packages/effect-octokit:compile",
+        "./packages/opencode-decisions:compile",
         "./packages/playwright-vscode-ext:compile"
       ],
       "files": [
@@ -444,6 +450,7 @@
         ".github/workflows/release-dashboard.yml",
         ".github/workflows/rerunPushE2E.yml",
         "scripts/tsconfig.json",
+        "test/ciAiFixtures.mts",
         "tsconfig.json"
       ],
       "output": []
@@ -460,8 +467,7 @@
         "tsconfig.common.json",
         "test/fixtures/effect-v4/**/*.{ts,mjs,json}",
         "!test/fixtures/effect-v4/**/node_modules/**",
-        "package.json",
-        "pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },
@@ -484,8 +490,7 @@
         "scripts/bundling/*.{js,mjs}",
         "test/fixtures/effect-v4/bridgeConsumer/*.{ts,mjs,json}",
         "test/fixtures/effect-v4/legacyAbi/*.{ts,mjs,json}",
-        "package.json",
-        "pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },
@@ -505,8 +510,7 @@
         "test/fixtures/effect-v4/packedLegacy/*.{ts,json}",
         "test/fixtures/effect-v4/packedV2/*.{ts,json}",
         "test/fixtures/effect-v4/packedMixed/*.{ts,json}",
-        "package.json",
-        "pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },
@@ -533,8 +537,7 @@
         "config/effect-diagnostics.json",
         "test/fixtures/effect-v4/foundations/**",
         "test/fixtures/effect-v4/decoderConsumer/**",
-        "package.json",
-        "pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },
@@ -677,7 +680,6 @@
       "files": [
         "package.json",
         "packages/*/package.json",
-        "pnpm-lock.yaml",
         "pnpm-workspace.yaml"
       ],
       "output": []

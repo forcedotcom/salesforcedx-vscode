@@ -85,7 +85,7 @@ test(
                       ? '{"_tag":"Nothing"}'
                       : changelog
                         ? JSON.stringify(sections)
-                        : '{"covered":true,"categories":["tests-only"]}'
+                        : '{"covered":true,"categories":["format-or-comments"]}'
                 };
           if (toolReplies.length === 1) assert.match(JSON.stringify(toolReply?.content), /packages/);
           if (toolReplies.length === 2) assert.match(JSON.stringify(toolReply?.content), /export const feature = true/);
@@ -146,10 +146,10 @@ test(
       const categories = yield* openCodePrompt({
         prompt: buildPrompt(
           readFileSync(new URL('../APPROVAL_POLICY.md', import.meta.url), 'utf8'),
-          '+assert.ok(true);'
+          '+// This value is public.'
         )
       });
-      assert.deepEqual(parseAgentResult(categories), Option.some(['tests-only']));
+      assert.deepEqual(parseAgentResult(categories), Option.some(['format-or-comments']));
       const manual = yield* manualTestPlanPrompt(cwd, {
         skill: readFileSync(new URL('../.opencode/skills/manual-test-plan-judgment/SKILL.md', import.meta.url), 'utf8'),
         diff: '+export const feature = true;'

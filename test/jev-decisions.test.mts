@@ -8,9 +8,9 @@ import { config, decisionResponse } from './ciAiFixtures.mts';
 
 const policy = readFileSync(new URL('../APPROVAL_POLICY.md', import.meta.url), 'utf8');
 const diff =
-  'diff --git a/test/a.test.ts b/test/a.test.ts\n--- a/test/a.test.ts\n+++ b/test/a.test.ts\n@@ -1 +1 @@\n-assert.ok(false);\n+assert.ok(true);\n';
-const files = [{ filename: 'test/a.test.ts', diff }];
-const answer = (choice = 'tests-only') => ({
+  'diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -1 +1,2 @@\n+// This value is public.\n export const value = 1;\n';
+const files = [{ filename: 'src/example.ts', diff }];
+const answer = (choice = 'format-or-comments') => ({
   answers: { 'hunk-0': { type: 'choice', choice, confidence: 0.9, probabilities: { [choice]: 0.9, uncovered: 0.1 } } }
 });
 
@@ -18,8 +18,8 @@ test('criteria come from policy and text hunks retain file headers', () => {
   const request = categoryQuestions(policy, files, false);
   assert.deepEqual(Object.keys(request.questions), ['hunk-0']);
   assert.match(request.questions['hunk-0'].criteria['format-or-comments'], /any other token/);
-  assert.match(request.questions['hunk-0'].instructions, /test\/a.test.ts/);
-  assert.deepEqual(request.filenames, ['test/a.test.ts']);
+  assert.match(request.questions['hunk-0'].instructions, /src\/example\.ts/);
+  assert.deepEqual(request.filenames, ['src/example.ts']);
 });
 
 for (const status of [200, 404, 410, 429, 503, 400, 401, 500]) {
@@ -51,7 +51,7 @@ for (const status of [200, 404, 410, 429, 503, 400, 401, 500]) {
       assert.equal(result.failure._tag, 'JevRequestFailed');
     } else {
       assert.ok(Result.isSuccess(result));
-      assert.deepEqual(result.success, { categories: ['tests-only'], uncoveredFiles: [] });
+      assert.deepEqual(result.success, { categories: ['format-or-comments'], uncoveredFiles: [] });
     }
   });
 }
@@ -100,7 +100,7 @@ test('reports an uncovered answer as content, not a classification failure', asy
     Effect.provideService(FetchHttpClient.Fetch, async () => decisionResponse(answer('uncovered'))),
     Effect.runPromise
   );
-  assert.deepEqual(result, { categories: [], uncoveredFiles: ['test/a.test.ts'] });
+  assert.deepEqual(result, { categories: [], uncoveredFiles: ['src/example.ts'] });
 });
 
 test('reports files without text hunks without calling Jev', async () => {
@@ -129,5 +129,5 @@ test('keeps files without text hunks uncovered alongside covered text hunks', as
     Effect.provideService(FetchHttpClient.Fetch, async () => decisionResponse(answer())),
     Effect.runPromise
   );
-  assert.deepEqual(result, { categories: ['tests-only'], uncoveredFiles: ['image.png', 'empty.txt'] });
+  assert.deepEqual(result, { categories: ['format-or-comments'], uncoveredFiles: ['image.png', 'empty.txt'] });
 });
