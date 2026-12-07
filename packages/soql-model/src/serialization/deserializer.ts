@@ -6,6 +6,8 @@
  */
 
 /* eslint-disable @typescript-eslint/consistent-type-assertions, no-param-reassign, prefer-const */
+import type { ScopeSpan } from './scopeSerializer';
+import type { ScopeAddress } from '../model/scopes';
 import { SOQLParser, type ParserError } from '@salesforce/soql-common/soql-parser.lib';
 import * as Parser from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParser';
 import { type SoqlParserListener } from '@salesforce/soql-common/soql-parser.lib/generated/SoqlParserListener';
@@ -106,6 +108,58 @@ export type DeserializeOptions = {
   preserveComplexWhereGroups?: boolean;
   /** Keep SELECT subqueries, WHERE semi-joins, and TYPEOF expressions as typed nodes instead of unmodeled syntax. */
   preserveNestedSelectExpressions?: boolean;
+};
+
+const sourceRange = (context: ParserRuleContext): ScopeSpan['range'] | undefined => {
+  const { start, stop } = context;
+  return start.startIndex >= 0 && stop !== undefined && stop.stopIndex >= start.startIndex
+    ? { start: start.startIndex, end: stop.stopIndex + 1 }
+    : undefined;
+};
+
+const addSourceSpan = (spans: ScopeSpan[], address: ScopeAddress, context: ParserRuleContext): void => {
+  const range = sourceRange(context);
+  if (range !== undefined) spans.push({ address, range });
+};
+
+const collectSourceQuerySpans = (query: Parser.SoqlInnerQueryContext, base: ScopeAddress, spans: ScopeSpan[]): void => {
+  addSourceSpan(spans, base, query);
+  const select = query.soqlSelectClause();
+  if (select instanceof Parser.SoqlSelectExprsClauseContext) {
+    const selectAddress = [...base, { clause: 'select' }] as const;
+    addSourceSpan(spans, selectAddress, select);
+    select
+      .soqlSelectExprs()
+      .getRuleContexts(Parser.SoqlSelectExprContext)
+      .forEach((expression, index) => {
+        const itemAddress = [...selectAddress, { selectItem: index }] as const;
+        addSourceSpan(spans, itemAddress, expression);
+        if (expression instanceof Parser.SoqlSelectInnerQueryExprContext) {
+          const subqueryAddress = [...itemAddress, { subquery: true }] as const;
+          collectSourceQuerySpans(expression.soqlInnerQuery(), subqueryAddress, spans);
+        }
+      });
+  }
+  const from = query.soqlFromClause();
+  if (from !== undefined) addSourceSpan(spans, [...base, { clause: 'from' }], from);
+  const where = query.soqlWhereClause();
+  if (where !== undefined) addSourceSpan(spans, [...base, { clause: 'where' }], where);
+  const orderBy = query.soqlOrderByClause();
+  if (orderBy !== undefined) addSourceSpan(spans, [...base, { clause: 'orderBy' }], orderBy);
+  const limit = query.soqlLimitClause();
+  if (limit !== undefined) addSourceSpan(spans, [...base, { clause: 'limit' }], limit);
+};
+
+/** Scope spans measured against the original parsed source, preserving user whitespace and comments. */
+export const sourceScopeSpans = (soqlSyntax: string): readonly ScopeSpan[] => {
+  const parser = SOQLParser({ isApex: true, isMultiCurrencyEnabled: true, apiVersion: 50.0 });
+  const { headerPaddedSoqlText } = parseHeaderComments(soqlSyntax);
+  const { soql: strippedSoqlText } = stripAllRows(headerPaddedSoqlText);
+  const tree = parser.parseQuery(strippedSoqlText).getParseTree();
+  if (!(tree instanceof Parser.SoqlQueryContext)) return [];
+  const spans: ScopeSpan[] = [];
+  collectSourceQuerySpans(tree.soqlInnerQuery(), [], spans);
+  return spans;
 };
 
 export const deserialize = (soqlSyntax: string, options: DeserializeOptions = {}): Query => {

@@ -36,7 +36,7 @@ import {
   QueryImpl,
   SelectExprsImpl,
   SoqlScopes,
-  serializeScopeFormattedQuery,
+  sourceScopeSpans,
   SoqlModelUtils,
   WhereImpl,
   type Condition,
@@ -224,7 +224,7 @@ const queryWorkspaceFromModel = (model: Query, focusedAddress: ScopeAddress | un
 
 export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeAddress): SoqlBuilderQuery => {
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
-  const scopeFormatted = serializeScopeFormattedQuery(model);
+  const spans = sourceScopeSpans(statement);
   const fields =
     model.select instanceof SelectExprsImpl
       ? model.select.selectExpressions.flatMap(expression =>
@@ -275,11 +275,11 @@ export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeA
       ...(editableScopeFromModel(model, focusedAddress) ? { editableScope: editableScopeFromModel(model, focusedAddress) } : {}),
       ...(queryWorkspaceFromModel(model, focusedAddress) ? { queryWorkspace: queryWorkspaceFromModel(model, focusedAddress) } : {}),
       scopes: SoqlScopes.collectScopes(model).map(scopeFromModel),
-      spans: scopeFormatted.spans.flatMap(span => {
+      spans: spans.flatMap(span => {
         const scope = SoqlScopes.scopeAt(model, span.address);
         return scope ? [{ address: span.address.map(segment => ({ ...segment })), kind: scope.kind, range: span.range }] : [];
       }),
-      text: scopeFormatted.text
+      text: statement
     },
     ...(model.from?.sobjectName ? { sObject: model.from.sobjectName } : {}),
     unsupportedSyntax,

@@ -9,7 +9,7 @@ import { QueryImpl } from '../../../src/model/impl/queryImpl';
 import { SelectExprsImpl } from '../../../src/model/impl/selectExprsImpl';
 import { UnmodeledSyntaxImpl } from '../../../src/model/impl/unmodeledSyntaxImpl';
 import { REASON_UNMODELED_WITH } from '../../../src/model/unmodeled';
-import { deserialize } from '../../../src/serialization/deserializer';
+import { deserialize, sourceScopeSpans } from '../../../src/serialization/deserializer';
 import { scopeAddressAtOffset, serializeScopeFormattedQuery } from '../../../src/serialization/scopeSerializer';
 
 const spanText = (text: string, start: number, end: number): string => text.slice(start, end);
@@ -171,5 +171,25 @@ describe('scopeAddressAtOffset', () => {
   it('returns undefined when no span contains the offset', () => {
     expect(scopeAddressAtOffset(formatted.spans, formatted.text.length + 10)).toBeUndefined();
     expect(scopeAddressAtOffset([], 0)).toBeUndefined();
+  });
+});
+
+describe('sourceScopeSpans', () => {
+  it('uses original source offsets instead of normalized serialization offsets', () => {
+    const source = 'SELECT  Id, ( SELECT Id FROM Cases )  FROM Account';
+    const spans = sourceScopeSpans(source);
+    const subquery = spans.find(
+      span =>
+        JSON.stringify(span.address) === JSON.stringify([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }])
+    );
+
+    expect(subquery).toBeDefined();
+    expect(spanText(source, subquery!.range.start, subquery!.range.end)).toBe('SELECT Id FROM Cases');
+    expect(scopeAddressAtOffset(spans, source.indexOf('Cases'))).toEqual([
+      { clause: 'select' },
+      { selectItem: 1 },
+      { subquery: true },
+      { clause: 'from' }
+    ]);
   });
 });
