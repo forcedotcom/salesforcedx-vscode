@@ -12,7 +12,6 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -34,7 +33,10 @@ const ORG_CHANNEL = 'Salesforce Org Management';
 // is surfaced instead; asserting the stable 'with the following URL:' fragment proves the `sf` JSON
 // stdout parsed cleanly end-to-end on either side (openExternal opens a real browser on desktop; we
 // still assert via the output channel only, per the WI).
-test('org extension: SFDX: Open Default Org logs the access message to the output channel', async ({ page }) => {
+test('org extension: SFDX: Open Default Org logs the access message to the output channel', async ({
+  page,
+  recordFlow
+}) => {
   test.setTimeout(120_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -51,7 +53,6 @@ test('org extension: SFDX: Open Default Org logs the access message to the outpu
     }
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'orgOpen.01-ready.png');
   });
 
   // Gate on an always-present activation command so we don't get a false negative on slow startup.
@@ -59,18 +60,19 @@ test('org extension: SFDX: Open Default Org logs the access message to the outpu
     await verifyCommandExists(page, packageNls.org_login_web_authorize_org_text, 60_000);
   });
 
-  await test.step('run Open Default Org', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_open_default_scratch_org_text);
-  });
+  await recordFlow('open-default-org', async () => {
+    await test.step('run Open Default Org', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_open_default_scratch_org_text);
+    });
 
-  await test.step('assert access message in output channel', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, ORG_CHANNEL, 30_000);
-    // stable fragment of org_open_container_mode_message_text ('Access org %s as user %s with the
-    // following URL: %s') — its presence proves the JSON stdout parsed cleanly end-to-end.
-    await waitForOutputChannelText(page, { expectedText: 'with the following URL:', timeout: 60_000 });
-    await saveScreenshot(page, 'orgOpen.02-output-verified.png');
-  });
+    await test.step('assert access message in output channel', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, ORG_CHANNEL, 30_000);
+      // stable fragment of org_open_container_mode_message_text ('Access org %s as user %s with the
+      // following URL: %s') — its presence proves the JSON stdout parsed cleanly end-to-end.
+      await waitForOutputChannelText(page, { expectedText: 'with the following URL:', timeout: 60_000 });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

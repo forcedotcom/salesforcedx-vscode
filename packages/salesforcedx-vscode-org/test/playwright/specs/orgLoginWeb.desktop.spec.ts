@@ -59,7 +59,10 @@ const test = orgDesktopTest.extend<NonNullable<unknown>, { port1717: void }>({
 //    failure branch; a real web OAuth cannot complete headless.
 // 3. withProgress wiring (progress title appears; the child is the long-running
 //    interactive login that the conflict aborts).
-test('org extension: SFDX: Authorize an Org surfaces the port-1717 conflict notification', async ({ page }) => {
+test('org extension: SFDX: Authorize an Org surfaces the port-1717 conflict notification', async ({
+  page,
+  recordFlow
+}) => {
   test.setTimeout(180_000);
 
   await test.step('open the project workspace', async () => {
@@ -72,35 +75,37 @@ test('org extension: SFDX: Authorize an Org surfaces the port-1717 conflict noti
     await verifyCommandExists(page, packageNls.org_login_web_authorize_org_text, 60_000);
   });
 
-  await test.step('run Authorize an Org and drive the gather QuickPick', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_login_web_authorize_org_text);
-    // org-type QuickPick: pick Production (resolves to PRODUCTION_URL, no custom-URL prompt).
-    await selectQuickInputOption(page, messages.auth_prod_label);
-    // alias input box: commit empty (empty string → DEFAULT_ALIAS, a valid answer). This completes
-    // gather and launches the sf child, which collides with the held port 1717.
-    const input = activeQuickInputTextField(page);
-    await expect(input, 'alias input box should be empty after the org-type pick').toHaveValue('', {
-      timeout: 30_000
+  await recordFlow('web-auth-port-conflict', async () => {
+    await test.step('run Authorize an Org and drive the gather QuickPick', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_login_web_authorize_org_text);
+      // org-type QuickPick: pick Production (resolves to PRODUCTION_URL, no custom-URL prompt).
+      await selectQuickInputOption(page, messages.auth_prod_label);
+      // alias input box: commit empty (empty string → DEFAULT_ALIAS, a valid answer). This completes
+      // gather and launches the sf child, which collides with the held port 1717.
+      const input = activeQuickInputTextField(page);
+      await expect(input, 'alias input box should be empty after the org-type pick').toHaveValue('', {
+        timeout: 30_000
+      });
+      await page.keyboard.press('Enter');
     });
-    await page.keyboard.press('Enter');
-  });
 
-  const conflictMessage = /local port 1717 is already in use/;
+    const conflictMessage = /local port 1717 is already in use/;
 
-  await test.step('assert the port-conflict notification', async () => {
-    // stable fragment of org_login_web_port_conflict_notification_message ('…local port 1717 is
-    // already in use…'). showErrorMessage is persistent (not an auto-dismissing info toast), so it
-    // is reliably observable.
-    const notification = await waitForNotification(page, conflictMessage, { timeout: 120_000 });
-    await expect(notification).toBeVisible();
-  });
+    await test.step('assert the port-conflict notification', async () => {
+      // stable fragment of org_login_web_port_conflict_notification_message ('…local port 1717 is
+      // already in use…'). showErrorMessage is persistent (not an auto-dismissing info toast), so it
+      // is reliably observable.
+      const notification = await waitForNotification(page, conflictMessage, { timeout: 120_000 });
+      await expect(notification).toBeVisible();
+    });
 
-  await test.step('Show Output reveals the Salesforce Org Management channel', async () => {
-    // click the action immediately (palette/maximize ops would hide the toast first)
-    await acceptNotification(page, conflictMessage, messages.org_login_web_show_output_button_text);
-    // the conflict branch reveals the channel (it does not append output), so assert the output
-    // panel surfaced the Salesforce Org Management channel rather than any specific content. The
-    // shared helper waits for the panel, re-queries the dropdown per attempt, and retries via toPass.
-    await selectOutputChannel(page, messages.channel_name);
+    await test.step('Show Output reveals the Salesforce Org Management channel', async () => {
+      // click the action immediately (palette/maximize ops would hide the toast first)
+      await acceptNotification(page, conflictMessage, messages.org_login_web_show_output_button_text);
+      // the conflict branch reveals the channel (it does not append output), so assert the output
+      // panel surfaced the Salesforce Org Management channel rather than any specific content. The
+      // shared helper waits for the panel, re-queries the dropdown per attempt, and retries via toPass.
+      await selectOutputChannel(page, messages.channel_name);
+    });
   });
 });
