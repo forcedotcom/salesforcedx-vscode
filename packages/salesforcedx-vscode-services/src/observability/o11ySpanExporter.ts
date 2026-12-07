@@ -78,6 +78,26 @@ export const toO11yEvent = (span: ReadableSpan, identity: { userId?: string; cli
   measurements: { ...legacyNumericMeasurements(span.attributes), duration: telemetrySpanDuration(span) }
 });
 
+export const DEFAULT_PFT_EVENT_NAME = 'vscodeExtension.executed';
+/** Optional span attribute overriding the PFT eventName (e.g. per-action names for PDP dashboards). */
+export const PFT_EVENT_NAME_ATTR = 'pftEventName';
+
+/** Build the PFT (pdp schema) event for a command span, or undefined when the span isn't a command. */
+export const toPftEvent =
+  (productFeatureId: string) =>
+  (span: ReadableSpan, identity: { orgId?: string; devHubOrgId?: string }, extName: string) => {
+    const command = span.attributes['command'];
+    if (!isString(command)) return undefined;
+    const override = span.attributes[PFT_EVENT_NAME_ATTR];
+    return {
+      eventName: isString(override) && override.trim().length > 0 ? override.trim() : DEFAULT_PFT_EVENT_NAME,
+      productFeatureId,
+      contextName: 'orgId::devhubId',
+      contextValue: `${identity.orgId}::${identity.devHubOrgId}`,
+      componentId: `${extName}.${command}`
+    };
+  };
+
 /**
  * OpenTelemetry span exporter that sends spans to O11y using @salesforce/o11y-reporter.
  * Only exports top-level spans to avoid noise.
@@ -150,17 +170,11 @@ export class O11ySpanExporter implements SpanExporter {
           }
 
           // PFT for new extensions
-          if (this.productFeatureId && isString(span.attributes['command'])) {
-            this.o11yService.logEventWithSchema(
-              {
-                eventName: 'vscodeExtension.executed',
-                productFeatureId: this.productFeatureId,
-                contextName: 'orgId::devhubId',
-                contextValue: `${identity.orgId}::${identity.devHubOrgId}`,
-                componentId: `${props['common.extname']}.${span.attributes['command']}`
-              },
-              pdpEventSchema
-            );
+          const pftEvent = this.productFeatureId
+            ? toPftEvent(this.productFeatureId)(span, identity, String(props['common.extname']))
+            : undefined;
+          if (pftEvent) {
+            this.o11yService.logEventWithSchema(pftEvent, pdpEventSchema);
           }
         });
         resultCallback({ code: ExportResultCode.SUCCESS });
@@ -191,7 +205,15 @@ export class O11ySpanExporter implements SpanExporter {
       resultCallback({ code: ExportResultCode.SUCCESS });
       return;
     }
-    const events = valid.map(span => toO11yEvent(span, getSpanCreationIdentity(span)));
+    // PFT (pdp schema) events are tagged `schema: 'pdp'` so they're distinguishable from regular O11y events
+    const events = valid.flatMap(span => {
+      const identity = getSpanCreationIdentity(span);
+      const event = toO11yEvent(span, identity);
+      const pftEvent = this.productFeatureId
+        ? toPftEvent(this.productFeatureId)(span, identity, String(event.properties['common.extname']))
+        : undefined;
+      return pftEvent ? [event, { schema: 'pdp', ...pftEvent }] : [event];
+    });
     await this.localHttpRuntime.runPromise(
       HttpClientRequest.post(`${this.localIngestionEndpoint!.replace(/\/$/, '')}/o11y`).pipe(
         HttpClientRequest.bodyJson({ extensionName: this.extensionName, events }),
