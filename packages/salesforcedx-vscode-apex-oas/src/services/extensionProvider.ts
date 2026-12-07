@@ -12,7 +12,8 @@ import * as ManagedRuntime from 'effect/ManagedRuntime';
 import type { ExtensionContext } from 'vscode';
 import { EXTENSION_NAME } from '../constants';
 import { ApexMetadataService } from './apexMetadataService';
-import { LLMService } from './llmService';
+import { OasDiagnosticsService } from './oasDiagnosticsService';
+import { OasUiService } from './oasUiService';
 
 export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
   Layer.unwrap(
@@ -20,7 +21,8 @@ export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplay
       Layer.mergeAll(
         buildBaseServicesLayer(context, fallbackDisplayName),
         ApexMetadataService.layer,
-        LLMService.layer,
+        OasDiagnosticsService.layer,
+        OasUiService.layer,
         api.v2.services.NotificationModeServiceLayer(
           EXTENSION_NAME,
           'sf-apex-oas-notifications',

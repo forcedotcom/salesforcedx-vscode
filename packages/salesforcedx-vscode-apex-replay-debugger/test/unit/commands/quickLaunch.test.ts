@@ -12,8 +12,6 @@ import type { Mock as VitestMock } from 'vitest';
 import * as vscode from 'vscode';
 import { withProgressReporting } from 'salesforcedx-vscode-services/out/src/vscode/prompts/promptProgress.js';
 
-// quickLaunch does not exercise Apex extension exports.
-vi.mock('../../../src/apexExtension', () => ({ retrieveLineBreakpointInfo: () => Effect.void }));
 vi.mock('../../../src/commands/launchFromLogFile', () => ({ launchFromLogFile: vi.fn() }));
 vi.mock('vscode', async () => ({
   ...(await vi.importActual<typeof vscode>('vscode')),

@@ -13,10 +13,6 @@ import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { CHECKPOINT } from '../../../src/debuggerConstants';
 
-vi.mock('../../../src/apexExtension', () => ({
-  retrieveLineBreakpointInfo: () => Effect.void
-}));
-
 import { sfToggleCheckpointCommand } from '../../../src/breakpoints/checkpointService';
 
 describe('sfToggleCheckpointCommand', () => {

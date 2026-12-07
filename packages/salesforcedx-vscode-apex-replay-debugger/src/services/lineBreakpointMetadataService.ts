@@ -1,0 +1,84 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import { getApexLanguageServerExports, getMessageFromError } from '@salesforce/effect-ext-utils';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
+import { workspace } from 'vscode';
+import type { URI } from 'vscode-uri';
+
+export type LineBreakpointInfo = { readonly uri: string; readonly typeref: string; readonly lines: number[] };
+type ApexLanguageServerApi = {
+  readonly client: { getLineBreakpointInfo(uri: string): Promise<readonly LineBreakpointInfo[]> };
+};
+class ApexLanguageServerBreakpointInfoError extends Schema.TaggedError<ApexLanguageServerBreakpointInfoError>()(
+  'ApexLanguageServerBreakpointInfoError',
+  { message: Schema.String }
+) {}
+const ApexLanguageServerApiSchema = Schema.Struct({
+  client: Schema.declare<ApexLanguageServerApi['client']>(
+    (value): value is ApexLanguageServerApi['client'] =>
+      typeof value === 'object' &&
+      value !== null &&
+      'getLineBreakpointInfo' in value &&
+      typeof value.getLineBreakpointInfo === 'function',
+    { identifier: 'ApexLanguageServerBreakpointClient' }
+  )
+});
+const getLineBreakpointInfo = Effect.fn('ApexReplayDebugger.getLineBreakpointInfo')(function* (uri: URI) {
+  yield* Effect.promise(() => workspace.openTextDocument(uri));
+  const api = yield* getApexLanguageServerExports(ApexLanguageServerApiSchema);
+  return yield* Effect.tryPromise({
+    try: () => api.client.getLineBreakpointInfo(uri.toString()),
+    catch: error => new ApexLanguageServerBreakpointInfoError({ message: getMessageFromError(error) })
+  }).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced(Duration.millis(100)),
+      times: 30,
+      while: error => error.message.includes('No document state is available')
+    }),
+    Effect.map(metadata => metadata.map(info => ({ ...info, lines: [...info.lines] })))
+  );
+});
+export class LineBreakpointMetadataService extends Context.Service<
+  LineBreakpointMetadataService,
+  {
+    readonly ensure: (
+      uris: readonly URI[]
+    ) => Effect.Effect<readonly LineBreakpointInfo[], Effect.Error<ReturnType<typeof getLineBreakpointInfo>>>;
+    readonly refresh: (
+      uri: URI
+    ) => Effect.Effect<readonly LineBreakpointInfo[], Effect.Error<ReturnType<typeof getLineBreakpointInfo>>>;
+  }
+>()('ApexReplayDebugger/LineBreakpointMetadataService') {
+  public static readonly layer = Layer.effect(
+    LineBreakpointMetadataService,
+    Effect.gen(function* () {
+      const cache = new Map<string, ReturnType<typeof getLineBreakpointInfo>>();
+      const load = (uri: URI, refresh: boolean) =>
+        Effect.suspend(() => {
+          const key = uri.toString();
+          const existing = cache.get(key);
+          if (!refresh && existing) return existing;
+          const pending = getLineBreakpointInfo(uri).pipe(Effect.tapError(() => Effect.sync(() => cache.delete(key))));
+          cache.set(key, pending);
+          return pending;
+        });
+      return {
+        ensure: (uris: readonly URI[]) =>
+          Effect.forEach(uris, uri => load(uri, false), { concurrency: 'unbounded' }).pipe(
+            Effect.map(values => values.flat())
+          ),
+        refresh: (uri: URI) => load(uri, true)
+      };
+    })
+  );
+}

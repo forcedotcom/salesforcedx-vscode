@@ -9,12 +9,13 @@ import { buildAllServicesLayer as buildBaseServicesLayer, getServicesApi } from 
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import type { ExtensionContext } from 'vscode';
+import { LineBreakpointMetadataService } from './lineBreakpointMetadataService';
 
 export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
   Layer.unwrap(
     Effect.map(getServicesApi, api =>
       Layer.merge(
-        buildBaseServicesLayer(context, fallbackDisplayName),
+        Layer.merge(buildBaseServicesLayer(context, fallbackDisplayName), LineBreakpointMetadataService.layer),
         api.v2.services.NotificationModeServiceLayer(
           'salesforcedx-vscode-apex-replay-debugger',
           'sf-apex-replay-debugger-notifications',

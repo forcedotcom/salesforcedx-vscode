@@ -6,7 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 
-import { annotateRootSpan, ExtensionProviderService, getExtensionExports } from '@salesforce/effect-ext-utils';
+import { annotateRootSpan, ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import {
   type MetricError,
   type MetricGeneral,
@@ -26,6 +26,7 @@ import {
   sfCreateCheckpointsCommand,
   sfToggleCheckpointCommand
 } from './breakpoints/checkpointService';
+import { refreshLineBreakpointMetadata } from './breakpoints/lineBreakpointMetadata';
 import { getDebuggerOutputChannel } from './channels';
 import { registerTestDebugCodeLensProducer } from './codelens/testDebugCodeLensProducer';
 import { anonApexDebugCommand } from './commands/anonApexDebug';
@@ -115,6 +116,15 @@ const registerDebugHandlers = (): vscode.Disposable => {
   return vscode.Disposable.from(customEventHandler);
 };
 
+const UPDATE_LINE_BREAKPOINT_INFO_REQUEST = 'apexReplayDebugger/updateLineBreakpointInfo';
+
+const changedApexBreakpointUris = (event: vscode.BreakpointsChangeEvent): URI[] =>
+  [...event.added, ...event.changed].flatMap(breakpoint =>
+    breakpoint instanceof vscode.SourceBreakpoint && breakpoint.location.uri.path.match(/\.(cls|trigger)$/i)
+      ? [breakpoint.location.uri]
+      : []
+  );
+
 export const activate = async (extensionContext: vscode.ExtensionContext) => {
   setAllServicesLayer(buildAllServicesLayer(extensionContext, nls.localize('channel_name')));
   await getRuntime().runPromise(activateEffect(extensionContext));
@@ -149,12 +159,38 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-rep
   // 'Apex Replay Debugger' is missing from the Output dropdown until the first debugger write.
   const debuggerChannel = yield* getDebuggerOutputChannel;
   const checkpointsView = vscode.window.registerTreeDataProvider('sf.view.checkpoint', checkpointService);
-  const breakpointsSub = vscode.debug.onDidChangeBreakpoints(processBreakpointChangedForCheckpoints);
-
-  // Activate Salesforce Apex Extension before replay debug commands need its API.
-  yield* getExtensionExports({
-    extId: 'salesforce.salesforcedx-vscode-apex'
-  }).pipe(Effect.asVoid);
+  const replaySessions = new Set<vscode.DebugSession>();
+  const startSessionSub = vscode.debug.onDidStartDebugSession(async session => {
+    if ((await getDebuggerType(session)) === DEBUGGER_TYPE) replaySessions.add(session);
+  });
+  const endSessionSub = vscode.debug.onDidTerminateDebugSession(session => replaySessions.delete(session));
+  const breakpointsSub = vscode.debug.onDidChangeBreakpoints(event => {
+    processBreakpointChangedForCheckpoints(event);
+    changedApexBreakpointUris(event).forEach(uri => {
+      getRuntime().runFork(
+        Effect.promise(() => refreshLineBreakpointMetadata(uri)).pipe(
+          Effect.flatMap(lineBreakpointInfo =>
+            Effect.forEach(
+              replaySessions,
+              session =>
+                Effect.promise(() =>
+                  session.customRequest(UPDATE_LINE_BREAKPOINT_INFO_REQUEST, {
+                    uri: uri.toString(),
+                    lineBreakpointInfo
+                  })
+                ),
+              { concurrency: 'unbounded', discard: true }
+            )
+          ),
+          Effect.catchCause(() =>
+            Effect.sync(
+              () => void vscode.window.showWarningMessage(nls.localize('line_breakpoint_metadata_refresh_failed'))
+            )
+          )
+        )
+      );
+    });
+  });
   yield* registerTestDebugCodeLensProducer(extensionContext);
 
   extensionContext.subscriptions.push(
@@ -162,7 +198,9 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-rep
     debugHandlers,
     debugConfigProvider,
     checkpointsView,
-    breakpointsSub
+    breakpointsSub,
+    startSessionSub,
+    endSessionSub
   );
 });
 
