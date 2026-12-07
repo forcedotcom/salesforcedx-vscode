@@ -18,7 +18,7 @@ import {
   executeCommandWithCommandPalette,
   isDesktop,
   ORG_METADATA_EDITOR,
-  recordFlow,
+  recordTestSteps,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   setupLogoutTestOrgAndAuth,
@@ -97,7 +97,7 @@ public class ${className} {
       await expect(page.locator(ORG_METADATA_EDITOR).first()).toBeVisible({ timeout: 60_000 });
     });
 
-    await recordFlow(page, testInfo, 'clear-on-logout', async () => {
+    await recordTestSteps(page, testInfo, 'clear-on-logout', async () => {
       await test.step('log out from the default org and confirm the scratch-org prompt', async () => {
         await executeCommandWithCommandPalette(page, LOGOUT_COMMAND);
         await clickModalDialogButton(page, LOGOUT_CONFIRM_LABEL, 60_000);

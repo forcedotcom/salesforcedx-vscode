@@ -14,7 +14,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   openFileFromExplorerTree,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
@@ -115,7 +115,7 @@ test('Apex Test Suite: delete suite and verify it disappears from Testing sideba
     await createLocalApexTestSuiteFile(page, testSuiteName, testClassName);
   });
 
-  await recordFlow(page, testInfo, 'delete-suite', async () => {
+  await recordTestSteps(page, testInfo, 'delete-suite', async () => {
     await test.step('open the .testSuite-meta.xml file and delete from project and org', async () => {
       // Open the test suite file via the Explorer tree (Quick Open can't find newly-created files on web).
       // force-app/main/default is already expanded by default; just expand testSuites to reach the file.

@@ -12,7 +12,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   focusAndTypeInFilter,
-  recordFlow,
+  recordTestSteps,
   setupNonTrackingOrgAndAuth,
   verifyCommandExists,
   verifyNoTestRunInProgress
@@ -59,7 +59,7 @@ test('Test Explorer streams completed methods before final failure diagnostics',
     );
   });
 
-  await recordFlow(page, testInfo, 'stream-test-results', async () => {
+  await recordTestSteps(page, testInfo, 'stream-test-results', async () => {
     await test.step('observe a passed method while the class run remains active', async () => {
       const panel = await openTestExplorerAndDiscover(page);
       await focusAndTypeInFilter(page, testClassName);

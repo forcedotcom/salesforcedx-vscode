@@ -8,20 +8,20 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { startVideoRecording } from './videoUtils';
 
-/** Record the flow without changing the workbench state prepared by setup. */
-export const recordFlow = async (
+/** Record video while the supplied test steps run, using the workbench prepared by setup. */
+export const recordTestSteps = async (
   page: Page,
   testInfo: TestInfo,
-  flowLabel: string,
-  flow: () => Promise<void>
+  videoLabel: string,
+  testSteps: () => Promise<void>
 ): Promise<void> => {
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, flowLabel, `retry-${testInfo.retry}`]
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, videoLabel, `retry-${testInfo.retry}`]
     .join('-')
     .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
     .replaceAll(/^-+|-+$/g, '');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
-    await flow();
+    await testSteps();
   } finally {
     await stopRecording();
   }

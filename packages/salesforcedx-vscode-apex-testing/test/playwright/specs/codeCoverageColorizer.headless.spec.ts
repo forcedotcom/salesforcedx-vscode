@@ -16,7 +16,7 @@ import {
   executeCommandWithCommandPalette,
   isDesktop,
   openFileByName,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   selectQuickInputOptionByTyping,
@@ -145,7 +145,7 @@ test('Code coverage colorizer: green covered + red uncovered lines, cleared on t
     await verifyNoTestRunInProgress(page);
   });
 
-  await recordFlow(page, testInfo, 'toggle-coverage', async () => {
+  await recordTestSteps(page, testInfo, 'toggle-coverage', async () => {
     await test.step('open NON-test class and toggle colorizer ON', async () => {
       await openFileByName(page, `${className}.cls`);
       await editor.waitFor({ state: 'visible', timeout: 15_000 });

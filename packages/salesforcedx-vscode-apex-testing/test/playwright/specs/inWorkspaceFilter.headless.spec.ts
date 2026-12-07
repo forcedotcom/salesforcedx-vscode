@@ -14,7 +14,7 @@ import {
   ensureSecondarySideBarHidden,
   focusAndTypeInFilter,
   isDesktop,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -74,7 +74,7 @@ test.beforeEach(async ({ page }) => {
       await deployApexTestClassesFromHost([workspaceClassName, orgOnlyClassName]);
     });
 
-    await recordFlow(page, testInfo, 'filter-in-workspace', async () => {
+    await recordTestSteps(page, testInfo, 'filter-in-workspace', async () => {
       let panel: Awaited<ReturnType<typeof openTestExplorerAndDiscover>>;
       await test.step('discover both classes in the Test Explorer', async () => {
         panel = await openTestExplorerAndDiscover(page);

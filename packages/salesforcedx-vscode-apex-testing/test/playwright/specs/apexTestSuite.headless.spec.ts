@@ -13,7 +13,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   QUICK_INPUT_WIDGET,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   selectQuickInputOptionByTyping,
@@ -125,7 +125,7 @@ test('Apex Test Suite: create, verify creation, edit tests, run suite', async ({
     await createAndDeployApexTestClass(page, testClassName2, testClassContent2);
   });
 
-  await recordFlow(page, testInfo, 'create-edit-run-suite', async () => {
+  await recordTestSteps(page, testInfo, 'create-edit-run-suite', async () => {
     await test.step('create Apex Test Suite with first class', async () => {
       testSuiteName = `ApexTestSuite${Date.now()}`;
       await createApexTestSuiteViaPalette(page, testSuiteName, testClassName1);

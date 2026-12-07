@@ -19,7 +19,7 @@ import {
   NOTIFICATION_LIST_ITEM,
   openFileByName,
   replaceLineInOpenFile,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   selectQuickInputOptionByTyping,
@@ -133,7 +133,7 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
     await clearOutputChannel(page);
   });
 
-  await recordFlow(page, testInfo, 'fail-fix-rerun', async () => {
+  await recordTestSteps(page, testInfo, 'fail-fix-rerun', async () => {
     await test.step('run AccountServiceTest via Command Palette (expected to fail)', async () => {
       await runAccountServiceTestViaPalette(page, testClassName);
     });

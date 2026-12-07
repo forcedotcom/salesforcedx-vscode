@@ -11,7 +11,7 @@ import {
   validateNoCriticalErrors,
   verifyCommandDoesNotExist,
   isDesktop,
-  recordFlow
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedEmptyWorkspaceTest as test } from '../fixtures';
@@ -27,7 +27,7 @@ import { isContainer, sharedEmptyWorkspaceTest as test } from '../fixtures';
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
 
-    await recordFlow(page, testInfo, 'no-project-commands', async () => {
+    await recordTestSteps(page, testInfo, 'no-project-commands', async () => {
       await test.step('verify all apex testing commands are hidden', async () => {
         // Open Apex Test Explorer Walkthrough
         await verifyCommandDoesNotExist(page, packageNls.apex_testing_walkthrough_open_command);

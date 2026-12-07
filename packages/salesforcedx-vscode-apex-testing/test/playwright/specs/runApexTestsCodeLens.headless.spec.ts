@@ -13,7 +13,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   isDesktop,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
@@ -72,7 +72,7 @@ test.beforeEach(async ({ page }) => {
       await createAndDeployApexTestClass(page, testClassName, testClassContent);
     });
 
-    await recordFlow(page, testInfo, 'run-code-lens', async () => {
+    await recordTestSteps(page, testInfo, 'run-code-lens', async () => {
       await test.step('click Run All Tests code lens (class-level)', async () => {
         await clickCodeLens(page, 'Run All Tests', { timeout: 180_000 });
       });

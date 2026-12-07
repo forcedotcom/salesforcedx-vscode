@@ -12,7 +12,7 @@ import {
   verifyCommandDoesNotExist,
   verifyCommandExists,
   isDesktop,
-  recordFlow
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedNoOrgTest as noOrgTest } from '../fixtures';
@@ -30,7 +30,7 @@ import { isContainer, sharedNoOrgTest as noOrgTest } from '../fixtures';
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
 
-    await recordFlow(page, testInfo, 'no-org-commands', async () => {
+    await recordTestSteps(page, testInfo, 'no-org-commands', async () => {
       await noOrgTest.step('verify project-only commands are visible', async () => {
         // Open Apex Test Explorer Walkthrough should be visible with just a project
         await verifyCommandExists(page, packageNls.apex_testing_walkthrough_open_command, 60_000);

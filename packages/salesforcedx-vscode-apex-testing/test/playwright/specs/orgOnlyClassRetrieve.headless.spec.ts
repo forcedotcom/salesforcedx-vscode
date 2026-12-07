@@ -18,7 +18,7 @@ import {
   execAsync,
   isDesktop,
   ORG_METADATA_EDITOR,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -97,7 +97,7 @@ test.beforeEach(async ({ page }) => {
         return getDiscoveredMethodPosition(className, methodName);
       });
 
-    await recordFlow(page, testInfo, 'retrieve-org-only-class', async () => {
+    await recordTestSteps(page, testInfo, 'retrieve-org-only-class', async () => {
       await test.step('discover and open the org-only class virtual doc', async () => {
         const panel = await openTestExplorerAndDiscover(page);
         const classItem = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: new RegExp(className, 'i') });

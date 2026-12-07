@@ -20,7 +20,7 @@ import {
   ensureSecondarySideBarHidden,
   isDesktop,
   openFileByName,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
@@ -84,7 +84,7 @@ test('Stale tag is applied on class redeploy and removed by running tests', asyn
     await runAllTestsAndWaitForCompletion(page, TEST_RUN_TIMEOUT);
   });
 
-  await recordFlow(page, testInfo, 'stale-results', async () => {
+  await recordTestSteps(page, testInfo, 'stale-results', async () => {
     await test.step('redeploy class with trivial change to mark methods stale', async () => {
       // Redeploying an existing ApexClass produces SDR `Changed` (sdrGuards.ts:38-48 →
       // metadataDeployService.ts publishes; apexMetadataChangeWatcher consumes), which

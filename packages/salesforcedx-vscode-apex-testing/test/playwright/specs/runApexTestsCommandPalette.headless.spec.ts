@@ -11,7 +11,7 @@ import {
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   selectQuickInputOption,
@@ -98,7 +98,7 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
     await clearOutputChannel(page);
   });
 
-  await recordFlow(page, testInfo, 'run-command-palette', async () => {
+  await recordTestSteps(page, testInfo, 'run-command-palette', async () => {
     await test.step('run single test class via command palette', async () => {
       await executeCommandWithCommandPalette(page, packageNls.apex_test_run_text);
       await selectQuickInputOptionByTyping(page, testClassName, { optionTimeout: 5000 });

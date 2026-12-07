@@ -18,7 +18,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   focusAndTypeInFilter,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
@@ -84,7 +84,7 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page },
     await createAndDeployApexTestClass(page, testClassName, testClassContent);
   });
 
-  await recordFlow(page, testInfo, 'run-test-explorer', async () => {
+  await recordTestSteps(page, testInfo, 'run-test-explorer', async () => {
     await test.step('open Test Explorer and refresh tests', async () => {
       const testExplorerPanel = await openTestExplorerAndDiscover(page);
       // Org-wide discovery can exceed the virtualized tree's viewport.

@@ -16,7 +16,7 @@ import {
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
-  recordFlow,
+  recordTestSteps,
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
@@ -73,7 +73,7 @@ test('Clear Apex Test Results removes result files', async ({ page }, testInfo) 
     await runAllTestsAndWaitForCompletion(page, TEST_RUN_TIMEOUT);
   });
 
-  await recordFlow(page, testInfo, 'clear-results', async () => {
+  await recordTestSteps(page, testInfo, 'clear-results', async () => {
     await test.step('execute clear apex test results command', async () => {
       await executeCommandWithCommandPalette(page, packageNls.apex_test_clear_results_text);
     });
