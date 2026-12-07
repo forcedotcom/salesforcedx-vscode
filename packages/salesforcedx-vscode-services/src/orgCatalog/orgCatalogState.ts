@@ -65,7 +65,7 @@ const byMetadataListing = Order.combine(
 const hierarchyGenerationKey = (orgId: OrgId, xmlName?: string): string => `${orgId}\0${xmlName ?? ''}`;
 
 /** Keep absent and undefined object fields equivalent, including after JSON cache hydration. */
-const withoutUndefinedFields = (value: unknown): unknown =>
+export const withoutUndefinedFields = (value: unknown): unknown =>
   Match.value(value).pipe(
     Match.when(Arr.isArray, Arr.map(withoutUndefinedFields)),
     Match.when(isObject, record => pipe(record, Record.filter(isNotUndefined), Record.map(withoutUndefinedFields))),
