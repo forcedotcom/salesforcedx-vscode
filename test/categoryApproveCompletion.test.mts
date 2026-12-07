@@ -53,7 +53,7 @@ test('workflow completion discovery uses its SHA when PR arrays are empty and re
 });
 
 for (const scenario of [
-  'approve docs',
+  'approve tests',
   'pending',
   'duplicate',
   'dismiss',
@@ -79,7 +79,7 @@ for (const scenario of [
             repository: {
               pullRequest: {
                 ...pull,
-                title: 'docs',
+                title: 'Update tests',
                 body: scenario === 'marker removed' && pullReads > 1 ? 'marker removed' : '[skip-validate-pr]',
                 headRefOid: scenario === 'head moved' && pullReads > 1 ? 'new-head' : pull.headRefOid
               }
@@ -90,7 +90,13 @@ for (const scenario of [
         writes.push({ method: init.method, path: url.pathname, body: JSON.parse(String(init.body)) });
         data = {};
       } else if (url.pathname.endsWith('/files')) {
-        data = [file('packages/salesforcedx-vscode-i18n/README.md')];
+        data = [
+          {
+            ...file('packages/salesforcedx-vscode-org/test/playwright/specs/orgPicker.desktop.spec.ts'),
+            patch:
+              '@@ -1,3 +1,2 @@\n-assert.equal(value, 1);\n-assert.equal(count, 2);\n+assert.ok(count);\n assert.ok(value);'
+          }
+        ];
       } else if (url.pathname.endsWith('/reviews')) {
         reviewReads += 1;
         data =
@@ -154,12 +160,12 @@ for (const scenario of [
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ IDEE_GH_TOKEN: 'test-token' }))),
       Effect.runPromise
     );
-    if (scenario === 'approve docs') {
+    if (scenario === 'approve tests') {
       assert.equal(writes.length, 1);
       assert.equal(writes[0].method, 'POST');
       assert.equal(writes[0].body.event, 'APPROVE');
       assert.equal(writes[0].body.commit_id, 'abc123');
-      assert.match(String(writes[0].body.body), /prose/);
+      assert.match(String(writes[0].body.body), /tests-only/);
       assert.deepEqual(gitCommands[0], ['fetch', 'origin', 'abc123']);
     } else if (scenario === 'dismiss' || scenario === 'failed during classification') {
       assert.equal(writes.length, 1);

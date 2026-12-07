@@ -70,7 +70,7 @@ test('category judgment uses the first configured model with isolated stdin and 
         process.stdin.on('data', chunk => prompt += chunk);
         process.stdin.on('end', () => {
           fs.writeFileSync(${JSON.stringify(capturePath)}, JSON.stringify({ prompt, cwd: process.cwd(), home: fs.realpathSync(process.env.HOME), env: process.env, config: JSON.parse(fs.readFileSync('opencode.json', 'utf8')) }));
-          process.stdout.write(${JSON.stringify(events('{"covered":true,"categories":["tests-only"]}'))});
+          process.stdout.write(${JSON.stringify(events('{"covered":true,"categories":["messages"]}'))});
         });
       `
         );
@@ -80,7 +80,7 @@ test('category judgment uses the first configured model with isolated stdin and 
     Effect.provide(ConfigProvider.layer(config())),
     Effect.runPromise
   );
-  assert.deepEqual(parseAgentResult(result), Option.some(['tests-only']));
+  assert.deepEqual(parseAgentResult(result), Option.some(['messages']));
   const captured = JSON.parse(readFileSync(capturePath, 'utf8'));
   assert.match(captured.prompt, /Diff:\n\+untrusted diff/);
   assert.equal(captured.home, captured.cwd);
