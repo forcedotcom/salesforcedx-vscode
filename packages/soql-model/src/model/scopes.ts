@@ -58,7 +58,6 @@ export type ScopeKind =
   | 'condition'
   | 'orderBy'
   | 'limit'
-  | 'subquery'
   | 'passthrough';
 
 export type Scope = {
@@ -185,10 +184,7 @@ const scopesForQuery = (query: Query, base: ScopeAddress): Scope[] => {
   return scopes;
 };
 
-const scopesForSubquery = (query: Query, address: ScopeAddress): Scope[] => [
-  { address, kind: 'subquery' },
-  ...scopesForQuery(query, address)
-];
+const scopesForSubquery = (query: Query, address: ScopeAddress): Scope[] => scopesForQuery(query, address);
 
 const unwrapCondition = (condition: Condition): Condition => {
   let current = condition;
@@ -250,27 +246,56 @@ const cloneWith = <A extends object>(value: A, properties: Partial<A>): A =>
 
 const replaceNestedQuery = (query: Query, address: ScopeAddress, replacement: Query): Query | undefined => {
   if (address.length === 0) return replacement;
-  const [clause, selectItem, subquery, ...remaining] = address;
-  if (
-    !clause ||
-    !('clause' in clause) ||
-    clause.clause !== 'select' ||
-    !selectItem ||
-    !('selectItem' in selectItem) ||
-    !subquery ||
-    !('subquery' in subquery) ||
-    !query.select ||
-    !isSelectExprs(query.select)
-  )
+  const [clause, ...remaining] = address;
+  if (!clause || !('clause' in clause)) return undefined;
+  if (clause.clause === 'select') {
+    const [selectItem, subquery, ...nestedAddress] = remaining;
+    if (
+      !selectItem ||
+      !('selectItem' in selectItem) ||
+      !subquery ||
+      !('subquery' in subquery) ||
+      !query.select ||
+      !isSelectExprs(query.select)
+    )
+      return undefined;
+    const expression = query.select.selectExpressions[selectItem.selectItem];
+    if (!expression || !isSubquerySelection(expression)) return undefined;
+    const nested = replaceNestedQuery(expression.query, nestedAddress, replacement);
+    if (!nested) return undefined;
+    const selectExpressions = query.select.selectExpressions.map((candidate, index) =>
+      index === selectItem.selectItem ? cloneWith(expression, { query: nested }) : candidate
+    );
+    return cloneWith(query, { select: cloneWith(query.select, { selectExpressions }) });
+  }
+  if (clause.clause !== 'where' || !query.where) return undefined;
+  const replaceInSubquery = (candidate: Condition, segments: ScopeAddress): Condition | undefined => {
+    const [segment, ...afterSegment] = segments;
+    if (segment === undefined) return undefined;
+    if ('member' in segment && isAndOr(candidate)) {
+      const members = flattenMembers(candidate, candidate.andOr, []);
+      const member = members[segment.member];
+      if (!member) return undefined;
+      const updated = replaceInSubquery(member, afterSegment);
+      return updated
+        ? andOrFromMembers(
+            members.map((existing, index) => (index === segment.member ? updated : existing)),
+            candidate.andOr
+          )
+        : undefined;
+    }
+    if ('subquery' in segment && isInSubquery(candidate)) {
+      const nested = replaceNestedQuery(candidate.query, afterSegment, replacement);
+      return nested ? cloneWith(candidate, { query: nested }) : undefined;
+    }
+    if (isNested(candidate) || isNot(candidate)) {
+      const updated = replaceInSubquery(candidate.condition, segments);
+      return updated ? cloneWith(candidate, { condition: updated }) : undefined;
+    }
     return undefined;
-  const expression = query.select.selectExpressions[selectItem.selectItem];
-  if (!expression || !isSubquerySelection(expression)) return undefined;
-  const nested = replaceNestedQuery(expression.query, remaining, replacement);
-  if (!nested) return undefined;
-  const selectExpressions = query.select.selectExpressions.map((candidate, index) =>
-    index === selectItem.selectItem ? cloneWith(expression, { query: nested }) : candidate
-  );
-  return cloneWith(query, { select: cloneWith(query.select, { selectExpressions }) });
+  };
+  const condition = replaceInSubquery(query.where.condition, remaining);
+  return condition ? cloneWith(query, { where: cloneWith(query.where, { condition }) }) : undefined;
 };
 
 const resolveConditionTarget = (
@@ -363,7 +388,7 @@ const editableContainer = (query: Query, address: ScopeAddress): Scope | undefin
       .filter(scope => scope.kind === 'fieldList' && isPrefix(scope.address, address))
       .toSorted((left, right) => right.address.length - left.address.length)[0];
   }
-  if (focused.kind === 'subquery') {
+  if (focused.kind === 'query' && focused.address.at(-1) && 'subquery' in focused.address.at(-1)!) {
     return scopes.find(scope => scope.kind === 'fieldList' && isPrefix(address, scope.address));
   }
   if (focused.kind === 'condition') {
@@ -415,7 +440,14 @@ const replaceFieldSelections = (
 const appendSubquery = (query: Query, address: ScopeAddress, relationshipName: string): Query | undefined => {
   const target = resolveQueryTarget(query, address);
   const select = target?.query.select;
-  if (!target || target.target !== target.query || !select || !isSelectExprs(select)) return undefined;
+  if (
+    !target ||
+    target.target !== target.query ||
+    address.some(segment => 'clause' in segment && segment.clause === 'where') ||
+    !select ||
+    !isSelectExprs(select)
+  )
+    return undefined;
   const childQuery = new QueryImpl(
     new SelectExprsImpl([new FieldSelectionImpl(new FieldRefImpl('Id'))]),
     new FromImpl(relationshipName)

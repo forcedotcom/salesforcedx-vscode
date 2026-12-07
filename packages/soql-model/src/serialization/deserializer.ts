@@ -104,7 +104,7 @@ import { stripAllRows } from './allRows';
 export type DeserializeOptions = {
   /** Keep mixed AND/OR, NOT, and parenthesized WHERE groups as a typed condition tree instead of `unmodeled:complex-group`. */
   preserveComplexWhereGroups?: boolean;
-  /** Keep SELECT expressions that contain nested or polymorphic query structures as typed nodes instead of unmodeled syntax. */
+  /** Keep SELECT subqueries, WHERE semi-joins, and TYPEOF expressions as typed nodes instead of unmodeled syntax. */
   preserveNestedSelectExpressions?: boolean;
 };
 

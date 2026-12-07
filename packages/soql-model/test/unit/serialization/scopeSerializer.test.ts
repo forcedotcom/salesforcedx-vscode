@@ -5,6 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { QueryImpl } from '../../../src/model/impl/queryImpl';
+import { SelectExprsImpl } from '../../../src/model/impl/selectExprsImpl';
+import { UnmodeledSyntaxImpl } from '../../../src/model/impl/unmodeledSyntaxImpl';
+import { REASON_UNMODELED_WITH } from '../../../src/model/unmodeled';
 import { deserialize } from '../../../src/serialization/deserializer';
 import { scopeAddressAtOffset, serializeScopeFormattedQuery } from '../../../src/serialization/scopeSerializer';
 
@@ -40,11 +44,8 @@ FROM Account`);
       span =>
         JSON.stringify(span.address) === JSON.stringify([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }])
     );
-    expect(subquerySpans).toHaveLength(2);
-    expect(spanText(formatted.text, subquerySpans[0]!.range.start, subquerySpans[0]!.range.end).trim()).toBe(`SELECT
-      Id
-    FROM Cases`);
-    expect(spanText(formatted.text, subquerySpans[1]!.range.start, subquerySpans[1]!.range.end).trim()).toBe(`(
+    expect(subquerySpans).toHaveLength(1);
+    expect(spanText(formatted.text, subquerySpans[0]!.range.start, subquerySpans[0]!.range.end).trim()).toBe(`(
     SELECT
       Id
     FROM Cases
@@ -81,9 +82,8 @@ FROM Account`);
       span => JSON.stringify(span.address) === JSON.stringify([{ clause: 'where' }])
     );
 
-    expect(whereSpans).toHaveLength(2);
-    expect(spanText(formatted.text, whereSpans[0]!.range.start, whereSpans[0]!.range.end)).toBe("Name = 'Acme'");
-    expect(spanText(formatted.text, whereSpans[1]!.range.start, whereSpans[1]!.range.end)).toBe("WHERE Name = 'Acme'");
+    expect(whereSpans).toHaveLength(1);
+    expect(spanText(formatted.text, whereSpans[0]!.range.start, whereSpans[0]!.range.end)).toBe("WHERE Name = 'Acme'");
   });
 
   it('leaves SELECT to the enclosing query scope while field-list spans cover its items', () => {
@@ -94,6 +94,44 @@ FROM Account`);
 
     expect(selectSpans).toHaveLength(1);
     expect(spanText(formatted.text, selectSpans[0]!.range.start, selectSpans[0]!.range.end)).toBe('  Id\n');
+  });
+
+  it('renders semi-joins directly without inspecting rendered condition text', () => {
+    const formatted = serializeScopeFormattedQuery(
+      deserialize("SELECT Id FROM Account WHERE Name = 'a( b' AND Id IN (SELECT AccountId FROM Contact)", {
+        preserveNestedSelectExpressions: true
+      })
+    );
+
+    expect(formatted.text).toContain("Name = 'a( b'");
+    expect(formatted.text).toMatch(/Id IN \(\s+SELECT/u);
+    expect(formatted.text).toContain('FROM Contact');
+  });
+
+  it('retains modeled clauses that do not have editable scopes', () => {
+    const clause = (text: string) => new UnmodeledSyntaxImpl(text, REASON_UNMODELED_WITH);
+    const formatted = serializeScopeFormattedQuery(
+      new QueryImpl(
+        new SelectExprsImpl([]),
+        undefined,
+        undefined,
+        clause('WITH SECURITY_ENFORCED'),
+        clause('GROUP BY Id'),
+        undefined,
+        undefined,
+        clause('OFFSET 5'),
+        clause('USING SCOPE mine'),
+        clause('FOR UPDATE'),
+        clause('UPDATE TRACKING')
+      )
+    );
+
+    expect(formatted.text).toContain('WITH SECURITY_ENFORCED');
+    expect(formatted.text).toContain('GROUP BY Id');
+    expect(formatted.text).toContain('OFFSET 5');
+    expect(formatted.text).toContain('USING SCOPE mine');
+    expect(formatted.text).toContain('FOR UPDATE');
+    expect(formatted.text).toContain('UPDATE TRACKING');
   });
 });
 

@@ -34,7 +34,7 @@ describe('SoqlScopes', () => {
     );
     expect(selectItems).toHaveLength(3);
 
-    const subquery = scopes.find(scope => scope.kind === 'subquery');
+    const subquery = scopes.find(scope => scope.kind === 'query' && scope.address.length === 3);
     expect(subquery?.address).toEqual([{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]);
 
     const nameItem = selectItems[2];
@@ -134,6 +134,20 @@ describe('SoqlScopes', () => {
     expect(query.toSoqlSyntax()).not.toContain('Status');
   });
 
+  it('replaces a WHERE semi-join query without changing its outer condition', () => {
+    const query = deserialize('SELECT Id FROM Account WHERE Id IN (SELECT AccountId FROM Contact)', {
+      preserveNestedSelectExpressions: true
+    });
+    const updated = SoqlScopes.replaceQuery(
+      query,
+      [{ clause: 'where' }, { subquery: true }],
+      deserialize('SELECT AccountId FROM Contact WHERE IsDeleted = false')
+    );
+
+    expect(updated?.toSoqlSyntax()).toContain('Id IN ( SELECT AccountId');
+    expect(updated?.toSoqlSyntax()).toContain('WHERE IsDeleted = false');
+  });
+
   it('replaces fields at a nested query scope without changing its other clauses', () => {
     const query = deserialize("SELECT Id, (SELECT Subject FROM Case WHERE Status = 'New') FROM Account", {
       preserveNestedSelectExpressions: true
@@ -185,7 +199,18 @@ describe('SoqlScopes', () => {
 
     expect(updated?.toSoqlSyntax()).toContain('SELECT Id, ( SELECT Id');
     expect(updated?.toSoqlSyntax()).toContain('FROM Cases )');
-    expect(SoqlScopes.collectScopes(updated!).some(scope => scope.kind === 'subquery')).toBe(true);
+    expect(SoqlScopes.collectScopes(updated!).some(scope => scope.kind === 'query' && scope.address.length === 3)).toBe(
+      true
+    );
+  });
+
+  it('does not append a child subquery to a semi-join query scope', () => {
+    const query = deserialize('SELECT Id FROM Account WHERE Id IN (SELECT AccountId FROM Contact)', {
+      preserveNestedSelectExpressions: true
+    });
+    const semiJoinAddress = [{ clause: 'where' as const }, { subquery: true }];
+
+    expect(SoqlScopes.appendSubquery(query, semiJoinAddress, 'Cases')).toBeUndefined();
   });
 
   it('replaces FROM at a nested query scope without changing its other clauses', () => {

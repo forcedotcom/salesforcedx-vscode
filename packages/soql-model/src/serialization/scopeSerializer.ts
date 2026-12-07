@@ -40,7 +40,9 @@ const makeWriter = (): Writer => {
     scoped: (address, write) => {
       const start = writer.text.length;
       write();
-      writer.spans.push({ address, range: { start, end: writer.text.length } });
+      if (!writer.spans.some(span => JSON.stringify(span.address) === JSON.stringify(address))) {
+        writer.spans.push({ address, range: { start, end: writer.text.length } });
+      }
     }
   };
   return writer;
@@ -64,46 +66,57 @@ const flattenMembers = (condition: Condition, operator: AndOrCondition['andOr'],
   return members;
 };
 
-const writeCondition = (writer: Writer, condition: Condition, address: ScopeAddress, indent: number): void => {
+const writeCondition = (
+  writer: Writer,
+  condition: Condition,
+  address: ScopeAddress,
+  indent: number,
+  emitSpan = true
+): void => {
   if (isNested(condition)) {
-    writer.scoped(address, () => {
+    const writeNested = () => {
       writer.write('(');
-      writeCondition(writer, condition.condition, address, indent + 2);
+      writeCondition(writer, condition.condition, address, indent + 2, false);
       writer.write(')');
-    });
+    };
+    if (emitSpan) writer.scoped(address, writeNested);
+    else writeNested();
     return;
   }
   if (isNot(condition)) {
-    writer.scoped(address, () => {
+    const writeNot = () => {
       writer.write('NOT ');
-      writeCondition(writer, condition.condition, address, indent);
-    });
+      writeCondition(writer, condition.condition, address, indent, false);
+    };
+    if (emitSpan) writer.scoped(address, writeNot);
+    else writeNot();
     return;
   }
   if (isAndOr(condition)) {
-    writer.scoped(address, () => {
+    const writeAndOr = () => {
       const members = flattenMembers(condition, condition.andOr, []);
       members.forEach((member, index) => {
         if (index > 0) writer.write(`\n${' '.repeat(indent)}${condition.andOr} `);
         writeCondition(writer, member, [...address, { member: index }], indent);
       });
-    });
+    };
+    if (emitSpan) writer.scoped(address, writeAndOr);
+    else writeAndOr();
     return;
   }
-  writer.scoped(address, () => {
-    writer.write(condition.toSoqlSyntax());
-    if (isInSubquery(condition)) {
-      const marker = writer.text.lastIndexOf('( ');
-      if (marker >= 0) {
-        // Re-render nested query instead of its inline legacy serialization.
-        writer.text = writer.text.slice(0, marker + 2);
-        writer.scoped([...address, { subquery: true }], () =>
-          writeQuery(writer, condition.query, [...address, { subquery: true }], indent + 2)
-        );
-        writer.write(' )');
-      }
+  const writeLeaf = () => {
+    if (!isInSubquery(condition)) {
+      writer.write(condition.toSoqlSyntax());
+      return;
     }
-  });
+    writer.write(`${condition.field.toSoqlSyntax()} ${condition.operator} ( `);
+    writer.scoped([...address, { subquery: true }], () =>
+      writeQuery(writer, condition.query, [...address, { subquery: true }], indent + 2)
+    );
+    writer.write(' )');
+  };
+  if (emitSpan) writer.scoped(address, writeLeaf);
+  else writeLeaf();
 };
 
 const writeSelectExpression = (
@@ -119,9 +132,7 @@ const writeSelectExpression = (
     }
     writer.scoped([...address, { subquery: true }], () => {
       writer.write('(\n');
-      writer.scoped([...address, { subquery: true }], () =>
-        writeQuery(writer, expression.query, [...address, { subquery: true }], indent + 2)
-      );
+      writeQuery(writer, expression.query, [...address, { subquery: true }], indent + 2);
       if (writer.text.endsWith('\n')) writer.text = writer.text.slice(0, -1);
       writer.write(`\n${' '.repeat(indent)})`);
     });
@@ -152,14 +163,21 @@ const writeQuery = (writer: Writer, query: Query, base: ScopeAddress, indent: nu
     const address = [...base, { clause: 'where' }] as const;
     writer.scoped(address, () => {
       writer.write(`${padding}WHERE `);
-      writeCondition(writer, where.condition, address, indent + 2);
+      writeCondition(writer, where.condition, address, indent + 2, false);
       writer.write('\n');
     });
   }
+  if (query.with) writer.write(`${padding}${query.with.toSoqlSyntax()}\n`);
+  if (query.groupBy) writer.write(`${padding}${query.groupBy.toSoqlSyntax()}\n`);
   if (query.orderBy)
     writer.scoped([...base, { clause: 'orderBy' }], () => writer.write(`${padding}${query.orderBy!.toSoqlSyntax()}\n`));
   if (query.limit)
     writer.scoped([...base, { clause: 'limit' }], () => writer.write(`${padding}${query.limit!.toSoqlSyntax()}\n`));
+  if (query.offset) writer.write(`${padding}${query.offset.toSoqlSyntax()}\n`);
+  if (query.bind) writer.write(`${padding}${query.bind.toSoqlSyntax()}\n`);
+  if (query.recordTrackingType) writer.write(`${padding}${query.recordTrackingType.toSoqlSyntax()}\n`);
+  if (query.update) writer.write(`${padding}${query.update.toSoqlSyntax()}\n`);
+  if (query.allRows) writer.write(`${padding}ALL ROWS\n`);
 };
 
 /** Canonical, scope-aligned SOQL text plus model-owned address ranges for navigation. */
