@@ -32,6 +32,7 @@ import {
   NOTIFICATION_LIST_ITEM,
   openFileByName,
   resetContainerWorkbench,
+  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -52,13 +53,16 @@ import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Fail if a deploy-error notification is present. */
-const assertNoDeployError = async (page: Page): Promise<void> => {
+const assertNoDeployError = async (page: Page, errorScreenshot?: string): Promise<void> => {
   const deployError = page
     .locator(NOTIFICATION_LIST_ITEM)
     .filter({ hasText: /Failed to deploy|ENOENT|deploy.*failed/i })
     .first();
   const hasError = await deployError.isVisible({ timeout: 2000 }).catch(() => false);
   if (hasError) {
+    if (errorScreenshot) {
+      await saveScreenshot(page, errorScreenshot);
+    }
     const text = await deployError.textContent();
     throw new Error(`Deploy failed with error notification: ${text}`);
   }
@@ -191,7 +195,7 @@ test('Deploy Source Path: deploys via all entry points', async ({ page }, testIn
       );
 
       // Check for deploy-related error notifications before waiting for deploying notification
-      await assertNoDeployError(page);
+      await assertNoDeployError(page, 'step2.deploy-error.png');
 
       await waitForDeployComplete();
       await statusBarPage.waitForCounts({ local: baselineLocal }, 60_000);
@@ -219,7 +223,7 @@ test('Deploy Source Path: deploys via all entry points', async ({ page }, testIn
       await executeExplorerContextMenuCommand(page, /classes/i, packageNls.deploy_this_source_text);
 
       // Check for deploy-related error notifications before waiting for deploying notification
-      await assertNoDeployError(page);
+      await assertNoDeployError(page, 'step3.deploy-error.png');
 
       await waitForDeployComplete();
       // The folder deploy also pushes every other pending change under classes/ — on the container, the

@@ -17,6 +17,7 @@
 import { expect } from '@playwright/test';
 import {
   activeQuickInputWidget,
+  captureOutputChannelDetails,
   clearOutputChannel,
   closeAllEditors,
   closeWelcomeTabs,
@@ -45,6 +46,7 @@ import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPag
 import { waitForDeployProgressNotificationToAppear } from '../pages/notifications';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
 import { messages } from '../../../src/messages/i18n';
+import packageJson from '../../../package.json';
 import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
@@ -81,7 +83,7 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }, testInfo)
   const manifestBaseName = `deployManifest${Date.now()}`;
   createdFiles.push(`manifest/${manifestBaseName}.xml`);
 
-  const assertNoPostDeployError = async (): Promise<void> => {
+  const assertNoPostDeployError = async (errorScreenshot: string): Promise<void> => {
     const escapedCompletedWithErrors = escapeRegex(messages.deploy_completed_with_errors_message);
     const escapedDeployFailed = escapeRegex(messages.deploy_failed.replaceAll('%s', '.*'));
     const pattern = new RegExp(`${escapedCompletedWithErrors}|${escapedDeployFailed}`, 'i');
@@ -89,6 +91,7 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }, testInfo)
     const hasError = await errorNotification.isVisible({ timeout: 2000 }).catch(() => false);
     if (hasError) {
       const errorText = await errorNotification.textContent();
+      await captureOutputChannelDetails(page, packageJson.displayName, errorScreenshot);
       throw new Error(`Deploy failed with error notification: ${errorText}`);
     }
   };
@@ -105,10 +108,10 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }, testInfo)
     await clearOutputChannel(page);
   };
 
-  const assertDeployCompleted = async (): Promise<void> => {
+  const assertDeployCompleted = async (errorScreenshot: string): Promise<void> => {
     await assertDeployingNotificationGone(DEPLOY_TIMEOUT);
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-    await assertNoPostDeployError();
+    await assertNoPostDeployError(errorScreenshot);
     await statusBarPage.waitForCounts({ local: initialLocalCount }, 60_000);
   };
 
@@ -207,7 +210,7 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }, testInfo)
         throw new Error(`Deploy failed with error notification: ${errorText}`);
       }
 
-      await assertDeployCompleted();
+      await assertDeployCompleted('deploy-error-metadata-output.png');
     });
 
     await test.step('2. Explorer context menu (file)', async () => {
@@ -226,7 +229,7 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }, testInfo)
         packageNls.deploy_in_manifest_text
       );
 
-      await assertDeployCompleted();
+      await assertDeployCompleted('deploy-error-metadata-output-step2.png');
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
