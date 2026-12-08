@@ -361,7 +361,8 @@
     }
   },
   "activationEvents": [
-    "*",
+    "onStartupFinished",
+    "workspaceContains:sfdx-project.json",
     "onFileSystem:memfs"
   ],
   "main": "dist/index.mjs",

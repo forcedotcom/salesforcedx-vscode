@@ -40,8 +40,8 @@ type HeadlessServerOptions = {
   folderPath?: string;
   /**
    * Workspace folder URI (e.g. `file:///var/.../project`). Use for E2E that need a **file** workspace
-   * so `SfProject` / `sf:project_opened` work; omit both this and `folderPath` for the default test
-   * workspace.
+   * so `SfProject` / `sf:project_opened` work; omit both this and `folderPath` for the default
+   * `memfs:/dx-project` workspace, which activates Services through its filesystem provider.
    */
   folderUri?: string;
 };
@@ -91,7 +91,10 @@ export const createHeadlessServer = async (options: HeadlessServerOptions): Prom
       extensionPaths,
       ...(options.extensionIds !== undefined ? { extensionIds: [...options.extensionIds] } : {}),
       testRunnerDataDir,
-      ...(options.folderUri !== undefined ? { folderUri: options.folderUri } : {}),
+      // Opening memfs activates Services through onFileSystem:memfs, matching the hosted Web Console.
+      ...(options.folderUri !== undefined || options.folderPath === undefined
+        ? { folderUri: options.folderUri ?? 'memfs:/dx-project' }
+        : {}),
       ...(options.folderPath !== undefined ? { folderPath: options.folderPath } : {}),
       browserOptions: [
         '--disable-web-security',

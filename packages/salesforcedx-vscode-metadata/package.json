@@ -307,7 +307,9 @@
         "../playwright-vscode-ext:compile"
       ],
       "files": [
-        "test/playwright/**/*.ts",
+        "test/playwright/**/*.{ts,mts}",
+        "test/playwright/fixtureExtensions/**",
+        "../../scripts/testGlobalOrgAuth.mts",
         "package*.json",
         "../../.github/**"
       ],

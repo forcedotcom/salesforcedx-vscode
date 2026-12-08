@@ -63,9 +63,18 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as PubSub from 'effect/PubSub';
+import * as Schema from 'effect/Schema';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { isServicesRuntimeReady } from '../../src/servicesRuntime';
-import { ConnectionService, publicServiceKeys } from '@salesforce/vscode-services/v2';
+import {
+  ConnectionService,
+  FileChangePubSub,
+  OrgId,
+  publicServiceKeys,
+  TargetOrgRef
+} from '@salesforce/vscode-services/v2';
 
 // Mock indexedDB API for Node.js environment
 const mockIndexedDB: Partial<IDBFactory> = {
@@ -255,11 +264,7 @@ describe('Extension', () => {
       configurable: true,
       value: [
         {
-          uri: {
-            scheme: 'file',
-            fsPath: '/mock/workspace',
-            toString: (): string => 'file:///mock/workspace'
-          },
+          uri: URI.file('/mock/workspace'),
           name: 'mock-workspace',
           index: 0
         }
@@ -363,6 +368,75 @@ describe('Extension', () => {
   it('should deactivate successfully', async () => {
     await deactivate();
     expect(true).toBe(true);
+  });
+
+  it('does not create a metadata catalog when a consumer activates Services in a non-SFDX folder with a global target org', async () => {
+    vi.mocked(vscode.workspace.fs.stat).mockRejectedValue(vscode.FileSystemError.FileNotFound());
+    vi.mocked(vscode.workspace.registerTextDocumentContentProvider).mockReturnValue({ dispose: vi.fn() });
+    const api = await activate({
+      subscriptions: [],
+      extension: { packageJSON: { name: 'test-extension', version: '1.0.0', enableO11y: 'false' } },
+      globalState: { get: () => undefined, update: async () => undefined }
+    } as unknown as ExtensionContext);
+
+    try {
+      expect(
+        await Effect.runPromise(
+          TargetOrgRef.pipe(
+            Effect.flatMap(SubscriptionRef.get),
+            Effect.map(org => org.username),
+            Effect.provide(api.v2.services.prebuiltServicesLayer)
+          )
+        )
+      ).toBeUndefined();
+      await Effect.gen(function* () {
+        yield* SubscriptionRef.set(yield* TargetOrgRef, {
+          orgId: Schema.decodeUnknownSync(OrgId)('00D000000000001'),
+          username: 'global-target@example.com'
+        });
+      }).pipe(Effect.provide(api.v2.services.prebuiltServicesLayer), Effect.runPromise);
+      // Explicit API consumers may resolve an org, but project listeners remain deferred.
+      expect(vscode.workspace.registerTextDocumentContentProvider).not.toHaveBeenCalled();
+    } finally {
+      await deactivate();
+    }
+
+    expect(vscode.workspace.fs.createDirectory).not.toHaveBeenCalled();
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('setContext', 'sf:project_opened', false);
+  });
+
+  it('starts deferred project listeners through the existing file publisher when a manifest is added', async () => {
+    vi.mocked(vscode.workspace.fs.stat).mockRejectedValue(vscode.FileSystemError.FileNotFound());
+    const dispose = vi.fn();
+    vi.mocked(vscode.workspace.registerTextDocumentContentProvider).mockReturnValue({ dispose });
+    const api = await activate({
+      subscriptions: [],
+      extension: { packageJSON: { name: 'test-extension', version: '1.0.0', enableO11y: 'false' } },
+      globalState: { get: () => undefined, update: async () => undefined }
+    } as unknown as ExtensionContext);
+    try {
+      expect(vscode.workspace.registerTextDocumentContentProvider).not.toHaveBeenCalled();
+      vi.mocked(vscode.workspace.fs.stat).mockResolvedValue({
+        type: vscode.FileType.File,
+        ctime: 0,
+        mtime: 0,
+        size: 2
+      });
+      await Effect.runPromise(
+        FileChangePubSub.pipe(
+          Effect.flatMap(events =>
+            PubSub.publish(events, { type: 'create' as const, uri: URI.file('/mock/workspace/sfdx-project.json') })
+          ),
+          Effect.provide(api.v2.services.prebuiltServicesLayer)
+        )
+      );
+      await vi.waitFor(() => expect(vscode.workspace.registerTextDocumentContentProvider).toHaveBeenCalledTimes(1));
+      expect(dispose).not.toHaveBeenCalled();
+    } finally {
+      await deactivate();
+    }
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   it('cleans up the V4 owner and allows activation to retry after startup fails', async () => {

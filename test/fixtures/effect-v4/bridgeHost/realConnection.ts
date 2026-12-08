@@ -13,7 +13,8 @@ import {
   TargetOrgRef
 } from '@salesforce/vscode-services/v2';
 import { ConnectionHost } from 'salesforcedx-vscode-services/out/src/core/connectionHost.js';
-import { connectionWatcherLayers } from 'salesforcedx-vscode-services/out/src/core/connectionLayers.js';
+import { connectionLayers } from 'salesforcedx-vscode-services/out/src/core/connectionLayers.js';
+import { ConnectionWatcherLayer } from 'salesforcedx-vscode-services/out/src/core/connectionWatchers.js';
 import { createConnectionRuntime } from 'salesforcedx-vscode-services/out/src/core/connectionRuntime.js';
 import { HostFileSystem } from 'salesforcedx-vscode-services/out/src/core/hostFileSystem.js';
 import { WebFileSystemProvider } from 'salesforcedx-vscode-services/out/src/virtualFsProvider/webFileSystemProvider.js';
@@ -52,7 +53,7 @@ export const makeRealConnection = async () => {
     messages: { expired: 'Expired', expiredDetail: 'Login again', login: 'Login', refreshFailed: 'Login failed', orgChanged: orgId => `Org changed: ${orgId}` }
   });
   const hostFileSystem = Layer.succeed(HostFileSystem, { get: () => ({ watch: coreFs.fs.watch }) });
-  const graph = connectionWatcherLayers.pipe(Layer.provide(Layer.mergeAll(host,
+  const graph = ConnectionWatcherLayer.pipe(Layer.provideMerge(connectionLayers), Layer.provide(Layer.mergeAll(host,
     hostFileSystem,
     Layer.succeed(WebFileSystemProvider, { get: () => undefined }),
     Layer.mock(ChannelService, { appendToChannel: () => Effect.void })

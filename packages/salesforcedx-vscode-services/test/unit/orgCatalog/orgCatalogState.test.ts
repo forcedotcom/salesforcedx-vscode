@@ -50,6 +50,7 @@ beforeEach(async () => {
   coreFs.setFs(coreFs.getVirtualFs());
   installVscodeFs(coreFs.fs.promises as typeof FsPromises);
   await coreFs.fs.promises.mkdir('/v4-state', { recursive: true });
+  await coreFs.fs.promises.writeFile('/v4-state/sfdx-project.json', '{}');
   Object.defineProperty(vscode.workspace, 'workspaceFolders', {
     configurable: true,
     value: [{ uri: URI.parse('memfs:/v4-state'), name: 'state', index: 0 }]
