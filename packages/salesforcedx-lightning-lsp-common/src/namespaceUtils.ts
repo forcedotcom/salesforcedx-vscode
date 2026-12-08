@@ -12,18 +12,15 @@ import { normalizePath } from './utils';
 /**
  * Check if a directory contains module roots
  */
-const isModuleRoot = async (subdirs: string[], fileSystemAccessor: LspFileSystemAccessor): Promise<boolean> => {
-  for (const subdir of subdirs) {
+const isModuleRoot = (subdirs: string[], fileSystemAccessor: LspFileSystemAccessor): Promise<boolean> =>
+  subdirs.reduce(async (found, subdir) => {
+    if (await found) return true;
     // Is a root if any subdir matches a name/name.js with name.js being a module
     const basename = path.basename(subdir);
     const modulePath = normalizePath(path.join(subdir, `${basename}.js`));
     const stat = await fileSystemAccessor.getFileStat(modulePath);
-    if (stat?.type === 'file') {
-      return true;
-    }
-  }
-  return false;
-};
+    return stat?.type === 'file';
+  }, Promise.resolve(false));
 
 /**
  * Recursively traverse directories to find namespace roots
@@ -60,9 +57,10 @@ const traverse = async (
     // normalizedCandidate is already normalized and absolute, so we can use it directly
     roots.push(normalizedCandidate);
   } else {
-    for (const subdir of dirs) {
+    await dirs.reduce(async (previous, subdir) => {
+      await previous;
       await traverse(subdir, depth - 1, roots, fileSystemAccessor);
-    }
+    }, Promise.resolve());
   }
 };
 

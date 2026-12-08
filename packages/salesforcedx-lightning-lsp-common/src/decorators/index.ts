@@ -5,29 +5,29 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-export interface ClassMember {
+export type ClassMember = {
   name: string;
   type: DecoratorTargetType;
   value?: ClassMemberPropertyValue;
   decorator?: string;
   doc?: string;
   loc?: Location;
-}
+};
 
-export interface ClassMemberPropertyValue {
+export type ClassMemberPropertyValue = {
   type: string;
-  value: any;
-}
+  value: unknown;
+};
 
-export interface Location {
+export type Location = {
   start: Position;
   end: Position;
-}
+};
 
-export interface Position {
+export type Position = {
   line: number;
   column: number;
-}
+};
 
 export type DecoratorTargetType = DecoratorTargetProperty | DecoratorTargetMethod;
 export type DecoratorTargetProperty = 'property';

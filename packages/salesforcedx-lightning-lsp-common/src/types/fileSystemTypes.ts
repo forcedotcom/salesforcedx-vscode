@@ -11,21 +11,21 @@
  * and send data to the language server instead of the server accessing files directly
  */
 
-export interface DirectoryEntry {
+export type DirectoryEntry = {
   name: string;
   type: 'file' | 'directory';
   uri: string;
-}
+};
 
-export interface FileStat {
+export type FileStat = {
   type: 'file' | 'directory';
   ctime: number;
   mtime: number;
   size: number;
   exists: boolean;
-}
+};
 
-export interface WorkspaceConfig {
+export type WorkspaceConfig = {
   /** Workspace root URI */
   rootUri: string;
   /** Workspace type (SFDX, CORE_ALL, etc.) */
@@ -33,9 +33,9 @@ export interface WorkspaceConfig {
   /** Package directories for SFDX projects */
   packageDirectories?: string[];
   /** TypeScript configuration */
-  tsConfig?: any;
+  tsConfig?: unknown;
   /** JavaScript configuration */
-  jsConfig?: any;
+  jsConfig?: unknown;
   /** Force ignore patterns */
   forceIgnore?: string[];
-}
+};

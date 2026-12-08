@@ -10,6 +10,7 @@ import { getMessageFromError, type SalesforceVSCodeServicesApiV2 } from '@salesf
 import * as Effect from 'effect/Effect';
 import { isError } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import { isNonEmpty } from 'effect/String';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { fileSystemErrorCode } from './fileSystemErrorCode';
@@ -165,8 +166,10 @@ export const registerWorkspaceReadFileHandler = (
     handleStat(params).pipe(
       Effect.catch(e =>
         Effect.sync(() => {
-          log.appendLine(`[stat] error uri=${URI.revive(params.uri).toString()}: ${getMessageFromError(e)}`);
-          return { error: getMessageFromError(e) || 'Unknown stat error', errorCode: fileSystemErrorCode(e) };
+          const message = getMessageFromError(e);
+          const error = isNonEmpty(message) ? message : 'Unknown stat error';
+          log.appendLine(`[stat] error uri=${URI.revive(params.uri).toString()}: ${error}`);
+          return { error, errorCode: fileSystemErrorCode(e) };
         })
       ),
       run

@@ -55,7 +55,7 @@ export const detectWorkspaceHelper = async (root: string, fs: WorkspaceFileSyste
 
   const packageJsonContent = await fs.readFileContent(path.join(root, 'package.json'));
   if (packageJsonContent) {
-    try {
+    return Effect.tryPromise(async (): Promise<WorkspaceType> => {
       const parsed: unknown = JSON.parse(packageJsonContent);
       const packageInfo = isPackageJson(parsed) ? parsed : undefined;
       if (packageInfo) {
@@ -77,11 +77,15 @@ export const detectWorkspaceHelper = async (root: string, fs: WorkspaceFileSyste
         }
         return 'STANDARD';
       }
-    } catch (e) {
-      Console.error(`Error encountered while trying to detect workspace type: ${getMessageFromError(e)}`).pipe(
-        Effect.runSync
-      );
-    }
+      return 'UNKNOWN';
+    }).pipe(
+      Effect.catch(({ cause }) =>
+        Console.error(`Error encountered while trying to detect workspace type: ${getMessageFromError(cause)}`).pipe(
+          Effect.as('UNKNOWN' as const)
+        )
+      ),
+      Effect.runPromise
+    );
   }
 
   return 'UNKNOWN';
