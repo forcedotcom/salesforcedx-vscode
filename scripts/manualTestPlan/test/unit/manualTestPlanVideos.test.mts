@@ -6,8 +6,8 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { type GitHub, GitHubLayer } from '@salesforce/octokit-effect';
-import { ConfigProvider, Effect, Layer, Option, Schema } from 'effect';
+import { type GitHub, GitHubLayer, type WorkflowRun } from '@salesforce/octokit-effect';
+import { ConfigProvider, Effect, Layer, Logger, Option, Schema } from 'effect';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,7 +57,7 @@ const plan = renderManualTestPlan(
   'head'
 );
 const initialBody = `${checklist}${plan}\n`;
-const run = (id: number, name = target.workflow, path = 'apexLogE2E.yml', sha = 'head') => ({
+const run = (id: number, name = target.workflow, path = 'apexLogE2E.yml', sha = 'head'): WorkflowRun => ({
   id,
   name,
   path: `.github/workflows/${path}`,
@@ -110,6 +110,7 @@ const fixture = () => ({
   writes: new Array<string>(),
   downloads: new Array<number>(),
   publishes: new Array<string>(),
+  logs: new Array<unknown>(),
   urls: new Array<string>()
 });
 
@@ -261,7 +262,11 @@ const update = (
             );
           })
       }
-    ).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    ).pipe(
+      Effect.scoped,
+      Effect.provide(NodeServices.layer),
+      Effect.provide(Logger.layer([Logger.make(({ message }) => state.logs.push(message))]))
+    )
   );
 
 test('completion gate rereads all workflows, external checks and commit statuses', async () => {
@@ -276,6 +281,12 @@ test('completion gate rereads all workflows, external checks and commit statuses
     assert.equal(state.publishes.length, 0);
     assert.equal(state.downloads.length, 0);
     assert.equal(state.body, initialBody);
+    assert.partialDeepStrictEqual(state.logs, [
+      [
+        'Checks blocking manual test plan video publication',
+        { checks: [{ key: 'workflow:.github/workflows/apexTestingE2E.yml', conclusion: outcome }] }
+      ]
+    ]);
   }
   for (const key of ['external', 'status'] as const) {
     const state = fixture();
@@ -283,6 +294,22 @@ test('completion gate rereads all workflows, external checks and commit statuses
     await update(state);
     assert.equal(state.publishes.length, 0);
   }
+});
+
+test('inlines a matching Playwright recording while Category Approve is in progress', async () => {
+  const state = fixture();
+  withSingleTarget(state);
+  state.runs.push({
+    ...run(30, 'Category Approve', 'categoryApprove.yml'),
+    status: 'in_progress',
+    conclusion: null
+  });
+
+  await update(state);
+
+  assert.deepEqual(state.downloads, [2]);
+  assert.equal(state.publishes.length, 1);
+  assert.match(videoSection(state.body) ?? '', /^https:\/\/github\.com\/user-attachments\/assets\/video$/m);
 });
 
 test('one all-green batch contains both #8497 targets and successful matrix lane labels', async () => {
@@ -414,8 +441,20 @@ test('updater excludes itself, but rereads CI and latest body after collecting v
   const pending = fixture();
   await update(pending, false, () => {
     pending.status = 'pending';
+    pending.external = 'failure';
   });
   assert.equal(pending.publishes.length, 0);
+  assert.partialDeepStrictEqual(pending.logs, [
+    [
+      'Checks blocking manual test plan video publication',
+      {
+        checks: [
+          { key: 'status:external-status', state: 'pending' },
+          { key: 'check:2:external', conclusion: 'failure' }
+        ]
+      }
+    ]
+  ]);
 
   const edited = fixture();
   await update(edited, false, () => {
