@@ -10,11 +10,36 @@
   const filter = document.querySelector('#filter');
   const live = document.querySelector('#live');
   const status = document.querySelector('#status');
+  const traceStatus = document.querySelector('#trace-status');
+  const traceExtendControl = document.querySelector('#trace-extend-control');
+  const traceExtendTooltip = document.querySelector('#trace-extend-tooltip');
+  const traceButtons = {
+    start: document.querySelector('#trace-start'),
+    extend: document.querySelector('#trace-extend'),
+    changeLevel: document.querySelector('#trace-change'),
+    manage: document.querySelector('#trace-manage')
+  };
   const empty = document.querySelector('#empty');
   const body = document.querySelector('#logs tbody');
   const displayDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
+  const displayExpiration = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
   const elementsByKey = new Map();
   let snapshot = { rows: [], loading: true, status: '' };
+  let trace = { available: false };
+
+  const renderTrace = () => {
+    const { flag, error, available, extendHint = '' } = trace;
+    const expiration = flag
+      ? traceStatus.dataset.expiry.replace('{time}', displayExpiration.format(flag.expiration))
+      : '';
+    const summary = [expiration, flag?.debugLevel, error].filter(Boolean).join(' · ');
+    if (traceStatus.textContent !== summary) traceStatus.textContent = summary;
+    traceButtons.start.hidden = !available || Boolean(flag);
+    traceExtendControl.hidden = !flag;
+    if (traceExtendTooltip.textContent !== extendHint) traceExtendTooltip.textContent = extendHint;
+    traceButtons.changeLevel.hidden = !flag;
+    traceButtons.manage.hidden = !available;
+  };
 
   const makeRow = key => {
     const row = document.createElement('tr');
@@ -76,11 +101,34 @@
     render();
   });
   live.addEventListener('change', () => vscode.postMessage({ type: 'listen', enabled: live.checked }));
+  const resetTooltip = () => traceExtendControl.removeAttribute('data-tooltip-dismissed');
+  traceExtendControl.addEventListener('pointerenter', resetTooltip);
+  traceExtendControl.addEventListener('focusin', resetTooltip);
+  document.addEventListener('keydown', ({ key }) => {
+    if (key === 'Escape' && traceExtendControl.matches(':hover, :focus-within')) {
+      traceExtendControl.setAttribute('data-tooltip-dismissed', '');
+    }
+  });
+  for (const [action, button] of Object.entries(traceButtons)) {
+    button.addEventListener('click', () => {
+      for (const control of Object.values(traceButtons)) control.disabled = true;
+      vscode.postMessage({ type: 'trace', target: trace.target, request: { action, traceFlagId: trace.flag?.id } });
+    });
+  }
   body.addEventListener('click', event => {
     const row = event.target.closest('tr[data-key]');
     if (row) vscode.postMessage({ type: 'open', key: row.dataset.key });
   });
   window.addEventListener('message', event => {
+    if (event.data.type === 'trace') {
+      trace = event.data;
+      renderTrace();
+      return;
+    }
+    if (event.data.type === 'trace-complete') {
+      for (const button of Object.values(traceButtons)) button.disabled = false;
+      return;
+    }
     snapshot = event.data;
     live.checked = snapshot.listening;
     render();

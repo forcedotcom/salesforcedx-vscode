@@ -44,7 +44,7 @@ test.afterEach(async ({ page }) => {
   await upsertSettings(page, { [LOG_POLL_INTERVAL_SETTING]: '30' }).catch(() => {});
 });
 
-test('Log retrieval: get logs, open folder', async ({ page, recordFlow }) => {
+test('Log retrieval: view logs and open the logs folder', async ({ page, recordFlow }) => {
   test.setTimeout(180_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -62,7 +62,7 @@ test('Log retrieval: get logs, open folder', async ({ page, recordFlow }) => {
     await removeAllDebugLevels(page);
   });
 
-  await test.step('turn on trace flag (SOAP execAnon no longer creates trace; logGet needs ApexLog records)', async () => {
+  await test.step('start tracing to capture org logs', async () => {
     await verifyCommandExists(page, packageNls['apexLog.command.traceFlagsCreateForCurrentUser'], 30_000);
 
     // Clean up any existing trace flags first (in case previous test failed to clean up)

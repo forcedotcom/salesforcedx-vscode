@@ -39,14 +39,10 @@ const test = isContainer ? containerTest : noOrgTest;
         // Open Anonymous Apex Script should be visible with just a project
         await verifyCommandExists(page, packageNls['apexLog.command.createAnonymousApexScript'], 30_000);
 
-        await verifyCommandExists(page, packageNls['apexLog.command.logGet'], 30_000);
-        await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
-        await expect(page.getByPlaceholder('Select an Apex debug log to open')).toBeVisible();
-        await page.keyboard.press('Escape');
         await verifyCommandExists(page, packageNls['apexLog.command.logView'], 30_000);
         await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logView']);
         const panel = await webviewActiveFrame(page, hasContent('#apex-log-panel'));
-        await expect(panel.getByRole('status')).toHaveText('Connect an org to see its debug logs');
+        await expect(panel.getByText('Connect an org to see its debug logs', { exact: true })).toBeVisible();
 
         // Moved template commands should be visible with just a project
         await verifyCommandExists(page, packageNls.apex_generate_class_text, 30_000);

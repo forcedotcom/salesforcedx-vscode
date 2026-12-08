@@ -62,6 +62,66 @@ input {
   accent-color: var(--vscode-button-background);
 }
 
+.trace-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#trace-status {
+  color: var(--vscode-descriptionForeground);
+}
+
+.trace-button {
+  appearance: none;
+  padding: 4px 10px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-welcomePage-tileBackground, var(--vscode-button-secondaryBackground));
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: var(--vscode-cornerRadius-medium, 0.46rem);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trace-button:is(:hover, :focus-visible):enabled {
+  background: var(--vscode-welcomePage-tileHoverBackground, var(--vscode-button-secondaryHoverBackground));
+}
+
+.trace-button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.trace-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.trace-extend:not([hidden]) {
+  position: relative;
+  display: inline-flex;
+}
+
+.trace-tooltip {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  visibility: hidden;
+  inline-size: max-content;
+  max-inline-size: min(15rem, calc(100vw - 24px));
+  padding: 5px 8px;
+  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-contrastBorder, var(--vscode-editorHoverWidget-border, transparent));
+  border-radius: var(--vscode-cornerRadius-medium, 0.46rem);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+}
+
+.trace-extend:not([data-tooltip-dismissed]):is(:hover, :focus-within) .trace-tooltip:not(:empty) {
+  visibility: visible;
+}
+
 :focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 2px;

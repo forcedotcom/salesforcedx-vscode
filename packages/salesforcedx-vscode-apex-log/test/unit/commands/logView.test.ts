@@ -8,27 +8,49 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import {
   ApexLogService,
+  DebugLevelCreateError,
   FsService,
+  PromptService,
+  SettingsChangePubSub,
+  SettingsService,
   TargetOrgRef,
+  TraceFlagService,
+  UserCancellationError,
   WorkspaceService,
   type ApexLogListItem,
   type DefaultOrgInfo,
   type OrgId,
-  type SalesforceVSCodeServicesApiV2
+  type SalesforceVSCodeServicesApiV2,
+  type TraceFlagItem
 } from '@salesforce/vscode-services/v2';
+import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as PubSub from 'effect/PubSub';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as TestClock from 'effect/testing/TestClock';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { mergeLogs } from '../../../src/logs/logEntries';
 import { logViewCommand, runPanel } from '../../../src/logs/panel/logPanel';
+import { TraceFlagsContentProviderService } from '../../../src/traceFlags/traceFlagsContentProvider';
+import { debugLevel } from '../traceFlags/debugLevelFixture';
 
 const workspace = URI.parse('memfs:/project');
 const logs = Utils.joinPath(workspace, '.sfdx', 'tools', 'debug', 'logs');
 const id = '07L000000000001AAA';
 const savedUri = Utils.joinPath(logs, `${id}.log`);
+const orgId = '00D000000000000AAA' as OrgId;
+const userId = '005000000000001AAA';
+const developerConsoleLevelId = '7dl000000000002';
+const activeFlag: TraceFlagItem = {
+  id: '7tf000000000001AAA',
+  logType: 'USER_DEBUG',
+  tracedEntityId: userId.slice(0, 15),
+  debugLevelName: 'Existing',
+  expirationDate: new Date(60_000),
+  isActive: true
+};
 const orgLog: ApexLogListItem = {
   Id: id,
   LogLength: 100,
@@ -37,7 +59,9 @@ const orgLog: ApexLogListItem = {
   Status: 'Success'
 };
 
-const setupPanel = async (options: { connected?: boolean; isSaved?: boolean } = {}) => {
+const setupPanel = async (
+  options: { connected?: boolean; isSaved?: boolean; traceFlags?: readonly TraceFlagItem[] } = {}
+) => {
   const visibility = new vscode.EventEmitter<void>();
   const disposed = new vscode.EventEmitter<void>();
   const input = new vscode.EventEmitter<unknown>();
@@ -75,9 +99,30 @@ const setupPanel = async (options: { connected?: boolean; isSaved?: boolean } = 
   const safeWriteFile = vi.fn(() => Effect.void);
   const showTextDocument = vi.fn(() => Effect.succeed({} as vscode.TextEditor));
   const targetOrgRef = Effect.runSync(
-    SubscriptionRef.make<DefaultOrgInfo>(options.connected === false ? {} : { orgId: '00D000000000000AAA' as OrgId })
+    SubscriptionRef.make<DefaultOrgInfo>(options.connected === false ? {} : { orgId, userId })
   );
-  const services = { ApexLogService, FsService, TargetOrgRef, WorkspaceService };
+  const getTraceFlags = vi.fn<TraceFlagService['Service']['getTraceFlags']>(() =>
+    Effect.succeed([...(options.traceFlags ?? [])])
+  );
+  const getDebugLevels = vi.fn<TraceFlagService['Service']['getDebugLevels']>(() => Effect.succeed([]));
+  const createDebugLevel = vi.fn<TraceFlagService['Service']['createDebugLevel']>(() =>
+    Effect.succeed(developerConsoleLevelId)
+  );
+  const createTraceFlag = vi.fn<TraceFlagService['Service']['createTraceFlag']>(() => Effect.succeed(activeFlag.id));
+  const updateTraceFlag = vi.fn<TraceFlagService['Service']['updateTraceFlag']>(() => Effect.void);
+  const changeTraceFlagDebugLevel = vi.fn<TraceFlagService['Service']['changeTraceFlagDebugLevel']>(() => Effect.void);
+  const settingsChanges = Effect.runSync(PubSub.sliding<vscode.ConfigurationChangeEvent>(1));
+  const getDuration = vi.fn(() => Effect.succeed(30));
+  const services = {
+    ApexLogService,
+    FsService,
+    PromptService,
+    SettingsChangePubSub,
+    SettingsService,
+    TargetOrgRef,
+    TraceFlagService,
+    WorkspaceService
+  };
   const servicesApi = { v2: { services } } as unknown as SalesforceVSCodeServicesApiV2;
   const runtime = ManagedRuntime.make(TestClock.layer());
   const run = runtime.runPromise(
@@ -97,6 +142,26 @@ const setupPanel = async (options: { connected?: boolean; isSaved?: boolean } = 
         showTextDocument
       } as unknown as FsService['Service']),
       Effect.provideService(TargetOrgRef, targetOrgRef),
+      Effect.provideService(TraceFlagService, {
+        getTraceFlags,
+        getDebugLevels,
+        createDebugLevel,
+        createTraceFlag,
+        updateTraceFlag,
+        changeTraceFlagDebugLevel,
+        traceFlagsChanged: Effect.runSync(PubSub.sliding<TraceFlagItem[]>(1))
+      } as unknown as TraceFlagService['Service']),
+      Effect.provideService(SettingsService, {
+        getValueOrElse: getDuration
+      } as unknown as SettingsService['Service']),
+      Effect.provideService(SettingsChangePubSub, settingsChanges),
+      Effect.provideService(PromptService, {
+        considerUndefinedAsCancellation: <T>(value: T | undefined) =>
+          value === undefined ? Effect.fail(new UserCancellationError({ message: 'Cancelled' })) : Effect.succeed(value)
+      } as unknown as PromptService['Service']),
+      Effect.provideService(TraceFlagsContentProviderService, {
+        refresh: vi.fn()
+      } as unknown as TraceFlagsContentProviderService['Service']),
       Effect.provideService(WorkspaceService, {
         getWorkspaceInfoOrThrow: () => Effect.succeed({ uri: workspace })
       } as unknown as WorkspaceService['Service']),
@@ -104,6 +169,11 @@ const setupPanel = async (options: { connected?: boolean; isSaved?: boolean } = 
     )
   );
   await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ loading: false })));
+  if (options.connected !== false) {
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'trace', available: true }))
+    );
+  }
 
   return {
     listLogs,
@@ -113,13 +183,28 @@ const setupPanel = async (options: { connected?: boolean; isSaved?: boolean } = 
     showTextDocument,
     postMessage,
     update,
+    setTraceDuration: (minutes: number) => {
+      getDuration.mockReturnValue(Effect.succeed(minutes));
+      return runtime.runPromise(
+        PubSub.publish(settingsChanges, {
+          affectsConfiguration: key => key === 'salesforcedx-vscode-apex-log.traceFlagsDefaultDurationMinutes'
+        })
+      );
+    },
+    getTraceFlags,
+    getDebugLevels,
+    createDebugLevel,
+    createTraceFlag,
+    updateTraceFlag,
+    changeTraceFlagDebugLevel,
     manualRefresh: () => refresh.fire(),
     send: (message: unknown) => input.fire(message),
+    trace: (request: unknown) => input.fire({ type: 'trace', target: `${orgId}:${userId}`, request }),
     setVisible: (visible: boolean) => {
       view.visible = visible;
       visibility.fire();
     },
-    advance: () => runtime.runPromise(TestClock.adjust('2 seconds')),
+    advance: (duration: Duration.Input = '2 seconds') => runtime.runPromise(TestClock.adjust(duration)),
     close: async () => {
       disposed.fire();
       await run;
@@ -153,8 +238,10 @@ describe('Apex Debug Logs panel', () => {
     const panel = await setupPanel();
     try {
       expect(panel.listLogs).toHaveBeenCalledExactlyOnceWith();
+      expect(panel.getTraceFlags).toHaveBeenCalledExactlyOnceWith();
       await panel.advance();
       expect(panel.listLogs).toHaveBeenCalledTimes(2);
+      expect(panel.getTraceFlags).toHaveBeenCalledExactlyOnceWith();
       panel.send({ type: 'listen', enabled: false });
       await vi.waitFor(() => expect(panel.update).toHaveBeenCalledWith('apexLog.panel.liveUpdates', false));
       await panel.advance();
@@ -173,16 +260,143 @@ describe('Apex Debug Logs panel', () => {
     }
   });
 
-  it('lists workspace logs without querying when the org is disconnected', async () => {
+  it('opens saved workspace logs when the org is disconnected', async () => {
     const panel = await setupPanel({ connected: false, isSaved: true });
     try {
       expect(panel.listLogs).not.toHaveBeenCalled();
-      expect(panel.postMessage).toHaveBeenLastCalledWith(
+      expect(panel.postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'Connect an org to see its debug logs',
           rows: [expect.objectContaining({ availability: 'Saved' })]
         })
       );
+      panel.send({ type: 'open', key: id.slice(0, 15) });
+      await vi.waitFor(() => expect(panel.showTextDocument).toHaveBeenCalledWith(savedUri));
+      expect(panel.getLogBody).not.toHaveBeenCalled();
+    } finally {
+      await panel.close();
+    }
+  });
+
+  it('uses an existing current-user trace and extends its expiration while live updates are off', async () => {
+    const panel = await setupPanel({ traceFlags: [activeFlag] });
+    try {
+      expect(panel.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'trace',
+          flag: { id: activeFlag.id, expiration: 60_000, debugLevel: 'Existing' },
+          extendHint: 'Add 30 minutes to the current trace.'
+        })
+      );
+      await panel.setTraceDuration(15);
+      await vi.waitFor(() =>
+        expect(panel.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'trace', extendHint: 'Add 15 minutes to the current trace.' })
+        )
+      );
+      expect(panel.getTraceFlags).toHaveBeenCalledExactlyOnceWith();
+      panel.send({ type: 'listen', enabled: false });
+      await vi.waitFor(() => expect(panel.update).toHaveBeenCalledWith('apexLog.panel.liveUpdates', false));
+      panel.trace({ action: 'start' });
+      await vi.waitFor(() => expect(panel.postMessage).toHaveBeenCalledWith({ type: 'trace-complete' }));
+      expect(panel.getDebugLevels).not.toHaveBeenCalled();
+      expect(panel.createDebugLevel).not.toHaveBeenCalled();
+      expect(panel.createTraceFlag).not.toHaveBeenCalled();
+      expect(panel.updateTraceFlag).not.toHaveBeenCalled();
+
+      panel.trace({ action: 'extend', traceFlagId: activeFlag.id });
+      await vi.waitFor(() =>
+        expect(panel.updateTraceFlag).toHaveBeenCalledWith(activeFlag.id, {
+          expirationDate: new Date(16 * 60_000)
+        })
+      );
+      await panel.advance();
+      expect(panel.listLogs).toHaveBeenCalledExactlyOnceWith();
+    } finally {
+      await panel.close();
+    }
+  });
+
+  it('starts a new trace with Developer Console levels after a trace expires', async () => {
+    const panel = await setupPanel({ traceFlags: [activeFlag] });
+    try {
+      panel.send({ type: 'listen', enabled: false });
+      await vi.waitFor(() => expect(panel.update).toHaveBeenCalledWith('apexLog.panel.liveUpdates', false));
+      await panel.advance('1 minute');
+      expect(panel.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: 'trace',
+          available: true,
+          flag: undefined
+        })
+      );
+      panel.getDebugLevels.mockReturnValue(Effect.succeed([debugLevel]));
+      panel.trace({ action: 'start' });
+      await vi.waitFor(() =>
+        expect(panel.createTraceFlag).toHaveBeenCalledWith(userId, developerConsoleLevelId, expect.anything())
+      );
+      expect(panel.createDebugLevel).toHaveBeenCalledExactlyOnceWith({
+        DeveloperName: 'SFDC_DevConsole',
+        MasterLabel: 'SFDC_DevConsole',
+        ApexCode: 'FINEST',
+        ApexProfiling: 'INFO',
+        Callout: 'INFO',
+        DataAccess: 'INFO',
+        Database: 'INFO',
+        Nba: 'INFO',
+        System: 'DEBUG',
+        Validation: 'INFO',
+        Visualforce: 'FINER',
+        Wave: 'INFO',
+        Workflow: 'INFO'
+      });
+      expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
+    } finally {
+      await panel.close();
+    }
+  });
+
+  it.each([false, true])(
+    'reuses the org profile if it already exists or is created concurrently (%s)',
+    async concurrent => {
+      const panel = await setupPanel();
+      try {
+        const developerConsoleLevel = { ...debugLevel, id: developerConsoleLevelId, developerName: 'SFDC_DevConsole' };
+        panel.getDebugLevels.mockReturnValue(Effect.succeed([debugLevel, developerConsoleLevel]));
+        if (concurrent) {
+          panel.getDebugLevels.mockReturnValueOnce(Effect.succeed([debugLevel]));
+          panel.createDebugLevel.mockReturnValueOnce(
+            Effect.fail(new DebugLevelCreateError({ message: 'A DebugLevel with this name already exists' }))
+          );
+        }
+        panel.trace({ action: 'start' });
+        await vi.waitFor(() =>
+          expect(panel.createTraceFlag).toHaveBeenCalledExactlyOnceWith(
+            userId,
+            developerConsoleLevel.id,
+            expect.anything()
+          )
+        );
+        expect(panel.createDebugLevel).toHaveBeenCalledTimes(concurrent ? 1 : 0);
+        expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
+      } finally {
+        await panel.close();
+      }
+    }
+  );
+
+  it('reassigns the debug level on the active trace through the existing picker', async () => {
+    const panel = await setupPanel({ traceFlags: [activeFlag] });
+    try {
+      panel.getDebugLevels.mockReturnValue(Effect.succeed([debugLevel]));
+      vi.mocked(vscode.window.showQuickPick).mockImplementationOnce(
+        async items => ((await items) as readonly vscode.QuickPickItem[])[0]
+      );
+      panel.trace({ action: 'changeLevel', traceFlagId: activeFlag.id });
+      await vi.waitFor(() =>
+        expect(panel.changeTraceFlagDebugLevel).toHaveBeenCalledWith(activeFlag.id, debugLevel.id)
+      );
+      expect(panel.updateTraceFlag).not.toHaveBeenCalled();
     } finally {
       await panel.close();
     }

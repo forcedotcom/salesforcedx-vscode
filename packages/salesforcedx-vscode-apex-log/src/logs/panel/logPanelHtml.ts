@@ -32,6 +32,25 @@ export const logPanelHtml = (webview: vscode.Webview, media: URI): string => {
       <label class="live-control" title="${escapeHtml(nls.localize('log_panel_live_hint'))}">
         <input id="live" type="checkbox" checked> ${escapeHtml(nls.localize('log_panel_live'))}
       </label>
+      <div class="trace-controls">
+        <span id="trace-status" role="status"
+          data-expiry="${escapeHtml(nls.localize('log_panel_trace_expiry', '{time}'))}"></span>
+        <button type="button" id="trace-start" class="trace-button" hidden>
+          ${escapeHtml(nls.localize('log_panel_trace_start'))}
+        </button>
+        <span id="trace-extend-control" class="trace-extend" hidden>
+          <button type="button" id="trace-extend" class="trace-button" aria-describedby="trace-extend-tooltip">
+            ${escapeHtml(nls.localize('log_panel_trace_extend'))}
+          </button>
+          <span id="trace-extend-tooltip" class="trace-tooltip" role="tooltip"></span>
+        </span>
+        <button type="button" id="trace-change" class="trace-button" hidden>
+          ${escapeHtml(nls.localize('log_panel_trace_change'))}
+        </button>
+        <button type="button" id="trace-manage" class="trace-button" hidden>
+          ${escapeHtml(nls.localize('log_panel_trace_manage'))}
+        </button>
+      </div>
     </div>
     <div id="status" role="status" hidden></div>
     <div class="table-scroll">

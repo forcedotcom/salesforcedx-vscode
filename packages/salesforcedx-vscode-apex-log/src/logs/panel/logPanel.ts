@@ -23,6 +23,7 @@ import { getRuntime } from '../../services/runtime';
 import { formatLogSize, logOperation, mergeLogs, openLog } from '../logEntries';
 import { getDebugLogsDir, listSavedLogs, type SavedLog } from '../logStorage';
 import { logPanelHtml } from './logPanelHtml';
+import { makePanelTracing, tracePanelMessage } from './logPanelTracing';
 
 const APEX_LOG_VIEW_ID = 'salesforce.apexDebugLogs';
 const REFRESH_COMMAND = 'sf.apex.log.refresh';
@@ -47,7 +48,8 @@ const LIVE_INTERVAL = '2 seconds';
 const panelMessage = Schema.Union([
   Schema.Struct({ type: Schema.Literal('ready') }),
   Schema.Struct({ type: Schema.Literal('listen'), enabled: Schema.Boolean }),
-  Schema.Struct({ type: Schema.Literal('open'), key: Schema.String })
+  Schema.Struct({ type: Schema.Literal('open'), key: Schema.String }),
+  tracePanelMessage
 ]);
 
 type Snapshot = {
@@ -77,6 +79,11 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
     listening: context.workspaceState.get(LIVE_UPDATES_KEY, true)
   });
 
+  const visibilityChanges = SubscriptionRef.changes(controls).pipe(
+    Stream.map(control => control.visible),
+    Stream.changes
+  );
+  const tracing = yield* makePanelTracing(view, visibilityChanges);
   const fullRefresh = yield* Queue.sliding<void>(1);
   const savedRefresh = yield* Queue.sliding<void>(1);
   const inputs = yield* Queue.unbounded<unknown>();
@@ -87,7 +94,10 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
 
   yield* Effect.acquireRelease(
     Effect.sync(() => [
-      onRefresh(() => Queue.offerUnsafe(fullRefresh, undefined)),
+      onRefresh(() => {
+        Queue.offerUnsafe(fullRefresh, undefined);
+        tracing.refresh();
+      }),
       view.onDidChangeVisibility(() => Queue.offerUnsafe(visibility, view.visible)),
       view.onDidDispose(() => Deferred.doneUnsafe(disposed, Effect.void)),
       view.webview.onDidReceiveMessage((message: unknown) => Queue.offerUnsafe(inputs, message))
@@ -169,9 +179,7 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
         Effect.gen(function* () {
           yield* SubscriptionRef.update(snapshot, current => ({ ...current, target, org: [], orgError: '' }));
           yield* Queue.offer(fullRefresh, undefined);
-          return SubscriptionRef.changes(controls).pipe(
-            Stream.map(control => control.visible),
-            Stream.changes,
+          return visibilityChanges.pipe(
             Stream.switchMap(visible => {
               if (!visible) return Stream.empty;
               const connected = Boolean(target.orgId);
@@ -210,7 +218,9 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
     Stream.filterMap(Schema.decodeUnknownResult(panelMessage)),
     Stream.runForEach(
       Match.type<Schema.Schema.Type<typeof panelMessage>>().pipe(
-        Match.discriminator('type')('ready', () => SubscriptionRef.get(snapshot).pipe(Effect.flatMap(publish))),
+        Match.discriminator('type')('ready', () =>
+          SubscriptionRef.get(snapshot).pipe(Effect.flatMap(publish), Effect.andThen(tracing.publish))
+        ),
         Match.discriminator('type')('listen', ({ enabled }) =>
           SubscriptionRef.update(controls, current => ({ ...current, listening: enabled })).pipe(
             Effect.andThen(SubscriptionRef.get(snapshot)),
@@ -219,6 +229,7 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
           )
         ),
         Match.discriminator('type')('open', ({ key }) => Queue.offer(openRequests, key)),
+        Match.discriminator('type')('trace', tracing.handle),
         Match.exhaustive
       )
     )
@@ -266,6 +277,7 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
         queries,
         onInput,
         onOpen,
+        tracing.run,
         SubscriptionRef.changes(snapshot).pipe(Stream.runForEach(publish)),
         Stream.fromQueue(visibility).pipe(
           Stream.runForEach(visible =>

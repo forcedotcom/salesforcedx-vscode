@@ -634,10 +634,6 @@
           "when": "sf:project_opened && (editorLangId == 'apex' || editorLangId == 'apex-anon') && !editorHasSelection && sf:has_target_org"
         },
         {
-          "command": "sf.apex.log.get",
-          "when": "sf:project_opened"
-        },
-        {
           "command": "sf.apex.log.view",
           "when": "sf:project_opened"
         },
@@ -711,10 +707,6 @@
       {
         "command": "sf.apex.generate.trigger",
         "title": "%apex_generate_trigger_text%"
-      },
-      {
-        "command": "sf.apex.log.get",
-        "title": "%apexLog.command.logGet%"
       },
       {
         "command": "sf.apex.log.view",
