@@ -8,6 +8,7 @@
 import type { Connection } from '@salesforce/core';
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
+import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
@@ -130,6 +131,7 @@ export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
     [getTestsInSuite(connection, suiteId), getApexClassIds(connection, testClasses)],
     { concurrency: 'unbounded' }
   );
+  const memberClassIds = HashSet.fromIterable(members.map(member => member.ApexClassId));
   yield* Effect.forEach(
     classes,
     (classId, index) =>
@@ -139,7 +141,7 @@ export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
         suiteName,
         classId,
         testClasses[index],
-        members.some(member => member.ApexClassId === classId)
+        HashSet.has(memberClassIds, classId)
       ),
     { concurrency: 'unbounded', discard: true }
   );
