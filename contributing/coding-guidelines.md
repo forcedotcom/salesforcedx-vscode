@@ -39,11 +39,7 @@ Use `undefined`, do not use `null`.
 
 ## URI paths in extension source
 
-`local/no-uri-fs-path` warns when extension source reads `vscode.Uri.fsPath` or `vscode-uri`'s `URI.fsPath`. Keep the URI so operations work with virtual filesystems and across platforms:
-
-- Compare URIs or check containment with `isUriEqualOrWithin`.
-- Use `vscode-uri`'s `Utils` for path operations such as `joinPath` and `dirname`.
-- Use `FsService` or `workspace.fs` for file operations.
+Keep URIs intact so operations work with virtual filesystems and across platforms. `local/no-uri-fs-path` recommends URI-safe alternatives.
 
 At a native filesystem or process boundary that requires an OS path, suppress only the conversion line and explain the requirement:
 
