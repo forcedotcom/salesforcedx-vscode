@@ -135,6 +135,7 @@ tsconfig.tsbuildinfo
 #Extensions folder for local E2E Testing
 extensions/
 **/test-results
+/packages/salesforcedx-vscode-lwc/test-results-desktop/
 /.codegenie
 e2e-temp/
 test-resources/

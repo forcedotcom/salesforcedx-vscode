@@ -7,9 +7,9 @@
 
 import type { TestRunId } from './schema/salesforceId.js';
 import type { Connection } from '@salesforce/core';
-import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
+import * as Iterable from 'effect/Iterable';
 import { isNotNull, isNull, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
@@ -35,7 +35,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
   supportsSetup: boolean
 ) {
   const apexRecords = yield* Effect.forEach(
-    Arr.chunksOf(
+    Iterable.chunksOf(
       records.filter(record => isNotNull(record.ApexClassId)),
       QUERY_RECORD_LIMIT
     ),
@@ -50,7 +50,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
     { concurrency: 'unbounded' }
   ).pipe(Effect.map(chunks => chunks.flat()));
   const flowRecords = yield* Effect.forEach(
-    Arr.chunksOf(
+    Iterable.chunksOf(
       records.filter(record => isNull(record.ApexClassId)),
       QUERY_RECORD_LIMIT
     ),

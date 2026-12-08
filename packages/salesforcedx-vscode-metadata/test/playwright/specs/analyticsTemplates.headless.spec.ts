@@ -32,7 +32,6 @@ import {
   focusOnFilesExplorer,
   removePathsInContainer,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -46,6 +45,7 @@ import {
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedTest as test } from '../fixtures';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 const expectedFiles = [
   'app-to-template-rules.json',
@@ -122,7 +122,9 @@ if (isContainer) {
   });
 }
 
-test('Analytics Templates: creates sample template via command palette and explorer context menu', async ({ page }) => {
+test('Analytics Templates: creates sample template via command palette and explorer context menu', async ({
+  page
+}, testInfo) => {
   if (isContainer) {
     test.setTimeout(180_000);
     if (!containerName || !waveTemplatesContainerDir) {
@@ -153,31 +155,30 @@ test('Analytics Templates: creates sample template via command palette and explo
         timeout: 60_000
       });
     }
-    await saveScreenshot(page, 'analyticsTemplates.01-ready.png');
   });
 
-  await test.step('create analytics template via command palette', async () => {
-    const name = `AnalyticsPalette${Date.now()}`;
-    await verifyCommandExists(page, packageNls.analytics_generate_template_text, 30_000);
-    await executeCommandWithCommandPalette(page, packageNls.analytics_generate_template_text);
-    await enterTemplateName(page, name);
-    // Accept the default output dir (the default package's waveTemplates folder, offered first).
-    await waitForQuickInputFirstOption(page);
-    await page.keyboard.press('Enter');
-    await verifyGeneratedTemplate(page, name);
-    await saveScreenshot(page, `analytics-${name}-created.png`);
-  });
+  await recordMetadataFlow(page, testInfo, 'create-analytics-templates', async () => {
+    await test.step('create analytics template via command palette', async () => {
+      const name = `AnalyticsPalette${Date.now()}`;
+      await verifyCommandExists(page, packageNls.analytics_generate_template_text, 30_000);
+      await executeCommandWithCommandPalette(page, packageNls.analytics_generate_template_text);
+      await enterTemplateName(page, name);
+      // Accept the default output dir (the default package's waveTemplates folder, offered first).
+      await waitForQuickInputFirstOption(page);
+      await page.keyboard.press('Enter');
+      await verifyGeneratedTemplate(page, name);
+    });
 
-  await test.step('create analytics template via explorer context menu', async () => {
-    const name = `AnalyticsExplorer${Date.now()}`;
-    await closeAllEditors(page);
-    // The command-palette step above scaffolded into waveTemplates, so the folder is now in the tree;
-    // right-clicking it passes the folder as the output dir (no output-dir prompt on this path).
-    await executeExplorerContextMenuCommand(page, /^waveTemplates\b/, packageNls.analytics_generate_template_text);
-    await enterTemplateName(page, name);
-    await verifyGeneratedTemplate(page, name);
-    await saveScreenshot(page, `analytics-${name}-created.png`);
-  });
+    await test.step('create analytics template via explorer context menu', async () => {
+      const name = `AnalyticsExplorer${Date.now()}`;
+      await closeAllEditors(page);
+      // The command-palette step above scaffolded into waveTemplates, so the folder is now in the tree;
+      // right-clicking it passes the folder as the output dir (no output-dir prompt on this path).
+      await executeExplorerContextMenuCommand(page, /^waveTemplates\b/, packageNls.analytics_generate_template_text);
+      await enterTemplateName(page, name);
+      await verifyGeneratedTemplate(page, name);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

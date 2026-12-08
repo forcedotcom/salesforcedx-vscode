@@ -405,7 +405,7 @@ describe('Build sync payload', () => {
   });
 
   it('should throw an error if no tests or classes are specified', async () => {
-    await expect(testSrv.buildSyncPayload('RunLocalTests')).rejects.toThrow(nls.localize('payloadErr'));
+    await expect(testSrv.buildSyncPayload('RunSpecifiedTests')).rejects.toThrow(nls.localize('payloadErr'));
   });
 
   it('should include skipCodeCoverage in sync payload when tests are provided', async () => {

@@ -11,6 +11,7 @@ import {
   ensureSecondarySideBarHidden,
   goToDefinition,
   goToLineCol,
+  recordTestSteps,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   TAB,
@@ -31,7 +32,9 @@ test.beforeEach(async ({ page }) => {
   await ensureSecondarySideBarHidden(page);
 });
 
-test('LWC LSP Go to Definition navigates from HTML property binding to JS class property', async ({ page }) => {
+test('LWC LSP Go to Definition navigates from HTML property binding to JS class property', async ({
+  page
+}, testInfo) => {
   test.setTimeout(3 * 60 * 1000);
 
   const consoleErrors = setupConsoleMonitoring(page);
@@ -52,28 +55,30 @@ test('LWC LSP Go to Definition navigates from HTML property binding to JS class 
     await waitForLwcLspReady(page);
   });
 
-  await test.step('position cursor on the {greeting} binding in the HTML template', async () => {
-    // Patched HTML line 2: "    <p>{greeting}</p>" — place cursor on "greeting"
-    const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${htmlFile}"]`);
-    await editor.click();
-    await goToLineCol(page, 2, 10);
-  });
-
-  await test.step('execute Go to Definition', async () => {
-    await goToDefinition(page);
-  });
-
-  await test.step('verify navigation targets the JS class field location', async () => {
-    // Prefer a visible editor for the JS module; tab label is a fallback if the URI attribute differs (e.g. peek).
-    const jsEditor = page.locator(`${EDITOR_WITH_URI}[data-uri*="${jsFile}"]`);
-    const jsTab = page.locator(TAB).filter({ hasText: new RegExp(`${componentName}\\.js`) });
-    await expect(
-      jsEditor.or(jsTab).first(),
-      'Go to Definition should open the JS class member for the binding'
-    ).toBeVisible({
-      timeout: 15_000
+  await recordTestSteps(page, testInfo, 'go-to-html-binding-definition', async () => {
+    await test.step('position cursor on the {greeting} binding in the HTML template', async () => {
+      // Patched HTML line 2: "    <p>{greeting}</p>" — place cursor on "greeting"
+      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${htmlFile}"]`);
+      await editor.click();
+      await goToLineCol(page, 2, 10);
     });
-  });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await test.step('execute Go to Definition', async () => {
+      await goToDefinition(page);
+    });
+
+    await test.step('verify navigation targets the JS class field location', async () => {
+      // Prefer a visible editor for the JS module; tab label is a fallback if the URI attribute differs (e.g. peek).
+      const jsEditor = page.locator(`${EDITOR_WITH_URI}[data-uri*="${jsFile}"]`);
+      const jsTab = page.locator(TAB).filter({ hasText: new RegExp(`${componentName}\\.js`) });
+      await expect(
+        jsEditor.or(jsTab).first(),
+        'Go to Definition should open the JS class member for the binding'
+      ).toBeVisible({
+        timeout: 15_000
+      });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

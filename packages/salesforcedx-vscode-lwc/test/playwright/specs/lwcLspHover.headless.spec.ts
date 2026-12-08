@@ -22,6 +22,7 @@ import {
   ensureSecondarySideBarHidden,
   goToLineCol,
   isDesktop,
+  recordTestSteps,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
@@ -39,7 +40,7 @@ test.beforeEach(async ({ page }) => {
   await ensureSecondarySideBarHidden(page);
 });
 
-test('LWC LSP provides hover documentation for lightning-accordion in HTML templates', async ({ page }) => {
+test('LWC LSP provides hover documentation for lightning-accordion in HTML templates', async ({ page }, testInfo) => {
   test.setTimeout(3 * 60 * 1000);
 
   const consoleErrors = setupConsoleMonitoring(page);
@@ -67,39 +68,41 @@ test('LWC LSP provides hover documentation for lightning-accordion in HTML templ
     await page.keyboard.type('<lightning-accordion></lightning-accordion>');
   });
 
-  await test.step('hover over lightning-accordion tag and verify the LWC LSP hover card appears', async () => {
-    // Re-position to line 2 col 2 so the cursor is on the tag name, not the '<' bracket.
-    await goToLineCol(page, 2, 2);
-    const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${htmlFile}"]`);
-    // Find the tag-name token rendered by Monaco for "lightning-accordion"
-    const tagToken = editor
-      .locator('.view-lines span')
-      .filter({ hasText: /^lightning-accordion$/ })
-      .first();
-    await tagToken.waitFor({ state: 'visible', timeout: 10_000 });
-    // Cold-LSP race: the index-status item can show before doHover is ready, so a single hover
-    // that lands before the provider responds never re-triggers. Poll: each attempt clears any
-    // open hover and moves the pointer off the token so the next hover() is a genuine pointer
-    // transition that re-drives the provider, then asserts the card appears.
-    // "View in Component Library" appears in every lightning-* component hover.
-    await expect(async () => {
-      await page.keyboard.press('Escape');
-      // Move the pointer off the token to an editor-body coordinate so the next hover() is a
-      // genuine pointer transition (avoids targeting the workbench title bar at 0,0).
-      const editorBox = await editor.boundingBox();
-      await page.mouse.move((editorBox?.x ?? 0) + 10, (editorBox?.y ?? 0) + (editorBox?.height ?? 0) - 10);
-      await tagToken.hover();
-      await expect(
-        page.locator('.monaco-hover').filter({ hasText: /View in Component Library/i }),
-        'LWC LSP hover card should appear with lightning-accordion component documentation'
-      ).toBeVisible({ timeout: 3000 });
-    }).toPass({ timeout: 45_000 });
-  });
+  await recordTestSteps(page, testInfo, 'hover-lightning-accordion', async () => {
+    await test.step('hover over lightning-accordion tag and verify the LWC LSP hover card appears', async () => {
+      // Re-position to line 2 col 2 so the cursor is on the tag name, not the '<' bracket.
+      await goToLineCol(page, 2, 2);
+      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${htmlFile}"]`);
+      // Find the tag-name token rendered by Monaco for "lightning-accordion"
+      const tagToken = editor
+        .locator('.view-lines span')
+        .filter({ hasText: /^lightning-accordion$/ })
+        .first();
+      await tagToken.waitFor({ state: 'visible', timeout: 10_000 });
+      // Cold-LSP race: the index-status item can show before doHover is ready, so a single hover
+      // that lands before the provider responds never re-triggers. Poll: each attempt clears any
+      // open hover and moves the pointer off the token so the next hover() is a genuine pointer
+      // transition that re-drives the provider, then asserts the card appears.
+      // "View in Component Library" appears in every lightning-* component hover.
+      await expect(async () => {
+        await page.keyboard.press('Escape');
+        // Move the pointer off the token to an editor-body coordinate so the next hover() is a
+        // genuine pointer transition (avoids targeting the workbench title bar at 0,0).
+        const editorBox = await editor.boundingBox();
+        await page.mouse.move((editorBox?.x ?? 0) + 10, (editorBox?.y ?? 0) + (editorBox?.height ?? 0) - 10);
+        await tagToken.hover();
+        await expect(
+          page.locator('.monaco-hover').filter({ hasText: /View in Component Library/i }),
+          'LWC LSP hover card should appear with lightning-accordion component documentation'
+        ).toBeVisible({ timeout: 3000 });
+      }).toPass({ timeout: 45_000 });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });
 
-test('LWC LSP provides hover type information for LightningElement in JS files', async ({ page }) => {
+test('LWC LSP provides hover type information for LightningElement in JS files', async ({ page }, testInfo) => {
   test.skip(
     !isContainer && !isDesktop(),
     'Desktop only — TypeScript hover for LWC JS imports is not stable on VS Code for Web E2E (container is exempt: it runs the desktop LWC language server)'
@@ -125,31 +128,33 @@ test('LWC LSP provides hover type information for LightningElement in JS files',
     await openLwcFile(page, jsFile);
   });
 
-  await test.step('hover over LightningElement in the import statement and verify hover card', async () => {
-    // Default SFDX template line 1: `import { LightningElement } from 'lwc';`
-    // TypeScript language service resolves LightningElement from .sfdx/typings/lwc/engine.d.ts
-    const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${jsFile}"]`);
-    await editor.waitFor({ state: 'visible', timeout: 10_000 });
-    const lightningToken = editor
-      .locator('.view-lines span')
-      .filter({ hasText: /^LightningElement$/ })
-      .first();
-    await lightningToken.waitFor({ state: 'visible', timeout: 10_000 });
-    // Same cold-LSP race as the HTML hover: poll re-hover so a hover that lands before the TS
-    // language service is ready gets re-driven.
-    await expect(async () => {
-      await page.keyboard.press('Escape');
-      // Move the pointer off the token to an editor-body coordinate so the next hover() is a
-      // genuine pointer transition (avoids targeting the workbench title bar at 0,0).
-      const editorBox = await editor.boundingBox();
-      await page.mouse.move((editorBox?.x ?? 0) + 10, (editorBox?.y ?? 0) + (editorBox?.height ?? 0) - 10);
-      await lightningToken.hover();
-      await expect(
-        page.locator('.monaco-hover').filter({ hasText: /LightningElement/ }),
-        'hover card should show LightningElement type information from the LWC engine typings'
-      ).toBeVisible({ timeout: 3000 });
-    }).toPass({ timeout: 45_000 });
-  });
+  await recordTestSteps(page, testInfo, 'hover-lightning-element', async () => {
+    await test.step('hover over LightningElement in the import statement and verify hover card', async () => {
+      // Default SFDX template line 1: `import { LightningElement } from 'lwc';`
+      // TypeScript language service resolves LightningElement from .sfdx/typings/lwc/engine.d.ts
+      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${jsFile}"]`);
+      await editor.waitFor({ state: 'visible', timeout: 10_000 });
+      const lightningToken = editor
+        .locator('.view-lines span')
+        .filter({ hasText: /^LightningElement$/ })
+        .first();
+      await lightningToken.waitFor({ state: 'visible', timeout: 10_000 });
+      // Same cold-LSP race as the HTML hover: poll re-hover so a hover that lands before the TS
+      // language service is ready gets re-driven.
+      await expect(async () => {
+        await page.keyboard.press('Escape');
+        // Move the pointer off the token to an editor-body coordinate so the next hover() is a
+        // genuine pointer transition (avoids targeting the workbench title bar at 0,0).
+        const editorBox = await editor.boundingBox();
+        await page.mouse.move((editorBox?.x ?? 0) + 10, (editorBox?.y ?? 0) + (editorBox?.height ?? 0) - 10);
+        await lightningToken.hover();
+        await expect(
+          page.locator('.monaco-hover').filter({ hasText: /LightningElement/ }),
+          'hover card should show LightningElement type information from the LWC engine typings'
+        ).toBeVisible({ timeout: 3000 });
+      }).toPass({ timeout: 45_000 });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

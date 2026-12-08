@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`MarkdownTextFormatTransformer > code coverage display > should display coverage table with correct percentages 1`] = `
+exports[`formatMarkdownTextReport > code coverage display > should display coverage table with correct percentages 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -77,7 +77,7 @@ exports[`MarkdownTextFormatTransformer > code coverage display > should display 
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > code coverage display > should not display coverage when codeCoverage option is false 1`] = `
+exports[`formatMarkdownTextReport > code coverage display > should not display coverage when codeCoverage option is false 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -96,7 +96,7 @@ exports[`MarkdownTextFormatTransformer > code coverage display > should not disp
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > code coverage display > should not markdown-escape underscores in coverage table code cells 1`] = `
+exports[`formatMarkdownTextReport > code coverage display > should not markdown-escape underscores in coverage table code cells 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -147,7 +147,7 @@ exports[`MarkdownTextFormatTransformer > code coverage display > should not mark
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > edge cases > should handle empty test results 1`] = `
+exports[`formatMarkdownTextReport > edge cases > should handle empty test results 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -161,7 +161,7 @@ exports[`MarkdownTextFormatTransformer > edge cases > should handle empty test r
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > edge cases > should handle missing optional fields gracefully 1`] = `
+exports[`formatMarkdownTextReport > edge cases > should handle missing optional fields gracefully 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -180,7 +180,7 @@ exports[`MarkdownTextFormatTransformer > edge cases > should handle missing opti
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > edge cases > should use default options when none provided 1`] = `
+exports[`formatMarkdownTextReport > edge cases > should use default options when none provided 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -270,7 +270,7 @@ Surrounded by newlines.
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > failure formatting > should format failure details with message and stack trace 1`] = `
+exports[`formatMarkdownTextReport > failure formatting > should format failure details with message and stack trace 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -304,7 +304,7 @@ Class.FailingTest.test: line 10, column 1
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > failure formatting > should handle failures without message or stack trace 1`] = `
+exports[`formatMarkdownTextReport > failure formatting > should handle failures without message or stack trace 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -326,7 +326,7 @@ exports[`MarkdownTextFormatTransformer > failure formatting > should handle fail
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > format differences > should produce different output for markdown vs text formats > markdown 1`] = `
+exports[`formatMarkdownTextReport > format differences > should produce different output for markdown vs text formats > markdown 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -546,7 +546,7 @@ Surrounded by newlines.
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > format differences > should produce different output for markdown vs text formats > text 1`] = `
+exports[`formatMarkdownTextReport > format differences > should produce different output for markdown vs text formats > text 1`] = `
 "Apex Test Results
 ==================
 
@@ -621,7 +621,7 @@ Passed Tests:
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > sorting behavior > should sort by runtime (slowest first) when sortOrder is runtime 1`] = `
+exports[`formatMarkdownTextReport > sorting behavior > should sort by runtime (slowest first) when sortOrder is runtime 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -641,7 +641,7 @@ exports[`MarkdownTextFormatTransformer > sorting behavior > should sort by runti
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > sorting behavior > should sort by severity (failures first) when sortOrder is severity 1`] = `
+exports[`formatMarkdownTextReport > sorting behavior > should sort by severity (failures first) when sortOrder is severity 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -673,7 +673,7 @@ Test failed
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > summary accuracy > should accurately reflect test counts in summary 1`] = `
+exports[`formatMarkdownTextReport > summary accuracy > should accurately reflect test counts in summary 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -763,7 +763,7 @@ Surrounded by newlines.
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > summary accuracy > should format duration correctly 1`] = `
+exports[`formatMarkdownTextReport > summary accuracy > should format duration correctly 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -853,7 +853,7 @@ Surrounded by newlines.
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > threshold warnings > should flag tests below coverage threshold with correct percentage 1`] = `
+exports[`formatMarkdownTextReport > threshold warnings > should flag tests below coverage threshold with correct percentage 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -904,7 +904,7 @@ exports[`MarkdownTextFormatTransformer > threshold warnings > should flag tests 
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > threshold warnings > should flag tests exceeding performance threshold with correct values 1`] = `
+exports[`formatMarkdownTextReport > threshold warnings > should flag tests exceeding performance threshold with correct values 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -930,7 +930,7 @@ exports[`MarkdownTextFormatTransformer > threshold warnings > should flag tests 
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > threshold warnings > should not flag tests that meet thresholds 1`] = `
+exports[`formatMarkdownTextReport > threshold warnings > should not flag tests that meet thresholds 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -973,7 +973,7 @@ exports[`MarkdownTextFormatTransformer > threshold warnings > should not flag te
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > timestamp formatting > should use current time when timestamp not provided 1`] = `
+exports[`formatMarkdownTextReport > timestamp formatting > should use current time when timestamp not provided 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 
@@ -1063,7 +1063,7 @@ Surrounded by newlines.
 "
 `;
 
-exports[`MarkdownTextFormatTransformer > timestamp formatting > should use provided timestamp 1`] = `
+exports[`formatMarkdownTextReport > timestamp formatting > should use provided timestamp 1`] = `
 "# Apex Test Results
 **Run completed:** <timestamp>
 

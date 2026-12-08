@@ -38,7 +38,6 @@ import {
   validateNoCriticalErrors,
   ensureSecondarySideBarHidden,
   disableMonacoAutoClosing,
-  saveScreenshot,
   EDITOR,
   DIRTY_EDITOR,
   resetContainerWorkbench,
@@ -49,6 +48,7 @@ import { messages } from '../../../src/messages/i18n';
 import { RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerFiles } from '../utils/containerCleanup';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Two distinct non-default values; the warm step pins the first so the test is independent of the
 // platform default (desktop fixture 64.0, web memfs template 67.0, container fixture 64.0).
@@ -132,7 +132,7 @@ if (isContainer) {
   });
 }
 
-test('manifest version tracks mid-session sourceApiVersion edit without reload', async ({ page }) => {
+test('manifest version tracks mid-session sourceApiVersion edit without reload', async ({ page }, testInfo) => {
   test.setTimeout(RETRIEVE_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -164,13 +164,11 @@ test('manifest version tracks mid-session sourceApiVersion edit without reload',
     // is active), so probing for it here — before any file is open — flakes with "not found".
     // "SFDX: Create Apex Class" (needed by the very next step) is the reliable activation signal.
     await verifyCommandExists(page, 'SFDX: Create Apex Class', 60_000);
-    await saveScreenshot(page, 'retrieveStaleApiVersion.01-ready.png');
   });
 
   try {
     await test.step('create apex class', async () => {
       await createApexClass(page, className);
-      await saveScreenshot(page, 'retrieveStaleApiVersion.02-create-class.png');
     });
 
     await test.step(`pin baseline sourceApiVersion=${WARM_API_VERSION}`, async () => {
@@ -186,26 +184,25 @@ test('manifest version tracks mid-session sourceApiVersion edit without reload',
       await expect(warmManifest.locator('.view-lines'), 'warmed manifest version').toContainText(
         `<version>${WARM_API_VERSION}</version>`
       );
-      await saveScreenshot(page, 'retrieveStaleApiVersion.03-warm-manifest.png');
     });
 
-    await test.step(`edit sfdx-project.json sourceApiVersion ${WARM_API_VERSION} -> ${EDITED_API_VERSION} through the editor`, async () => {
-      await writeProjectApiVersion(page, EDITED_API_VERSION);
-      // The FileSystemWatcher -> FileChangePubSub -> 5ms debounce -> invalidateSfProjectCache pipeline is async.
-      // Re-generating the manifest re-resolves a fresh SfProject; expect-with-retry below absorbs the latency.
-      await saveScreenshot(page, 'retrieveStaleApiVersion.04-after-edit.png');
-    });
+    await recordMetadataFlow(page, testInfo, 'refresh-manifest-api-version', async () => {
+      await test.step(`edit sfdx-project.json sourceApiVersion ${WARM_API_VERSION} -> ${EDITED_API_VERSION} through the editor`, async () => {
+        await writeProjectApiVersion(page, EDITED_API_VERSION);
+        // The FileSystemWatcher -> FileChangePubSub -> 5ms debounce -> invalidateSfProjectCache pipeline is async.
+        // Re-generating the manifest re-resolves a fresh SfProject; expect-with-retry below absorbs the latency.
+      });
 
-    await test.step('regenerate manifest picks up the edited version (cache invalidated)', async () => {
-      // Re-focus the Apex class so it is the manifest source (the edit left sfdx-project.json active, which is
-      // outside package directories and would hide the Generate Manifest command).
-      await openFileByName(page, `${className}.cls`);
-      const freshManifest = await generateManifest(page, freshManifestFile);
-      // The fix: a fresh SfProject is resolved, so the manifest tracks the edited value, not the stale baseline.
-      await expect(freshManifest.locator('.view-lines'), 'fresh manifest version after edit').toContainText(
-        `<version>${EDITED_API_VERSION}</version>`
-      );
-      await saveScreenshot(page, 'retrieveStaleApiVersion.05-fresh-manifest.png');
+      await test.step('regenerate manifest picks up the edited version (cache invalidated)', async () => {
+        // Re-focus the Apex class so it is the manifest source (the edit left sfdx-project.json active, which is
+        // outside package directories and would hide the Generate Manifest command).
+        await openFileByName(page, `${className}.cls`);
+        const freshManifest = await generateManifest(page, freshManifestFile);
+        // The fix: a fresh SfProject is resolved, so the manifest tracks the edited value, not the stale baseline.
+        await expect(freshManifest.locator('.view-lines'), 'fresh manifest version after edit').toContainText(
+          `<version>${EDITED_API_VERSION}</version>`
+        );
+      });
     });
   } finally {
     if (isContainer) {

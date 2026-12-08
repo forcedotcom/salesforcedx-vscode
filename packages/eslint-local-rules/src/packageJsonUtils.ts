@@ -34,6 +34,20 @@ export const readJsonRecord = (filePath: string): Record<string, unknown> | unde
   }
 };
 
+/** Find the nearest directory with a package.json, regardless of its contents. */
+export const findPackageRoot = (filePath: string): string | undefined => {
+  let dir = path.dirname(filePath);
+  const root = path.parse(filePath).root;
+
+  while (dir !== root) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) {
+      return dir;
+    }
+    dir = path.dirname(dir);
+  }
+  return undefined;
+};
+
 const packageJsonCache = new Map<string, PackageJson>();
 
 /** Find and parse the nearest package.json by walking up from the given file path. Result is cached per directory. */

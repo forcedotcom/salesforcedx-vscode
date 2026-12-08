@@ -31,6 +31,12 @@ inputs:
   results-name:
     description: Test results artifact name
     required: true
+  report-dir:
+    description: HTML report directory relative to the workspace
+    default: playwright-report
+  results-dir:
+    description: Test results directory relative to the workspace
+    default: test-results
   results-path:
     description: Additional test results path (SOQL web)
     default: ''
@@ -229,14 +235,37 @@ runs:
             sf org create scratch -y 2 -d -f config/project-scratch-def.json -a "$NON_TRACKING_ORG_ALIAS" --json --wait 30 --no-track-source)
         fi
 
+    # Playwright replaces both directories on --last-failed. Upload them while the full run is
+    # still available, leaving .last-run.json in place for Playwright to select the retry tests.
+    - name: Upload first-attempt Playwright HTML report
+      if: ${{ !cancelled() && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.report-name }}-first-attempt
+        path: ${{ inputs.workspace }}/${{ inputs.report-dir }}
+        if-no-files-found: ignore
+        retention-days: 14
+
+    - name: Upload first-attempt Playwright test results
+      if: ${{ !cancelled() && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.results-name }}-first-attempt
+        path: |
+          ${{ inputs.workspace }}/${{ inputs.results-dir }}
+          ${{ inputs.results-path }}
+        if-no-files-found: ignore
+        retention-days: 14
+
     - name: Retry failed tests (sequential)
-      if: steps.try-run.outcome == 'failure' && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true'
+      if: ${{ !cancelled() && steps.try-run.outcome == 'failure' && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true' }}
       shell: bash
       env:
         WORKSPACE: ${{ inputs.workspace }}
         NPM_SCRIPT: ${{ inputs.npm-script }}
         SPEC_FILTER: ${{ inputs.spec-filter }}
         CI: '1'
+        E2E_LAST_FAILED: '1'
         PLAYWRIGHT_WORKERS: '1'
         # A previous single-worker success must not replace this --last-failed run.
         WIREIT_CACHE: none
@@ -247,18 +276,19 @@ runs:
         if [[ "$RUNNER_OS" == Linux && "${VSCODE_DESKTOP:-}" == 1 ]]; then command=(xvfb-run -a "${command[@]}"); fi
         "${command[@]}"
 
-    - name: Copy span files to test-results
+    - name: Copy span files to test results
       if: always()
       shell: bash
       env:
         WORKSPACE: ${{ inputs.workspace }}
+        RESULTS_DIR: ${{ inputs.results-dir }}
         COPY_APPINSIGHTS: ${{ inputs.copy-appinsights }}
       run: |
-        mkdir -p "$WORKSPACE/test-results/spans"
-        cp -r ~/.sf/vscode-spans/. "$WORKSPACE/test-results/spans/" 2>/dev/null || true
+        mkdir -p "$WORKSPACE/$RESULTS_DIR/spans"
+        cp -r ~/.sf/vscode-spans/. "$WORKSPACE/$RESULTS_DIR/spans/" 2>/dev/null || true
         if [[ "$COPY_APPINSIGHTS" == true ]]; then
-          mkdir -p "$WORKSPACE/test-results/appinsights"
-          cp -r ~/.sf/vscode-appinsights/. "$WORKSPACE/test-results/appinsights/" 2>/dev/null || true
+          mkdir -p "$WORKSPACE/$RESULTS_DIR/appinsights"
+          cp -r ~/.sf/vscode-appinsights/. "$WORKSPACE/$RESULTS_DIR/appinsights/" 2>/dev/null || true
         fi
 
     - name: Upload Playwright HTML report
@@ -266,7 +296,7 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: ${{ inputs.report-name }}
-        path: ${{ inputs.workspace }}/playwright-report
+        path: ${{ inputs.workspace }}/${{ inputs.report-dir }}
         if-no-files-found: ignore
         retention-days: 14
 
@@ -276,7 +306,7 @@ runs:
       with:
         name: ${{ inputs.results-name }}
         path: |
-          ${{ inputs.workspace }}/test-results
+          ${{ inputs.workspace }}/${{ inputs.results-dir }}
           ${{ inputs.results-path }}
         if-no-files-found: ignore
         retention-days: 14

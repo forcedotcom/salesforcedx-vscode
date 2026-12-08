@@ -33,7 +33,6 @@ import {
   NOTIFICATION_LIST_ITEM,
   openFileFromExplorerTree,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -52,6 +51,7 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses, cleanupContainerFiles } from '../utils/containerCleanup';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Escape regex special characters in a string for use in RegExp */
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -71,7 +71,7 @@ if (isContainer) {
   });
 }
 
-test('Deploy Manifest: deploys via all entry points', async ({ page }) => {
+test('Deploy Manifest: deploys via all entry points', async ({ page }, testInfo) => {
   test.setTimeout(DEPLOY_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -83,7 +83,7 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }) => {
   const manifestBaseName = `deployManifest${Date.now()}`;
   createdFiles.push(`manifest/${manifestBaseName}.xml`);
 
-  const assertNoPostDeployError = async (screenshot: string): Promise<void> => {
+  const assertNoPostDeployError = async (errorScreenshot: string): Promise<void> => {
     const escapedCompletedWithErrors = escapeRegex(messages.deploy_completed_with_errors_message);
     const escapedDeployFailed = escapeRegex(messages.deploy_failed.replaceAll('%s', '.*'));
     const pattern = new RegExp(`${escapedCompletedWithErrors}|${escapedDeployFailed}`, 'i');
@@ -91,7 +91,7 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }) => {
     const hasError = await errorNotification.isVisible({ timeout: 2000 }).catch(() => false);
     if (hasError) {
       const errorText = await errorNotification.textContent();
-      await captureOutputChannelDetails(page, packageJson.displayName, screenshot);
+      await captureOutputChannelDetails(page, packageJson.displayName, errorScreenshot);
       throw new Error(`Deploy failed with error notification: ${errorText}`);
     }
   };
@@ -108,17 +108,11 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }) => {
     await clearOutputChannel(page);
   };
 
-  const assertDeployCompleted = async (screenshots: {
-    deploying: string;
-    deployed: string;
-    error: string;
-  }): Promise<void> => {
+  const assertDeployCompleted = async (errorScreenshot: string): Promise<void> => {
     await assertDeployingNotificationGone(DEPLOY_TIMEOUT);
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-    await saveScreenshot(page, screenshots.deploying);
-    await assertNoPostDeployError(screenshots.error);
+    await assertNoPostDeployError(errorScreenshot);
     await statusBarPage.waitForCounts({ local: initialLocalCount }, 60_000);
-    await saveScreenshot(page, screenshots.deployed);
   };
 
   const editApexClass = async (text: string): Promise<void> => {
@@ -150,7 +144,6 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }) => {
       // Disable deploy-on-save so test can control when deploys happen
       await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
     }
-    await saveScreenshot(page, 'deployManifest.01-ready.png');
   });
 
   await test.step('prepare source file for manifest generation', async () => {
@@ -183,65 +176,62 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }) => {
     // Wait for manifest file to be created and opened
     const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestBaseName}.xml"]`).first();
     await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
-    await saveScreenshot(page, 'deployManifest.02-manifest-generated.png');
   });
 
-  await test.step('1. Editor context menu', async () => {
-    // Edit apex class to create local change
-    await editApexClass('Editor context menu manifest test');
+  await recordMetadataFlow(page, testInfo, 'deploy-manifest', async () => {
+    await test.step('1. Editor context menu', async () => {
+      // Edit apex class to create local change
+      await editApexClass('Editor context menu manifest test');
 
-    await clearMetadataOutput();
-    await openFileFromExplorerTree(page, `${manifestBaseName}.xml`, ['manifest']);
+      await clearMetadataOutput();
+      await openFileFromExplorerTree(page, `${manifestBaseName}.xml`, ['manifest']);
 
-    // Ensure the manifest editor is focused and ready
-    const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestBaseName}.xml"]`).first();
-    await manifestEditor.waitFor({ state: 'visible', timeout: 10_000 });
-    await manifestEditor.click(); // Click to ensure focus
+      // Ensure the manifest editor is focused and ready
+      const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestBaseName}.xml"]`).first();
+      await manifestEditor.waitFor({ state: 'visible', timeout: 10_000 });
+      await manifestEditor.click(); // Click to ensure focus
 
-    // Right-click the manifest editor
-    await executeEditorContextMenuCommand(page, packageNls.deploy_in_manifest_text, `manifest/${manifestBaseName}.xml`);
+      // Right-click the manifest editor
+      await executeEditorContextMenuCommand(
+        page,
+        packageNls.deploy_in_manifest_text,
+        `manifest/${manifestBaseName}.xml`
+      );
 
-    // Check for deploy-related error notifications before waiting for deploying notification
-    // Match deploy_failed message or file system errors (ENOENT, manifest issues)
-    const allNotifications = page.locator(NOTIFICATION_LIST_ITEM);
-    const escapedDeployFailedEarly = escapeRegex(messages.deploy_failed.replaceAll('%s', '.*'));
-    const earlyDeployErrorPattern = new RegExp(`${escapedDeployFailedEarly}|ENOENT.*\\.xml|manifest`, 'i');
-    const deployErrorNotification = allNotifications.filter({ hasText: earlyDeployErrorPattern }).first();
-    const hasDeployError = await deployErrorNotification.isVisible({ timeout: 2000 }).catch(() => false);
-    if (hasDeployError) {
-      const errorText = await deployErrorNotification.textContent();
-      throw new Error(`Deploy failed with error notification: ${errorText}`);
-    }
+      // Check for deploy-related error notifications before waiting for deploying notification
+      // Match deploy_failed message or file system errors (ENOENT, manifest issues)
+      const allNotifications = page.locator(NOTIFICATION_LIST_ITEM);
+      const escapedDeployFailedEarly = escapeRegex(messages.deploy_failed.replaceAll('%s', '.*'));
+      const earlyDeployErrorPattern = new RegExp(`${escapedDeployFailedEarly}|ENOENT.*\\.xml|manifest`, 'i');
+      const deployErrorNotification = allNotifications.filter({ hasText: earlyDeployErrorPattern }).first();
+      const hasDeployError = await deployErrorNotification.isVisible({ timeout: 2000 }).catch(() => false);
+      if (hasDeployError) {
+        const errorText = await deployErrorNotification.textContent();
+        throw new Error(`Deploy failed with error notification: ${errorText}`);
+      }
 
-    await assertDeployCompleted({
-      deploying: 'deployManifest.03-editor-deploying.png',
-      deployed: 'deployManifest.04-editor-deployed.png',
-      error: 'deploy-error-metadata-output.png'
+      await assertDeployCompleted('deploy-error-metadata-output.png');
     });
-  });
 
-  await test.step('2. Explorer context menu (file)', async () => {
-    // Close any open editors to ensure clean state
-    await closeAllEditors(page);
+    await test.step('2. Explorer context menu (file)', async () => {
+      // Close any open editors to ensure clean state
+      await closeAllEditors(page);
 
-    // Edit apex class again to create new local change
-    await editApexClass('Explorer context menu manifest test');
+      // Edit apex class again to create new local change
+      await editApexClass('Explorer context menu manifest test');
 
-    await clearMetadataOutput();
+      await clearMetadataOutput();
 
-    // Right-click manifest in explorer → "SFDX: Deploy Source in Manifest to Org"
-    await executeExplorerContextMenuCommand(
-      page,
-      new RegExp(`${escapeRegex(manifestBaseName)}\\.xml`),
-      packageNls.deploy_in_manifest_text
-    );
+      // Right-click manifest in explorer → "SFDX: Deploy Source in Manifest to Org"
+      await executeExplorerContextMenuCommand(
+        page,
+        new RegExp(`${escapeRegex(manifestBaseName)}\\.xml`),
+        packageNls.deploy_in_manifest_text
+      );
 
-    await assertDeployCompleted({
-      deploying: 'deployManifest.05-explorer-deploying.png',
-      deployed: 'deployManifest.06-explorer-deployed.png',
-      error: 'deploy-error-metadata-output-step2.png'
+      await assertDeployCompleted('deploy-error-metadata-output-step2.png');
     });
-  });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

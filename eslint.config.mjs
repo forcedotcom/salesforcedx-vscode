@@ -1073,6 +1073,10 @@ export default [
       'local/no-effect-tag': 'error'
     }
   },
+  {
+    files: ['packages/salesforcedx-vscode*/src/**/*.ts'],
+    rules: { 'local/no-uri-fs-path': 'warn' }
+  },
   // ESLint plugin rules for eslint-local-rules package only
   {
     files: ['packages/eslint-local-rules/src/**/*.ts'],

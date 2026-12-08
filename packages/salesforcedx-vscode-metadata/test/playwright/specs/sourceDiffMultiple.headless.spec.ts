@@ -34,7 +34,6 @@ import {
   openFileByName,
   executeCommandWithCommandPalette,
   executeExplorerContextMenuCommand,
-  saveScreenshot,
   validateNoCriticalErrors,
   ensureOutputPanelOpen,
   selectOutputChannel,
@@ -51,6 +50,7 @@ import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -65,7 +65,7 @@ if (isContainer) {
   });
 }
 
-test('Source Diff (multiple files): opens first diff and populates conflict tree', async ({ page }) => {
+test('Source Diff (multiple files): opens first diff and populates conflict tree', async ({ page }, testInfo) => {
   test.setTimeout(DEPLOY_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -120,70 +120,66 @@ test('Source Diff (multiple files): opens first diff and populates conflict tree
       await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
     }
     initialLocalCount = (await statusBarPage.getCounts()).local;
-    await saveScreenshot(page, 'sourceDiffMultiple.01-ready.png');
   });
 
   await test.step('create and deploy first class', async () => {
     await createAndDeployClass(classNameA);
-    await saveScreenshot(page, 'sourceDiffMultiple.02-classA-deployed.png');
   });
 
   await test.step('create and deploy second class', async () => {
     await createAndDeployClass(classNameB);
-    await saveScreenshot(page, 'sourceDiffMultiple.03-classB-deployed.png');
   });
 
-  await test.step('edit both classes locally', async () => {
-    await openFileByName(page, `${classNameA}.cls`);
-    await editOpenFile(page, '// Local change A');
-    await openFileByName(page, `${classNameB}.cls`);
-    await editOpenFile(page, '// Local change B');
-    await statusBarPage.waitForCounts({ local: initialLocalCount + 2 }, 60_000);
-    await saveScreenshot(page, 'sourceDiffMultiple.04-both-edited.png');
-  });
-
-  const tree = new ConflictTreePage(page);
-  const diff = new DiffEditorPage(page);
-
-  await test.step('diff classes folder via explorer context menu', async () => {
-    await clearMetadataOutput();
-
-    await executeExplorerContextMenuCommand(page, /^classes$/, packageNls.diff_source_against_org_text);
-
-    // Desktop's classes folder holds only the two created classes, so the exact counts are known. The
-    // container's also holds the seeded fixture classes and any other local changes, so it waits only
-    // for the generic start/completion lines.
-    await waitForOutputChannelText(page, {
-      expectedText: isContainer ? 'Retrieving' : 'Retrieving 2 components for diff...',
-      timeout: 30_000
+  await recordMetadataFlow(page, testInfo, 'diff-multiple-files', async () => {
+    await test.step('edit both classes locally', async () => {
+      await openFileByName(page, `${classNameA}.cls`);
+      await editOpenFile(page, '// Local change A');
+      await openFileByName(page, `${classNameB}.cls`);
+      await editOpenFile(page, '// Local change B');
+      await statusBarPage.waitForCounts({ local: initialLocalCount + 2 }, 60_000);
     });
-    await waitForOutputChannelText(page, {
-      expectedText: isContainer ? 'Diff completed for' : 'Diff completed for 4 files',
-      timeout: DEPLOY_TIMEOUT
+
+    const tree = new ConflictTreePage(page);
+    const diff = new DiffEditorPage(page);
+
+    await test.step('diff classes folder via explorer context menu', async () => {
+      await clearMetadataOutput();
+
+      await executeExplorerContextMenuCommand(page, /^classes$/, packageNls.diff_source_against_org_text);
+
+      // Desktop's classes folder holds only the two created classes, so the exact counts are known. The
+      // container's also holds the seeded fixture classes and any other local changes, so it waits only
+      // for the generic start/completion lines.
+      await waitForOutputChannelText(page, {
+        expectedText: isContainer ? 'Retrieving' : 'Retrieving 2 components for diff...',
+        timeout: 30_000
+      });
+      await waitForOutputChannelText(page, {
+        expectedText: isContainer ? 'Diff completed for' : 'Diff completed for 4 files',
+        timeout: DEPLOY_TIMEOUT
+      });
     });
-    await saveScreenshot(page, 'sourceDiffMultiple.05-output-complete.png');
-  });
 
-  await test.step('first diff opens automatically', async () => {
-    // The multi-file diff auto-opens the first changed file by name before any tree interaction. On
-    // desktop that is classNameA; on the container another changed class can sort first, so it asserts
-    // that a remote ↔ local diff tab opened on its own.
-    const firstDiffTab = page.getByRole('tab', { name: isContainer ? /↔/ : new RegExp(`${classNameA}.*↔`) }).first();
-    await expect(firstDiffTab, 'The first diff editor tab should open automatically').toBeVisible({ timeout: 30_000 });
-    await saveScreenshot(page, 'sourceDiffMultiple.06-first-diff-auto-open.png');
-  });
+    await test.step('first diff opens automatically', async () => {
+      // The multi-file diff auto-opens the first changed file by name before any tree interaction. On
+      // desktop that is classNameA; on the container another changed class can sort first, so it asserts
+      // that a remote ↔ local diff tab opened on its own.
+      const firstDiffTab = page.getByRole('tab', { name: isContainer ? /↔/ : new RegExp(`${classNameA}.*↔`) }).first();
+      await expect(firstDiffTab, 'The first diff editor tab should open automatically').toBeVisible({
+        timeout: 30_000
+      });
+    });
 
-  await test.step('conflict tree shows both files', async () => {
-    await tree.waitForItem(`${classNameA}.cls`);
-    await tree.waitForItem(`${classNameB}.cls`);
-    await saveScreenshot(page, 'sourceDiffMultiple.07-tree-populated.png');
-  });
+    await test.step('conflict tree shows both files', async () => {
+      await tree.waitForItem(`${classNameA}.cls`);
+      await tree.waitForItem(`${classNameB}.cls`);
+    });
 
-  await test.step('clicking second tree item opens its diff', async () => {
-    await tree.clickItem(`${classNameB}.cls`);
-    await diff.waitForTab(classNameB);
-    await saveScreenshot(page, 'sourceDiffMultiple.08-second-diff-open.png');
-  });
+    await test.step('clicking second tree item opens its diff', async () => {
+      await tree.clickItem(`${classNameB}.cls`);
+      await diff.waitForTab(classNameB);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

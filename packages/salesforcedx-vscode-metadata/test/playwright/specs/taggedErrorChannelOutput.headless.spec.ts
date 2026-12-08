@@ -33,8 +33,9 @@ import {
 import packageNls from '../../../package.nls.json';
 import { messages } from '../../../src/messages/i18n';
 import { isContainer, sharedTest as test } from '../fixtures';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
-test('tagged command errors include the tag only in channel output', async ({ page }) => {
+test('tagged command errors include the tag only in channel output', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -53,11 +54,13 @@ test('tagged command errors include the tag only in channel output', async ({ pa
   await selectOutputChannel(page, 'Salesforce Metadata');
   await clearOutputChannel(page);
 
-  const expectedText = `[ManifestSelectionRequiredError] ${messages.deploy_select_manifest}`;
-  await executeCommandById(page, 'sf.metadata.deploy.in.manifest', {
-    timeout: 90_000,
-    verifyExecution: () => waitForOutputChannelText(page, { expectedText, timeout: 15_000 })
-  });
+  await recordMetadataFlow(page, testInfo, 'verify-tagged-command-error', async () => {
+    const expectedText = `[ManifestSelectionRequiredError] ${messages.deploy_select_manifest}`;
+    await executeCommandById(page, 'sf.metadata.deploy.in.manifest', {
+      timeout: 90_000,
+      verifyExecution: () => waitForOutputChannelText(page, { expectedText, timeout: 15_000 })
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

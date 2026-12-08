@@ -818,12 +818,11 @@
     "check:branch": {
       "command": "node scripts/checkBranch.mts"
     },
-    "precommit": {
+    "check:git-hooks": {
       "dependencies": [
         "check:branch",
         "compile",
         "lint",
-        "check:format:staged",
         "check:peer-deps",
         "check:lock-sync",
         "check:actions",
@@ -833,13 +832,19 @@
         "check:effect-diagnostics"
       ]
     },
+    "precommit": {
+      "dependencies": [
+        "check:git-hooks",
+        "check:format:staged"
+      ]
+    },
     "prepush": {
       "command": "pnpm test",
       "env": {
         "WIREIT_PARALLEL": "1"
       },
       "dependencies": [
-        "precommit",
+        "check:git-hooks",
         "vscode:bundle"
       ]
     },

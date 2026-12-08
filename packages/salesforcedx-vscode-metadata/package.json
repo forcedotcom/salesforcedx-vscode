@@ -15,7 +15,7 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.5",
+  "version": "68.19.6",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
@@ -198,8 +198,11 @@
       ]
     },
     "test:web": {
-      "command": "playwright test --config=test/playwright/playwright.config.web.ts --project=parallel",
+      "command": "playwright test --config=test/playwright/playwright.config.web.ts --project=parallel --output=test-results/web",
+      "clean": false,
       "env": {
+        "PLAYWRIGHT_HTML_OUTPUT_DIR": "playwright-report/web",
+        "PLAYWRIGHT_JUNIT_OUTPUT_FILE": "test-results/web/junit.xml",
         "PLAYWRIGHT_WORKERS": {
           "external": true
         }
@@ -216,7 +219,10 @@
         "package*.json",
         "../../.github/**"
       ],
-      "output": []
+      "output": [
+        "test-results/web/**",
+        "playwright-report/web/**"
+      ]
     },
     "test:container": {
       "command": "playwright test --config=test/playwright/playwright.config.container.ts",
@@ -227,6 +233,10 @@
         "CB_GREP": {
           "external": true
         },
+        "CB_PHASE": {
+          "external": true,
+          "default": "dx-project"
+        },
         "VSCODE_CONTAINER": "1",
         "CB_UNDER_TEST": {
           "external": true
@@ -239,7 +249,10 @@
         "test/playwright/**",
         "package*.json"
       ],
-      "output": []
+      "output": [
+        "test-results/dx-project/**",
+        "playwright-report/dx-project/**"
+      ]
     },
     "test:container:noproject": {
       "command": "playwright test --config=test/playwright/playwright.config.container.noproject.ts",
@@ -250,6 +263,10 @@
         "CB_GREP": {
           "external": true
         },
+        "CB_PHASE": {
+          "external": true,
+          "default": "no-project"
+        },
         "VSCODE_CONTAINER": "1",
         "CB_UNDER_TEST": {
           "external": true
@@ -262,7 +279,10 @@
         "test/playwright/**",
         "package*.json"
       ],
-      "output": []
+      "output": [
+        "test-results/no-project/**",
+        "playwright-report/no-project/**"
+      ]
     },
     "test:container:nofolder": {
       "command": "playwright test --config=test/playwright/playwright.config.container.nofolder.ts",
@@ -273,6 +293,10 @@
         "CB_GREP": {
           "external": true
         },
+        "CB_PHASE": {
+          "external": true,
+          "default": "no-folder"
+        },
         "VSCODE_CONTAINER": "1",
         "CB_UNDER_TEST": {
           "external": true
@@ -285,12 +309,18 @@
         "test/playwright/**",
         "package*.json"
       ],
-      "output": []
+      "output": [
+        "test-results/no-folder/**",
+        "playwright-report/no-folder/**"
+      ]
     },
     "test:desktop": {
-      "command": "playwright test --config=test/playwright/playwright.config.desktop.ts --project=parallel",
+      "command": "playwright test --config=test/playwright/playwright.config.desktop.ts --project=parallel --output=test-results/desktop",
+      "clean": false,
       "env": {
         "VSCODE_DESKTOP": "1",
+        "PLAYWRIGHT_HTML_OUTPUT_DIR": "playwright-report/desktop",
+        "PLAYWRIGHT_JUNIT_OUTPUT_FILE": "test-results/desktop/junit-desktop.xml",
         "E2E_FROM_VSIX": {
           "external": true
         },
@@ -311,11 +341,17 @@
         "package*.json",
         "../../.github/**"
       ],
-      "output": []
+      "output": [
+        "test-results/desktop/**",
+        "playwright-report/desktop/**"
+      ]
     },
     "test:web:conflicts": {
-      "command": "playwright test --config=test/playwright/playwright.config.web.ts --project=conflicts",
+      "command": "playwright test --config=test/playwright/playwright.config.web.ts --project=conflicts --output=test-results/web-conflicts",
+      "clean": false,
       "env": {
+        "PLAYWRIGHT_HTML_OUTPUT_DIR": "playwright-report/web-conflicts",
+        "PLAYWRIGHT_JUNIT_OUTPUT_FILE": "test-results/web-conflicts/junit.xml",
         "PLAYWRIGHT_WORKERS": {
           "external": true
         }
@@ -331,12 +367,18 @@
         "test/playwright/**/*.{ts,mts}",
         "package*.json"
       ],
-      "output": []
+      "output": [
+        "test-results/web-conflicts/**",
+        "playwright-report/web-conflicts/**"
+      ]
     },
     "test:desktop:conflicts": {
-      "command": "playwright test --config=test/playwright/playwright.config.desktop.ts --project=conflicts",
+      "command": "playwright test --config=test/playwright/playwright.config.desktop.ts --project=conflicts --output=test-results/desktop-conflicts",
+      "clean": false,
       "env": {
         "VSCODE_DESKTOP": "1",
+        "PLAYWRIGHT_HTML_OUTPUT_DIR": "playwright-report/desktop-conflicts",
+        "PLAYWRIGHT_JUNIT_OUTPUT_FILE": "test-results/desktop-conflicts/junit-desktop.xml",
         "E2E_FROM_VSIX": {
           "external": true
         },
@@ -355,7 +397,10 @@
         "test/playwright/**/*.ts",
         "package*.json"
       ],
-      "output": []
+      "output": [
+        "test-results/desktop-conflicts/**",
+        "playwright-report/desktop-conflicts/**"
+      ]
     },
     "test:e2e": {
       "dependencies": [
