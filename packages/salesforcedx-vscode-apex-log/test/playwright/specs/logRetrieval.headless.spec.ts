@@ -13,12 +13,11 @@ import {
   closeWelcomeTabs,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
+  hasContent,
   executeCommandWithCommandPalette,
   NOTIFICATION_LIST_ITEM,
-  QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
   selectAll,
-  selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
@@ -26,7 +25,8 @@ import {
   TAB,
   upsertSettings,
   validateNoCriticalErrors,
-  verifyCommandExists
+  verifyCommandExists,
+  webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 
 import packageNls from '../../../package.nls.json';
@@ -107,17 +107,22 @@ test('Log retrieval: get logs, open folder', async ({ page, recordFlow }) => {
   });
 
   await recordFlow('retrieve-log', async () => {
-    await test.step('get apex debug log and verify quick pick shows entries', async () => {
-      await verifyCommandExists(page, packageNls['apexLog.command.logGet'], 30_000);
-      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
-      const widget = page.locator(QUICK_INPUT_WIDGET);
-      await expect(widget).toBeVisible({ timeout: 30_000 });
-      await selectQuickInputOptionByTyping(page, 'Anonymous Apex', { optionTimeout: 30_000 });
+    await test.step('filter and open saved and org logs from the panel', async () => {
+      await verifyCommandExists(page, packageNls['apexLog.command.logView'], 30_000);
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logView']);
+      const panel = await webviewActiveFrame(page, hasContent('#apex-log-panel'), { timeout: 30_000 });
+      await panel.getByRole('checkbox', { name: 'Live updates' }).uncheck();
+      const filter = panel.getByRole('searchbox', { name: 'Filter logs' });
+      await filter.fill('Anonymous Apex');
+      await panel.getByRole('button', { name: 'Anonymous Apex', exact: true }).first().press('Enter');
       await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 15_000 });
       await closeEditor(page);
 
-      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
-      await selectQuickInputOptionByTyping(page, 'In org', { optionTimeout: 30_000 });
+      await page.getByRole('button', { name: packageNls['apexLog.command.logRefresh'] }).click();
+      await filter.fill('In org');
+      const orgRow = panel.getByRole('row').filter({ hasText: 'In org' }).first();
+      await expect(orgRow).toBeVisible({ timeout: 30_000 });
+      await orgRow.getByRole('button').click();
     });
 
     await test.step('verify log file opens in editor', async () => {

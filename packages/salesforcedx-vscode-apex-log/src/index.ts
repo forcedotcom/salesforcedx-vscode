@@ -36,6 +36,7 @@ import {
   openTraceFlagsCommand
 } from './commands/traceflags/traceflagsCommands';
 import { createLogAutoCollect } from './logs/logAutoCollect';
+import { logViewCommand, registerLogPanel } from './logs/panel/logPanel';
 import { CurrentTraceFlags } from './services/apexLogState';
 import { buildAllServicesLayer } from './services/extensionProvider';
 import { disposeRuntime, getRuntime, setAllServicesLayer } from './services/runtime';
@@ -76,7 +77,9 @@ const activation = Effect.fn('activation')(function* (context: vscode.ExtensionC
         ),
         scope
       ).pipe(Effect.asVoid),
+      registerLogPanel(context),
       registerCommand('sf.apex.log.get', logGetCommand),
+      registerCommand('sf.apex.log.view', logViewCommand),
       registerCommand('sf.apex.log.openFolder', openLogsFolderCommand),
       registerCommand('sf.apex.generate.class', createApexClassCommand),
       registerCommand('sf.apex.generate.trigger', createApexTriggerCommand),

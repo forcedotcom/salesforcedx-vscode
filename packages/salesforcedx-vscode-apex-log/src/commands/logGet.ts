@@ -15,8 +15,8 @@ import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
-import { Utils } from 'vscode-uri';
-import { listSavedLogs, saveAndOpenLog, type SavedLog } from '../logs/logStorage';
+import { formatLogSize, logOperation, mergeLogs, openLog, type LogEntry } from '../logs/logEntries';
+import { listSavedLogs, type SavedLog } from '../logs/logStorage';
 import { nls } from '../messages';
 
 type LogSource<Log> =
@@ -29,67 +29,30 @@ type PickerState = {
   readonly org: LogSource<ApexLogListItem>;
 };
 
-type LogItem = vscode.QuickPickItem & {
-  readonly key: string;
-  readonly time: number;
-} & (
-    | { readonly savedLog: SavedLog; readonly orgLog?: ApexLogListItem }
-    | { readonly savedLog?: never; readonly orgLog: ApexLogListItem }
-  );
+type LogItem = vscode.QuickPickItem & LogEntry;
 
-const formatLogSize = (bytes: number): string =>
-  bytes < 1024
-    ? nls.localize('log_get_size_bytes', String(bytes))
-    : bytes < 1024 * 1024
-      ? nls.localize('log_get_size_kb', (bytes / 1024).toFixed(1))
-      : nls.localize('log_get_size_mb', (bytes / (1024 * 1024)).toFixed(1));
+const logDetail = (time: number) =>
+  Number.isFinite(time)
+    ? DateTime.toDateUtc(DateTime.makeUnsafe(time)).toLocaleString()
+    : nls.localize('log_get_time_unknown');
 
-const logTime = (startTime?: string) =>
-  Option.match(startTime ? DateTime.make(Date.parse(startTime)) : Option.none(), {
-    onNone: () => ({ time: Number.NEGATIVE_INFINITY, detail: nls.localize('log_get_time_unknown') }),
-    onSome: date => ({ time: DateTime.toEpochMillis(date), detail: DateTime.toDateUtc(date).toLocaleString() })
-  });
-
-const apexLogKey = (logId: string) => logId.slice(0, 15);
-const savedLogKey = (log: SavedLog) => (log.apexLogId ? apexLogKey(log.apexLogId) : log.uri.toString());
-
-const savedItem = (savedLog: SavedLog, orgLog?: ApexLogListItem): LogItem => ({
-  key: savedLogKey(savedLog),
-  label: orgLog
-    ? orgLabel(orgLog)
-    : `$(file-text) ${savedLog.anonymousApex ? nls.localize('log_get_anonymous') : Utils.basename(savedLog.uri)}`,
-  description: orgLog
-    ? nls.localize('log_get_saved_with_size', formatLogSize(orgLog.LogLength))
-    : nls.localize('log_get_saved'),
-  ...logTime(orgLog?.StartTime ?? savedLog.startTime),
-  savedLog,
-  ...(orgLog && { orgLog })
-});
-
-const orgLabel = (log: ApexLogListItem) => `$(file-text) ${log.LogUser?.Name ?? 'Unknown'} - ${log.Operation ?? 'Api'}`;
-
-const orgItem = (orgLog: ApexLogListItem): LogItem => ({
-  key: apexLogKey(orgLog.Id),
-  label: orgLabel(orgLog),
-  description: nls.localize('log_get_in_org', formatLogSize(orgLog.LogLength)),
-  ...logTime(orgLog.StartTime),
-  orgLog
-});
+const describeOrgLog = (log: ApexLogListItem, saved: boolean) =>
+  nls.localize(saved ? 'log_get_saved_with_size' : 'log_get_in_org', formatLogSize(log.LogLength));
 
 const readyLogs = <Log>(source: LogSource<Log>): readonly Log[] => (source._tag === 'Ready' ? source.logs : []);
 
-const pickerItems = ({ saved, org }: PickerState): LogItem[] => {
-  const savedByKey = new Map(readyLogs(saved).map(log => [savedLogKey(log), log]));
-  const orgById = new Map(readyLogs(org).map(log => [apexLogKey(log.Id), log]));
-  const orgLogs = [...orgById.values()].map(log => {
-    const savedLog = savedByKey.get(apexLogKey(log.Id));
-    return savedLog ? savedItem(savedLog, log) : orgItem(log);
+const pickerItems = ({ saved, org }: PickerState): LogItem[] =>
+  mergeLogs(readyLogs(saved), readyLogs(org)).map(entry => {
+    const { orgLog, savedLog, time } = entry;
+    const operation = logOperation(entry);
+    const name = orgLog ? `${orgLog.LogUser?.Name ?? 'Unknown'} - ${operation}` : operation;
+    return {
+      ...entry,
+      label: `$(file-text) ${name}`,
+      description: orgLog ? describeOrgLog(orgLog, Boolean(savedLog)) : nls.localize('log_get_saved'),
+      detail: logDetail(time)
+    };
   });
-  const savedOnly = [...savedByKey].filter(([key]) => !orgById.has(key)).map(([, log]) => savedItem(log));
-  return [...orgLogs, ...savedOnly].toSorted(
-    (left, right) => right.time - left.time || left.key.localeCompare(right.key)
-  );
-};
 
 const loadSource = <Log, E, R>(load: Effect.Effect<readonly Log[], E, R>, onFailure: (error: E) => string) =>
   load.pipe(
@@ -177,24 +140,4 @@ const selectLog = Effect.fn('ApexLog.selectLog')(function* () {
   }).pipe(Effect.map(Option.getOrUndefined), Effect.flatMap(promptService.considerUndefinedAsCancellation));
 }, Effect.scoped);
 
-const downloadLog = Effect.fn('ApexLog.downloadLog')(function* (orgLog: ApexLogListItem) {
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const body = yield* api.v2.services.ApexLogService.use(service => service.getLogBody(orgLog.Id));
-  yield* saveAndOpenLog(orgLog.Id, body);
-});
-
-export const logGetCommand = Effect.fn('ApexLog.Command.logGet')(function* () {
-  const selected = yield* selectLog();
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fs = yield* api.v2.services.FsService;
-  const { savedLog, orgLog } = selected;
-  if (!savedLog) return yield* downloadLog(orgLog);
-  if (!orgLog) return yield* fs.showTextDocument(savedLog.uri).pipe(Effect.asVoid);
-
-  /* The file can disappear between listing its metadata and opening it. */
-  if (!(yield* fs.isFile(savedLog.uri))) return yield* downloadLog(orgLog);
-  return yield* fs.showTextDocument(savedLog.uri).pipe(
-    Effect.asVoid,
-    Effect.catchTag('FsServiceError', () => downloadLog(orgLog))
-  );
-});
+export const logGetCommand = Effect.fn('ApexLog.Command.logGet')(() => selectLog().pipe(Effect.flatMap(openLog)));

@@ -5,13 +5,17 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { expect } from '@playwright/test';
 import {
+  executeCommandWithCommandPalette,
+  hasContent,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
   verifyCommandDoesNotExist,
   verifyCommandExists,
-  isDesktop
+  isDesktop,
+  webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { isContainer, noOrgTest, test as containerTest } from '../fixtures';
@@ -36,6 +40,13 @@ const test = isContainer ? containerTest : noOrgTest;
         await verifyCommandExists(page, packageNls['apexLog.command.createAnonymousApexScript'], 30_000);
 
         await verifyCommandExists(page, packageNls['apexLog.command.logGet'], 30_000);
+        await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
+        await expect(page.getByPlaceholder('Select an Apex debug log to open')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await verifyCommandExists(page, packageNls['apexLog.command.logView'], 30_000);
+        await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logView']);
+        const panel = await webviewActiveFrame(page, hasContent('#apex-log-panel'));
+        await expect(panel.getByRole('status')).toHaveText('Connect an org to see its debug logs');
 
         // Moved template commands should be visible with just a project
         await verifyCommandExists(page, packageNls.apex_generate_class_text, 30_000);

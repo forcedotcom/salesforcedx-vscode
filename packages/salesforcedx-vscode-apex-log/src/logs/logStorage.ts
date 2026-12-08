@@ -106,13 +106,13 @@ export const getExecAnonLogIds = Effect.fn('LogStorage.getExecAnonLogIds')(funct
   return new Set(idResults.filter(isNotUndefined));
 });
 
-const getLogUri = (logId: string) =>
+export const getDownloadedLogUri = (logId: string) =>
   getLogsDirUri().pipe(Effect.map(directory => Utils.joinPath(directory, `${logId}.log`)));
 
 /** Write log body to {logId}.log, return the file URI. */
 export const saveLog = Effect.fn('LogStorage.saveLog')(function* (logId: string, body: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fileUri = yield* getLogUri(logId);
+  const fileUri = yield* getDownloadedLogUri(logId);
   yield* api.v2.services.FsService.use(service => service.writeFile(fileUri, body));
   return fileUri;
 });
@@ -121,7 +121,7 @@ export const saveLog = Effect.fn('LogStorage.saveLog')(function* (logId: string,
 export const saveAndOpenLog = Effect.fn('LogStorage.saveAndOpenLog')(function* (logId: string, body: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fs = yield* api.v2.services.FsService;
-  const fileUri = yield* getLogUri(logId);
+  const fileUri = yield* getDownloadedLogUri(logId);
   yield* fs.safeWriteFile(fileUri, body);
   yield* fs.showTextDocument(fileUri);
 });

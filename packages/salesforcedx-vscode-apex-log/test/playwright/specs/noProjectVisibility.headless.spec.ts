@@ -39,6 +39,7 @@ const test = isContainer ? containerTest : emptyWorkspaceTest;
 
         // Get Apex Debug Logs
         await verifyCommandDoesNotExist(page, packageNls['apexLog.command.logGet']);
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.logView']);
 
         // Open Trace Flags
         await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsOpen']);
