@@ -31,6 +31,12 @@ inputs:
   results-name:
     description: Test results artifact name
     required: true
+  report-dir:
+    description: HTML report directory relative to the workspace
+    default: playwright-report
+  results-dir:
+    description: Test results directory relative to the workspace
+    default: test-results
   results-path:
     description: Additional test results path (SOQL web)
     default: ''
@@ -236,7 +242,7 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: ${{ inputs.report-name }}-first-attempt
-        path: ${{ inputs.workspace }}/playwright-report
+        path: ${{ inputs.workspace }}/${{ inputs.report-dir }}
         if-no-files-found: ignore
         retention-days: 14
 
@@ -246,7 +252,7 @@ runs:
       with:
         name: ${{ inputs.results-name }}-first-attempt
         path: |
-          ${{ inputs.workspace }}/test-results
+          ${{ inputs.workspace }}/${{ inputs.results-dir }}
           ${{ inputs.results-path }}
         if-no-files-found: ignore
         retention-days: 14
@@ -270,18 +276,19 @@ runs:
         if [[ "$RUNNER_OS" == Linux && "${VSCODE_DESKTOP:-}" == 1 ]]; then command=(xvfb-run -a "${command[@]}"); fi
         "${command[@]}"
 
-    - name: Copy span files to test-results
+    - name: Copy span files to test results
       if: always()
       shell: bash
       env:
         WORKSPACE: ${{ inputs.workspace }}
+        RESULTS_DIR: ${{ inputs.results-dir }}
         COPY_APPINSIGHTS: ${{ inputs.copy-appinsights }}
       run: |
-        mkdir -p "$WORKSPACE/test-results/spans"
-        cp -r ~/.sf/vscode-spans/. "$WORKSPACE/test-results/spans/" 2>/dev/null || true
+        mkdir -p "$WORKSPACE/$RESULTS_DIR/spans"
+        cp -r ~/.sf/vscode-spans/. "$WORKSPACE/$RESULTS_DIR/spans/" 2>/dev/null || true
         if [[ "$COPY_APPINSIGHTS" == true ]]; then
-          mkdir -p "$WORKSPACE/test-results/appinsights"
-          cp -r ~/.sf/vscode-appinsights/. "$WORKSPACE/test-results/appinsights/" 2>/dev/null || true
+          mkdir -p "$WORKSPACE/$RESULTS_DIR/appinsights"
+          cp -r ~/.sf/vscode-appinsights/. "$WORKSPACE/$RESULTS_DIR/appinsights/" 2>/dev/null || true
         fi
 
     - name: Upload Playwright HTML report
@@ -289,7 +296,7 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: ${{ inputs.report-name }}
-        path: ${{ inputs.workspace }}/playwright-report
+        path: ${{ inputs.workspace }}/${{ inputs.report-dir }}
         if-no-files-found: ignore
         retention-days: 14
 
@@ -299,7 +306,7 @@ runs:
       with:
         name: ${{ inputs.results-name }}
         path: |
-          ${{ inputs.workspace }}/test-results
+          ${{ inputs.workspace }}/${{ inputs.results-dir }}
           ${{ inputs.results-path }}
         if-no-files-found: ignore
         retention-days: 14

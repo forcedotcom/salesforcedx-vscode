@@ -54,6 +54,8 @@ jobs:
           sf-cli-version: ${{ vars.SF_CLI_VERSION || 'latest' }}
           report-name: playwright-report-web
           results-name: playwright-test-results-web
+          report-dir: playwright-report/web
+          results-dir: test-results/web
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop:
     runs-on: ${{ matrix.os }}
@@ -82,6 +84,8 @@ jobs:
           sf-cli-version: ${{ vars.SF_CLI_VERSION || 'latest' }}
           report-name: playwright-report-desktop-${{ matrix.os }}
           results-name: playwright-test-results-desktop-${{ matrix.os }}
+          report-dir: playwright-report/desktop
+          results-dir: test-results/desktop
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-conflicts-web:
     runs-on: ubuntu-latest
@@ -103,6 +107,8 @@ jobs:
           sf-cli-version: ${{ vars.SF_CLI_VERSION || 'latest' }}
           report-name: playwright-report-conflicts-web
           results-name: playwright-test-results-conflicts-web
+          report-dir: playwright-report/web-conflicts
+          results-dir: test-results/web-conflicts
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-conflicts-desktop:
     runs-on: ${{ matrix.os }}
@@ -130,4 +136,6 @@ jobs:
           sf-cli-version: ${{ vars.SF_CLI_VERSION || 'latest' }}
           report-name: playwright-report-conflicts-desktop-${{ matrix.os }}
           results-name: playwright-test-results-conflicts-desktop-${{ matrix.os }}
+          report-dir: playwright-report/desktop-conflicts
+          results-dir: test-results/desktop-conflicts
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}

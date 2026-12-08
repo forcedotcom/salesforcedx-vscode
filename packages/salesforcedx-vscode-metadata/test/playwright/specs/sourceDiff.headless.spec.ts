@@ -30,7 +30,6 @@ import {
   openFileByName,
   outputChannelContains,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -47,8 +46,9 @@ import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
-const verifyDiffCompleted = async (page: Page, className: string, screenshot: string) => {
+const verifyDiffCompleted = async (page: Page, className: string) => {
   // Wait for retrieving message
   await waitForOutputChannelText(page, { expectedText: 'Retrieving 1 component for diff...', timeout: 30_000 });
 
@@ -77,7 +77,6 @@ const verifyDiffCompleted = async (page: Page, className: string, screenshot: st
     name: new RegExp(diffTabTitle.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   });
   await expect(diffTab, `Diff tab with title "${diffTabTitle}" should exist`).toBeVisible({ timeout: 10_000 });
-  await saveScreenshot(page, screenshot);
 };
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
@@ -93,7 +92,7 @@ if (isContainer) {
   });
 }
 
-test('Source Diff: diff shows diff editor', async ({ page }) => {
+test('Source Diff: diff shows diff editor', async ({ page }, testInfo) => {
   test.setTimeout(DEPLOY_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -141,7 +140,6 @@ test('Source Diff: diff shows diff editor', async ({ page }) => {
       await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
     }
     initialLocalCount = (await statusBarPage.getCounts()).local;
-    await saveScreenshot(page, 'sourceDiff.01-ready.png');
   });
 
   await test.step('create and deploy class', async () => {
@@ -159,31 +157,32 @@ test('Source Diff: diff shows diff editor', async ({ page }) => {
     // Editing sooner lets that late update reset the new local change, which is most visible on
     // slower Windows runners.
     await statusBarPage.waitForCounts({ local: initialLocalCount }, 60_000);
-    await saveScreenshot(page, 'sourceDiff.02-deployed.png');
   });
 
-  await test.step('create local change and diff via command palette', async () => {
-    await makeLocalChange('// Local change for diff test');
-    await clearMetadataOutput();
+  await recordMetadataFlow(page, testInfo, 'diff-source', async () => {
+    await test.step('create local change and diff via command palette', async () => {
+      await makeLocalChange('// Local change for diff test');
+      await clearMetadataOutput();
 
-    await executeCommandWithCommandPalette(page, packageNls.diff_source_against_org_text);
+      await executeCommandWithCommandPalette(page, packageNls.diff_source_against_org_text);
 
-    await verifyDiffCompleted(page, className, 'sourceDiff.03-palette-diff.png');
+      await verifyDiffCompleted(page, className);
+    });
+
+    await test.step('create local change and diff via explorer context menu', async () => {
+      await makeLocalChange('// Explorer context menu diff test');
+      await clearMetadataOutput();
+
+      // Right-click file in explorer - match .cls but not .cls-meta.xml
+      await executeExplorerContextMenuCommand(
+        page,
+        new RegExp(`${className}\\.cls(?!-meta\\.xml)`),
+        packageNls.diff_source_against_org_text
+      );
+
+      await verifyDiffCompleted(page, className);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('create local change and diff via explorer context menu', async () => {
-    await makeLocalChange('// Explorer context menu diff test');
-    await clearMetadataOutput();
-
-    // Right-click file in explorer - match .cls but not .cls-meta.xml
-    await executeExplorerContextMenuCommand(
-      page,
-      new RegExp(`${className}\\.cls(?!-meta\\.xml)`),
-      packageNls.diff_source_against_org_text
-    );
-
-    await verifyDiffCompleted(page, className, 'sourceDiff.04-explorer-diff.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

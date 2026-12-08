@@ -30,7 +30,6 @@ import {
   executeEditorContextMenuCommand,
   executeExplorerContextMenuCommand,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -45,6 +44,7 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT, RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses, cleanupContainerFiles } from '../utils/containerCleanup';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes (deleted from the project and org) and generated manifests this test
 // created, removed after it (pass or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -63,7 +63,7 @@ if (isContainer) {
 
 test.setTimeout(RETRIEVE_TIMEOUT);
 
-test('Retrieve In Manifest: retrieves via all entry points', async ({ page }) => {
+test('Retrieve In Manifest: retrieves via all entry points', async ({ page }, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -97,13 +97,11 @@ test('Retrieve In Manifest: retrieves via all entry points', async ({ page }) =>
     // The status bar appearing means the metadata extension has resolved the default org.
     const statusBarPage = new SourceTrackingStatusBarPage(page);
     await statusBarPage.waitForVisible(120_000);
-    await saveScreenshot(page, 'retrieveInManifest.01-ready.png');
   });
 
   await test.step('create apex class', async () => {
     // Opens the class editor, which "Generate Manifest File" below uses as its source.
     await createApexClass(page, className);
-    await saveScreenshot(page, 'retrieveInManifest.02-class-created.png');
   });
 
   await test.step('generate manifest from apex class', async () => {
@@ -118,7 +116,6 @@ test('Retrieve In Manifest: retrieves via all entry points', async ({ page }) =>
     await page.keyboard.press('Enter');
 
     await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
-    await saveScreenshot(page, 'retrieveInManifest.03-manifest.png');
   });
 
   await test.step('deploy class to org via manifest', async () => {
@@ -129,37 +126,36 @@ test('Retrieve In Manifest: retrieves via all entry points', async ({ page }) =>
     // "Deployed Source" is printed only for a deploy that reached the org. The transient "Deploying"
     // toast is racy on a fast deploy, so completion is asserted via output alone.
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-    await saveScreenshot(page, 'retrieveInManifest.04-deployed.png');
   });
 
-  await test.step('1. Editor context menu', async () => {
-    await clearMetadataOutput();
-    await manifestEditor.click();
+  await recordMetadataFlow(page, testInfo, 'retrieve-manifest', async () => {
+    await test.step('1. Editor context menu', async () => {
+      await clearMetadataOutput();
+      await manifestEditor.click();
 
-    // Right-click the manifest editor → "SFDX: Retrieve Source in Manifest from Org"
-    await executeEditorContextMenuCommand(page, packageNls.retrieve_in_manifest_text, `manifest/${manifestFile}`);
+      // Right-click the manifest editor → "SFDX: Retrieve Source in Manifest from Org"
+      await executeEditorContextMenuCommand(page, packageNls.retrieve_in_manifest_text, `manifest/${manifestFile}`);
 
-    await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
-    await saveScreenshot(page, 'retrieveInManifest.05-editor-retrieve.png');
+      await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
+    });
+
+    await test.step('2. Explorer context menu (file)', async () => {
+      // Close any open editors so the command runs from the explorer selection alone
+      await closeAllEditors(page);
+      await clearMetadataOutput();
+
+      // Right-click manifest in explorer → "SFDX: Retrieve Source in Manifest from Org"
+      await executeExplorerContextMenuCommand(
+        page,
+        new RegExp(manifestFile.replaceAll('.', '\\.'), 'i'),
+        packageNls.retrieve_in_manifest_text
+      );
+
+      await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('2. Explorer context menu (file)', async () => {
-    // Close any open editors so the command runs from the explorer selection alone
-    await closeAllEditors(page);
-    await clearMetadataOutput();
-
-    // Right-click manifest in explorer → "SFDX: Retrieve Source in Manifest from Org"
-    await executeExplorerContextMenuCommand(
-      page,
-      new RegExp(manifestFile.replaceAll('.', '\\.'), 'i'),
-      packageNls.retrieve_in_manifest_text
-    );
-
-    await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
-    await saveScreenshot(page, 'retrieveInManifest.06-explorer-retrieve.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });
