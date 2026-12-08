@@ -21,9 +21,13 @@ import {
 import { optionalToolingField } from './schema/toolingFields.js';
 
 /** Specifies which Apex tests run. */
-export const TestLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests']).annotate({
-  identifier: 'TestLevel'
-});
+export const TestLevelSchema = Schema.Literals([
+  'NoTestRun',
+  'RunSpecifiedTests',
+  'RunLocalTests',
+  'RunAllTestsInOrg',
+  'RunRelevantTests'
+]).annotate({ identifier: 'TestLevel' });
 
 /** Test implementation category. */
 export const TestCategorySchema = Schema.Literals(['Apex', 'Flow']);
@@ -46,8 +50,8 @@ export const ResultFileFormatsSchema = Schema.Array(ResultFileFormatSchema).pipe
   Schema.annotate({ identifier: 'ResultFileFormats' })
 );
 
-export const ApexTestResultOutcomeSchema = Schema.Literals(['Pass', 'Fail', 'CompileFail', 'Skip']).pipe(
-  Schema.annotate({ identifier: 'ApexTestResultOutcome' })
+export const ApexTestOutcomeSchema = Schema.Literals(['Pass', 'Fail', 'CompileFail', 'Skip']).pipe(
+  Schema.annotate({ identifier: 'ApexTestOutcome' })
 );
 
 export const ApexTestRunResultStatusSchema = Schema.Literals([
@@ -74,7 +78,7 @@ const ApexTestResultDataFields = {
   /** The name of the test method. */
   methodName: Schema.optional(Schema.String),
   /** The result of the test. */
-  outcome: ApexTestResultOutcomeSchema,
+  outcome: ApexTestOutcomeSchema,
   /** Apex log ID, or null when debug logging is disabled; absent for Flow tests. */
   apexLogId: ApexLogIdString.pipe(Schema.NullOr, Schema.optional),
   apexClass: Schema.Struct({
@@ -192,7 +196,7 @@ export const ApexTestResultQueryRecordSchema = Schema.Struct({
   TestTimestamp: Schema.optional(Schema.String),
   AsyncApexJobId: optionalToolingField(TestRunIdString),
   MethodName: optionalToolingField(Schema.String),
-  Outcome: ApexTestResultOutcomeSchema,
+  Outcome: ApexTestOutcomeSchema,
   ApexLogId: Schema.NullOr(ApexLogIdString),
   IsTestSetup: Schema.optional(Schema.Boolean),
   ApexClass: Schema.Struct({

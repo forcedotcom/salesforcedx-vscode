@@ -10,12 +10,12 @@ import type {
   AsyncTestConfiguration,
   OutputDirConfig,
   SyncTestConfiguration,
-  TestLevel,
   TestResult,
   TestRunIdResult
 } from './apiTypes';
 import { type Connection } from '@salesforce/core';
 import { type Duration } from '@salesforce/kit';
+import type { TestLevel } from '@salesforce/types/tooling';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import { CoreFileOutput } from '../effect/coreFileOutput';
@@ -142,7 +142,7 @@ export class TestService {
    * Utility function to help build payload for https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/intro_rest_resources_testing_runner_sync.htm
    */
   public async buildSyncPayload(
-    testLevel: TestLevel,
+    testLevel: NonNullable<SyncTestConfiguration['testLevel']>,
     tests?: string,
     classnames?: string,
     /**

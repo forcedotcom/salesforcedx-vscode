@@ -329,32 +329,27 @@ describe('Apex Test Suites', () => {
 
     describe('buildSyncPayload', () => {
       it('should include category in sync payload when category is provided', async () => {
-        const result = await testService.buildSyncPayload('RunLocalTests', undefined, undefined, 'Flow');
+        const result = await testService.buildSyncPayload('RunSpecifiedTests', undefined, undefined, 'Flow');
 
         expect(result).toEqual({
-          testLevel: 'RunLocalTests',
+          testLevel: 'RunSpecifiedTests',
           category: ['Flow'],
           skipCodeCoverage: false
         });
       });
 
       it('should handle multiple categories in sync payload', async () => {
-        const result = await testService.buildSyncPayload('RunLocalTests', undefined, undefined, 'Flow,Apex');
+        const result = await testService.buildSyncPayload('RunSpecifiedTests', undefined, undefined, 'Flow,Apex');
 
         expect(result).toEqual({
-          testLevel: 'RunLocalTests',
+          testLevel: 'RunSpecifiedTests',
           category: ['Flow', 'Apex'],
           skipCodeCoverage: false
         });
       });
 
       it('should not include category in sync payload when category is not provided', async () => {
-        const result = await testService.buildSyncPayload(
-          'RunLocalTests',
-          'TestClass.method1', // Provide tests to avoid validation error
-          undefined,
-          undefined
-        );
+        const result = await testService.buildSyncPayload('RunSpecifiedTests', 'TestClass.method1');
 
         expect(result).not.toHaveProperty('category');
         expect(result.testLevel).toBe('RunSpecifiedTests');

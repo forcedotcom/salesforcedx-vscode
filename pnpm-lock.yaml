@@ -652,6 +652,9 @@ importers:
       '@salesforce/salesforcedx-utils':
         specifier: '*'
         version: link:../salesforcedx-utils
+      '@salesforce/types':
+        specifier: ^1.9.0
+        version: 1.9.0
       '@types/istanbul-lib-report':
         specifier: ^3.0.3
         version: 3.0.3
