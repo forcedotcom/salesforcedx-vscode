@@ -57,6 +57,7 @@ const isDocumentUriString = (s: string): boolean => /^[a-z][\w+.-]*:/i.test(s) &
  * Web uses memfs (single scheme); desktop uses file://. Pass the workspace folder URI when in web to align path extraction.
  */
 const uriToNormalizedPath = (uri: DocumentUri, workspaceFolderUri?: string): NormalizedPath => {
+  // eslint-disable-next-line functional/no-try-statements -- The synchronous LSP adapter falls back to a path when URI parsing fails.
   try {
     const parsedUri = URI.parse(uri);
     if (parsedUri.scheme === 'file') {
@@ -94,6 +95,7 @@ const uriToNormalizedPath = (uri: DocumentUri, workspaceFolderUri?: string): Nor
  */
 const getFileUriForPath = (filePath: NormalizedPath, workspaceFolderUri?: string): string => {
   if (workspaceFolderUri) {
+    // eslint-disable-next-line functional/no-try-statements -- An invalid workspace URI must fall back to a file URI.
     try {
       const workspaceUri = URI.parse(workspaceFolderUri);
       const workspacePath =
@@ -115,6 +117,7 @@ const getFileUriForPath = (filePath: NormalizedPath, workspaceFolderUri?: string
       Logger.error(`[getFileUriForPath] Error: ${getMessageFromError(error)}`, error);
     }
   }
+  // eslint-disable-next-line functional/no-try-statements -- Preserve the synchronous adapter's fallback for paths rejected by vscode-uri.
   try {
     return URI.file(filePath).toString();
   } catch (error) {
@@ -153,6 +156,7 @@ export class LspFileSystemAccessor {
     if (!this.connection) {
       return getEmptyDirectoryListing(uri);
     }
+    // eslint-disable-next-line functional/no-try-statements -- URI conversion and LSP request failures both return an empty directory listing.
     try {
       const fileUri = getFileUriForPath(uri, this.workspaceFolderUri);
       const params: WorkspaceReadDirectoryParams = { uri: URI.parse(fileUri) };
@@ -184,18 +188,21 @@ export class LspFileSystemAccessor {
           TextDocumentEdit.create({ uri: fileUri, version: null }, [TextEdit.insert(Position.create(0, 0), content)])
         ]
       };
+      // eslint-disable-next-line functional/no-try-statements -- The Promise API ignores disposed connections and logs other edit failures before rejecting.
       try {
         const result = await this.connection.sendRequest(ApplyWorkspaceEditRequest.type, {
           label: `Create ${path.basename(normalizedUri)}`,
           edit
         });
         if (!result.applied) {
+          // eslint-disable-next-line functional/no-throw-statements -- Handle a refused edit through the same error path as a rejected request.
           throw new Error(`Failed to create file ${normalizedUri}: ${result.failureReason ?? 'Unknown error'}`);
         }
       } catch (error) {
         const errorMessage = getMessageFromError(error);
         if (!errorMessage.includes('connection got disposed') && !errorMessage.includes('Pending response rejected')) {
           Logger.error(`[LspFileSystemAccessor] Failed to create file via LSP: ${normalizedUri}`, error);
+          // eslint-disable-next-line functional/no-throw-statements -- Preserve the original rejection for Promise callers.
           throw error;
         }
       }
@@ -240,25 +247,20 @@ export class LspFileSystemAccessor {
   }
 
   public async findFilesWithGlobAsync(pattern: string, basePath: NormalizedPath): Promise<NormalizedPath[]> {
-    if (!this.connection) return [];
-    try {
+    const { connection } = this;
+    if (!connection) return [];
+    return Effect.tryPromise(() => {
       const baseFolderUri = getFileUriForPath(basePath, this.workspaceFolderUri);
       const params: WorkspaceFindFilesParams = { baseFolderUri, pattern };
-      const findFilesRequestPromise = this.connection.sendRequest<WorkspaceFindFilesResult>(
-        WORKSPACE_FIND_FILES_REQUEST,
-        params
-      );
-      const result = await Effect.promise(() => findFilesRequestPromise).pipe(
-        Effect.timeout(Duration.seconds(8)),
-        Effect.runPromise
-      );
-      if (result?.error || !result?.uris) {
-        return [];
-      }
-      return result.uris.map(u => uriToNormalizedPath(u, this.workspaceFolderUri));
-    } catch {
-      return [];
-    }
+      return connection.sendRequest<WorkspaceFindFilesResult>(WORKSPACE_FIND_FILES_REQUEST, params);
+    }).pipe(
+      Effect.timeout(Duration.seconds(8)),
+      Effect.map(result =>
+        result?.error || !result?.uris ? [] : result.uris.map(uri => uriToNormalizedPath(uri, this.workspaceFolderUri))
+      ),
+      Effect.catchCause(() => Effect.succeed([])),
+      Effect.runPromise
+    );
   }
 
   public async deleteFile(pathOrUri: string): Promise<void> {
@@ -272,6 +274,7 @@ export class LspFileSystemAccessor {
       );
       if (result?.error) {
         Logger.error(`[LspFileSystemAccessor] workspace/deleteFile failed for ${fileUri}: ${result.error}`);
+        // eslint-disable-next-line functional/no-throw-statements -- A failed deletion rejects the Promise so callers can handle it.
         throw new Error(result.error);
       }
     }

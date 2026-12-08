@@ -8,6 +8,7 @@
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import { basename, extname, join, type ParsedPath, parse as parsePath, relative, resolve, sep } from 'node:path';
 import { type FileEvent, FileChangeType } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
@@ -18,12 +19,14 @@ import { isPackageJson, type PackageJson } from './types/packageJson';
 
 const RESOURCES_DIR = 'resources';
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Preserve the exported interface for declaration merging.
 export interface SfdxTsConfig {
   compilerOptions?: {
     paths?: TsConfigPaths;
   };
 }
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Preserve the exported interface for declaration merging.
 export interface TsConfigPaths {
   [key: string]: string[];
 }
@@ -49,14 +52,8 @@ const isLWCRootDirectory = (context: BaseWorkspaceContext, uri: string): boolean
   return false;
 };
 
-export const isLWCRootDirectoryCreated = (context: BaseWorkspaceContext, changes: FileEvent[]): boolean => {
-  for (const event of changes) {
-    if (event.type === FileChangeType.Created && isLWCRootDirectory(context, event.uri)) {
-      return true;
-    }
-  }
-  return false;
-};
+export const isLWCRootDirectoryCreated = (context: BaseWorkspaceContext, changes: FileEvent[]): boolean =>
+  changes.some(event => event.type === FileChangeType.Created && isLWCRootDirectory(context, event.uri));
 
 const unixify = (filePath: string): string => filePath.replaceAll('\\', '/');
 
@@ -105,6 +102,7 @@ export const getSfdxResource = (dirName: string, resourceName: string): string =
   join(dirName, RESOURCES_DIR, 'sfdx', resourceName);
 
 export const memoize = <T>(fn: () => T): (() => T) => {
+  // eslint-disable-next-line functional/no-let -- Memoization retains the first defined result across calls, including in-flight Promises.
   let cache: T | undefined;
   return (): T => {
     if (isNotUndefined(cache)) {
@@ -117,19 +115,16 @@ export const memoize = <T>(fn: () => T): (() => T) => {
 
 /** Parse JSONC (JSON with comments) synchronously without ESM dynamic import. Used so Jest on Windows (Node 24) does not hit ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG. */
 const parseJsoncSync = (text: string): Record<string, unknown> => {
-  let cleaned = text;
-  cleaned = cleaned.replaceAll(/\/\/.*$/gm, '');
-  cleaned = cleaned.replaceAll(/\/\*[\s\S]*?\*\//g, '');
-  cleaned = cleaned.replaceAll(/,(\s*[}\]])/g, '$1');
-  try {
-    const parsed: unknown = JSON.parse(cleaned);
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
+  const cleaned = text
+    .replaceAll(/\/\/.*$/gm, '')
+    .replaceAll(/\/\*[\s\S]*?\*\//g, '')
+    .replaceAll(/,(\s*[}\]])/g, '$1');
+  const parsed = Result.try((): unknown => JSON.parse(cleaned)).pipe(Result.getOrUndefined);
+  return isRecord(parsed) ? parsed : {};
 };
 
 export const readJsonSync = async (file: string, fileSystemAccessor: LspFileSystemAccessor): Promise<SfdxTsConfig> => {
+  // eslint-disable-next-line functional/no-try-statements -- The Promise reader logs failed workspace reads and returns empty config.
   try {
     const content = await fileSystemAccessor.getFileContent(`${file}`);
     if (!content) {
@@ -164,12 +159,8 @@ export const readPackageJson = async (root: string, fs: ReadFileFs): Promise<Pac
   if (!content) {
     return undefined;
   }
-  try {
-    const parsed: unknown = JSON.parse(content);
-    return isPackageJson(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
+  const parsed = Result.try((): unknown => JSON.parse(content)).pipe(Result.getOrUndefined);
+  return isPackageJson(parsed) ? parsed : undefined;
 };
 
 /**
@@ -208,14 +199,9 @@ export const extractJsonFromImport = <T = unknown>(jsonImport: unknown): T => {
 };
 
 // TODO investigate more why this happens
-const splitPath = (filePath: ParsedPath): string[] => {
-  let pathElements = filePath.dir.split(sep);
-  // Somehow on windows paths are occassionally using forward slash
-  if (sep === '\\' && !filePath.dir.includes('\\')) {
-    pathElements = filePath.dir.split('/');
-  }
-  return pathElements;
-};
+const splitPath = (filePath: ParsedPath): string[] =>
+  // Windows paths sometimes use forward slashes.
+  filePath.dir.split(sep === '\\' && !filePath.dir.includes('\\') ? '/' : sep);
 
 /**
  * Extracts a component name from a file path.

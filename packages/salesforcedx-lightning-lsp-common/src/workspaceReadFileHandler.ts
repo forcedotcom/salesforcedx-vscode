@@ -39,7 +39,7 @@ const isVscodeFileStat = (x: unknown): x is vscode.FileStat =>
 
 /** Client that can handle LSP requests (Node or Browser LanguageClient). */
 type WorkspaceReadFileClient = {
-  onRequest<P, R>(method: string, handler: (params: P) => Promise<R>): void;
+  onRequest: <P, R>(method: string, handler: (params: P) => Promise<R>) => void;
 };
 
 const vscodeFileTypeToStatType = (vscodeType: vscode.FileType): 'file' | 'directory' =>

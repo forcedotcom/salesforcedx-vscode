@@ -5,25 +5,21 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Effect from 'effect/Effect';
-import * as path from 'node:path';
+import * as Option from 'effect/Option';
 import { FileType, workspace } from 'vscode';
-import { URI } from 'vscode-uri';
+import { URI, Utils } from 'vscode-uri';
 import { detectWorkspaceHelper, type WorkspaceFileSystem } from './shared';
 
 /** Resolve path to URI, preserving workspace folder URI scheme if possible. */
 const toUri = (filePath: string): URI => {
-  // Try to find a workspace folder that contains this path
-  const workspaceFolders = workspace.workspaceFolders ?? [];
-  for (const folder of workspaceFolders) {
-    const folderPath = folder.uri.fsPath || folder.uri.path;
-    if (filePath.startsWith(folderPath)) {
-      // Construct URI relative to workspace folder to preserve scheme
-      const relativePath = path.relative(folderPath, filePath);
-      return URI.parse(`${folder.uri.toString()}/${relativePath.split(path.sep).join('/')}`);
-    }
-  }
-  // Fallback to file:// URI
-  return URI.file(filePath);
+  const fileUri = /^(?:[/\\]|[a-z]:[/\\])/i.test(filePath)
+    ? URI.file(filePath)
+    : Utils.resolvePath(URI.file(process.cwd()), filePath.replaceAll('\\', '/'));
+  const folder = workspace.workspaceFolders?.find(({ uri }) => {
+    const folderPath = uri.path.replace(/\/$/, '');
+    return fileUri.path === folderPath || fileUri.path.startsWith(`${folderPath}/`);
+  });
+  return folder?.uri.with({ path: fileUri.path }) ?? fileUri;
 };
 
 /**
@@ -31,9 +27,9 @@ const toUri = (filePath: string): URI => {
  * In web mode, preserves the workspace folder's URI scheme (memfs, file, etc.)
  */
 const fileExists = async (filePath: string): Promise<boolean> => {
+  // eslint-disable-next-line functional/no-try-statements -- The shared Promise adapter treats URI conversion and stat failures as a missing file.
   try {
-    const fileUri = toUri(path.resolve(filePath));
-    const stat = await workspace.fs.stat(fileUri);
+    const stat = await workspace.fs.stat(toUri(filePath));
     return stat.type === FileType.File;
   } catch {
     return false;
@@ -45,9 +41,9 @@ const fileExists = async (filePath: string): Promise<boolean> => {
  * In web mode, preserves the workspace folder's URI scheme (memfs, file, etc.)
  */
 const readFileContent = async (filePath: string): Promise<string | undefined> => {
+  // eslint-disable-next-line functional/no-try-statements -- The shared Promise adapter returns undefined for URI conversion and read failures.
   try {
-    const fileUri = toUri(path.resolve(filePath));
-    const fileContent = await workspace.fs.readFile(fileUri);
+    const fileContent = await workspace.fs.readFile(toUri(filePath));
     return Buffer.from(fileContent).toString('utf8');
   } catch {
     return undefined;
@@ -67,13 +63,7 @@ export const detectWorkspaceType = (workspaceRoots: string[]) => {
   if (workspaceRoots.length === 1) {
     return Effect.promise(() => detectWorkspaceHelper(workspaceRoots[0], vsCodeFs));
   }
-  return Effect.gen(function* () {
-    for (const root of workspaceRoots) {
-      const type = yield* Effect.promise(() => detectWorkspaceHelper(root, vsCodeFs));
-      if (type !== 'CORE_PARTIAL') {
-        return 'UNKNOWN' as const;
-      }
-    }
-    return 'CORE_PARTIAL' as const;
-  });
+  return Effect.findFirst(workspaceRoots, root =>
+    Effect.promise(() => detectWorkspaceHelper(root, vsCodeFs)).pipe(Effect.map(type => type !== 'CORE_PARTIAL'))
+  ).pipe(Effect.map(nonCoreRoot => (Option.isSome(nonCoreRoot) ? 'UNKNOWN' : 'CORE_PARTIAL')));
 };

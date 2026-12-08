@@ -55,6 +55,7 @@ export const detectWorkspaceHelper = async (root: string, fs: WorkspaceFileSyste
 
   const packageJsonContent = await fs.readFileContent(path.join(root, 'package.json'));
   if (packageJsonContent) {
+    // eslint-disable-next-line functional/no-try-statements -- Malformed package JSON and failed Lerna checks both log and fall back to UNKNOWN.
     try {
       const parsed: unknown = JSON.parse(packageJsonContent);
       const packageInfo = isPackageJson(parsed) ? parsed : undefined;

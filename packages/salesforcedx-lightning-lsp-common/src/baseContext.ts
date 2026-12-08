@@ -10,6 +10,7 @@ import * as Arr from 'effect/Array';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isError, isObject, isString, isUndefined } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as path from 'node:path';
 import { type Connection } from 'vscode-languageserver';
@@ -25,17 +26,20 @@ import { type NormalizedPath } from './utils';
 
 export const AURA_EXTENSIONS: string[] = ['.cmp', '.app', '.design', '.evt', '.intf', '.auradoc', '.tokens'];
 
-interface SfdxPackageDirectoryConfig {
+type SfdxPackageDirectoryConfig = {
   path: string;
-}
+};
 
-interface SfdxProjectConfig {
+type SfdxProjectConfig = {
   packageDirectories: SfdxPackageDirectoryConfig[];
   sfdxPackageDirsPattern: string;
-}
+};
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Preserve the exported interface for declaration merging.
 export interface Indexer {
+  // eslint-disable-next-line functional/prefer-property-signatures -- Preserve the exported method signature for declaration merging.
   configureAndIndex(): Promise<void>;
+  // eslint-disable-next-line functional/prefer-property-signatures -- Preserve the exported method signature for declaration merging.
   resetIndex(): void;
 }
 
@@ -61,17 +65,14 @@ export const areJsonValuesEqual = (a: unknown, b: unknown): boolean => {
   // Fast path: reference equality
   if (a === b) return true;
 
-  try {
+  return Result.try(() => {
     // Decode both values through the schema to validate they're valid JSON
     // Then use the schema-derived equivalence to compare them
     const decodedA = Schema.decodeUnknownSync(Schema.Json)(a);
     const decodedB = Schema.decodeUnknownSync(Schema.Json)(b);
 
     return Schema.toEquivalence(Schema.Json)(decodedA, decodedB);
-  } catch {
-    // If schema validation fails, values are not equal
-    return false;
-  }
+  }).pipe(Result.getOrElse(() => false));
 };
 
 /** Default config when sfdx-project.json is missing or unreadable (e.g. workspace/readFile not yet handled by client). */
@@ -91,9 +92,11 @@ const readSfdxProjectConfig = async (
     return DEFAULT_SFDX_PROJECT_CONFIG;
   }
 
+  // eslint-disable-next-line functional/no-try-statements -- The Promise API wraps parsing and validation errors with the config path.
   try {
     const config: unknown = JSON.parse(configText);
     if (!isObject(config)) {
+      // eslint-disable-next-line functional/no-throw-statements -- The same error handler adds the config path to validation and parsing errors.
       throw new Error(nls.localize('invalid_config_format_message'));
     }
     const packageDirectories = Array.isArray(config.packageDirectories)
@@ -108,6 +111,7 @@ const readSfdxProjectConfig = async (
   } catch (e) {
     // JSON parsing errors are real problems - throw them
     const errorMessage = getMessageFromError(e);
+    // eslint-disable-next-line functional/no-throw-statements -- Reject the Promise with the localized config error.
     throw new Error(nls.localize('sfdx_project_file_invalid_message', configPath, errorMessage));
   }
 };
@@ -133,37 +137,18 @@ export const updateForceIgnoreFile = async (
   addTsConfig: boolean,
   fileSystemAccessor: LspFileSystemAccessor
 ): Promise<void> => {
-  let forceignoreContent = '';
-  try {
-    const data = await fileSystemAccessor.getFileContent(forceignorePath);
-    if (!data) {
-      throw new Error(nls.localize('forceignore_file_not_found_message'));
-    }
-    forceignoreContent = Buffer.from(data).toString('utf8');
-  } catch {
-    // File doesn't exist, start with empty content
-  }
-
-  const originalContent = forceignoreContent;
-
-  /** Append a line without stripping or reformatting existing bytes; preserve leading/trailing blank lines. */
-  const appendPatternIfMissing = (pattern: string): void => {
-    if (forceignoreContent.includes(pattern)) {
-      return;
-    }
-    if (forceignoreContent.length === 0) {
-      forceignoreContent = pattern;
-      return;
-    }
-    forceignoreContent += forceignoreContent.endsWith('\n') ? pattern : `\n${pattern}`;
-  };
-
-  appendPatternIfMissing('**/jsconfig.json');
-  appendPatternIfMissing('**/.eslintrc.json');
-  if (addTsConfig) {
-    appendPatternIfMissing('**/tsconfig.json');
-    appendPatternIfMissing('**/*.ts');
-  }
+  const originalContent = await Effect.tryPromise(() => fileSystemAccessor.getFileContent(forceignorePath)).pipe(
+    Effect.map(data => (data ? Buffer.from(data).toString('utf8') : '')),
+    Effect.catchCause(() => Effect.succeed('')),
+    Effect.runPromise
+  );
+  const patterns = ['**/jsconfig.json', '**/.eslintrc.json', ...(addTsConfig ? ['**/tsconfig.json', '**/*.ts'] : [])];
+  // Append missing patterns without reformatting existing content, including blank lines.
+  const forceignoreContent = patterns.reduce((content, pattern) => {
+    if (content.includes(pattern)) return content;
+    if (!content || content.endsWith('\n')) return content + pattern;
+    return `${content}\n${pattern}`;
+  }, originalContent);
 
   if (forceignoreContent === originalContent) {
     return;
@@ -186,21 +171,20 @@ export const getModulesDirs = async (
       const config = await getSfdxProjectConfig();
       const { packageDirectories } = config;
       const lwcDirs = new Set<string>();
+      // eslint-disable-next-line functional/no-loop-statements -- Query package roots in order with one in-flight LSP request.
       for (const pkg of packageDirectories) {
         const pkgRoot = utils.normalizePath(path.join(normalizedWorkspaceRoots[0], pkg.path));
 
         // Discover lwc directories under the package root dynamically via glob rather than
         // hardcoding a specific layout (e.g. main/default/lwc).
         const found = await fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot);
-        if (found?.length) {
-          for (const filePath of found) {
-            // NormalizedPath uses forward slashes; extract the deepest .../lwc segment
-            const match = filePath.match(/^(.*\/lwc)\//);
-            if (match?.[1]) {
-              lwcDirs.add(match[1]);
-            }
+        found?.forEach(filePath => {
+          // NormalizedPath uses forward slashes; extract the deepest .../lwc segment
+          const match = filePath.match(/^(.*\/lwc)\//);
+          if (match?.[1]) {
+            lwcDirs.add(match[1]);
           }
-        }
+        });
       }
       return Array.from(lwcDirs).map(dir => utils.normalizePath(dir));
     }
@@ -225,6 +209,7 @@ export const getModulesDirs = async (
   }
 };
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Preserve the exported interface for declaration merging.
 export interface BaseWorkspaceContextOptions {
   /**
    * URI of the extension's typings resource directory (e.g.
@@ -301,12 +286,7 @@ export abstract class BaseWorkspaceContext {
   public async isInsideAuraRoots(document: TextDocument): Promise<boolean> {
     // Normalize file path to ensure consistent format (especially Windows drive letter casing and path separators)
     const file = utils.normalizePath(utils.toResolvedPath(document.uri));
-    for (const ws of this.workspaceRoots) {
-      if (utils.pathStartsWith(file, ws)) {
-        return await this.isFileInsideAuraRoots(file);
-      }
-    }
-    return false;
+    return this.workspaceRoots.some(ws => utils.pathStartsWith(file, ws)) && this.isFileInsideAuraRoots(file);
   }
 
   public async isFileInsideModulesRoots(file: string): Promise<boolean> {
@@ -383,11 +363,13 @@ export abstract class BaseWorkspaceContext {
       this.initSfdxProjectConfigCache()
     );
 
+    // eslint-disable-next-line functional/no-loop-statements -- Keep LSP writes sequential and stop after the first failed write.
     for (const modulesDir of modulesDirs) {
       const jsconfigPath = path.join(modulesDir, 'jsconfig.json');
 
       // Skip if tsconfig.json already exists
       const tsconfigPath = path.join(modulesDir, 'tsconfig.json');
+      // eslint-disable-next-line functional/no-try-statements -- Continue with jsconfig when the LSP stat request fails.
       try {
         const fileStat = await this.fileSystemAccessor.getFileStat(tsconfigPath);
         if (fileStat?.type === 'file' && fileStat?.exists) {
@@ -397,32 +379,32 @@ export abstract class BaseWorkspaceContext {
         // tsconfig.json doesn't exist, continue with jsconfig creation
       }
 
+      // eslint-disable-next-line functional/no-try-statements -- Log config read, parse, and write failures before rejecting the Promise.
       try {
+        // eslint-disable-next-line functional/no-let -- Select the merged or generated config before the shared write.
         let jsconfigContent: string;
 
         // If jsconfig already exists, read and update it
-        let jsconfigExists = false;
-        try {
-          const fileStat = await this.fileSystemAccessor.getFileStat(jsconfigPath);
-          if (fileStat?.type === 'file' && fileStat?.exists) {
-            jsconfigExists = true;
-          }
-        } catch {
-          // jsconfig.json doesn't exist
-        }
+        const fileStat = await Effect.tryPromise(() => this.fileSystemAccessor.getFileStat(jsconfigPath)).pipe(
+          Effect.orElseSucceed(() => undefined),
+          Effect.runPromise
+        );
 
-        if (jsconfigExists) {
+        if (fileStat?.type === 'file' && fileStat.exists) {
           const existingConfigContent = await this.fileSystemAccessor.getFileContent(jsconfigPath);
           if (!existingConfigContent) {
+            // eslint-disable-next-line functional/no-throw-statements -- Log this read failure through the shared Promise error handler.
             throw new Error(nls.localize('existing_config_content_not_found_message'));
           }
           const existingConfig: unknown = JSON.parse(existingConfigContent);
           if (!isObject(existingConfig)) {
+            // eslint-disable-next-line functional/no-throw-statements -- Log invalid config through the shared Promise error handler.
             throw new Error(nls.localize('invalid_existing_config_format_message'));
           }
 
           // Merge existing config with template config
           if (!this.workspaceRoots[0]) {
+            // eslint-disable-next-line functional/no-throw-statements -- A missing workspace root prevents computing config paths; log and reject.
             throw new Error(
               nls.localize(
                 'workspaceRoots_0_required_message',
@@ -464,6 +446,7 @@ export abstract class BaseWorkspaceContext {
         } else {
           // Create new jsconfig from template
           if (this.workspaceRoots?.length === 0 || !this.workspaceRoots[0]) {
+            // eslint-disable-next-line functional/no-throw-statements -- A missing workspace root prevents computing config paths; log and reject.
             throw new Error(
               nls.localize(
                 'workspaceRoots_0_required_message',
@@ -475,6 +458,7 @@ export abstract class BaseWorkspaceContext {
           const fromPath = path.dirname(jsconfigPath);
           const toPath = this.workspaceRoots[0];
           if (!fromPath || !toPath) {
+            // eslint-disable-next-line functional/no-throw-statements -- Invalid paths prevent generating the config; log and reject.
             throw new Error(nls.localize('invalid_paths_message', fromPath, toPath));
           }
           const relativeWorkspaceRoot = utils.relativePath(fromPath, toPath) || '.';
@@ -494,6 +478,7 @@ export abstract class BaseWorkspaceContext {
         if (isError(error)) {
           Console.error(`Stack: ${error.stack}`).pipe(Effect.runSync);
         }
+        // eslint-disable-next-line functional/no-throw-statements -- Preserve the original rejection after logging it.
         throw error;
       }
     }
@@ -508,6 +493,7 @@ export abstract class BaseWorkspaceContext {
       this.initSfdxProjectConfigCache()
     );
 
+    // eslint-disable-next-line functional/no-loop-statements -- Keep LSP writes sequential and stop after the first failed write.
     for (const modulesDir of modulesDirs) {
       const jsconfigPath = path.join(modulesDir, 'jsconfig.json');
 
@@ -517,6 +503,7 @@ export abstract class BaseWorkspaceContext {
       if (fileStat?.type === 'file' && fileStat?.exists) {
         // Skip writing jsconfig when tsconfig.json already exists (as per test expectation)
       } else {
+        // eslint-disable-next-line functional/no-try-statements -- Log config read or write errors before rejecting the Promise.
         try {
           const coreDir = this.type === 'CORE_ALL' ? this.workspaceRoots[0] : path.dirname(this.workspaceRoots[0]);
           const relativeCoreRoot = utils.relativePath(modulesDir, coreDir);
@@ -528,13 +515,9 @@ export abstract class BaseWorkspaceContext {
 
           const existingConfigContent = await this.fileSystemAccessor.getFileContent(jsconfigPath);
           if (existingConfigContent) {
-            try {
-              const existingConfig: unknown = JSON.parse(existingConfigContent);
-              if (areJsonValuesEqual(config, existingConfig)) {
-                continue;
-              }
-            } catch {
-              // Invalid existing JSON should be replaced with the generated configuration.
+            const existingConfig = Result.try((): unknown => JSON.parse(existingConfigContent));
+            if (Result.isSuccess(existingConfig) && areJsonValuesEqual(config, existingConfig.success)) {
+              continue;
             }
           }
 
@@ -542,6 +525,7 @@ export abstract class BaseWorkspaceContext {
           await this.fileSystemAccessor.updateFileContent(jsconfigPath, jsconfigContent);
         } catch (error) {
           Console.error('writeCoreJsconfig: Error reading/writing jsconfig:', error).pipe(Effect.runSync);
+          // eslint-disable-next-line functional/no-throw-statements -- Preserve the original rejection after logging it.
           throw error;
         }
       }
@@ -554,7 +538,9 @@ export abstract class BaseWorkspaceContext {
       return;
     }
     const base = this.sfdxTypingsDir.replace(/\/$/, '');
+    // eslint-disable-next-line functional/no-loop-statements -- Copy typings in order with one in-flight LSP request.
     for (const name of ['lds.d.ts', 'messageservice.d.ts', 'apex.d.ts', 'engine.d.ts', 'schema.d.ts']) {
+      // eslint-disable-next-line functional/no-try-statements -- A failed copy must not prevent the remaining typings from being copied.
       try {
         const sourceUri = `${base}/${name}`;
         const destPath = path.join(typingsDir, name);
