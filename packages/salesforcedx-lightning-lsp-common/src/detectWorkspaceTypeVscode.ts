@@ -30,29 +30,22 @@ const toUri = (filePath: string): URI => {
  * Checks if a file exists using VS Code workspace API.
  * In web mode, preserves the workspace folder's URI scheme (memfs, file, etc.)
  */
-const fileExists = async (filePath: string): Promise<boolean> => {
-  // eslint-disable-next-line functional/no-try-statements -- The shared Promise adapter treats URI conversion and stat failures as a missing file.
-  try {
-    const stat = await workspace.fs.stat(toUri(filePath));
-    return stat.type === FileType.File;
-  } catch {
-    return false;
-  }
-};
+const fileExists = (filePath: string): Promise<boolean> =>
+  Effect.tryPromise(() => workspace.fs.stat(toUri(filePath))).pipe(
+    Effect.map(stat => stat.type === FileType.File),
+    Effect.orElseSucceed(() => false),
+    Effect.runPromise
+  );
 
 /**
  * Reads file content as string using VS Code workspace API.
  * In web mode, preserves the workspace folder's URI scheme (memfs, file, etc.)
  */
-const readFileContent = async (filePath: string): Promise<string | undefined> => {
-  // eslint-disable-next-line functional/no-try-statements -- The shared Promise adapter returns undefined for URI conversion and read failures.
-  try {
-    const fileContent = await workspace.fs.readFile(toUri(filePath));
-    return Buffer.from(fileContent).toString('utf8');
-  } catch {
-    return undefined;
-  }
-};
+const readFileContent = (filePath: string): Promise<string | undefined> =>
+  Effect.tryPromise(async () => Buffer.from(await workspace.fs.readFile(toUri(filePath))).toString('utf8')).pipe(
+    Effect.orElseSucceed(() => undefined),
+    Effect.runPromise
+  );
 
 const vsCodeFs: WorkspaceFileSystem = { fileExists, readFileContent };
 

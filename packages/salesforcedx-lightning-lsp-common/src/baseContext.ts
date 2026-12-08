@@ -9,6 +9,7 @@ import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import * as Arr from 'effect/Array';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as Match from 'effect/Match';
 import { isError, isObject, isString, isUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
@@ -78,6 +79,10 @@ const DEFAULT_SFDX_PROJECT_CONFIG: SfdxProjectConfig = {
   sfdxPackageDirsPattern: ''
 };
 
+class ProjectConfigError extends Schema.TaggedError<ProjectConfigError>()('ProjectConfigError', {
+  message: Schema.String
+}) {}
+
 const readSfdxProjectConfig = async (
   root: string,
   fileSystemAccessor: LspFileSystemAccessor
@@ -89,28 +94,27 @@ const readSfdxProjectConfig = async (
     return DEFAULT_SFDX_PROJECT_CONFIG;
   }
 
-  // eslint-disable-next-line functional/no-try-statements -- The Promise API wraps parsing and validation errors with the config path.
-  try {
-    const config: unknown = JSON.parse(configText);
-    if (!isObject(config)) {
-      // eslint-disable-next-line functional/no-throw-statements -- The same error handler adds the config path to validation and parsing errors.
-      throw new Error(nls.localize('invalid_config_format_message'));
-    }
-    const packageDirectories = Array.isArray(config.packageDirectories)
-      ? config.packageDirectories.filter(isSfdxPackageDirectoryConfig)
-      : [];
-    const sfdxPackageDirsPattern = packageDirectories.map((pkg: SfdxPackageDirectoryConfig) => pkg.path).join(',');
-    return {
-      ...config,
-      packageDirectories,
-      sfdxPackageDirsPattern: `{${sfdxPackageDirsPattern}}`
-    };
-  } catch (e) {
-    // JSON parsing errors are real problems - throw them
-    const errorMessage = getMessageFromError(e);
-    // eslint-disable-next-line functional/no-throw-statements -- Reject the Promise with the localized config error.
-    throw new Error(nls.localize('sfdx_project_file_invalid_message', configPath, errorMessage));
-  }
+  return Effect.try({ try: (): unknown => JSON.parse(configText), catch: getMessageFromError }).pipe(
+    Effect.filterOrFail(isObject, () => nls.localize('invalid_config_format_message')),
+    Effect.map(config => {
+      const packageDirectories = Array.isArray(config.packageDirectories)
+        ? config.packageDirectories.filter(isSfdxPackageDirectoryConfig)
+        : [];
+      const sfdxPackageDirsPattern = packageDirectories.map((pkg: SfdxPackageDirectoryConfig) => pkg.path).join(',');
+      return {
+        ...config,
+        packageDirectories,
+        sfdxPackageDirsPattern: `{${sfdxPackageDirsPattern}}`
+      };
+    }),
+    Effect.mapError(
+      message =>
+        new ProjectConfigError({
+          message: nls.localize('sfdx_project_file_invalid_message', configPath, message)
+        })
+    ),
+    Effect.runPromise
+  );
 };
 
 const getCoreSettings = (workspaceRoots: string[]): Record<string, unknown> =>
@@ -167,23 +171,24 @@ export const getModulesDirs = async (
     case 'SFDX': {
       const config = await getSfdxProjectConfig();
       const { packageDirectories } = config;
-      const lwcDirs = new Set<string>();
-      // eslint-disable-next-line functional/no-loop-statements -- Query package roots in order with one in-flight LSP request.
-      for (const pkg of packageDirectories) {
+      return Effect.forEach(packageDirectories, pkg => {
         const pkgRoot = utils.normalizePath(path.join(normalizedWorkspaceRoots[0], pkg.path));
 
         // Discover lwc directories under the package root dynamically via glob rather than
         // hardcoding a specific layout (e.g. main/default/lwc).
-        const found = await fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot);
-        found?.forEach(filePath => {
-          // NormalizedPath uses forward slashes; extract the deepest .../lwc segment
-          const match = filePath.match(/^(.*\/lwc)\//);
-          if (match?.[1]) {
-            lwcDirs.add(match[1]);
-          }
-        });
-      }
-      return Array.from(lwcDirs).map(dir => utils.normalizePath(dir));
+        return Effect.tryPromise(() => fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot));
+      }).pipe(
+        // NormalizedPath uses forward slashes; extract the deepest .../lwc segment.
+        Effect.map(results =>
+          Arr.dedupe(
+            results.flat().flatMap(filePath => {
+              const dir = filePath.match(/^(.*\/lwc)\//)?.[1];
+              return dir ? [dir] : [];
+            })
+          ).map(utils.normalizePath)
+        ),
+        Effect.runPromise
+      );
     }
     case 'CORE_ALL': {
       // For CORE_ALL, return the modules directories for each project subdirectory
@@ -317,16 +322,16 @@ export abstract class BaseWorkspaceContext {
   }
 
   private async writeSettings(): Promise<void> {
-    switch (this.type) {
-      case 'CORE_ALL':
+    return Match.value(this.type).pipe(
+      Match.when('CORE_ALL', async () => {
         await this.updateCoreCodeWorkspace();
-      case 'CORE_PARTIAL':
-        // updateCoreSettings is performed by core's setupVSCode
         await this.updateCoreSettings();
-        break;
-      default:
-        break;
-    }
+      }),
+      // updateCoreSettings is performed by core's setupVSCode
+      Match.when('CORE_PARTIAL', () => this.updateCoreSettings()),
+      Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'MONOREPO_LWC', 'SFDX', 'UNKNOWN', () => undefined),
+      Match.exhaustive
+    );
   }
 
   private async updateCoreSettings(): Promise<void> {
@@ -342,18 +347,13 @@ export abstract class BaseWorkspaceContext {
   }
 
   private async writeJsconfigJson(): Promise<void> {
-    switch (this.type) {
-      case 'SFDX':
-        await this.writeSfdxJsconfig();
-        break;
-      case 'CORE_ALL':
-      case 'CORE_PARTIAL':
-        await this.writeCoreJsconfig();
-        break;
-      default:
-        // No jsconfig needed for other workspace types
-        break;
-    }
+    return Match.value(this.type).pipe(
+      Match.when('SFDX', () => this.writeSfdxJsconfig()),
+      Match.whenOr('CORE_ALL', 'CORE_PARTIAL', () => this.writeCoreJsconfig()),
+      // No jsconfig needed for other workspace types
+      Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'MONOREPO_LWC', 'UNKNOWN', () => undefined),
+      Match.exhaustive
+    );
   }
 
   private async writeSfdxJsconfig(): Promise<void> {
@@ -361,125 +361,115 @@ export abstract class BaseWorkspaceContext {
       this.initSfdxProjectConfigCache()
     );
 
-    // eslint-disable-next-line functional/no-loop-statements -- Keep LSP writes sequential and stop after the first failed write.
-    for (const modulesDir of modulesDirs) {
-      const jsconfigPath = path.join(modulesDir, 'jsconfig.json');
+    await Effect.forEach(
+      modulesDirs,
+      modulesDir => {
+        const fs = this.fileSystemAccessor;
+        const workspaceRoot = this.workspaceRoots[0];
+        return Effect.gen(function* () {
+          const jsconfigPath = path.join(modulesDir, 'jsconfig.json');
 
-      // Skip if tsconfig.json already exists
-      const tsconfigPath = path.join(modulesDir, 'tsconfig.json');
-      // eslint-disable-next-line functional/no-try-statements -- Continue with jsconfig when the LSP stat request fails.
-      try {
-        const fileStat = await this.fileSystemAccessor.getFileStat(tsconfigPath);
-        if (fileStat?.type === 'file' && fileStat?.exists) {
-          continue;
-        }
-      } catch {
-        // tsconfig.json doesn't exist, continue with jsconfig creation
-      }
-
-      // eslint-disable-next-line functional/no-try-statements -- Log config read, parse, and write failures before rejecting the Promise.
-      try {
-        // eslint-disable-next-line functional/no-let -- Select the merged or generated config before the shared write.
-        let jsconfigContent: string;
-
-        // If jsconfig already exists, read and update it
-        const fileStat = await Effect.tryPromise(() => this.fileSystemAccessor.getFileStat(jsconfigPath)).pipe(
-          Effect.orElseSucceed(() => undefined),
-          Effect.runPromise
-        );
-
-        if (fileStat?.type === 'file' && fileStat.exists) {
-          const existingConfigContent = await this.fileSystemAccessor.getFileContent(jsconfigPath);
-          if (!existingConfigContent) {
-            // eslint-disable-next-line functional/no-throw-statements -- Log this read failure through the shared Promise error handler.
-            throw new Error(nls.localize('existing_config_content_not_found_message'));
-          }
-          const existingConfig: unknown = JSON.parse(existingConfigContent);
-          if (!isObject(existingConfig)) {
-            // eslint-disable-next-line functional/no-throw-statements -- Log invalid config through the shared Promise error handler.
-            throw new Error(nls.localize('invalid_existing_config_format_message'));
+          // Skip if tsconfig.json already exists
+          const tsconfigPath = path.join(modulesDir, 'tsconfig.json');
+          const tsconfigStat = yield* Effect.tryPromise(() => fs.getFileStat(tsconfigPath)).pipe(
+            Effect.orElseSucceed(() => undefined)
+          );
+          if (tsconfigStat?.type === 'file' && tsconfigStat.exists) {
+            return;
           }
 
-          // Merge existing config with template config
-          if (!this.workspaceRoots[0]) {
-            // eslint-disable-next-line functional/no-throw-statements -- A missing workspace root prevents computing config paths; log and reject.
-            throw new Error(
-              nls.localize(
-                'workspaceRoots_0_required_message',
-                this.workspaceRoots?.[0] ?? 'undefined',
-                String(isUndefined(this.workspaceRoots?.[0]))
-              )
+          // If jsconfig already exists, read and update it
+          const fileStat = yield* Effect.tryPromise(() => fs.getFileStat(jsconfigPath)).pipe(
+            Effect.orElseSucceed(() => undefined)
+          );
+
+          if (fileStat?.type === 'file' && fileStat.exists) {
+            const existingConfigContent = yield* Effect.tryPromise(() => fs.getFileContent(jsconfigPath));
+            if (!existingConfigContent) {
+              return yield* new ProjectConfigError({
+                message: nls.localize('existing_config_content_not_found_message')
+              });
+            }
+            const existingConfig = yield* Effect.try((): unknown => JSON.parse(existingConfigContent));
+            if (!isObject(existingConfig)) {
+              return yield* new ProjectConfigError({ message: nls.localize('invalid_existing_config_format_message') });
+            }
+
+            // Merge existing config with template config
+            if (!workspaceRoot) {
+              return yield* new ProjectConfigError({
+                message: nls.localize(
+                  'workspaceRoots_0_required_message',
+                  workspaceRoot ?? 'undefined',
+                  String(isUndefined(workspaceRoot))
+                )
+              });
+            }
+            const relativeWorkspaceRoot = utils.relativePath(path.dirname(jsconfigPath), workspaceRoot) || '.';
+            const typingsInclude = `${relativeWorkspaceRoot}/.sfdx/typings/lwc/**/*.d.ts`;
+
+            const existingInclude = existingConfig.include;
+            const existingCompilerOptions = existingConfig.compilerOptions;
+            const templateCompilerOptions = jsconfigSfdx.compilerOptions;
+
+            // Filter out any stale managed entries (typings globs) before re-adding the
+            // freshly computed typingsInclude. This prevents leftover paths when the
+            // package directory structure changes between activations.
+            const userInclude = Array.isArray(existingInclude)
+              ? existingInclude.filter((item): item is string => isString(item) && !item.includes('.sfdx/typings/lwc'))
+              : [];
+
+            const mergedConfig = {
+              ...existingConfig,
+              ...jsconfigSfdx,
+              compilerOptions: {
+                ...(isObject(existingCompilerOptions) ? existingCompilerOptions : {}),
+                ...(isObject(templateCompilerOptions) ? templateCompilerOptions : {})
+              },
+              include: Arr.dedupe([...userInclude, ...jsconfigSfdx.include, typingsInclude])
+            };
+
+            // Only write if content has changed semantically
+            if (areJsonValuesEqual(mergedConfig, existingConfig)) {
+              return;
+            }
+
+            return yield* Effect.tryPromise(() =>
+              fs.updateFileContent(jsconfigPath, JSON.stringify(mergedConfig, null, JSON_INDENT))
             );
           }
-          const relativeWorkspaceRoot = utils.relativePath(path.dirname(jsconfigPath), this.workspaceRoots[0]) || '.';
-          const typingsInclude = `${relativeWorkspaceRoot}/.sfdx/typings/lwc/**/*.d.ts`;
-
-          const existingInclude = existingConfig.include;
-          const existingCompilerOptions = existingConfig.compilerOptions;
-          const templateCompilerOptions = jsconfigSfdx.compilerOptions;
-
-          // Filter out any stale managed entries (typings globs) before re-adding the
-          // freshly computed typingsInclude. This prevents leftover paths when the
-          // package directory structure changes between activations.
-          const userInclude = Array.isArray(existingInclude)
-            ? existingInclude.filter((item): item is string => isString(item) && !item.includes('.sfdx/typings/lwc'))
-            : [];
-
-          const mergedConfig = {
-            ...existingConfig,
-            ...jsconfigSfdx,
-            compilerOptions: {
-              ...(isObject(existingCompilerOptions) ? existingCompilerOptions : {}),
-              ...(isObject(templateCompilerOptions) ? templateCompilerOptions : {})
-            },
-            include: Arr.dedupe([...userInclude, ...jsconfigSfdx.include, typingsInclude])
-          };
-
-          // Only write if content has changed semantically
-          if (areJsonValuesEqual(mergedConfig, existingConfig)) {
-            continue;
-          }
-
-          jsconfigContent = JSON.stringify(mergedConfig, null, JSON_INDENT);
-        } else {
           // Create new jsconfig from template
-          if (this.workspaceRoots?.length === 0 || !this.workspaceRoots[0]) {
-            // eslint-disable-next-line functional/no-throw-statements -- A missing workspace root prevents computing config paths; log and reject.
-            throw new Error(
-              nls.localize(
+          if (!workspaceRoot) {
+            return yield* new ProjectConfigError({
+              message: nls.localize(
                 'workspaceRoots_0_required_message',
-                this.workspaceRoots?.[0] ?? 'undefined',
-                String(isUndefined(this.workspaceRoots?.[0]))
+                workspaceRoot ?? 'undefined',
+                String(isUndefined(workspaceRoot))
               )
-            );
+            });
           }
           const fromPath = path.dirname(jsconfigPath);
-          const toPath = this.workspaceRoots[0];
-          if (!fromPath || !toPath) {
-            // eslint-disable-next-line functional/no-throw-statements -- Invalid paths prevent generating the config; log and reject.
-            throw new Error(nls.localize('invalid_paths_message', fromPath, toPath));
+          if (!fromPath) {
+            return yield* new ProjectConfigError({
+              message: nls.localize('invalid_paths_message', fromPath, workspaceRoot)
+            });
           }
-          const relativeWorkspaceRoot = utils.relativePath(fromPath, toPath) || '.';
-          const typingsInclude = `${relativeWorkspaceRoot}/.sfdx/typings/lwc/**/*.d.ts`;
+          const relativeRoot = utils.relativePath(fromPath, workspaceRoot) || '.';
           const config = {
             ...jsconfigSfdx,
-            include: [...jsconfigSfdx.include, typingsInclude]
+            include: [...jsconfigSfdx.include, `${relativeRoot}/.sfdx/typings/lwc/**/*.d.ts`]
           };
-          jsconfigContent = JSON.stringify(config, null, JSON_INDENT);
-        }
-
-        await this.fileSystemAccessor.updateFileContent(jsconfigPath, jsconfigContent);
-      } catch (error) {
-        Console.error(`writeSfdxJsconfig: Error reading/writing jsconfig: ${getMessageFromError(error)}`).pipe(
-          Effect.runSync
+          yield* Effect.tryPromise(() => fs.updateFileContent(jsconfigPath, JSON.stringify(config, null, JSON_INDENT)));
+        }).pipe(
+          Effect.tapError(error =>
+            Console.error(`writeSfdxJsconfig: Error reading/writing jsconfig: ${getMessageFromError(error)}`).pipe(
+              Effect.andThen(isError(error) ? Console.error(`Stack: ${error.stack}`) : Effect.void)
+            )
+          )
         );
-        if (isError(error)) {
-          Console.error(`Stack: ${error.stack}`).pipe(Effect.runSync);
-        }
-        // eslint-disable-next-line functional/no-throw-statements -- Preserve the original rejection after logging it.
-        throw error;
-      }
-    }
+      },
+      { discard: true }
+    ).pipe(Effect.runPromise);
 
     // Update forceignore
     const forceignorePath = path.join(this.workspaceRoots[0], '.forceignore');
@@ -491,43 +481,50 @@ export abstract class BaseWorkspaceContext {
       this.initSfdxProjectConfigCache()
     );
 
-    // eslint-disable-next-line functional/no-loop-statements -- Keep LSP writes sequential and stop after the first failed write.
-    for (const modulesDir of modulesDirs) {
-      const jsconfigPath = path.join(modulesDir, 'jsconfig.json');
+    return Effect.forEach(
+      modulesDirs,
+      modulesDir => {
+        const jsconfigPath = path.join(modulesDir, 'jsconfig.json');
 
-      // Skip if tsconfig.json already exists
-      const tsconfigPath = path.join(modulesDir, 'tsconfig.json');
-      const fileStat = await this.fileSystemAccessor.getFileStat(tsconfigPath);
-      if (fileStat?.type === 'file' && fileStat?.exists) {
-        // Skip writing jsconfig when tsconfig.json already exists (as per test expectation)
-      } else {
-        // eslint-disable-next-line functional/no-try-statements -- Log config read or write errors before rejecting the Promise.
-        try {
-          const coreDir = this.type === 'CORE_ALL' ? this.workspaceRoots[0] : path.dirname(this.workspaceRoots[0]);
-          const relativeCoreRoot = utils.relativePath(modulesDir, coreDir);
-          const typingsInclude = `${relativeCoreRoot}/.vscode/typings/lwc/**/*.d.ts`;
-          const config = {
-            ...jsconfigCore,
-            include: [...jsconfigCore.include, typingsInclude]
-          };
+        // Skip if tsconfig.json already exists
+        const tsconfigPath = path.join(modulesDir, 'tsconfig.json');
+        return Effect.tryPromise({
+          try: () => this.fileSystemAccessor.getFileStat(tsconfigPath),
+          catch: error => new ProjectConfigError({ message: getMessageFromError(error) })
+        }).pipe(
+          Effect.flatMap(fileStat => {
+            if (fileStat?.type === 'file' && fileStat.exists) return Effect.void;
+            return Effect.tryPromise({
+              try: async () => {
+                const coreDir =
+                  this.type === 'CORE_ALL' ? this.workspaceRoots[0] : path.dirname(this.workspaceRoots[0]);
+                const relativeCoreRoot = utils.relativePath(modulesDir, coreDir);
+                const typingsInclude = `${relativeCoreRoot}/.vscode/typings/lwc/**/*.d.ts`;
+                const config = {
+                  ...jsconfigCore,
+                  include: [...jsconfigCore.include, typingsInclude]
+                };
 
-          const existingConfigContent = await this.fileSystemAccessor.getFileContent(jsconfigPath);
-          if (existingConfigContent) {
-            const existingConfig = Result.try((): unknown => JSON.parse(existingConfigContent));
-            if (Result.isSuccess(existingConfig) && areJsonValuesEqual(config, existingConfig.success)) {
-              continue;
-            }
-          }
+                const existingConfigContent = await this.fileSystemAccessor.getFileContent(jsconfigPath);
+                if (existingConfigContent) {
+                  const existingConfig = Result.try((): unknown => JSON.parse(existingConfigContent));
+                  if (Result.isSuccess(existingConfig) && areJsonValuesEqual(config, existingConfig.success)) {
+                    return;
+                  }
+                }
 
-          const jsconfigContent = JSON.stringify(config, null, JSON_INDENT);
-          await this.fileSystemAccessor.updateFileContent(jsconfigPath, jsconfigContent);
-        } catch (error) {
-          Console.error('writeCoreJsconfig: Error reading/writing jsconfig:', error).pipe(Effect.runSync);
-          // eslint-disable-next-line functional/no-throw-statements -- Preserve the original rejection after logging it.
-          throw error;
-        }
-      }
-    }
+                const jsconfigContent = JSON.stringify(config, null, JSON_INDENT);
+                await this.fileSystemAccessor.updateFileContent(jsconfigPath, jsconfigContent);
+              },
+              catch: error => new ProjectConfigError({ message: getMessageFromError(error) })
+            }).pipe(
+              Effect.tapError(error => Console.error('writeCoreJsconfig: Error reading/writing jsconfig:', error))
+            );
+          })
+        );
+      },
+      { discard: true }
+    ).pipe(Effect.runPromise);
   }
 
   private async writeTypings(): Promise<void> {
@@ -536,20 +533,19 @@ export abstract class BaseWorkspaceContext {
       return;
     }
     const base = this.sfdxTypingsDir.replace(/\/$/, '');
-    // eslint-disable-next-line functional/no-loop-statements -- Copy typings in order with one in-flight LSP request.
-    for (const name of ['lds.d.ts', 'messageservice.d.ts', 'apex.d.ts', 'engine.d.ts', 'schema.d.ts']) {
-      // eslint-disable-next-line functional/no-try-statements -- A failed copy must not prevent the remaining typings from being copied.
-      try {
-        const sourceUri = `${base}/${name}`;
-        const destPath = path.join(typingsDir, name);
-        const content = await this.fileSystemAccessor.getFileContent(sourceUri);
-        if (content) {
-          await this.fileSystemAccessor.updateFileContent(destPath, content);
-        }
-      } catch {
-        // ignore
-      }
-    }
+    return Effect.forEach(
+      ['lds.d.ts', 'messageservice.d.ts', 'apex.d.ts', 'engine.d.ts', 'schema.d.ts'],
+      name =>
+        Effect.tryPromise(async () => {
+          const sourceUri = `${base}/${name}`;
+          const destPath = path.join(typingsDir, name);
+          const content = await this.fileSystemAccessor.getFileContent(sourceUri);
+          if (content) {
+            await this.fileSystemAccessor.updateFileContent(destPath, content);
+          }
+        }).pipe(Effect.orElseSucceed(() => undefined)),
+      { discard: true }
+    ).pipe(Effect.runPromise);
   }
 
   private async initSfdxProject(): Promise<SfdxProjectConfig> {

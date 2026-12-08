@@ -123,19 +123,14 @@ const parseJsoncSync = (text: string): Record<string, unknown> => {
   return isRecord(parsed) ? parsed : {};
 };
 
-export const readJsonSync = async (file: string, fileSystemAccessor: LspFileSystemAccessor): Promise<SfdxTsConfig> => {
-  // eslint-disable-next-line functional/no-try-statements -- The Promise reader logs failed workspace reads and returns empty config.
-  try {
-    const content = await fileSystemAccessor.getFileContent(`${file}`);
-    if (!content) {
-      return {};
-    }
-    return parseJsoncSync(content);
-  } catch (err) {
-    Console.log(`onIndexCustomComponents(LOTS): Error reading jsconfig ${file}`, err).pipe(Effect.runSync);
-    return {};
-  }
-};
+export const readJsonSync = (file: string, fileSystemAccessor: LspFileSystemAccessor): Promise<SfdxTsConfig> =>
+  Effect.tryPromise(() => fileSystemAccessor.getFileContent(file)).pipe(
+    Effect.map(content => (content ? parseJsoncSync(content) : {})),
+    Effect.catch(({ cause }) =>
+      Console.log(`onIndexCustomComponents(LOTS): Error reading jsconfig ${file}`, cause).pipe(Effect.as({}))
+    ),
+    Effect.runPromise
+  );
 
 export const writeJson = async (
   file: string,
