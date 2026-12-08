@@ -34,6 +34,7 @@ import { noStandalonePipeableValue } from './noStandalonePipeableValue';
 import { noSuccessiveAnnotateCurrentSpan } from './noSuccessiveAnnotateCurrentSpan';
 import { notificationSlotMatchesPackageJson } from './notificationSlotMatchesPackageJson';
 import { noUnusedI18nMessages } from './noUnusedI18nMessages';
+import { noUriFsPath } from './noUriFsPath';
 import { noVscodeMessageLiterals } from './noVscodeMessageLiterals';
 import { noVscodeProgressTitleLiterals } from './noVscodeProgressTitleLiterals';
 import { noVscodeQuickpickDescriptionLiterals } from './noVscodeQuickpickDescriptionLiterals';
@@ -101,6 +102,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'no-vscode-quickpick-description-literals': noVscodeQuickpickDescriptionLiterals,
     'no-vscode-show-text-document': noVscodeShowTextDocument,
     'no-vscode-uri': noVscodeUri,
+    'no-uri-fs-path': noUriFsPath,
     'no-vscode-validateinput-literals': noVscodeValidateInputLiterals,
     'no-vscode-with-progress': noVscodeWithProgress,
     'package-json-i18n-descriptions': packageJsonI18nDescriptions,
