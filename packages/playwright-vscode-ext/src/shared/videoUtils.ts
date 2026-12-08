@@ -7,28 +7,45 @@
 
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
-/** Start after setup; the returned function finalizes and attaches the video before page/Electron teardown. */
+export const getVideoName = (
+  testInfo: Pick<TestInfo, 'titlePath' | 'retry'> & { project: Pick<TestInfo['project'], 'name'> },
+  flowLabel: string,
+  retryIndex = testInfo.retry
+): string =>
+  [testInfo.project.name, ...testInfo.titlePath, flowLabel, `retry-${retryIndex}`]
+    .join('-')
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
+
+/** Start after setup and stop before page teardown. Callers observing frame timestamps handle their own frame waits. */
 export const startVideoRecording = async (
   page: Page,
   testInfo: TestInfo,
-  name = 'flow'
+  name = 'flow',
+  onFrameTimestamp?: (timestamp: number) => void
 ): Promise<() => Promise<void>> => {
   const videoPath = testInfo.outputPath(`${name}.webm`);
   let hasRecordedFrame = false;
   await page.screencast.start({
     path: videoPath,
     size: { width: 1920, height: 1080 },
-    onFrame: () => {
+    onFrame: ({ timestamp }) => {
       hasRecordedFrame = true;
+      onFrameTimestamp?.(timestamp);
       return Promise.resolve();
     }
   });
   return async () => {
     try {
-      // Short flows can finish before Chromium delivers the first frame to the recorder.
-      await expect
-        .poll(() => hasRecordedFrame, { message: 'Video should receive a frame before finalization', timeout: 10_000 })
-        .toBe(true);
+      if (!onFrameTimestamp) {
+        // Short flows can finish before Chromium delivers the first frame to the recorder.
+        await expect
+          .poll(() => hasRecordedFrame, {
+            message: 'Video should receive a frame before finalization',
+            timeout: 10_000
+          })
+          .toBe(true);
+      }
     } finally {
       await page.screencast.stop();
       await testInfo.attach(name, { path: videoPath, contentType: 'video/webm' });

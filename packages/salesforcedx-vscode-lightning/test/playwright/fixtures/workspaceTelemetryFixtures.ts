@@ -9,6 +9,7 @@ import {
   closeWelcomeTabs,
   createDesktopTest,
   ensureSecondarySideBarHidden,
+  getVideoName,
   startVideoRecording,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
@@ -45,10 +46,7 @@ export const workspaceTelemetryTest = baseTest.extend({
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
     await waitForWorkspaceReady(page);
-    const videoName = [testInfo.project.name, ...testInfo.titlePath, 'workspace-telemetry', `retry-${testInfo.retry}`]
-      .join('-')
-      .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-      .replaceAll(/^-+|-+$/g, '');
+    const videoName = getVideoName(testInfo, 'workspace-telemetry');
     const stopRecording = await startVideoRecording(page, testInfo, videoName);
     try {
       await use(page);

@@ -20,6 +20,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   verifyCommandExists,
@@ -76,10 +77,7 @@ test('SOQL Run Query: code lens, current file, selected text via command palette
     await verifyCommandExists(page, packageNls.soql_open_new_text_editor, 120_000);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'run-query', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'run-query');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('create SOQL file via text editor command', async () => {

@@ -17,6 +17,7 @@ import {
   closeWelcomeTabs,
   executeCommandWithCommandPalette,
   validateNoCriticalErrors,
+  getVideoName,
   startVideoRecording,
   QUICK_INPUT_WIDGET,
   EDITOR_WITH_URI,
@@ -46,10 +47,7 @@ test.describe('Aura Templates', () => {
 
   const createAuraTemplate = async (page: Page, command: string, name: string, expectedFiles: string[]) => {
     const testInfo = test.info();
-    const videoName = [testInfo.project.name, ...testInfo.titlePath, 'create-template', `retry-${testInfo.retry}`]
-      .join('-')
-      .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-      .replaceAll(/^-+|-+$/g, '');
+    const videoName = getVideoName(testInfo, 'create-template');
     const stopRecording = await startVideoRecording(page, testInfo, videoName);
     try {
       await test.step(`Create Aura ${name}`, async () => {

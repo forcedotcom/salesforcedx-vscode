@@ -17,6 +17,7 @@ import {
   openFileFromExplorerTree,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
@@ -71,10 +72,7 @@ test('Aura LSP: go to definition', async ({ page }, testInfo) => {
     await waitForAuraLspReady(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'go-to-definition', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'go-to-definition');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     const positionItem = page.locator(WORKBENCH).getByRole('button', { name: /Ln \d+, Col \d+/ });

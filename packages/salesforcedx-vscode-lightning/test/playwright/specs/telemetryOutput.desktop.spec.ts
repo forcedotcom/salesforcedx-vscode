@@ -46,6 +46,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   reloadWindow,
+  getVideoName,
   startVideoRecording,
   verifyCommandExists,
   waitForQuickInputFirstOption,
@@ -118,10 +119,7 @@ test('telemetry output: o11y spans + AppInsights-shape events from a core-depend
     await waitForWorkspaceReady(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'telemetry-output', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'telemetry-output');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('run a core-backed command (Create Aura Component)', async () => {

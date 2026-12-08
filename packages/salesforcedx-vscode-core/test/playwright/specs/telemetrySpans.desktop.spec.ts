@@ -9,6 +9,7 @@ import { expect } from '@playwright/test';
 import {
   readAllSpanRows,
   reloadWindow,
+  getVideoName,
   startVideoRecording,
   waitForSpanRows,
   waitForVSCodeWorkbench,
@@ -25,10 +26,7 @@ test('startup refresh and deactivation emit exported telemetry spans', async ({ 
   test.setTimeout(180_000);
   await waitForVSCodeWorkbench(page);
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'telemetry-spans', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'telemetry-spans');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('startup refresh span is exported', async () => {

@@ -20,6 +20,7 @@ import {
   executeEditorContextMenuCommand,
   executeExplorerContextMenuCommand,
   validateNoCriticalErrors,
+  getVideoName,
   startVideoRecording,
   QUICK_INPUT_WIDGET,
   EDITOR_WITH_URI,
@@ -62,10 +63,7 @@ test.describe('Aura Rename', () => {
       await page.locator(EDITOR_WITH_URI).first().waitFor({ state: 'visible', timeout: 15_000 });
     });
 
-    const videoName = [testInfo.project.name, ...testInfo.titlePath, 'rename-bundle', `retry-${testInfo.retry}`]
-      .join('-')
-      .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-      .replaceAll(/^-+|-+$/g, '');
+    const videoName = getVideoName(testInfo, 'rename-bundle');
     const stopRecording = await startVideoRecording(page, testInfo, videoName);
     try {
       await test.step('rename via explorer context menu', async () => {

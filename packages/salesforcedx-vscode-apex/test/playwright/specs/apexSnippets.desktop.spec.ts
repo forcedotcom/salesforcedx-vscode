@@ -16,6 +16,7 @@ import {
   saveFile,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForExtensionsActivated,
@@ -88,10 +89,7 @@ test('Apex snippets: Insert Snippet applies System Debug in .cls', async ({ page
     await goToLineCol(page, 7, 1);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'insert-snippet', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'insert-snippet');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('insert System Debug snippet', async () => {

@@ -24,6 +24,7 @@ import {
   executeCommandWithCommandPalette,
   isDesktop,
   QUICK_INPUT_WIDGET,
+  getVideoName,
   startVideoRecording,
   verifyCommandExists,
   waitForVSCodeWorkbench
@@ -46,10 +47,7 @@ import packageNls from '../../../package.nls.json';
       await expect(page.getByRole('tree', { name: /Files Explorer/i })).toBeVisible({ timeout: 30_000 });
     });
 
-    const videoName = [testInfo.project.name, ...testInfo.titlePath, 'bootstrap-cancel', `retry-${testInfo.retry}`]
-      .join('-')
-      .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-      .replaceAll(/^-+|-+$/g, '');
+    const videoName = getVideoName(testInfo, 'bootstrap-cancel');
     const stopRecording = await startVideoRecording(page, testInfo, videoName);
     try {
       await test.step('verify ISV bootstrap command available', async () => {

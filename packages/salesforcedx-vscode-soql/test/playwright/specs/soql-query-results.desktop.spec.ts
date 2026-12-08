@@ -21,6 +21,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForExtensionsActivated,
@@ -73,10 +74,7 @@ test('SOQL query results: relationship columns, pagination, resize, restoration,
       expect(failures, 'all pagination records should be created').toEqual([]);
     });
 
-    const videoName = [testInfo.project.name, ...testInfo.titlePath, 'query-results', `retry-${testInfo.retry}`]
-      .join('-')
-      .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-      .replaceAll(/^-+|-+$/g, '');
+    const videoName = getVideoName(testInfo, 'query-results');
     const stopRecording = await startVideoRecording(page, testInfo, videoName);
     try {
       await test.step('create and run relationship query', async () => {
