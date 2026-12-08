@@ -32,5 +32,17 @@ export const messages: Partial<Record<MessageKey, string>> = {
   apex_trigger_builtin_templates_label: '組み込みテンプレート',
   apex_trigger_custom_templates_label: 'カスタムテンプレート',
   apex_generate_trigger_success: 'Apex トリガが作成されました',
+  log_get_no_logs: 'Apex デバッグログが見つかりません',
+  log_get_pick_log: '開く Apex デバッグログを選択',
+  log_get_title: 'Apex デバッグログ',
+  log_get_refresh: '組織のログを更新',
+  log_get_saved: '保存済み',
+  log_get_saved_with_size: '保存済み・%s',
+  log_get_in_org: '組織内・%s',
+  log_get_anonymous: '匿名 Apex',
+  log_get_time_unknown: '実行時刻は不明です',
+  log_get_no_org: 'デバッグログを表示するには組織に接続してください',
+  log_get_org_unavailable: '組織のログを読み込めませんでした。更新して再試行してください。',
+  log_get_saved_unavailable: '保存済みのログを読み込めませんでした',
   exec_anon_runtime_unknown: '匿名 Apex の実行中に未処理の例外が発生しました。'
 };

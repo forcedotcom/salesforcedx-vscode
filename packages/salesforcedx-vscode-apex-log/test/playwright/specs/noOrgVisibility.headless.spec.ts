@@ -35,15 +35,14 @@ const test = isContainer ? containerTest : noOrgTest;
         // Open Anonymous Apex Script should be visible with just a project
         await verifyCommandExists(page, packageNls['apexLog.command.createAnonymousApexScript'], 30_000);
 
+        await verifyCommandExists(page, packageNls['apexLog.command.logGet'], 30_000);
+
         // Moved template commands should be visible with just a project
         await verifyCommandExists(page, packageNls.apex_generate_class_text, 30_000);
         await verifyCommandExists(page, packageNls.apex_generate_trigger_text, 30_000);
       });
 
       await test.step('verify org-dependent commands are hidden', async () => {
-        // Get Apex Debug Logs requires an org
-        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.logGet']);
-
         // Open Trace Flags requires an org
         await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsOpen']);
 

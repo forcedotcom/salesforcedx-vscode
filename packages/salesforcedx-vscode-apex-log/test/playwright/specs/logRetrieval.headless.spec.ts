@@ -18,12 +18,13 @@ import {
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
   selectAll,
-  selectFirstQuickInputOption,
+  selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   showExplorer,
   TAB,
+  upsertSettings,
   validateNoCriticalErrors,
   verifyCommandExists
 } from '@salesforce/playwright-vscode-ext';
@@ -32,12 +33,15 @@ import packageNls from '../../../package.nls.json';
 import { isContainer, test } from '../fixtures';
 import { waitForTraceFlagStatusBar } from '../helpers';
 
+const LOG_POLL_INTERVAL_SETTING = 'salesforcedx-vscode-apex-log.logPollIntervalSeconds';
+
 // Self-clean the org-global trace flag this spec creates, even if a step above failed. Matters most
 // for container's one shared, persistent workbench, but harmless everywhere else.
 test.afterEach(async ({ page }) => {
   await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']).catch(
     () => {}
   );
+  await upsertSettings(page, { [LOG_POLL_INTERVAL_SETTING]: '30' }).catch(() => {});
 });
 
 test('Log retrieval: get logs, open folder', async ({ page, recordFlow }) => {
@@ -54,6 +58,7 @@ test('Log retrieval: get logs, open folder', async ({ page, recordFlow }) => {
       await setupMinimalOrgAndAuth(page);
     }
     await ensureSecondarySideBarHidden(page);
+    await upsertSettings(page, { [LOG_POLL_INTERVAL_SETTING]: '0' });
     await removeAllDebugLevels(page);
   });
 
@@ -107,11 +112,12 @@ test('Log retrieval: get logs, open folder', async ({ page, recordFlow }) => {
       await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
       const widget = page.locator(QUICK_INPUT_WIDGET);
       await expect(widget).toBeVisible({ timeout: 30_000 });
-      await selectFirstQuickInputOption(page, {
-        quickInputVisibleTimeout: 30_000,
-        optionVisibleTimeout: 30_000,
-        retryTimeout: 30_000
-      });
+      await selectQuickInputOptionByTyping(page, 'Anonymous Apex', { optionTimeout: 30_000 });
+      await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 15_000 });
+      await closeEditor(page);
+
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
+      await selectQuickInputOptionByTyping(page, 'In org', { optionTimeout: 30_000 });
     });
 
     await test.step('verify log file opens in editor', async () => {

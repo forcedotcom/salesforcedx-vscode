@@ -605,7 +605,7 @@
         },
         {
           "command": "sf.apex.log.get",
-          "when": "sf:project_opened && sf:has_target_org"
+          "when": "sf:project_opened"
         },
         {
           "command": "sf.apex.log.openFolder",
