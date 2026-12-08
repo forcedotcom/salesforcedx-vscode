@@ -229,14 +229,37 @@ runs:
             sf org create scratch -y 2 -d -f config/project-scratch-def.json -a "$NON_TRACKING_ORG_ALIAS" --json --wait 30 --no-track-source)
         fi
 
+    # Playwright replaces both directories on --last-failed. Upload them while the full run is
+    # still available, leaving .last-run.json in place for Playwright to select the retry tests.
+    - name: Upload first-attempt Playwright HTML report
+      if: ${{ !cancelled() && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.report-name }}-first-attempt
+        path: ${{ inputs.workspace }}/playwright-report
+        if-no-files-found: ignore
+        retention-days: 14
+
+    - name: Upload first-attempt Playwright test results
+      if: ${{ !cancelled() && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.results-name }}-first-attempt
+        path: |
+          ${{ inputs.workspace }}/test-results
+          ${{ inputs.results-path }}
+        if-no-files-found: ignore
+        retention-days: 14
+
     - name: Retry failed tests (sequential)
-      if: steps.try-run.outcome == 'failure' && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true'
+      if: ${{ !cancelled() && steps.try-run.outcome == 'failure' && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true' }}
       shell: bash
       env:
         WORKSPACE: ${{ inputs.workspace }}
         NPM_SCRIPT: ${{ inputs.npm-script }}
         SPEC_FILTER: ${{ inputs.spec-filter }}
         CI: '1'
+        E2E_LAST_FAILED: '1'
         PLAYWRIGHT_WORKERS: '1'
         # A previous single-worker success must not replace this --last-failed run.
         WIREIT_CACHE: none

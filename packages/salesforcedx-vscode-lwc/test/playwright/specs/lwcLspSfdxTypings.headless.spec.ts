@@ -7,6 +7,7 @@
 import {
   closeWelcomeTabs,
   ensureSecondarySideBarHidden,
+  recordTestSteps,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
@@ -24,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   await ensureSecondarySideBarHidden(page);
 });
 
-test('LWC LSP writes SFDX typings under .sfdx/typings/lwc with expected module headers', async ({ page }) => {
+test('LWC LSP writes SFDX typings under .sfdx/typings/lwc with expected module headers', async ({ page }, testInfo) => {
   test.setTimeout(3 * 60 * 1000);
 
   const consoleErrors = setupConsoleMonitoring(page);
@@ -39,9 +40,11 @@ test('LWC LSP writes SFDX typings under .sfdx/typings/lwc with expected module h
     await waitForLwcLspReady(page);
   });
 
-  await test.step('open each generated .d.ts and assert first-line module declarations', async () => {
-    await assertLwcSfdxTypingsGenerated(page);
-  });
+  await recordTestSteps(page, testInfo, 'verify-generated-typings', async () => {
+    await test.step('open each generated .d.ts and assert first-line module declarations', async () => {
+      await assertLwcSfdxTypingsGenerated(page);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

@@ -7,6 +7,7 @@
 import {
   closeWelcomeTabs,
   ensureSecondarySideBarHidden,
+  recordTestSteps,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
@@ -30,7 +31,9 @@ test.beforeEach(async ({ page }) => {
   await ensureSecondarySideBarHidden(page);
 });
 
-test('New LWC bundle updates .sfdx/indexes/lwc/custom-components.json without reloading VS Code', async ({ page }) => {
+test('New LWC bundle updates .sfdx/indexes/lwc/custom-components.json without reloading VS Code', async ({
+  page
+}, testInfo) => {
   test.setTimeout(3 * 60 * 1000);
 
   const consoleErrors = setupConsoleMonitoring(page);
@@ -39,23 +42,25 @@ test('New LWC bundle updates .sfdx/indexes/lwc/custom-components.json without re
   // spec (or an earlier run) already created. Harmless where each test gets a fresh workspace.
   const bundleCamel = `idxCmp${Date.now()}`;
 
-  await test.step('create a bundle and wait for LWC language server indexing', async () => {
-    await createLwc(page, bundleCamel);
-    await openLwcFile(page, `${bundleCamel}.js`);
-    await waitForLwcLspReady(page);
-  });
+  await recordTestSteps(page, testInfo, 'update-component-index', async () => {
+    await test.step('create a bundle and wait for LWC language server indexing', async () => {
+      await createLwc(page, bundleCamel);
+      await openLwcFile(page, `${bundleCamel}.js`);
+      await waitForLwcLspReady(page);
+    });
 
-  await test.step('custom-components.json lists the new module path', async () => {
-    // Search via the Find widget rather than `.view-lines`: the container's shared workspace grows this index
-    // large enough that Monaco virtualizes the new entry off-screen. Reopen on each attempt because the LSP
-    // rewrites the file asynchronously after bundle creation. Separators match `/` or a (JSON-escaped)
-    // backslash, since Windows stores backslash paths.
-    await assertOpenEditorContainsText(
-      page,
-      new RegExp(`lwc[\\\\/]+${bundleCamel}[\\\\/]+${bundleCamel}\\.js`),
-      openSfdxCustomComponentsJson
-    );
-  });
+    await test.step('custom-components.json lists the new module path', async () => {
+      // Search via the Find widget rather than `.view-lines`: the container's shared workspace grows this index
+      // large enough that Monaco virtualizes the new entry off-screen. Reopen on each attempt because the LSP
+      // rewrites the file asynchronously after bundle creation. Separators match `/` or a (JSON-escaped)
+      // backslash, since Windows stores backslash paths.
+      await assertOpenEditorContainsText(
+        page,
+        new RegExp(`lwc[\\\\/]+${bundleCamel}[\\\\/]+${bundleCamel}\\.js`),
+        openSfdxCustomComponentsJson
+      );
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

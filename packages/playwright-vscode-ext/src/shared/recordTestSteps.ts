@@ -6,6 +6,7 @@
  */
 
 import type { Page, TestInfo } from '@playwright/test';
+import { getEnvironmentVariable } from '../utils/environment';
 import { startVideoRecording } from './videoUtils';
 
 /** Record video while the supplied test steps run, using the workbench prepared by setup. */
@@ -15,7 +16,9 @@ export const recordTestSteps = async (
   videoLabel: string,
   testSteps: () => Promise<void>
 ): Promise<void> => {
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, videoLabel, `retry-${testInfo.retry}`]
+  // Playwright resets its retry counter in the CI --last-failed invocation.
+  const retryOffset = getEnvironmentVariable('E2E_LAST_FAILED') === '1' ? testInfo.project.retries + 1 : 0;
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, videoLabel, `retry-${retryOffset + testInfo.retry}`]
     .join('-')
     .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
     .replaceAll(/^-+|-+$/g, '');
