@@ -22,12 +22,20 @@ type RuleOptions = {
 
 const DEFAULT_OPTIONS: RuleOptions = {};
 
+type TypeScriptReferences = {
+  callKeys: Set<string>;
+  candidateKeys: Set<string>;
+};
+
+type CachedTypeScriptReferences = {
+  source: string;
+  references: TypeScriptReferences;
+};
+
+const cachedReferencesByPackage = new Map<string, Map<string, CachedTypeScriptReferences>>();
+
 const unwrapAsExpression = (node: TSESTree.Expression): TSESTree.Expression =>
   node.type === AST_NODE_TYPES.TSAsExpression ? unwrapAsExpression(node.expression) : node;
-
-const addRef = (counts: Map<string, number>, key: string): void => {
-  counts.set(key, (counts.get(key) ?? 0) + 1);
-};
 
 const findPackageRoot = (file: string): string | undefined => {
   let dir = path.dirname(file);
@@ -104,8 +112,9 @@ const isKeyExcludedByPattern = (key: string, patterns: string[]): boolean =>
     }
   });
 
-const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>): Map<string, number> => {
-  const counts = new Map<string, number>();
+const collectTypeScriptReferences = (source: string): TypeScriptReferences => {
+  const callKeys = new Set<string>();
+  const candidateKeys = new Set<string>();
 
   let ast: TSESTree.Program;
   try {
@@ -114,24 +123,26 @@ const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>
       ecmaVersion: 2020
     }) as unknown as TSESTree.Program;
   } catch {
-    return counts;
+    return { callKeys, candidateKeys };
   }
 
   const visitor = (node: TSESTree.Node): void => {
     switch (node.type) {
       case AST_NODE_TYPES.CallExpression: {
         const first = node.arguments[0];
-        if (first?.type === AST_NODE_TYPES.Literal && typeof first.value === 'string') {
-          if (isNlsLocalizeCall(node) || isCoerceMessageKeyCall(node)) {
-            addRef(counts, first.value);
-          }
+        if (
+          first?.type === AST_NODE_TYPES.Literal &&
+          typeof first.value === 'string' &&
+          (isNlsLocalizeCall(node) || isCoerceMessageKeyCall(node))
+        ) {
+          callKeys.add(first.value);
         }
         break;
       }
 
       case AST_NODE_TYPES.Literal: {
-        if (typeof node.value === 'string' && knownKeys.has(node.value)) {
-          addRef(counts, node.value);
+        if (typeof node.value === 'string') {
+          candidateKeys.add(node.value);
         }
         break;
       }
@@ -140,10 +151,9 @@ const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>
         if (
           node.object.type === AST_NODE_TYPES.Identifier &&
           node.object.name === 'messages' &&
-          node.property.type === AST_NODE_TYPES.Identifier &&
-          knownKeys.has(node.property.name)
+          node.property.type === AST_NODE_TYPES.Identifier
         ) {
-          addRef(counts, node.property.name);
+          candidateKeys.add(node.property.name);
         }
         break;
       }
@@ -162,7 +172,46 @@ const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>
   };
 
   visitor(ast);
-  return counts;
+  return { callKeys, candidateKeys };
+};
+
+const collectUsedKeys = (packageRoot: string, filename: string, knownKeys: Set<string>): Set<string> => {
+  const usedKeys = loadPackageNlsKeys(packageRoot);
+  const previous = cachedReferencesByPackage.get(packageRoot);
+  const current = new Map<string, CachedTypeScriptReferences>();
+
+  // Enumerate again for additions and deletions; reuse discovery only for identical source text.
+  for (const file of findTsFiles(packageRoot)) {
+    if (file === filename) continue;
+
+    try {
+      const source = fs.readFileSync(file, 'utf8');
+      const cached = previous?.get(file);
+      const entry = cached?.source === source ? cached : { source, references: collectTypeScriptReferences(source) };
+      current.set(file, entry);
+
+      for (const key of entry.references.callKeys) usedKeys.add(key);
+      for (const key of entry.references.candidateKeys) {
+        if (knownKeys.has(key)) usedKeys.add(key);
+      }
+    } catch {
+      // Skip unreadable files.
+    }
+  }
+  cachedReferencesByPackage.set(packageRoot, current);
+
+  if (filename.replaceAll('\\', '/').endsWith('/modules/querybuilder/messages/i18n.ts')) {
+    for (const file of findSoqlBuilderUiHtmlFiles(packageRoot)) {
+      try {
+        const source = fs.readFileSync(file, 'utf8');
+        for (const key of collectQueryBuilderI18nKeyRefsFromHtml(source, knownKeys).keys()) usedKeys.add(key);
+      } catch {
+        // Skip unreadable files.
+      }
+    }
+  }
+
+  return usedKeys;
 };
 
 export const noUnusedI18nMessages = RuleCreator.withoutDocs({
@@ -197,65 +246,21 @@ export const noUnusedI18nMessages = RuleCreator.withoutDocs({
   defaultOptions: [DEFAULT_OPTIONS],
 
   create: (context, [opts = DEFAULT_OPTIONS]) => {
-    const filename = context.filename;
-    if (!filename.replaceAll('\\', '/').endsWith('messages/i18n.ts')) {
+    if (!context.filename.replaceAll('\\', '/').endsWith('messages/i18n.ts')) {
       return {};
     }
 
+    const filename = path.resolve(context.filename);
     const packageRoot = findPackageRoot(filename);
     if (!packageRoot) return {};
 
     const allowList = new Set(opts.allowList);
     const dynamicPatterns = opts.dynamicKeyPatterns ?? DEFAULT_DYNAMIC_KEY_PATTERNS;
 
-    const nlsKeys = loadPackageNlsKeys(packageRoot);
+    const knownKeys = new Set(Object.keys(extractMessagesObject(context.sourceCode.ast)));
+    const usedKeys = collectUsedKeys(packageRoot, filename, knownKeys);
 
-    let knownKeys = new Set<string>();
-    try {
-      const source = fs.readFileSync(filename, 'utf8');
-      const ast = tsParser.parse(source, {
-        sourceType: 'module',
-        ecmaVersion: 2020
-      }) as unknown as TSESTree.Program;
-
-      knownKeys = new Set(Object.keys(extractMessagesObject(ast)));
-    } catch {
-      // ignore
-    }
-
-    const refCounts = new Map<string, number>();
-    nlsKeys.forEach(k => addRef(refCounts, k));
-
-    for (const file of findTsFiles(packageRoot)) {
-      if (path.resolve(file) === path.resolve(filename)) continue;
-
-      try {
-        const source = fs.readFileSync(file, 'utf8');
-        const fileCounts = collectReferenceCountsFromSource(source, knownKeys);
-        for (const [k, c] of fileCounts) {
-          refCounts.set(k, (refCounts.get(k) ?? 0) + c);
-        }
-      } catch {
-        // skip
-      }
-    }
-
-    const normalizedPath = filename.replaceAll('\\', '/');
-    if (normalizedPath.endsWith('/modules/querybuilder/messages/i18n.ts')) {
-      for (const file of findSoqlBuilderUiHtmlFiles(packageRoot)) {
-        try {
-          const source = fs.readFileSync(file, 'utf8');
-          const fileCounts = collectQueryBuilderI18nKeyRefsFromHtml(source, knownKeys);
-          for (const [k, c] of fileCounts) {
-            refCounts.set(k, (refCounts.get(k) ?? 0) + c);
-          }
-        } catch {
-          // skip
-        }
-      }
-    }
-
-    let messagesObject: TSESTree.ObjectExpression | null = null;
+    let messagesObject: TSESTree.ObjectExpression | undefined;
 
     return {
       VariableDeclarator: (node: TSESTree.VariableDeclarator) => {
@@ -275,7 +280,7 @@ export const noUnusedI18nMessages = RuleCreator.withoutDocs({
         const key = extractKey(node);
         if (!key) return;
 
-        if ((refCounts.get(key) ?? 0) > 0 || allowList.has(key) || isKeyExcludedByPattern(key, dynamicPatterns)) {
+        if (usedKeys.has(key) || allowList.has(key) || isKeyExcludedByPattern(key, dynamicPatterns)) {
           return;
         }
 
