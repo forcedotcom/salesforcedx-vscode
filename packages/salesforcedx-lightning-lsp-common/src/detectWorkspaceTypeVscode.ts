@@ -12,14 +12,18 @@ import { detectWorkspaceHelper, type WorkspaceFileSystem } from './shared';
 
 /** Resolve path to URI, preserving workspace folder URI scheme if possible. */
 const toUri = (filePath: string): URI => {
+  const relativePath = process.platform === 'win32' ? filePath.replaceAll('\\', '/') : filePath;
   const fileUri = /^(?:[/\\]|[a-z]:[/\\])/i.test(filePath)
     ? URI.file(filePath)
-    : Utils.resolvePath(URI.file(process.cwd()), filePath.replaceAll('\\', '/'));
+    : Utils.resolvePath(URI.file(process.cwd()), relativePath);
   const folder = workspace.workspaceFolders?.find(({ uri }) => {
     const folderPath = uri.path.replace(/\/$/, '');
-    return fileUri.path === folderPath || fileUri.path.startsWith(`${folderPath}/`);
+    return (
+      (uri.scheme !== 'file' || uri.authority.toLowerCase() === fileUri.authority.toLowerCase()) &&
+      (fileUri.path === folderPath || fileUri.path.startsWith(`${folderPath}/`))
+    );
   });
-  return folder?.uri.with({ path: fileUri.path }) ?? fileUri;
+  return folder && folder.uri.scheme !== 'file' ? folder.uri.with({ path: fileUri.path }) : fileUri;
 };
 
 /**

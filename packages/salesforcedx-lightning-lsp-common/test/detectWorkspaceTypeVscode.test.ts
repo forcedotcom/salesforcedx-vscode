@@ -6,12 +6,15 @@
  */
 
 import * as Effect from 'effect/Effect';
-import type { WorkspaceType } from '../src/shared';
+import * as path from 'node:path';
+import { FileType, workspace, type FileStat } from 'vscode';
+import { URI } from 'vscode-uri';
+import type { WorkspaceFileSystem, WorkspaceType } from '../src/shared';
 
-const mockDetectWorkspaceHelper = vi.fn<(_path: string, _context: unknown) => Promise<WorkspaceType>>();
+const mockDetectWorkspaceHelper = vi.fn<(_path: string, _context: WorkspaceFileSystem) => Promise<WorkspaceType>>();
 vi.mock(import('../src/shared'), async importOriginal => ({
   ...(await importOriginal()),
-  detectWorkspaceHelper: (...args: [string, unknown]) => mockDetectWorkspaceHelper(...args)
+  detectWorkspaceHelper: (...args: [string, WorkspaceFileSystem]) => mockDetectWorkspaceHelper(...args)
 }));
 
 import { detectWorkspaceType } from '../src/detectWorkspaceTypeVscode';
@@ -21,6 +24,7 @@ const run = (workspaceRoots: string[]) => Effect.runPromise(detectWorkspaceType(
 describe('detectWorkspaceType', () => {
   beforeEach(() => {
     mockDetectWorkspaceHelper.mockReset();
+    vi.mocked(workspace.fs.stat).mockReset();
   });
 
   it('returns UNKNOWN for empty workspaceRoots', async () => {
@@ -34,6 +38,23 @@ describe('detectWorkspaceType', () => {
     expect(mockDetectWorkspaceHelper).toHaveBeenCalledTimes(1);
     expect(mockDetectWorkspaceHelper).toHaveBeenCalledWith('/root', expect.anything());
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'preserves literal backslashes in POSIX relative workspace paths',
+    async () => {
+      mockDetectWorkspaceHelper.mockImplementation(async (root, fs) => {
+        await fs.fileExists(path.join(root, 'sfdx-project.json'));
+        return 'SFDX';
+      });
+      vi.mocked(workspace.fs.stat).mockResolvedValue({ type: FileType.File } as FileStat);
+
+      await run(['repo\\demo']);
+
+      expect(vi.mocked(workspace.fs.stat).mock.calls[0][0].toString()).toBe(
+        URI.file(path.join(process.cwd(), 'repo\\demo', 'sfdx-project.json')).toString()
+      );
+    }
+  );
 
   it('returns CORE_PARTIAL when all roots are CORE_PARTIAL', async () => {
     mockDetectWorkspaceHelper.mockResolvedValue('CORE_PARTIAL');
