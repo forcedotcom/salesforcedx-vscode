@@ -69,20 +69,22 @@ export const makePanelTracing = Effect.fn('ApexLog.makePanelTracing')(function* 
       data.flag && expiration !== undefined && expiration > now
         ? { id: data.flag.id, expiration, debugLevel: data.flag.debugLevelName }
         : undefined;
-    const minutes = flag ? yield* readDefaultDurationMinutes().pipe(Effect.orElseSucceed(() => undefined)) : undefined;
-    const extendHint =
+    const minutes = data.available
+      ? yield* readDefaultDurationMinutes().pipe(Effect.orElseSucceed(() => undefined))
+      : undefined;
+    const durationHint =
       minutes === undefined
         ? undefined
         : minutes === 1
-          ? nls.localize('log_panel_trace_extend_minute')
-          : nls.localize('log_panel_trace_extend_minutes', String(minutes));
+          ? nls.localize(flag ? 'log_panel_trace_extend_minute' : 'log_panel_trace_start_minute')
+          : nls.localize(flag ? 'log_panel_trace_extend_minutes' : 'log_panel_trace_start_minutes', String(minutes));
     yield* Effect.promise(() =>
       view.webview.postMessage({
         type: 'trace',
         target: traceTargetKey(data.target),
         available: data.available,
         flag,
-        extendHint,
+        durationHint,
         error: data.error
       })
     );

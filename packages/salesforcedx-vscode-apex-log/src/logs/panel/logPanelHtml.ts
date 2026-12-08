@@ -35,10 +35,13 @@ export const logPanelHtml = (webview: vscode.Webview, media: URI): string => {
       <div class="trace-controls">
         <span id="trace-status" role="status"
           data-expiry="${escapeHtml(nls.localize('log_panel_trace_expiry', '{time}'))}"></span>
-        <button type="button" id="trace-start" class="trace-button" hidden>
-          ${escapeHtml(nls.localize('log_panel_trace_start'))}
-        </button>
-        <span id="trace-extend-control" class="trace-extend" hidden>
+        <span id="trace-start-control" class="trace-tooltip-control" hidden>
+          <button type="button" id="trace-start" class="trace-button" aria-describedby="trace-start-tooltip">
+            ${escapeHtml(nls.localize('log_panel_trace_start'))}
+          </button>
+          <span id="trace-start-tooltip" class="trace-tooltip" role="tooltip"></span>
+        </span>
+        <span id="trace-extend-control" class="trace-tooltip-control" hidden>
           <button type="button" id="trace-extend" class="trace-button" aria-describedby="trace-extend-tooltip">
             ${escapeHtml(nls.localize('log_panel_trace_extend'))}
           </button>

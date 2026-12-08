@@ -97,7 +97,7 @@ input {
   cursor: default;
 }
 
-.trace-extend:not([hidden]) {
+.trace-tooltip-control:not([hidden]) {
   position: relative;
   display: inline-flex;
 }
@@ -118,7 +118,7 @@ input {
   box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
 }
 
-.trace-extend:not([data-tooltip-dismissed]):is(:hover, :focus-within) .trace-tooltip:not(:empty) {
+.trace-tooltip-control:not([data-tooltip-dismissed]):is(:hover, :focus-within) .trace-tooltip:not(:empty) {
   visibility: visible;
 }
 

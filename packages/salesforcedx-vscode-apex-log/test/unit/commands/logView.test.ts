@@ -285,13 +285,13 @@ describe('Apex Debug Logs panel', () => {
         expect.objectContaining({
           type: 'trace',
           flag: { id: activeFlag.id, expiration: 60_000, debugLevel: 'Existing' },
-          extendHint: 'Add 30 minutes to the current trace.'
+          durationHint: 'Add 30 minutes to the current trace.'
         })
       );
       await panel.setTraceDuration(15);
       await vi.waitFor(() =>
         expect(panel.postMessage).toHaveBeenCalledWith(
-          expect.objectContaining({ type: 'trace', extendHint: 'Add 15 minutes to the current trace.' })
+          expect.objectContaining({ type: 'trace', durationHint: 'Add 15 minutes to the current trace.' })
         )
       );
       expect(panel.getTraceFlags).toHaveBeenCalledExactlyOnceWith();
@@ -327,7 +327,8 @@ describe('Apex Debug Logs panel', () => {
         expect.objectContaining({
           type: 'trace',
           available: true,
-          flag: undefined
+          flag: undefined,
+          durationHint: 'Trace your activity for 30 minutes.'
         })
       );
       panel.getDebugLevels.mockReturnValue(Effect.succeed([debugLevel]));

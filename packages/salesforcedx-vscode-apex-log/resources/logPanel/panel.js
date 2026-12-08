@@ -11,14 +11,17 @@
   const live = document.querySelector('#live');
   const status = document.querySelector('#status');
   const traceStatus = document.querySelector('#trace-status');
-  const traceExtendControl = document.querySelector('#trace-extend-control');
-  const traceExtendTooltip = document.querySelector('#trace-extend-tooltip');
   const traceButtons = {
     start: document.querySelector('#trace-start'),
     extend: document.querySelector('#trace-extend'),
     changeLevel: document.querySelector('#trace-change'),
     manage: document.querySelector('#trace-manage')
   };
+  const traceTooltips = ['start', 'extend'].map(action => ({
+    action,
+    control: document.querySelector(`#trace-${action}-control`),
+    tooltip: document.querySelector(`#trace-${action}-tooltip`)
+  }));
   const empty = document.querySelector('#empty');
   const body = document.querySelector('#logs tbody');
   const displayDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
@@ -28,15 +31,18 @@
   let trace = { available: false };
 
   const renderTrace = () => {
-    const { flag, error, available, extendHint = '' } = trace;
+    const { flag, error, available, durationHint = '' } = trace;
     const expiration = flag
       ? traceStatus.dataset.expiry.replace('{time}', displayExpiration.format(flag.expiration))
       : '';
     const summary = [expiration, flag?.debugLevel, error].filter(Boolean).join(' · ');
     if (traceStatus.textContent !== summary) traceStatus.textContent = summary;
-    traceButtons.start.hidden = !available || Boolean(flag);
-    traceExtendControl.hidden = !flag;
-    if (traceExtendTooltip.textContent !== extendHint) traceExtendTooltip.textContent = extendHint;
+    const durationAction = flag ? 'extend' : 'start';
+    for (const { action, control, tooltip } of traceTooltips) {
+      control.hidden = !available || action !== durationAction;
+      const hint = control.hidden ? '' : durationHint;
+      if (tooltip.textContent !== hint) tooltip.textContent = hint;
+    }
     traceButtons.changeLevel.hidden = !flag;
     traceButtons.manage.hidden = !available;
   };
@@ -101,12 +107,15 @@
     render();
   });
   live.addEventListener('change', () => vscode.postMessage({ type: 'listen', enabled: live.checked }));
-  const resetTooltip = () => traceExtendControl.removeAttribute('data-tooltip-dismissed');
-  traceExtendControl.addEventListener('pointerenter', resetTooltip);
-  traceExtendControl.addEventListener('focusin', resetTooltip);
+  for (const { control } of traceTooltips) {
+    const resetTooltip = () => control.removeAttribute('data-tooltip-dismissed');
+    control.addEventListener('pointerenter', resetTooltip);
+    control.addEventListener('focusin', resetTooltip);
+  }
   document.addEventListener('keydown', ({ key }) => {
-    if (key === 'Escape' && traceExtendControl.matches(':hover, :focus-within')) {
-      traceExtendControl.setAttribute('data-tooltip-dismissed', '');
+    if (key !== 'Escape') return;
+    for (const { control } of traceTooltips) {
+      if (control.matches(':hover, :focus-within')) control.setAttribute('data-tooltip-dismissed', '');
     }
   });
   for (const [action, button] of Object.entries(traceButtons)) {

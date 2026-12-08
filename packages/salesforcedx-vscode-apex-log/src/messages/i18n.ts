@@ -44,6 +44,8 @@ export const messages = {
   log_panel_in_org: 'In org',
   log_panel_open_failed: 'Could not open this Apex debug log.',
   log_panel_trace_start: 'Start tracing',
+  log_panel_trace_start_minute: 'Trace your activity for 1 minute.',
+  log_panel_trace_start_minutes: 'Trace your activity for %s minutes.',
   log_panel_trace_expiry: 'Tracing as you until %s',
   log_panel_trace_extend: 'Extend',
   log_panel_trace_extend_minute: 'Add 1 minute to the current trace.',

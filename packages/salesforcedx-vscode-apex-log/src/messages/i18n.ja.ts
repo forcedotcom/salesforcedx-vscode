@@ -46,6 +46,8 @@ export const messages: Partial<Record<MessageKey, string>> = {
   log_panel_in_org: '組織内',
   log_panel_open_failed: 'この Apex デバッグログを開けませんでした。',
   log_panel_trace_start: 'トレースを開始',
+  log_panel_trace_start_minute: '自分の操作を 1 分間トレースします。',
+  log_panel_trace_start_minutes: '自分の操作を %s 分間トレースします。',
   log_panel_trace_expiry: '%s まで自分の操作をトレース中',
   log_panel_trace_extend: '延長',
   log_panel_trace_extend_minute: '現在のトレースを 1 分延長します。',
