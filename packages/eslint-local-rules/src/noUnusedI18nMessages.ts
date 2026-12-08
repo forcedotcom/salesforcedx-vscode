@@ -11,7 +11,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { isNlsLocalizeCall } from './astUtils';
-import { collectQueryBuilderI18nKeyRefsFromHtml, extractKey, extractMessagesObject } from './i18nUtils';
+import { extractKey, extractMessagesObject, findQueryBuilderI18nKeyRefsInHtml } from './i18nUtils';
+import { findPackageRoot } from './packageJsonUtils';
 
 const DEFAULT_DYNAMIC_KEY_PATTERNS = ['^[A-Z][a-zA-Z0-9]*$'];
 
@@ -24,23 +25,6 @@ const DEFAULT_OPTIONS: RuleOptions = {};
 
 const unwrapAsExpression = (node: TSESTree.Expression): TSESTree.Expression =>
   node.type === AST_NODE_TYPES.TSAsExpression ? unwrapAsExpression(node.expression) : node;
-
-const addRef = (counts: Map<string, number>, key: string): void => {
-  counts.set(key, (counts.get(key) ?? 0) + 1);
-};
-
-const findPackageRoot = (file: string): string | undefined => {
-  let dir = path.dirname(file);
-  const root = path.parse(file).root;
-
-  while (dir !== root) {
-    if (fs.existsSync(path.join(dir, 'package.json'))) {
-      return dir;
-    }
-    dir = path.dirname(dir);
-  }
-  return undefined;
-};
 
 const findTsFiles = (packageRoot: string): string[] => {
   const result: string[] = [];
@@ -104,9 +88,7 @@ const isKeyExcludedByPattern = (key: string, patterns: string[]): boolean =>
     }
   });
 
-const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>): Map<string, number> => {
-  const counts = new Map<string, number>();
-
+const addReferencedKeysFromSource = (source: string, knownKeys: Set<string>, referencedKeys: Set<string>): void => {
   let ast: TSESTree.Program;
   try {
     ast = tsParser.parse(source, {
@@ -114,7 +96,7 @@ const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>
       ecmaVersion: 2020
     }) as unknown as TSESTree.Program;
   } catch {
-    return counts;
+    return;
   }
 
   const visitor = (node: TSESTree.Node): void => {
@@ -123,7 +105,7 @@ const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>
         const first = node.arguments[0];
         if (first?.type === AST_NODE_TYPES.Literal && typeof first.value === 'string') {
           if (isNlsLocalizeCall(node) || isCoerceMessageKeyCall(node)) {
-            addRef(counts, first.value);
+            referencedKeys.add(first.value);
           }
         }
         break;
@@ -131,7 +113,7 @@ const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>
 
       case AST_NODE_TYPES.Literal: {
         if (typeof node.value === 'string' && knownKeys.has(node.value)) {
-          addRef(counts, node.value);
+          referencedKeys.add(node.value);
         }
         break;
       }
@@ -143,7 +125,7 @@ const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>
           node.property.type === AST_NODE_TYPES.Identifier &&
           knownKeys.has(node.property.name)
         ) {
-          addRef(counts, node.property.name);
+          referencedKeys.add(node.property.name);
         }
         break;
       }
@@ -162,7 +144,6 @@ const collectReferenceCountsFromSource = (source: string, knownKeys: Set<string>
   };
 
   visitor(ast);
-  return counts;
 };
 
 export const noUnusedI18nMessages = RuleCreator.withoutDocs({
@@ -208,7 +189,7 @@ export const noUnusedI18nMessages = RuleCreator.withoutDocs({
     const allowList = new Set(opts.allowList);
     const dynamicPatterns = opts.dynamicKeyPatterns ?? DEFAULT_DYNAMIC_KEY_PATTERNS;
 
-    const nlsKeys = loadPackageNlsKeys(packageRoot);
+    const referencedKeys = loadPackageNlsKeys(packageRoot);
 
     let knownKeys = new Set<string>();
     try {
@@ -223,18 +204,12 @@ export const noUnusedI18nMessages = RuleCreator.withoutDocs({
       // ignore
     }
 
-    const refCounts = new Map<string, number>();
-    nlsKeys.forEach(k => addRef(refCounts, k));
-
     for (const file of findTsFiles(packageRoot)) {
       if (path.resolve(file) === path.resolve(filename)) continue;
 
       try {
         const source = fs.readFileSync(file, 'utf8');
-        const fileCounts = collectReferenceCountsFromSource(source, knownKeys);
-        for (const [k, c] of fileCounts) {
-          refCounts.set(k, (refCounts.get(k) ?? 0) + c);
-        }
+        addReferencedKeysFromSource(source, knownKeys, referencedKeys);
       } catch {
         // skip
       }
@@ -245,9 +220,10 @@ export const noUnusedI18nMessages = RuleCreator.withoutDocs({
       for (const file of findSoqlBuilderUiHtmlFiles(packageRoot)) {
         try {
           const source = fs.readFileSync(file, 'utf8');
-          const fileCounts = collectQueryBuilderI18nKeyRefsFromHtml(source, knownKeys);
-          for (const [k, c] of fileCounts) {
-            refCounts.set(k, (refCounts.get(k) ?? 0) + c);
+          for (const { key } of findQueryBuilderI18nKeyRefsInHtml(source)) {
+            if (knownKeys.has(key)) {
+              referencedKeys.add(key);
+            }
           }
         } catch {
           // skip
@@ -275,7 +251,7 @@ export const noUnusedI18nMessages = RuleCreator.withoutDocs({
         const key = extractKey(node);
         if (!key) return;
 
-        if ((refCounts.get(key) ?? 0) > 0 || allowList.has(key) || isKeyExcludedByPattern(key, dynamicPatterns)) {
+        if (referencedKeys.has(key) || allowList.has(key) || isKeyExcludedByPattern(key, dynamicPatterns)) {
           return;
         }
 
