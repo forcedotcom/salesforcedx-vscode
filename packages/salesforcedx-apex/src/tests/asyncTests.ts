@@ -10,6 +10,7 @@ import { Duration } from '@salesforce/kit';
 import * as DateTime from 'effect/DateTime';
 import * as EffectDuration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import { isNotNull, isNotUndefined, isNull } from 'effect/Predicate';
 import * as Schedule from 'effect/Schedule';
@@ -29,8 +30,8 @@ import { ApexTestQueueItemRecordSchema } from '../effect/schema/wire/asyncTests'
 import { calculatePercentage, transformTestResult } from '../effect/testResults';
 import { getTestRunProgress, isTestRunFinished } from '../effect/testRunProgress';
 import {
+  ApexTestOutcomeSchema,
   ApexTestResultQueryRecordSchema,
-  ApexTestResultOutcomeSchema,
   FlowTestResultRecordSchema
 } from '../effect/testTypes';
 import { nls } from '../i18n';
@@ -502,9 +503,7 @@ export class AsyncTests {
       Message: '', // Default value
       AsyncApexJobId: record.ApexTestQueueItemId, // Assuming this maps from ApexTestQueueItem
       MethodName: record.FlowTest.DeveloperName,
-      Outcome: Schema.decodeUnknownSync(ApexTestResultOutcomeSchema)(
-        record.Result === 'Error' ? 'Fail' : record.Result
-      ),
+      Outcome: Schema.decodeUnknownSync(ApexTestOutcomeSchema)(record.Result === 'Error' ? 'Fail' : record.Result),
       ApexLogId: '', // Default value
       IsTestSetup: false,
       ApexClass: {
@@ -811,15 +810,8 @@ export class AsyncTests {
       return [];
     }
 
-    const queries: string[] = [];
-
-    for (let i = 0; i < recordIds.length; i += QUERY_RECORD_LIMIT) {
-      const chunk = recordIds.slice(i, i + QUERY_RECORD_LIMIT);
-      const quotedIds = chunk.map(id => `'${id}'`).join(',');
-      const query = util.format(queryTemplate, quotedIds);
-      queries.push(query);
-    }
-
-    return queries;
+    return Array.from(Iterable.chunksOf(recordIds, QUERY_RECORD_LIMIT), chunk =>
+      util.format(queryTemplate, chunk.map(id => `'${id}'`).join(','))
+    );
   }
 }

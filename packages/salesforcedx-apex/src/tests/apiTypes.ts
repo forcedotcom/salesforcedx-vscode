@@ -5,16 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { type ApexDiagnostic } from '../utils/types';
-
-/**
- * Specifies which Apex tests run.
- *
- * - `RunLocalTests`: all local tests except those from installed managed packages
- * - `RunAllTestsInOrg`: all local and managed-package tests
- * - `RunSpecifiedTests`: only explicitly selected tests
- */
-export type TestLevel = 'RunLocalTests' | 'RunAllTestsInOrg' | 'RunSpecifiedTests';
+import type { SyncTestConfigurationSchema } from '../effect/schema/testPayloads.js' with {
+  'resolution-mode': 'import'
+};
+import type { ApexDiagnostic } from '../utils/types';
+import type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
 
 /** Test implementation category. */
 export type TestCategory = 'Apex' | 'Flow';
@@ -125,7 +120,7 @@ export type SyncTestConfiguration = {
   /**
    * Specifies which tests to run. The only valid value is RunSpecifiedTests.
    */
-  testLevel?: string;
+  testLevel?: (typeof SyncTestConfigurationSchema.Type)['testLevel'];
   /**
    * Limits the test run from executing new tests after a given number of tests fail.
    * Valid value ranges from 0 to 1,000,000. A value of 0 causes the test run to stop if any failure occurs.
@@ -171,8 +166,6 @@ export type SyncTestResult = {
   totalTime: number;
 };
 
-export type ApexTestResultOutcome = 'Pass' | 'Fail' | 'CompileFail' | 'Skip';
-
 export type ApexTestResultRecord = {
   Id: string;
   /**
@@ -198,7 +191,7 @@ export type ApexTestResultRecord = {
   /**
    * The result of the test
    */
-  Outcome: ApexTestResultOutcome;
+  Outcome: ApexTestOutcome;
   /**
    * Points to the ApexLog for this test method execution if debug logging is enabled; otherwise, null.
    */
@@ -344,7 +337,7 @@ export type ApexTestResultData = {
   /**
    * The result of the test
    */
-  outcome: ApexTestResultOutcome;
+  outcome: ApexTestOutcome;
   /**
    * Points to the ApexLog for this test method execution if debug logging is enabled; otherwise, null.
    */
@@ -562,8 +555,5 @@ export type ApexTestProgressValue =
       testRunId: string;
     };
 
-/** @internal Progress callback used by the co-repo Apex Testing extension. */
+/** Progress callback for asynchronous test runs through TestService. */
 export type ApexTestProgressReporter = { report: (value: ApexTestProgressValue) => void };
-
-/** @internal Used by the co-repo Apex Testing extension; not part of the supported npm API. */
-export type TestSuiteMembershipRecord = { ApexClassId: string };

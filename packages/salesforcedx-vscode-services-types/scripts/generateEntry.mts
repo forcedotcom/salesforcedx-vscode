@@ -16,10 +16,10 @@ const compatDeclarationsPath = path.join(
   '..',
   'salesforcedx-vscode-services-v3-compat',
   'out',
-  'externalServices.d.cts'
+  'externalServicesBundle.d.cts'
 );
 const declarations = ts.createSourceFile(
-  'externalServices.d.cts',
+  'externalServicesBundle.d.cts',
   fs.readFileSync(compatDeclarationsPath, 'utf8'),
   ts.ScriptTarget.Latest,
   true

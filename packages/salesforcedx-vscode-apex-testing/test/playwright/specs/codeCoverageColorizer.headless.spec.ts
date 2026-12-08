@@ -16,8 +16,8 @@ import {
   executeCommandWithCommandPalette,
   isDesktop,
   openFileByName,
+  recordTestSteps,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
@@ -75,7 +75,9 @@ test.afterEach(async ({ page }) => {
   }
 });
 
-test('Code coverage colorizer: green covered + red uncovered lines, cleared on toggle-off', async ({ page }) => {
+test('Code coverage colorizer: green covered + red uncovered lines, cleared on toggle-off', async ({
+  page
+}, testInfo) => {
   test.setTimeout(TEST_SETUP_TIMEOUT + TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -117,7 +119,6 @@ test('Code coverage colorizer: green covered + red uncovered lines, cleared on t
     await ensureOutputPanelOpen(page);
     await selectOutputChannel(page, 'Salesforce Metadata', TEST_RUN_TIMEOUT);
     await waitForOutputChannelText(page, { expectedText: className, timeout: TEST_RUN_TIMEOUT });
-    await saveScreenshot(page, 'step.branch-class-deployed.png');
   });
 
   await test.step('deploy test class exercising only the covered (true) path', async () => {
@@ -131,7 +132,6 @@ test('Code coverage colorizer: green covered + red uncovered lines, cleared on t
       '}'
     ].join('\n');
     await createAndDeployApexTestClass(page, testClassName, testContent);
-    await saveScreenshot(page, 'step.test-class-deployed.png');
   });
 
   await test.step('run the test class via command palette (coverage enabled)', async () => {
@@ -143,62 +143,60 @@ test('Code coverage colorizer: green covered + red uncovered lines, cleared on t
     await waitForApexRunOutputLine(page, '=== Test Summary');
     await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
     await verifyNoTestRunInProgress(page);
-    await saveScreenshot(page, 'step.test-run-complete.png');
   });
 
-  await test.step('open NON-test class and toggle colorizer ON', async () => {
-    await openFileByName(page, `${className}.cls`);
-    await editor.waitFor({ state: 'visible', timeout: 15_000 });
-    await editor.locator('.view-line').first().waitFor({ state: 'visible', timeout: 10_000 });
+  await recordTestSteps(page, testInfo, 'toggle-coverage', async () => {
+    await test.step('open NON-test class and toggle colorizer ON', async () => {
+      await openFileByName(page, `${className}.cls`);
+      await editor.waitFor({ state: 'visible', timeout: 15_000 });
+      await editor.locator('.view-line').first().waitFor({ state: 'visible', timeout: 10_000 });
 
-    const toggle = page.getByRole('button', { name: /Highlight Apex Code Coverage/ });
-    await toggle.waitFor({ state: 'visible', timeout: 15_000 });
-    await toggle.click();
-    await saveScreenshot(page, 'step.colorizer-on.png');
+      const toggle = page.getByRole('button', { name: /Highlight Apex Code Coverage/ });
+      await toggle.waitFor({ state: 'visible', timeout: 15_000 });
+      await toggle.click();
+    });
+
+    await test.step('GATE: no missing-coverage notification', async () => {
+      // getCoverageData throws (surfacing colorizer_no_code_coverage_* as a warning notification)
+      // when test-result*.json with codecoverage is absent. Its absence proves coverage JSON was written.
+      const noCoverageNotification = page
+        .locator('.notification-list-item')
+        .filter({ hasText: /No (code coverage|test run) information was found/i });
+      await expect(noCoverageNotification, 'colorizer coverage gate: no missing-coverage notification').toHaveCount(0);
+    });
+
+    await test.step('assert >=1 green (covered) and >=1 red (uncovered) line highlighted', async () => {
+      await expect
+        .poll(() => countOverlaysWithBg(editor, COVERED_BG_RGBA), {
+          message: `expected >=1 covered (green ${COVERED_BG_RGBA}) overlay`,
+          timeout: 15_000
+        })
+        .toBeGreaterThan(0);
+      await expect
+        .poll(() => countOverlaysWithBg(editor, UNCOVERED_BG_RGBA), {
+          message: `expected >=1 uncovered (red ${UNCOVERED_BG_RGBA}) overlay`,
+          timeout: 15_000
+        })
+        .toBeGreaterThan(0);
+    });
+
+    await test.step('toggle colorizer OFF and assert all highlighting cleared', async () => {
+      const toggle = page.getByRole('button', { name: /Highlight Apex Code Coverage/ });
+      await toggle.click();
+      await expect
+        .poll(() => countOverlaysWithBg(editor, COVERED_BG_RGBA), {
+          message: 'expected zero covered (green) overlays after toggle-off',
+          timeout: 15_000
+        })
+        .toBe(0);
+      await expect
+        .poll(() => countOverlaysWithBg(editor, UNCOVERED_BG_RGBA), {
+          message: 'expected zero uncovered (red) overlays after toggle-off',
+          timeout: 15_000
+        })
+        .toBe(0);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('GATE: no missing-coverage notification', async () => {
-    // getCoverageData throws (surfacing colorizer_no_code_coverage_* as a warning notification)
-    // when test-result*.json with codecoverage is absent. Its absence proves coverage JSON was written.
-    const noCoverageNotification = page
-      .locator('.notification-list-item')
-      .filter({ hasText: /No (code coverage|test run) information was found/i });
-    await expect(noCoverageNotification, 'colorizer coverage gate: no missing-coverage notification').toHaveCount(0);
-  });
-
-  await test.step('assert >=1 green (covered) and >=1 red (uncovered) line highlighted', async () => {
-    await expect
-      .poll(() => countOverlaysWithBg(editor, COVERED_BG_RGBA), {
-        message: `expected >=1 covered (green ${COVERED_BG_RGBA}) overlay`,
-        timeout: 15_000
-      })
-      .toBeGreaterThan(0);
-    await expect
-      .poll(() => countOverlaysWithBg(editor, UNCOVERED_BG_RGBA), {
-        message: `expected >=1 uncovered (red ${UNCOVERED_BG_RGBA}) overlay`,
-        timeout: 15_000
-      })
-      .toBeGreaterThan(0);
-    await saveScreenshot(page, 'step.colorizer-highlighted.png');
-  });
-
-  await test.step('toggle colorizer OFF and assert all highlighting cleared', async () => {
-    const toggle = page.getByRole('button', { name: /Highlight Apex Code Coverage/ });
-    await toggle.click();
-    await expect
-      .poll(() => countOverlaysWithBg(editor, COVERED_BG_RGBA), {
-        message: 'expected zero covered (green) overlays after toggle-off',
-        timeout: 15_000
-      })
-      .toBe(0);
-    await expect
-      .poll(() => countOverlaysWithBg(editor, UNCOVERED_BG_RGBA), {
-        message: 'expected zero uncovered (red) overlays after toggle-off',
-        timeout: 15_000
-      })
-      .toBe(0);
-    await saveScreenshot(page, 'step.colorizer-cleared.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

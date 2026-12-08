@@ -24,11 +24,14 @@ export const startVideoRecording = async (
     }
   });
   return async () => {
-    // Short flows can finish before Chromium delivers the first frame to the recorder.
-    await expect
-      .poll(() => hasRecordedFrame, { message: 'Video should receive a frame before finalization', timeout: 10_000 })
-      .toBe(true);
-    await page.screencast.stop();
-    await testInfo.attach(name, { path: videoPath, contentType: 'video/webm' });
+    try {
+      // Short flows can finish before Chromium delivers the first frame to the recorder.
+      await expect
+        .poll(() => hasRecordedFrame, { message: 'Video should receive a frame before finalization', timeout: 10_000 })
+        .toBe(true);
+    } finally {
+      await page.screencast.stop();
+      await testInfo.attach(name, { path: videoPath, contentType: 'video/webm' });
+    }
   };
 };

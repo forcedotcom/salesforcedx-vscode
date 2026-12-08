@@ -33,7 +33,6 @@ import {
   executeCommandWithCommandPalette,
   verifyCommandExists,
   validateNoCriticalErrors,
-  saveScreenshot,
   ensureOutputPanelOpen,
   selectOutputChannel,
   clearOutputChannel,
@@ -51,6 +50,7 @@ import { waitForDeployProgressNotificationToAppear } from '../pages/notification
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
 import { messages } from '../../../src/messages/i18n';
 import { DEPLOY_TIMEOUT } from '../../constants';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Contributed by salesforcedx-vscode-lwc (loaded as an extra extension in the non-tracking desktop fixture). */
 const CREATE_LWC_COMMAND = 'SFDX: Create Lightning Web Component';
@@ -92,7 +92,7 @@ const createLwcBundle = async (page: Page, camelName: string): Promise<void> => 
 
 (isDesktop() ? test : test.skip.bind(test))(
   'Delete Source: deletes entire LWC bundle from project and org when launched from one bundle file',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     test.setTimeout(DEPLOY_TIMEOUT);
 
     const consoleErrors = setupConsoleMonitoring(page);
@@ -126,34 +126,36 @@ const createLwcBundle = async (page: Page, camelName: string): Promise<void> => 
       const deployingNotification = await waitForDeployProgressNotificationToAppear(page, 30_000);
       await expect(deployingNotification).not.toBeVisible({ timeout: DEPLOY_TIMEOUT });
       await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-      await saveScreenshot(page, 'bundle.after-deploy.png');
     });
 
-    await test.step('delete from one bundle file, expect whole bundle removed', async () => {
-      // The .js editor is open (launched-from file). Run delete from it.
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Salesforce Metadata');
-      await clearOutputChannel(page);
+    await recordMetadataFlow(page, testInfo, 'delete-lwc-bundle', async () => {
+      await test.step('delete from one bundle file, expect whole bundle removed', async () => {
+        // The .js editor is open (launched-from file). Run delete from it.
+        await ensureOutputPanelOpen(page);
+        await selectOutputChannel(page, 'Salesforce Metadata');
+        await clearOutputChannel(page);
 
-      await executeCommandWithCommandPalette(page, messages.delete_source_text);
+        await executeCommandWithCommandPalette(page, messages.delete_source_text);
 
-      const deleteConfirmation = page.locator('.monaco-dialog-box, .dialog-shadow').first();
-      await expect(deleteConfirmation).toBeVisible({ timeout: 10_000 });
-      await expect(deleteConfirmation).toContainText(messages.delete_source_confirmation_message);
-      await clickModalDialogButton(page, messages.confirm_delete_source_button_text);
+        const deleteConfirmation = page.locator('.monaco-dialog-box, .dialog-shadow').first();
+        await expect(deleteConfirmation).toBeVisible({ timeout: 10_000 });
+        await expect(deleteConfirmation).toContainText(messages.delete_source_confirmation_message);
+        await clickModalDialogButton(page, messages.confirm_delete_source_button_text);
 
-      await waitForOutputChannelText(page, { expectedText: 'Deleting', timeout: 30_000 });
-      await waitForOutputChannelText(page, { expectedText: 'Deleted Source', timeout: DEPLOY_TIMEOUT });
+        await waitForOutputChannelText(page, { expectedText: 'Deleting', timeout: 30_000 });
+        await waitForOutputChannelText(page, { expectedText: 'Deleted Source', timeout: DEPLOY_TIMEOUT });
 
-      // W-14707241: every bundle file must be gone from the explorer, not just the launched .js
-      for (const file of bundleFiles) {
-        await expect(async () => {
-          expect(await treeItemFor(page, file).count(), `bundle file ${file} should be removed from explorer`).toBe(0);
-        }).toPass({ timeout: 60_000 });
-      }
-      await saveScreenshot(page, 'bundle.all-files-removed.png');
+        // W-14707241: every bundle file must be gone from the explorer, not just the launched .js
+        for (const file of bundleFiles) {
+          await expect(async () => {
+            expect(await treeItemFor(page, file).count(), `bundle file ${file} should be removed from explorer`).toBe(
+              0
+            );
+          }).toPass({ timeout: 60_000 });
+        }
+      });
+
+      await validateNoCriticalErrors(test, consoleErrors, networkErrors);
     });
-
-    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   }
 );

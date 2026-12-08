@@ -28,7 +28,6 @@ import {
   createApexClass,
   executeCommandWithCommandPalette,
   verifyCommandExists,
-  saveScreenshot,
   validateNoCriticalErrors,
   ensureSecondarySideBarHidden,
   ensureOutputPanelOpen,
@@ -44,6 +43,7 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -58,7 +58,7 @@ if (isContainer) {
   });
 }
 
-test('Deploy Source Path: deploys via command palette (active editor)', async ({ page }) => {
+test('Deploy Source Path: deploys via command palette (active editor)', async ({ page }, testInfo) => {
   test.setTimeout(DEPLOY_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -78,63 +78,53 @@ test('Deploy Source Path: deploys via command palette (active editor)', async ({
     }
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'setup.after-workbench.png');
     if (createResult) {
       await upsertScratchOrgAuthFieldsToSettings(page, createResult);
-      await saveScreenshot(page, 'setup.after-auth-fields.png');
     }
 
     statusBarPage = new SourceTrackingStatusBarPage(page);
     await statusBarPage.waitForVisible(120_000);
-    await saveScreenshot(page, 'setup.after-status-bar-visible.png');
 
     // Disable deploy-on-save so test can control when deploys happen
-    // upsertSettings already takes a screenshot after setting
     await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
-    await saveScreenshot(page, 'setup.after-disable-deploy-on-save.png');
     baselineLocal = (await statusBarPage.getCounts()).local;
 
     // Wait for core commands to be available
     await verifyCommandExists(page, 'SFDX: Create Apex Class', 30_000);
-
-    await saveScreenshot(page, 'setup.complete.png');
   });
 
-  await test.step('Command palette (active editor)', async () => {
-    await createApexClass(page, className);
-    await saveScreenshot(page, 'step1.after-create-class.png');
+  await recordMetadataFlow(page, testInfo, 'deploy-from-command-palette', async () => {
+    await test.step('Command palette (active editor)', async () => {
+      await createApexClass(page, className);
 
-    // Verify local count increments by 1
-    await statusBarPage.waitForCounts({ local: baselineLocal + 1 }, 60_000);
-    await saveScreenshot(page, 'step1.after-local-count-1.png');
+      // Verify local count increments by 1
+      await statusBarPage.waitForCounts({ local: baselineLocal + 1 }, 60_000);
 
-    // Clear the metadata output channel so the "Deployed Source" wait below only matches this deploy.
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
-    await clearOutputChannel(page);
+      // Clear the metadata output channel so the "Deployed Source" wait below only matches this deploy.
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
+      await clearOutputChannel(page);
 
-    // Querying the output channel shifts focus off the class editor; the palette command runs on the
-    // active editor, so re-focus it and wait until the command is contributed for it.
-    const apexEditor = page.locator(`[data-uri*="${className}.cls"]`).first();
-    await apexEditor.waitFor({ state: 'visible', timeout: 15_000 });
-    await apexEditor.click();
-    await verifyCommandExists(page, packageNls.deploy_this_source_text, 60_000);
+      // Querying the output channel shifts focus off the class editor; the palette command runs on the
+      // active editor, so re-focus it and wait until the command is contributed for it.
+      const apexEditor = page.locator(`[data-uri*="${className}.cls"]`).first();
+      await apexEditor.waitFor({ state: 'visible', timeout: 15_000 });
+      await apexEditor.click();
+      await verifyCommandExists(page, packageNls.deploy_this_source_text, 60_000);
 
-    // Execute via command palette
-    await executeCommandWithCommandPalette(page, packageNls.deploy_this_source_text);
-    await saveScreenshot(page, 'step1.after-command-palette.png');
+      // Execute via command palette
+      await executeCommandWithCommandPalette(page, packageNls.deploy_this_source_text);
 
-    // Verify deploy progress notification appears then disappears. "Deployed Source" is only printed
-    // when the deploy was applied to the org, and a failed deploy would leave the local change pending.
-    const deployingNotification = await waitForDeployProgressNotificationToAppear(page, 30_000);
-    await saveScreenshot(page, 'step1.deploy-notification-appeared.png');
-    await expect(deployingNotification).not.toBeVisible({ timeout: DEPLOY_TIMEOUT });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
+      // Verify deploy progress notification appears then disappears. "Deployed Source" is only printed
+      // when the deploy was applied to the org, and a failed deploy would leave the local change pending.
+      const deployingNotification = await waitForDeployProgressNotificationToAppear(page, 30_000);
+      await expect(deployingNotification).not.toBeVisible({ timeout: DEPLOY_TIMEOUT });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
 
-    // Verify local count returns to the baseline
-    await statusBarPage.waitForCounts({ local: baselineLocal }, 60_000);
-    await saveScreenshot(page, 'step1.deploy-complete.png');
+      // Verify local count returns to the baseline
+      await statusBarPage.waitForCounts({ local: baselineLocal }, 60_000);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

@@ -18,6 +18,7 @@ import { parityFileInfos, parityFormats, parityResults, parityScenarios } from '
 // Known intentional differences from 9.1.13 (current behavior is what's snapshotted):
 // - JUnit escapes the testsuite hostname attribute (9.1.13 wrote it raw, producing invalid XML).
 // - TAP splits stack traces on any newline form (9.1.13 split on os.EOL only, leaving \r\n on POSIX).
+// - Plain-text reports preserve literal test names and coverage labels (9.1.13 applied Markdown and HTML escaping).
 // The "large" scenario stores size + sha256 to keep the snapshot small.
 
 const normalizeTimestamps = (content: string): string =>

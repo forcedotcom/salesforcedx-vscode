@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { allGitHubChecksSuccessful as allChecksGreen, findApprovedReviewOnHead } from '@salesforce/octokit-effect';
+import { parse } from 'yaml';
 import {
   authorStandaloneAiAutoComments,
   decideAiAutoApprove,
@@ -24,6 +25,29 @@ const base = {
   checks: [green],
   reviews: []
 };
+
+test('approval retries subscribe to Category Approve and every PR/push CI workflow', () => {
+  const directory = new URL('../.github/workflows/', import.meta.url);
+  const workflows = readdirSync(directory)
+    .filter(file => /\.ya?ml$/.test(file))
+    .map(file => parse(readFileSync(new URL(file, directory), 'utf8')));
+  const approval = workflows.find(workflow => workflow.name === 'AI Auto Approve');
+  const subscriptions = approval.on.workflow_run.workflows;
+  assert.deepEqual(approval.on.workflow_run.types, ['completed']);
+  assert.ok(subscriptions.includes('Category Approve'));
+  assert.ok(!subscriptions.includes(approval.name));
+  for (const workflow of workflows.filter(
+    workflow => Object.hasOwn(workflow.on, 'pull_request') || workflow.on.push?.['branches-ignore']?.includes('develop')
+  )) {
+    assert.ok(subscriptions.includes(workflow.name), workflow.name);
+  }
+  for (const name of subscriptions) {
+    assert.ok(
+      workflows.some(workflow => workflow.name === name),
+      name
+    );
+  }
+});
 
 test('token is exact standalone /ai-auto approve', () => {
   assert.equal(isStandaloneAiAutoApprove('/ai-auto approve'), true);
@@ -167,6 +191,7 @@ const runCli = ({
   prAuthor = 'mshanemc',
   prState = 'OPEN',
   prDraft = false,
+  associatedPullRequests = [upstreamPullRequest],
   headRepository = 'forcedotcom/salesforcedx-vscode'
 }) => {
   const directory = mkdtempSync(join(tmpdir(), 'ai-auto-approve-'));
@@ -180,7 +205,7 @@ const runCli = ({
         '--eval',
         `
       import { fileURLToPath } from 'node:url';
-      const { workflows, checkRuns, reviews, comments, membershipState, headShas, prAuthor, prState, prDraft, headRepository } =
+      const { workflows, checkRuns, reviews, comments, membershipState, headShas, prAuthor, prState, prDraft, associatedPullRequests, headRepository } =
         JSON.parse(process.env.MOCK_CHECKS);
       let pullReads = 0;
       const pull = () => ({
@@ -212,6 +237,7 @@ const runCli = ({
         const url = new URL(String(input));
         const { pathname, search } = url;
         console.log('request', method, pathname + search);
+        if (pathname.includes('/commits/') && pathname.endsWith('/pulls')) return response(url, associatedPullRequests);
         if (pathname === '/graphql') return response(url, { data: { repository: { pullRequest: pull() } } });
         if (pathname.endsWith('/actions/runs')) return pageResponse(url, workflows, 'workflow_runs');
         if (pathname.endsWith('/check-runs')) return pageResponse(url, checkRuns, 'check_runs');
@@ -284,7 +310,8 @@ const runCli = ({
             headShas,
             prAuthor,
             prState,
-            prDraft
+            prDraft,
+            associatedPullRequests
           })
         }
       }
@@ -342,7 +369,10 @@ test('CLI refuses fork PRs for comments, check completions and synchronize befor
     const output = runCli({ eventName, event, headRepository: 'someone/fork' });
     assert.deepEqual(approvals(output), []);
     assert.deepEqual(deletions(output), []);
-    assert.deepEqual(requests(output), ['POST /graphql']);
+    assert.deepEqual(
+      requests(output).filter(line => !line.includes('/commits/abc123/pulls')),
+      ['POST /graphql']
+    );
   }
 });
 
@@ -537,19 +567,82 @@ test('workflow_run: failed then same-SHA rerun green approves', () => {
   assert.equal(approvals(rerun).length, 1);
 });
 
+const categoryCompletion = {
+  action: 'completed',
+  workflow_run: {
+    name: 'Category Approve',
+    head_sha: 'abc123',
+    head_repository: { full_name: 'forcedotcom/salesforcedx-vscode' },
+    conclusion: 'success',
+    pull_requests: []
+  }
+};
+const categoryRun = { id: 2, path: '.github/workflows/categoryApprove.yml' };
+const ciRun = { id: 1, path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success' };
+
+test('Category Approve: held author request resumes on completion with no PR associations or new comment', () => {
+  const pending = runCli({ workflows: [ciRun, { ...categoryRun, status: 'in_progress', conclusion: null }] });
+  assert.match(pending, /decision: hold \(CI is not green on head\)/);
+  assert.equal(approvals(pending).length, 0);
+  assert.equal(deletions(pending).length, 0);
+
+  const completed = runCli({
+    eventName: 'workflow_run',
+    event: categoryCompletion,
+    workflows: [ciRun, { ...categoryRun, status: 'completed', conclusion: 'success' }]
+  });
+  assert.match(completed, /GET \/repos\/forcedotcom\/salesforcedx-vscode\/commits\/abc123\/pulls/);
+  assert.match(completed, /approved forcedotcom\/salesforcedx-vscode#8303 at abc123/);
+  assert.equal(approvals(completed).length, 1);
+  assert.equal(deletions(completed).length, 0);
+});
+
+test('Category Approve completion still requires all CI to be green', () => {
+  for (const check of [
+    { ...categoryRun, status: 'in_progress', conclusion: null },
+    { ...categoryRun, status: 'completed', conclusion: 'failure' },
+    { ...categoryRun, status: 'completed', conclusion: 'cancelled' },
+    { id: 3, path: '.github/workflows/other.yml', status: 'in_progress', conclusion: null },
+    { id: 3, path: '.github/workflows/other.yml', status: 'completed', conclusion: 'failure' }
+  ]) {
+    const output = runCli({ eventName: 'workflow_run', event: categoryCompletion, workflows: [ciRun, check] });
+    assert.match(output, /decision: hold \(CI is not green on head\)/);
+    assert.equal(approvals(output).length, 0);
+  }
+});
+
+test('Category Approve completion cannot approve an old head or a head that moves before POST', () => {
+  for (const headShas of [['new-sha'], ['abc123', 'new-sha']]) {
+    const output = runCli({ eventName: 'workflow_run', event: categoryCompletion, headShas });
+    assert.equal(approvals(output).length, 0);
+    assert.match(output, /decision: skip \(#8303 head (?:is not abc123|moved before approve)/);
+  }
+});
+
+test('Category Approve completion cannot create approval intent', () => {
+  for (const comments of [[], [{ id: 9, user: { login: 'other' }, body: '/ai-auto approve' }]]) {
+    const output = runCli({ eventName: 'workflow_run', event: categoryCompletion, comments });
+    assert.match(output, /decision: skip \(no author \/ai-auto approve on #8303\)/);
+    assert.equal(approvals(output).length, 0);
+  }
+});
+
 for (const eventName of ['check_suite', 'workflow_run']) {
-  test(`${eventName}: ignores fork-targeted PR associations without API calls`, () => {
+  test(`${eventName}: ignores fork-targeted commit associations before PR reads`, () => {
     const output = runCli({
       eventName,
+      associatedPullRequests: [forkTargetedPullRequest],
       event: { [eventName]: { head_sha: 'abc123', pull_requests: [forkTargetedPullRequest] } }
     });
     assert.match(output, /decision: skip \(#706 base repository is not forcedotcom\/salesforcedx-vscode\)/);
-    assert.deepEqual(requests(output), []);
+    assert.equal(requests(output).length, 1);
+    assert.match(requests(output)[0], /^GET \/repos\/forcedotcom\/salesforcedx-vscode\/commits\/abc123\/pulls/);
   });
 
   test(`${eventName}: skips fork-targeted associations and approves a same-repository PR`, () => {
     const output = runCli({
       eventName,
+      associatedPullRequests: [forkTargetedPullRequest, upstreamPullRequest],
       event: { [eventName]: { head_sha: 'abc123', pull_requests: [forkTargetedPullRequest, upstreamPullRequest] } }
     });
     assert.match(output, /decision: skip \(#706 base repository is not forcedotcom\/salesforcedx-vscode\)/);

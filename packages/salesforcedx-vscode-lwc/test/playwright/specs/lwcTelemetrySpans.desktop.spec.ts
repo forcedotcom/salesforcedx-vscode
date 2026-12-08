@@ -13,6 +13,7 @@ import {
   executeCommandById,
   executeCommandWithCommandPalette,
   readAllSpanRows,
+  recordTestSteps,
   reloadWindow,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -47,7 +48,10 @@ const continueDebuggingUntilDone = async (page: Page): Promise<void> => {
   }).toPass({ timeout: 3 * 60 * 1000 });
 };
 
-test('LWC run, debug, missing workspace, and deactivation emit Effect spans', async ({ page, workspaceDir }) => {
+test('LWC run, debug, missing workspace, and deactivation emit Effect spans', async ({
+  page,
+  workspaceDir
+}, testInfo) => {
   test.setTimeout(10 * 60 * 1000);
   const sessionStarted = nowNanos();
   const readSessionSpans = spansSince(sessionStarted);
@@ -66,55 +70,57 @@ test('LWC run, debug, missing workspace, and deactivation emit Effect spans', as
     await openLwcFile(page, 'lwcTelemetry.test.js');
   });
 
-  await test.step('run emits lwc_test_run_action with telemetry attributes', async () => {
-    await executeCommandWithCommandPalette(page, 'SFDX: Run Current Lightning Web Component Test File');
-    const rows = await waitForSpanRows(
-      readSessionSpans,
-      spans => spans.some(span => span.name === 'lwc_test_run_action' && hasTelemetryAttributes(span)),
-      'lwc_test_run_action span with workspaceType and executionTime'
-    );
-    expect(rows.some(span => span.name === 'lwc_test_run_action' && hasTelemetryAttributes(span))).toBe(true);
-  });
+  await recordTestSteps(page, testInfo, 'verify-telemetry-spans', async () => {
+    await test.step('run emits lwc_test_run_action with telemetry attributes', async () => {
+      await executeCommandWithCommandPalette(page, 'SFDX: Run Current Lightning Web Component Test File');
+      const rows = await waitForSpanRows(
+        readSessionSpans,
+        spans => spans.some(span => span.name === 'lwc_test_run_action' && hasTelemetryAttributes(span)),
+        'lwc_test_run_action span with workspaceType and executionTime'
+      );
+      expect(rows.some(span => span.name === 'lwc_test_run_action' && hasTelemetryAttributes(span))).toBe(true);
+    });
 
-  await test.step('debug emits lwc_test_debug_action with telemetry attributes', async () => {
-    await executeCommandWithCommandPalette(page, 'SFDX: Debug Current Lightning Web Component Test File');
-    await continueDebuggingUntilDone(page);
-    const rows = await waitForSpanRows(
-      readSessionSpans,
-      spans => spans.some(span => span.name === 'lwc_test_debug_action' && hasTelemetryAttributes(span)),
-      'lwc_test_debug_action span with workspaceType and executionTime'
-    );
-    expect(rows.some(span => span.name === 'lwc_test_debug_action' && hasTelemetryAttributes(span))).toBe(true);
-  });
+    await test.step('debug emits lwc_test_debug_action with telemetry attributes', async () => {
+      await executeCommandWithCommandPalette(page, 'SFDX: Debug Current Lightning Web Component Test File');
+      await continueDebuggingUntilDone(page);
+      const rows = await waitForSpanRows(
+        readSessionSpans,
+        spans => spans.some(span => span.name === 'lwc_test_debug_action' && hasTelemetryAttributes(span)),
+        'lwc_test_debug_action span with workspaceType and executionTime'
+      );
+      expect(rows.some(span => span.name === 'lwc_test_debug_action' && hasTelemetryAttributes(span))).toBe(true);
+    });
 
-  await test.step('test URI outside the workspace emits the missing-workspace exception span', async () => {
-    await executeCommandById(page, 'sf.lightning.lwc.test.file.run', {
-      commandArgs: {
-        testExecutionInfo: {
-          kind: 'testFile',
-          testUri: {
-            fsPath: path.resolve(workspaceDir, '..', 'outside', 'lwc', 'example', '__tests__', 'example.test.js')
+    await test.step('test URI outside the workspace emits the missing-workspace exception span', async () => {
+      await executeCommandById(page, 'sf.lightning.lwc.test.file.run', {
+        commandArgs: {
+          testExecutionInfo: {
+            kind: 'testFile',
+            testUri: {
+              fsPath: path.resolve(workspaceDir, '..', 'outside', 'lwc', 'example', '__tests__', 'example.test.js')
+            }
           }
         }
-      }
+      });
+      const rows = await waitForSpanRows(
+        readSessionSpans,
+        spans => spans.some(isMissingWorkspaceSpan),
+        'missing-workspace exception span with name and message'
+      );
+      expect(rows.some(isMissingWorkspaceSpan)).toBe(true);
     });
-    const rows = await waitForSpanRows(
-      readSessionSpans,
-      spans => spans.some(isMissingWorkspaceSpan),
-      'missing-workspace exception span with name and message'
-    );
-    expect(rows.some(isMissingWorkspaceSpan)).toBe(true);
-  });
 
-  await test.step('reload emits extensionDeactivated', async () => {
-    await reloadWindow(page);
-    const rows = await waitForSpanRows(
-      readSessionSpans,
-      spans => spans.some(span => span.name === 'extensionDeactivated'),
-      'extensionDeactivated span'
-    );
-    expect(rows.some(span => span.name === 'extensionDeactivated')).toBe(true);
-  });
+    await test.step('reload emits extensionDeactivated', async () => {
+      await reloadWindow(page);
+      const rows = await waitForSpanRows(
+        readSessionSpans,
+        spans => spans.some(span => span.name === 'extensionDeactivated'),
+        'extensionDeactivated span'
+      );
+      expect(rows.some(span => span.name === 'extensionDeactivated')).toBe(true);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

@@ -11,12 +11,7 @@ import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import {
-  type AsyncTestArrayConfiguration,
-  type AsyncTestConfiguration,
-  type SyncTestConfiguration,
-  type TestItem
-} from '../tests/apiTypes.js';
+import { type AsyncTestArrayConfiguration, type AsyncTestConfiguration, type TestItem } from '../tests/apiTypes.js';
 import { queryNamespaces } from './namespaces.js';
 import { ApexOperationError } from './schema/errors.js';
 import { ApexClassId } from './schema/salesforceId.js';
@@ -99,11 +94,13 @@ const buildTestPayload = Effect.fn('Apex.buildTestPayload')(function* (
 /** Builds a synchronous runner payload without executing tests. */
 export const buildSyncPayload = Effect.fn('Apex.buildSyncPayload')(
   function* (connection: Connection, options: BuildSyncPayloadOptions) {
-    yield* Schema.decodeUnknownEffect(BuildSyncPayloadOptionsSchema)(options);
-    const { testLevel, tests, classNames, category, skipCodeCoverage = false } = options;
-    if (!tests && !classNames && category) {
-      return { testLevel, category: category.split(','), skipCodeCoverage } satisfies SyncTestConfiguration;
-    }
+    const {
+      testLevel,
+      tests,
+      classNames,
+      category,
+      skipCodeCoverage = false
+    } = yield* Schema.decodeUnknownEffect(BuildSyncPayloadOptionsSchema)(options);
     const payload = tests
       ? yield* buildTestPayload(connection, tests, skipCodeCoverage)
       : classNames && category
@@ -115,11 +112,7 @@ export const buildSyncPayload = Effect.fn('Apex.buildSyncPayload')(
               skipCodeCoverage
             }
           : { testLevel, ...(category && { category: category.split(',') }), skipCodeCoverage };
-    return yield* Schema.decodeUnknownEffect(SyncTestConfigurationSchema)(payload).pipe(
-      Effect.catchTag('SchemaError', cause =>
-        Effect.fail(new ApexOperationError({ operation: 'buildSyncPayload', message: cause.message }))
-      )
-    );
+    return yield* Schema.decodeUnknownEffect(SyncTestConfigurationSchema)(payload);
   },
   Effect.catchTag('SchemaError', cause =>
     Effect.fail(new ApexOperationError({ operation: 'buildSyncPayload', message: cause.message }))

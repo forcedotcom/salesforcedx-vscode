@@ -12,7 +12,7 @@ The package `exports` map exposes only the legacy root API, the `/v2` API, and t
 
 The V1 root declaration source is generated on demand from the frozen V3 compatibility surface. V2 declarations are maintained under `v2/`:
 
-1. `scripts/generateEntry.mts` reads `salesforcedx-vscode-services-v3-compat/out/externalServices.d.cts`, rewrites Effect imports to the `effect-v3` alias, and generates `src/index.ts` plus `src/externalServices.d.ts`.
+1. `scripts/generateEntry.mts` reads `salesforcedx-vscode-services-v3-compat/out/externalServicesBundle.d.cts`, rewrites Effect imports to the `effect-v3` alias, and generates `src/index.ts` plus `src/externalServices.d.ts`. The bundle has a separate path from TypeScript's unbundled declaration.
 2. `scripts/syncDeps.mts` updates only the package version from the services extension. The frozen V3 dependency set is intentionally not copied from the V4 provider.
 3. TypeScript compiles the root V3 declarations and the separate `v2/` V4 declarations into `out/`.
 

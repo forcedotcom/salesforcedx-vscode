@@ -8,9 +8,16 @@ import type { SinonStub } from 'sinon';
 import { AuthInfo, Connection } from '@salesforce/core';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import * as Effect from 'effect/Effect';
-import { fail } from 'node:assert';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 import { TestService } from '../../src';
-import { getApexClassIds as getApexClassIdsOperation } from '../../src/effect/testSuites';
+import { ApexTestSuiteId } from '../../src/effect/schema/salesforceId';
+import {
+  buildSuite,
+  getApexClassIds as getApexClassIdsOperation,
+  getTestsInSuite,
+  retrieveSuiteId
+} from '../../src/effect/testSuites';
 
 let mockConnection: Connection;
 let toolingCreateStub: SinonStub;
@@ -99,32 +106,13 @@ describe('Apex Test Suites', () => {
     await expect(getApexClassIds(mockConnection, ['MissingTest'])).rejects.toThrow('MissingTest');
   });
 
-  it('should throw an error if suitename or suite id was not provided', async () => {
-    try {
-      const testService = new TestService(mockConnection);
-      await testService.getTestsInSuite(undefined, undefined);
-      fail();
-    } catch (e) {
-      expect(e.message).toBe('Must provide a suite name or suite id to retrieve test classes in suite');
-      expect(toolingQueryStub.notCalled).toBe(true);
-    }
-  });
+  it('should retrieve the suite id by name', async () => {
+    toolingQueryStub.resolves({ done: true, totalSize: 1, records: [{ Id: '05F000000000001' }] });
 
-  it('should retrieve associated suite id if suitename is provided and return tests in suite', async () => {
-    toolingQueryStub
-      .onFirstCall()
-      .resolves({ done: true, totalSize: 1, records: [{ Id: '05F000000000001' }] })
-      .onSecondCall()
-      .resolves({ done: true, totalSize: 1, records: [{ ApexClassId: '01p000000000005' }] });
-
-    const testService = new TestService(mockConnection);
-    const tests = await testService.getTestsInSuite('testSuite');
-
-    expect(tests).toEqual([{ ApexClassId: '01p000000000005' }]);
-    expect(toolingQueryStub.calledTwice).toBe(true);
-    expect(toolingQueryStub.args[1]).toContain(
-      "SELECT ApexClassId FROM TestSuiteMembership WHERE ApexTestSuiteId = '05F000000000001'"
+    expect(await Effect.runPromise(retrieveSuiteId(mockConnection, 'testSuite'))).toEqual(
+      Option.some('05F000000000001')
     );
+    expect(toolingQueryStub.firstCall.args[0]).toContain("WHERE TestSuiteName = 'testSuite'");
   });
 
   it('should return tests from suite when suite id is provided', async () => {
@@ -132,18 +120,14 @@ describe('Apex Test Suites', () => {
       .onFirstCall()
       .resolves({ done: true, totalSize: 1, records: [{ ApexClassId: '01p000000000005' }] });
 
-    const testService = new TestService(mockConnection);
-    const tests = await testService.getTestsInSuite(undefined, '05F000000000001');
+    const suiteId = Schema.decodeUnknownSync(ApexTestSuiteId)('05F000000000001');
+    const tests = await Effect.runPromise(getTestsInSuite(mockConnection, suiteId));
 
     expect(tests).toEqual([{ ApexClassId: '01p000000000005' }]);
     expect(toolingQueryStub.calledOnce).toBe(true);
-  });
-
-  it('should reject an id that is not an ApexTestSuite id', async () => {
-    const testService = new TestService(mockConnection);
-
-    await expect(testService.getTestsInSuite(undefined, '01p000000000005')).rejects.toThrow('Invalid suite id');
-    expect(toolingQueryStub.notCalled).toBe(true);
+    expect(toolingQueryStub.firstCall.args[0]).toContain(
+      "SELECT ApexClassId FROM TestSuiteMembership WHERE ApexTestSuiteId = '05F000000000001'"
+    );
   });
 
   it('should retrieve all suites associated with a given username', async () => {
@@ -177,8 +161,7 @@ describe('Apex Test Suites', () => {
         .resolves({ done: true, totalSize: 1, records: [{ Id: '01p000000000006' }] });
       toolingCreateStub.resolves({ success: true, errors: [], id: '05F000000000001' });
 
-      const testService = new TestService(mockConnection);
-      await testService.buildSuite('testSuite', ['testClassOne', 'testClassTwo']);
+      await Effect.runPromise(buildSuite(mockConnection, 'testSuite', ['testClassOne', 'testClassTwo']));
 
       expect(toolingQueryStub.callCount).toBe(4);
       expect(toolingCreateStub.calledThrice).toBe(true);
@@ -200,8 +183,7 @@ describe('Apex Test Suites', () => {
         .resolves({ done: true, totalSize: 1, records: [{ Id: '01p000000000006' }] });
       toolingCreateStub.resolves({ success: true, errors: [], id: '05F000000000001' });
 
-      const testService = new TestService(mockConnection);
-      await testService.buildSuite('oldSuite', ['testClassOne', 'testClassTwo']);
+      await Effect.runPromise(buildSuite(mockConnection, 'oldSuite', ['testClassOne', 'testClassTwo']));
 
       expect(toolingQueryStub.callCount).toBe(4);
       expect(toolingCreateStub.calledTwice).toBe(true);
@@ -228,8 +210,7 @@ describe('Apex Test Suites', () => {
       toolingCreateStub.resolves({ success: true, errors: [], id: '05F000000000001' });
       const consoleSpy = $$.SANDBOX.spy(console, 'log');
 
-      const testService = new TestService(mockConnection);
-      await testService.buildSuite('oldSuite', ['testClassOne', 'testClassTwo']);
+      await Effect.runPromise(buildSuite(mockConnection, 'oldSuite', ['testClassOne', 'testClassTwo']));
 
       expect(toolingQueryStub.callCount).toBe(4);
       expect(toolingCreateStub.notCalled).toBe(true);
@@ -253,8 +234,7 @@ describe('Apex Test Suites', () => {
       toolingCreateStub.resolves({ success: true, errors: [], id: '05F000000000001' });
       const consoleSpy = $$.SANDBOX.spy(console, 'log');
 
-      const testService = new TestService(mockConnection);
-      await testService.buildSuite('oldSuite', ['testClassOne', 'testClassTwo']);
+      await Effect.runPromise(buildSuite(mockConnection, 'oldSuite', ['testClassOne', 'testClassTwo']));
 
       expect(toolingCreateStub.calledTwice).toBe(true);
       expect(consoleSpy.notCalled).toBe(true);
@@ -349,32 +329,27 @@ describe('Apex Test Suites', () => {
 
     describe('buildSyncPayload', () => {
       it('should include category in sync payload when category is provided', async () => {
-        const result = await testService.buildSyncPayload('RunLocalTests', undefined, undefined, 'Flow');
+        const result = await testService.buildSyncPayload('RunSpecifiedTests', undefined, undefined, 'Flow');
 
         expect(result).toEqual({
-          testLevel: 'RunLocalTests',
+          testLevel: 'RunSpecifiedTests',
           category: ['Flow'],
           skipCodeCoverage: false
         });
       });
 
       it('should handle multiple categories in sync payload', async () => {
-        const result = await testService.buildSyncPayload('RunLocalTests', undefined, undefined, 'Flow,Apex');
+        const result = await testService.buildSyncPayload('RunSpecifiedTests', undefined, undefined, 'Flow,Apex');
 
         expect(result).toEqual({
-          testLevel: 'RunLocalTests',
+          testLevel: 'RunSpecifiedTests',
           category: ['Flow', 'Apex'],
           skipCodeCoverage: false
         });
       });
 
       it('should not include category in sync payload when category is not provided', async () => {
-        const result = await testService.buildSyncPayload(
-          'RunLocalTests',
-          'TestClass.method1', // Provide tests to avoid validation error
-          undefined,
-          undefined
-        );
+        const result = await testService.buildSyncPayload('RunSpecifiedTests', 'TestClass.method1');
 
         expect(result).not.toHaveProperty('category');
         expect(result.testLevel).toBe('RunSpecifiedTests');

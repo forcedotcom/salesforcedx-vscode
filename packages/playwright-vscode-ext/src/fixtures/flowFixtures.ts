@@ -6,7 +6,7 @@
  */
 
 import { test as base } from '@playwright/test';
-import { startVideoRecording } from '../shared/videoUtils';
+import { recordTestSteps } from '../shared/recordTestSteps';
 import { waitForExtensionsActivated } from '../utils/workflows';
 
 /** Records only the callback; callers finish setup first and keep cleanup outside it. */
@@ -17,16 +17,7 @@ export const flowTest = base.extend<{
     await use(async (flowLabel, flow) => {
       // Activation opens the first-run walkthrough; finish it before recording or typing into the tree.
       await waitForExtensionsActivated(page);
-      const videoName = [testInfo.project.name, ...testInfo.titlePath, flowLabel, `retry-${testInfo.retry}`]
-        .join('-')
-        .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-        .replaceAll(/^-+|-+$/g, '');
-      const stopRecording = await startVideoRecording(page, testInfo, videoName);
-      try {
-        await flow();
-      } finally {
-        await stopRecording();
-      }
+      await recordTestSteps(page, testInfo, flowLabel, flow);
     });
   }
 });

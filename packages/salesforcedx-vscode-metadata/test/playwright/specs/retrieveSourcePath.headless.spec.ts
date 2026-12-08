@@ -31,7 +31,6 @@ import {
   executeExplorerContextMenuCommand,
   executeCommandWithCommandPalette,
   validateNoCriticalErrors,
-  saveScreenshot,
   ensureOutputPanelOpen,
   selectOutputChannel,
   clearOutputChannel,
@@ -45,6 +44,7 @@ import { DEPLOY_TIMEOUT, RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -59,7 +59,7 @@ if (isContainer) {
   });
 }
 
-test('Retrieve Source Path: retrieves file via explorer context menu', async ({ page }) => {
+test('Retrieve Source Path: retrieves file via explorer context menu', async ({ page }, testInfo) => {
   test.setTimeout(RETRIEVE_TIMEOUT);
 
   const consoleErrors = setupConsoleMonitoring(page);
@@ -95,13 +95,11 @@ test('Retrieve Source Path: retrieves file via explorer context menu', async ({ 
       await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
     }
     initialLocalCount = (await statusBarPage.getCounts()).local;
-    await saveScreenshot(page, 'retrieveSourcePath.01-ready.png');
   });
 
   await test.step('create apex class', async () => {
     await createApexClass(page, className);
     await statusBarPage.waitForCounts({ local: initialLocalCount + 1 }, 60_000);
-    await saveScreenshot(page, 'retrieveSourcePath.02-class-created.png');
   });
 
   await test.step('deploy class to org so it exists to retrieve', async () => {
@@ -113,7 +111,6 @@ test('Retrieve Source Path: retrieves file via explorer context menu', async ({ 
     // toast is racy on a fast deploy, so completion is asserted via output alone.
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
     await statusBarPage.waitForCounts({ local: initialLocalCount }, 60_000);
-    await saveScreenshot(page, 'retrieveSourcePath.03-deployed.png');
   });
 
   await test.step('edit class to create a local change', async () => {
@@ -121,26 +118,25 @@ test('Retrieve Source Path: retrieves file via explorer context menu', async ({ 
     await openFileByName(page, `${className}.cls`);
     await editOpenFile(page, 'Remote change simulation');
     await statusBarPage.waitForCounts({ local: initialLocalCount + 1 }, 60_000);
-    await saveScreenshot(page, 'retrieveSourcePath.04-edited.png');
   });
 
-  await test.step('retrieve file via explorer context menu', async () => {
-    await clearMetadataOutput();
+  await recordMetadataFlow(page, testInfo, 'retrieve-source', async () => {
+    await test.step('retrieve file via explorer context menu', async () => {
+      await clearMetadataOutput();
 
-    // Right-click the apex class file in explorer and select retrieve
-    const classFilePattern = new RegExp(`${className}\\.cls$`, 'i');
-    await executeExplorerContextMenuCommand(page, classFilePattern, packageNls.retrieve_this_source_text);
-    await saveScreenshot(page, 'retrieveSourcePath.05-after-context-menu.png');
+      // Right-click the apex class file in explorer and select retrieve
+      const classFilePattern = new RegExp(`${className}\\.cls$`, 'i');
+      await executeExplorerContextMenuCommand(page, classFilePattern, packageNls.retrieve_this_source_text);
 
-    // Retrieve operations may not show progress notifications consistently across platforms, so
-    // completion is asserted via the output channel.
-    await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
+      // Retrieve operations may not show progress notifications consistently across platforms, so
+      // completion is asserted via the output channel.
+      await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
 
-    // The org's copy overwrote the local edit, so the class is no longer a local change.
-    await statusBarPage.waitForCounts({ local: initialLocalCount }, 60_000);
-    await saveScreenshot(page, 'retrieveSourcePath.06-retrieved.png');
+      // The org's copy overwrote the local edit, so the class is no longer a local change.
+      await statusBarPage.waitForCounts({ local: initialLocalCount }, 60_000);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

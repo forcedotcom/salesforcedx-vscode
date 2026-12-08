@@ -72,7 +72,7 @@
       "dependencies": [
         "../vscode-services-effect-v3:compile"
       ],
-      "command": "node scripts/prepareLegacyDeclarations.mjs && tsc --pretty && dts-bundle-generator --project tsconfig.json --export-referenced-types false --out-file out/externalServices.d.cts src/externalServices.cts",
+      "command": "node scripts/prepareLegacyDeclarations.mjs && tsc --pretty && dts-bundle-generator --project tsconfig.json --export-referenced-types false --out-file out/externalServicesBundle.d.cts src/externalServices.cts",
       "files": [
         "src/**/*.{ts,cts}",
         "scripts/*.mjs",

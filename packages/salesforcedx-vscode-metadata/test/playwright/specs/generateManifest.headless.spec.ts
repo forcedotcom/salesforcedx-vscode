@@ -27,7 +27,6 @@ import {
   executeExplorerContextMenuCommand,
   focusOnFilesExplorer,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   upsertScratchOrgAuthFieldsToSettings,
@@ -40,6 +39,7 @@ import packageNls from '../../../package.nls.json';
 import { messages } from '../../../src/messages/i18n';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerFiles } from '../utils/containerCleanup';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: the throwaway class's files and the generated manifests, removed after the test (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup. The class is
@@ -55,7 +55,7 @@ if (isContainer) {
   });
 }
 
-test('Generate Manifest: generates via context menu entry points', async ({ page }) => {
+test('Generate Manifest: generates via context menu entry points', async ({ page }, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -78,85 +78,71 @@ test('Generate Manifest: generates via context menu entry points', async ({ page
     }
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'setup.after-workbench.png');
     if (createResult) {
       await upsertScratchOrgAuthFieldsToSettings(page, createResult);
-      await saveScreenshot(page, 'setup.after-auth-fields.png');
     }
 
     const statusBarPage = new SourceTrackingStatusBarPage(page);
     await statusBarPage.waitForVisible(120_000);
-    await saveScreenshot(page, 'setup.after-status-bar-visible.png');
   });
 
-  await test.step('1. Editor context menu', async () => {
-    // Create apex class (opens editor automatically)
-    await createApexClass(page, className);
-    await saveScreenshot(page, 'step1.after-create-class.png');
+  await recordMetadataFlow(page, testInfo, 'generate-manifest', async () => {
+    await test.step('1. Editor context menu', async () => {
+      // Create apex class (opens editor automatically)
+      await createApexClass(page, className);
 
-    // The editor context keys settle a beat after the file opens; wait until the command is contributed
-    // for it so the context menu below includes it.
-    await verifyCommandExists(page, packageNls.project_generate_manifest_text, 60_000);
+      // The editor context keys settle a beat after the file opens; wait until the command is contributed
+      // for it so the context menu below includes it.
+      await verifyCommandExists(page, packageNls.project_generate_manifest_text, 60_000);
 
-    // Right-click in the editor → "SFDX: Generate Manifest File"
-    await executeEditorContextMenuCommand(page, packageNls.project_generate_manifest_text, `${className}.cls`);
-    await saveScreenshot(page, 'step1.after-context-menu.png');
+      // Right-click in the editor → "SFDX: Generate Manifest File"
+      await executeEditorContextMenuCommand(page, packageNls.project_generate_manifest_text, `${className}.cls`);
 
-    // Wait for input prompt
-    const quickInput = activeQuickInputWidget(page);
-    await quickInput.waitFor({ state: 'attached', timeout: 10_000 });
-    await quickInput.getByText(messages.manifest_input_save_prompt).waitFor({ state: 'attached', timeout: 10_000 });
-    await saveScreenshot(page, 'step1.manifest-prompt-visible.png');
+      // Wait for input prompt
+      const quickInput = activeQuickInputWidget(page);
+      await quickInput.waitFor({ state: 'attached', timeout: 10_000 });
+      await quickInput.getByText(messages.manifest_input_save_prompt).waitFor({ state: 'attached', timeout: 10_000 });
 
-    // Replace the pre-selected default "package.xml" (the .xml extension is added automatically).
-    await page.keyboard.type(editorManifestBase);
-    await page.keyboard.press('Enter');
-    await saveScreenshot(page, 'step1.after-accept-filename.png');
+      // Replace the pre-selected default "package.xml" (the .xml extension is added automatically).
+      await page.keyboard.type(editorManifestBase);
+      await page.keyboard.press('Enter');
 
-    // Wait for manifest file to be created and opened
-    const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${editorManifestBase}.xml"]`).first();
-    await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
-    await saveScreenshot(page, 'step1.manifest-opened.png');
+      // Wait for manifest file to be created and opened
+      const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${editorManifestBase}.xml"]`).first();
+      await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
 
-    // Assert manifest file exists in explorer - focus explorer first, then look for file
-    await focusOnFilesExplorer(page);
-    const manifestFile = page.getByRole('treeitem', { name: new RegExp(`${editorManifestBase}\\.xml`, 'i') });
-    await expect(manifestFile).toBeVisible({ timeout: 10_000 });
-    await saveScreenshot(page, 'step1.manifest-in-explorer.png');
+      // Assert manifest file exists in explorer - focus explorer first, then look for file
+      await focusOnFilesExplorer(page);
+      const manifestFile = page.getByRole('treeitem', { name: new RegExp(`${editorManifestBase}\\.xml`, 'i') });
+      await expect(manifestFile).toBeVisible({ timeout: 10_000 });
 
-    // Close editors to prepare for next step
-    await closeAllEditors(page);
-    await saveScreenshot(page, 'step1.after-close-editors.png');
+      // Close editors to prepare for next step
+      await closeAllEditors(page);
+    });
+
+    await test.step('2. Explorer context menu (folder)', async () => {
+      // Right-click classes folder in explorer → "SFDX: Generate Manifest File"
+      await executeExplorerContextMenuCommand(page, /classes/i, packageNls.project_generate_manifest_text);
+
+      // Wait for input prompt
+      const quickInput = activeQuickInputWidget(page);
+      await quickInput.waitFor({ state: 'attached', timeout: 10_000 });
+      await quickInput.getByText(messages.manifest_input_save_prompt).waitFor({ state: 'attached', timeout: 10_000 });
+
+      // Type a different filename to avoid overwrite prompt
+      await page.keyboard.type(folderManifestBase);
+      await page.keyboard.press('Enter');
+
+      // Wait for manifest file to be created and opened
+      const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${folderManifestBase}.xml"]`).first();
+      await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
+
+      // Assert manifest file exists in explorer - focus explorer first, then look for file
+      await focusOnFilesExplorer(page);
+      const manifestFile = page.getByRole('treeitem', { name: new RegExp(`${folderManifestBase}\\.xml`, 'i') });
+      await expect(manifestFile).toBeVisible({ timeout: 10_000 });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('2. Explorer context menu (folder)', async () => {
-    // Right-click classes folder in explorer → "SFDX: Generate Manifest File"
-    await executeExplorerContextMenuCommand(page, /classes/i, packageNls.project_generate_manifest_text);
-    await saveScreenshot(page, 'step2.after-context-menu.png');
-
-    // Wait for input prompt
-    const quickInput = activeQuickInputWidget(page);
-    await quickInput.waitFor({ state: 'attached', timeout: 10_000 });
-    await quickInput.getByText(messages.manifest_input_save_prompt).waitFor({ state: 'attached', timeout: 10_000 });
-    await saveScreenshot(page, 'step2.manifest-prompt-visible.png');
-
-    // Type a different filename to avoid overwrite prompt
-    await page.keyboard.type(folderManifestBase);
-    await saveScreenshot(page, 'step2.after-type-filename.png');
-    await page.keyboard.press('Enter');
-    await saveScreenshot(page, 'step2.after-accept-filename.png');
-
-    // Wait for manifest file to be created and opened
-    const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${folderManifestBase}.xml"]`).first();
-    await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
-    await saveScreenshot(page, 'step2.manifest-opened.png');
-
-    // Assert manifest file exists in explorer - focus explorer first, then look for file
-    await focusOnFilesExplorer(page);
-    const manifestFile = page.getByRole('treeitem', { name: new RegExp(`${folderManifestBase}\\.xml`, 'i') });
-    await expect(manifestFile).toBeVisible({ timeout: 10_000 });
-    await saveScreenshot(page, 'step2.manifest-in-explorer.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });
