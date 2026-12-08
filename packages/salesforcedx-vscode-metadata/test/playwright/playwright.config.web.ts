@@ -11,6 +11,7 @@ const base = createWebConfig({ testDir: './specs' });
 
 export default defineConfig({
   ...base,
+  use: { ...base.use, video: 'off' },
   projects: [
     { name: 'parallel', testDir: './specs', use: { ...devices['Desktop Chrome'] } },
     {

@@ -30,14 +30,14 @@ import {
   outputChannelContains,
   validateNoCriticalErrors,
   ensureSecondarySideBarHidden,
-  resetContainerWorkbench,
-  saveScreenshot
+  resetContainerWorkbench
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { messages } from '../../../src/messages/i18n';
 import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 if (isContainer) {
   test.beforeEach(async ({ page }) => {
@@ -45,7 +45,9 @@ if (isContainer) {
   });
 }
 
-test('View Changes Commands: each view changes command shows correct sections in output', async ({ page }) => {
+test('View Changes Commands: each view changes command shows correct sections in output', async ({
+  page
+}, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
   test.setTimeout(DEPLOY_TIMEOUT);
@@ -74,59 +76,57 @@ test('View Changes Commands: each view changes command shows correct sections in
     // run the View Changes commands.
     const statusBar = new SourceTrackingStatusBarPage(page);
     await statusBar.waitForVisible(120_000);
-    await saveScreenshot(page, 'viewChangesCommands.01-ready.png');
   });
 
-  await test.step('View All Changes shows source tracking details', async () => {
-    await clearMetadataOutput();
-    await executeCommandWithCommandPalette(page, packageNls.view_all_changes_text);
+  await recordMetadataFlow(page, testInfo, 'view-source-changes', async () => {
+    await test.step('View All Changes shows source tracking details', async () => {
+      await clearMetadataOutput();
+      await executeCommandWithCommandPalette(page, packageNls.view_all_changes_text);
 
-    // Wait for the output to appear - check for the title
-    await waitForOutputChannelText(page, { expectedText: messages.source_tracking_title_all_changes });
+      // Wait for the output to appear - check for the title
+      await waitForOutputChannelText(page, { expectedText: messages.source_tracking_title_all_changes });
 
-    // Verify both remote and local sections are present
-    await waitForOutputChannelText(page, { expectedText: messages.source_tracking_section_remote_changes });
-    await waitForOutputChannelText(page, { expectedText: messages.source_tracking_section_local_changes });
-    await saveScreenshot(page, 'viewChangesCommands.02-all-changes.png');
+      // Verify both remote and local sections are present
+      await waitForOutputChannelText(page, { expectedText: messages.source_tracking_section_remote_changes });
+      await waitForOutputChannelText(page, { expectedText: messages.source_tracking_section_local_changes });
+    });
+
+    await test.step('View Local Changes shows local section title', async () => {
+      await clearMetadataOutput();
+      await executeCommandWithCommandPalette(page, packageNls.view_local_changes_text);
+
+      // Wait for the local changes title to appear in output
+      await waitForOutputChannelText(page, { expectedText: messages.source_tracking_title_local_changes });
+
+      // Verify local section header is present (section is "Local Changes (X):")
+      await waitForOutputChannelText(page, { expectedText: `${messages.source_tracking_section_local_changes} (` });
+
+      // Verify remote section is NOT present
+      const hasRemote = await outputChannelContains(page, `${messages.source_tracking_section_remote_changes} (`);
+      expect(
+        hasRemote,
+        `View Local Changes should NOT show "${messages.source_tracking_section_remote_changes}" section`
+      ).toBe(false);
+    });
+
+    await test.step('View Remote Changes shows remote section title', async () => {
+      await clearMetadataOutput();
+      await executeCommandWithCommandPalette(page, packageNls.view_remote_changes_text);
+
+      // Wait for the remote changes title to appear in output
+      await waitForOutputChannelText(page, { expectedText: messages.source_tracking_title_remote_changes });
+
+      // Verify remote section header is present (section is "Remote Changes (X):")
+      await waitForOutputChannelText(page, { expectedText: `${messages.source_tracking_section_remote_changes} (` });
+
+      // Verify local section is NOT present
+      const hasLocal = await outputChannelContains(page, `${messages.source_tracking_section_local_changes} (`);
+      expect(
+        hasLocal,
+        `View Remote Changes should NOT show "${messages.source_tracking_section_local_changes}" section`
+      ).toBe(false);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('View Local Changes shows local section title', async () => {
-    await clearMetadataOutput();
-    await executeCommandWithCommandPalette(page, packageNls.view_local_changes_text);
-
-    // Wait for the local changes title to appear in output
-    await waitForOutputChannelText(page, { expectedText: messages.source_tracking_title_local_changes });
-
-    // Verify local section header is present (section is "Local Changes (X):")
-    await waitForOutputChannelText(page, { expectedText: `${messages.source_tracking_section_local_changes} (` });
-
-    // Verify remote section is NOT present
-    const hasRemote = await outputChannelContains(page, `${messages.source_tracking_section_remote_changes} (`);
-    expect(
-      hasRemote,
-      `View Local Changes should NOT show "${messages.source_tracking_section_remote_changes}" section`
-    ).toBe(false);
-    await saveScreenshot(page, 'viewChangesCommands.03-local-changes.png');
-  });
-
-  await test.step('View Remote Changes shows remote section title', async () => {
-    await clearMetadataOutput();
-    await executeCommandWithCommandPalette(page, packageNls.view_remote_changes_text);
-
-    // Wait for the remote changes title to appear in output
-    await waitForOutputChannelText(page, { expectedText: messages.source_tracking_title_remote_changes });
-
-    // Verify remote section header is present (section is "Remote Changes (X):")
-    await waitForOutputChannelText(page, { expectedText: `${messages.source_tracking_section_remote_changes} (` });
-
-    // Verify local section is NOT present
-    const hasLocal = await outputChannelContains(page, `${messages.source_tracking_section_local_changes} (`);
-    expect(
-      hasLocal,
-      `View Remote Changes should NOT show "${messages.source_tracking_section_local_changes}" section`
-    ).toBe(false);
-    await saveScreenshot(page, 'viewChangesCommands.04-remote-changes.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

@@ -14,11 +14,11 @@ export const recordTestSteps = async (
   page: Page,
   testInfo: TestInfo,
   videoLabel: string,
-  testSteps: () => Promise<void>
-): Promise<void> => {
+  testSteps: () => Promise<void>,
   // Playwright resets its retry counter in the CI --last-failed invocation.
-  const retryOffset = getEnvironmentVariable('E2E_LAST_FAILED') === '1' ? testInfo.project.retries + 1 : 0;
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, videoLabel, `retry-${retryOffset + testInfo.retry}`]
+  retryIndex = testInfo.retry + (getEnvironmentVariable('E2E_LAST_FAILED') === '1' ? testInfo.project.retries + 1 : 0)
+): Promise<void> => {
+  const videoName = [testInfo.project.name, ...testInfo.titlePath, videoLabel, `retry-${retryIndex}`]
     .join('-')
     .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
     .replaceAll(/^-+|-+$/g, '');

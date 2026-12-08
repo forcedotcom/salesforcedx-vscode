@@ -44,7 +44,6 @@ import {
   MINIMAL_ORG_ALIAS,
   NON_TRACKING_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   switchDefaultOrgViaPicker,
   verifyCommandExists
 } from '@salesforce/playwright-vscode-ext';
@@ -53,6 +52,7 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT, RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedNonTrackingTest as test } from '../fixtures';
 import { cleanupContainerFiles } from '../utils/containerCleanup';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Resolve an org's username from the host CLI (the label the in-container picker shows for an unaliased org). */
 const resolveOrgUsername = async (alias: string): Promise<string> => {
@@ -73,7 +73,7 @@ if (isContainer) {
 
 (isContainer || isDesktop() ? test : test.skip.bind(test))(
   'Non-Tracking Org: deploy/retrieve operations work without tracking',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     test.setTimeout(RETRIEVE_TIMEOUT);
 
     const consoleErrors = setupConsoleMonitoring(page);
@@ -106,7 +106,6 @@ if (isContainer) {
       if (createResult) {
         await upsertScratchOrgAuthFieldsToSettings(page, createResult);
       }
-      await saveScreenshot(page, 'nonTrackingDeployRetrieveOps.01-ready.png');
     });
 
     try {
@@ -121,74 +120,70 @@ if (isContainer) {
             expectLabel: NON_TRACKING_ORG_ALIAS,
             assertListsOrg: NON_TRACKING_ORG_ALIAS
           });
-          await saveScreenshot(page, 'nonTrackingDeployRetrieveOps.02-switched-to-nontracking.png');
         });
       }
 
-      await test.step('create apex class', async () => {
-        await createApexClass(page, className);
+      await recordMetadataFlow(page, testInfo, 'deploy-retrieve-delete-source', async () => {
+        await test.step('create apex class', async () => {
+          await createApexClass(page, className);
 
-        const createdEditor = page.locator(`[data-uri*="${className}.cls"]`).first();
-        await createdEditor.waitFor({ state: 'visible', timeout: 15_000 });
-        await createdEditor.click();
-        // The editor context keys (sf:in_package_directories) settle a beat after the file opens.
-        await verifyCommandExists(page, messages.deploy_this_source_text, 60_000);
-        await saveScreenshot(page, 'nonTrackingDeployRetrieveOps.03-created.png');
-      });
+          const createdEditor = page.locator(`[data-uri*="${className}.cls"]`).first();
+          await createdEditor.waitFor({ state: 'visible', timeout: 15_000 });
+          await createdEditor.click();
+          // The editor context keys (sf:in_package_directories) settle a beat after the file opens.
+          await verifyCommandExists(page, messages.deploy_this_source_text, 60_000);
+        });
 
-      await test.step('deploy class to org', async () => {
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
-        await clearOutputChannel(page);
-        await openFileByName(page, `${className}.cls`);
+        await test.step('deploy class to org', async () => {
+          await ensureOutputPanelOpen(page);
+          await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
+          await clearOutputChannel(page);
+          await openFileByName(page, `${className}.cls`);
 
-        await executeCommandWithCommandPalette(page, packageNls.deploy_this_source_text);
+          await executeCommandWithCommandPalette(page, packageNls.deploy_this_source_text);
 
-        // "Deployed Source" is printed only for a deploy that reached the org. The transient "Deploying"
-        // toast is racy on a fast deploy, so completion is asserted via output alone.
-        await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-        await saveScreenshot(page, 'nonTrackingDeployRetrieveOps.04-deployed.png');
-      });
+          // "Deployed Source" is printed only for a deploy that reached the org. The transient "Deploying"
+          // toast is racy on a fast deploy, so completion is asserted via output alone.
+          await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
+        });
 
-      await test.step('retrieve class from org', async () => {
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
-        await clearOutputChannel(page);
-        await openFileByName(page, `${className}.cls`);
+        await test.step('retrieve class from org', async () => {
+          await ensureOutputPanelOpen(page);
+          await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
+          await clearOutputChannel(page);
+          await openFileByName(page, `${className}.cls`);
 
-        await executeCommandWithCommandPalette(page, packageNls.retrieve_this_source_text);
+          await executeCommandWithCommandPalette(page, packageNls.retrieve_this_source_text);
 
-        await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
-        await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
-        await saveScreenshot(page, 'nonTrackingDeployRetrieveOps.05-retrieved.png');
-      });
+          await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
+          await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
+        });
 
-      await test.step('delete class from org', async () => {
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
-        await clearOutputChannel(page);
-        await openFileByName(page, `${className}.cls`);
+        await test.step('delete class from org', async () => {
+          await ensureOutputPanelOpen(page);
+          await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
+          await clearOutputChannel(page);
+          await openFileByName(page, `${className}.cls`);
 
-        await executeCommandWithCommandPalette(page, packageNls.delete_source_text);
+          await executeCommandWithCommandPalette(page, packageNls.delete_source_text);
 
-        const deleteConfirmation = page.locator('.monaco-dialog-box, .dialog-shadow').first();
-        await expect(deleteConfirmation).toBeVisible({ timeout: 10_000 });
-        await expect(deleteConfirmation).toContainText(messages.delete_source_confirmation_message);
-        await clickModalDialogButton(page, messages.confirm_delete_source_button_text);
+          const deleteConfirmation = page.locator('.monaco-dialog-box, .dialog-shadow').first();
+          await expect(deleteConfirmation).toBeVisible({ timeout: 10_000 });
+          await expect(deleteConfirmation).toContainText(messages.delete_source_confirmation_message);
+          await clickModalDialogButton(page, messages.confirm_delete_source_button_text);
 
-        await waitForOutputChannelText(page, { expectedText: 'Deleting', timeout: 30_000 });
-        await waitForOutputChannelText(page, { expectedText: 'Deleted Source', timeout: DEPLOY_TIMEOUT });
-        await saveScreenshot(page, 'nonTrackingDeployRetrieveOps.06-deleted.png');
+          await waitForOutputChannelText(page, { expectedText: 'Deleting', timeout: 30_000 });
+          await waitForOutputChannelText(page, { expectedText: 'Deleted Source', timeout: DEPLOY_TIMEOUT });
 
-        // Verify file was deleted from local filesystem (delete from org also deletes from project)
-        await expect(async () => {
-          const count = await page
-            .locator('[role="treeitem"]')
-            .filter({ hasText: new RegExp(`${className}\\.cls$`, 'i') })
-            .count();
-          expect(count, `File ${className}.cls should not be in explorer after delete from org`).toBe(0);
-        }).toPass({ timeout: 60_000 });
-        await saveScreenshot(page, 'nonTrackingDeployRetrieveOps.07-removed-from-explorer.png');
+          // Verify file was deleted from local filesystem (delete from org also deletes from project)
+          await expect(async () => {
+            const count = await page
+              .locator('[role="treeitem"]')
+              .filter({ hasText: new RegExp(`${className}\\.cls$`, 'i') })
+              .count();
+            expect(count, `File ${className}.cls should not be in explorer after delete from org`).toBe(0);
+          }).toPass({ timeout: 60_000 });
+        });
       });
     } finally {
       if (isContainer) {
@@ -214,7 +209,6 @@ if (isContainer) {
                 filterText: bootOrgLabel,
                 expectLabel: bootOrgLabel
               });
-              await saveScreenshot(page, 'nonTrackingDeployRetrieveOps.08-restored-boot-org.png');
             });
           }
         }

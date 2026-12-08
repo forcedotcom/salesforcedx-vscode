@@ -26,7 +26,6 @@ import {
   isDesktop,
   openFileByName,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   upsertScratchOrgAuthFieldsToSettings,
@@ -40,6 +39,7 @@ import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { isContainer, sharedWorkspaceDirTest as test } from '../fixtures';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // A *Package.xml file outside manifest/ must still get the forcesourcemanifest language
 // (filenamePatterns "**/*[Pp]ackage.xml"), so the in-manifest deploy/retrieve menus appear.
@@ -75,7 +75,7 @@ test.afterEach(async () => {
 test('Manifest command visibility: *Package.xml shows in-manifest commands, plain xml does not', async ({
   page,
   workspaceDir
-}) => {
+}, testInfo) => {
   test.setTimeout(180_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -113,37 +113,36 @@ test('Manifest command visibility: *Package.xml shows in-manifest commands, plai
     createdFiles.push(manifestPath, plainPath);
     await fs.writeFile(manifestPath, MANIFEST_XML);
     await fs.writeFile(plainPath, PLAIN_XML);
-    await saveScreenshot(page, 'manifestCommandVisibility.01-ready.png');
   });
 
-  await test.step('*Package.xml outside manifest/ shows in-manifest commands', async () => {
-    await openFileByName(page, manifestFileName);
-    await expect(
-      page.locator(`${EDITOR}[data-uri*="${manifestFileName}"]`).first(),
-      `${manifestFileName} should be the active editor`
-    ).toBeVisible({ timeout: 15_000 });
-    await saveScreenshot(page, 'manifestCommandVisibility.02-manifest-open.png');
+  await recordMetadataFlow(page, testInfo, 'verify-manifest-commands', async () => {
+    await test.step('*Package.xml outside manifest/ shows in-manifest commands', async () => {
+      await openFileByName(page, manifestFileName);
+      await expect(
+        page.locator(`${EDITOR}[data-uri*="${manifestFileName}"]`).first(),
+        `${manifestFileName} should be the active editor`
+      ).toBeVisible({ timeout: 15_000 });
 
-    // The generous timeout rides out the brief window while the org's context propagates into the
-    // workbench after the status bar appears.
-    await verifyCommandExists(page, packageNls.deploy_in_manifest_text, 60_000);
-    await verifyCommandExists(page, packageNls.retrieve_in_manifest_text, 60_000);
+      // The generous timeout rides out the brief window while the org's context propagates into the
+      // workbench after the status bar appears.
+      await verifyCommandExists(page, packageNls.deploy_in_manifest_text, 60_000);
+      await verifyCommandExists(page, packageNls.retrieve_in_manifest_text, 60_000);
+    });
+
+    // guards only the basename suffix: a plain .xml file is not matched. It does not
+    // exercise a *Package.xml file inside a package dir (that case is covered by the
+    // boundary rationale in the plan: no real metadata source file ends in *Package.xml).
+    await test.step('plain xml does not match the *Package.xml suffix', async () => {
+      await openFileByName(page, plainFileName);
+      await expect(
+        page.locator(`${EDITOR}[data-uri*="${plainFileName}"]`).first(),
+        `${plainFileName} should be the active editor`
+      ).toBeVisible({ timeout: 15_000 });
+
+      await verifyCommandDoesNotExist(page, packageNls.deploy_in_manifest_text);
+      await verifyCommandDoesNotExist(page, packageNls.retrieve_in_manifest_text);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  // guards only the basename suffix: a plain .xml file is not matched. It does not
-  // exercise a *Package.xml file inside a package dir (that case is covered by the
-  // boundary rationale in the plan: no real metadata source file ends in *Package.xml).
-  await test.step('plain xml does not match the *Package.xml suffix', async () => {
-    await openFileByName(page, plainFileName);
-    await expect(
-      page.locator(`${EDITOR}[data-uri*="${plainFileName}"]`).first(),
-      `${plainFileName} should be the active editor`
-    ).toBeVisible({ timeout: 15_000 });
-    await saveScreenshot(page, 'manifestCommandVisibility.03-plain-open.png');
-
-    await verifyCommandDoesNotExist(page, packageNls.deploy_in_manifest_text);
-    await verifyCommandDoesNotExist(page, packageNls.retrieve_in_manifest_text);
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

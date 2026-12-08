@@ -47,8 +47,7 @@ import {
   selectOutputChannel,
   clearOutputChannel,
   waitForOutputChannelText,
-  resetContainerWorkbench,
-  saveScreenshot
+  resetContainerWorkbench
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
@@ -56,6 +55,7 @@ import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedDreamhouseTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Status-bar refresh may arrive via the workspace file event (fast) or the ~60s poll (fallback).
 const COUNT_REFRESH_TIMEOUT = 90_000;
@@ -73,7 +73,9 @@ if (isContainer) {
   });
 }
 
-test('Source Tracking Status Bar: tracks remote and local changes through full deploy cycle', async ({ page }) => {
+test('Source Tracking Status Bar: tracks remote and local changes through full deploy cycle', async ({
+  page
+}, testInfo) => {
   test.setTimeout(DEPLOY_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -98,63 +100,61 @@ test('Source Tracking Status Bar: tracks remote and local changes through full d
     if (!isDesktop() && !isContainer) {
       await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
     }
-    await saveScreenshot(page, 'sourceTrackingStatusBar.01-ready.png');
   });
 
-  const baseline = await test.step('verify error background iff conflicts', async () => {
-    const initialCounts = await statusBarPage.getCounts();
-    // The always-true invariant: the red/error background appears exactly when there are conflicts.
-    const hasError = await statusBarPage.hasErrorBackground();
-    expect(hasError, 'Status bar error background should be present iff there are conflicts').toBe(
-      initialCounts.conflicts > 0
-    );
-    await saveScreenshot(page, 'sourceTrackingStatusBar.02-initial-state.png');
-    return initialCounts;
+  await recordMetadataFlow(page, testInfo, 'track-source-changes', async () => {
+    const baseline = await test.step('verify error background iff conflicts', async () => {
+      const initialCounts = await statusBarPage.getCounts();
+      // The always-true invariant: the red/error background appears exactly when there are conflicts.
+      const hasError = await statusBarPage.hasErrorBackground();
+      expect(hasError, 'Status bar error background should be present iff there are conflicts').toBe(
+        initialCounts.conflicts > 0
+      );
+      return initialCounts;
+    });
+
+    // Desktop starts from a fresh project against the Dreamhouse org, so absolute values are known; the
+    // container's shared session may already hold local changes or conflicts, so it skips this step.
+    const verifyAbsoluteInitialCounts = (): void => {
+      expect(baseline.remote, 'Remote changes should be > 0 after dreamhouse deployment').toBeGreaterThan(0);
+      expect(baseline.local, 'Local changes should be 0 initially').toBe(0);
+      expect(baseline.conflicts, 'Conflicts should be 0 initially').toBe(0);
+    };
+    await (isContainer
+      ? test.step.skip('verify absolute initial counts', verifyAbsoluteInitialCounts)
+      : test.step('verify absolute initial counts', verifyAbsoluteInitialCounts));
+
+    await test.step('create new apex class', async () => {
+      await createApexClass(page, className);
+    });
+
+    await test.step('verify local count increments by 1', async () => {
+      await statusBarPage.waitForCounts({ local: baseline.local + 1 }, COUNT_REFRESH_TIMEOUT);
+    });
+
+    await test.step('edit class and verify count is unchanged', async () => {
+      await editOpenFile(page, '// Source tracking status bar test');
+      const afterEditCounts = await statusBarPage.getCounts();
+      expect(afterEditCounts.local, 'Local count should not change after editing an existing change').toBe(
+        baseline.local + 1
+      );
+    });
+
+    await test.step('deploy changes and verify local count returns to 0', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
+      await clearOutputChannel(page);
+
+      // The ignore-conflicts push keeps the deploy deterministic: the container's shared boot org can
+      // already differ remotely, which would otherwise stall on the conflict-resolution prompt.
+      await executeCommandWithCommandPalette(page, packageNls.project_deploy_start_ignore_conflicts_default_org_text);
+
+      // "Deployed Source" is printed only for a deploy that reached the org. The transient "Deploying"
+      // toast is racy on a fast deploy, so completion is asserted via output alone.
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
+      await statusBarPage.waitForCounts({ local: 0 }, COUNT_REFRESH_TIMEOUT);
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  // Desktop starts from a fresh project against the Dreamhouse org, so absolute values are known; the
-  // container's shared session may already hold local changes or conflicts, so it skips this step.
-  const verifyAbsoluteInitialCounts = (): void => {
-    expect(baseline.remote, 'Remote changes should be > 0 after dreamhouse deployment').toBeGreaterThan(0);
-    expect(baseline.local, 'Local changes should be 0 initially').toBe(0);
-    expect(baseline.conflicts, 'Conflicts should be 0 initially').toBe(0);
-  };
-  await (isContainer
-    ? test.step.skip('verify absolute initial counts', verifyAbsoluteInitialCounts)
-    : test.step('verify absolute initial counts', verifyAbsoluteInitialCounts));
-
-  await test.step('create new apex class', async () => {
-    await createApexClass(page, className);
-  });
-
-  await test.step('verify local count increments by 1', async () => {
-    await statusBarPage.waitForCounts({ local: baseline.local + 1 }, COUNT_REFRESH_TIMEOUT);
-    await saveScreenshot(page, 'sourceTrackingStatusBar.03-local-incremented.png');
-  });
-
-  await test.step('edit class and verify count is unchanged', async () => {
-    await editOpenFile(page, '// Source tracking status bar test');
-    const afterEditCounts = await statusBarPage.getCounts();
-    expect(afterEditCounts.local, 'Local count should not change after editing an existing change').toBe(
-      baseline.local + 1
-    );
-  });
-
-  await test.step('deploy changes and verify local count returns to 0', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
-    await clearOutputChannel(page);
-
-    // The ignore-conflicts push keeps the deploy deterministic: the container's shared boot org can
-    // already differ remotely, which would otherwise stall on the conflict-resolution prompt.
-    await executeCommandWithCommandPalette(page, packageNls.project_deploy_start_ignore_conflicts_default_org_text);
-
-    // "Deployed Source" is printed only for a deploy that reached the org. The transient "Deploying"
-    // toast is racy on a fast deploy, so completion is asserted via output alone.
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-    await statusBarPage.waitForCounts({ local: 0 }, COUNT_REFRESH_TIMEOUT);
-    await saveScreenshot(page, 'sourceTrackingStatusBar.04-local-cleared.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

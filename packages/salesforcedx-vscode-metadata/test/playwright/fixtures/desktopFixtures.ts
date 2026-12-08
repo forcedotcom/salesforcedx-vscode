@@ -24,6 +24,7 @@ type HelperProject = (name: string, content: string) => Promise<void>;
 
 export const desktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
   additionalExtensionDirs: ['salesforcedx-vscode-apex-log'],
   userSettings: {
@@ -33,6 +34,7 @@ export const desktopTest = createDesktopTest({
 });
 export const dreamhouseDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: DREAMHOUSE_ORG_ALIAS,
   additionalExtensionDirs: ['salesforcedx-vscode-apex-log'],
   userSettings: {
@@ -41,6 +43,7 @@ export const dreamhouseDesktopTest = createDesktopTest({
 });
 export const nonTrackingDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: NON_TRACKING_ORG_ALIAS,
   // salesforcedx-vscode-lwc contributes "SFDX: Create Lightning Web Component" (used by deleteBundleSource spec).
   additionalExtensionDirs: ['salesforcedx-vscode-apex-log', 'salesforcedx-vscode-lwc'],
@@ -51,6 +54,7 @@ export const nonTrackingDesktopTest = createDesktopTest({
 });
 export const emptyWorkspaceDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   emptyWorkspace: true,
   userSettings: {
     'salesforcedx-vscode-core.useMetadataExtensionCommands': true,
@@ -79,6 +83,7 @@ const playwrightDialogSettings = {
 
 export const trackingConflictTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
   additionalExtensionDirs: ['salesforcedx-vscode-apex-log'],
   userSettings: {
@@ -123,6 +128,7 @@ export const trackingConflictTest = createDesktopTest({
 
 export const nonTrackingConflictTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: NON_TRACKING_ORG_ALIAS,
   additionalExtensionDirs: ['salesforcedx-vscode-apex-log'],
   userSettings: {

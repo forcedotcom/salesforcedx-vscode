@@ -50,13 +50,13 @@ import {
   execAsync,
   MINIMAL_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   switchDefaultOrgViaPicker
 } from '@salesforce/playwright-vscode-ext';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedDreamhouseTest as test } from '../fixtures';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 const GENERIC_ERROR = 'An error has occurred';
 
@@ -119,7 +119,7 @@ const runRefreshAndVerify = async (
   await waitForOutputChannelText(page, { expectedText: expectedOutputText, timeout });
 };
 
-test('Refresh SObject Definitions: Custom, Standard, All via output channel', async ({ page }) => {
+test('Refresh SObject Definitions: Custom, Standard, All via output channel', async ({ page }, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -140,7 +140,6 @@ test('Refresh SObject Definitions: Custom, Standard, All via output channel', as
 
   await test.step('setup', async () => {
     await setupRefreshReady(page);
-    await saveScreenshot(page, 'refreshSObjectDefinitions.01-ready.png');
   });
 
   let switched = false;
@@ -154,42 +153,40 @@ test('Refresh SObject Definitions: Custom, Standard, All via output channel', as
           assertListsOrg: DREAMHOUSE_ORG_ALIAS
         });
         switched = true;
-        await saveScreenshot(page, 'refreshSObjectDefinitions.02-switched-to-dreamhouse.png');
       });
     }
 
-    await test.step('Refresh SObject Definitions for Custom SObjects', async () => {
-      await runRefreshAndVerify(
-        page,
-        packageNls.sobject_refresh_custom,
-        packageNls.sobject_refresh_output_custom,
-        REFRESH_TIMEOUT
-      );
-      await saveScreenshot(page, 'refreshSObjectDefinitions.03-custom-refreshed.png');
-    });
-
-    await test.step('Refresh SObject Definitions for Standard SObjects', async () => {
-      await runRefreshAndVerify(
-        page,
-        packageNls.sobject_refresh_standard,
-        packageNls.sobject_refresh_output_standard,
-        REFRESH_TIMEOUT
-      );
-      await saveScreenshot(page, 'refreshSObjectDefinitions.04-standard-refreshed.png');
-    });
-
-    await test.step('Refresh SObject Definitions for All SObjects', async () => {
-      await runRefreshAndVerify(
-        page,
-        packageNls.sobject_refresh_all,
-        packageNls.sobject_refresh_output_standard,
-        REFRESH_TIMEOUT
-      );
-      await waitForOutputChannelText(page, {
-        expectedText: packageNls.sobject_refresh_output_custom,
-        timeout: 10_000
+    await recordMetadataFlow(page, testInfo, 'refresh-sobject-definitions', async () => {
+      await test.step('Refresh SObject Definitions for Custom SObjects', async () => {
+        await runRefreshAndVerify(
+          page,
+          packageNls.sobject_refresh_custom,
+          packageNls.sobject_refresh_output_custom,
+          REFRESH_TIMEOUT
+        );
       });
-      await saveScreenshot(page, 'refreshSObjectDefinitions.05-all-refreshed.png');
+
+      await test.step('Refresh SObject Definitions for Standard SObjects', async () => {
+        await runRefreshAndVerify(
+          page,
+          packageNls.sobject_refresh_standard,
+          packageNls.sobject_refresh_output_standard,
+          REFRESH_TIMEOUT
+        );
+      });
+
+      await test.step('Refresh SObject Definitions for All SObjects', async () => {
+        await runRefreshAndVerify(
+          page,
+          packageNls.sobject_refresh_all,
+          packageNls.sobject_refresh_output_standard,
+          REFRESH_TIMEOUT
+        );
+        await waitForOutputChannelText(page, {
+          expectedText: packageNls.sobject_refresh_output_custom,
+          timeout: 10_000
+        });
+      });
     });
   } finally {
     if (isContainer) {
@@ -205,7 +202,6 @@ test('Refresh SObject Definitions: Custom, Standard, All via output channel', as
             filterText: bootOrgLabel,
             expectLabel: bootOrgLabel
           });
-          await saveScreenshot(page, 'refreshSObjectDefinitions.06-restored-boot-org.png');
         });
       }
     }
@@ -225,7 +221,7 @@ const failureTest = canForceWriteFailure
   : dreamhouseDesktopTest.skip.bind(dreamhouseDesktopTest);
 failureTest(
   'Refresh SObject Definitions: write failure surfaces real error, not "An error has occurred"',
-  async ({ page, workspaceDir }) => {
+  async ({ page, workspaceDir }, testInfo) => {
     // No validateNoCriticalErrors here: this test intentionally triggers an EACCES write failure,
     // which VS Code also logs to the Electron console. The step assertions below validate the real
     // error is surfaced (EACCES) and the generic string is not — that IS the correctness check.
@@ -238,23 +234,25 @@ failureTest(
     });
 
     try {
-      await test.step('force the output dir read-only, then refresh', async () => {
-        fs.mkdirSync(toolsDir, { recursive: true });
-        fs.chmodSync(toolsDir, 0o555);
+      fs.mkdirSync(toolsDir, { recursive: true });
+      fs.chmodSync(toolsDir, 0o555);
 
-        await clearOutputChannel(page);
-        await page.locator(WORKBENCH).click();
+      await recordMetadataFlow(page, testInfo, 'show-refresh-permission-error', async () => {
+        await test.step('refresh with a read-only output directory', async () => {
+          await clearOutputChannel(page);
+          await page.locator(WORKBENCH).click();
 
-        await executeCommandWithCommandPalette(page, packageNls.sobjects_refresh);
-        await selectQuickInputOption(page, packageNls.sobject_refresh_custom);
-      });
-
-      await test.step('real permission error is shown, generic string is not', async () => {
-        // EACCES/permission text is the real underlying failure the fix surfaces.
-        await waitForOutputChannelText(page, { expectedText: 'EACCES', timeout: 60_000 }).catch(async () => {
-          await waitForOutputChannelText(page, { expectedText: 'permission denied', timeout: 5000 });
+          await executeCommandWithCommandPalette(page, packageNls.sobjects_refresh);
+          await selectQuickInputOption(page, packageNls.sobject_refresh_custom);
         });
-        expect(await outputChannelContains(page, GENERIC_ERROR)).toBe(false);
+
+        await test.step('real permission error is shown, generic string is not', async () => {
+          // EACCES/permission text is the real underlying failure the fix surfaces.
+          await waitForOutputChannelText(page, { expectedText: 'EACCES', timeout: 60_000 }).catch(async () => {
+            await waitForOutputChannelText(page, { expectedText: 'permission denied', timeout: 5000 });
+          });
+          expect(await outputChannelContains(page, GENERIC_ERROR)).toBe(false);
+        });
       });
     } finally {
       fs.chmodSync(toolsDir, 0o755);

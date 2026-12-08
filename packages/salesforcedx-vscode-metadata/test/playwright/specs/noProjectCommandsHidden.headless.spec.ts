@@ -17,6 +17,7 @@ import {
   isDesktop
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // On Code Builder this runs in the test:container:noproject phase, whose seeded workspace is a folder
 // with no sfdx-project.json. The orchestrator re-runs the extension verify gate after that phase's
@@ -24,7 +25,7 @@ import packageNls from '../../../package.nls.json';
 // to load the extension.
 (isDesktop() || isContainer ? test : test.skip.bind(test))(
   'No project: LWC/Apex create and deploy/retrieve/delete commands hidden',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
 
@@ -37,19 +38,21 @@ import packageNls from '../../../package.nls.json';
       await ensureSecondarySideBarHidden(page);
     });
 
-    await test.step('verify deploy/retrieve/delete/generate manifest do not exist', async () => {
-      await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_default_org_text);
-      await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_ignore_conflicts_default_org_text);
-      await verifyCommandDoesNotExist(page, packageNls.project_retrieve_start_default_org_text);
-      await verifyCommandDoesNotExist(page, packageNls.project_retrieve_start_ignore_conflicts_default_org_text);
-      await verifyCommandDoesNotExist(page, packageNls.deploy_this_source_text);
-      await verifyCommandDoesNotExist(page, packageNls.deploy_in_manifest_text);
-      await verifyCommandDoesNotExist(page, packageNls.retrieve_this_source_text);
-      await verifyCommandDoesNotExist(page, packageNls.retrieve_in_manifest_text);
-      await verifyCommandDoesNotExist(page, packageNls.delete_source_text);
-      await verifyCommandDoesNotExist(page, packageNls.project_generate_manifest_text);
-    });
+    await recordMetadataFlow(page, testInfo, 'verify-project-commands-hidden', async () => {
+      await test.step('verify deploy/retrieve/delete/generate manifest do not exist', async () => {
+        await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_default_org_text);
+        await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_ignore_conflicts_default_org_text);
+        await verifyCommandDoesNotExist(page, packageNls.project_retrieve_start_default_org_text);
+        await verifyCommandDoesNotExist(page, packageNls.project_retrieve_start_ignore_conflicts_default_org_text);
+        await verifyCommandDoesNotExist(page, packageNls.deploy_this_source_text);
+        await verifyCommandDoesNotExist(page, packageNls.deploy_in_manifest_text);
+        await verifyCommandDoesNotExist(page, packageNls.retrieve_this_source_text);
+        await verifyCommandDoesNotExist(page, packageNls.retrieve_in_manifest_text);
+        await verifyCommandDoesNotExist(page, packageNls.delete_source_text);
+        await verifyCommandDoesNotExist(page, packageNls.project_generate_manifest_text);
+      });
 
-    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+      await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    });
   }
 );

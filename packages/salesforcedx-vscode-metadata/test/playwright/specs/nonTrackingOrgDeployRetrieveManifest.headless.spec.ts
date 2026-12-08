@@ -44,7 +44,6 @@ import {
   MINIMAL_ORG_ALIAS,
   NON_TRACKING_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   switchDefaultOrgViaPicker,
   verifyCommandExists
 } from '@salesforce/playwright-vscode-ext';
@@ -53,6 +52,7 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT, RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedNonTrackingTest as test } from '../fixtures';
 import { cleanupContainerFiles } from '../utils/containerCleanup';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Resolve an org's username from the host CLI (the label the in-container picker shows for an unaliased org). */
 const resolveOrgUsername = async (alias: string): Promise<string> => {
@@ -73,7 +73,7 @@ if (isContainer) {
 
 (isContainer || isDesktop() ? test : test.skip.bind(test))(
   'Non-Tracking Org: deploy/retrieve via manifest work without tracking',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     test.setTimeout(RETRIEVE_TIMEOUT);
 
     const consoleErrors = setupConsoleMonitoring(page);
@@ -109,7 +109,6 @@ if (isContainer) {
       if (createResult) {
         await upsertScratchOrgAuthFieldsToSettings(page, createResult);
       }
-      await saveScreenshot(page, 'nonTrackingDeployRetrieveManifest.01-ready.png');
     });
 
     try {
@@ -124,62 +123,62 @@ if (isContainer) {
             expectLabel: NON_TRACKING_ORG_ALIAS,
             assertListsOrg: NON_TRACKING_ORG_ALIAS
           });
-          await saveScreenshot(page, 'nonTrackingDeployRetrieveManifest.02-switched-to-nontracking.png');
         });
       }
 
-      await test.step('create source file', async () => {
-        await createApexClass(page, className);
-      });
+      await recordMetadataFlow(page, testInfo, 'deploy-retrieve-manifest', async () => {
+        await test.step('create source file', async () => {
+          await createApexClass(page, className);
+        });
 
-      await test.step('generate manifest from apex class', async () => {
-        await executeCommandWithCommandPalette(page, packageNls.project_generate_manifest_text);
+        await test.step('generate manifest from apex class', async () => {
+          await executeCommandWithCommandPalette(page, packageNls.project_generate_manifest_text);
 
-        const quickInput = activeQuickInputWidget(page);
-        await quickInput.waitFor({ state: 'attached', timeout: 10_000 });
-        await quickInput.getByText(messages.manifest_input_save_prompt).waitFor({ state: 'attached', timeout: 10_000 });
+          const quickInput = activeQuickInputWidget(page);
+          await quickInput.waitFor({ state: 'attached', timeout: 10_000 });
+          await quickInput
+            .getByText(messages.manifest_input_save_prompt)
+            .waitFor({ state: 'attached', timeout: 10_000 });
 
-        await activeQuickInputTextField(page).fill(manifestFile.replace(/\.xml$/i, ''));
-        await page.keyboard.press('Enter');
+          await activeQuickInputTextField(page).fill(manifestFile.replace(/\.xml$/i, ''));
+          await page.keyboard.press('Enter');
 
-        const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestFile}"]`).first();
-        await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
-        await saveScreenshot(page, 'nonTrackingDeployRetrieveManifest.03-manifest-generated.png');
-      });
+          const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestFile}"]`).first();
+          await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
+        });
 
-      await test.step('deploy via manifest', async () => {
-        const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestFile}"]`).first();
-        await manifestEditor.waitFor({ state: 'visible', timeout: 10_000 });
-        await manifestEditor.click();
-        // The deploy command is only contributed once the manifest editor context keys settle.
-        await verifyCommandExists(page, packageNls.deploy_in_manifest_text, 60_000);
+        await test.step('deploy via manifest', async () => {
+          const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestFile}"]`).first();
+          await manifestEditor.waitFor({ state: 'visible', timeout: 10_000 });
+          await manifestEditor.click();
+          // The deploy command is only contributed once the manifest editor context keys settle.
+          await verifyCommandExists(page, packageNls.deploy_in_manifest_text, 60_000);
 
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
-        await clearOutputChannel(page);
+          await ensureOutputPanelOpen(page);
+          await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
+          await clearOutputChannel(page);
 
-        await executeEditorContextMenuCommand(page, packageNls.deploy_in_manifest_text, `manifest/${manifestFile}`);
+          await executeEditorContextMenuCommand(page, packageNls.deploy_in_manifest_text, `manifest/${manifestFile}`);
 
-        // "Deployed Source" is printed only for a deploy that reached the org. The transient "Deploying"
-        // toast is racy on a fast deploy, so completion is asserted via output alone.
-        await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-        await saveScreenshot(page, 'nonTrackingDeployRetrieveManifest.04-deployed.png');
-      });
+          // "Deployed Source" is printed only for a deploy that reached the org. The transient "Deploying"
+          // toast is racy on a fast deploy, so completion is asserted via output alone.
+          await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
+        });
 
-      await test.step('retrieve via manifest', async () => {
-        const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestFile}"]`).first();
-        await manifestEditor.waitFor({ state: 'visible', timeout: 10_000 });
-        await manifestEditor.click();
+        await test.step('retrieve via manifest', async () => {
+          const manifestEditor = page.locator(`${EDITOR}[data-uri*="manifest/${manifestFile}"]`).first();
+          await manifestEditor.waitFor({ state: 'visible', timeout: 10_000 });
+          await manifestEditor.click();
 
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
-        await clearOutputChannel(page);
+          await ensureOutputPanelOpen(page);
+          await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
+          await clearOutputChannel(page);
 
-        await executeEditorContextMenuCommand(page, packageNls.retrieve_in_manifest_text, `manifest/${manifestFile}`);
+          await executeEditorContextMenuCommand(page, packageNls.retrieve_in_manifest_text, `manifest/${manifestFile}`);
 
-        await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
-        await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
-        await saveScreenshot(page, 'nonTrackingDeployRetrieveManifest.05-retrieved.png');
+          await waitForOutputChannelText(page, { expectedText: 'Retrieving', timeout: 30_000 });
+          await waitForOutputChannelText(page, { expectedText: 'Retrieved Source', timeout: RETRIEVE_TIMEOUT });
+        });
       });
     } finally {
       if (isContainer) {
@@ -205,7 +204,6 @@ if (isContainer) {
                 filterText: bootOrgLabel,
                 expectLabel: bootOrgLabel
               });
-              await saveScreenshot(page, 'nonTrackingDeployRetrieveManifest.06-restored-boot-org.png');
             });
           }
         }
