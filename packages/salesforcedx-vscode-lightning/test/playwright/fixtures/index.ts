@@ -7,8 +7,14 @@
 
 import { containerTest } from './containerFixtures';
 import { noOrgDesktopTest } from './desktopFixtures';
+import * as Config from 'effect/Config';
+import * as Effect from 'effect/Effect';
 
-export const isContainer = process.env.VSCODE_CONTAINER === '1';
+export const isContainer = Config.String('VSCODE_CONTAINER').pipe(
+  Config.withDefault('0'),
+  Effect.map(value => value === '1'),
+  Effect.runSync
+);
 
 /** Runs on `noOrgDesktopTest` normally; on `containerTest` when driving the Code Builder container. */
 export const test = isContainer ? containerTest : noOrgDesktopTest;

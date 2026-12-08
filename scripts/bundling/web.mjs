@@ -7,7 +7,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const emptyPolyfillsPath = join(__dirname, 'empty-polyfills.js');
 const modulePolyfillPath = join(__dirname, 'module-polyfill.mjs');
-const processGlobalPath = join(__dirname, 'process-global.js');
+// A lexical esbuild injection: never change other extensions' global Node detection.
+const processInjectPath = join(__dirname, 'process-global.js');
 const processPolyfillPath = join(__dirname, 'process-polyfill.js');
 const bufferGlobalPath = join(__dirname, 'buffer-global.js');
 const fsPolyfillPath = join(__dirname, 'fs-polyfill.js');
@@ -55,7 +56,7 @@ export const commonConfigBrowser = {
   sourcemap: true,
   // keepNames: false, // Disabled to fix "Cannot redefine property: name" error
   resolveExtensions: ['.js', '.ts', '.json'],
-  inject: [processGlobalPath, bufferGlobalPath],
+  inject: [processInjectPath, bufferGlobalPath],
   logOverride: {
     'unsupported-dynamic-import': 'error'
   },
@@ -95,7 +96,6 @@ export const commonConfigBrowser = {
     'node:stream': 'readable-stream',
     'node:stream/consumers': emptyPolyfillsPath,
     'node:stream/promises': emptyPolyfillsPath,
-    'node:stream/consumers': emptyPolyfillsPath,
     'readable-stream/promises': emptyPolyfillsPath,
     'node:util': 'util',
     'node:events': 'events',

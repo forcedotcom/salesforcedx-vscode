@@ -25,3 +25,9 @@ let _auraRuntime:
   | undefined;
 
 export const getRuntime = () => (_auraRuntime ??= ManagedRuntime.make(allServicesLayer));
+
+export const disposeRuntime = (): Promise<void> => {
+  const runtime = _auraRuntime;
+  _auraRuntime = undefined;
+  return runtime?.dispose() ?? Promise.resolve();
+};

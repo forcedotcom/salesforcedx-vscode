@@ -1,13 +1,6 @@
-// Set up global process variable for browser environment
-const processPolyfill = require('./process-polyfill.js');
+// esbuild injects this binding only into the Salesforce bundle. Do not install
+// globalThis.process: other extensions use process.versions.node to detect Node,
+// including VS Code's browser TypeScript semantic-service capability check.
+import process from './process-polyfill.js';
 
-// Make process available globally
-if (typeof globalThis !== 'undefined') {
-  globalThis.process = processPolyfill;
-} else if (typeof window !== 'undefined') {
-  window.process = processPolyfill;
-} else if (typeof global !== 'undefined') {
-  global.process = processPolyfill;
-}
-
-module.exports = processPolyfill;
+export { process };

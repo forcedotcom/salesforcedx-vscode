@@ -32,6 +32,8 @@ export type WorkspaceReadFileParams = {
 export type WorkspaceReadFileResult = {
   content?: string;
   error?: string;
+  /** VS Code FileSystemError.code, retained through Services wrappers. Missing on older clients. */
+  errorCode?: string;
 };
 
 /**
@@ -49,6 +51,7 @@ export type WorkspaceStatParams = {
 export type WorkspaceStatResult = {
   stat?: FileStat;
   error?: string;
+  errorCode?: string;
 };
 
 /**
@@ -66,6 +69,7 @@ export type WorkspaceReadDirectoryParams = {
 export type WorkspaceReadDirectoryResult = {
   entries?: DirectoryEntry[];
   error?: string;
+  errorCode?: string;
 };
 
 /**

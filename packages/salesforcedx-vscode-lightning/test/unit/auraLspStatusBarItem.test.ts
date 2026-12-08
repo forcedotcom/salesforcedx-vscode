@@ -34,6 +34,7 @@ describe('AuraLspStatusBarItem', () => {
   describe('initialization', () => {
     it('should create language status item scoped to Aura file patterns', () => {
       expect(vscode.languages.createLanguageStatusItem).toHaveBeenCalledWith('auraLanguageServerStatus', [
+        { language: 'aura', pattern: '**/*.{cmp,app,intf,evt,design,auradoc,tokens}' },
         { language: 'html', pattern: '**/aura/**' },
         { language: 'javascript', pattern: '**/aura/**' }
       ]);

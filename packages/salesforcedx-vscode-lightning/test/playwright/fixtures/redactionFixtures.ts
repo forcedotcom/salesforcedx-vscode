@@ -42,6 +42,7 @@ export const redactionDesktopTest = createDesktopTest({
   additionalExtensionDirs: ['salesforcedx-vscode-core'],
   disableOtherExtensions: false,
   userSettings: {
+    'chat.disableAIFeatures': true,
     'telemetry.telemetryLevel': 'all',
     'salesforcedx-vscode-core.telemetry.enabled': true,
     'salesforcedx-vscode-core.telemetry-tag': PLANTED_TOKEN

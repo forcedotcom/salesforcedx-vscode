@@ -10,8 +10,10 @@ import { getMessageFromError, type SalesforceVSCodeServicesApiV2 } from '@salesf
 import * as Effect from 'effect/Effect';
 import { isError } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import { isNonEmpty } from 'effect/String';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
+import { fileSystemErrorCode } from './fileSystemErrorCode';
 import {
   WORKSPACE_READ_FILE_REQUEST,
   WORKSPACE_STAT_REQUEST,
@@ -153,7 +155,7 @@ export const registerWorkspaceReadFileHandler = (
       Effect.catch(e =>
         Effect.sync(() => {
           log.appendLine(`[readFile] error: ${getMessageFromError(e)}`);
-          return { error: getMessageFromError(e) };
+          return { error: getMessageFromError(e), errorCode: fileSystemErrorCode(e) };
         })
       ),
       run
@@ -165,10 +167,9 @@ export const registerWorkspaceReadFileHandler = (
       Effect.catch(e =>
         Effect.sync(() => {
           const message = getMessageFromError(e);
-          log.appendLine(
-            `[stat] error uri=${JSON.stringify(params.uri)}: ${message ? message : `(no message) left=${JSON.stringify(e)}`}`
-          );
-          return { error: message ? message : 'Unknown stat error' };
+          const error = isNonEmpty(message) ? message : 'Unknown stat error';
+          log.appendLine(`[stat] error uri=${URI.revive(params.uri).toString()}: ${error}`);
+          return { error, errorCode: fileSystemErrorCode(e) };
         })
       ),
       run
@@ -182,7 +183,7 @@ export const registerWorkspaceReadFileHandler = (
         Effect.catch(e =>
           Effect.sync(() => {
             log.appendLine(`[readDirectory] error: ${getMessageFromError(e)}`);
-            return { error: getMessageFromError(e) };
+            return { error: getMessageFromError(e), errorCode: fileSystemErrorCode(e) };
           })
         ),
         run
@@ -196,8 +197,8 @@ export const registerWorkspaceReadFileHandler = (
           const message = getMessageFromError(e);
           const stack = isError(e) ? e.stack : undefined;
           log.appendLine(`[findFiles] error: ${message}`);
-          if (stack) log.appendLine(`[findFiles] stack: ${stack}`);
-          return { uris: undefined };
+          if (typeof stack === 'string') log.appendLine(`[findFiles] stack: ${stack}`);
+          return { error: message };
         })
       ),
       run
