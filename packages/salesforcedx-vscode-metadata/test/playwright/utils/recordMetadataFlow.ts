@@ -10,4 +10,4 @@ import { recordTestSteps } from '@salesforce/playwright-vscode-ext';
 
 /** Call after setup and finish recording before any cleanup. */
 export const recordMetadataFlow = (page: Page, testInfo: TestInfo, flowLabel: string, flow: () => Promise<void>) =>
-  recordTestSteps(page, testInfo, flowLabel, flow, testInfo.retry);
+  recordTestSteps(page, testInfo, flowLabel, flow);
