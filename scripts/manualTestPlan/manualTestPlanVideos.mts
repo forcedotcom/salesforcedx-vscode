@@ -19,6 +19,7 @@ import {
 } from '@salesforce/octokit-effect';
 import { Config, Effect, Layer, Option, Redacted, Schema } from 'effect';
 import * as ConfigProvider from 'effect/ConfigProvider';
+import * as HashSet from 'effect/HashSet';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -40,7 +41,10 @@ import {
 } from './videoManifest.mts';
 import { jobArtifact, readWorkflow, targetLanes } from './videoTargets.mts';
 
-const updaterPath = '.github/workflows/manual-test-plan-videos.yml';
+const excludedWorkflowChecks = HashSet.make(
+  'workflow:.github/workflows/manual-test-plan-videos.yml',
+  'workflow:.github/workflows/categoryApprove.yml'
+);
 const exec = promisify(execFile);
 export const downloadArtifact = Effect.fn('manualTestPlanVideos.downloadArtifact')(function* (
   repository: string,
@@ -247,21 +251,21 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
     }
     return;
   }
-  const green = Effect.fn('manualTestPlanVideos.green')(function* () {
-    return yield* github
-      .headChecks(owner, repo, input.sha)
-      .pipe(
-        Effect.map(checks =>
-          allGitHubChecksSuccessful(
-            checks.filter(
-              check =>
-                check.key !== `workflow:${updaterPath}` && !isSnykStatusContext(check.key.replace(/^status:/, ''))
-            )
-          )
-        )
-      );
+  const checksAllowPublication = Effect.fn('manualTestPlanVideos.checksAllowPublication')(function* () {
+    const checks = (yield* github.headChecks(owner, repo, input.sha)).filter(
+      check =>
+        !HashSet.has(excludedWorkflowChecks, check.key) && !isSnykStatusContext(check.key.replace(/^status:/, ''))
+    );
+    if (checks.length === 0) {
+      yield* warning('Skipping video publication: no checks remain after exclusions');
+      return false;
+    }
+    const blockers = checks.filter(check => !allGitHubChecksSuccessful([check]));
+    if (blockers.length === 0) return true;
+    yield* Effect.logWarning('Checks blocking manual test plan video publication', { checks: blockers });
+    return false;
   });
-  if (!(yield* green())) return;
+  if (!(yield* checksAllowPublication())) return;
   const manifest = readVideoManifest(body);
   const targets = manifest.pipe(
     Option.filter(candidate => candidate.sha === input.sha),
@@ -368,7 +372,7 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
     .update(JSON.stringify({ sha: input.sha, targets, rows: rows.map(({ path: _path, ...row }) => row) }))
     .digest('hex');
   const state = `<!-- manual-test-plan-videos-state ${JSON.stringify({ sha: input.sha, fingerprint })} -->`;
-  if (!(yield* green())) return;
+  if (!(yield* checksAllowPublication())) return;
   const latest = yield* github.pullRequest(owner, repo, input.pr);
   if (latest?.state !== 'OPEN' || latest.headRefOid !== input.sha) return;
   const latestBody = latest.body ?? '';
