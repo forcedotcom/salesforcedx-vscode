@@ -5,21 +5,22 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-export { CancellationTokenSource } from './tests/cancellation';
-export type { CancellationToken } from './tests/cancellation';
-export type { ApexTestProgressReporter } from './tests/apiTypes';
-export type { ExecuteAnonymousResponse, ApexExecuteOptions } from './execute/types';
 export { ExecuteService } from './execute/executeService';
 export { LogService } from './logs/logService';
-export type { ApexLogGetOptions, LogRecord, LogResult } from './logs/types';
 export { formatJUnit } from './reporters/junitFormatting';
 export { formatTap } from './reporters/tapFormatting';
 export { formatHuman } from './reporters/humanFormatting';
 export { CoverageReporter } from './reporters/coverageReporter';
 export { DefaultReportOptions, DefaultWatermarks } from './reporters/coverageOptions';
+export { CancellationTokenSource } from './tests/cancellation';
+export { TestService } from './tests/testService';
+
+export type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
+export type { ExecuteAnonymousResponse, ApexExecuteOptions } from './execute/types';
+export type { ApexLogGetOptions, LogRecord, LogResult } from './logs/types';
 export type { CoverageReporterOptions, CoverageReportFormats } from './reporters/coverageOptions';
 export type { MarkdownTextReporterOptions, OutputFormat, TestSortOrder } from './reporters/markdownTextReporter';
-export { TestService } from './tests/testService';
+export type { CancellationToken } from './tests/cancellation';
 export type {
   ApexCodeCoverage,
   ApexCodeCoverageRecord,
@@ -28,10 +29,10 @@ export type {
   ApexTestQueueItem,
   ApexTestQueueItemRecord,
   ApexTestQueueItemStatus,
+  ApexTestProgressReporter,
   ApexTestProgressValue,
   ApexTestResultData,
   ApexTestResultDataRaw,
-  ApexTestResultOutcome,
   ApexTestRunResultStatus,
   ApexTestSetupData,
   AsyncTestArrayConfiguration,
@@ -40,7 +41,7 @@ export type {
   OutputDirConfig,
   ResultFormat,
   SyncTestConfiguration,
-  TestLevel,
+  TestCategory,
   TestItem,
   TestResult,
   TestResultRaw,

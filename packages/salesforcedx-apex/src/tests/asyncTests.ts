@@ -30,8 +30,8 @@ import { ApexTestQueueItemRecordSchema } from '../effect/schema/wire/asyncTests'
 import { calculatePercentage, transformTestResult } from '../effect/testResults';
 import { getTestRunProgress, isTestRunFinished } from '../effect/testRunProgress';
 import {
+  ApexTestOutcomeSchema,
   ApexTestResultQueryRecordSchema,
-  ApexTestResultOutcomeSchema,
   FlowTestResultRecordSchema
 } from '../effect/testTypes';
 import { nls } from '../i18n';
@@ -503,9 +503,7 @@ export class AsyncTests {
       Message: '', // Default value
       AsyncApexJobId: record.ApexTestQueueItemId, // Assuming this maps from ApexTestQueueItem
       MethodName: record.FlowTest.DeveloperName,
-      Outcome: Schema.decodeUnknownSync(ApexTestResultOutcomeSchema)(
-        record.Result === 'Error' ? 'Fail' : record.Result
-      ),
+      Outcome: Schema.decodeUnknownSync(ApexTestOutcomeSchema)(record.Result === 'Error' ? 'Fail' : record.Result),
       ApexLogId: '', // Default value
       IsTestSetup: false,
       ApexClass: {
