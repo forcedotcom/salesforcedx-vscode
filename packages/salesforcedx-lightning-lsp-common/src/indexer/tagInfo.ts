@@ -26,26 +26,14 @@ export type TagInfo = {
 
 // Utility function to get hover information
 export const getHover = (tagInfo: TagInfo, hideComponentLibraryLink?: boolean): string | null => {
-  let retVal = `${tagInfo.documentation}\n${getComponentLibraryLink(tagInfo)}\n### Attributes\n`;
-  if (hideComponentLibraryLink || tagInfo.type === 'CUSTOM') {
-    retVal = `${tagInfo.documentation}\n### Attributes\n`;
-  }
-
-  for (const info of tagInfo.attributes) {
-    retVal += getAttributeMarkdown(info);
-    retVal += '\n';
-  }
-
+  const link = hideComponentLibraryLink || tagInfo.type === 'CUSTOM' ? '' : `${getComponentLibraryLink(tagInfo)}\n`;
+  const attributes = tagInfo.attributes.map(info => `${getAttributeMarkdown(info)}\n`).join('');
   const methods = tagInfo.methods?.filter(m => m.decorator === 'api') ?? [];
-  if (methods.length > 0) {
-    retVal += `${tagInfo.documentation}\n### Methods\n`;
-    for (const info of methods) {
-      retVal += getMethodMarkdown(info);
-      retVal += '\n';
-    }
-  }
-
-  return retVal;
+  const methodsMarkdown =
+    methods.length > 0
+      ? `${tagInfo.documentation}\n### Methods\n${methods.map(info => `${getMethodMarkdown(info)}\n`).join('')}`
+      : '';
+  return `${tagInfo.documentation}\n${link}### Attributes\n${attributes}${methodsMarkdown}`;
 };
 
 // Utility function to get component library link

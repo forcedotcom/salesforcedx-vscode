@@ -35,13 +35,10 @@ type SfdxProjectConfig = {
   sfdxPackageDirsPattern: string;
 };
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Preserve the exported interface for declaration merging.
-export interface Indexer {
-  // eslint-disable-next-line functional/prefer-property-signatures -- Preserve the exported method signature for declaration merging.
-  configureAndIndex(): Promise<void>;
-  // eslint-disable-next-line functional/prefer-property-signatures -- Preserve the exported method signature for declaration merging.
-  resetIndex(): void;
-}
+export type Indexer = {
+  configureAndIndex: () => Promise<void>;
+  resetIndex: () => void;
+};
 
 const isSfdxPackageDirectoryConfig = (value: unknown): value is SfdxPackageDirectoryConfig => {
   if (!isObject(value)) return false;

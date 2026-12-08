@@ -23,7 +23,8 @@ export class WorkspaceContext extends BaseWorkspaceContext {
     switch (this.type) {
       case 'SFDX':
         // For SFDX workspaces, check for both lwc and aura directories
-        for (const root of this.workspaceRoots) {
+        await this.workspaceRoots.reduce(async (previous, root) => {
+          await previous;
           const forceAppPath = path.join(root, 'force-app', 'main', 'default');
           const utilsPath = path.join(root, 'utils', 'meta');
           const registeredEmptyPath = path.join(root, 'registered-empty-folder', 'meta');
@@ -56,40 +57,39 @@ export class WorkspaceContext extends BaseWorkspaceContext {
           ) {
             roots.aura.push(path.join(forceAppPath, 'aura'));
           }
-        }
+        }, Promise.resolve());
         return roots;
-      case 'CORE_ALL':
+      case 'CORE_ALL': {
         // optimization: search only inside project/modules/
-        for (const project of await vscode.workspace.fs
-          .readDirectory(URI.file(this.workspaceRoots[0]))
-          .then(entries => entries.map(([name]) => name))) {
+        const projects = await vscode.workspace.fs.readDirectory(URI.file(this.workspaceRoots[0]));
+        await projects.reduce(async (previous, [project]) => {
+          await previous;
           const modulesDir = path.join(this.workspaceRoots[0], project, 'modules');
           if (
             await vscode.workspace.fs.stat(URI.file(modulesDir)).then(stat => stat.type === vscode.FileType.Directory)
           ) {
             roots.lwc.push(...(await findLwcNamespaceRoots(modulesDir, this.fileSystemAccessor, 2)));
           }
-        }
+        }, Promise.resolve());
         return roots;
+      }
       case 'CORE_PARTIAL':
         // optimization: search only inside modules/
-        for (const ws of this.workspaceRoots) {
+        await this.workspaceRoots.reduce(async (previous, ws) => {
+          await previous;
           const modulesDir = path.join(ws, 'modules');
           if (
             await vscode.workspace.fs.stat(URI.file(modulesDir)).then(stat => stat.type === vscode.FileType.Directory)
           ) {
             roots.lwc.push(...(await findLwcNamespaceRoots(path.join(ws, 'modules'), this.fileSystemAccessor, 2)));
           }
-        }
+        }, Promise.resolve());
         return roots;
       case 'STANDARD':
       case 'STANDARD_LWC':
       case 'MONOREPO':
       case 'UNKNOWN': {
-        let depth = 6;
-        if (this.type === 'MONOREPO') {
-          depth += 2;
-        }
+        const depth = this.type === 'MONOREPO' ? 8 : 6;
         roots.lwc.push(...(await findLwcNamespaceRoots(this.workspaceRoots[0], this.fileSystemAccessor, depth)));
         return roots;
       }

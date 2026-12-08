@@ -11,6 +11,7 @@
  */
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import { isUndefined } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import { Minimatch } from 'minimatch';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -26,33 +27,28 @@ const matchPattern = (relativePath: string, pattern: string): boolean => {
 };
 
 const findFilesOnDisk = (dirPath: string, basePath: string, pattern: string): string[] => {
-  const results: string[] = [];
   const resolvedDir = path.resolve(dirPath);
   if (!fs.existsSync(resolvedDir)) {
-    return results;
+    return [];
   }
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(resolvedDir, { withFileTypes: true }) as fs.Dirent[];
-  } catch {
-    return results;
-  }
-  for (const entry of entries) {
-    const fullPath = path.join(resolvedDir, String(entry.name));
-    try {
+  const entries = Result.try(() => fs.readdirSync(resolvedDir, { withFileTypes: true })).pipe(
+    Result.getOrElse(() => [])
+  );
+  return entries.flatMap(entry =>
+    Result.try(() => {
+      const fullPath = path.join(resolvedDir, entry.name);
       if (entry.isDirectory()) {
-        results.push(...findFilesOnDisk(fullPath, basePath, pattern));
-      } else if (entry.isFile()) {
+        return findFilesOnDisk(fullPath, basePath, pattern);
+      }
+      if (entry.isFile()) {
         const relativePath = toForwardSlashes(path.relative(basePath, fullPath));
         if (matchPattern(relativePath, pattern)) {
-          results.push(fullPath);
+          return [fullPath];
         }
       }
-    } catch {
-      // skip this entry (e.g. permission denied on a subdir)
-    }
-  }
-  return results;
+      return [];
+    }).pipe(Result.getOrElse(() => []))
+  );
 };
 
 /**
@@ -79,31 +75,29 @@ export const createMockWorkspaceFindFilesConnection = (
     if (isUndefined(baseFolderUri) || isUndefined(pattern)) {
       return Promise.resolve({ error: 'Missing baseFolderUri or pattern' });
     }
-    try {
+    const result = Result.try(() => {
       const basePath = path.resolve(URI.parse(baseFolderUri).fsPath);
       const normalizedPattern = toForwardSlashes(pattern);
-      let files: string[];
-      if (options.relativePaths && options.relativePaths.length > 0) {
-        // relativePaths are relative to workspace root; resolve with workspace root and filter to paths under basePath
-        const workspaceRoot = path.resolve(_workspaceRoot);
-        files = options.relativePaths
-          .map(rel => path.resolve(workspaceRoot, rel))
-          .filter(fullPath => {
-            const relFromBase = path.relative(basePath, fullPath);
-            return (
-              !relFromBase.startsWith('..') &&
-              !path.isAbsolute(relFromBase) &&
-              matchPattern(relFromBase, normalizedPattern)
-            );
-          });
-      } else {
-        files = findFilesOnDisk(basePath, basePath, pattern);
-      }
-      const uris = files.map(f => URI.file(f).toString());
-      return Promise.resolve({ uris });
-    } catch (e) {
-      const message = getMessageFromError(e);
-      return Promise.resolve({ error: message });
-    }
+      // Resolve relative paths from the workspace root, then keep matches under basePath.
+      const files = options.relativePaths?.length
+        ? options.relativePaths
+            .map(rel => path.resolve(_workspaceRoot, rel))
+            .filter(fullPath => {
+              const relFromBase = path.relative(basePath, fullPath);
+              return (
+                !relFromBase.startsWith('..') &&
+                !path.isAbsolute(relFromBase) &&
+                matchPattern(relFromBase, normalizedPattern)
+              );
+            })
+        : findFilesOnDisk(basePath, basePath, pattern);
+      return files.map(f => URI.file(f).toString());
+    });
+    return Promise.resolve(
+      Result.match(result, {
+        onSuccess: uris => ({ uris }),
+        onFailure: error => ({ error: getMessageFromError(error) })
+      })
+    );
   }
 });

@@ -164,10 +164,11 @@ export const registerWorkspaceReadFileHandler = (
     handleStat(params).pipe(
       Effect.catch(e =>
         Effect.sync(() => {
+          const message = getMessageFromError(e);
           log.appendLine(
-            `[stat] error uri=${JSON.stringify(params.uri)}: ${getMessageFromError(e) || `(no message) left=${JSON.stringify(e)}`}`
+            `[stat] error uri=${JSON.stringify(params.uri)}: ${message ? message : `(no message) left=${JSON.stringify(e)}`}`
           );
-          return { error: getMessageFromError(e) || 'Unknown stat error' };
+          return { error: message ? message : 'Unknown stat error' };
         })
       ),
       run

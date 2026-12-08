@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { isError, isString } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import { type Connection, MessageType } from 'vscode-languageserver';
 import { LogMessageNotification } from 'vscode-languageserver-protocol';
 
@@ -20,11 +21,7 @@ const formatMessage = (...args: unknown[]): string =>
       if (isError(arg)) {
         return `${arg.message}${arg.stack ? `\n${arg.stack}` : ''}`;
       }
-      try {
-        return JSON.stringify(arg, null, 2);
-      } catch {
-        return String(arg);
-      }
+      return Result.try(() => JSON.stringify(arg, null, 2)).pipe(Result.getOrElse(() => String(arg)));
     })
     .join(' ');
 

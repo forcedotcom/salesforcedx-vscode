@@ -24,15 +24,15 @@ type UriComponents = ReturnType<URI['toJSON']>;
  */
 export const WORKSPACE_READ_FILE_REQUEST = 'workspace/readFile' as const;
 
-export interface WorkspaceReadFileParams {
+export type WorkspaceReadFileParams = {
   /** File URI components (file:// or memfs://). Revive with URI.revive. */
   uri: UriComponents;
-}
+};
 
-export interface WorkspaceReadFileResult {
+export type WorkspaceReadFileResult = {
   content?: string;
   error?: string;
-}
+};
 
 /**
  * Custom LSP request: client returns file stat via FsService.stat.
@@ -41,15 +41,15 @@ export interface WorkspaceReadFileResult {
  */
 export const WORKSPACE_STAT_REQUEST = 'workspace/stat' as const;
 
-export interface WorkspaceStatParams {
+export type WorkspaceStatParams = {
   /** File or directory URI components (file:// or memfs://). Revive with URI.revive. */
   uri: UriComponents;
-}
+};
 
-export interface WorkspaceStatResult {
+export type WorkspaceStatResult = {
   stat?: FileStat;
   error?: string;
-}
+};
 
 /**
  * Custom LSP request: client returns directory listing via FsService.readDirectory.
@@ -58,15 +58,15 @@ export interface WorkspaceStatResult {
  */
 export const WORKSPACE_READ_DIRECTORY_REQUEST = 'workspace/readDirectory' as const;
 
-export interface WorkspaceReadDirectoryParams {
+export type WorkspaceReadDirectoryParams = {
   /** Directory URI components (file:// or memfs://). Revive with URI.revive. */
   uri: UriComponents;
-}
+};
 
-export interface WorkspaceReadDirectoryResult {
+export type WorkspaceReadDirectoryResult = {
   entries?: DirectoryEntry[];
   error?: string;
-}
+};
 
 /**
  * Custom LSP request: client returns file URIs matching a glob via vscode.workspace.findFiles.
@@ -75,28 +75,28 @@ export interface WorkspaceReadDirectoryResult {
  */
 export const WORKSPACE_FIND_FILES_REQUEST = 'workspace/findFiles' as const;
 
-export interface WorkspaceFindFilesParams {
+export type WorkspaceFindFilesParams = {
   /** Base folder URI (file:// or memfs://) to search under. */
   baseFolderUri: string;
   /** Glob pattern relative to base folder. */
   pattern: string;
-}
+};
 
-export interface WorkspaceFindFilesResult {
+export type WorkspaceFindFilesResult = {
   uris?: string[];
   error?: string;
-}
+};
 
 /**
  * Custom LSP request: client deletes a file via FsService.deleteFile.
  */
 export const WORKSPACE_DELETE_FILE_REQUEST = 'workspace/deleteFile' as const;
 
-export interface WorkspaceDeleteFileParams {
+export type WorkspaceDeleteFileParams = {
   /** File URI to delete (file:// or memfs://). */
   uri: string;
-}
+};
 
-export interface WorkspaceDeleteFileResult {
+export type WorkspaceDeleteFileResult = {
   error?: string;
-}
+};

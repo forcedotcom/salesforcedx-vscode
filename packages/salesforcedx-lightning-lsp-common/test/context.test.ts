@@ -386,7 +386,6 @@ describe('WorkspaceContext', () => {
     await verifyJsconfigCore(coreProjectFileSystemAccessor, jsconfigPath);
     await verifyTypingsCore(coreProjectFileSystemAccessor);
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     const settings = JSON.parse(
       Buffer.from((await coreProjectFileSystemAccessor.getFileContent(settingsPath)) ?? '').toString('utf8')
     );

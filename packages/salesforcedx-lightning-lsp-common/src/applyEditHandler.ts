@@ -41,12 +41,13 @@ export const handleApplyEditWithFs = async (params: ApplyWorkspaceEditParams): P
     return { applied: true };
   }
 
-  try {
-    for (const change of documentChanges) {
+  return documentChanges
+    .reduce(async (previous, change) => {
+      await previous;
       if (isTextDocumentEdit(change)) {
         const uriStr = change.textDocument.uri;
         const edits = change.edits;
-        if (edits.length === 0) continue;
+        if (edits.length === 0) return;
         // Server sends a single insert at (0,0) with full content for create/write
         const content = edits.map(e => e.newText).join('');
         const vsUri = URI.parse(uriStr);
@@ -54,10 +55,9 @@ export const handleApplyEditWithFs = async (params: ApplyWorkspaceEditParams): P
         await workspace.fs.createDirectory(parentUri);
         await workspace.fs.writeFile(vsUri, new TextEncoder().encode(content));
       }
-    }
-    return { applied: true };
-  } catch (error) {
-    const message = getMessageFromError(error);
-    return { applied: false, failureReason: message };
-  }
+    }, Promise.resolve())
+    .then(
+      () => ({ applied: true }),
+      (error: unknown) => ({ applied: false, failureReason: getMessageFromError(error) })
+    );
 };

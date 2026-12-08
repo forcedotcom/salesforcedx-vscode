@@ -8,7 +8,7 @@
 import { isString } from 'effect/Predicate';
 
 /** Minimal package.json shape covering workspace detection and dependency validation. */
-export interface PackageJson {
+export type PackageJson = {
   name?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -16,7 +16,7 @@ export interface PackageJson {
   lwc?: unknown;
   /** npm/yarn workspaces field – present signals MONOREPO workspace */
   workspaces?: unknown;
-}
+};
 
 const isStringRecord = (value: unknown): value is Record<string, string> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(isString);

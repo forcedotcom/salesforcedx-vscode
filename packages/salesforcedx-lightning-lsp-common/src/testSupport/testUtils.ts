@@ -7,6 +7,7 @@
 import type { FileStat } from '../types/fileSystemTypes';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import * as fs from 'node:fs';
 import { extname, join, resolve, dirname } from 'node:path';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -100,25 +101,26 @@ export const CORE_MULTI_ROOT = [
 ];
 
 // Helper function to read file content safely
-const readFileContent = (filePath: string): string => {
-  try {
+const readFileContent = (filePath: string): string | undefined =>
+  Result.try(() => {
     if (fs.existsSync(filePath)) {
       return fs.readFileSync(filePath, 'utf8');
     }
-  } catch (error) {
-    Console.warn(`Failed to read file ${filePath}:`, error).pipe(Effect.runSync);
-  }
-  return '';
-};
+  }).pipe(
+    Result.getOrElse(error => {
+      Console.warn(`Failed to read file ${filePath}:`, error).pipe(Effect.runSync);
+      return undefined;
+    })
+  );
 
 // Helper function to recursively find all files in a directory
 const findFilesRecursively = (dirPath: string, basePath: string, files: Record<string, string>): void => {
-  try {
+  Result.try(() => {
     if (!fs.existsSync(dirPath)) {
       return;
     }
     const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
+    entries.forEach(entry => {
       const fullPath = join(dirPath, entry.name);
       if (entry.isDirectory()) {
         findFilesRecursively(fullPath, basePath, files);
@@ -129,10 +131,8 @@ const findFilesRecursively = (dirPath: string, basePath: string, files: Record<s
           files[relativePath] = content;
         }
       }
-    }
-  } catch {
-    // Ignore errors when reading directories
-  }
+    });
+  }).pipe(Result.getOrElse(() => undefined));
 };
 
 // Helper function to get all files from test-workspaces
@@ -822,12 +822,12 @@ const sfdxRootsToPopulate = [
   REPO_SFDX_WORKSPACE_ROOT_7,
   REPO_SFDX_WORKSPACE_ROOT_5
 ];
-for (const root of sfdxRootsToPopulate) {
-  for (const [relPath, content] of Object.entries(SFDX_WORKSPACE_STRUCTURE)) {
+sfdxRootsToPopulate.forEach(root => {
+  Object.entries(SFDX_WORKSPACE_STRUCTURE).forEach(([relPath, content]) => {
     const fullPath = normalizePath(join(root, relPath.replaceAll('\\', '/')));
     void sfdxFileSystemAccessor.updateFileContent(fullPath, content);
-  }
-}
+  });
+});
 
 // Create parent workspace-user.xml for CORE_PARTIAL detection
 const coreMultiParentDir = dirname(CORE_MULTI_ROOT[0]);
@@ -860,12 +860,13 @@ export const DIR_STAT: FileStat = { type: 'directory', exists: true, ctime: 0, m
  * Use for mocking getFileContent/getFileStat in tests (e.g. tag, componentIndexer, lwcContext).
  */
 export const buildSfdxContentMap = (): Map<string, string> => {
-  const map = new Map<string, string>();
   const root = normalizePath(SFDX_WORKSPACE_ROOT);
-  for (const [rel, content] of Object.entries(SFDX_WORKSPACE_STRUCTURE as Record<string, string>)) {
-    map.set(normalizePath(join(root, rel.replaceAll('\\', '/'))), content);
-  }
-  return map;
+  return new Map(
+    Object.entries(SFDX_WORKSPACE_STRUCTURE).map(([rel, content]) => [
+      normalizePath(join(root, rel.replaceAll('\\', '/'))),
+      content
+    ])
+  );
 };
 
 /** Relative paths (forward slashes) for the SFDX test workspace. Use with createMockWorkspaceFindFilesConnection(..., { relativePaths: getSfdxWorkspaceRelativePaths() }) when disk read is unavailable in test env. */
