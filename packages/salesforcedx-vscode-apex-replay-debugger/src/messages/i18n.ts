@@ -41,9 +41,7 @@ export const messages = {
   cannot_delete_existing_checkpoint: 'Cannot delete existing checkpoint',
   unable_to_retrieve_active_user_for_sf_project: 'Unable to retrieve active user for SFDX Project',
   unable_to_query_for_existing_checkpoints: 'Unable to query for existing checkpoints',
-  no_line_breakpoint_information_for_current_project: 'There is no line breakpoint information for the current project',
-  line_breakpoint_information_success: 'Retrieved line breakpoint info from language server',
-  language_client_not_ready: 'Unable to retrieve breakpoint info from language server, language server is not ready',
+  line_breakpoint_metadata_refresh_failed: 'Apex breakpoint metadata could not be refreshed.',
   unable_to_retrieve_org_info: 'Unable to retrieve OrgInfo',
   debug_test_exec_name: 'Debug Test(s)',
   debug_test_success: 'Debug Test(s) successfully ran',
@@ -62,7 +60,8 @@ export const messages = {
     'No sfdx-project.json found in the root directory of your open project. Open a Salesforce DX project in VS Code.',
   launch_apex_replay_debugger_unsupported_file:
     'You can only run this command with Anonymous Apex files, Apex Test files, or Apex Debug Log files.',
-  launch_apex_replay_debugger_with_selected_file: 'Launch Apex Replay Debugger with Selected File'
+  launch_apex_replay_debugger_with_selected_file: 'Launch Apex Replay Debugger with Selected File',
+  apex_debug_codelens_registration_failed: 'Apex test debug CodeLenses could not be registered.'
 } as const;
 
 export type MessageKey = keyof typeof messages;

@@ -44,11 +44,7 @@ export const messages: Partial<Record<MessageKey, string>> = {
   cannot_delete_existing_checkpoint: '既存のチェックポイントを削除できません。',
   unable_to_retrieve_active_user_for_sf_project: 'SFDX プロジェクトの有効なユーザを取得できませんでした。',
   unable_to_query_for_existing_checkpoints: '既存のチェックポイントをクエリできませんでした。',
-  no_line_breakpoint_information_for_current_project:
-    '現在のプロジェクトにはブレークポイントの情報を含む行がありません。',
-  line_breakpoint_information_success: '言語サーバからブレークポイントの行を取得しました。',
-  language_client_not_ready:
-    '言語サーバからブレークポイントの情報を取得できませんでした。言語サーバが起動していません。',
+  line_breakpoint_metadata_refresh_failed: 'Apex ブレークポイントのメタデータを更新できませんでした。',
   unable_to_retrieve_org_info: 'OrgInfo を取得できませんでした。',
   debug_test_exec_name: 'テストをデバッグ',
   debug_test_success: 'テストが正常に実行されました',

@@ -5,30 +5,24 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { CallableSchema, ExtensionProviderService, getExtensionExports } from '@salesforce/effect-ext-utils';
+import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import { extractAnonApexSource, type HeapDumpResult } from '@salesforce/salesforcedx-apex-replay-debugger';
 import { errorToString } from '@salesforce/salesforcedx-utils';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { isString, isUndefined } from 'effect/Predicate';
-import * as Schema from 'effect/Schema';
-import type { ApexVSCodeApi } from 'salesforcedx-vscode-apex';
 import * as vscode from 'vscode';
+import type { URI } from 'vscode-uri';
 import { getDialogStartingPath, updateLastOpened } from '../activation/getDialogStartingPath';
 import { DEBUGGER_LAUNCH_TYPE, DEBUGGER_TYPE } from '../debuggerConstants';
-import { waitForLanguageClientReady } from '../languageClientReady';
 import { nls } from '../messages';
 import { fetchHeapDumpOverlayResults } from '../services/heapDumpOverlayFetch';
+import { LineBreakpointMetadataService } from '../services/lineBreakpointMetadataService';
 import { resolveReplaySourceUris } from '../services/replaySourceUris';
 import { getRuntime } from '../services/runtime';
 
 const LOG_FILE_PROMPT = '${command:AskForLogFileName}';
-
-// Preserve the manager instance because getStatus reads its state through `this`.
-const languageClientManagerSchema = Schema.Struct({
-  getStatus: CallableSchema<ApexVSCodeApi['languageClientManager']['getStatus']>()
-}).pipe(Schema.is, Schema.declare<Pick<ApexVSCodeApi['languageClientManager'], 'getStatus'>>);
 
 type SelectedLogFile = {
   readonly contents: string;
@@ -37,8 +31,19 @@ type SelectedLogFile = {
 };
 
 type ReplayDebugConfiguration = vscode.DebugConfiguration & {
-  lineBreakpointInfo?: Awaited<ReturnType<ApexVSCodeApi['getLineBreakpointInfo']>>;
+  lineBreakpointInfo?: Effect.Success<ReturnType<LineBreakpointMetadataService['Service']['ensure']>>;
 };
+
+const apexBreakpointUris = (): readonly URI[] => [
+  ...new Map(
+    (vscode.debug?.breakpoints ?? [])
+      .filter(
+        (breakpoint): breakpoint is vscode.SourceBreakpoint =>
+          breakpoint instanceof vscode.SourceBreakpoint && /\.(cls|trigger)$/i.test(breakpoint.location.uri.path)
+      )
+      .map(breakpoint => [breakpoint.location.uri.toString(), breakpoint.location.uri])
+  ).values()
+];
 
 const selectLogFile = Effect.fn('ApexReplayDebugger.selectLogFile')(function* (
   config: vscode.DebugConfiguration,
@@ -129,18 +134,13 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
       config.trace = true;
     }
 
-    const apexApi = await getRuntime().runPromise(
-      getExtensionExports({
-        extId: 'salesforce.salesforcedx-vscode-apex',
-        schema: Schema.Struct({
-          getLineBreakpointInfo: CallableSchema<ApexVSCodeApi['getLineBreakpointInfo']>(),
-          languageClientManager: languageClientManagerSchema
-        })
-      }).pipe(Effect.catchTag('ExtensionNotFoundError', () => Effect.void))
-    );
-    if (apexApi) {
-      await this.isLanguageClientReady(apexApi);
-      config.lineBreakpointInfo = await apexApi.getLineBreakpointInfo();
+    try {
+      config.lineBreakpointInfo = await getRuntime().runPromise(
+        LineBreakpointMetadataService.use(service => service.ensure(apexBreakpointUris()))
+      );
+    } catch (error) {
+      config.lineBreakpointInfo = [];
+      Console.warn(`Failed to resolve Apex breakpoint metadata: ${errorToString(error)}`).pipe(Effect.runSync);
     }
 
     // Handle log file reading for web compatibility
@@ -187,15 +187,6 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     }
 
     return config;
-  }
-
-  private async isLanguageClientReady(apexApi: {
-    languageClientManager: Pick<ApexVSCodeApi['languageClientManager'], 'getStatus'>;
-  }): Promise<void> {
-    const ready = await getRuntime().runPromise(
-      waitForLanguageClientReady(() => apexApi.languageClientManager.getStatus())
-    );
-    if (!ready) throw new Error(nls.localize('language_client_not_ready'));
   }
 }
 

@@ -48,6 +48,7 @@
     "salesforcedx-vscode-services": "workspace:*"
   },
   "extensionDependencies": [
+    "salesforce.apex-language-server-extension",
     "salesforce.salesforcedx-vscode-apex",
     "salesforce.salesforcedx-vscode-apex-log",
     "salesforce.salesforcedx-vscode-services"
@@ -273,6 +274,8 @@
     }
   },
   "activationEvents": [
+    "onLanguage:apex",
+    "onLanguage:apex-anon",
     "onDebugResolve:apex",
     "onDebugResolve:apex-replay",
     "onCommand:sf.launch.replay.debugger.logfile",

@@ -10,6 +10,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
-    include: ['scripts/**/*.test.ts', 'scripts/*.test.mts']
+    include: ['scripts/**/*.test.ts', 'scripts/*.test.mts'],
+    // Script tests spawn Node, Git, and shell processes; serial files prevent transient resource contention from
+    // exceeding Vitest's per-test timeout on otherwise fast subprocess checks.
+    fileParallelism: false
   }
 });

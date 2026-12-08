@@ -96,9 +96,9 @@ export class MockExtensionContext implements ExtensionContext {
     this.secrets = {
       onDidChange: {} as any,
       get: (key: string): Thenable<string | undefined> => Promise.resolve(undefined),
+      keys: (): Thenable<string[]> => Promise.resolve([]),
       store: (key: string, value: string): Thenable<void> => Promise.resolve(),
-      delete: (key: string): Thenable<void> => Promise.resolve(),
-      keys: (): Thenable<string[]> => Promise.resolve([])
+      delete: (key: string): Thenable<void> => Promise.resolve()
     };
     this.extension = {
       packageJSON: {

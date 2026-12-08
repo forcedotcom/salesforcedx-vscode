@@ -19,6 +19,8 @@ const sharedExtensionDirs = [
   'salesforcedx-vscode-apex'
 ];
 
+const marketplaceExtensions = ['salesforce.apex-language-server-extension'];
+
 const sharedUserSettings = {
   'git.terminalAuthentication': false,
   'git.autofetch': false,
@@ -35,6 +37,7 @@ export const desktopTest = createDesktopTest({
   recordVideo: false,
   orgAlias: NON_TRACKING_ORG_ALIAS,
   additionalExtensionDirs: sharedExtensionDirs,
+  marketplaceExtensions,
   disableOtherExtensions: false,
   userSettings: sharedUserSettings
 });
@@ -46,6 +49,7 @@ export const trackingDesktopTest = createDesktopTest({
   recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
   additionalExtensionDirs: sharedExtensionDirs,
+  marketplaceExtensions,
   disableOtherExtensions: false,
   userSettings: sharedUserSettings
 });

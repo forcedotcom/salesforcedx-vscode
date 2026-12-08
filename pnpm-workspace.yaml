@@ -11,6 +11,7 @@ minimumReleaseAgeExclude:
   - wireit@0.15.0
 
 overrides:
+  '@salesforce/core': 9.6.0
   '@azure/monitor-opentelemetry-exporter': 1.0.0-beta.47
   protobufjs: 7.6.5
   '@jsforce/jsforce-node': 3.13.1
