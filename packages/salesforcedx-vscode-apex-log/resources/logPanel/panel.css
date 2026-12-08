@@ -16,13 +16,13 @@ body {
   margin: 0;
 }
 
-main {
+.apex-log-panel {
   display: flex;
   flex-direction: column;
   height: 100vh;
 }
 
-.toolbar {
+.apex-log-panel__toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -31,12 +31,11 @@ main {
   border-bottom: 1px solid var(--vscode-panel-border);
 }
 
-button,
-input {
+.apex-log-panel :is(button, input) {
   font: inherit;
 }
 
-#filter {
+.apex-log-panel__filter {
   width: min(22rem, 100%);
   box-sizing: border-box;
   padding: 5px 8px;
@@ -46,34 +45,34 @@ input {
   border-radius: 2px;
 }
 
-#filter::placeholder {
+.apex-log-panel__filter::placeholder {
   color: var(--vscode-input-placeholderForeground);
 }
 
-.live-control {
+.apex-log-panel__live-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
 }
 
-#live {
+.apex-log-panel__live-checkbox {
   margin: 0;
   accent-color: var(--vscode-button-background);
 }
 
-.trace-controls {
+.apex-log-panel__trace-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
 
-#trace-status {
+.apex-log-panel__trace-status {
   color: var(--vscode-descriptionForeground);
 }
 
-.trace-button {
+.apex-log-panel__trace-button {
   appearance: none;
   padding: 4px 10px;
   color: var(--vscode-foreground);
@@ -84,25 +83,25 @@ input {
   cursor: pointer;
 }
 
-.trace-button:is(:hover, :focus-visible):enabled {
+.apex-log-panel__trace-button:is(:hover, :focus-visible):enabled {
   background: var(--vscode-welcomePage-tileHoverBackground, var(--vscode-button-secondaryHoverBackground));
 }
 
-.trace-button:focus:not(:focus-visible) {
+.apex-log-panel__trace-button:focus:not(:focus-visible) {
   outline: none;
 }
 
-.trace-button:disabled {
+.apex-log-panel__trace-button:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
-.trace-tooltip-control:not([hidden]) {
+.apex-log-panel__trace-tooltip-anchor:not([hidden]) {
   position: relative;
   display: inline-flex;
 }
 
-.trace-tooltip {
+.apex-log-panel__trace-tooltip {
   position: absolute;
   z-index: 2;
   inset-block-start: 100%;
@@ -118,45 +117,44 @@ input {
   box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
 }
 
-.trace-tooltip-control:not([data-tooltip-dismissed]):is(:hover, :focus-within) .trace-tooltip:not(:empty) {
+.apex-log-panel__trace-tooltip-anchor:not([data-tooltip-dismissed]):is(:hover, :focus-within)
+  .apex-log-panel__trace-tooltip:not(:empty) {
   visibility: visible;
 }
 
-:focus-visible {
+.apex-log-panel :focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 2px;
 }
 
-#status,
-#empty {
+.apex-log-panel__message {
   padding: 8px 12px;
   color: var(--vscode-descriptionForeground);
 }
 
-#empty {
+.apex-log-panel__message--empty {
   margin: 0;
 }
 
-.table-scroll {
+.apex-log-panel__table-scroll {
   overflow: auto;
   flex: 1;
 }
 
-table {
+.apex-log-panel__table {
   width: 100%;
   min-width: max-content;
   border-spacing: 0;
 }
 
-th,
-td {
+.apex-log-panel__cell {
   padding: 5px 12px;
   text-align: left;
   white-space: nowrap;
   border-bottom: 1px solid var(--vscode-panel-border);
 }
 
-th {
+.apex-log-panel__cell--heading {
   position: sticky;
   top: 0;
   background: var(--vscode-panel-background);
@@ -164,22 +162,21 @@ th {
   z-index: 1;
 }
 
-.size {
+.apex-log-panel__cell--size {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-tbody tr {
+.apex-log-panel__row {
   cursor: pointer;
 }
 
-tbody tr:hover,
-tbody tr:focus-within {
+.apex-log-panel__row:is(:hover, :focus-within) {
   background: var(--vscode-list-hoverBackground);
   color: var(--vscode-list-hoverForeground);
 }
 
-.open-log {
+.apex-log-panel__open-log {
   padding: 0;
   border: 0;
   color: var(--vscode-textLink-foreground);
@@ -187,7 +184,6 @@ tbody tr:focus-within {
   cursor: pointer;
 }
 
-.open-log:hover,
-.open-log:focus-visible {
+.apex-log-panel__open-log:is(:hover, :focus-visible) {
   text-decoration: underline;
 }

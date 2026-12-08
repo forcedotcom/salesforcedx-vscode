@@ -27,51 +27,51 @@ export const logPanelHtml = (webview: vscode.Webview, media: URI, script: URI): 
   <title>${title}</title>
 </head>
 <body>
-  <main id="apex-log-panel">
-    <div class="toolbar">
-      <input id="filter" type="search" aria-label="${filter}" placeholder="${filter}" aria-controls="logs">
-      <label class="live-control" title="${escapeHtml(nls.localize('log_panel_live_hint'))}">
-        <input id="live" type="checkbox" checked> ${escapeHtml(nls.localize('log_panel_live'))}
+  <main id="apex-log-panel" class="apex-log-panel">
+    <div class="apex-log-panel__toolbar">
+      <input id="filter" class="apex-log-panel__filter" type="search" aria-label="${filter}" placeholder="${filter}" aria-controls="logs">
+      <label class="apex-log-panel__live-label" title="${escapeHtml(nls.localize('log_panel_live_hint'))}">
+        <input id="live" class="apex-log-panel__live-checkbox" type="checkbox" checked> ${escapeHtml(nls.localize('log_panel_live'))}
       </label>
-      <div class="trace-controls">
-        <span id="trace-status" role="status"
+      <div class="apex-log-panel__trace-controls">
+        <span id="trace-status" class="apex-log-panel__trace-status" role="status"
           data-expiry="${escapeHtml(nls.localize('log_panel_trace_expiry', '{time}'))}"></span>
-        <span id="trace-start-control" class="trace-tooltip-control" hidden>
-          <button type="button" id="trace-start" class="trace-button" aria-describedby="trace-start-tooltip">
+        <span id="trace-start-control" class="apex-log-panel__trace-tooltip-anchor" hidden>
+          <button type="button" id="trace-start" class="apex-log-panel__trace-button" aria-describedby="trace-start-tooltip">
             ${escapeHtml(nls.localize('log_panel_trace_start'))}
           </button>
-          <span id="trace-start-tooltip" class="trace-tooltip" role="tooltip"></span>
+          <span id="trace-start-tooltip" class="apex-log-panel__trace-tooltip" role="tooltip"></span>
         </span>
-        <span id="trace-extend-control" class="trace-tooltip-control" hidden>
-          <button type="button" id="trace-extend" class="trace-button" aria-describedby="trace-extend-tooltip">
+        <span id="trace-extend-control" class="apex-log-panel__trace-tooltip-anchor" hidden>
+          <button type="button" id="trace-extend" class="apex-log-panel__trace-button" aria-describedby="trace-extend-tooltip">
             ${escapeHtml(nls.localize('log_panel_trace_extend'))}
           </button>
-          <span id="trace-extend-tooltip" class="trace-tooltip" role="tooltip"></span>
+          <span id="trace-extend-tooltip" class="apex-log-panel__trace-tooltip" role="tooltip"></span>
         </span>
-        <button type="button" id="trace-change" class="trace-button" hidden>
+        <button type="button" id="trace-change" class="apex-log-panel__trace-button" hidden>
           ${escapeHtml(nls.localize('log_panel_trace_change'))}
         </button>
-        <button type="button" id="trace-manage" class="trace-button" hidden>
+        <button type="button" id="trace-manage" class="apex-log-panel__trace-button" hidden>
           ${escapeHtml(nls.localize('log_panel_trace_manage'))}
         </button>
       </div>
     </div>
-    <div id="status" role="status" hidden></div>
-    <div class="table-scroll">
-      <table id="logs" aria-label="${title}">
+    <div id="status" class="apex-log-panel__message" role="status" hidden></div>
+    <div class="apex-log-panel__table-scroll">
+      <table id="logs" class="apex-log-panel__table" aria-label="${title}">
         <thead>
           <tr>
-            <th scope="col" aria-sort="descending">${escapeHtml(nls.localize('log_panel_time'))} <span aria-hidden="true">↓</span></th>
-            <th scope="col">${escapeHtml(nls.localize('log_panel_operation'))}</th>
-            <th scope="col">${escapeHtml(nls.localize('log_panel_user'))}</th>
-            <th scope="col">${escapeHtml(nls.localize('log_panel_result'))}</th>
-            <th scope="col">${escapeHtml(nls.localize('log_panel_availability'))}</th>
-            <th scope="col" class="size">${escapeHtml(nls.localize('log_panel_size'))}</th>
+            <th scope="col" class="apex-log-panel__cell apex-log-panel__cell--heading" aria-sort="descending">${escapeHtml(nls.localize('log_panel_time'))} <span aria-hidden="true">↓</span></th>
+            <th scope="col" class="apex-log-panel__cell apex-log-panel__cell--heading">${escapeHtml(nls.localize('log_panel_operation'))}</th>
+            <th scope="col" class="apex-log-panel__cell apex-log-panel__cell--heading">${escapeHtml(nls.localize('log_panel_user'))}</th>
+            <th scope="col" class="apex-log-panel__cell apex-log-panel__cell--heading">${escapeHtml(nls.localize('log_panel_result'))}</th>
+            <th scope="col" class="apex-log-panel__cell apex-log-panel__cell--heading">${escapeHtml(nls.localize('log_panel_availability'))}</th>
+            <th scope="col" class="apex-log-panel__cell apex-log-panel__cell--heading apex-log-panel__cell--size">${escapeHtml(nls.localize('log_panel_size'))}</th>
           </tr>
         </thead>
         <tbody></tbody>
       </table>
-      <p id="empty" data-loading="${escapeHtml(nls.localize('log_panel_loading'))}"
+      <p id="empty" class="apex-log-panel__message apex-log-panel__message--empty" data-loading="${escapeHtml(nls.localize('log_panel_loading'))}"
         data-empty="${escapeHtml(nls.localize('log_get_no_logs'))}"
         data-no-match="${escapeHtml(nls.localize('log_panel_no_match'))}">${escapeHtml(nls.localize('log_panel_loading'))}</p>
     </div>

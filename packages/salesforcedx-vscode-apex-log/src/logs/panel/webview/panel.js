@@ -50,13 +50,15 @@ import { repeat } from 'lit/directives/repeat.js';
   };
 
   const logRow = ({ key, time, operation, user, result, availability, size }) => html`
-    <tr data-key=${key}>
-      <td>${time || '–'}</td>
-      <td><button type="button" class="open-log">${operation || '–'}</button></td>
-      <td>${user || '–'}</td>
-      <td>${result || '–'}</td>
-      <td>${availability || '–'}</td>
-      <td class="size">${size || '–'}</td>
+    <tr class="apex-log-panel__row" data-key=${key}>
+      <td class="apex-log-panel__cell">${time || '–'}</td>
+      <td class="apex-log-panel__cell">
+        <button type="button" class="apex-log-panel__open-log">${operation || '–'}</button>
+      </td>
+      <td class="apex-log-panel__cell">${user || '–'}</td>
+      <td class="apex-log-panel__cell">${result || '–'}</td>
+      <td class="apex-log-panel__cell">${availability || '–'}</td>
+      <td class="apex-log-panel__cell apex-log-panel__cell--size">${size || '–'}</td>
     </tr>
   `;
 

@@ -106,6 +106,7 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
     subscriptions => Effect.sync(() => subscriptions.forEach(subscription => subscription.dispose()))
   );
 
+  /* Keep saved logs current when Live updates is off. */
   const logFolder = yield* getDebugLogsDir().pipe(Effect.option);
   if (Option.isSome(logFolder)) {
     yield* Effect.acquireRelease(
@@ -126,6 +127,7 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
     );
   }
 
+  /* The table needs only metadata until the user opens a log. */
   const publish = Effect.fn('ApexLog.panel.publish')(function* (data: Snapshot) {
     if (!view.visible) return;
     const { listening } = yield* SubscriptionRef.get(controls);
@@ -178,10 +180,12 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
     Stream.switchMap(target =>
       Stream.unwrap(
         Effect.gen(function* () {
+          /* Clear the previous org's rows while the new list loads. */
           yield* SubscriptionRef.update(snapshot, current => ({ ...current, target, org: [], orgError: '' }));
           yield* Queue.offer(fullRefresh, undefined);
           return visibilityChanges.pipe(
             Stream.switchMap(visible => {
+              /* Avoid spending org API calls while the panel is hidden. */
               if (!visible) return Stream.empty;
               const connected = Boolean(target.orgId);
               const regularPoll = connected
