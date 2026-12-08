@@ -44,12 +44,12 @@ import {
   MINIMAL_ORG_ALIAS,
   NON_TRACKING_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   switchDefaultOrgViaPicker
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedNonTrackingTest as test } from '../fixtures';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Resolve an org's username from the host CLI (the label the in-container picker shows for an unaliased org). */
 const resolveOrgUsername = async (alias: string): Promise<string> => {
@@ -74,7 +74,7 @@ if (isContainer) {
 // non-tracking mechanism there).
 (isContainer ? test.fixme.bind(test) : isDesktop() ? test : test.skip.bind(test))(
   'Non-Tracking Org: source tracking commands and status bar hidden',
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
 
@@ -105,7 +105,6 @@ if (isContainer) {
       if (createResult) {
         await upsertScratchOrgAuthFieldsToSettings(page, createResult);
       }
-      await saveScreenshot(page, 'nonTrackingCommandsHidden.01-ready.png');
     });
 
     // sobjects_refresh is gated on sf:project_opened && sf:has_target_org, so its presence confirms the
@@ -129,29 +128,29 @@ if (isContainer) {
             expectLabel: NON_TRACKING_ORG_ALIAS,
             assertListsOrg: NON_TRACKING_ORG_ALIAS
           });
-          await saveScreenshot(page, 'nonTrackingCommandsHidden.02-switched-to-nontracking.png');
         });
       }
 
-      await test.step('verify source tracking status bar is not visible', async () => {
-        // On the boot (tracking) org the status bar is visible in the container; switching to a
-        // non-tracking default must remove it. Waiting for it to leave also confirms the org/context
-        // refresh completed before we assert the tracking commands are gone (avoids a false pass on
-        // stale, still-tracking context).
-        const statusBar = new SourceTrackingStatusBarPage(page);
-        await expect(statusBar.statusBarItem).not.toBeVisible({ timeout: 60_000 });
-        await saveScreenshot(page, 'nonTrackingCommandsHidden.03-status-bar-hidden.png');
-      });
+      await recordMetadataFlow(page, testInfo, 'verify-tracking-commands-hidden', async () => {
+        await test.step('verify source tracking status bar is not visible', async () => {
+          // On the boot (tracking) org the status bar is visible in the container; switching to a
+          // non-tracking default must remove it. Waiting for it to leave also confirms the org/context
+          // refresh completed before we assert the tracking commands are gone (avoids a false pass on
+          // stale, still-tracking context).
+          const statusBar = new SourceTrackingStatusBarPage(page);
+          await expect(statusBar.statusBarItem).not.toBeVisible({ timeout: 60_000 });
+        });
 
-      await test.step('verify push/pull and view-changes commands do not exist', async () => {
-        await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_default_org_text);
-        await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_ignore_conflicts_default_org_text);
-        await verifyCommandDoesNotExist(page, packageNls.project_retrieve_start_default_org_text);
-        await verifyCommandDoesNotExist(page, packageNls.project_retrieve_start_ignore_conflicts_default_org_text);
-        await verifyCommandDoesNotExist(page, packageNls.view_all_changes_text);
-        await verifyCommandDoesNotExist(page, packageNls.view_local_changes_text);
-        await verifyCommandDoesNotExist(page, packageNls.view_remote_changes_text);
-        await verifyCommandDoesNotExist(page, packageNls.reset_remote_tracking_text);
+        await test.step('verify push/pull and view-changes commands do not exist', async () => {
+          await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_default_org_text);
+          await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_ignore_conflicts_default_org_text);
+          await verifyCommandDoesNotExist(page, packageNls.project_retrieve_start_default_org_text);
+          await verifyCommandDoesNotExist(page, packageNls.project_retrieve_start_ignore_conflicts_default_org_text);
+          await verifyCommandDoesNotExist(page, packageNls.view_all_changes_text);
+          await verifyCommandDoesNotExist(page, packageNls.view_local_changes_text);
+          await verifyCommandDoesNotExist(page, packageNls.view_remote_changes_text);
+          await verifyCommandDoesNotExist(page, packageNls.reset_remote_tracking_text);
+        });
       });
     } finally {
       if (isContainer) {
@@ -168,7 +167,6 @@ if (isContainer) {
               filterText: bootOrgLabel,
               expectLabel: bootOrgLabel
             });
-            await saveScreenshot(page, 'nonTrackingCommandsHidden.04-restored-boot-org.png');
           });
         }
       }

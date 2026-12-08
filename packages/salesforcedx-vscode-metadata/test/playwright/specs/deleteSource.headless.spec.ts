@@ -27,7 +27,6 @@ import {
   executeCommandWithCommandPalette,
   verifyCommandExists,
   validateNoCriticalErrors,
-  saveScreenshot,
   ensureOutputPanelOpen,
   selectOutputChannel,
   clearOutputChannel,
@@ -43,6 +42,7 @@ import { messages } from '../../../src/messages/i18n';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
+import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 test.setTimeout(DEPLOY_TIMEOUT);
 
@@ -60,7 +60,7 @@ if (isContainer) {
   });
 }
 
-test('Delete Source: deletes file from project and org via command palette', async ({ page }) => {
+test('Delete Source: deletes file from project and org via command palette', async ({ page }, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -79,22 +79,17 @@ test('Delete Source: deletes file from project and org via command palette', asy
     }
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'setup.after-workbench.png');
     if (createResult) {
       await upsertScratchOrgAuthFieldsToSettings(page, createResult);
-      await saveScreenshot(page, 'setup.after-auth-fields.png');
     }
 
     await statusBarPage.waitForVisible(120_000);
-    await saveScreenshot(page, 'setup.after-status-bar-visible.png');
 
     if (!isContainer) {
       // Disable deploy-on-save to control when deploys happen
       await upsertSettings(page, { [`${CORE_CONFIG_SECTION}.${DEPLOY_ON_SAVE_ENABLED}`]: 'false' });
-      await saveScreenshot(page, 'setup.after-disable-deploy-on-save.png');
     }
     baselineLocal = (await statusBarPage.getCounts()).local;
-    await saveScreenshot(page, 'setup.complete.png');
 
     // Wait for core commands to be available
     await verifyCommandExists(page, 'SFDX: Create Apex Class', 30_000);
@@ -104,7 +99,6 @@ test('Delete Source: deletes file from project and org via command palette', asy
     className = `DeleteSourceTest${Date.now()}`;
     createdClasses.push(className);
     await createApexClass(page, className);
-    await saveScreenshot(page, 'step1.after-create-class.png');
 
     // Focus the freshly created class and wait until the palette deploy command is contributed for
     // it. The editor context keys (sf:in_package_directories) settle a beat after the file opens, so
@@ -116,7 +110,6 @@ test('Delete Source: deletes file from project and org via command palette', asy
 
     // Verify local count increments
     await statusBarPage.waitForCounts({ local: baselineLocal + 1 }, 60_000);
-    await saveScreenshot(page, 'step1.after-local-count-1.png');
 
     // Prepare output channel
     await ensureOutputPanelOpen(page);
@@ -125,78 +118,65 @@ test('Delete Source: deletes file from project and org via command palette', asy
 
     // Deploy the class first so it exists in the org
     await executeCommandWithCommandPalette(page, messages.deploy_this_source_text);
-    await saveScreenshot(page, 'step1.after-deploy-command.png');
 
     const deployingNotification = await waitForDeployProgressNotificationToAppear(page, 30_000);
-    await saveScreenshot(page, 'step1.deploy-notification-appeared.png');
     await expect(deployingNotification).not.toBeVisible({ timeout: DEPLOY_TIMEOUT });
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-    await saveScreenshot(page, 'step1.deploy-complete.png');
 
     // Verify local count returns to the baseline
     await statusBarPage.waitForCounts({ local: baselineLocal }, 60_000);
-    await saveScreenshot(page, 'step1.after-deploy-count-0.png');
   });
 
-  await test.step('delete source file from project and org', async () => {
-    // File should already be open from createApexClass step
-    await saveScreenshot(page, 'step2.file-already-open.png');
+  await recordMetadataFlow(page, testInfo, 'delete-source', async () => {
+    await test.step('delete source file from project and org', async () => {
+      // File should already be open from createApexClass step
 
-    // Verify file is visible in explorer before deletion
-    const explorerFileBefore = page
-      .locator('[role="treeitem"]')
-      .filter({ hasText: new RegExp(`${className}\\.cls$`, 'i') });
-    await expect(explorerFileBefore.first()).toBeVisible();
-    await saveScreenshot(page, 'step2.file-in-explorer-before-delete.png');
+      // Verify file is visible in explorer before deletion
+      const explorerFileBefore = page
+        .locator('[role="treeitem"]')
+        .filter({ hasText: new RegExp(`${className}\\.cls$`, 'i') });
+      await expect(explorerFileBefore.first()).toBeVisible();
 
-    // Clear output so deploy output from step 1 doesn't match delete assertions
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
-    await clearOutputChannel(page);
+      // Clear output so deploy output from step 1 doesn't match delete assertions
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
+      await clearOutputChannel(page);
 
-    // Querying the output channel above can shift focus off the class editor; the Delete command's
-    // when-clause needs it active, so re-focus before invoking the palette.
-    await page.locator(`[data-uri*="${className}.cls"]`).first().click();
+      // Querying the output channel above can shift focus off the class editor; the Delete command's
+      // when-clause needs it active, so re-focus before invoking the palette.
+      await page.locator(`[data-uri*="${className}.cls"]`).first().click();
 
-    // Execute delete command via command palette
-    await executeCommandWithCommandPalette(page, messages.delete_source_text);
-    await saveScreenshot(page, 'step2.after-delete-command.png');
+      // Execute delete command via command palette
+      await executeCommandWithCommandPalette(page, messages.delete_source_text);
 
-    // Wait for the destructive confirmation modal
-    const deleteConfirmation = page.locator('.monaco-dialog-box, .dialog-shadow').first();
-    await expect(deleteConfirmation).toBeVisible({ timeout: 10_000 });
-    await expect(deleteConfirmation).toContainText(messages.delete_source_confirmation_message);
-    await saveScreenshot(page, 'step2.confirmation-modal-visible.png');
+      // Wait for the destructive confirmation modal
+      const deleteConfirmation = page.locator('.monaco-dialog-box, .dialog-shadow').first();
+      await expect(deleteConfirmation).toBeVisible({ timeout: 10_000 });
+      await expect(deleteConfirmation).toContainText(messages.delete_source_confirmation_message);
 
-    // Click "Delete Source" button to confirm
-    await clickModalDialogButton(page, messages.confirm_delete_source_button_text);
-    await saveScreenshot(page, 'step2.after-confirm-deletion.png');
+      // Click "Delete Source" button to confirm
+      await clickModalDialogButton(page, messages.confirm_delete_source_button_text);
 
-    // Wait for delete operation to complete via output channel
-    await waitForOutputChannelText(page, { expectedText: 'Deleting', timeout: 30_000 });
-    await saveScreenshot(page, 'step2.delete-started.png');
+      // Wait for delete operation to complete via output channel
+      await waitForOutputChannelText(page, { expectedText: 'Deleting', timeout: 30_000 });
 
-    await waitForOutputChannelText(page, { expectedText: 'Deleted Source', timeout: DEPLOY_TIMEOUT });
-    await saveScreenshot(page, 'step2.delete-complete.png');
+      await waitForOutputChannelText(page, { expectedText: 'Deleted Source', timeout: DEPLOY_TIMEOUT });
 
-    // Verify file is no longer visible in explorer
-    // Wait for file to disappear - use longer timeout for desktop explorer refresh
-    await expect(async () => {
-      expect(
-        await page
-          .locator('[role="treeitem"]')
-          .filter({ hasText: new RegExp(`${className}\\.cls$`, 'i') })
-          .count(),
-        `File ${className}.cls should not be in explorer`
-      ).toBe(0);
-    }).toPass({ timeout: 60_000 });
-    await saveScreenshot(page, 'step2.file-removed-from-explorer.png');
-    // The test deleted it from the project and org itself; only clean up if it fails before this point.
-    createdClasses.length = 0;
+      // Verify file is no longer visible in explorer
+      // Wait for file to disappear - use longer timeout for desktop explorer refresh
+      await expect(async () => {
+        expect(
+          await page
+            .locator('[role="treeitem"]')
+            .filter({ hasText: new RegExp(`${className}\\.cls$`, 'i') })
+            .count(),
+          `File ${className}.cls should not be in explorer`
+        ).toBe(0);
+      }).toPass({ timeout: 60_000 });
+      // The test deleted it from the project and org itself; only clean up if it fails before this point.
+      createdClasses.length = 0;
+    });
 
-    // Note: Editor tab may remain open with strikethrough (normal VS Code behavior for deleted files)
-    await saveScreenshot(page, 'step2.final-state.png');
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });
