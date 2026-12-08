@@ -5,6 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { html, render as renderTemplate } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
+
 (() => {
   const vscode = acquireVsCodeApi();
   const filter = document.querySelector('#filter');
@@ -26,7 +29,6 @@
   const body = document.querySelector('#logs tbody');
   const displayDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
   const displayExpiration = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
-  const elementsByKey = new Map();
   let snapshot = { rows: [], loading: true, status: '' };
   let trace = { available: false };
 
@@ -47,53 +49,43 @@
     traceButtons.manage.hidden = !available;
   };
 
-  const makeRow = key => {
-    const row = document.createElement('tr');
-    row.dataset.key = key;
-    for (let index = 0; index < 6; index++) row.insertCell();
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'open-log';
-    row.cells[1].append(open);
-    row.cells[5].className = 'size';
-    return { row, fields: [row.cells[0], open, ...Array.from(row.cells).slice(2)] };
-  };
+  const logRow = ({ key, time, operation, user, result, availability, size }) => html`
+    <tr data-key=${key}>
+      <td>${time || '–'}</td>
+      <td><button type="button" class="open-log">${operation || '–'}</button></td>
+      <td>${user || '–'}</td>
+      <td>${result || '–'}</td>
+      <td>${availability || '–'}</td>
+      <td class="size">${size || '–'}</td>
+    </tr>
+  `;
 
   const render = () => {
     const search = filter.value.trim().toLocaleLowerCase();
-    const focused = document.activeElement;
-    const visibleKeys = new Set();
-    let position = body.firstElementChild;
+    const visibleRows = [];
 
     for (const entry of snapshot.rows) {
       const time = entry.time === null ? '' : displayDate.format(entry.time);
-      const values = [time, entry.operation, entry.user, entry.result, entry.availability, entry.size];
-      if (search && !values.join(' ').toLocaleLowerCase().includes(search)) continue;
-      visibleKeys.add(entry.key);
-      const element = elementsByKey.get(entry.key) ?? makeRow(entry.key);
-      elementsByKey.set(entry.key, element);
-      values.forEach((value, index) => {
-        const field = element.fields[index];
-        const text = value || '–';
-        if (field.textContent !== text) field.textContent = text;
-      });
-      if (element.row !== position) body.insertBefore(element.row, position);
-      position = element.row.nextElementSibling;
+      if (search) {
+        const { operation, user, result, availability, size } = entry;
+        const searchableText = [time, operation, user, result, availability, size].join(' ').toLocaleLowerCase();
+        if (!searchableText.includes(search)) continue;
+      }
+      visibleRows.push({ ...entry, time });
     }
 
-    for (const [key, { row }] of elementsByKey) {
-      if (visibleKeys.has(key)) continue;
-      row.remove();
-      elementsByKey.delete(key);
-    }
-
+    const focused = document.activeElement;
+    renderTemplate(
+      repeat(visibleRows, row => row.key, logRow),
+      body
+    );
     if (focused instanceof HTMLButtonElement && focused.isConnected && document.activeElement !== focused) {
       focused.focus({ preventScroll: true });
     }
 
     if (status.textContent !== snapshot.status) status.textContent = snapshot.status;
     status.hidden = !snapshot.status;
-    empty.hidden = visibleKeys.size > 0;
+    empty.hidden = visibleRows.length > 0;
     empty.textContent = snapshot.loading
       ? empty.dataset.loading
       : snapshot.rows.length
@@ -128,17 +120,18 @@
     const row = event.target.closest('tr[data-key]');
     if (row) vscode.postMessage({ type: 'open', key: row.dataset.key });
   });
-  window.addEventListener('message', event => {
-    if (event.data.type === 'trace') {
-      trace = event.data;
+  window.addEventListener('message', ({ data: message }) => {
+    if (message?.type === 'trace') {
+      trace = message;
       renderTrace();
       return;
     }
-    if (event.data.type === 'trace-complete') {
+    if (message?.type === 'trace-complete') {
       for (const button of Object.values(traceButtons)) button.disabled = false;
       return;
     }
-    snapshot = event.data;
+    if (!Array.isArray(message?.rows)) return;
+    snapshot = message;
     live.checked = snapshot.listening;
     render();
   });

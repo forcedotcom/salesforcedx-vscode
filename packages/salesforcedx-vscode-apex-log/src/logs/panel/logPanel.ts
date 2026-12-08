@@ -91,6 +91,7 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
   const visibility = yield* Queue.sliding<boolean>(1);
   const disposed = yield* Deferred.make<void>();
   const media = vscode.Uri.joinPath(context.extensionUri, 'resources', 'logPanel');
+  const bundle = vscode.Uri.joinPath(context.extensionUri, 'dist', 'logPanel');
 
   yield* Effect.acquireRelease(
     Effect.sync(() => [
@@ -265,9 +266,9 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
   yield* Effect.sync(() => {
     view.webview.options = {
       enableScripts: true,
-      localResourceRoots: [media]
+      localResourceRoots: [media, bundle]
     };
-    view.webview.html = logPanelHtml(view.webview, media);
+    view.webview.html = logPanelHtml(view.webview, media, vscode.Uri.joinPath(bundle, 'panel.js'));
   });
 
   yield* Effect.raceFirst(

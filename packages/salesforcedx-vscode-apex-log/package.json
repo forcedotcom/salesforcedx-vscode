@@ -37,6 +37,7 @@
   "devDependencies": {
     "@salesforce/core": "^9.4.1",
     "@salesforce/playwright-vscode-ext": "workspace:*",
+    "lit": "3.3.3",
     "salesforcedx-vscode-services": "workspace:*"
   },
   "scripts": {
@@ -113,6 +114,7 @@
       ],
       "files": [
         "esbuild.config.mjs",
+        "src/logs/panel/webview/panel.js",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
         "out/**"
@@ -130,6 +132,7 @@
       ],
       "files": [
         "esbuild.config.mjs",
+        "src/logs/panel/webview/panel.js",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
         "out/**"
@@ -178,6 +181,7 @@
       ],
       "files": [
         "src/**/*.ts",
+        "src/logs/panel/webview/panel.js",
         "scripts/**/*.mts",
         "scripts/tsconfig.json",
         "../../scripts/tsconfig.native.json",

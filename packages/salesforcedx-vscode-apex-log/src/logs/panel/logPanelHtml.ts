@@ -12,10 +12,11 @@ import { nls } from '../../messages';
 const escapeHtml = (text: string) =>
   text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-export const logPanelHtml = (webview: vscode.Webview, media: URI): string => {
+export const logPanelHtml = (webview: vscode.Webview, media: URI, script: URI): string => {
   const filter = escapeHtml(nls.localize('log_panel_filter'));
   const title = escapeHtml(nls.localize('log_get_title'));
   const resource = (name: string) => webview.asWebviewUri(Utils.joinPath(media, name)).toString();
+  const scriptUri = webview.asWebviewUri(script).toString();
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(vscode.env.language)}">
 <head>
@@ -75,7 +76,7 @@ export const logPanelHtml = (webview: vscode.Webview, media: URI): string => {
         data-no-match="${escapeHtml(nls.localize('log_panel_no_match'))}">${escapeHtml(nls.localize('log_panel_loading'))}</p>
     </div>
   </main>
-  <script src="${resource('panel.js')}"></script>
+  <script src="${scriptUri}"></script>
 </body>
 </html>`;
 };
