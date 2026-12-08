@@ -17,9 +17,7 @@ export { formatTap } from './reporters/tapFormatting';
 export { formatHuman } from './reporters/humanFormatting';
 export { CoverageReporter } from './reporters/coverageReporter';
 export { DefaultReportOptions, DefaultWatermarks } from './reporters/coverageOptions';
-export { MarkdownTextFormatTransformer } from './reporters/markdownTextFormatTransformer';
 export type { CoverageReporterOptions, CoverageReportFormats } from './reporters/coverageOptions';
-export type { MarkdownTextFormatTransformerOptions } from './reporters/markdownTextFormatTransformer';
 export type { MarkdownTextReporterOptions, OutputFormat, TestSortOrder } from './reporters/markdownTextReporter';
 export { TestService } from './tests/testService';
 export type {
@@ -47,7 +45,6 @@ export type {
   TestResult,
   TestResultRaw,
   TestRunIdResult,
-  TestSuiteMembershipRecord,
   PerClassCoverage
 } from './tests/apiTypes';
 export type { ApexDiagnostic, CommonOptions, LogLevel } from './utils/types';

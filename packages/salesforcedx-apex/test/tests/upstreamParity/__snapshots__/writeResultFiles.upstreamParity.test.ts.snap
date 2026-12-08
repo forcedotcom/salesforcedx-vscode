@@ -716,7 +716,7 @@ Skipped Tests:
 Code Coverage by Class:
 =======================
 
-  Special&lt;Class&gt;&amp;: 75% (Uncovered: 4)
+  Special<Class>&: 75% (Uncovered: 4)
 
 "
 `;

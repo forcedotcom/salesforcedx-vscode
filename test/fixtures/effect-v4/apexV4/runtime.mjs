@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { ExecuteService, TestService, MarkdownTextFormatTransformer } from '@salesforce/apex-node';
+import { ExecuteService, TestService } from '@salesforce/apex-node';
 import { executeAnonymous } from '@salesforce/apex-node/effect';
 import * as Effect from 'effect/Effect';
 
@@ -40,20 +40,17 @@ const require = createRequire(import.meta.url);
 assert.equal(require('@salesforce/apex-node').ExecuteService, ExecuteService);
 assert.equal(new ExecuteService(connection({})).constructor.name, 'ExecuteService');
 assert.equal(typeof TestService, 'function');
-assert.equal(typeof MarkdownTextFormatTransformer, 'function');
 for (const logBody of [undefined, '', 'LOG']) {
   const conn = connection(soapResponse({}, logBody));
   assert.deepEqual(await new ExecuteService(conn).executeAnonymous({ apexCode: 'code' }), {
     compiled: true,
     success: true,
-    logs: logBody
+    ...(logBody === undefined ? {} : { logs: logBody })
   });
   assert.deepEqual(await Effect.runPromise(executeAnonymous(conn, { apexCode: 'code' })), {
     compiled: true,
     success: true,
-    line: -1,
-    column: -1,
-    logBody
+    ...(logBody === undefined ? {} : { logBody })
   });
 }
 console.log('PASS packed native Apex CJS/ESM root and V4 operation');

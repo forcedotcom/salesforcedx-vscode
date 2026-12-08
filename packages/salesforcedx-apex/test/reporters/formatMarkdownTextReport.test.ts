@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { MarkdownTextFormatTransformer } from '../../src';
-import { pipeline, Writable } from 'node:stream';
+import * as Effect from 'effect/Effect';
+import { formatMarkdownTextReport } from '../../src/effect';
 import { getTestData, successResult } from './testResults';
 import type { TestResult } from '../../src/tests/apiTypes';
 import { apexClassId } from '../schemaHelpers';
@@ -14,29 +14,12 @@ import { normalizeFormatterOutput } from './formattingSnapshot';
 
 const { testResults } = getTestData();
 
-describe('MarkdownTextFormatTransformer', () => {
-  const runPipeline = (reporter: MarkdownTextFormatTransformer): Promise<string> =>
-    new Promise((resolve, reject) => {
-      let result = '';
-      const writable = new Writable({
-        write(chunk, encoding, done) {
-          result += chunk;
-          done();
-        }
-      });
-      writable.on('finish', () => resolve(result));
-      pipeline(reporter, writable, err => {
-        if (err) {
-          reject(err);
-        }
-      });
-    });
-
-  const createWritableAndPipeline = async (
-    reporter: MarkdownTextFormatTransformer,
+describe('formatMarkdownTextReport', () => {
+  const expectReport = async (
+    report: ReturnType<typeof formatMarkdownTextReport>,
     callback: (result: string) => void
   ): Promise<void> => {
-    const result = await runPipeline(reporter);
+    const result = await Effect.runPromise(report);
     expect(normalizeFormatterOutput(result)).toMatchSnapshot();
     callback(result);
   };
@@ -47,7 +30,6 @@ describe('MarkdownTextFormatTransformer', () => {
       async outcome => {
         const className = 'Class_name<A&B>';
         const methodName = 'test_method';
-        const testName = `${className}.${methodName}`;
         const data: TestResult = {
           ...successResult,
           tests: [
@@ -71,14 +53,16 @@ describe('MarkdownTextFormatTransformer', () => {
             }
           ]
         };
-        const text = await runPipeline(new MarkdownTextFormatTransformer(data, { format: 'text', codeCoverage: true }));
-        expect(text).toContain(testName);
+        const text = await formatMarkdownTextReport(data, { format: 'text', codeCoverage: true }).pipe(
+          Effect.runPromise
+        );
+        expect(text).toContain(`${className}.${methodName}`);
         expect(text).toContain(`${className}: 50%`);
         expect(text).not.toContain('\\_');
         expect(text).not.toContain('&lt;');
         expect(text).not.toContain('&amp;');
 
-        const markdown = await runPipeline(new MarkdownTextFormatTransformer(data, { codeCoverage: true }));
+        const markdown = await formatMarkdownTextReport(data, { codeCoverage: true }).pipe(Effect.runPromise);
         expect(markdown).toContain('Class\\_name<A&B>.test\\_method');
         expect(markdown).toContain('<code>Class_name&lt;A&amp;B&gt;.test_method</code>');
         expect(markdown).toContain('<code>Class_name&lt;A&amp;B&gt;</code>');
@@ -110,18 +94,14 @@ describe('MarkdownTextFormatTransformer', () => {
         }))
       };
 
-      const markdownResult = await runPipeline(
-        new MarkdownTextFormatTransformer(testDataWithCoverage, {
-          format: 'markdown',
-          codeCoverage: true
-        })
-      );
-      const textResult = await runPipeline(
-        new MarkdownTextFormatTransformer(testDataWithCoverage, {
-          format: 'text',
-          codeCoverage: true
-        })
-      );
+      const markdownResult = await formatMarkdownTextReport(testDataWithCoverage, {
+        format: 'markdown',
+        codeCoverage: true
+      }).pipe(Effect.runPromise);
+      const textResult = await formatMarkdownTextReport(testDataWithCoverage, {
+        format: 'text',
+        codeCoverage: true
+      }).pipe(Effect.runPromise);
 
       expect(normalizeFormatterOutput(markdownResult)).toMatchSnapshot('markdown');
       expect(normalizeFormatterOutput(textResult)).toMatchSnapshot('text');
@@ -138,10 +118,10 @@ describe('MarkdownTextFormatTransformer', () => {
 
   describe('summary accuracy', () => {
     it('should accurately reflect test counts in summary', async () => {
-      const reporter = new MarkdownTextFormatTransformer(testResults, {
+      const report = formatMarkdownTextReport(testResults, {
         format: 'markdown'
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Extract summary numbers
         const totalMatch = result.match(/\*\*Total Tests:\*\* (\d+)/);
         const passedMatch = result.match(/✅ \*\*Passed:\*\* (\d+)/);
@@ -164,10 +144,10 @@ describe('MarkdownTextFormatTransformer', () => {
     });
 
     it('should format duration correctly', async () => {
-      const reporter = new MarkdownTextFormatTransformer(testResults, {
+      const report = formatMarkdownTextReport(testResults, {
         format: 'markdown'
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         const durationMatch = result.match(/⏱️ \*\*Duration:\*\* (.+)/);
         expect(durationMatch).not.toBeNull();
         // Duration should be formatted (not raw milliseconds)
@@ -201,37 +181,11 @@ describe('MarkdownTextFormatTransformer', () => {
         ]
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithRuntimes, {
+      const report = await formatMarkdownTextReport(testDataWithRuntimes, {
         format: 'markdown',
         sortOrder: 'runtime'
-      });
-      await createWritableAndPipeline(reporter, result => {
-        // Verify the report was generated
-        expect(result).toContain('# Apex Test Results');
-        // For runtime sort, we verify that the sorting logic is applied
-        // The actual order in the output depends on whether there's a table
-        // If there's a table, extract runtime values from table cells
-        const tableSection = result.match(/<tbody>([\s\S]*?)<\/tbody>/);
-        if (tableSection) {
-          // Extract runtime values from table rows
-          const runtimeCells = tableSection[1].match(/<td[^>]*>(\d+\.?\d*)\s*(ms|s)<\/td>/g) ?? [];
-          if (runtimeCells.length > 1) {
-            const parsedRuntimes = runtimeCells
-              .map(cell => {
-                const numMatch = cell.match(/(\d+\.?\d*)/);
-                return numMatch ? parseFloat(numMatch[1]) : 0;
-              })
-              .filter(r => r > 0);
-
-            if (parsedRuntimes.length > 1) {
-              // Verify descending order (slowest first)
-              for (let i = 0; i < parsedRuntimes.length - 1; i++) {
-                expect(parsedRuntimes[i]).toBeGreaterThanOrEqual(parsedRuntimes[i + 1]);
-              }
-            }
-          }
-        }
-      });
+      }).pipe(Effect.runPromise);
+      expect(normalizeFormatterOutput(report)).toMatchSnapshot();
     });
 
     it('should sort by severity (failures first) when sortOrder is severity', async () => {
@@ -252,11 +206,11 @@ describe('MarkdownTextFormatTransformer', () => {
         ]
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithFailures, {
+      const report = formatMarkdownTextReport(testDataWithFailures, {
         format: 'markdown',
         sortOrder: 'severity'
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Failures section should appear before passed tests
         const failuresIndex = result.indexOf('## ❌ Failures');
         const passedIndex = result.indexOf('## ✅ Passed Tests');
@@ -285,11 +239,11 @@ describe('MarkdownTextFormatTransformer', () => {
         }
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithSlowTest, {
+      const report = formatMarkdownTextReport(testDataWithSlowTest, {
         format: 'markdown',
         performanceThresholdMs: 5000
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Should have warnings section
         expect(result).toContain('## ⚠️ Test Quality Warnings');
         expect(result).toContain('🐌 Poorly Performing Tests');
@@ -322,12 +276,12 @@ describe('MarkdownTextFormatTransformer', () => {
         ]
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithLowCoverage, {
+      const report = formatMarkdownTextReport(testDataWithLowCoverage, {
         format: 'markdown',
         codeCoverage: true,
         coverageThresholdPercent: 75
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Should have warnings section
         expect(result).toContain('## ⚠️ Test Quality Warnings');
         expect(result).toContain('📉 Poorly Covered Tests');
@@ -362,13 +316,13 @@ describe('MarkdownTextFormatTransformer', () => {
         ]
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithGoodTest, {
+      const report = formatMarkdownTextReport(testDataWithGoodTest, {
         format: 'markdown',
         codeCoverage: true,
         performanceThresholdMs: 5000,
         coverageThresholdPercent: 75
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Should not have warnings section
         expect(result).not.toContain('## ⚠️ Test Quality Warnings');
       });
@@ -397,10 +351,10 @@ describe('MarkdownTextFormatTransformer', () => {
         }
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithFailure, {
+      const report = formatMarkdownTextReport(testDataWithFailure, {
         format: 'markdown'
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Should have failures section
         expect(result).toContain('## ❌ Failures (1)');
         // Test name is formatted as ClassName.methodName
@@ -435,10 +389,10 @@ describe('MarkdownTextFormatTransformer', () => {
         }
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithFailure, {
+      const report = formatMarkdownTextReport(testDataWithFailure, {
         format: 'markdown'
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Should still have failures section
         expect(result).toContain('## ❌ Failures (1)');
         // Test name is formatted as ClassName.methodName
@@ -478,11 +432,11 @@ describe('MarkdownTextFormatTransformer', () => {
         ]
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithUnderscoreMethod, {
+      const report = formatMarkdownTextReport(testDataWithUnderscoreMethod, {
         format: 'markdown',
         codeCoverage: true
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         expect(result).toContain('## Test Results with Coverage');
         expect(result).toContain('<code>lco1.LCOUtilsTest.test_LCOSDCreateController_assignDefaultPAItems</code>');
         // Ensure underscores inside <code> tags are not markdown-escaped with a backslash.
@@ -517,11 +471,11 @@ describe('MarkdownTextFormatTransformer', () => {
         ]
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithCoverage, {
+      const report = formatMarkdownTextReport(testDataWithCoverage, {
         format: 'markdown',
         codeCoverage: true
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Should have coverage section
         expect(result).toContain('## Code Coverage by Class');
         // Should list both classes
@@ -550,11 +504,11 @@ describe('MarkdownTextFormatTransformer', () => {
         ]
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithCoverage, {
+      const report = formatMarkdownTextReport(testDataWithCoverage, {
         format: 'markdown',
         codeCoverage: false
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Should not have coverage sections
         expect(result).not.toContain('## Code Coverage');
         expect(result).not.toContain('ClassA');
@@ -587,10 +541,10 @@ describe('MarkdownTextFormatTransformer', () => {
         tests: []
       };
 
-      const reporter = new MarkdownTextFormatTransformer(emptyResult, {
+      const report = formatMarkdownTextReport(emptyResult, {
         format: 'markdown'
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         expect(result).toContain('# Apex Test Results');
         expect(result).toContain('## Summary');
         expect(result).toContain('**Total Tests:** 0');
@@ -614,10 +568,10 @@ describe('MarkdownTextFormatTransformer', () => {
         }
       };
 
-      const reporter = new MarkdownTextFormatTransformer(testDataWithMissingFields, {
+      const report = formatMarkdownTextReport(testDataWithMissingFields, {
         format: 'markdown'
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         // Should still produce valid output
         expect(result).toContain('# Apex Test Results');
         expect(result).toContain('## Summary');
@@ -625,8 +579,7 @@ describe('MarkdownTextFormatTransformer', () => {
     });
 
     it('should use default options when none provided', async () => {
-      const reporter = new MarkdownTextFormatTransformer(testResults);
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(formatMarkdownTextReport(testResults), result => {
         // Should default to markdown format
         expect(result).toContain('# Apex Test Results');
         expect(result).toContain('## Summary');
@@ -651,20 +604,20 @@ describe('MarkdownTextFormatTransformer', () => {
 
     it('should use provided timestamp', async () => {
       const timestamp = new Date(2025, 0, 15, 10, 30, 0);
-      const reporter = new MarkdownTextFormatTransformer(testResults, {
+      const report = formatMarkdownTextReport(testResults, {
         format: 'markdown',
         timestamp
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         expect(result.split('\n')).toContain('**Run completed:** 01/15/2025, 10:30:00');
       });
     });
 
     it('should use current time when timestamp not provided', async () => {
-      const reporter = new MarkdownTextFormatTransformer(testResults, {
+      const report = formatMarkdownTextReport(testResults, {
         format: 'markdown'
       });
-      await createWritableAndPipeline(reporter, result => {
+      await expectReport(report, result => {
         expect(result.split('\n')).toContain('**Run completed:** 11/30/2026, 16:45:12');
       });
     });
