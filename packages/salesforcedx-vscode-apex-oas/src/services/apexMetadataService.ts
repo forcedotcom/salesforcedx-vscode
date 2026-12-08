@@ -7,8 +7,10 @@
 
 import { getApexLanguageServerExports } from '@salesforce/effect-ext-utils';
 import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import type { DocumentSymbol, SymbolInformation } from 'vscode-languageserver-protocol';
@@ -80,7 +82,13 @@ const analyze = Effect.fn('ApexOas.Lsp.analyze')(function* (resourceUri: URI) {
       try: () => client.documentSymbol(params),
       catch: cause => new ApexLspRequestFailed({ message: `document symbol request failed: ${String(cause)}`, cause })
     })
-  ]).pipe(Effect.retry({ times: 30, while: error => error.message.includes('No document state is available') }));
+  ]).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced(Duration.millis(100)),
+      times: 30,
+      while: error => error.message.includes('No document state is available')
+    })
+  );
   if (!tokens)
     return yield* new ApexLspRequestFailed({ message: 'Apex Language Server did not provide semantic tokens' });
   if (!symbols?.every(isDocumentSymbol))

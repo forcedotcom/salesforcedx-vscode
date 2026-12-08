@@ -9,7 +9,8 @@ import {
   canSetLineBreakpoint,
   createBreakpointMappings,
   emptyBreakpointMappings,
-  getTopLevelTyperefForUri
+  getTopLevelTyperefForUri,
+  replaceBreakpointMappingsForUri
 } from '../../../src/breakpoints/breakpointUtil';
 
 describe('Breakpoint utilities', () => {
@@ -56,6 +57,26 @@ describe('Breakpoint utilities', () => {
     expect(getTopLevelTyperefForUri(mappings, 'file:///Class.cls')).toBe('YourClassName');
     expect(getTopLevelTyperefForUri(mappings, 'file:///Trigger.trigger')).toBe(
       '__sfdc_trigger/Namespace/YourTriggerName'
+    );
+  });
+
+  it('replaces a URI without duplicating mappings for unchanged inner classes', () => {
+    const mappings = createBreakpointMappings([
+      { uri: 'file:///Class.cls', typeref: 'Class', lines: [1, 2] },
+      { uri: 'file:///Class.cls', typeref: 'Class$Inner', lines: [1, 2] }
+    ]);
+
+    const replaced = replaceBreakpointMappingsForUri(mappings, 'file:///Class.cls', [
+      { uri: 'file:///Class.cls', typeref: 'Class', lines: [3] },
+      { uri: 'file:///Class.cls', typeref: 'Class$Inner', lines: [4] }
+    ]);
+
+    expect(replaced.lineNumbers).toStrictEqual(new Map([['file:///Class.cls', [3, 4]]]));
+    expect(replaced.typerefs).toStrictEqual(
+      new Map([
+        ['Class', 'file:///Class.cls'],
+        ['Class$Inner', 'file:///Class.cls']
+      ])
     );
   });
 });

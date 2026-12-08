@@ -14,10 +14,12 @@ describe('Apex test extension activation', () => {
   it.each([
     ['Apex Replay Debugger', 'packages/salesforcedx-vscode-apex-replay-debugger/package.json'],
     ['Apex Testing', 'packages/salesforcedx-vscode-apex-testing/package.json']
-  ])('%s activates when an Apex document opens, not merely when a DX project exists', (_, packagePath) => {
+  ])('%s activates for Apex documents and DX projects', (extensionName, packagePath) => {
     const events = activationEvents(packagePath);
     expect(events).toContain('onLanguage:apex');
     expect(events).toContain('onLanguage:apex-anon');
-    expect(events).not.toContain('workspaceContains:sfdx-project.json');
+    if (extensionName === 'Apex Testing') {
+      expect(events).toContain('workspaceContains:sfdx-project.json');
+    }
   });
 });

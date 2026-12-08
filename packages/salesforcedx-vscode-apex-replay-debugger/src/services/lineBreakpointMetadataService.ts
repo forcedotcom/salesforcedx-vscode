@@ -64,13 +64,15 @@ export class LineBreakpointMetadataService extends Context.Service<
     Effect.gen(function* () {
       const cache = new Map<string, ReturnType<typeof getLineBreakpointInfo>>();
       const load = (uri: URI, refresh: boolean) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const key = uri.toString();
           const existing = cache.get(key);
-          if (!refresh && existing) return existing;
-          const pending = getLineBreakpointInfo(uri).pipe(Effect.tapError(() => Effect.sync(() => cache.delete(key))));
+          if (!refresh && existing) return yield* existing;
+          const pending = yield* Effect.cached(
+            getLineBreakpointInfo(uri).pipe(Effect.tapError(() => Effect.sync(() => cache.delete(key))))
+          );
           cache.set(key, pending);
-          return pending;
+          return yield* pending;
         });
       return {
         ensure: (uris: readonly URI[]) =>

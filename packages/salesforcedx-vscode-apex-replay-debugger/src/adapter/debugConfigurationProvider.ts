@@ -34,12 +34,16 @@ type ReplayDebugConfiguration = vscode.DebugConfiguration & {
   lineBreakpointInfo?: Effect.Success<ReturnType<LineBreakpointMetadataService['Service']['ensure']>>;
 };
 
-const apexBreakpointUris = (): URI[] =>
-  (vscode.debug?.breakpoints ?? []).flatMap(breakpoint =>
-    breakpoint instanceof vscode.SourceBreakpoint && breakpoint.location.uri.path.match(/\.(cls|trigger)$/i)
-      ? [breakpoint.location.uri]
-      : []
-  );
+const apexBreakpointUris = (): readonly URI[] => [
+  ...new Map(
+    (vscode.debug?.breakpoints ?? [])
+      .filter(
+        (breakpoint): breakpoint is vscode.SourceBreakpoint =>
+          breakpoint instanceof vscode.SourceBreakpoint && /\.(cls|trigger)$/i.test(breakpoint.location.uri.path)
+      )
+      .map(breakpoint => [breakpoint.location.uri.toString(), breakpoint.location.uri])
+  ).values()
+];
 
 const selectLogFile = Effect.fn('ApexReplayDebugger.selectLogFile')(function* (
   config: vscode.DebugConfiguration,
@@ -130,9 +134,14 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
       config.trace = true;
     }
 
-    config.lineBreakpointInfo = await getRuntime().runPromise(
-      LineBreakpointMetadataService.use(service => service.ensure(apexBreakpointUris()))
-    );
+    try {
+      config.lineBreakpointInfo = await getRuntime().runPromise(
+        LineBreakpointMetadataService.use(service => service.ensure(apexBreakpointUris()))
+      );
+    } catch (error) {
+      config.lineBreakpointInfo = [];
+      Console.warn(`Failed to resolve Apex breakpoint metadata: ${errorToString(error)}`).pipe(Effect.runSync);
+    }
 
     // Handle log file reading for web compatibility
     const logFileContents = await (async (): Promise<string | undefined> => {

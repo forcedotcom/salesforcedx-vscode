@@ -30,16 +30,13 @@ export const replaceBreakpointMappingsForUri = (
   lineBreakpointInfo: readonly LineBreakpointInfo[]
 ): BreakpointMappings => {
   const lineNumbers = new Map(mappings.lineNumbers);
-  lineNumbers.delete(uri);
   const typerefs = new Map([...mappings.typerefs].filter(([, mappedUri]) => mappedUri !== uri));
-  return createBreakpointMappings([
-    ...lineBreakpointInfo.filter(info => info.uri === uri),
-    ...[...typerefs].map(([typeref, mappedUri]) => ({
-      uri: mappedUri,
-      typeref,
-      lines: [...(lineNumbers.get(mappedUri) ?? [])]
-    }))
-  ]);
+  lineNumbers.set(
+    uri,
+    lineBreakpointInfo.flatMap(info => info.lines)
+  );
+  lineBreakpointInfo.forEach(info => typerefs.set(info.typeref, uri));
+  return { lineNumbers, typerefs };
 };
 
 export const canSetLineBreakpoint = (mappings: BreakpointMappings, uri: string, line: number): boolean =>

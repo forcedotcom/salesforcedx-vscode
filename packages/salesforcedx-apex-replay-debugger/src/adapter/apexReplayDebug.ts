@@ -61,6 +61,9 @@ export class ApexReplayDebug extends LoggingDebugSession {
   private initializedResponse!: DebugProtocol.InitializeResponse;
   protected breakpoints: Map<string, number[]> = new Map();
   protected requestedBreakpoints: Map<string, number[]> = new Map();
+  protected breakpointIds: Map<string, number> = new Map();
+  protected breakpointSources: Map<string, DebugProtocol.Source> = new Map();
+  private nextBreakpointId = 1;
   protected breakpointMappings: BreakpointMappings = emptyBreakpointMappings();
 
   public getBreakpointMappings(): BreakpointMappings {
@@ -423,21 +426,25 @@ export class ApexReplayDebug extends LoggingDebugSession {
         } uri=${uri} lines=${returnLinesForLoggingFromBreakpointArgs(args.breakpoints)}`
       );
       this.breakpoints.set(uri, []);
+      this.breakpointSources.set(uri, args.source);
       this.requestedBreakpoints.set(
         uri,
         args.breakpoints.map(bp => this.convertClientLineToDebugger(bp.line))
       );
       const isAnonApex = args.source.path?.endsWith('.apex') ?? false;
       for (const bp of args.breakpoints) {
-        const isVerified =
-          isAnonApex || canSetLineBreakpoint(this.breakpointMappings, uri, this.convertClientLineToDebugger(bp.line));
+        const debuggerLine = this.convertClientLineToDebugger(bp.line);
+        const breakpointId = this.nextBreakpointId++;
+        this.breakpointIds.set(`${uri}:${debuggerLine}`, breakpointId);
+        const isVerified = isAnonApex || canSetLineBreakpoint(this.breakpointMappings, uri, debuggerLine);
         response.body.breakpoints.push({
+          id: breakpointId,
           verified: isVerified,
           source: args.source,
           line: bp.line
         });
         if (isVerified) {
-          this.breakpoints.get(uri)!.push(this.convertClientLineToDebugger(bp.line));
+          this.breakpoints.get(uri)!.push(debuggerLine);
         } else {
           // Report an error metric when a breakpoint fails to verify
           this.sendEvent(
@@ -487,7 +494,18 @@ export class ApexReplayDebug extends LoggingDebugSession {
       this.breakpoints.set(args.uri, verifiedLines);
       for (const line of requestedLines) {
         if (previousVerifiedLines.has(line) !== verifiedLines.includes(line)) {
-          this.sendEvent(new BreakpointEvent('changed', { verified: verifiedLines.includes(line), line }));
+          const id = this.breakpointIds.get(`${args.uri}:${line}`);
+          const source = this.breakpointSources.get(args.uri);
+          if (id !== undefined && source) {
+            this.sendEvent(
+              new BreakpointEvent('changed', {
+                id,
+                verified: verifiedLines.includes(line),
+                source,
+                line: this.convertDebuggerLineToClient(line)
+              })
+            );
+          }
         }
       }
     }

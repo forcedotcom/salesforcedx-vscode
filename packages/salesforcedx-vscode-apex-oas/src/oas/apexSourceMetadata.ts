@@ -46,15 +46,26 @@ export type OasSourceAnalysis = {
 };
 
 const offsetAt = (text: string, line: number, character: number) =>
-  text.split('\n').slice(0, line).join('\n').length + line + character;
+  text.split('\n').slice(0, line).join('\n').length + (line > 0 ? 1 : 0) + character;
 const tokenText = (text: string, token: OasSourceToken) =>
   text.slice(offsetAt(text, token.line, token.character), offsetAt(text, token.line, token.character) + token.length);
-const annotationsBefore = (text: string, tokens: readonly OasSourceToken[], token: OasSourceToken) =>
+const isBefore = (
+  left: { readonly line: number; readonly character: number },
+  right: { readonly line: number; readonly character: number }
+) => left.line < right.line || (left.line === right.line && left.character < right.character);
+
+const annotationsBefore = (
+  text: string,
+  tokens: readonly OasSourceToken[],
+  token: OasSourceToken,
+  previousDeclarationEnd?: { readonly line: number; readonly character: number }
+) =>
   tokens
     .filter(
       candidate =>
         candidate.tokenType === 'decorator' &&
-        (candidate.line < token.line || (candidate.line === token.line && candidate.character < token.character))
+        isBefore(candidate, token) &&
+        (!previousDeclarationEnd || isBefore(previousDeclarationEnd, candidate))
     )
     .map(candidate => ({
       name: tokenText(text, candidate),
@@ -82,7 +93,7 @@ export const analyzeApexSource = (
     symbol: classSymbol,
     modifiers: { visibility: 'default', isStatic: false, isConstructor: false }
   };
-  const methods = (classSymbol.children ?? []).flatMap(symbol => {
+  const methods = (classSymbol.children ?? []).flatMap((symbol, index, children) => {
     if (symbol.kind !== SymbolKind.Method && symbol.kind !== SymbolKind.Constructor) return [];
     const token = tokens.find(
       candidate =>
@@ -95,7 +106,7 @@ export const analyzeApexSource = (
       ? [
           {
             name: tokenText(text, token),
-            annotations: annotationsBefore(text, tokens, token),
+            annotations: annotationsBefore(text, tokens, token, children[index - 1]?.range.end),
             symbol,
             modifiers: {
               visibility: 'default' as const,

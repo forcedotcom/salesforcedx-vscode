@@ -32,14 +32,15 @@ export const createProblemTabEntriesForOasDocument = Effect.fn('ApexOas.Diagnost
       const startCharacterAdjustment = isESRDecomposed ? 0 : 11;
       const range = new vscode.Range(
         result.range.start.line + lineAdjustment,
-        result.range.start.character + result.range.start.line <= 1 ? startCharacterAdjustment : 0,
+        result.range.start.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0),
         result.range.end.line + lineAdjustment,
-        result.range.end.character + result.range.start.line <= 1 ? startCharacterAdjustment : 0
+        result.range.end.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0)
       );
       return new vscode.Diagnostic(range, result.message, result.severity);
     });
 
     const mulesoftExtension = vscode.extensions.getExtension('salesforce.mule-dx-agentforce-api-component');
+    yield* OasDiagnosticsService.use(service => service.replace(uri, []));
     if (!mulesoftExtension?.isActive) {
       yield* OasDiagnosticsService.use(service => service.replace(uri, adjustErrors));
     }

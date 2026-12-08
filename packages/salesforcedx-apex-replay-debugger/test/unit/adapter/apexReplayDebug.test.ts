@@ -71,6 +71,8 @@ export class MockApexReplayDebug extends ApexReplayDebug {
   public setBreakpoints(uri: string, lines: number[]): void {
     this.breakpoints.set(uri, []);
     this.requestedBreakpoints.set(uri, lines);
+    lines.forEach((line, index) => this.breakpointIds.set(`${uri}:${line}`, index + 1));
+    this.breakpointSources.set(uri, { path: uri });
   }
 
   public shouldStopForBreakpoint(): boolean {
@@ -854,8 +856,8 @@ describe('Replay debugger adapter - unit', () => {
       const actualResponse: DebugProtocol.SetBreakpointsResponse = sendResponseSpy.mock.calls[0][0];
       expect(actualResponse.success).toBe(true);
       expect(actualResponse.body.breakpoints).toEqual([
-        { verified: true, source: { path: apexFilePath }, line: 3 },
-        { verified: true, source: { path: apexFilePath }, line: 7 }
+        { id: 1, verified: true, source: { path: apexFilePath }, line: 3 },
+        { id: 2, verified: true, source: { path: apexFilePath }, line: 7 }
       ]);
     });
 
@@ -882,11 +884,13 @@ describe('Replay debugger adapter - unit', () => {
       expect(actualResponse.success).toBe(true);
       expect(actualResponse.body.breakpoints).toEqual([
         {
+          id: 1,
           verified: true,
           source: { path: expectedPath },
           line: 1
         },
         {
+          id: 2,
           verified: false,
           source: { path: expectedPath },
           line: 2
@@ -1048,7 +1052,11 @@ describe('Replay debugger adapter - unit', () => {
       adapter.updateLineBreakpointInfo('file:///One.cls', [{ uri: 'file:///One.cls', typeref: 'One', lines: [3] }]);
 
       expect(adapter.getBreakpoints().get('file:///One.cls')).toEqual([3]);
-      expect(sendEventSpy).toHaveBeenCalledWith(expect.objectContaining({ event: 'breakpoint' }));
+      expect(sendEventSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ breakpoint: expect.objectContaining({ id: 1, verified: true, line: 3 }) })
+        })
+      );
     });
 
     it('reports breakpoints that become unverified after metadata refresh', () => {
@@ -1062,7 +1070,9 @@ describe('Replay debugger adapter - unit', () => {
 
       expect(adapter.getBreakpoints().get('file:///One.cls')).toEqual([]);
       expect(sendEventSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ body: expect.objectContaining({ breakpoint: { verified: false, line: 3 } }) })
+        expect.objectContaining({
+          body: expect.objectContaining({ breakpoint: expect.objectContaining({ id: 1, verified: false, line: 3 }) })
+        })
       );
     });
 
@@ -1077,10 +1087,14 @@ describe('Replay debugger adapter - unit', () => {
 
       expect(sendEventSpy).toHaveBeenCalledTimes(2);
       expect(sendEventSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ body: expect.objectContaining({ breakpoint: { verified: false, line: 3 } }) })
+        expect.objectContaining({
+          body: expect.objectContaining({ breakpoint: expect.objectContaining({ id: 1, verified: false, line: 3 }) })
+        })
       );
       expect(sendEventSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ body: expect.objectContaining({ breakpoint: { verified: true, line: 5 } }) })
+        expect.objectContaining({
+          body: expect.objectContaining({ breakpoint: expect.objectContaining({ id: 2, verified: true, line: 5 }) })
+        })
       );
     });
   });

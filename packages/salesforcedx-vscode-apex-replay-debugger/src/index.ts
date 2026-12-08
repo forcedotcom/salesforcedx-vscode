@@ -118,12 +118,16 @@ const registerDebugHandlers = (): vscode.Disposable => {
 
 const UPDATE_LINE_BREAKPOINT_INFO_REQUEST = 'apexReplayDebugger/updateLineBreakpointInfo';
 
-const changedApexBreakpointUris = (event: vscode.BreakpointsChangeEvent): URI[] =>
-  [...event.added, ...event.changed].flatMap(breakpoint =>
-    breakpoint instanceof vscode.SourceBreakpoint && breakpoint.location.uri.path.match(/\.(cls|trigger)$/i)
-      ? [breakpoint.location.uri]
-      : []
-  );
+const changedApexBreakpointUris = (event: vscode.BreakpointsChangeEvent): readonly URI[] => [
+  ...new Map(
+    [...event.added, ...event.changed]
+      .filter(
+        (breakpoint): breakpoint is vscode.SourceBreakpoint =>
+          breakpoint instanceof vscode.SourceBreakpoint && /\.(cls|trigger)$/i.test(breakpoint.location.uri.path)
+      )
+      .map(breakpoint => [breakpoint.location.uri.toString(), breakpoint.location.uri])
+  ).values()
+];
 
 export const activate = async (extensionContext: vscode.ExtensionContext) => {
   setAllServicesLayer(buildAllServicesLayer(extensionContext, nls.localize('channel_name')));
