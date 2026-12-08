@@ -10,6 +10,7 @@ import type { Connection } from '@salesforce/core';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
+import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
@@ -32,7 +33,7 @@ const aggregateQuery =
   'SELECT ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverageAggregate';
 
 const createQueries = <Id extends string>(query: string, ids: ReadonlySet<Id>): string[] =>
-  Arr.chunksOf(Array.from(ids), QUERY_RECORD_LIMIT).map(chunk =>
+  Array.from(Iterable.chunksOf(ids, QUERY_RECORD_LIMIT), chunk =>
     query.replace('%s', () => chunk.map(id => `'${id.replaceAll("'", "\\'")}'`).join(','))
   );
 
