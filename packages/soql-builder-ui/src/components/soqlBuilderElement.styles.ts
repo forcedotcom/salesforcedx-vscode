@@ -78,6 +78,26 @@ export const soqlBuilderElementStyles = css`
     padding-inline-start: 1.5rem;
   }
 
+  soql-structured-query .structured-query-depth-0 {
+    --structured-query-depth-color: var(--vscode-charts-blue, #3794ff);
+  }
+
+  soql-structured-query .structured-query-depth-1 {
+    --structured-query-depth-color: var(--vscode-charts-green, #89d185);
+  }
+
+  soql-structured-query .structured-query-depth-2 {
+    --structured-query-depth-color: var(--vscode-charts-purple, #b180d7);
+  }
+
+  soql-structured-query .structured-query-depth-3 {
+    --structured-query-depth-color: var(--vscode-charts-yellow, #cca700);
+  }
+
+  soql-structured-query .structured-query-depth-4 {
+    --structured-query-depth-color: var(--vscode-charts-orange, #d18616);
+  }
+
   soql-structured-query .structured-query-select-items {
     align-items: start;
     display: flex;
@@ -89,6 +109,17 @@ export const soqlBuilderElementStyles = css`
     flex-basis: 100%;
   }
 
+  soql-structured-query .structured-query-select-header soql-search-multi-select {
+    flex: 0 1 18rem;
+    min-width: 10rem;
+  }
+
+  soql-structured-query .structured-query-clause-row soql-search-select {
+    flex: 0 0 28rem;
+    max-width: min(36rem, 100%);
+    min-width: 18rem;
+  }
+
   soql-structured-query .structured-query-line {
     align-items: baseline;
     display: inline-flex;
@@ -97,6 +128,7 @@ export const soqlBuilderElementStyles = css`
   }
 
   soql-structured-query .structured-query-clause-row,
+  soql-structured-query .structured-query-select-header,
   soql-structured-query .structured-query-order-by-group,
   soql-structured-query .structured-query-shadow-actions {
     align-items: center;
@@ -159,6 +191,7 @@ export const soqlBuilderElementStyles = css`
   }
 
   soql-structured-query .structured-query-bracket {
+    color: var(--structured-query-depth-color);
     font-weight: 700;
     opacity: 0.58;
   }
