@@ -34,8 +34,8 @@ const rewritten = ts.transform(declarations, [
           (ts.isLiteralTypeNode(node.parent) && ts.isImportTypeNode(node.parent.parent)))
       ) {
         const moduleName = node.text;
-        if (moduleName === '@effect/opentelemetry/Resource') {
-          return ts.factory.createStringLiteral('@salesforce/vscode-services-effect-v3');
+        if (moduleName === '@salesforce/vscode-services-effect-v3' || moduleName === '@effect/opentelemetry/Resource') {
+          return ts.factory.createStringLiteral('../types/legacyResource');
         }
         if (moduleName === 'effect' || moduleName.startsWith('effect/')) {
           return ts.factory.createStringLiteral(`effect-v3${moduleName.slice('effect'.length)}`);

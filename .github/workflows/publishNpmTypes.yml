@@ -25,25 +25,9 @@ on:
         type: string
 
 jobs:
-  publish-effect-v3:
-    permissions:
-      id-token: write
-      contents: read
-    uses: salesforcecli/github-workflows/.github/workflows/npmPublish.yml@main
-    with:
-      githubTag: ${{ github.event.release.tag_name || inputs.githubTag }}
-      packageManager: pnpm
-      # Override the shared workflow's default so pnpm reads the release tag's root package.json.
-      packageManagerVersion: ''
-      cacheDependencyPath: pnpm-lock.yaml
-      nodeVersion: ${{ vars.NODE_VERSION || 'lts/*' }}
-      packagePath: ./packages/vscode-services-effect-v3
-      prerelease: false
-      trustedPublishing: true
   publish:
     name: Build and publish Services types
     runs-on: ubuntu-latest
-    needs: publish-effect-v3
     permissions:
       id-token: write
       contents: read
@@ -86,15 +70,13 @@ jobs:
         run: |
           pnpm --filter salesforcedx-vscode-services compile
           pnpm --filter @salesforce/vscode-services compile
-          # The requested tag can predate TYPES_PACKAGE_VERSION support in syncDeps.mts.
-          # Set the manifest after compiling so retries always pack the requested version.
+          # A nightly's source manifest may differ from the released Services VSIX version.
           npm pkg set version="$PACKAGE_VERSION" --prefix packages/salesforcedx-vscode-services-types
-          pnpm --dir packages/salesforcedx-vscode-services-types pack --pack-destination "$RUNNER_TEMP"
+          pnpm --filter @salesforce/vscode-services pack:types "$RUNNER_TEMP"
 
       - name: Publish declarations
-        working-directory: packages/salesforcedx-vscode-services-types
         env:
           NPM_CONFIG_PROVENANCE: 'true'
         run: |
           DIST_TAG=$([ "$PRERELEASE" = 'true' ] && echo prerelease || echo latest)
-          npm publish --access public --tag "$DIST_TAG"
+          npm publish "$RUNNER_TEMP/salesforce-vscode-services-$PACKAGE_VERSION.tgz" --access public --tag "$DIST_TAG"

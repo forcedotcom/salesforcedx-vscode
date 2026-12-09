@@ -18,60 +18,64 @@ const npmOptions = { cwd: root, encoding: 'utf8', shell: process.platform === 'w
 const protocols = [
   {
     fixture: 'packedLegacy',
-    directory: 'salesforcedx-vscode-services-types',
-    name: '@salesforce/vscode-services',
     endpoint: '@salesforce/vscode-services',
     version: '3.22.4'
   },
   {
     fixture: 'packedV2',
-    directory: 'salesforcedx-vscode-services-types',
-    name: '@salesforce/vscode-services',
     endpoint: '@salesforce/vscode-services/v2',
     version: '4.1.4'
   }
 ];
 
 try {
+  const published = packServicesPackage(
+    path.join(root, 'packages/salesforcedx-vscode-services-types'),
+    temp,
+    'services.tgz'
+  );
+  assert.equal(published.name, '@salesforce/vscode-services');
+  assert.ok(
+    published.packed.files.some(
+      file => file.path === 'node_modules/@salesforce/vscode-services-effect-v3/out/resource.d.ts'
+    )
+  );
+  assert.ok(!published.packed.files.some(file => file.path.startsWith('node_modules/effect/')));
+
   const artifacts = protocols.map(protocol => {
     const directory = path.join(temp, protocol.fixture);
-    const publishedDirectory = path.join(root, 'packages', protocol.directory);
-    const artifact = packServicesPackage(publishedDirectory, directory, 'services.tgz');
-    assert.equal(artifact.name, protocol.name);
+    fs.mkdirSync(directory);
+    const archive = path.join(directory, 'services.tgz');
+    fs.copyFileSync(published.archive, archive);
     const apex = packServicesPackage(path.join(root, 'packages/salesforcedx-apex'), directory, 'apex.tgz');
     const utils = packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), directory, 'utils.tgz');
     const i18n = packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), directory, 'i18n.tgz');
-    const v3Types = packServicesPackage(
-      path.join(root, 'packages/vscode-services-effect-v3'),
-      directory,
-      'effect-v3-types.tgz'
-    );
-    return { ...protocol, ...artifact, apex, utils, i18n, v3Types };
+    return { ...published, ...protocol, directory, archive, apex, utils, i18n };
   });
 
   const mixed = path.join(temp, 'packedMixed');
   fs.mkdirSync(mixed);
-  fs.copyFileSync(artifacts[0].archive, path.join(mixed, 'packedLegacy.tgz'));
+  fs.copyFileSync(published.archive, path.join(mixed, 'packedLegacy.tgz'));
   const mixedApex = packServicesPackage(path.join(root, 'packages/salesforcedx-apex'), mixed, 'apex.tgz');
   const mixedUtils = packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), mixed, 'utils.tgz');
   const mixedI18n = packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), mixed, 'i18n.tgz');
-  const mixedV3Types = packServicesPackage(
-    path.join(root, 'packages/vscode-services-effect-v3'),
-    mixed,
-    'effect-v3-types.tgz'
-  );
   await installAndCompileFixtures([
     ...artifacts.map(artifact => ({
       fixture: artifact.fixture,
       directory: artifact.directory,
-      packedPackages: [artifact, artifact.apex, artifact.utils, artifact.i18n, artifact.v3Types]
+      packedPackages: [artifact, artifact.apex, artifact.utils, artifact.i18n]
     })),
     {
       fixture: 'packedMixed',
       directory: mixed,
-      packedPackages: [artifacts[0], mixedApex, mixedUtils, mixedI18n, mixedV3Types]
+      packedPackages: [published, mixedApex, mixedUtils, mixedI18n]
     }
   ]);
+
+  // Both majors are intentional dependencies; npm must still report a valid peer/dependency tree.
+  for (const directory of [...artifacts.map(artifact => artifact.directory), mixed]) {
+    execFileSync(npm, ['ls', '--all', '--json'], { ...npmOptions, cwd: directory });
+  }
 
   for (const artifact of artifacts) {
     const requireConsumer = createRequire(path.join(artifact.directory, 'package.json'));
@@ -85,8 +89,6 @@ try {
       'utf8'
     );
     assert.doesNotMatch(declarations, /@effect\/|vscode-services-v3-compat|from\s+["']effect\//);
-    // Both majors are intentional dependencies; npm must still report a valid peer/dependency tree.
-    execFileSync(npm, ['ls', '--all', '--json'], { ...npmOptions, cwd: artifact.directory });
     if (artifact.fixture === 'packedLegacy') {
       assert.deepEqual(Object.keys(requireConsumer(artifact.name)), ['ICONS']);
       for (const platform of ['node', 'browser']) {

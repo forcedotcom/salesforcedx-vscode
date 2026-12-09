@@ -1,6 +1,7 @@
 {
   "name": "@salesforce/vscode-services-effect-v3",
   "version": "68.21.0",
+  "private": true,
   "description": "Native Effect 3 telemetry and type dependency boundary for the Salesforce VS Code services API",
   "license": "BSD-3-Clause",
   "repository": {
@@ -16,18 +17,20 @@
       "types": "./out/sdkLayer.d.ts",
       "browser": "./out/sdkLayerWeb.js",
       "default": "./out/sdkLayer.js"
+    },
+    "./resource": {
+      "types": "./out/resource.d.ts"
     }
   },
   "files": [
     "out/**"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "dependencies": {
     "@effect/opentelemetry": "0.64.0",
     "@effect/platform": "0.97.3",
-    "effect": "^3.22.4",
+    "effect": "^3.22.4"
+  },
+  "devDependencies": {
     "@types/vscode": "^1.129.0"
   },
   "scripts": {

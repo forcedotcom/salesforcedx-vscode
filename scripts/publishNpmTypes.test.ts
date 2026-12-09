@@ -87,6 +87,7 @@ describe('Services types publishing', () => {
     });
     expect(typesPublish.on).not.toHaveProperty('workflow_call');
     expect(typesPublish.on).not.toHaveProperty('release');
+    expect(Object.keys(typesPublish.jobs ?? {})).toEqual(['publish']);
   });
 
   it('validates the immutable source and package version before compiling or publishing', () => {
@@ -146,19 +147,25 @@ describe('Services types publishing', () => {
 
     withStubbedCommands((run, calls) => {
       expect(run(compile, { PACKAGE_VERSION: '68.17.5' }).status).toBe(0);
-      expect(run(publish, { PRERELEASE: 'false' }).status).toBe(0);
+      expect(run(publish, { PRERELEASE: 'false', PACKAGE_VERSION: '68.17.5' }).status).toBe(0);
       expect(calls()).toEqual([
         'pnpm --filter salesforcedx-vscode-services compile',
         'pnpm --filter @salesforce/vscode-services compile',
         'npm pkg set version=68.17.5 --prefix packages/salesforcedx-vscode-services-types',
-        expect.stringMatching(/^pnpm --dir packages\/salesforcedx-vscode-services-types pack --pack-destination /),
-        'npm publish --access public --tag latest'
+        expect.stringMatching(/^pnpm --filter @salesforce\/vscode-services pack:types /),
+        expect.stringMatching(
+          /^npm publish \S+\/salesforce-vscode-services-68\.17\.5\.tgz --access public --tag latest$/
+        )
       ]);
     });
 
     withStubbedCommands((run, calls) => {
-      expect(run(publish, { PRERELEASE: 'true' }).status).toBe(0);
-      expect(calls()).toEqual(['npm publish --access public --tag prerelease']);
+      expect(run(publish, { PRERELEASE: 'true', PACKAGE_VERSION: '68.17.5' }).status).toBe(0);
+      expect(calls()).toEqual([
+        expect.stringMatching(
+          /^npm publish \S+\/salesforce-vscode-services-68\.17\.5\.tgz --access public --tag prerelease$/
+        )
+      ]);
     });
 
     withStubbedCommands((run, calls) => {

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { packTypes } from '../packages/salesforcedx-vscode-services-types/scripts/packTypes.mts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const windowsNpmCli = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
@@ -90,8 +91,11 @@ const finishAll = async (promises, phase) => {
 
 export const packServicesPackage = (packageDirectory, directory, archiveName) => {
   fs.mkdirSync(directory, { recursive: true });
+  const publishedPackage = readPublishedPackage(packageDirectory);
   const pnpmPacked = JSON.parse(
-    execFileSync(pnpm, ['--dir', packageDirectory, 'pack', '--pack-destination', directory, '--json'], pnpmOptions)
+    publishedPackage.name === '@salesforce/vscode-services'
+      ? packTypes(directory)
+      : execFileSync(pnpm, ['--dir', packageDirectory, 'pack', '--pack-destination', directory, '--json'], pnpmOptions)
   );
   const archive = path.join(directory, archiveName);
   fs.renameSync(pnpmPacked.filename, archive);
@@ -99,7 +103,6 @@ export const packServicesPackage = (packageDirectory, directory, archiveName) =>
     ...pnpmPacked,
     integrity: `sha512-${createHash('sha512').update(fs.readFileSync(archive)).digest('base64')}`
   };
-  const publishedPackage = readPublishedPackage(packageDirectory);
   return { name: publishedPackage.name, directory, archive, packed, publishedPackage };
 };
 
@@ -131,9 +134,19 @@ const installFixture = async ({ fixture: fixtureName, directory, packedPackages 
   if (fs.existsSync(lockPath)) {
     const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
     for (const { name, publishedPackage, packed } of packedPackages) {
-      const packageLock = lock.packages[`node_modules/${name}`];
+      const entry = `node_modules/${name}`;
+      const packageLock = lock.packages[entry];
       if (!packageLock) {
         assert.ok(updateLock, `${name}: missing package in committed consumer lock`);
+        continue;
+      }
+      // npm must read the archive to populate the newly bundled subtree when regenerating locks.
+      if (updateLock && publishedPackage.bundleDependencies) {
+        for (const key of Object.keys(lock.packages).filter(
+          key => key === entry || (key.startsWith(`${entry}/node_modules/`) && lock.packages[key].inBundle)
+        )) {
+          delete lock.packages[key];
+        }
         continue;
       }
       if (!updateLock) {
@@ -147,7 +160,7 @@ const installFixture = async ({ fixture: fixtureName, directory, packedPackages 
       packageLock.integrity = packed.integrity;
       packageLock.version = packed.version;
       packageLock.dependencies = publishedPackage.dependencies;
-      for (const field of ['peerDependencies', 'peerDependenciesMeta']) {
+      for (const field of ['bundleDependencies', 'peerDependencies', 'peerDependenciesMeta']) {
         if (!updateLock) {
           assert.deepEqual(
             packageLock[field],
@@ -165,7 +178,7 @@ const installFixture = async ({ fixture: fixtureName, directory, packedPackages 
   }
   if (updateLock) {
     // Existing registry versions/hashes survive unless changed dependencies require an update.
-    await runCommand(npm, [...npmArgs, 'install', '--package-lock-only'], {
+    await runCommand(npm, [...npmArgs, 'install', '--package-lock-only', '--prefer-dedupe'], {
       ...npmOptions,
       cwd: directory,
       timeout: 600000

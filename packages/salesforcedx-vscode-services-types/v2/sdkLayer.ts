@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { TargetOrgRef } from './targetOrgRef.js';
-import type * as Resource from '@effect/opentelemetry/Resource';
+import type * as Resource from '@effect/opentelemetry-v4/Resource';
 import type * as Layer from 'effect/Layer';
 import type * as OtlpExporter from 'effect/observability/OtlpExporter';
 import type * as vscode from 'vscode';

@@ -24,6 +24,7 @@ try {
     packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), host, 'utils.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), host, 'i18n.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-types'), host, 'legacy.tgz'),
+    // The private compat package also needs the helper's runtime; legacy.tgz is self-contained.
     packServicesPackage(path.join(root, 'packages/vscode-services-effect-v3'), host, 'effect-v3-types.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-v3-compat'), host, 'v3.tgz'),
     packServicesExtension(path.join(root, 'packages/salesforcedx-vscode-services'), host, 'services.tgz')
