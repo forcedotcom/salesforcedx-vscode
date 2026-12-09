@@ -25,6 +25,8 @@ app.labels = {
   addOrderBy: messages.action_add_sort_field,
   addSubquery: messages.action_add_subquery,
   cancel: messages.action_cancel,
+  changeObjectConfirmation: messages.label_change_object_confirmation,
+  confirmChangeObject: messages.action_confirm_change_object,
   confirmRemoveSubquery: messages.action_confirm_remove_subquery,
   subqueryDepthLimit: messages.label_subquery_depth_limit,
   and: 'AND',

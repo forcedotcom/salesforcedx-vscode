@@ -408,7 +408,7 @@ export const removeScopedSubquery = (statement: string, queryAddress: ScopeAddre
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress.slice(0, -3)) : undefined;
 };
 
-/** Replaces the focused query scope's FROM object while preserving the surrounding query tree. */
+/** Resets the focused query scope for a replacement FROM object while preserving its containing query tree. */
 export const replaceScopedFrom = (
   statement: string,
   queryAddress: ScopeAddress,

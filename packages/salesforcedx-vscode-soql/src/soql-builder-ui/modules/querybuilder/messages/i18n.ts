@@ -77,11 +77,14 @@ export const messages = {
   label_all_rows: 'Include deleted/archived records',
   action_add_subquery: 'Add Subquery',
   action_cancel: 'Cancel',
+  action_confirm_change_object: 'Change SObject',
   action_confirm_remove_subquery: 'Remove Nested Subqueries',
   action_remove_filter: 'Remove Filter',
   action_remove_subquery: 'Remove Subquery',
   action_save_filter: 'Save Filter',
   label_remove_subquery_confirmation: 'This subquery contains nested subqueries. Remove all of them?',
+  label_change_object_confirmation:
+    'Changing the SObject resets this query and removes all fields, filters, sort orders, limits, and nested subqueries. Continue?',
   label_subquery_depth_limit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
 
   // customSelect / shared

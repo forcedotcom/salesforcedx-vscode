@@ -624,11 +624,11 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain("FROM Account\n  WHERE Name = 'Acme'");
   });
 
-  it('projects and updates nested FROM without changing the outer query', () => {
+  it('resets a nested query when changing its FROM without changing the outer query', () => {
     const focusedAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'from' }] as const;
     const projected = parseSoqlBuilderQuery('SELECT Id, (SELECT Subject FROM Cases) FROM Account', focusedAddress);
     const updated = replaceScopedFrom(
-      'SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account',
+      'SELECT Id, (SELECT Subject, (SELECT Id FROM CaseComments) FROM Cases WHERE IsClosed = false ORDER BY Subject DESC LIMIT 10) FROM Account',
       focusedAddress.slice(0, -1),
       'Opportunities'
     );
@@ -636,7 +636,11 @@ describe('VscodeSoqlBuilderService', () => {
     expect(projected.scopeNavigation.editableScope).toMatchObject({ kind: 'from', sObject: 'Cases' });
     expect(updated?.originalSoqlStatement).toContain('FROM Opportunities');
     expect(updated?.originalSoqlStatement).toContain('FROM Account');
-    expect(updated?.originalSoqlStatement).toContain('WHERE IsClosed = false');
+    expect(updated?.originalSoqlStatement).not.toContain('Subject');
+    expect(updated?.originalSoqlStatement).not.toContain('WHERE IsClosed = false');
+    expect(updated?.originalSoqlStatement).not.toContain('ORDER BY');
+    expect(updated?.originalSoqlStatement).not.toContain('LIMIT');
+    expect(updated?.originalSoqlStatement).not.toContain('CaseComments');
   });
 
   it('publishes a recursive WHERE root without flattening its conjunctions', async () => {

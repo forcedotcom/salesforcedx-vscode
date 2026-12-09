@@ -252,6 +252,44 @@ test('edits a query node From clause inline', async ({ page }) => {
     .toContainEqual({ _tag: 'ObjectSelected', objectName: 'Contact', scopeAddress: [] });
 });
 
+test('confirms an inline From change that discards the query scope', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: {
+      objects: [
+        { label: 'Account', name: 'Account', queryable: true },
+        { label: 'Contact', name: 'Contact', queryable: true }
+      ]
+    },
+    query: {
+      structured: {
+        address: [],
+        fields: [{ address: [{ clause: 'select' }, { selectItem: 0 }], kind: 'field', name: 'Id' }],
+        from: 'Account',
+        limit: 10,
+        orderBy: [{ field: 'Name' }],
+        where: true
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Select from Account' }).click();
+  await preview.getByRole('option', { name: 'Contact', exact: true }).click();
+  await expect(preview.getByRole('alert')).toContainText('Changing the SObject resets this query');
+  expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
+
+  await preview.getByRole('button', { name: 'Cancel' }).click();
+  await expect(preview.getByRole('button', { name: 'Select from Account' })).toBeVisible();
+  expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
+
+  await preview.getByRole('button', { name: 'Select from Account' }).click();
+  await preview.getByRole('option', { name: 'Contact', exact: true }).click();
+  await preview.getByRole('button', { name: 'Change SObject' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({ _tag: 'ObjectSelected', objectName: 'Contact', scopeAddress: [] });
+});
+
 test('offers parent relationship names from a nested query From picker', async ({ page }) => {
   const relationships = [
     { childSObject: 'Contact', field: 'AccountId', relationshipName: 'Contacts' },

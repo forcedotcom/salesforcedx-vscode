@@ -522,11 +522,13 @@ const hasChildSubqueries = (query: Query, address: ScopeAddress): boolean => {
   );
 };
 
-/** Replaces the FROM clause at a query scope without changing its other clauses. */
+/** Resets a query scope to an empty SELECT and replacement FROM, discarding all scope-owned clauses and descendants. */
 const replaceFrom = (query: Query, address: ScopeAddress, from: From): Query | undefined => {
   const target = resolveQueryTarget(query, address);
   if (!target || target.target !== target.query) return undefined;
-  return replaceQuery(query, address, cloneWith(target.query, { from }));
+  const replacement = new QueryImpl(new SelectExprsImpl([]), from);
+  replacement.headerComments = target.query.headerComments;
+  return replaceQuery(query, address, replacement);
 };
 
 /** Replaces the WHERE clause at a query scope without changing its other clauses. */

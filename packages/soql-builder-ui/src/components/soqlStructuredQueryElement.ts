@@ -25,6 +25,8 @@ const MAX_SUBQUERY_DEPTH = 4;
 export type SoqlStructuredQueryLabels = {
   readonly addSubquery: string;
   readonly cancel: string;
+  readonly changeObjectConfirmation: string;
+  readonly confirmChangeObject: string;
   readonly confirmRemoveSubquery: string;
   readonly fields: string;
   readonly from: string;
@@ -71,6 +73,9 @@ export class SoqlStructuredQueryElement extends LitElement {
   @state() private accessor editingNullOrdering: string | undefined;
   @state() private accessor editingFieldsAddress: SoqlScopeAddress | undefined;
   @state() private accessor editingFromAddress: SoqlScopeAddress | undefined;
+  @state() private accessor pendingFromChange:
+    | { readonly address: SoqlScopeAddress; readonly objectName: string }
+    | undefined;
 
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
     return this;
@@ -129,21 +134,23 @@ export class SoqlStructuredQueryElement extends LitElement {
       </div>
       ${query.from
         ? html`<div class="structured-query-clause-row">
-            ${this.addressesEqual(query.address, this.editingFromAddress)
-              ? this.renderFromPicker(query)
-              : html`<button
-                  class="structured-query-line structured-query-from scope-green"
-                  ?aria-current=${this.addressesEqual([...query.address, { clause: 'from' }], this.focusedAddress)
-                    ? 'true'
-                    : 'false'}
-                  aria-label="Select from ${query.from}"
-                  type="button"
-                  @click=${() => this.startEditingFrom(query.address)}
-                >
-                  <span class="structured-query-keyword">${this.labels.from}</span
-                  ><span class="structured-query-bracket" aria-hidden="true">[</span><span>${query.from}</span
-                  ><span class="structured-query-bracket" aria-hidden="true">]</span>
-                </button>`}
+            ${this.addressesEqual(query.address, this.pendingFromChange?.address)
+              ? this.renderFromChangeConfirmation(query)
+              : this.addressesEqual(query.address, this.editingFromAddress)
+                ? this.renderFromPicker(query)
+                : html`<button
+                    class="structured-query-line structured-query-from scope-green"
+                    ?aria-current=${this.addressesEqual([...query.address, { clause: 'from' }], this.focusedAddress)
+                      ? 'true'
+                      : 'false'}
+                    aria-label="Select from ${query.from}"
+                    type="button"
+                    @click=${() => this.startEditingFrom(query.address)}
+                  >
+                    <span class="structured-query-keyword">${this.labels.from}</span
+                    ><span class="structured-query-bracket" aria-hidden="true">[</span><span>${query.from}</span
+                    ><span class="structured-query-bracket" aria-hidden="true">]</span>
+                  </button>`}
             ${this.renderQueryActions(query)}
           </div>`
         : ''}
@@ -350,6 +357,16 @@ export class SoqlStructuredQueryElement extends LitElement {
       @change=${(event: Event) => this.updateFrom(query, event)}
       @soql-search-select-dismissed=${this.stopEditingFrom}
     ></soql-search-select>`;
+  }
+
+  private renderFromChangeConfirmation(query: SoqlStructuredQuery): TemplateResult {
+    return html`<span class="structured-query-confirmation" role="alert">
+      <span>${this.labels.changeObjectConfirmation}</span>
+      <vscode-button type="button" secondary @click=${this.cancelFromChange}>${this.labels.cancel}</vscode-button>
+      <vscode-button type="button" @click=${() => this.confirmFromChange(query)}
+        >${this.labels.confirmChangeObject}</vscode-button
+      >
+    </span>`;
   }
 
   private renderQueryActions(query: SoqlStructuredQuery): TemplateResult | undefined {
@@ -692,10 +709,32 @@ export class SoqlStructuredQueryElement extends LitElement {
     if (!(picker instanceof HTMLElement) || !('value' in picker) || typeof picker.value !== 'string' || !picker.value)
       return;
     this.editingFromAddress = undefined;
-    this.dispatchEvent(
-      new SoqlBuilderActionEvent({ _tag: 'ObjectSelected', objectName: picker.value, scopeAddress: query.address })
-    );
+    if (picker.value === query.from) return;
+    if (this.hasScopedContent(query)) {
+      this.pendingFromChange = { address: query.address, objectName: picker.value };
+      return;
+    }
+    this.selectFrom(query.address, picker.value);
   };
+
+  private readonly cancelFromChange = (): void => {
+    this.pendingFromChange = undefined;
+  };
+
+  private readonly confirmFromChange = (query: SoqlStructuredQuery): void => {
+    const pending = this.pendingFromChange;
+    if (!pending || !this.addressesEqual(query.address, pending.address)) return;
+    this.pendingFromChange = undefined;
+    this.selectFrom(query.address, pending.objectName);
+  };
+
+  private readonly selectFrom = (scopeAddress: SoqlScopeAddress, objectName: string): void => {
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ObjectSelected', objectName, scopeAddress }));
+  };
+
+  private hasScopedContent(query: SoqlStructuredQuery): boolean {
+    return query.fields.length > 0 || query.orderBy.length > 0 || query.where === true || query.limit !== undefined;
+  }
 
   private readonly cancelAddingOrderBy = (): void => {
     this.addingOrderByAddress = undefined;
