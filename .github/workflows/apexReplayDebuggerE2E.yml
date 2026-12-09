@@ -35,11 +35,19 @@ concurrency:
 
 jobs:
   adapter-integration:
+    name: apexReplayDebugger·${{ matrix.osLabel }}·adapter
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       matrix:
         os: [ macos-latest, ubuntu-latest, windows-latest ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
     steps:
       - uses: actions/checkout@v4
@@ -51,11 +59,19 @@ jobs:
         run: pnpm --filter @salesforce/salesforcedx-apex-replay-debugger test:integration
 
   e2e-desktop:
+    name: apexReplayDebugger·${{ matrix.osLabel }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [ macos-latest, ubuntu-latest, windows-latest ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
 
     env:

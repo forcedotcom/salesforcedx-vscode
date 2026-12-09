@@ -39,7 +39,7 @@ import {
   videosEnd,
   videosStart
 } from './videoManifest.mts';
-import { jobArtifact, readWorkflow, targetLanes } from './videoTargets.mts';
+import { jobArtifact, parseWorkflow, readWorkflow, targetLanes } from './videoTargets.mts';
 
 const excludedWorkflowChecks = HashSet.make(
   'workflow:.github/workflows/manual-test-plan-videos.yml',
@@ -88,6 +88,16 @@ const command = Effect.fn('manualTestPlanVideos.command')(function* (file: strin
 });
 
 const WorkflowDispatchInputs = Schema.Struct({ pull_number: Schema.String });
+const VideoWorkflowRun = Schema.Struct({
+  ...WorkflowRun.fields,
+  event: Schema.String,
+  head_repository: Schema.NullOr(Schema.Struct({ full_name: Schema.String }))
+});
+const WorkflowFile = Schema.Struct({
+  type: Schema.Literal('file'),
+  encoding: Schema.Literal('base64'),
+  content: Schema.String
+});
 export const VideoUpdate = Schema.Struct({ pr: Schema.Number, sha: Schema.String, clear: Schema.Boolean });
 
 type PullResolution =
@@ -293,9 +303,28 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
       const runVideos = Effect.fn('manualTestPlanVideos.run')(function* (sha: string, run: WorkflowRun) {
         if (!/^\.github\/workflows\/[\w-]+\.ya?ml$/.test(run.path)) return [];
         if (sha !== input.sha && changedFiles.has(run.path)) return [];
-        const workflow = yield* readWorkflow(run.path);
-        const lanes = targetLanes(workflow, target);
-        if (lanes.length === 0) yield* warning(`No artifact targets: ${target.workflow} / ${target.job}`);
+        const trustedLanes = targetLanes(yield* readWorkflow(run.path), target);
+        if (trustedLanes.length === 0) {
+          return yield* warning(`No artifact targets: ${target.workflow} / ${target.job}`).pipe(Effect.as([]));
+        }
+        // Read the run's YAML as data for display names. Only the checkout can authorize artifact names.
+        const runWorkflow = yield* github
+          .request('GET /repos/{owner}/{repo}/contents/{+path}', { owner, repo, path: run.path, ref: run.head_sha })
+          .pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(WorkflowFile)),
+            Effect.flatMap(file =>
+              Schema.decodeUnknownEffect(Schema.StringFromBase64)(file.content.replaceAll('\n', ''))
+            ),
+            Effect.flatMap(parseWorkflow)
+          );
+        const lanes = targetLanes(runWorkflow, target).filter(lane =>
+          trustedLanes.some(trusted => trusted.report === lane.report && trusted.results === lane.results)
+        );
+        if (lanes.length === 0) {
+          return yield* warning(
+            `No matching artifact targets in run ${run.id}: ${target.workflow} / ${target.job}`
+          ).pipe(Effect.as([]));
+        }
         const jobs = yield* github.workflowRunJobs(repository, String(run.id), 'all');
         const artifacts = yield* github
           .workflowRunArtifacts({ owner, repo, run_id: run.id })
@@ -354,9 +383,18 @@ export const updateManualTestPlanVideos = Effect.fn('manualTestPlanVideos.update
         if (sha !== input.sha && changedFiles.has(target.spec)) return [];
         const runs = yield* github
           .paginate<unknown>('GET /repos/{owner}/{repo}/actions/runs', { owner, repo, head_sha: sha })
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(WorkflowRun))));
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(VideoWorkflowRun))));
         const matchingRuns = runs
-          .filter(run => run.name === target.workflow && run.status === 'completed' && run.conclusion === 'success')
+          .filter(
+            run =>
+              run.head_sha === sha &&
+              run.head_repository?.full_name === repository &&
+              // Standalone E2E runs triggered by a push or dispatch use the head commit's YAML.
+              (run.event === 'push' || run.event === 'workflow_dispatch') &&
+              run.name === target.workflow &&
+              run.status === 'completed' &&
+              run.conclusion === 'success'
+          )
           .toSorted((a, b) => b.id - a.id);
         return yield* firstVideo(matchingRuns.map(run => runVideos(sha, run)));
       });

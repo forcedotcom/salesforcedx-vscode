@@ -35,6 +35,7 @@ concurrency:
 
 jobs:
   e2e-web:
+    name: apexLog·web
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -55,11 +56,17 @@ jobs:
           results-name: playwright-test-results-apex-log-web
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop:
+    name: apexLog·${{ matrix.osLabel }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [ macos-latest, windows-latest ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
 
     env:

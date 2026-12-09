@@ -21,10 +21,12 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 const reachedTimeout = (job: WorkflowRunJob, workflowName: string) => {
   if (job.conclusion !== 'cancelled' || !job.started_at || !job.completed_at) return false;
-  // LWC run-tests, including "<job> (<matrix>)" names, is 90 minutes. Other push-suite jobs are 60.
+  // LWC run-tests gets 90 minutes in both current and historical runs. Other push-suite jobs get 60.
   const timeout =
     workflowName === 'LWC E2E (Playwright)' &&
-    (job.name === 'e2e-desktop-run-tests' || job.name.startsWith('e2e-desktop-run-tests '))
+    (/^lwc·(?:mac|win|linux)·run-tests$/.test(job.name) ||
+      job.name === 'e2e-desktop-run-tests' ||
+      job.name.startsWith('e2e-desktop-run-tests '))
       ? Duration.minutes(90)
       : Duration.minutes(60);
   return Date.parse(job.completed_at) - Date.parse(job.started_at) >= Duration.toMillis(timeout);
