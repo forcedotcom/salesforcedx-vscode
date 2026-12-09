@@ -752,15 +752,15 @@
         },
         {
           "command": "sf.metadata.project.deploy.start",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.project.deploy.start.ignore.conflicts",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.project.retrieve.start",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.view.all.changes",
@@ -804,7 +804,7 @@
         },
         {
           "command": "sf.metadata.project.retrieve.start.ignore.conflicts",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.retrieve.source.path",
