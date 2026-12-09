@@ -35,6 +35,7 @@ concurrency:
 
 jobs:
   e2e-web:
+    name: vscodeExt·web
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -48,6 +49,7 @@ jobs:
           results-name: playwright-test-results-web
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop:
+    name: vscodeExt·${{ matrix.osLabel }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -58,6 +60,13 @@ jobs:
     strategy:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
 
     steps:

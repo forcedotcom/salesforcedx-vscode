@@ -35,6 +35,7 @@ concurrency:
 
 jobs:
   e2e-web:
+    name: apexTesting·web·${{ matrix.lane }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -61,12 +62,20 @@ jobs:
           results-name: playwright-test-results-apex-testing-web-${{ matrix.lane }}
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop:
+    name: apexTesting·${{ matrix.osLabel }}·${{ matrix.lane }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [ macos-latest, ubuntu-latest, windows-latest ]
         lane: [ org-wide, class-scoped, ride-along ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
 
     env:

@@ -37,6 +37,7 @@ jobs:
   # ─── Web (headless specs only — desktop.spec.ts excluded by playwright.config.web.ts) ───
 
   e2e-web:
+    name: lwc·web
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -50,11 +51,19 @@ jobs:
           results-name: playwright-test-results-lwc-web
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop-lsp:
+    name: lwc·${{ matrix.osLabel }}·lsp
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
     env:
       VSCODE_DESKTOP: 1
@@ -70,11 +79,19 @@ jobs:
           results-name: playwright-test-results-lwc-desktop-lsp-${{ matrix.os }}
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop-run-tests:
+    name: lwc·${{ matrix.osLabel }}·run-tests
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
     env:
       VSCODE_DESKTOP: 1
@@ -90,11 +107,19 @@ jobs:
           results-name: playwright-test-results-lwc-desktop-run-tests-${{ matrix.os }}
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop-debug-tests:
+    name: lwc·${{ matrix.osLabel }}·debug-tests
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
     env:
       VSCODE_DESKTOP: 1
