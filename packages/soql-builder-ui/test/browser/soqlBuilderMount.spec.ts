@@ -43,6 +43,30 @@ test('renders the focused field-list editor with accessible controls and form as
   await expect(builder(page).getByRole('button', { name: 'Run Query' })).toBeVisible();
 });
 
+test('does not render the legacy Order By editor for a focused query workspace', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        focusedAddress: [],
+        queryWorkspace: {
+          canAddSubquery: false,
+          canRemoveSubquery: false,
+          canRemoveWhere: false,
+          fields: ['Id'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Empty' },
+          queryAddress: [],
+          sObject: 'Account',
+          where: { conditions: [] }
+        },
+        scopes: [{ address: [], kind: 'query' }]
+      }
+    }
+  });
+
+  await expect(builder(page).locator('soql-builder-order-by')).toHaveCount(0);
+});
+
 test('retains nested query subquery capabilities for a directly selected field list', async ({ page }) => {
   const queryAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true as const }];
   await mountBuilder(page, {

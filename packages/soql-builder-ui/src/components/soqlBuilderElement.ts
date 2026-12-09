@@ -286,32 +286,6 @@ export class SoqlBuilderElement extends LitElement {
                             ></soql-builder-where>
                           </div>`
                         : nothing}
-                      ${(workspace !== undefined || editableScope?.kind === 'orderBy' || !hasScopeModel) &&
-                      !this.isRootOrderByFocused(state)
-                        ? html`<div class="control order-by-control">
-                            <soql-builder-order-by
-                              .fields=${state.metadata.fields}
-                              .isLoading=${state.isFieldsLoading}
-                              .labels=${{
-                                addOrderBy: this.labels.addOrderBy,
-                                ascending: this.labels.ascending,
-                                descending: this.labels.descending,
-                                direction: this.labels.direction,
-                                loading: this.labels.loading,
-                                noResults: this.labels.noResults,
-                                nulls: this.labels.nulls,
-                                nullsFirst: this.labels.nullsFirst,
-                                nullsLast: this.labels.nullsLast,
-                                orderBy: this.labels.orderBy,
-                                moveDown: this.labels.moveDown,
-                                moveUp: this.labels.moveUp,
-                                removeSortField: this.labels.removeSortField,
-                                savedSortFields: this.labels.savedSortFields
-                              }}
-                              .orderBy=${state.query.orderBy}
-                            ></soql-builder-order-by>
-                          </div>`
-                        : nothing}
                       ${workspace !== undefined || editableScope?.kind === 'limit' || !hasScopeModel
                         ? html`<div class="control">
                             <soql-builder-limit
@@ -370,12 +344,20 @@ export class SoqlBuilderElement extends LitElement {
       <div class="preview-title">${this.labels.query}</div>
       <soql-structured-query
         data-testid="query-preview"
+        .childRelationships=${viewState.metadata.childRelationships}
+        .childRelationshipsByObject=${viewState.metadata.byObjectName}
         .fields=${viewState.metadata.fields}
+        .fieldsByObject=${viewState.metadata.byObjectName}
         .isFieldsLoading=${viewState.isFieldsLoading}
         .labels=${{
+          cancel: this.labels.cancel,
+          confirmRemoveSubquery: this.labels.confirmRemoveSubquery,
           from: this.labels.from,
+          addSubquery: this.labels.addSubquery,
           limit: this.labels.limit,
           orderBy: this.labels.orderBy,
+          removeSubquery: this.labels.removeSubquery,
+          removeSubqueryConfirmation: this.labels.removeSubqueryConfirmation,
           select: 'SELECT',
           where: this.labels.filter
         }}
@@ -399,10 +381,6 @@ export class SoqlBuilderElement extends LitElement {
   private readonly addressesEqual = (left: SoqlScopeAddress, right: SoqlScopeAddress | undefined): boolean =>
     left.length === right?.length &&
     left.every((segment, index) => JSON.stringify(segment) === JSON.stringify(right?.[index]));
-
-  private isRootOrderByFocused(state: SoqlBuilderState): boolean {
-    return this.addressesEqual([{ clause: 'orderBy' }], state.query.scopeNavigation.focusedAddress);
-  }
 
   private readonly preventSubmit = (event: SubmitEvent): void => event.preventDefault();
 

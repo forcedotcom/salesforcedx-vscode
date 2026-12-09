@@ -332,6 +332,31 @@ describe('VscodeSoqlBuilderService', () => {
     ).toBeDefined();
   });
 
+  it('loads metadata for existing nested queries without selecting their workspace', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
+    });
+
+    await runWithService(harness.layer, () =>
+      Effect.gen(function* () {
+        harness.emit({
+          type: MessageType.SOBJECT_METADATA_RESPONSE,
+          payload: {
+            ...accountMetadata,
+            childRelationships: [{ childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }]
+          }
+        });
+        yield* Effect.sleep(Duration.millis(10));
+      })
+    );
+
+    expect(
+      harness.messages.findLast(
+        message => message.type === MessageType.SOBJECT_METADATA_REQUEST && message.payload === 'Case'
+      )
+    ).toBeDefined();
+  });
+
   it('uses the owning nested query workspace when a nested condition is selected', async () => {
     const nestedQueryAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true }];
     const nestedConditionAddress = [...nestedQueryAddress, { clause: 'where' as const }];
