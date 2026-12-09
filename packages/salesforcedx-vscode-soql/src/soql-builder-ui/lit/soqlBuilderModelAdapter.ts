@@ -155,7 +155,11 @@ const fieldsFromSelect = (select: Query['select']): readonly string[] | undefine
       )
     : undefined;
 
-const structuredQueryFromModel = (query: Query, address: ScopeAddress = []): SoqlStructuredQuery => ({
+const structuredQueryFromModel = (
+  query: Query,
+  address: ScopeAddress = [],
+  parentFrom?: string
+): SoqlStructuredQuery => ({
   address: address.map(segment => ({ ...segment })),
   fields:
     query.select instanceof SelectExprsImpl
@@ -172,18 +176,18 @@ const structuredQueryFromModel = (query: Query, address: ScopeAddress = []): Soq
             return [
               {
                 kind: 'subquery' as const,
-                query: structuredQueryFromModel(expression.query, [
-                  ...address,
-                  { clause: 'select' },
-                  { selectItem: index },
-                  { subquery: true }
-                ])
+                query: structuredQueryFromModel(
+                  expression.query,
+                  [...address, { clause: 'select' }, { selectItem: index }, { subquery: true }],
+                  query.from?.sobjectName
+                )
               }
             ];
           return [];
         })
       : [],
   ...(query.from ? { from: query.from.sobjectName } : {}),
+  ...(parentFrom ? { parentFrom } : {}),
   ...(query.limit ? { limit: query.limit.limit } : {}),
   orderBy: (query.orderBy?.orderByExpressions ?? []).flatMap(expression =>
     expression.field instanceof FieldRefImpl

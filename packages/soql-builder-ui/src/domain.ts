@@ -195,6 +195,7 @@ export type SoqlStructuredQuery = {
     | { readonly kind: 'subquery'; readonly query: SoqlStructuredQuery }
   )[];
   readonly from?: string;
+  readonly parentFrom?: string;
   readonly limit?: number;
   readonly orderBy: readonly {
     readonly field: string;
@@ -214,6 +215,7 @@ export const SoqlStructuredQuerySchema: Schema.Schema<SoqlStructuredQuery> = Sch
       ])
     ),
     from: Schema.optional(NonEmptyTrimmedString),
+    parentFrom: Schema.optional(NonEmptyTrimmedString),
     limit: Schema.optional(NonNegativeInt),
     orderBy: Schema.Array(SoqlOrderBySchema),
     where: Schema.optional(Schema.Literal(true))

@@ -14,6 +14,7 @@ import { state } from 'lit/decorators/state.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { relationshipOptions } from '../optionPresentation.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
+import './soqlSearchMultiSelectElement.js';
 import './soqlSearchSelectElement.js';
 
 type OpenableSearchSelect = HTMLElement & { readonly open: () => Promise<void> };
@@ -25,6 +26,7 @@ export type SoqlStructuredQueryLabels = {
   readonly addSubquery: string;
   readonly cancel: string;
   readonly confirmRemoveSubquery: string;
+  readonly fields: string;
   readonly from: string;
   readonly limit: string;
   readonly orderBy: string;
@@ -54,6 +56,7 @@ export class SoqlStructuredQueryElement extends LitElement {
   public accessor childRelationshipsByObject: SoqlBuilderState['metadata']['byObjectName'] = {};
   @property({ attribute: false }) public accessor fields: SoqlBuilderState['metadata']['fields'] = [];
   @property({ attribute: false }) public accessor fieldsByObject: SoqlBuilderState['metadata']['byObjectName'] = {};
+  @property({ attribute: false }) public accessor objects: SoqlBuilderState['metadata']['objects'] = [];
   @property({ type: Boolean }) public accessor isFieldsLoading = false;
   @property({ attribute: false }) public accessor focusedAddress: SoqlScopeAddress | undefined;
   @property({ attribute: false }) public accessor orderBy: SoqlBuilderState['query']['orderBy'] = [];
@@ -66,6 +69,8 @@ export class SoqlStructuredQueryElement extends LitElement {
   @state() private accessor confirmingSubqueryRemovalAddress: SoqlScopeAddress | undefined;
   @state() private accessor editingOrderByField: string | undefined;
   @state() private accessor editingNullOrdering: string | undefined;
+  @state() private accessor editingFieldsAddress: SoqlScopeAddress | undefined;
+  @state() private accessor editingFromAddress: SoqlScopeAddress | undefined;
 
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
     return this;
@@ -78,17 +83,31 @@ export class SoqlStructuredQueryElement extends LitElement {
   }
 
   private renderQuery(query: SoqlStructuredQuery): TemplateResult {
-    return html`<div class="structured-query-node">
-      <button
-        class="structured-query-line structured-query-select scope-blue"
-        ?aria-current=${this.addressesEqual(query.address, this.focusedAddress) ? 'true' : 'false'}
-        aria-label="Select query"
-        type="button"
-        @click=${() => this.focusQuery(query.address)}
-      >
-        <span class="structured-query-bracket" aria-hidden="true">[</span
-        ><span class="structured-query-keyword">${this.labels.select}</span>
-      </button>
+    return html`<div class="structured-query-node structured-query-depth-${this.subqueryDepth(query.address)}">
+      <div class="structured-query-select-header">
+        <button
+          class="structured-query-line structured-query-select scope-blue"
+          ?aria-current=${this.addressesEqual(query.address, this.focusedAddress) ? 'true' : 'false'}
+          aria-label="Select query"
+          type="button"
+          @click=${() => this.focusQuery(query.address)}
+        >
+          <span class="structured-query-bracket" aria-hidden="true">[</span
+          ><span class="structured-query-keyword">${this.labels.select}</span>
+        </button>
+        ${this.addressesEqual(query.address, this.editingFieldsAddress)
+          ? this.renderFieldsPicker(query)
+          : html`<vscode-button
+              type="button"
+              secondary
+              aria-label="Add or remove fields"
+              class="structured-query-action"
+              data-tooltip="Add or remove fields"
+              ?disabled=${this.isFieldsLoading}
+              @click=${() => this.startEditingFields(query.address)}
+              >+</vscode-button
+            >`}
+      </div>
       <div class="structured-query-children structured-query-select-items">
         ${repeat(
           query.fields,
@@ -110,19 +129,21 @@ export class SoqlStructuredQueryElement extends LitElement {
       </div>
       ${query.from
         ? html`<div class="structured-query-clause-row">
-            <button
-              class="structured-query-line structured-query-from scope-green"
-              ?aria-current=${this.addressesEqual([...query.address, { clause: 'from' }], this.focusedAddress)
-                ? 'true'
-                : 'false'}
-              aria-label="Select from ${query.from}"
-              type="button"
-              @click=${() => this.focusQuery([...query.address, { clause: 'from' }])}
-            >
-              <span class="structured-query-keyword">${this.labels.from}</span
-              ><span class="structured-query-bracket" aria-hidden="true">[</span><span>${query.from}</span
-              ><span class="structured-query-bracket" aria-hidden="true">]</span>
-            </button>
+            ${this.addressesEqual(query.address, this.editingFromAddress)
+              ? this.renderFromPicker(query)
+              : html`<button
+                  class="structured-query-line structured-query-from scope-green"
+                  ?aria-current=${this.addressesEqual([...query.address, { clause: 'from' }], this.focusedAddress)
+                    ? 'true'
+                    : 'false'}
+                  aria-label="Select from ${query.from}"
+                  type="button"
+                  @click=${() => this.startEditingFrom(query.address)}
+                >
+                  <span class="structured-query-keyword">${this.labels.from}</span
+                  ><span class="structured-query-bracket" aria-hidden="true">[</span><span>${query.from}</span
+                  ><span class="structured-query-bracket" aria-hidden="true">]</span>
+                </button>`}
             ${this.renderQueryActions(query)}
           </div>`
         : ''}
@@ -245,7 +266,9 @@ export class SoqlStructuredQueryElement extends LitElement {
     query: SoqlStructuredQuery,
     expression: SoqlBuilderState['query']['orderBy'][number]
   ): TemplateResult {
-    return html`<div class="structured-query-order-controls scope-purple">
+    return html`<div
+      class="structured-query-order-controls structured-query-depth-${this.orderByExpressionDepth(query)}"
+    >
       <span class="structured-query-bracket" aria-hidden="true">[</span>
       ${this.editingOrderByField === expression.field
         ? this.renderOrderByField(
@@ -303,6 +326,30 @@ export class SoqlStructuredQueryElement extends LitElement {
       >
       <span class="structured-query-bracket" aria-hidden="true">]</span>
     </div>`;
+  }
+
+  private renderFieldsPicker(query: SoqlStructuredQuery): TemplateResult {
+    const selectedFields = query.fields.flatMap(field => (field.kind === 'field' ? [field.name] : []));
+    return html`<soql-search-multi-select
+      data-fields-picker
+      label=${this.labels.fields}
+      ?disabled=${this.isFieldsLoading}
+      .options=${this.fieldOptionsFor(query, selectedFields)}
+      .value=${selectedFields}
+      @change=${(event: Event) => this.updateFields(query, event)}
+      @soql-search-multi-select-dismissed=${this.stopEditingFields}
+    ></soql-search-multi-select>`;
+  }
+
+  private renderFromPicker(query: SoqlStructuredQuery): TemplateResult {
+    return html`<soql-search-select
+      data-from-picker
+      label=${this.labels.from}
+      .value=${query.from ?? ''}
+      .options=${this.fromOptionsFor(query)}
+      @change=${(event: Event) => this.updateFrom(query, event)}
+      @soql-search-select-dismissed=${this.stopEditingFrom}
+    ></soql-search-select>`;
   }
 
   private renderQueryActions(query: SoqlStructuredQuery): TemplateResult | undefined {
@@ -403,7 +450,9 @@ export class SoqlStructuredQueryElement extends LitElement {
   }
 
   private renderOrderByDraft(query: SoqlStructuredQuery): TemplateResult {
-    return html`<div class="structured-query-order-controls scope-purple">
+    return html`<div
+      class="structured-query-order-controls structured-query-depth-${this.orderByExpressionDepth(query)}"
+    >
       <span class="structured-query-bracket" aria-hidden="true">[</span>${this.renderOrderByField(
         '',
         field => this.addOrderBy(query, field),
@@ -551,6 +600,31 @@ export class SoqlStructuredQueryElement extends LitElement {
     return this.fieldsByObject?.[objectName.toLocaleLowerCase()]?.fields ?? this.fields;
   }
 
+  private fieldOptionsFor(query: SoqlStructuredQuery, selectedFields: readonly string[]) {
+    const fields = this.fieldsFor(query);
+    const selected = selectedFields.map(name => fields.find(field => field.name === name) ?? { name });
+    const remaining = fields
+      .filter(field => !selectedFields.includes(field.name))
+      .toSorted((left, right) => left.name.localeCompare(right.name));
+    return [...selected, ...remaining].map(field => ({ label: field.name, value: field.name }));
+  }
+
+  private fromOptionsFor(query: SoqlStructuredQuery) {
+    const relationships = query.parentFrom
+      ? this.childRelationshipsByObject?.[this.resolveSObjectName(query.parentFrom).toLocaleLowerCase()]
+          ?.childRelationships
+      : undefined;
+    return relationships
+      ? relationshipOptions(relationships).map(relationship => ({
+          label: relationship.label,
+          value: relationship.name
+        }))
+      : this.objects
+          .filter(object => object.queryable)
+          .toSorted((left, right) => left.label.localeCompare(right.label) || left.name.localeCompare(right.name))
+          .map(object => ({ label: object.label, value: object.name }));
+  }
+
   private resolveSObjectName(name: string): string {
     const relationship = Object.values(this.childRelationshipsByObject ?? {})
       .flatMap(metadata => metadata.childRelationships)
@@ -562,10 +636,26 @@ export class SoqlStructuredQueryElement extends LitElement {
     return address.filter(segment => 'subquery' in segment).length;
   }
 
+  private orderByExpressionDepth(query: SoqlStructuredQuery): number {
+    return Math.min(this.subqueryDepth(query.address) + 1, MAX_SUBQUERY_DEPTH);
+  }
+
   private readonly startEditingOrderByField = async (field: string): Promise<void> => {
     this.editingOrderByField = field;
     await this.updateComplete;
     await this.renderRoot.querySelector<OpenableSearchSelect>('soql-search-select')?.open();
+  };
+
+  private readonly startEditingFields = async (address: SoqlScopeAddress): Promise<void> => {
+    this.editingFieldsAddress = address;
+    await this.updateComplete;
+    await this.renderRoot.querySelector<OpenableSearchSelect>('[data-fields-picker]')?.open();
+  };
+
+  private readonly startEditingFrom = async (address: SoqlScopeAddress): Promise<void> => {
+    this.editingFromAddress = address;
+    await this.updateComplete;
+    await this.renderRoot.querySelector<OpenableSearchSelect>('[data-from-picker]')?.open();
   };
 
   private readonly startEditingNullOrdering = async (field: string): Promise<void> => {
@@ -580,6 +670,31 @@ export class SoqlStructuredQueryElement extends LitElement {
 
   private readonly stopEditingNullOrdering = (): void => {
     this.editingNullOrdering = undefined;
+  };
+
+  private readonly stopEditingFields = (): void => {
+    this.editingFieldsAddress = undefined;
+  };
+
+  private readonly stopEditingFrom = (): void => {
+    this.editingFromAddress = undefined;
+  };
+
+  private readonly updateFields = (query: SoqlStructuredQuery, event: Event): void => {
+    const picker = event.currentTarget;
+    if (!(picker instanceof HTMLElement) || !('value' in picker) || !Array.isArray(picker.value)) return;
+    const fieldNames = picker.value.filter((value): value is string => typeof value === 'string');
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'FieldsSelected', fieldNames, scopeAddress: query.address }));
+  };
+
+  private readonly updateFrom = (query: SoqlStructuredQuery, event: Event): void => {
+    const picker = event.currentTarget;
+    if (!(picker instanceof HTMLElement) || !('value' in picker) || typeof picker.value !== 'string' || !picker.value)
+      return;
+    this.editingFromAddress = undefined;
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({ _tag: 'ObjectSelected', objectName: picker.value, scopeAddress: query.address })
+    );
   };
 
   private readonly cancelAddingOrderBy = (): void => {

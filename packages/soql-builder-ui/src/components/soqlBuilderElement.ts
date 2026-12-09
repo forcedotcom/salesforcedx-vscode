@@ -182,7 +182,7 @@ export class SoqlBuilderElement extends LitElement {
                       aria-busy=${state.isObjectsLoading || state.isFieldsLoading ? 'true' : 'false'}
                       @submit=${this.preventSubmit}
                     >
-                      ${workspace !== undefined || editableScope?.kind === 'from' || !hasScopeModel
+                      ${!hasScopeModel
                         ? html`<div class="control">
                             <soql-builder-from
                               .invalid=${hasRecoverableFromError}
@@ -348,10 +348,12 @@ export class SoqlBuilderElement extends LitElement {
         .childRelationshipsByObject=${viewState.metadata.byObjectName}
         .fields=${viewState.metadata.fields}
         .fieldsByObject=${viewState.metadata.byObjectName}
+        .objects=${viewState.metadata.objects}
         .isFieldsLoading=${viewState.isFieldsLoading}
         .labels=${{
           cancel: this.labels.cancel,
           confirmRemoveSubquery: this.labels.confirmRemoveSubquery,
+          fields: this.labels.fields,
           from: this.labels.from,
           addSubquery: this.labels.addSubquery,
           limit: this.labels.limit,

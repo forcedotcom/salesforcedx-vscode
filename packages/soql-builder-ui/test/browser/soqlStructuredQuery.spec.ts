@@ -78,6 +78,10 @@ test('renders a recursive structured root query by default', async ({ page }) =>
   await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toBeVisible();
   await expect(preview.getByText('Subquery', { exact: true })).toHaveCount(0);
   await expect(preview.locator('.structured-query-node')).toHaveCount(2);
+  const bracketColorsByDepth = await preview
+    .locator('.structured-query-node')
+    .evaluateAll(nodes => nodes.map(node => getComputedStyle(node.querySelector('.structured-query-bracket')!).color));
+  expect(bracketColorsByDepth[0]).not.toBe(bracketColorsByDepth[1]);
   await expect(preview.getByRole('button', { name: 'Remove Subquery' })).toHaveCount(1);
   const nodesCloseAfterTheirClauses = await preview
     .locator('.structured-query-node')
@@ -125,7 +129,6 @@ test('renders a recursive structured root query by default', async ({ page }) =>
     });
 
   await preview.getByRole('button', { name: 'Select field Id' }).click();
-  await preview.getByRole('button', { name: 'Select from Account' }).click();
   await preview.getByRole('button', { name: 'Select order by' }).last().click();
   await preview.getByRole('button', { name: 'Select where' }).click();
   await preview.getByRole('button', { name: 'Select limit 10' }).click();
@@ -174,6 +177,147 @@ test('retains the ellipsis for each remaining query-level shadow', async ({ page
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({ _tag: 'ScopeFocused', address: [{ clause: 'limit' }] });
   await expect(preview.getByRole('button', { name: 'Show query actions' })).toBeVisible();
+});
+
+test('edits a query node scalar fields through its trailing inline picker', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Id', 'Record ID'), makeField('Name', 'Account Name')] },
+    query: {
+      structured: {
+        address: [],
+        fields: [{ address: [{ clause: 'select' }, { selectItem: 0 }], kind: 'field', name: 'Id' }],
+        from: 'Account',
+        orderBy: []
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Add or remove fields' }).click();
+  await expect(preview.getByRole('listbox', { name: 'Fields' })).toContainText('Name');
+  await preview.getByRole('option', { name: 'Name', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({ _tag: 'FieldsSelected', fieldNames: ['Id', 'Name'], scopeAddress: [] });
+});
+
+test('lists selected inline fields first in query order and uses API names only', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: {
+      fields: [
+        makeField('Id', 'Record ID'),
+        makeField('Name', 'Account Name'),
+        makeField('AccountNumber', 'Account Number')
+      ]
+    },
+    query: {
+      structured: {
+        address: [],
+        fields: [
+          { address: [{ clause: 'select' }, { selectItem: 0 }], kind: 'field', name: 'Name' },
+          { address: [{ clause: 'select' }, { selectItem: 1 }], kind: 'field', name: 'Id' }
+        ],
+        from: 'Account',
+        orderBy: []
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Add or remove fields' }).click();
+  await expect(preview.getByRole('listbox', { name: 'Fields' }).getByRole('option')).toHaveText([
+    'Name',
+    'Id',
+    'AccountNumber'
+  ]);
+});
+
+test('edits a query node From clause inline', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: {
+      objects: [
+        { label: 'Account', name: 'Account', queryable: true },
+        { label: 'Contact', name: 'Contact', queryable: true }
+      ]
+    },
+    query: { structured: { address: [], fields: [], from: 'Account', orderBy: [] } }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Select from Account' }).click();
+  await expect(preview.getByRole('listbox', { name: 'From' })).toContainText('Contact');
+  await preview.getByRole('option', { name: 'Contact', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({ _tag: 'ObjectSelected', objectName: 'Contact', scopeAddress: [] });
+});
+
+test('offers parent relationship names from a nested query From picker', async ({ page }) => {
+  const relationships = [
+    { childSObject: 'Contact', field: 'AccountId', relationshipName: 'Contacts' },
+    { childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }
+  ];
+  await mountBuilder(page, {
+    metadata: { byObjectName: { account: { childRelationships: relationships } } },
+    query: {
+      structured: {
+        address: [],
+        fields: [
+          {
+            kind: 'subquery',
+            query: {
+              address: [{ clause: 'select' }, { selectItem: 0 }, { subquery: true }],
+              fields: [],
+              from: 'Cases',
+              orderBy: [],
+              parentFrom: 'Account'
+            }
+          }
+        ],
+        from: 'Account',
+        orderBy: []
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Select from Cases' }).click();
+  await expect(preview.locator('[data-from-picker]')).toHaveCSS('flex-basis', '448px');
+  await expect(preview.getByRole('listbox', { name: 'From' })).toContainText('Cases — Case');
+  await expect(preview.getByRole('listbox', { name: 'From' })).toContainText('Contacts — Contact');
+});
+
+test('anchors field editing to SELECT rather than an interrupted scalar field run', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      structured: {
+        address: [],
+        fields: [
+          { address: [{ clause: 'select' }, { selectItem: 0 }], kind: 'field', name: 'Id' },
+          {
+            kind: 'subquery',
+            query: {
+              address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+              fields: [],
+              from: 'Cases',
+              orderBy: []
+            }
+          },
+          { address: [{ clause: 'select' }, { selectItem: 2 }], kind: 'field', name: 'Name' }
+        ],
+        from: 'Account',
+        orderBy: []
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await expect(
+    preview.locator('.structured-query-select-header').first().getByRole('button', { name: 'Add or remove fields' })
+  ).toBeVisible();
+  await expect(
+    preview.locator('.structured-query-select-items').first().locator(':scope > [aria-label="Add or remove fields"]')
+  ).toHaveCount(0);
 });
 
 test('disables inline Order By controls while fields are loading', async ({ page }) => {
