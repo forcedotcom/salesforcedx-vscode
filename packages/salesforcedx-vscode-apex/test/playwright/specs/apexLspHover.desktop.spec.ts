@@ -10,6 +10,7 @@ import {
   EDITOR_WITH_URI,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
@@ -37,10 +38,7 @@ test('Apex LSP: hover shows method signature for SayHello', async ({ page }, tes
     await waitForApexLspReady(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'method-hover', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'method-hover');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('hover SayHello token and verify method signature in hover card', async () => {

@@ -25,6 +25,7 @@ import {
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   showRunAndDebugView,
+  getVideoName,
   startVideoRecording,
   stopDebugSession,
   validateNoCriticalErrors,
@@ -117,10 +118,7 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
     await expect(breakpointGlyph.first()).toBeVisible({ timeout: 15_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'nested-variables', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'nested-variables');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('launch replay via the anon script and pause at the breakpoint', async () => {

@@ -14,6 +14,7 @@ import {
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForOutputChannelText
@@ -47,10 +48,7 @@ test("Core output channel (Code Builder): single 'Salesforce CLI' channel, wired
     await clearAllNotifications(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'output-channel', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'output-channel');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('metadataXmlSupport wrote to the services-owned channel via getCoreChannelService', async () => {

@@ -6,7 +6,12 @@
  */
 
 import { expect } from '@playwright/test';
-import { executeCommandById, startVideoRecording, waitForVSCodeWorkbench } from '@salesforce/playwright-vscode-ext';
+import {
+  executeCommandById,
+  getVideoName,
+  startVideoRecording,
+  waitForVSCodeWorkbench
+} from '@salesforce/playwright-vscode-ext';
 import { test } from '../fixtures';
 
 test('redacts Effect logs emitted through the services runtime', async ({ page }, testInfo) => {
@@ -14,10 +19,7 @@ test('redacts Effect logs emitted through the services runtime', async ({ page }
   page.on('console', message => consoleLogs.push(message.text()));
   await waitForVSCodeWorkbench(page);
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'redact-logs', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'redact-logs');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await executeCommandById(page, 'sf.internal.testRedactingConsoleLogger', {

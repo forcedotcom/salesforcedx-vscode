@@ -14,6 +14,7 @@ import {
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   verifyCommandExists,
@@ -46,10 +47,7 @@ test('Config List: lists config variables in output channel', async ({ page }, t
     }
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'config-list', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'config-list');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('verify command exists and run it', async () => {

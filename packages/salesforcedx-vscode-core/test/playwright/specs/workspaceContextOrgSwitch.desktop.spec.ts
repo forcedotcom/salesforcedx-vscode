@@ -17,6 +17,7 @@ import {
   expectOrgPickerStatusBar,
   MINIMAL_ORG_ALIAS,
   selectOrgInPicker,
+  getVideoName,
   startVideoRecording,
   waitForVSCodeWorkbench
 } from '@salesforce/playwright-vscode-ext';
@@ -57,10 +58,7 @@ test('WorkspaceContext tracks real default-org picker switches', async ({ page, 
   await ensureSecondarySideBarHidden(page);
   await expectOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS, { timeout: 60_000 });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'org-switch', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'org-switch');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('capture the activation snapshot without an event', async () => {

@@ -20,6 +20,7 @@ import {
   TAB,
   waitForVSCodeWorkbench,
   ensureSecondarySideBarHidden,
+  getVideoName,
   startVideoRecording
 } from '@salesforce/playwright-vscode-ext';
 import { upsertRetrieveOnLoadSetting } from '../pages/settingsPage';
@@ -42,10 +43,7 @@ test('retrieves metadata on load for CustomObject:Activity and Workflow:Case', a
     await upsertScratchOrgAuthFieldsToSettings(page, orgAuth);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'retrieve-metadata', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'retrieve-metadata');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('configure retrieveOnLoad setting', async () => {

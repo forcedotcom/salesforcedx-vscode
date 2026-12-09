@@ -15,6 +15,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   verifyCommandExists,
@@ -48,10 +49,7 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
     await verifyCommandExists(page, packageNls.soql_open_new_text_editor);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'query-builder', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'query-builder');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('open SOQL Builder', async () => {

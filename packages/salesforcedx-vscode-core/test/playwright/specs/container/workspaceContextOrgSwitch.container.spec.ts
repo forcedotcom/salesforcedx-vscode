@@ -62,6 +62,7 @@ import {
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForOutputChannelText
@@ -122,10 +123,7 @@ test('core (Code Builder): WorkspaceContext default-org tracks a real picker swi
     await expectOrgPickerStatusBar(page, bootOrgLabel, { timeout: 60_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'org-switch', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'org-switch');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('baseline: default-org command resolves WorkspaceContext to the boot org', async () => {

@@ -28,6 +28,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   reloadWindow,
+  getVideoName,
   startVideoRecording,
   verifyCommandExists,
   waitForQuickInputFirstOption,
@@ -63,10 +64,7 @@ test('redact: planted access token -> <REDACTED ACCESS TOKEN> in span + AppInsig
     await waitForWorkspaceReady(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'span-redaction', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'span-redaction');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('run a local, org-free command to produce a root command span', async () => {

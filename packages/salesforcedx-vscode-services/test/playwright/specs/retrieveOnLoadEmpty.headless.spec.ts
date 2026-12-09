@@ -19,6 +19,7 @@ import {
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
   ensureSecondarySideBarHidden,
+  getVideoName,
   startVideoRecording
 } from '@salesforce/playwright-vscode-ext';
 import { SERVICES_CHANNEL_NAME } from '../../../src/constants';
@@ -38,10 +39,7 @@ test('handles empty retrieveOnLoad setting gracefully', async ({ page }, testInf
     await upsertScratchOrgAuthFieldsToSettings(page, orgAuth);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'empty-retrieve-on-load', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'empty-retrieve-on-load');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('verify no retrieval attempt', async () => {

@@ -20,6 +20,7 @@ import {
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
   ensureSecondarySideBarHidden,
+  getVideoName,
   startVideoRecording
 } from '@salesforce/playwright-vscode-ext';
 import { upsertRetrieveOnLoadSetting } from '../pages/settingsPage';
@@ -42,10 +43,7 @@ test('handles project resolution with retry logic', async ({ page }, testInfo) =
     await upsertScratchOrgAuthFieldsToSettings(page, orgAuth);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'project-resolution', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'project-resolution');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('configure retrieveOnLoad setting', async () => {

@@ -137,6 +137,7 @@
       ],
       "files": [
         "test/playwright/**/*.ts",
+        "test/playwright/fixtureExtensions/**",
         "package*.json",
         "../../.github/**"
       ],

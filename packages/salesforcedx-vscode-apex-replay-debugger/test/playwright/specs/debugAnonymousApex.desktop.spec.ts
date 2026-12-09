@@ -22,6 +22,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   stopDebugSession,
   validateNoCriticalErrors
@@ -68,10 +69,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
     await openAnonymousApexScript(page, ANON_APEX_CONTENT);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'debug-anonymous-apex', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'debug-anonymous-apex');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     // ── Case 1: "Debug" code lens ──────────────────────────────────────────────

@@ -12,6 +12,7 @@ import {
   openFileFromExplorerTree,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
@@ -37,10 +38,7 @@ test('Seeded workspace (Code Builder): opens fixture Apex class from the Explore
     await clearAllNotifications(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'open-class', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'open-class');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('open the fixture class from the Explorer', async () => {

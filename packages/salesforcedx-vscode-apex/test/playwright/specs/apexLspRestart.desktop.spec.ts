@@ -12,6 +12,7 @@ import {
   resetContainerWorkbench,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
@@ -94,10 +95,7 @@ test.describe('Apex LSP restart', () => {
           : 'StandardApexLibrary should exist before restart'
       ).toBe(!cleanDb);
 
-      const videoName = [testInfo.project.name, ...testInfo.titlePath, 'lsp-restart', `retry-${testInfo.retry}`]
-        .join('-')
-        .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-        .replaceAll(/^-+|-+$/g, '');
+      const videoName = getVideoName(testInfo, 'lsp-restart');
       const stopRecording = await startVideoRecording(page, testInfo, videoName);
       try {
         const releaseAfter = await triggerLspRestart(page, workspaceDir, { cleanDb, via, inContainer: isContainer });

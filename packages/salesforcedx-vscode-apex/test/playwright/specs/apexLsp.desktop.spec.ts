@@ -8,6 +8,7 @@
 import { expect } from '@playwright/test';
 import {
   EDITOR_WITH_URI,
+  getVideoName,
   goToLineColumn,
   saveFile,
   setupConsoleMonitoring,
@@ -42,15 +43,7 @@ test('Apex LSP: indexing, go-to-definition, autocompletion', async ({ page }, te
     await waitForApexLspReady(page);
   });
 
-  const videoName = [
-    testInfo.project.name,
-    ...testInfo.titlePath,
-    'lsp-navigation-completion',
-    `retry-${testInfo.retry}`
-  ]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'lsp-navigation-completion');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('Go to Definition from ExampleClassTest into ExampleClass', async () => {

@@ -17,6 +17,7 @@ import {
   saveFile,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
@@ -67,10 +68,7 @@ test('Aura LSP: autocompletion', async ({ page }, testInfo) => {
     await waitForAuraLspReady(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'autocompletion', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'autocompletion');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('type <aura:appl and select the aura:application completion', async () => {
