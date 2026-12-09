@@ -10,7 +10,7 @@ import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import * as Effect from 'effect/Effect';
 import { buildAsyncPayload, buildSyncPayload } from '../../src/effect';
 
-describe('Effect payload namespace recovery', () => {
+describe('Effect payload namespace resolution', () => {
   const $$ = new TestContext();
   const testData = new MockTestOrgData();
   let connection: Connection;
@@ -19,6 +19,33 @@ describe('Effect payload namespace recovery', () => {
     await $$.stubAuths(testData);
     $$.SANDBOX.stub(Connection.prototype, 'retrieveMaxApiVersion').resolves('50.0');
     connection = await Connection.create({ authInfo: await AuthInfo.create({ username: testData.username }) });
+  });
+
+  it('builds items for all unambiguous selections without querying namespaces', async () => {
+    const query = $$.SANDBOX.stub(connection, 'query');
+    const toolingQuery = $$.SANDBOX.stub(connection.tooling, 'query');
+    const classId = '01p000000000001AAA';
+
+    const payload = await Effect.runPromise(
+      buildAsyncPayload(connection, {
+        testLevel: 'RunSpecifiedTests',
+        tests: `${classId}, MyTest, pkg.MyTest.testMethod, FlowTesting.MyFlow, FlowTesting.pkg.MyFlow.testPath`
+      })
+    );
+
+    expect(payload).toEqual({
+      tests: [
+        { classId },
+        { className: 'MyTest' },
+        { className: 'pkg.MyTest', testMethods: ['testMethod'] },
+        { className: 'FlowTesting.MyFlow' },
+        { className: 'FlowTesting.pkg.MyFlow', namespace: 'FlowTesting.pkg', testMethods: ['testPath'] }
+      ],
+      testLevel: 'RunSpecifiedTests',
+      skipCodeCoverage: false
+    });
+    expect(query.callCount).toBe(0);
+    expect(toolingQuery.callCount).toBe(0);
   });
 
   it.each(['sync', 'async'] as const)(

@@ -196,28 +196,32 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
     .pipe(
       Stream.mapEffect(event =>
         Match.value(event).pipe(
-          Match.tag('QueryError', ({ error }) =>
-            channelService.appendToChannel(`[LogAutoCollect] listLogs failed: ${error.message}`)
-          ),
-          Match.tag('BodyError', ({ log, error }) => reportLogError(log, error)),
-          Match.tag('Log', ({ log, body }) =>
-            saveLog(log.Id, body).pipe(
-              Effect.flatMap(() =>
-                channelService.appendToChannel(
-                  nls.localize('log_auto_collect_fetched', log.Id, log.LogUser?.Name ?? 'Unknown', log.Operation ?? '')
-                )
-              ),
-              Effect.tap(() => Ref.update(knownIdsRef, set => HashSet.add(set, log.Id))),
-              Effect.catchTags({
-                FsServiceError: error => reportLogError(log, error),
-                NoWorkspaceOpenError: error => reportLogError(log, error),
-                ExtensionNotFoundError: error => reportLogError(log, error),
-                ExtensionActivationError: error => reportLogError(log, error),
-                SchemaError: error => reportLogError(log, error)
-              })
-            )
-          ),
-          Match.exhaustive
+          Match.tagsExhaustive({
+            QueryError: ({ error }) =>
+              channelService.appendToChannel(`[LogAutoCollect] listLogs failed: ${error.message}`),
+            BodyError: ({ log, error }) => reportLogError(log, error),
+            Log: ({ log, body }) =>
+              saveLog(log.Id, body).pipe(
+                Effect.flatMap(() =>
+                  channelService.appendToChannel(
+                    nls.localize(
+                      'log_auto_collect_fetched',
+                      log.Id,
+                      log.LogUser?.Name ?? 'Unknown',
+                      log.Operation ?? ''
+                    )
+                  )
+                ),
+                Effect.tap(() => Ref.update(knownIdsRef, set => HashSet.add(set, log.Id))),
+                Effect.catchTags({
+                  FsServiceError: error => reportLogError(log, error),
+                  NoWorkspaceOpenError: error => reportLogError(log, error),
+                  ExtensionNotFoundError: error => reportLogError(log, error),
+                  ExtensionActivationError: error => reportLogError(log, error),
+                  SchemaError: error => reportLogError(log, error)
+                })
+              )
+          })
         )
       ),
       Stream.withSpan('LogAutoCollect.collectNewLogs', { root: true, attributes: { telemetryIgnore: true } })
