@@ -20,7 +20,7 @@
 
 - We made some under the hood changes. ([PR #8779](https://github.com/forcedotcom/salesforcedx-vscode/pull/8779))
 
-# 68.17.7 - December 9, 2026
+# 68.18.1 - December 9, 2026
 
 ## Added
 
