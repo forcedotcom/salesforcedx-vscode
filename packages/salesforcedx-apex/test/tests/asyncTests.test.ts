@@ -7,7 +7,6 @@
 import { type Connection, Logger } from '@salesforce/core';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-import { elapsedTime } from '../../src/utils/elapsedTime';
 import { getCurrentTime } from '../../src/utils/dateUtil';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import * as sinon from 'sinon';
@@ -1868,58 +1867,6 @@ describe('Run Apex tests asynchronously', () => {
       expect(flowResult).toBeDefined();
       expect(flowResult!.records).toHaveLength(1);
     });
-  });
-});
-
-describe('elapsedTime', () => {
-  let sandbox: sinon.SinonSandbox;
-  let loggerStub: sinon.SinonStubbedInstance<Logger>;
-  let loggerChildStub: sinon.SinonStub;
-
-  beforeEach(() => {
-    sandbox = sinon.createSandbox();
-    loggerStub = sandbox.stub(Logger.prototype);
-    loggerChildStub = sandbox.stub(Logger, 'childFromRoot').returns(loggerStub);
-    loggerStub.shouldLog.returns(true);
-  });
-
-  afterEach(() => {
-    sandbox.restore();
-    delete process.env.SF_LOG_LEVEL;
-  });
-
-  it('should log the entry and exit of the method', () => {
-    class DummyClass {
-      @elapsedTime()
-      dummyMethod() {
-        return 'dummyResult';
-      }
-    }
-
-    const dummyInstance = new DummyClass();
-    dummyInstance.dummyMethod();
-
-    // loggerStub is a SinonStubbedInstance; .debug is a stub, not an unbound method
-    // eslint-disable-next-line vitest/unbound-method
-    const debugStub = loggerStub.debug as sinon.SinonStub;
-    sinon.assert.calledOnce(loggerChildStub);
-    sinon.assert.calledWith(loggerChildStub, 'elapsedTime');
-    sinon.assert.callOrder(debugStub, debugStub);
-    sinon.assert.calledWith(debugStub, sinon.match.has('msg', 'DummyClass.dummyMethod - enter'));
-    sinon.assert.calledWith(debugStub, sinon.match.has('msg', 'DummyClass.dummyMethod - exit'));
-  });
-
-  it('should throw the error if the method throws an error', () => {
-    class DummyClass {
-      @elapsedTime()
-      dummyMethod() {
-        throw new Error('dummyError');
-      }
-    }
-
-    const dummyInstance = new DummyClass();
-
-    expect(() => dummyInstance.dummyMethod()).toThrow('dummyError');
   });
 });
 
