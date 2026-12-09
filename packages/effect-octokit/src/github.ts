@@ -69,6 +69,13 @@ export const WorkflowArtifact = Schema.Struct({
 });
 export type WorkflowArtifact = typeof WorkflowArtifact.Type;
 
+export const Release = Schema.Struct({
+  tag_name: Schema.String,
+  draft: Schema.Boolean,
+  prerelease: Schema.Boolean
+});
+export type Release = typeof Release.Type;
+
 type Check = {
   readonly state?: string;
   readonly status?: string | null;
@@ -429,6 +436,22 @@ const makeGitHub = (token: Redacted.Redacted<string>) => {
     );
   });
 
+  const listReleases = Effect.fn('GitHub.listReleases')(function* (owner: string, repo: string) {
+    const path = `/repos/${owner}/${repo}/releases`;
+    return yield* run('GET', path, () =>
+      octokit.paginate('GET /repos/{owner}/{repo}/releases', { owner, repo, per_page: 100 })
+    ).pipe(Effect.flatMap(releases => decodeResponse(Schema.Array(Release), releases, 'GET', path)));
+  });
+
+  const createRelease = Effect.fn('GitHub.createRelease')(function* (
+    parameters: Endpoints['POST /repos/{owner}/{repo}/releases']['parameters']
+  ) {
+    const path = `/repos/${parameters.owner}/${parameters.repo}/releases`;
+    return yield* run('POST', path, () =>
+      octokit.request('POST /repos/{owner}/{repo}/releases', parameters).then(response => response.data)
+    ).pipe(Effect.flatMap(release => decodeResponse(Release, release, 'POST', path)));
+  });
+
   const combinedStatus = Effect.fn('GitHub.combinedStatus')(function* (owner: string, repo: string, sha: string) {
     return yield* run('GET', `/repos/${owner}/${repo}/commits/${sha}/status`, () =>
       octokit
@@ -584,6 +607,8 @@ const makeGitHub = (token: Redacted.Redacted<string>) => {
     workflowRuns,
     workflowRun,
     workflowRunArtifacts,
+    listReleases,
+    createRelease,
     combinedStatus,
     headChecks,
     createReview,
