@@ -620,6 +620,16 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           orderBy: query.orderBy.filter(orderBy => orderBy.field !== action.fieldName)
         }))
       ),
+      OrderByMoved: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByMoved')(action =>
+        modifyQuery(({ query }) => {
+          const index = query.orderBy.findIndex(orderBy => orderBy.field === action.fieldName);
+          const targetIndex = action.direction === 'up' ? index - 1 : index + 1;
+          if (index < 0 || targetIndex < 0 || targetIndex >= query.orderBy.length) return query;
+          const reordered = [...query.orderBy];
+          [reordered[index], reordered[targetIndex]] = [reordered[targetIndex], reordered[index]];
+          return { ...query, orderBy: reordered };
+        })
+      ),
       LimitChanged: Effect.fn('VscodeSoqlBuilderService.dispatchLimitChanged')(action =>
         SubscriptionRef.get(state).pipe(
           Effect.flatMap(current => {

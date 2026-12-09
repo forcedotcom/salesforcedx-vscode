@@ -48,6 +48,7 @@ export const messages = {
 
   // shared action
   action_add: 'Add',
+  action_add_sort_field: 'Save Sort Field',
 
   // fields
   action_clear_all_fields: 'Clear All',

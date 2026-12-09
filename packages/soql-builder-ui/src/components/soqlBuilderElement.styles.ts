@@ -95,12 +95,50 @@ export const soqlBuilderElementStyles = css`
   soql-builder-fields,
   soql-builder-from,
   soql-builder-limit,
+  soql-builder-order-by,
   soql-builder-where {
     display: contents;
   }
 
   .where-control {
     grid-template-columns: 1fr;
+  }
+
+  .order-by-control {
+    grid-template-columns: 1fr;
+  }
+
+  soql-builder-order-by .order-by-editor {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    min-width: 0;
+    padding: 8px;
+  }
+
+  soql-builder-order-by .order-by-inputs {
+    align-items: end;
+    display: grid;
+    gap: 8px;
+    grid-template-columns: minmax(12rem, 2fr) repeat(2, minmax(8rem, 1fr)) auto auto;
+  }
+
+  soql-builder-order-by label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  soql-builder-order-by .order-by-list {
+    display: grid;
+    gap: 6px;
+    list-style: decimal;
+    margin: 0;
+    padding-inline-start: 2rem;
+  }
+
+  soql-builder-order-by .order-by-list li {
+    color: var(--vscode-descriptionForeground, inherit);
   }
 
   soql-builder-where .where-editor {
