@@ -62,6 +62,8 @@ export type SoqlBuilderLabels = {
   readonly saveFilter: string;
   readonly savedSortFields: string;
   readonly cancel: string;
+  readonly changeObjectConfirmation: string;
+  readonly confirmChangeObject: string;
   readonly confirmRemoveSubquery: string;
   readonly selectAllFields: string;
   readonly setDefaultOrg: string;
@@ -352,6 +354,8 @@ export class SoqlBuilderElement extends LitElement {
         .isFieldsLoading=${viewState.isFieldsLoading}
         .labels=${{
           cancel: this.labels.cancel,
+          changeObjectConfirmation: this.labels.changeObjectConfirmation,
+          confirmChangeObject: this.labels.confirmChangeObject,
           confirmRemoveSubquery: this.labels.confirmRemoveSubquery,
           fields: this.labels.fields,
           from: this.labels.from,

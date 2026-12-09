@@ -209,6 +209,9 @@ window.soqlBuilderHarness = {
       saveFilter: 'Save Filter',
       savedSortFields: 'Saved sort fields',
       removeSubqueryConfirmation: 'This subquery contains nested subqueries. Remove all of them?',
+      changeObjectConfirmation:
+        'Changing the SObject resets this query and removes all fields, filters, sort orders, limits, and nested subqueries. Continue?',
+      confirmChangeObject: 'Change SObject',
       setDefaultOrg: 'Set a Default Org',
       scopeNavigation: 'Editor Scope',
       scopeNavigationHelp:
