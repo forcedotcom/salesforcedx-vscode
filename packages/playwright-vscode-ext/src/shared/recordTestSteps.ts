@@ -12,11 +12,11 @@ import { getVideoName, startVideoRecording } from './videoUtils';
 export const recordTestSteps = async (
   page: Page,
   testInfo: TestInfo,
-  flowLabel: string,
+  videoLabel: string,
   testSteps: () => Promise<void>,
   retryIndex?: number
 ): Promise<void> => {
-  const stopRecording = await startVideoRecording(page, testInfo, getVideoName(testInfo, flowLabel, retryIndex));
+  const stopRecording = await startVideoRecording(page, testInfo, getVideoName(testInfo, videoLabel, retryIndex));
   try {
     await testSteps();
   } finally {

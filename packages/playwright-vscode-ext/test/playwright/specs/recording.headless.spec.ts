@@ -56,8 +56,8 @@ test(title, async ({ context, page }, testInfo) => {
 
   // Use a blank browser page because the desktop workbench restricts media sources.
   const playbackPage = await context.newPage();
-  const verifyRecording = async (flowLabel: string) => {
-    const name = `${testInfo.project.name}-recording.headless.spec.ts-${title.replaceAll(' ', '-')}-${flowLabel}-retry-${testInfo.retry}`;
+  const verifyRecording = async (videoLabel: string) => {
+    const name = `${testInfo.project.name}-recording.headless.spec.ts-${title.replaceAll(' ', '-')}-${videoLabel}-retry-${testInfo.retry}`;
     const original = await readFile(testInfo.outputPath(`${name}.webm`));
     // Playwright copies attachments to a separate path; that copy need not have the raw basename.
     const attachmentPaths = testInfo.attachments.flatMap(attachment =>

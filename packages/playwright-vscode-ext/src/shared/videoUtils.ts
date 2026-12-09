@@ -9,10 +9,10 @@ import { expect, type Page, type TestInfo } from '@playwright/test';
 
 export const getVideoName = (
   testInfo: Pick<TestInfo, 'titlePath' | 'retry'> & { project: Pick<TestInfo['project'], 'name'> },
-  flowLabel: string,
+  videoLabel: string,
   retryIndex = testInfo.retry
 ): string =>
-  [testInfo.project.name, ...testInfo.titlePath, flowLabel, `retry-${retryIndex}`]
+  [testInfo.project.name, ...testInfo.titlePath, videoLabel, `retry-${retryIndex}`]
     .join('-')
     .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
     .replaceAll(/^-+|-+$/g, '');
