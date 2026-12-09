@@ -113,6 +113,7 @@ export type { OpenCommandPaletteOptions } from './pages/commands';
 
 export {
   focusOnFilesExplorer,
+  revealActiveFileInExplorer,
   newUntitledTextFile,
   saveFile,
   clearAllNotifications,

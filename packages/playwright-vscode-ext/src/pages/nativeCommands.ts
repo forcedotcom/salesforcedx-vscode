@@ -21,6 +21,10 @@ import { executeCommandWithCommandPalette, type OpenCommandPaletteOptions } from
 export const focusOnFilesExplorer = (page: Page, options?: OpenCommandPaletteOptions): Promise<void> =>
   executeCommandWithCommandPalette(page, 'File: Focus on Files Explorer', undefined, options);
 
+/** `File: Reveal Active File in Explorer View` */
+export const revealActiveFileInExplorer = (page: Page, options?: OpenCommandPaletteOptions): Promise<void> =>
+  executeCommandWithCommandPalette(page, 'File: Reveal Active File in Explorer View', undefined, options);
+
 /** `File: New Untitled Text File` */
 export const newUntitledTextFile = (page: Page, options?: OpenCommandPaletteOptions): Promise<void> =>
   executeCommandWithCommandPalette(page, 'File: New Untitled Text File', undefined, options);

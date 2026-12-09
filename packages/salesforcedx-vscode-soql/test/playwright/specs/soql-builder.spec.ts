@@ -42,8 +42,8 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
   // soqlFrame is initialized after the builder tab opens and reused across all builder steps
   let soqlFrame: ReturnType<typeof page.frameLocator>;
 
-  await test.step('setup workbench', async () => {
-    await setupMinimalOrgAndAuth(page);
+  await test.step('set up scratch org and authentication', () => setupMinimalOrgAndAuth(page));
+  await test.step('wait for SOQL workbench readiness', async () => {
     await waitForExtensionsActivated(page);
     await ensureSecondarySideBarHidden(page);
     await verifyCommandExists(page, packageNls.soql_open_new_text_editor);
@@ -52,7 +52,7 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
   const videoName = getVideoName(testInfo, 'query-builder');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
-    await test.step('open SOQL Builder', async () => {
+    await test.step('open SOQL Builder and wait for the query editor', async () => {
       await openNamedQueryInBuilder(page, SOQL_FILE);
 
       const soqlTab = page.locator('[role="tab"]').filter({ hasText: `${SOQL_FILE}.soql` });
@@ -61,6 +61,7 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
       });
 
       soqlFrame = page.frameLocator('iframe.webview.ready').frameLocator('#active-frame');
+      await expect(soqlFrame.getByPlaceholder('Search object...'), 'SOQL Builder should be ready').toBeVisible();
     });
 
     await test.step('build a query using the SOQL Builder dropdowns', async () => {
@@ -146,7 +147,7 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
       await expect(resultsTab, 'SOQL Query Results tab should be closed').not.toBeVisible({ timeout: 10_000 });
     });
 
-    await test.step('toast when SOQL Builder Run Query fails', async () => {
+    const invalidIdFilter = await test.step('enter and verify the SOQL query with an invalid Id filter', async () => {
       const builderTab = page.locator('[role="tab"]').filter({ hasText: `${SOQL_FILE}.soql` });
       await builderTab.first().click();
       const whereSection = soqlFrame.locator('querybuilder-where');
@@ -158,13 +159,20 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
       await badCondition.locator('[data-el-where-criteria-input]').press('Tab');
       await expect(
         soqlFrame.locator('.query-preview-container pre'),
-        'query preview should include the id filter the org rejects'
-      ).toContainText("Id = 'not-an-id'");
+        'query preview should show the complete SOQL statement with the rejected Id filter'
+      ).toHaveText(
+        "SELECT Id, Name FROM Account WHERE Name != 'Test' AND Id = 'not-an-id' ORDER BY Name DESC LIMIT 10"
+      );
+      return badCondition;
+    });
 
+    await test.step('toast when SOQL Builder Run Query fails', async () => {
       await soqlFrame.getByRole('button', { name: 'Run Query' }).click();
       await waitForNotification(page, /We can't run the SOQL query\./, { timeout: 30_000 });
+    });
 
-      await badCondition.locator('[data-el-where-delete]').click();
+    await test.step('remove the invalid Id filter', async () => {
+      await invalidIdFilter.locator('[data-el-where-delete]').click();
       await expect(
         soqlFrame.locator('.query-preview-container pre'),
         'query preview should drop the rejected id filter'
