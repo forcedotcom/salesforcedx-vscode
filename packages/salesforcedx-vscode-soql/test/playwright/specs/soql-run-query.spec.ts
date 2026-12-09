@@ -9,10 +9,8 @@ import { expect } from '@playwright/test';
 import {
   clearOutputChannel,
   createApexClass,
-  EDITOR,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
-  QUICK_INPUT_WIDGET,
   resetContainerWorkbench,
   saveFile,
   selectOutputChannel,
@@ -25,10 +23,10 @@ import {
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForExtensionsActivated,
-  waitForOutputChannelText,
-  waitForQuickInputFirstOption
+  waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
 import { isContainer, test } from '../fixtures';
+import { createSoqlFile, replaceSoqlQuery, selectInlineSoql, soqlTextEditor } from '../fixtures/soqlEditor';
 import packageNls from '../../../package.nls.json';
 
 // "records returned" comes from i18n key data_query_complete: 'Query complete with %d records returned'
@@ -38,8 +36,8 @@ const SOQL_CHANNEL = 'SOQL';
 const SOQL_FILE = `MySoqlRunQueryFile${Date.now()}`;
 const SOQL_QUERY = 'SELECT Id, Name FROM Account LIMIT 10';
 const APEX_CLASS = 'SoqlRunQuerySelection';
-// Bracketed inline SOQL sits alone on its line so a triple-click selects `[SELECT ...]` exactly;
-// the query only succeeds if the selection command strips the Apex brackets
+// Put inline SOQL on its own line so the fixture can select exactly `[SELECT ...]`.
+// The selection command must strip the Apex brackets before execution.
 const APEX_CLASS_CONTENT = `public with sharing class ${APEX_CLASS} {
   public static List<Account> getAccounts() {
     return new List<Account>(
@@ -64,44 +62,31 @@ test('SOQL Run Query: code lens, current file, selected text via command palette
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
-  await test.step('setup workbench', async () => {
-    // Container boots with the org already authed by the orchestrator; desktop/web must create it
-    // (idempotently — reuses the shared org if already created) before this spec can hit real APIs.
-    if (isContainer) {
-      await ensureSecondarySideBarHidden(page);
-    } else {
-      await setupMinimalOrgAndAuth(page);
+  // Container boots with an authenticated org.
+  if (!isContainer) {
+    await test.step('set up scratch org and authentication', () => setupMinimalOrgAndAuth(page));
+  }
+  await test.step('wait for SOQL workbench readiness', async () => {
+    if (!isContainer) {
       await waitForExtensionsActivated(page);
-      await ensureSecondarySideBarHidden(page);
     }
+    await ensureSecondarySideBarHidden(page);
     await verifyCommandExists(page, packageNls.soql_open_new_text_editor, 120_000);
   });
 
   const videoName = getVideoName(testInfo, 'run-query');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
-    await test.step('create SOQL file via text editor command', async () => {
-      await executeCommandWithCommandPalette(page, packageNls.soql_open_new_text_editor);
-
-      const quickInput = page.locator(QUICK_INPUT_WIDGET);
-      await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
-      await page.keyboard.type(SOQL_FILE);
-      await page.keyboard.press('Enter');
-
-      await waitForQuickInputFirstOption(page, { quickInputVisibleTimeout: 10_000, optionVisibleTimeout: 10_000 });
-      await page.keyboard.press('Enter');
-
-      const soqlTab = page.locator('[role="tab"]').filter({ hasText: `${SOQL_FILE}.soql` });
-      await expect(soqlTab, `${SOQL_FILE}.soql tab should be visible`).toBeVisible({ timeout: 20_000 });
-
-      // Type the query into the empty editor (file opens focused and ready for input)
-      await page.locator(EDITOR).first().click();
-      await page.keyboard.type(SOQL_QUERY);
+    const editor = soqlTextEditor(page, SOQL_FILE);
+    const soqlTab = page.getByRole('tab', { name: `${SOQL_FILE}.soql`, exact: true });
+    await test.step('open the SOQL text editor', () => createSoqlFile(page, SOQL_FILE));
+    await test.step('enter and verify the Account query', async () => {
+      await replaceSoqlQuery(editor, SOQL_QUERY);
       await saveFile(page);
     });
 
     await test.step('run query via "Run Query" code lens', async () => {
-      const runQueryLens = page.getByRole('button', { name: 'Run Query' });
+      const runQueryLens = editor.getByRole('button', { name: 'Run Query' });
       await expect(runQueryLens, '"Run Query" code lens should be visible').toBeVisible({ timeout: 15_000 });
 
       await runQueryLens.click();
@@ -121,7 +106,6 @@ test('SOQL Run Query: code lens, current file, selected text via command palette
     });
 
     await test.step('execute SOQL query with current file via command palette', async () => {
-      const soqlTab = page.locator('[role="tab"]').filter({ hasText: `${SOQL_FILE}.soql` });
       await soqlTab.click();
 
       await selectOutputChannel(page, SOQL_CHANNEL);
@@ -137,32 +121,18 @@ test('SOQL Run Query: code lens, current file, selected text via command palette
       await waitForOutputChannelText(page, { expectedText: QUERY_COMPLETE_TEXT, timeout: 30_000 });
     });
 
-    await test.step('execute SOQL query with currently selected text via command palette', async () => {
+    await test.step('create the Apex class and clear the SOQL output channel', async () => {
       // The selection command is only offered in Apex files (.cls/.trigger/.apex), where inline SOQL lives
       await createApexClass(page, APEX_CLASS, APEX_CLASS_CONTENT);
 
       await selectOutputChannel(page, SOQL_CHANNEL);
       await clearOutputChannel(page);
+    });
 
-      // Select the query line in the editor via triple-click. This single gesture both focuses
-      // Monaco and creates a real editor selection (setting `editorHasSelection` true). On web,
-      // `click + Ctrl/Cmd+A` is unreliable because the synthetic click on `.view-line` doesn't
-      // always forward focus to Monaco's hidden input textarea, so the shortcut lands on the
-      // browser (DOM-level selection) instead.
-      const apexEditor = page.locator(`${EDITOR}[data-uri$="${APEX_CLASS}.cls"]`);
-      await apexEditor.locator('.view-line').filter({ hasText: SOQL_QUERY }).click({ clickCount: 3 });
-      // Sanity check: VS Code's status bar shows "(N selected)" only when the active editor has a
-      // real, non-empty selection. If this never appears, the triple-click didn't reach Monaco and
-      // the palette command would be hidden by `editorHasSelection`.
-      await expect(
-        page
-          .locator('.statusbar-item')
-          .filter({ hasText: /\(\d+ selected\)/ })
-          .first()
-      ).toBeVisible({
-        timeout: 5000
-      });
+    await test.step('select and verify the full inline SOQL query in Apex', () =>
+      selectInlineSoql(page, APEX_CLASS, SOQL_QUERY));
 
+    await test.step('execute SOQL query with currently selected text via command palette', async () => {
       // Pass preserveSelection so the shared helper skips the `.monaco-workbench` click before F1;
       // that click lands in the editor and clears the selection, which would make
       // `editorHasSelection` false and hide this command from the palette.
@@ -178,28 +148,18 @@ test('SOQL Run Query: code lens, current file, selected text via command palette
       await waitForOutputChannelText(page, { expectedText: QUERY_COMPLETE_TEXT, timeout: 30_000 });
     });
 
-    await test.step('run query via Tooling API', async () => {
-      const soqlTab = page.locator('[role="tab"]').filter({ hasText: `${SOQL_FILE}.soql` });
+    await test.step('enter and verify the Tooling API query', async () => {
       await soqlTab.click();
 
       await selectOutputChannel(page, SOQL_CHANNEL);
       await clearOutputChannel(page);
 
-      // Select all text and overwrite with a query to verify Tooling API execution
-      const soqlEditor = page.locator(`${EDITOR}[data-uri$="${SOQL_FILE}.soql"]`);
-      await soqlEditor.locator('.view-line').first().click({ clickCount: 3 });
-      await expect(
-        page
-          .locator('.statusbar-item')
-          .filter({ hasText: /\(\d+ selected\)/ })
-          .first()
-      ).toBeVisible({
-        timeout: 5000
-      });
-      await page.keyboard.type('SELECT Id, Name FROM ApexClass LIMIT 5');
+      await replaceSoqlQuery(editor, 'SELECT Id, Name FROM ApexClass LIMIT 5');
       await saveFile(page);
+    });
 
-      const runQueryLens = page.getByRole('button', { name: 'Run Query' });
+    await test.step('run query via Tooling API', async () => {
+      const runQueryLens = editor.getByRole('button', { name: 'Run Query' });
       await expect(runQueryLens, '"Run Query" code lens should be visible').toBeVisible({ timeout: 15_000 });
       await runQueryLens.click();
 
@@ -211,26 +171,18 @@ test('SOQL Run Query: code lens, current file, selected text via command palette
       await waitForOutputChannelText(page, { expectedText: QUERY_COMPLETE_TEXT, timeout: 30_000 });
     });
 
-    await test.step('run query ending in ALL ROWS routes to /queryAll', async () => {
-      const soqlTab = page.locator('[role="tab"]').filter({ hasText: `${SOQL_FILE}.soql` });
+    await test.step('enter and verify the ALL ROWS query', async () => {
       await soqlTab.click();
 
       await selectOutputChannel(page, SOQL_CHANNEL);
       await clearOutputChannel(page);
 
-      // Overwrite with a query whose trailing ALL ROWS must be stripped before send and routed to /queryAll
-      const soqlEditor = page.locator(`${EDITOR}[data-uri$="${SOQL_FILE}.soql"]`);
-      await soqlEditor.locator('.view-line').first().click({ clickCount: 3 });
-      await expect(
-        page
-          .locator('.statusbar-item')
-          .filter({ hasText: /\(\d+ selected\)/ })
-          .first()
-      ).toBeVisible({ timeout: 5000 });
-      await page.keyboard.type('SELECT Id, Name FROM Account LIMIT 10 ALL ROWS');
+      await replaceSoqlQuery(editor, 'SELECT Id, Name FROM Account LIMIT 10 ALL ROWS');
       await saveFile(page);
+    });
 
-      const runQueryLens = page.getByRole('button', { name: 'Run Query' });
+    await test.step('run query ending in ALL ROWS routes to /queryAll', async () => {
+      const runQueryLens = editor.getByRole('button', { name: 'Run Query' });
       await expect(runQueryLens, '"Run Query" code lens should be visible').toBeVisible({ timeout: 15_000 });
 
       await runQueryLens.click();
