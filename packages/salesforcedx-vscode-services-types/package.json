@@ -14,12 +14,6 @@
   "homepage": "https://github.com/forcedotcom/salesforcedx-vscode/tree/develop/packages/salesforcedx-vscode-services-types",
   "main": "out/index.js",
   "types": "out/index.d.ts",
-  "imports": {
-    "#available-legacy-resource": [
-      "@effect/opentelemetry/Resource",
-      "./types/bundledResource.d.ts"
-    ]
-  },
   "exports": {
     ".": {
       "types": "./out/index.d.ts",
@@ -39,7 +33,6 @@
     "out/icons.*",
     "out/services.d.ts",
     "out/v2/**",
-    "types/*.d.ts",
     "README.md",
     "LICENSE.txt"
   ],
@@ -49,7 +42,6 @@
   "scripts": {
     "generate-entry": "node scripts/generateEntry.mts",
     "sync-deps": "node scripts/syncDeps.mts",
-    "pack:types": "node scripts/packTypes.mts",
     "compile": "wireit",
     "lint": "wireit",
     "clean": "shx rm -rf src out dist node_modules .wireit .eslintcache *.tgz",
@@ -87,8 +79,6 @@
       ],
       "files": [
         "src/**/*.ts",
-        "types/*.d.ts",
-        "../vscode-services-effect-v3/out/**/*.d.ts",
         "scripts/*.mjs",
         "tsconfig.json",
         "../../tsconfig.common.json",
@@ -142,12 +132,18 @@
     }
   },
   "dependencies": {
-    "@salesforce/vscode-services-effect-v3": "*",
     "@salesforce/apex-node": "*",
-    "@effect/opentelemetry-v4": "npm:@effect/opentelemetry@4.1.4",
+    "@effect/opentelemetry": "^4.1.4",
+    "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.43",
     "@jsforce/jsforce-node": "^3.13.1",
     "@opentelemetry/api": "1.9.1",
-    "@opentelemetry/resources": "^2.12.0",
+    "@opentelemetry/core": "2.8.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.219.0",
+    "@opentelemetry/sdk-logs": "0.219.0",
+    "@opentelemetry/sdk-metrics": "2.12.0",
+    "@opentelemetry/sdk-trace-base": "2.10.0",
+    "@opentelemetry/sdk-trace-node": "2.8.0",
+    "@opentelemetry/sdk-trace-web": "2.8.0",
     "@salesforce/core": "^9.6.0",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
     "@salesforce/source-tracking": "^8.1.16",
@@ -158,9 +154,6 @@
     "jsforce": "^3.13.1",
     "vscode-uri": "^3.1.0"
   },
-  "bundleDependencies": [
-    "@salesforce/vscode-services-effect-v3"
-  ],
   "devDependencies": {
     "@salesforce/vscode-services-v3-compat": "*",
     "shx": "^0.4.0"

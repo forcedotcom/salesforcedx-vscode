@@ -6,7 +6,7 @@
  */
 /// <reference types="vitest/globals" />
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -37,7 +37,11 @@ const workflowScript = (workflowFile: string, job: string, selector: string): st
 type StubbedCommand = 'gh' | 'npm' | 'pnpm';
 
 const withStubbedCommands = <T>(
-  use: (run: (script: string, env?: Record<string, string>) => ReturnType<typeof spawnSync>, calls: () => string[]) => T
+  use: (
+    run: (script: string, env?: Record<string, string>, cwd?: string) => ReturnType<typeof spawnSync>,
+    calls: () => string[],
+    directory: string
+  ) => T
 ): T => {
   const directory = mkdtempSync(join(tmpdir(), 'publish-npm-types-'));
   const log = join(directory, 'calls');
@@ -52,8 +56,9 @@ const withStubbedCommands = <T>(
   stub('npm', 'if [ "$1" = view ]; then exit "${NPM_VIEW_STATUS:-1}"; fi');
   stub('pnpm', 'exit "${PNPM_STATUS:-0}"');
 
-  const run = (script: string, env: Record<string, string> = {}) =>
+  const run = (script: string, env: Record<string, string> = {}, cwd?: string) =>
     spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
+      cwd,
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -65,7 +70,7 @@ const withStubbedCommands = <T>(
     });
 
   try {
-    return use(run, () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean));
+    return use(run, () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean), directory);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -88,6 +93,29 @@ describe('Services types publishing', () => {
     expect(typesPublish.on).not.toHaveProperty('workflow_call');
     expect(typesPublish.on).not.toHaveProperty('release');
     expect(Object.keys(typesPublish.jobs ?? {})).toEqual(['publish']);
+  });
+
+  it('rejects a checked-out tag that still requires a separately published helper', () => {
+    const validate = workflowScript('publishNpmTypes.yml', 'publish', 'Validate release contract');
+    withStubbedCommands((run, calls, directory) => {
+      const typesPackage = join(directory, 'packages', 'salesforcedx-vscode-services-types');
+      mkdirSync(typesPackage, { recursive: true });
+      const manifest = join(typesPackage, 'package.json');
+      writeFileSync(manifest, JSON.stringify({ dependencies: { '@salesforce/vscode-services-effect-v3': '*' } }));
+
+      for (const [tag, version] of [
+        ['v68.20.0', '68.20.0'],
+        ['v68.19.8-nightly.develop.20261209', '68.19.8']
+      ]) {
+        const result = run(validate, { GITHUB_TAG: tag, PACKAGE_VERSION: version }, directory);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`${tag} requires a separately published Effect 3 helper`);
+      }
+
+      writeFileSync(manifest, JSON.stringify({ dependencies: { 'effect-v3': 'npm:effect@^3.22.4' } }));
+      expect(run(validate, { GITHUB_TAG: 'v68.21.0', PACKAGE_VERSION: '68.21.0' }, directory).status).toBe(0);
+      expect(calls()).toEqual([]);
+    });
   });
 
   it('validates the immutable source and package version before compiling or publishing', () => {
@@ -152,7 +180,7 @@ describe('Services types publishing', () => {
         'pnpm --filter salesforcedx-vscode-services compile',
         'pnpm --filter @salesforce/vscode-services compile',
         'npm pkg set version=68.17.5 --prefix packages/salesforcedx-vscode-services-types',
-        expect.stringMatching(/^pnpm --filter @salesforce\/vscode-services pack:types /),
+        expect.stringMatching(/^pnpm --dir packages\/salesforcedx-vscode-services-types pack --pack-destination /),
         expect.stringMatching(
           /^npm publish \S+\/salesforce-vscode-services-68\.17\.5\.tgz --access public --tag latest$/
         )

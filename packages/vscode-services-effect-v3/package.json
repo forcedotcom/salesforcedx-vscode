@@ -17,9 +17,6 @@
       "types": "./out/sdkLayer.d.ts",
       "browser": "./out/sdkLayerWeb.js",
       "default": "./out/sdkLayer.js"
-    },
-    "./resource": {
-      "types": "./out/resource.d.ts"
     }
   },
   "files": [
@@ -28,9 +25,7 @@
   "dependencies": {
     "@effect/opentelemetry": "0.64.0",
     "@effect/platform": "0.97.3",
-    "effect": "^3.22.4"
-  },
-  "devDependencies": {
+    "effect": "^3.22.4",
     "@types/vscode": "^1.129.0"
   },
   "scripts": {

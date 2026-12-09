@@ -58,6 +58,13 @@ jobs:
             echo "::error::Release tag $GITHUB_TAG does not represent package version $PACKAGE_VERSION"
             exit 1
           fi
+          node -e '
+            const { dependencies } = require("./packages/salesforcedx-vscode-services-types/package.json");
+            if (dependencies?.["@salesforce/vscode-services-effect-v3"]) {
+              console.error(`::error::${process.env.GITHUB_TAG} requires a separately published Effect 3 helper. Use a release tag with standalone Services types.`);
+              process.exitCode = 1;
+            }
+          '
 
       - name: Reject an existing npm version
         run: |
@@ -72,7 +79,7 @@ jobs:
           pnpm --filter @salesforce/vscode-services compile
           # A nightly's source manifest may differ from the released Services VSIX version.
           npm pkg set version="$PACKAGE_VERSION" --prefix packages/salesforcedx-vscode-services-types
-          pnpm --filter @salesforce/vscode-services pack:types "$RUNNER_TEMP"
+          pnpm --dir packages/salesforcedx-vscode-services-types pack --pack-destination "$RUNNER_TEMP"
 
       - name: Publish declarations
         env:

@@ -15,6 +15,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = createPackedFixturesDirectory('salesforce-effect-packed-');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const npmOptions = { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', timeout: 180000 };
+const privateServicesPackages = /@salesforce\/vscode-services-(?:effect-v3|v3-compat)/;
 const protocols = [
   {
     fixture: 'packedLegacy',
@@ -35,12 +36,8 @@ try {
     'services.tgz'
   );
   assert.equal(published.name, '@salesforce/vscode-services');
-  assert.ok(
-    published.packed.files.some(
-      file => file.path === 'node_modules/@salesforce/vscode-services-effect-v3/out/resource.d.ts'
-    )
-  );
-  assert.ok(!published.packed.files.some(file => file.path.startsWith('node_modules/effect/')));
+  assert.doesNotMatch(JSON.stringify(published.publishedPackage.dependencies), privateServicesPackages);
+  assert.ok(published.packed.files.every(file => !file.path.startsWith('node_modules/')));
 
   const artifacts = protocols.map(protocol => {
     const directory = path.join(temp, protocol.fixture);
@@ -74,7 +71,8 @@ try {
 
   // Both majors are intentional dependencies; npm must still report a valid peer/dependency tree.
   for (const directory of [...artifacts.map(artifact => artifact.directory), mixed]) {
-    execFileSync(npm, ['ls', '--all', '--json'], { ...npmOptions, cwd: directory });
+    const npmTree = execFileSync(npm, ['ls', '--all', '--json'], { ...npmOptions, cwd: directory });
+    assert.doesNotMatch(npmTree, privateServicesPackages);
   }
 
   for (const artifact of artifacts) {
@@ -83,12 +81,18 @@ try {
     const requireServices = createRequire(requireConsumer.resolve(artifact.name));
     assert.equal(requireServices('effect/package.json').version, '4.1.4');
     assert.equal(requireServices('effect-v3/package.json').version, '3.22.4');
-    assert.ok(!Object.keys(artifact.publishedPackage.dependencies).includes('@salesforce/vscode-services-v3-compat'));
-    const declarations = fs.readFileSync(
-      path.join(artifact.directory, 'node_modules/@salesforce/vscode-services/out/services.d.ts'),
-      'utf8'
+    const installed = path.join(artifact.directory, 'node_modules/@salesforce/vscode-services');
+    for (const { path: declaration } of artifact.packed.files.filter(file => /\.d\.[cm]?ts$/.test(file.path))) {
+      assert.doesNotMatch(
+        fs.readFileSync(path.join(installed, declaration), 'utf8'),
+        privateServicesPackages,
+        declaration
+      );
+    }
+    assert.doesNotMatch(
+      fs.readFileSync(path.join(installed, 'out/services.d.ts'), 'utf8'),
+      /@effect\/|from\s+["']effect\//
     );
-    assert.doesNotMatch(declarations, /@effect\/|vscode-services-v3-compat|from\s+["']effect\//);
     if (artifact.fixture === 'packedLegacy') {
       assert.deepEqual(Object.keys(requireConsumer(artifact.name)), ['ICONS']);
       for (const platform of ['node', 'browser']) {
