@@ -1,0 +1,189 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+:root {
+  color: var(--vscode-foreground);
+  background: var(--vscode-panel-background);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+body {
+  margin: 0;
+}
+
+.apex-log-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.apex-log-panel__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.apex-log-panel :is(button, input) {
+  font: inherit;
+}
+
+.apex-log-panel__filter {
+  width: min(22rem, 100%);
+  box-sizing: border-box;
+  padding: 5px 8px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+  border-radius: 2px;
+}
+
+.apex-log-panel__filter::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+.apex-log-panel__live-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.apex-log-panel__live-checkbox {
+  margin: 0;
+  accent-color: var(--vscode-button-background);
+}
+
+.apex-log-panel__trace-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.apex-log-panel__trace-status {
+  color: var(--vscode-descriptionForeground);
+}
+
+.apex-log-panel__trace-button {
+  appearance: none;
+  padding: 4px 10px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-welcomePage-tileBackground, var(--vscode-button-secondaryBackground));
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: var(--vscode-cornerRadius-medium, 0.46rem);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.apex-log-panel__trace-button:is(:hover, :focus-visible):enabled {
+  background: var(--vscode-welcomePage-tileHoverBackground, var(--vscode-button-secondaryHoverBackground));
+}
+
+.apex-log-panel__trace-button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.apex-log-panel__trace-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.apex-log-panel__trace-tooltip-anchor:not([hidden]) {
+  position: relative;
+  display: inline-flex;
+}
+
+.apex-log-panel__trace-tooltip {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  visibility: hidden;
+  inline-size: max-content;
+  max-inline-size: min(15rem, calc(100vw - 24px));
+  padding: 5px 8px;
+  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-contrastBorder, var(--vscode-editorHoverWidget-border, transparent));
+  border-radius: var(--vscode-cornerRadius-medium, 0.46rem);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+}
+
+.apex-log-panel__trace-tooltip-anchor:not([data-tooltip-dismissed]):is(:hover, :focus-within)
+  .apex-log-panel__trace-tooltip:not(:empty) {
+  visibility: visible;
+}
+
+.apex-log-panel :focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+.apex-log-panel__message {
+  padding: 8px 12px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.apex-log-panel__message--empty {
+  margin: 0;
+}
+
+.apex-log-panel__table-scroll {
+  overflow: auto;
+  flex: 1;
+}
+
+.apex-log-panel__table {
+  width: 100%;
+  min-width: max-content;
+  border-spacing: 0;
+}
+
+.apex-log-panel__cell {
+  padding: 5px 12px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.apex-log-panel__cell--heading {
+  position: sticky;
+  top: 0;
+  background: var(--vscode-panel-background);
+  font-weight: 600;
+  z-index: 1;
+}
+
+.apex-log-panel__cell--size {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.apex-log-panel__row {
+  cursor: pointer;
+}
+
+.apex-log-panel__row:is(:hover, :focus-within) {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-list-hoverForeground);
+}
+
+.apex-log-panel__open-log {
+  padding: 0;
+  border: 0;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  cursor: pointer;
+}
+
+.apex-log-panel__open-log:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}

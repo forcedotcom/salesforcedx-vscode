@@ -42,5 +42,13 @@ const browserBuild = await build({
   plugins: [...(commonConfigBrowser.plugins ?? []), effectSecretScannerWorkaroundPlugin()]
 });
 
+await build({
+  ...commonConfigBrowser,
+  entryPoints: ['./src/logs/panel/webview/panel.js'],
+  format: 'iife',
+  outfile: './dist/logPanel/panel.js',
+  sourcemap: false
+});
+
 await writeFile('dist/node-metafile.json', JSON.stringify(nodeBuild.metafile, null, 2));
 await writeFile('dist/browser-metafile.json', JSON.stringify(browserBuild.metafile, null, 2));
