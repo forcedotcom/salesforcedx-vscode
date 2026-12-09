@@ -20,6 +20,7 @@ export { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 export type SoqlBuilderLabels = {
   readonly allRows: string;
   readonly add: string;
+  readonly addOrderBy: string;
   readonly addSubquery: string;
   readonly subqueryDepthLimit: string;
   readonly and: string;
@@ -35,20 +36,31 @@ export type SoqlBuilderLabels = {
   readonly limit: string;
   readonly limitPlaceholder: string;
   readonly loading: string;
+  readonly moveDown: string;
+  readonly moveUp: string;
   readonly noDefaultOrg: string;
   readonly noResults: string;
+  readonly nulls: string;
+  readonly nullsFirst: string;
+  readonly nullsLast: string;
   readonly operator: string;
+  readonly orderBy: string;
   readonly or: string;
+  readonly ascending: string;
+  readonly descending: string;
+  readonly direction: string;
   readonly query: string;
   readonly queryPlan: string;
   readonly queryPlanRunning: string;
   readonly runQuery: string;
   readonly runQueryRunning: string;
   readonly remove: string;
+  readonly removeSortField: string;
   readonly removeFilter: string;
   readonly removeSubquery: string;
   readonly removeSubqueryConfirmation: string;
   readonly saveFilter: string;
+  readonly savedSortFields: string;
   readonly cancel: string;
   readonly confirmRemoveSubquery: string;
   readonly selectAllFields: string;
@@ -268,6 +280,31 @@ export class SoqlBuilderElement extends LitElement {
                                 value: this.labels.value
                               }}
                             ></soql-builder-where>
+                          </div>`
+                        : nothing}
+                      ${workspace !== undefined || editableScope?.kind === 'orderBy' || !hasScopeModel
+                        ? html`<div class="control order-by-control">
+                            <soql-builder-order-by
+                              .fields=${state.metadata.fields}
+                              .isLoading=${state.isFieldsLoading}
+                              .labels=${{
+                                addOrderBy: this.labels.addOrderBy,
+                                ascending: this.labels.ascending,
+                                descending: this.labels.descending,
+                                direction: this.labels.direction,
+                                loading: this.labels.loading,
+                                noResults: this.labels.noResults,
+                                nulls: this.labels.nulls,
+                                nullsFirst: this.labels.nullsFirst,
+                                nullsLast: this.labels.nullsLast,
+                                orderBy: this.labels.orderBy,
+                                moveDown: this.labels.moveDown,
+                                moveUp: this.labels.moveUp,
+                                removeSortField: this.labels.removeSortField,
+                                savedSortFields: this.labels.savedSortFields
+                              }}
+                              .orderBy=${state.query.orderBy}
+                            ></soql-builder-order-by>
                           </div>`
                         : nothing}
                       ${workspace !== undefined || editableScope?.kind === 'limit' || !hasScopeModel

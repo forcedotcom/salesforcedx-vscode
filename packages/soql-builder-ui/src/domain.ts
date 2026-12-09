@@ -312,6 +312,10 @@ export const SoqlBuilderActionSchema = Schema.Union([
   Schema.TaggedStruct('OrderByRemoved', {
     fieldName: NonEmptyTrimmedString
   }),
+  Schema.TaggedStruct('OrderByMoved', {
+    fieldName: NonEmptyTrimmedString,
+    direction: Schema.Literals(['up', 'down'])
+  }),
   Schema.TaggedStruct('LimitChanged', {
     limit: SoqlLimitSchema,
     scopeAddress: Schema.optional(SoqlScopeAddressSchema)
