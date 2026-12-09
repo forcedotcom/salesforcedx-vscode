@@ -69,6 +69,92 @@ describe('GitHub', () => {
     expect(files.map(file => file.filename)).toEqual(['a.ts', 'b.ts']);
   });
 
+  it('lists and decodes releases across pages', async () => {
+    const next = 'https://api.github.com/repos/o/r/releases?per_page=100&page=2';
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        json([{ id: 1, tag_name: 'stable', draft: false, prerelease: false }], 200, {
+          link: `<${next}>; rel="next"`
+        })
+      )
+      .mockResolvedValueOnce(json([{ id: 2, tag_name: 'preview', draft: true, prerelease: true }]));
+    globalThis.fetch = fetch;
+
+    const releases = await run(GitHub.use(github => github.listReleases('o', 'r')));
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      'https://api.github.com/repos/o/r/releases?per_page=100',
+      expect.objectContaining({ method: 'GET' })
+    );
+    expect(fetch).toHaveBeenNthCalledWith(2, next, expect.objectContaining({ method: 'GET' }));
+    expect(releases).toEqual([
+      { tag_name: 'stable', draft: false, prerelease: false },
+      { tag_name: 'preview', draft: true, prerelease: true }
+    ]);
+  });
+
+  it('rejects a listed release with a non-boolean prerelease flag', async () => {
+    globalThis.fetch = async () => json([{ tag_name: 'preview', draft: false, prerelease: 'true' }]);
+
+    const result = await run(GitHub.use(github => github.listReleases('o', 'r').pipe(Effect.result)));
+
+    expect(result).toMatchObject({
+      _tag: 'Failure',
+      failure: { _tag: 'GitHubRequestError', method: 'GET', path: '/repos/o/r/releases' }
+    });
+  });
+
+  it('posts the release parameters and decodes the created release', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(json({ id: 1, tag_name: 'preview', draft: false, prerelease: true }, 201));
+    globalThis.fetch = fetch;
+
+    const release = await run(
+      GitHub.use(github =>
+        github.createRelease({
+          owner: 'o',
+          repo: 'r',
+          tag_name: 'preview',
+          name: 'Preview',
+          body: 'Release notes',
+          draft: false,
+          prerelease: true
+        })
+      )
+    );
+
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'https://api.github.com/repos/o/r/releases',
+      expect.objectContaining({ method: 'POST' })
+    );
+    const body: unknown = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+    expect(body).toEqual({
+      tag_name: 'preview',
+      name: 'Preview',
+      body: 'Release notes',
+      draft: false,
+      prerelease: true
+    });
+    expect(release).toEqual({ tag_name: 'preview', draft: false, prerelease: true });
+  });
+
+  it('rejects a created release with a missing draft flag', async () => {
+    globalThis.fetch = async () => json({ tag_name: 'preview', prerelease: true }, 201);
+
+    const result = await run(
+      GitHub.use(github => github.createRelease({ owner: 'o', repo: 'r', tag_name: 'preview' }).pipe(Effect.result))
+    );
+
+    expect(result).toMatchObject({
+      _tag: 'Failure',
+      failure: { _tag: 'GitHubRequestError', method: 'POST', path: '/repos/o/r/releases' }
+    });
+  });
+
   it('unwraps check_runs from the list response', async () => {
     globalThis.fetch = async () =>
       json({

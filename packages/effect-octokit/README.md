@@ -28,12 +28,14 @@ export const readWithToken = (token: string) => readPull.pipe(
 Root exports are the public API; compiled declarations describe complete signatures:
 
 - `GitHub`, `GitHubLayer`, `githubFromToken`, `GitHubRequestError`.
-- Service operations: `request`, `graphql`, `paginate`, `teamMembership`, `pullFiles`, `issueComments`, `createIssueComment`, `addIssueLabels`, `removeIssueLabel`, `pullReviews`, `checkRuns`, `workflowRunJobs`, `workflowRuns`, `workflowRun`, `workflowRunArtifacts`, `combinedStatus`, `headChecks`, `createReview`, `dismissReview`, `pullsForCommit`, `pullBody`, `updatePullBody`, `pullRequest`.
-- Schemas/types: `WorkflowRunJob`, `WorkflowRun`, `WorkflowArtifact`, `PullRequest`, `PullRequestState`; types `PullReview`, `CommitStatus`, `CheckRun`, `PullFile`, `CheckEvent`, `CompletedChecksEvent`, `SynchronizeEvent`.
+- Service operations: `request`, `graphql`, `paginate`, `teamMembership`, `pullFiles`, `issueComments`, `createIssueComment`, `addIssueLabels`, `removeIssueLabel`, `pullReviews`, `checkRuns`, `workflowRunJobs`, `workflowRuns`, `workflowRun`, `workflowRunArtifacts`, `listReleases`, `createRelease`, `combinedStatus`, `headChecks`, `createReview`, `dismissReview`, `pullsForCommit`, `pullBody`, `updatePullBody`, `pullRequest`.
+- Schemas/types: `WorkflowRunJob`, `WorkflowRun`, `WorkflowArtifact`, `Release`, `PullRequest`, `PullRequestState`; types `PullReview`, `CommitStatus`, `CheckRun`, `PullFile`, `CheckEvent`, `CompletedChecksEvent`, `SynchronizeEvent`.
 - Check helpers: `hasFailedGitHubCheck`, `allGitHubChecksSuccessful`, `findApprovedReviewOnHead`, `withoutWorkflowRun`.
 - Actions config/event readers: `actionsEnvironment`, `readCheckEvent`, `readCompletedChecksEvent`, `readIssueCommentEvent`, `readPullRequestEvent`, `readSynchronizeEvent`, `readWorkflowDispatchEvent`. Event readers require Effect `FileSystem`; provide the Node filesystem layer. `actionsEnvironment` validates the full runner environment, including this repository's artifact variables.
 
 Requests time out after 30 seconds. Rate-limit errors retry once, waiting at most 60 seconds. Failures use `GitHubRequestError` with `status`, `method`, `path`, and optional `retryAfterMillis`; schema decoding failures use status 200. Generic REST/GraphQL results are unknown: decode them with caller-owned schemas. Pagination's generic type is caller-supplied, not runtime validation.
+
+`listReleases(owner, repo)` follows GitHub pagination. `createRelease(parameters)` accepts GitHub's create-release parameters. Both decode release data to `tag_name`, `draft`, and `prerelease`.
 
 ### Retry / approval permissions
 
