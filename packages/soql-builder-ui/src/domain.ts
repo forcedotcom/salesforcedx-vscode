@@ -26,7 +26,13 @@ const SoqlObjectMetadataSchema = Schema.Struct({
 
 const SoqlBuilderMetadataSchema = Schema.Struct({
   byObjectName: Schema.optional(
-    Schema.Record(Schema.String, Schema.Struct({ childRelationships: Schema.Array(ChildRelationshipSchema) }))
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        childRelationships: Schema.Array(ChildRelationshipSchema),
+        fields: SObjectFieldSchema.pipe(Schema.Array, Schema.optional)
+      })
+    )
   ),
   objects: Schema.Array(SoqlObjectMetadataSchema),
   fields: Schema.Array(SObjectFieldSchema),
@@ -348,6 +354,9 @@ export const SoqlBuilderActionSchema = Schema.Union([
     fieldName: NonEmptyTrimmedString,
     scopeAddress: Schema.optional(SoqlScopeAddressSchema),
     scopeOrderBy: SoqlOrderBySchema.pipe(Schema.Array, Schema.optional)
+  }),
+  Schema.TaggedStruct('OrderByCleared', {
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema)
   }),
   Schema.TaggedStruct('OrderByReplaced', {
     orderBy: SoqlOrderBySchema,

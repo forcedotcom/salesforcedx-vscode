@@ -16,7 +16,8 @@ import {
   type SoqlBuilderAction,
   type SoqlBuilderQuery,
   type SoqlBuilderServiceError as ServiceError,
-  type SoqlBuilderState
+  type SoqlBuilderState,
+  type SoqlStructuredQuery
 } from '@salesforce/soql-builder-ui/domain';
 import { SoqlBuilderService } from '@salesforce/soql-builder-ui/service';
 import * as Effect from 'effect/Effect';
@@ -84,6 +85,26 @@ const resolveRelationshipSObject = (
   (parentSObject ? metadata.byObjectName?.[sObjectKey(parentSObject)]?.childRelationships : undefined)
     ?.find(relationship => isSameSObject(relationship.relationshipName ?? undefined, relationshipOrSObject))?.childSObject ??
   relationshipOrSObject;
+
+const nestedQueries = (query: SoqlStructuredQuery): readonly SoqlStructuredQuery[] =>
+  query.fields.flatMap(field => (field.kind === 'subquery' ? [field.query, ...nestedQueries(field.query)] : []));
+
+const nextUnloadedNestedSObject = (
+  query: SoqlStructuredQuery,
+  metadata: SoqlBuilderState['metadata']
+): string | undefined =>
+  nestedQueries(query)
+    .flatMap(nested => (nested.from ? [resolveRelationshipSObject(metadata, nested.from)] : []))
+    .find(sObject => metadata.byObjectName?.[sObjectKey(sObject)] === undefined);
+
+const isNestedQuerySObject = (
+  query: SoqlStructuredQuery,
+  metadata: SoqlBuilderState['metadata'],
+  sObject: string
+): boolean =>
+  nestedQueries(query).some(
+    nested => nested.from !== undefined && isSameSObject(resolveRelationshipSObject(metadata, nested.from), sObject)
+  );
 
 const clearedMetadata = (objects: SoqlBuilderState['metadata']['objects']): SoqlBuilderState['metadata'] => ({
   byObjectName: {},
@@ -243,11 +264,12 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       )(function* (response) {
         const current = yield* SubscriptionRef.get(state);
         const isSelectedObject = isSameSObject(current.metadata.selectedObjectName, response.payload.name);
+        const isNestedObject = isNestedQuerySObject(current.query.structured, current.metadata, response.payload.name);
         const objectKey = sObjectKey(response.payload.name);
-        if (!isSelectedObject) return;
+        if (!isSelectedObject && !isNestedObject) return;
         const byObjectName = {
           ...current.metadata.byObjectName,
-          [objectKey]: { childRelationships: response.payload.childRelationships }
+          [objectKey]: { childRelationships: response.payload.childRelationships, fields: response.payload.fields }
         };
         const metadata = isSelectedObject
           ? yield* validateMetadata({
@@ -264,6 +286,8 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           metadata
         };
         yield* SubscriptionRef.set(state, nextState);
+        const nestedSObject = nextUnloadedNestedSObject(current.query.structured, metadata);
+        if (nestedSObject) yield* requestMetadata(nestedSObject);
       }),
       [MessageType.TEXT_SOQL_CHANGED]: Effect.fn('VscodeSoqlBuilderService.handleTextSoqlChanged')(
         function* (response) {
@@ -441,6 +465,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
                 isSameSObject(candidate.relationshipName ?? undefined, action.childSObject)
             );
             const relationshipName = relationship?.relationshipName;
+            const childSObject = relationship?.childSObject ?? action.childSObject;
             const scoped = statement
               ? appendScopedSubquery(statement, action.scopeAddress, relationshipName ?? action.childSObject)
               : undefined;
@@ -453,7 +478,8 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
                       ...latest,
                       subqueryValidation: { childSObject: relationship?.childSObject ?? action.childSObject, parentSObject }
                     }))
-              )
+              ),
+              Effect.andThen(requestMetadata(childSObject))
             );
           })
         )
@@ -635,6 +661,15 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
             const orderBy = query.orderBy.filter(expression => expression.field !== action.fieldName);
             return { ...query, orderBy, structured: { ...query.structured, orderBy } };
           });
+        }))
+      ),
+      OrderByCleared: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByCleared')(action =>
+        SubscriptionRef.get(state).pipe(Effect.flatMap(current => {
+          if (action.scopeAddress && current.query.originalSoqlStatement) {
+            const scoped = replaceScopedOrderBy(current.query.originalSoqlStatement, action.scopeAddress, []);
+            if (scoped) return publishScopedQuery(current, scoped);
+          }
+          return modifyQuery(({ query }) => ({ ...query, orderBy: [], structured: { ...query.structured, orderBy: [] } }));
         }))
       ),
       OrderByReplaced: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByReplaced')(action =>

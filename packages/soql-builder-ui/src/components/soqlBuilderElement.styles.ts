@@ -78,11 +78,63 @@ export const soqlBuilderElementStyles = css`
     padding-inline-start: 1.5rem;
   }
 
+  soql-structured-query .structured-query-select-items {
+    align-items: start;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  soql-structured-query .structured-query-select-items > .structured-query-node {
+    flex-basis: 100%;
+  }
+
   soql-structured-query .structured-query-line {
     align-items: baseline;
     display: inline-flex;
     gap: 0.5ch;
     min-height: 1.35em;
+  }
+
+  soql-structured-query .structured-query-clause-row,
+  soql-structured-query .structured-query-order-by-group,
+  soql-structured-query .structured-query-shadow-actions {
+    align-items: center;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  soql-structured-query .structured-query-shadow-actions {
+    gap: 6px;
+  }
+
+  soql-structured-query .structured-query-order-by-group {
+    gap: 6px;
+  }
+
+  soql-structured-query .structured-query-order-by-prefix {
+    align-self: start;
+  }
+
+  soql-structured-query .structured-query-order-by-expressions {
+    align-items: start;
+    display: flex;
+    flex: 0 1 60rem;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  soql-structured-query .structured-query-order-by-suffix {
+    align-self: center;
+  }
+
+  soql-structured-query .structured-query-confirmation {
+    align-items: center;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   soql-structured-query button.structured-query-line {
@@ -145,6 +197,10 @@ export const soqlBuilderElementStyles = css`
     display: inline-flex;
     gap: 6px;
     opacity: 0.58;
+  }
+
+  soql-structured-query .structured-query-shadow-clause-active {
+    opacity: 1;
   }
 
   soql-structured-query .structured-query-action {
