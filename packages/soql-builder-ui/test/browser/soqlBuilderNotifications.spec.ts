@@ -27,7 +27,7 @@ test('blocks unsupported queries with ordered guidance and permits editing anywa
   await expect(alert).toContainText('OFFSET is not supported.');
   await expect(fromSelect(page)).toHaveCount(0);
   await expect(fieldsSelect(page)).toHaveCount(0);
-  await expect(page.getByTestId('query-preview')).toHaveText('');
+  await expect(page.getByTestId('query-preview')).toContainText('SELECT');
 
   await page.getByRole('button', { name: 'Edit Query Anyway' }).click();
   await expect

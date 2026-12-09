@@ -8,6 +8,7 @@
 import type {
   SoqlBuilderQuery,
   SoqlLiteral,
+  SoqlStructuredQuery,
   SoqlScope,
   SoqlWhereCondition,
   SoqlWhereNode
@@ -22,7 +23,6 @@ import {
   FieldSelectionImpl,
   FromImpl,
   HeaderCommentsImpl,
-  InSubqueryConditionImpl,
   IncludesConditionImpl,
   InListConditionImpl,
   LimitImpl,
@@ -36,6 +36,7 @@ import {
   OrderByImpl,
   QueryImpl,
   SelectExprsImpl,
+  SubquerySelectionImpl,
   SoqlScopes,
   serializeScopeFormattedQuery,
   SoqlModelUtils,
@@ -43,7 +44,6 @@ import {
   type Condition,
   type Query,
   type Scope,
-  type ScopeSpan,
   type ScopeAddress
 } from '@salesforce/soql-model';
 import * as Match from 'effect/Match';
@@ -137,9 +137,6 @@ const limitToTelemetry = Match.type<SoqlBuilderQuery['limit']>().pipe(
   })
 );
 
-const cloneWith = <A extends object>(value: A, properties: Partial<A>): A =>
-  Object.assign(Object.create(Object.getPrototypeOf(value)), value, properties);
-
 const scopeFromModel = (scope: Scope): SoqlScope => ({
   address: scope.address.map(segment => ({ ...segment })),
   ...(scope.conjunction ? { conjunction: scope.conjunction } : {}),
@@ -158,23 +155,87 @@ const fieldsFromSelect = (select: Query['select']): readonly string[] | undefine
       )
     : undefined;
 
-const parentSObjectFor = (model: Query, queryScope: Scope): string | undefined => {
-  const parentScope = SoqlScopes.collectScopes(model)
-    .filter(
-      scope =>
-        scope.kind === 'query' &&
-        scope.address.length < queryScope.address.length &&
-        scope.address.every((segment, index) => JSON.stringify(segment) === JSON.stringify(queryScope.address[index]))
-    )
-    .toSorted((left, right) => right.address.length - left.address.length)[0];
-  return parentScope ? SoqlScopes.resolve(model, parentScope.address)?.query.from?.sobjectName : undefined;
-};
+const structuredQueryFromModel = (query: Query, address: ScopeAddress = []): SoqlStructuredQuery => ({
+  address: address.map(segment => ({ ...segment })),
+  fields:
+    query.select instanceof SelectExprsImpl
+      ? query.select.selectExpressions.flatMap<SoqlStructuredQuery['fields'][number]>((expression, index) => {
+          if (expression instanceof FieldSelectionImpl && expression.field instanceof FieldRefImpl)
+            return [
+              {
+                address: [...address, { clause: 'select' }, { selectItem: index }],
+                kind: 'field' as const,
+                name: expression.field.fieldName
+              }
+            ];
+          if (expression instanceof SubquerySelectionImpl)
+            return [
+              {
+                kind: 'subquery' as const,
+                query: structuredQueryFromModel(expression.query, [
+                  ...address,
+                  { clause: 'select' },
+                  { selectItem: index },
+                  { subquery: true }
+                ])
+              }
+            ];
+          return [];
+        })
+      : [],
+  ...(query.from ? { from: query.from.sobjectName } : {}),
+  ...(query.limit ? { limit: query.limit.limit } : {}),
+  orderBy: (query.orderBy?.orderByExpressions ?? []).flatMap(expression =>
+    expression.field instanceof FieldRefImpl
+      ? [
+          {
+            field: expression.field.fieldName,
+            ...(expression.order ? { order: expression.order } : {}),
+            ...(expression.nullsOrder ? { nulls: expression.nullsOrder } : {})
+          }
+        ]
+      : []
+  ),
+  ...(query.where?.condition ? { where: true as const } : {})
+});
 
-const containsInSubquery = (condition: Condition | undefined): boolean => {
-  if (!condition) return false;
-  if (condition instanceof InSubqueryConditionImpl) return true;
-  if (condition instanceof AndOrConditionImpl) return containsInSubquery(condition.leftCondition) || containsInSubquery(condition.rightCondition);
-  return (condition instanceof NestedConditionImpl || condition instanceof NotConditionImpl) && containsInSubquery(condition.condition);
+const orderByToModel = (orderBy: readonly SoqlBuilderQuery['orderBy'][number][]) =>
+  orderBy.map(
+    item =>
+      new OrderByExpressionImpl(
+        new FieldRefImpl(item.field),
+        item.order === 'ASC' ? Order.Ascending : item.order === 'DESC' ? Order.Descending : undefined,
+        item.nulls === 'NULLS FIRST' ? NullsOrder.First : item.nulls === 'NULLS LAST' ? NullsOrder.Last : undefined
+      )
+  );
+
+export const replaceScopedOrderBy = (
+  statement: string,
+  queryAddress: ScopeAddress,
+  orderBy: readonly SoqlBuilderQuery['orderBy'][number][]
+): SoqlBuilderQuery | undefined => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const resolution = SoqlScopes.resolve(model, queryAddress);
+  if (!resolution || resolution.target !== resolution.query) return undefined;
+  const expressions = orderByToModel(orderBy);
+  const updated = SoqlScopes.replaceQuery(
+    model,
+    queryAddress,
+    new QueryImpl(
+      resolution.query.select,
+      resolution.query.from,
+      resolution.query.where,
+      resolution.query.with,
+      resolution.query.groupBy,
+      expressions.length > 0 ? new OrderByImpl(expressions) : undefined,
+      resolution.query.limit,
+      resolution.query.offset,
+      resolution.query.bind,
+      resolution.query.recordTrackingType,
+      resolution.query.update
+    )
+  );
+  return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
 };
 
 const editableScopeFromModel = (model: Query, focusedAddress: ScopeAddress | undefined) => {
@@ -187,7 +248,7 @@ const editableScopeFromModel = (model: Query, focusedAddress: ScopeAddress | und
     scope => scope.kind === 'query' && SoqlScopes.resolve(model, scope.address)?.target === resolution.query
   );
   if (!queryScope) return undefined;
-  const parent = parentSObjectFor(model, queryScope);
+  const parent = queryScope.address.length >= 3 ? SoqlScopes.resolve(model, queryScope.address.slice(0, -3))?.query.from?.sobjectName : undefined;
   return {
     address: container.address.map(segment => ({ ...segment })),
     ...(container.kind === 'fieldList' ? { fields: fieldsFromSelect(resolution.query.select) } : {}),
@@ -227,7 +288,7 @@ const queryWorkspaceFromModel = (model: Query, focusedAddress: ScopeAddress | un
     scope => scope.kind === 'query' && SoqlScopes.resolve(model, scope.address)?.target === query
   );
   if (!queryScope) return undefined;
-  const parent = parentSObjectFor(model, queryScope);
+  const parent = queryScope.address.length >= 3 ? SoqlScopes.resolve(model, queryScope.address.slice(0, -3))?.query.from?.sobjectName : undefined;
   const selectedCondition =
     resolution.scope.kind === 'condition' || resolution.scope.kind === 'conjunctionGroup'
       ? SoqlScopes.conditionAtAddress(model, focusedAddress)
@@ -273,14 +334,6 @@ export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeA
             unmodeledSyntax: 'COUNT()'
           }
         ]
-       : []),
-    ...(containsInSubquery(model.where?.condition)
-      ? [
-          {
-            reason: { message: 'Semi-join subquery', reasonCode: 'unmodeled:in-semi-join' },
-            unmodeledSyntax: 'IN (SELECT ...)'
-          }
-        ]
       : [])
   ];
 
@@ -300,6 +353,7 @@ export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeA
           ]
         : []
     ),
+    structured: structuredQueryFromModel(model),
     originalSoqlStatement: statement,
     parseErrors: (model.errors ?? []).filter(error => !error.isSecondaryRecovery).map(error => ({ ...error })),
     scopeNavigation: {
@@ -307,7 +361,7 @@ export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeA
       ...(editableScopeFromModel(model, focusedAddress) ? { editableScope: editableScopeFromModel(model, focusedAddress) } : {}),
       ...(queryWorkspaceFromModel(model, focusedAddress) ? { queryWorkspace: queryWorkspaceFromModel(model, focusedAddress) } : {}),
       scopes: SoqlScopes.collectScopes(model).map(scopeFromModel),
-      spans: scopeFormatted.spans.flatMap((span: ScopeSpan) => {
+      spans: scopeFormatted.spans.flatMap(span => {
         const scope = SoqlScopes.scopeAt(model, span.address);
         return scope ? [{ address: span.address.map(segment => ({ ...segment })), kind: scope.kind, range: span.range }] : [];
       }),
@@ -366,13 +420,6 @@ export const replaceScopedLimit = (statement: string, queryAddress: ScopeAddress
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
   const updated = SoqlScopes.replaceLimit(model, queryAddress, limitToModel(limit));
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
-};
-
-/** Changes ALL ROWS on a parsed statement without rebuilding its nested clauses. */
-export const replaceAllRows = (statement: string, allRows: boolean): SoqlBuilderQuery => {
-  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
-  const updated = cloneWith(model, { allRows });
-  return parseSoqlBuilderQuery(new ModelSerializer(updated).serialize());
 };
 
 export const replaceScopedWhere = (statement: string, queryAddress: ScopeAddress, root: SoqlWhereNode | undefined) => {

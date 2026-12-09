@@ -182,6 +182,38 @@ export const SoqlLimitSchema = Schema.Union([
 
 export type SoqlLimit = typeof SoqlLimitSchema.Type;
 
+export type SoqlStructuredQuery = {
+  readonly address: SoqlScopeAddress;
+  readonly fields: readonly (
+    | { readonly address: SoqlScopeAddress; readonly kind: 'field'; readonly name: string }
+    | { readonly kind: 'subquery'; readonly query: SoqlStructuredQuery }
+  )[];
+  readonly from?: string;
+  readonly limit?: number;
+  readonly orderBy: readonly {
+    readonly field: string;
+    readonly order?: 'ASC' | 'DESC';
+    readonly nulls?: 'NULLS FIRST' | 'NULLS LAST';
+  }[];
+  readonly where?: true;
+};
+
+export const SoqlStructuredQuerySchema: Schema.Schema<SoqlStructuredQuery> = Schema.suspend(() =>
+  Schema.Struct({
+    address: SoqlScopeAddressSchema,
+    fields: Schema.Array(
+      Schema.Union([
+        Schema.Struct({ address: SoqlScopeAddressSchema, kind: Schema.Literal('field'), name: NonEmptyTrimmedString }),
+        Schema.Struct({ kind: Schema.Literal('subquery'), query: SoqlStructuredQuerySchema })
+      ])
+    ),
+    from: Schema.optional(NonEmptyTrimmedString),
+    limit: Schema.optional(NonNegativeInt),
+    orderBy: Schema.Array(SoqlOrderBySchema),
+    where: Schema.optional(Schema.Literal(true))
+  })
+);
+
 const SoqlQueryWorkspaceSchema = Schema.Struct({
   canAddSubquery: Schema.Boolean,
   canRemoveSubquery: Schema.Boolean,
@@ -228,6 +260,7 @@ const SoqlBuilderQuerySchema = Schema.Struct({
   parseErrors: Schema.Array(SoqlParseErrorSchema),
   scopeNavigation: SoqlScopeNavigationSchema,
   sObject: Schema.optional(Schema.String),
+  structured: SoqlStructuredQuerySchema,
   unsupportedSyntax: Schema.Array(SoqlUnsupportedSyntaxSchema),
   where: Schema.Struct({
     root: Schema.optional(SoqlWhereNodeSchema),
@@ -307,10 +340,20 @@ export const SoqlBuilderActionSchema = Schema.Union([
   }),
   Schema.TaggedStruct('ScopeFocusCleared', {}),
   Schema.TaggedStruct('OrderByUpserted', {
-    orderBy: SoqlOrderBySchema
+    orderBy: SoqlOrderBySchema,
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema),
+    scopeOrderBy: SoqlOrderBySchema.pipe(Schema.Array, Schema.optional)
   }),
   Schema.TaggedStruct('OrderByRemoved', {
-    fieldName: NonEmptyTrimmedString
+    fieldName: NonEmptyTrimmedString,
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema),
+    scopeOrderBy: SoqlOrderBySchema.pipe(Schema.Array, Schema.optional)
+  }),
+  Schema.TaggedStruct('OrderByReplaced', {
+    orderBy: SoqlOrderBySchema,
+    previousFieldName: NonEmptyTrimmedString,
+    scopeAddress: Schema.optional(SoqlScopeAddressSchema),
+    scopeOrderBy: SoqlOrderBySchema.pipe(Schema.Array, Schema.optional)
   }),
   Schema.TaggedStruct('OrderByMoved', {
     fieldName: NonEmptyTrimmedString,
@@ -325,7 +368,7 @@ export const SoqlBuilderActionSchema = Schema.Union([
   }),
   Schema.TaggedStruct('NotificationsDismissed', {}),
   Schema.TaggedStruct('SetDefaultOrgRequested', {}),
-  Schema.TaggedStruct('RunQueryRequested', {}),
+  Schema.TaggedStruct('RunQueryRequested', { tooling: Schema.Boolean }),
   Schema.TaggedStruct('QueryPlanRequested', {})
 ]);
 
@@ -381,6 +424,7 @@ export const createInitialSoqlBuilderQuery = (): SoqlBuilderQuery => ({
   orderBy: [],
   parseErrors: [],
   scopeNavigation: { scopes: [] },
+  structured: { address: [], fields: [], orderBy: [] },
   unsupportedSyntax: [],
   where: { conditions: [] }
 });

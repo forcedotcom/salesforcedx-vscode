@@ -358,7 +358,7 @@ export default class App extends LightningElement {
 
   public handleRunQuery(): void {
     this.isQueryRunning = true;
-    const runQueryEvent: UiToHostSoqlEditorEvent = { type: MessageType.RUN_SOQL_QUERY };
+    const runQueryEvent: UiToHostSoqlEditorEvent = { type: MessageType.RUN_SOQL_QUERY, payload: false };
     this._messageService?.sendMessage(runQueryEvent);
   }
 

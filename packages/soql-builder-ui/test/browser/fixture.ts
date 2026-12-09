@@ -219,6 +219,7 @@ window.soqlBuilderHarness = {
       unsupportedQueryEditInfo: 'Edit Query Anyway can rewrite unsupported syntax.',
       unsupportedQueryRunInfo: 'Run Query can run unsupported syntax as is.',
       unsupportedQueryTitle: "Your query contains statements that SOQL Builder doesn't currently support.",
+      useToolingApi: 'Use Tooling API',
       value: 'Value',
       editQueryAnyway: 'Edit Query Anyway'
     };

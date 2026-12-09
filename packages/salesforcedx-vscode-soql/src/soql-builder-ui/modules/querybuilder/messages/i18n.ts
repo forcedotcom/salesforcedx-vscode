@@ -39,6 +39,7 @@ export const messages = {
   label_running: 'Running...',
   action_get_query_plan: 'Get Query Plan',
   label_getting_plan: 'Getting Plan...',
+  label_use_tooling_api: 'Use Tooling API',
 
   // where
   label_filter: 'Filter',
