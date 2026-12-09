@@ -155,24 +155,23 @@ const act = (
   reviews: Facts['reviews']
 ) =>
   Match.value(decision).pipe(
-    Match.tag('Skip', skipped => Effect.log(`#${pullNumber} skip (${skipped.reason})`)),
-    Match.tag('Dismiss', dismissed =>
-      Effect.log(`#${pullNumber} dismiss (${dismissed.reason})`).pipe(
-        Effect.andThen(
-          Option.match(Option.fromUndefinedOr(findApprovedReviewOnHead(reviews, headSha, BOT_LOGIN)), {
-            onNone: () => Effect.void,
-            onSome: review => dismiss(owner, repo, pullNumber, review.id)
-          })
-        )
-      )
-    ),
-    Match.tag('Approve', approved =>
-      Effect.log(`#${pullNumber} approve (${approved.reason})`).pipe(
-        Effect.andThen(approve(owner, repo, pullNumber, headSha, approved.categories))
-      )
-    ),
-    Match.tag('Classify', classified => Effect.log(`#${pullNumber} classify (${classified.reason})`)),
-    Match.exhaustive
+    Match.tagsExhaustive({
+      Skip: skipped => Effect.log(`#${pullNumber} skip (${skipped.reason})`),
+      Dismiss: dismissed =>
+        Effect.log(`#${pullNumber} dismiss (${dismissed.reason})`).pipe(
+          Effect.andThen(
+            Option.match(Option.fromUndefinedOr(findApprovedReviewOnHead(reviews, headSha, BOT_LOGIN)), {
+              onNone: () => Effect.void,
+              onSome: review => dismiss(owner, repo, pullNumber, review.id)
+            })
+          )
+        ),
+      Approve: approved =>
+        Effect.log(`#${pullNumber} approve (${approved.reason})`).pipe(
+          Effect.andThen(approve(owner, repo, pullNumber, headSha, approved.categories))
+        ),
+      Classify: classified => Effect.log(`#${pullNumber} classify (${classified.reason})`)
+    })
   );
 
 export const onePull = Effect.fn('categoryApprove.onePull')(function* (
