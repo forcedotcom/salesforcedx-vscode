@@ -37,6 +37,7 @@
   "devDependencies": {
     "@salesforce/core": "^9.4.1",
     "@salesforce/playwright-vscode-ext": "workspace:*",
+    "lit": "3.3.3",
     "salesforcedx-vscode-services": "workspace:*"
   },
   "scripts": {
@@ -113,6 +114,7 @@
       ],
       "files": [
         "esbuild.config.mjs",
+        "src/logs/panel/webview/panel.js",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
         "out/**"
@@ -130,6 +132,7 @@
       ],
       "files": [
         "esbuild.config.mjs",
+        "src/logs/panel/webview/panel.js",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
         "out/**"
@@ -178,6 +181,7 @@
       ],
       "files": [
         "src/**/*.ts",
+        "src/logs/panel/webview/panel.js",
         "scripts/**/*.mts",
         "scripts/tsconfig.json",
         "../../scripts/tsconfig.native.json",
@@ -409,6 +413,25 @@
     }
   },
   "contributes": {
+    "viewsContainers": {
+      "panel": [
+        {
+          "id": "salesforce-apex-logs",
+          "title": "%apexLog.view.debugLogs%",
+          "icon": "$(output)"
+        }
+      ]
+    },
+    "views": {
+      "salesforce-apex-logs": [
+        {
+          "id": "salesforce.apexDebugLogs",
+          "name": "%apexLog.view.debugLogs%",
+          "type": "webview",
+          "when": "sf:project_opened"
+        }
+      ]
+    },
     "configuration": {
       "title": "%apexLog.configuration.title%",
       "properties": {
@@ -582,7 +605,18 @@
       }
     ],
     "menus": {
+      "view/title": [
+        {
+          "command": "sf.apex.log.refresh",
+          "when": "view == salesforce.apexDebugLogs",
+          "group": "navigation"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "sf.apex.log.refresh",
+          "when": "false"
+        },
         {
           "command": "sf.create.anonymous.apex.script",
           "when": "sf:project_opened"
@@ -604,8 +638,8 @@
           "when": "sf:project_opened && (editorLangId == 'apex' || editorLangId == 'apex-anon') && !editorHasSelection && sf:has_target_org"
         },
         {
-          "command": "sf.apex.log.get",
-          "when": "sf:project_opened && sf:has_target_org"
+          "command": "sf.apex.log.view",
+          "when": "sf:project_opened"
         },
         {
           "command": "sf.apex.log.openFolder",
@@ -679,8 +713,13 @@
         "title": "%apex_generate_trigger_text%"
       },
       {
-        "command": "sf.apex.log.get",
-        "title": "%apexLog.command.logGet%"
+        "command": "sf.apex.log.view",
+        "title": "%apexLog.command.logView%"
+      },
+      {
+        "command": "sf.apex.log.refresh",
+        "title": "%apexLog.command.logRefresh%",
+        "icon": "$(refresh)"
       },
       {
         "command": "sf.apex.log.openFolder",

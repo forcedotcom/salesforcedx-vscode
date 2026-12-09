@@ -6,11 +6,13 @@
  */
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
-import type { ExecuteAnonymousResult } from '@salesforce/vscode-services/v2';
+import type { ExecuteAnonymousResult, FsService } from '@salesforce/vscode-services/v2';
+import * as Arr from 'effect/Array';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
-import { Utils } from 'vscode-uri';
+import { FileType } from 'vscode';
+import { type URI, Utils } from 'vscode-uri';
 
 const DEBUG_LOGS_SUBPATH = ['.sfdx', 'tools', 'debug', 'logs'] as const;
 const EXEC_ANON_FOLDER_PREFIX = 'execute-anonymous-';
@@ -24,6 +26,62 @@ const getLogsDirUri = Effect.fn('LogStorage.getLogsDirUri')(function* () {
 /** Resolve the debug logs directory URI. Caller typically creates it before use. */
 export const getDebugLogsDir = Effect.fn('LogStorage.getDebugLogsDir')(function* () {
   return yield* getLogsDirUri();
+});
+
+export type SavedLog = {
+  readonly uri: URI;
+  readonly apexLogId?: string;
+  readonly startTime?: string;
+  readonly anonymousApex?: boolean;
+};
+
+const APEX_LOG_ID = /^07L[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
+const ANONYMOUS_RUN_NAME = /^execute-anonymous-(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})(?:-(.+))?$/;
+const getApexLogId = (value: string | undefined): string | undefined =>
+  isNotUndefined(value) && APEX_LOG_ID.test(value) ? value : undefined;
+
+const readLogDirectory = (fs: FsService['Service'], uri: URI) =>
+  fs.readDirectoryWithTypes(uri).pipe(
+    Effect.catchTag('FsServiceError', error => {
+      const cause = error.cause;
+      return 'code' in cause && (cause.code === 'ENOENT' || cause.code === 'FileNotFound')
+        ? Effect.succeed([])
+        : Effect.fail(error);
+    })
+  );
+
+const readSavedLog = Effect.fn('LogStorage.readSavedLog')(function* (
+  fs: FsService['Service'],
+  entry: { readonly uri: URI; readonly type: FileType }
+) {
+  const name = Utils.basename(entry.uri);
+  if (entry.type & FileType.File && name.endsWith('.log')) {
+    return { uri: entry.uri, apexLogId: getApexLogId(name.slice(0, -4)) } satisfies SavedLog;
+  }
+  const run = entry.type & FileType.Directory && ANONYMOUS_RUN_NAME.exec(name);
+  if (!run) return undefined;
+
+  const runFiles = yield* readLogDirectory(fs, entry.uri);
+  const log = runFiles.find(file => file.type & FileType.File && Utils.basename(file.uri) === 'debug.log');
+  return (
+    log &&
+    ({
+      uri: log.uri,
+      apexLogId: getApexLogId(run[4]),
+      startTime: `${run[1]}:${run[2]}:${run[3]}Z`,
+      anonymousApex: true
+    } satisfies SavedLog)
+  );
+});
+
+export const listSavedLogs = Effect.fn('LogStorage.listSavedLogs')(function* () {
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const fs = yield* api.v2.services.FsService;
+  const directory = yield* getLogsDirUri();
+  const entries = yield* readLogDirectory(fs, directory);
+  return yield* Effect.forEach(entries, entry => readSavedLog(fs, entry), { concurrency: 8 }).pipe(
+    Effect.map(Arr.filter(isNotUndefined))
+  );
 });
 
 /** Log IDs already saved in execute-anonymous folders. Used by poller to avoid duplicates. */
@@ -48,11 +106,13 @@ export const getExecAnonLogIds = Effect.fn('LogStorage.getExecAnonLogIds')(funct
   return new Set(idResults.filter(isNotUndefined));
 });
 
+export const getDownloadedLogUri = (logId: string) =>
+  getLogsDirUri().pipe(Effect.map(directory => Utils.joinPath(directory, `${logId}.log`)));
+
 /** Write log body to {logId}.log, return the file URI. */
 export const saveLog = Effect.fn('LogStorage.saveLog')(function* (logId: string, body: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const dirUri = yield* getLogsDirUri();
-  const fileUri = Utils.joinPath(dirUri, `${logId}.log`);
+  const fileUri = yield* getDownloadedLogUri(logId);
   yield* api.v2.services.FsService.use(service => service.writeFile(fileUri, body));
   return fileUri;
 });
@@ -60,8 +120,10 @@ export const saveLog = Effect.fn('LogStorage.saveLog')(function* (logId: string,
 /** Save log to disk and open in editor. */
 export const saveAndOpenLog = Effect.fn('LogStorage.saveAndOpenLog')(function* (logId: string, body: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fileUri = yield* saveLog(logId, body);
-  yield* api.v2.services.FsService.use(service => service.showTextDocument(fileUri));
+  const fs = yield* api.v2.services.FsService;
+  const fileUri = yield* getDownloadedLogUri(logId);
+  yield* fs.safeWriteFile(fileUri, body);
+  yield* fs.showTextDocument(fileUri);
 });
 
 type ResultWithExecutedAt = ExecuteAnonymousResult & { executedAt: string; logId?: string };

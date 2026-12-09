@@ -11,7 +11,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { isNlsLocalizeCall } from './astUtils';
-import { collectQueryBuilderI18nKeyRefsFromHtml, extractKey, extractMessagesObject } from './i18nUtils';
+import { extractKey, extractMessagesObject, findQueryBuilderI18nKeyRefsInHtml } from './i18nUtils';
+import { findPackageRoot } from './packageJsonUtils';
 
 const DEFAULT_DYNAMIC_KEY_PATTERNS = ['^[A-Z][a-zA-Z0-9]*$'];
 
@@ -36,19 +37,6 @@ const cachedReferencesByPackage = new Map<string, Map<string, CachedTypeScriptRe
 
 const unwrapAsExpression = (node: TSESTree.Expression): TSESTree.Expression =>
   node.type === AST_NODE_TYPES.TSAsExpression ? unwrapAsExpression(node.expression) : node;
-
-const findPackageRoot = (file: string): string | undefined => {
-  let dir = path.dirname(file);
-  const root = path.parse(file).root;
-
-  while (dir !== root) {
-    if (fs.existsSync(path.join(dir, 'package.json'))) {
-      return dir;
-    }
-    dir = path.dirname(dir);
-  }
-  return undefined;
-};
 
 const findTsFiles = (packageRoot: string): string[] => {
   const result: string[] = [];
@@ -204,7 +192,9 @@ const collectUsedKeys = (packageRoot: string, filename: string, knownKeys: Set<s
     for (const file of findSoqlBuilderUiHtmlFiles(packageRoot)) {
       try {
         const source = fs.readFileSync(file, 'utf8');
-        for (const key of collectQueryBuilderI18nKeyRefsFromHtml(source, knownKeys).keys()) usedKeys.add(key);
+        for (const { key } of findQueryBuilderI18nKeyRefsInHtml(source)) {
+          if (knownKeys.has(key)) usedKeys.add(key);
+        }
       } catch {
         // Skip unreadable files.
       }

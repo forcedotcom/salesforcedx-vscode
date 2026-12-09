@@ -6,7 +6,8 @@
  */
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
-import { type DebugLevelItem, type TraceFlagItem } from '@salesforce/vscode-services/v2';
+import { type CreateDebugLevelPayload, type DebugLevelItem, type TraceFlagItem } from '@salesforce/vscode-services/v2';
+import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
@@ -16,6 +17,7 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { nls } from '../../messages';
 import { messages } from '../../messages/i18n';
+import { findActiveUserTrace, sameTraceTarget } from '../../traceFlags/currentUserTrace';
 import { isTraceFlagActive } from '../../traceFlags/traceFlagActive';
 import {
   LOG_LEVELS,
@@ -33,6 +35,21 @@ import { type SuccessOnlyCommandKey } from '../../utils/notificationMode';
 
 const noOrgWarning = () => Effect.promise(() => vscode.window.showWarningMessage(nls.localize('trace_flags_no_org')));
 const EDIT_DEBUG_LEVEL_COMMAND: SuccessOnlyCommandKey = messages.edit_debug_level_text;
+const developerConsoleLevel: CreateDebugLevelPayload = {
+  DeveloperName: 'SFDC_DevConsole',
+  MasterLabel: 'SFDC_DevConsole',
+  ApexCode: 'FINEST',
+  ApexProfiling: 'INFO',
+  Callout: 'INFO',
+  DataAccess: 'INFO',
+  Database: 'INFO',
+  Nba: 'INFO',
+  System: 'DEBUG',
+  Validation: 'INFO',
+  Visualforce: 'FINER',
+  Wave: 'INFO',
+  Workflow: 'INFO'
+};
 
 /** Resolves { api, orgId, userId? }. Shows warning and returns None when org (or userId if required) is missing. */
 const requireOrgContext = Effect.fn('ApexLog.requireOrgContext')(function* (opts?: { requireUserId?: boolean }) {
@@ -55,7 +72,7 @@ export const openTraceFlagsCommand = Effect.fn('ApexLog.Command.openTraceFlags')
   yield* api.v2.services.FsService.use(service => service.showTextDocument(uri));
 });
 
-/** Pick a debug level id, or undefined when the org has none (proceed with org default). Fails with UserCancellationError on dismiss. */
+/** Pick an existing level, or let the trace service choose when the org has none. */
 const pickDebugLevelIdOrDefault = Effect.fn('ApexLog.pickDebugLevelIdOrDefault')(function* (
   debugLevels: readonly DebugLevelItem[]
 ) {
@@ -71,10 +88,80 @@ export const createTraceFlagForCurrentUserCommand = Effect.fn('ApexLog.Command.c
     const traceFlagService = yield* api.v2.services.TraceFlagService;
     const debugLevelId = yield* traceFlagService.getDebugLevels().pipe(Effect.flatMap(pickDebugLevelIdOrDefault));
     const minutes = yield* readDefaultDurationMinutes();
+    const targetOrg = yield* api.v2.services.TargetOrgRef;
+    if (!sameTraceTarget({ orgId, userId }, yield* SubscriptionRef.get(targetOrg))) return;
     yield* traceFlagService.ensureTraceFlag(userId!, Duration.minutes(minutes), 'DEVELOPER_LOG', debugLevelId);
     yield* refreshTraceFlagsView(orgId);
   }
 );
+
+export const startCurrentUserTraceCommand = Effect.fn('ApexLog.Command.startCurrentUserTrace')(function* () {
+  const ctx = yield* requireOrgContext({ requireUserId: true });
+  if (Option.isNone(ctx)) return;
+  const { api, orgId, userId } = ctx.value;
+  const traceFlagService = yield* api.v2.services.TraceFlagService;
+  const readActive = () =>
+    traceFlagService.getTraceFlags().pipe(Effect.flatMap(flags => findActiveUserTrace(flags, userId!)));
+  if (yield* readActive()) return;
+
+  const targetOrg = yield* api.v2.services.TargetOrgRef;
+  const isSameTarget = SubscriptionRef.get(targetOrg).pipe(
+    Effect.map(target => sameTraceTarget({ orgId, userId }, target))
+  );
+  const findDeveloperConsoleLevelId = () =>
+    traceFlagService
+      .getDebugLevels()
+      .pipe(
+        Effect.map(
+          levels =>
+            levels.find(
+              level => level.developerName.toLowerCase() === developerConsoleLevel.DeveloperName.toLowerCase()
+            )?.id
+        )
+      );
+  const existingLevelId = yield* findDeveloperConsoleLevelId();
+  if (!(yield* isSameTarget)) return;
+  const levelId =
+    existingLevelId ??
+    (yield* traceFlagService.createDebugLevel(developerConsoleLevel).pipe(
+      Effect.catchTag('DebugLevelCreateError', error =>
+        Effect.gen(function* () {
+          if (!(yield* isSameTarget)) return yield* error;
+          // Another window may have created the profile after the lookup.
+          const foundId = yield* findDeveloperConsoleLevelId().pipe(Effect.orElseSucceed(() => undefined));
+          if (!foundId) return yield* error;
+          return foundId;
+        })
+      )
+    ));
+  const minutes = yield* readDefaultDurationMinutes();
+  if ((yield* readActive()) || !(yield* isSameTarget)) return;
+  yield* traceFlagService.createTraceFlag(userId!, levelId, Duration.minutes(minutes));
+  yield* refreshTraceFlagsView(orgId);
+});
+
+export const extendCurrentUserTraceCommand = Effect.fn('ApexLog.Command.extendCurrentUserTrace')(function* (
+  traceFlagId: string
+) {
+  const ctx = yield* requireOrgContext({ requireUserId: true });
+  if (Option.isNone(ctx)) return;
+  const { api, orgId, userId } = ctx.value;
+  const traceFlagService = yield* api.v2.services.TraceFlagService;
+  const flag = yield* traceFlagService
+    .getTraceFlags()
+    .pipe(Effect.flatMap(flags => findActiveUserTrace(flags, userId!)));
+  if (flag?.id !== traceFlagId) return;
+  const minutes = yield* readDefaultDurationMinutes();
+  const targetOrg = yield* api.v2.services.TargetOrgRef;
+  if (!sameTraceTarget({ orgId, userId }, yield* SubscriptionRef.get(targetOrg))) return;
+  yield* traceFlagService.updateTraceFlag(flag.id, {
+    expirationDate: DateTime.makeUnsafe(flag.expirationDate).pipe(
+      DateTime.addDuration(Duration.minutes(minutes)),
+      DateTime.toDateUtc
+    )
+  });
+  yield* refreshTraceFlagsView(orgId);
+});
 
 /** Delete trace flag for current user, refresh virtual doc. */
 export const deleteTraceFlagForCurrentUserCommand = Effect.fn('ApexLog.Command.deleteTraceFlagForCurrentUser')(
@@ -295,13 +382,24 @@ export const deleteTraceFlagForIdCommand = Effect.fn('ApexLog.Command.deleteTrac
 });
 
 /** Change trace flag debug level via QuickPick, refresh virtual doc. */
-export const changeDebugLevelCommand = Effect.fn('ApexLog.Command.changeDebugLevel')(function* (traceFlagId: string) {
+export const changeDebugLevelCommand = Effect.fn('ApexLog.Command.changeDebugLevel')(function* (
+  traceFlagId: string,
+  options?: { readonly currentUserOnly: boolean }
+) {
   if (!traceFlagId) return;
-  const ctx = yield* requireOrgContext();
+  const ctx = yield* requireOrgContext({ requireUserId: options?.currentUserOnly });
   if (Option.isNone(ctx)) return;
-  const { api, orgId } = ctx.value;
+  const { api, orgId, userId } = ctx.value;
   const traceFlagService = yield* api.v2.services.TraceFlagService;
   const debugLevelId = yield* traceFlagService.getDebugLevels().pipe(Effect.flatMap(pickDebugLevel));
+  if (options?.currentUserOnly) {
+    const flag = yield* traceFlagService
+      .getTraceFlags()
+      .pipe(Effect.flatMap(flags => findActiveUserTrace(flags, userId!)));
+    if (flag?.id !== traceFlagId || flag.debugLevelId === debugLevelId) return;
+  }
+  const targetOrg = yield* api.v2.services.TargetOrgRef;
+  if (!sameTraceTarget({ orgId, userId }, yield* SubscriptionRef.get(targetOrg))) return;
   yield* traceFlagService.changeTraceFlagDebugLevel(traceFlagId, debugLevelId);
   yield* refreshTraceFlagsView(orgId);
 });
