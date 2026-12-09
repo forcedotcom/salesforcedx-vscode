@@ -26,6 +26,11 @@ false_positive:
     justification: >
       salesforcecli/github-workflows is owned by Salesforce, not a third-party repository.
       This finding incorrectly classifies its first-party action as a third-party dependency.
+  - id: .github/workflows/auraE2E.yml:9a87b58ab0aa659749431bc711572ff36caca49cfc2b211b43332a421aa16efd
+    justification: >-
+      GitHub Actions resolves $/.github/actions/playwright-e2e from the workflow's own
+      repository at the exact commit running the workflow. This is a same-repository,
+      commit-bound reference, and GitHub's self-repository syntax prohibits an @ref suffix.
 not_exploitable:
   - id: .github/workflows/publishVSCode.yml:a707e0df59dea45aaa0f92a2c73207e93aab8c9204a8ac5054c5f0d89a6b96fc
     justification: >
