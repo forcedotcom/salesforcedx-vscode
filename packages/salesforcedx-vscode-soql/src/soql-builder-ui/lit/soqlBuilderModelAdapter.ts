@@ -8,6 +8,7 @@
 import type {
   SoqlBuilderQuery,
   SoqlLiteral,
+  SoqlStructuredQuery,
   SoqlScope,
   SoqlWhereCondition,
   SoqlWhereNode
@@ -35,6 +36,7 @@ import {
   OrderByImpl,
   QueryImpl,
   SelectExprsImpl,
+  SubquerySelectionImpl,
   SoqlScopes,
   serializeScopeFormattedQuery,
   SoqlModelUtils,
@@ -153,6 +155,89 @@ const fieldsFromSelect = (select: Query['select']): readonly string[] | undefine
       )
     : undefined;
 
+const structuredQueryFromModel = (query: Query, address: ScopeAddress = []): SoqlStructuredQuery => ({
+  address: address.map(segment => ({ ...segment })),
+  fields:
+    query.select instanceof SelectExprsImpl
+      ? query.select.selectExpressions.flatMap<SoqlStructuredQuery['fields'][number]>((expression, index) => {
+          if (expression instanceof FieldSelectionImpl && expression.field instanceof FieldRefImpl)
+            return [
+              {
+                address: [...address, { clause: 'select' }, { selectItem: index }],
+                kind: 'field' as const,
+                name: expression.field.fieldName
+              }
+            ];
+          if (expression instanceof SubquerySelectionImpl)
+            return [
+              {
+                kind: 'subquery' as const,
+                query: structuredQueryFromModel(expression.query, [
+                  ...address,
+                  { clause: 'select' },
+                  { selectItem: index },
+                  { subquery: true }
+                ])
+              }
+            ];
+          return [];
+        })
+      : [],
+  ...(query.from ? { from: query.from.sobjectName } : {}),
+  ...(query.limit ? { limit: query.limit.limit } : {}),
+  orderBy: (query.orderBy?.orderByExpressions ?? []).flatMap(expression =>
+    expression.field instanceof FieldRefImpl
+      ? [
+          {
+            field: expression.field.fieldName,
+            ...(expression.order ? { order: expression.order } : {}),
+            ...(expression.nullsOrder ? { nulls: expression.nullsOrder } : {})
+          }
+        ]
+      : []
+  ),
+  ...(query.where?.condition ? { where: true as const } : {})
+});
+
+const orderByToModel = (orderBy: readonly SoqlBuilderQuery['orderBy'][number][]) =>
+  orderBy.map(
+    item =>
+      new OrderByExpressionImpl(
+        new FieldRefImpl(item.field),
+        item.order === 'ASC' ? Order.Ascending : item.order === 'DESC' ? Order.Descending : undefined,
+        item.nulls === 'NULLS FIRST' ? NullsOrder.First : item.nulls === 'NULLS LAST' ? NullsOrder.Last : undefined
+      )
+  );
+
+export const replaceScopedOrderBy = (
+  statement: string,
+  queryAddress: ScopeAddress,
+  orderBy: readonly SoqlBuilderQuery['orderBy'][number][]
+): SoqlBuilderQuery | undefined => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  const resolution = SoqlScopes.resolve(model, queryAddress);
+  if (!resolution || resolution.target !== resolution.query) return undefined;
+  const expressions = orderByToModel(orderBy);
+  const updated = SoqlScopes.replaceQuery(
+    model,
+    queryAddress,
+    new QueryImpl(
+      resolution.query.select,
+      resolution.query.from,
+      resolution.query.where,
+      resolution.query.with,
+      resolution.query.groupBy,
+      expressions.length > 0 ? new OrderByImpl(expressions) : undefined,
+      resolution.query.limit,
+      resolution.query.offset,
+      resolution.query.bind,
+      resolution.query.recordTrackingType,
+      resolution.query.update
+    )
+  );
+  return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
+};
+
 const editableScopeFromModel = (model: Query, focusedAddress: ScopeAddress | undefined) => {
   if (!focusedAddress) return undefined;
   const container = SoqlScopes.editableContainer(model, focusedAddress);
@@ -268,6 +353,7 @@ export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeA
           ]
         : []
     ),
+    structured: structuredQueryFromModel(model),
     originalSoqlStatement: statement,
     parseErrors: (model.errors ?? []).filter(error => !error.isSecondaryRecovery).map(error => ({ ...error })),
     scopeNavigation: {

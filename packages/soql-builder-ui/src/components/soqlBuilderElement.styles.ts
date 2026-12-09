@@ -61,6 +61,121 @@ export const soqlBuilderElementStyles = css`
     cursor: text;
   }
 
+  soql-structured-query {
+    display: block;
+    font-family: var(--vscode-editor-font-family, monospace);
+  }
+
+  soql-structured-query .structured-query,
+  soql-structured-query .structured-query-node,
+  soql-structured-query .structured-query-children {
+    display: grid;
+    gap: 4px;
+    justify-items: start;
+  }
+
+  soql-structured-query .structured-query-children {
+    padding-inline-start: 1.5rem;
+  }
+
+  soql-structured-query .structured-query-line {
+    align-items: baseline;
+    display: inline-flex;
+    gap: 0.5ch;
+    min-height: 1.35em;
+  }
+
+  soql-structured-query button.structured-query-line {
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+  }
+
+  soql-structured-query button.structured-query-line[aria-current='true'] {
+    background: var(--vscode-list-activeSelectionBackground, rgba(55, 148, 255, 0.2));
+  }
+
+  soql-structured-query button.structured-query-line:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder, #007fd4);
+    outline-offset: 2px;
+  }
+
+  soql-structured-query .structured-query-keyword {
+    font-weight: 700;
+  }
+
+  soql-structured-query .structured-query-bracket {
+    font-weight: 700;
+    opacity: 0.58;
+  }
+
+  soql-structured-query .scope-blue {
+    color: var(--vscode-charts-blue, #3794ff);
+  }
+  soql-structured-query .scope-green {
+    color: var(--vscode-charts-green, #89d185);
+  }
+  soql-structured-query .scope-purple {
+    color: var(--vscode-charts-purple, #b180d7);
+  }
+  soql-structured-query .scope-yellow {
+    color: var(--vscode-charts-yellow, #cca700);
+  }
+
+  soql-structured-query .structured-query-line > :not(.structured-query-bracket) {
+    color: var(--vscode-editor-foreground, inherit);
+  }
+
+  soql-structured-query .structured-query-order-controls {
+    align-items: center;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    max-width: 100%;
+  }
+
+  soql-structured-query .structured-query-shadow-action {
+    opacity: 0.58;
+  }
+
+  soql-structured-query .structured-query-shadow-clause {
+    align-items: center;
+    display: inline-flex;
+    gap: 6px;
+    opacity: 0.58;
+  }
+
+  soql-structured-query .structured-query-action {
+    position: relative;
+  }
+
+  soql-structured-query .structured-query-action:hover::after,
+  soql-structured-query .structured-query-action:focus-visible::after {
+    background: var(--vscode-editorHoverWidget-background, #252526);
+    border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+    border-radius: 3px;
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+    color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+    content: attr(data-tooltip);
+    font-family: var(--vscode-font-family, sans-serif);
+    font-size: var(--vscode-font-size, 13px);
+    left: 0;
+    padding: 4px 6px;
+    pointer-events: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    white-space: nowrap;
+    z-index: 3;
+  }
+
+  soql-structured-query .structured-query-order-controls soql-search-select {
+    flex: 0 1 16rem;
+    min-width: 8rem;
+    width: 16rem;
+  }
+
   .scope-navigator pre:focus-visible {
     outline: 1px solid var(--vscode-focusBorder, #007fd4);
     outline-offset: 2px;

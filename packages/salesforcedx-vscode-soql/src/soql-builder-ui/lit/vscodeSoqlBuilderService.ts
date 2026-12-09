@@ -45,6 +45,7 @@ import {
   replaceScopedFrom,
   replaceScopedFields,
   replaceScopedLimit,
+  replaceScopedOrderBy,
   replaceScopedWhere,
   replaceScopedWhereCondition,
   removeScopedWhereCondition,
@@ -605,19 +606,55 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         )
       ),
       OrderByUpserted: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByUpserted')(action =>
-        modifyQuery(({ query }) => {
+        SubscriptionRef.get(state).pipe(Effect.flatMap(current => {
+          if (action.scopeAddress && current.query.originalSoqlStatement) {
+            const scoped = replaceScopedOrderBy(
+              current.query.originalSoqlStatement,
+              action.scopeAddress,
+              [...(action.scopeOrderBy ?? []), action.orderBy]
+            );
+            if (scoped) return publishScopedQuery(current, scoped);
+          }
+          return modifyQuery(({ query }) => {
           const existingIndex = query.orderBy.findIndex(item => item.field === action.orderBy.field);
           const orderBy =
             existingIndex < 0
               ? [...query.orderBy, action.orderBy]
               : query.orderBy.map((item, index) => (index === existingIndex ? action.orderBy : item));
-          return { ...query, orderBy };
-        })
+          return { ...query, orderBy, structured: { ...query.structured, orderBy } };
+          });
+        }))
       ),
       OrderByRemoved: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByRemoved')(action =>
-        modifyQuery(({ query }) => ({
-          ...query,
-          orderBy: query.orderBy.filter(orderBy => orderBy.field !== action.fieldName)
+        SubscriptionRef.get(state).pipe(Effect.flatMap(current => {
+          if (action.scopeAddress && current.query.originalSoqlStatement) {
+            const scoped = replaceScopedOrderBy(
+              current.query.originalSoqlStatement,
+              action.scopeAddress,
+              (action.scopeOrderBy ?? []).filter(orderBy => orderBy.field !== action.fieldName)
+            );
+            if (scoped) return publishScopedQuery(current, scoped);
+          }
+          return modifyQuery(({ query }) => {
+            const orderBy = query.orderBy.filter(expression => expression.field !== action.fieldName);
+            return { ...query, orderBy, structured: { ...query.structured, orderBy } };
+          });
+        }))
+      ),
+      OrderByReplaced: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByReplaced')(action =>
+        SubscriptionRef.get(state).pipe(Effect.flatMap(current => {
+          if (action.scopeAddress && current.query.originalSoqlStatement) {
+            const scoped = replaceScopedOrderBy(
+              current.query.originalSoqlStatement,
+              action.scopeAddress,
+              (action.scopeOrderBy ?? []).map(item => (item.field === action.previousFieldName ? action.orderBy : item))
+            );
+            if (scoped) return publishScopedQuery(current, scoped);
+          }
+          return modifyQuery(({ query }) => {
+            const orderBy = query.orderBy.map(item => (item.field === action.previousFieldName ? action.orderBy : item));
+            return { ...query, orderBy, structured: { ...query.structured, orderBy } };
+          });
         }))
       ),
       OrderByMoved: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByMoved')(action =>
@@ -657,10 +694,10 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       SetDefaultOrgRequested: Effect.fn('VscodeSoqlBuilderService.dispatchSetDefaultOrgRequested')(() =>
         trySendMessage(() => messageService.sendMessage({ type: MessageType.SET_DEFAULT_ORG }))
       ),
-      RunQueryRequested: Effect.fn('VscodeSoqlBuilderService.dispatchRunQueryRequested')(function* () {
+      RunQueryRequested: Effect.fn('VscodeSoqlBuilderService.dispatchRunQueryRequested')(function* (action) {
         if ((yield* SubscriptionRef.get(state)).isQueryRunning) return;
         yield* SubscriptionRef.update(state, current => ({ ...current, isQueryRunning: true }));
-        yield* trySendMessage(() => messageService.sendMessage({ type: MessageType.RUN_SOQL_QUERY }));
+        yield* trySendMessage(() => messageService.sendMessage({ type: MessageType.RUN_SOQL_QUERY, payload: action.tooling }));
       }),
       QueryPlanRequested: Effect.fn('VscodeSoqlBuilderService.dispatchQueryPlanRequested')(function* () {
         if ((yield* SubscriptionRef.get(state)).isQueryPlanRunning) return;

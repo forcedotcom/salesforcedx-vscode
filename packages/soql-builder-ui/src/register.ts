@@ -12,6 +12,7 @@ import { SoqlLimitElement } from './components/soqlLimitElement.js';
 import { SoqlOrderByElement } from './components/soqlOrderByElement.js';
 import { SoqlSearchMultiSelectElement } from './components/soqlSearchMultiSelectElement.js';
 import { SoqlSearchSelectElement } from './components/soqlSearchSelectElement.js';
+import { SoqlStructuredQueryElement } from './components/soqlStructuredQueryElement.js';
 import { SoqlWhereElement } from './components/soqlWhereElement.js';
 
 export const registerSoqlBuilderElements = (): void => {
@@ -35,6 +36,8 @@ export const registerSoqlBuilderElements = (): void => {
   if (!customElements.get('soql-builder-where')) {
     customElements.define('soql-builder-where', SoqlWhereElement);
   }
+  if (!customElements.get('soql-structured-query'))
+    customElements.define('soql-structured-query', SoqlStructuredQueryElement);
   if (!customElements.get('soql-builder-app')) {
     customElements.define('soql-builder-app', SoqlBuilderElement);
   }

@@ -77,6 +77,7 @@ app.labels = {
   unsupportedQueryEditInfo: messages.label_unsupported_query_edit_info,
   unsupportedQueryRunInfo: messages.label_unsupported_query_run_info,
   unsupportedQueryTitle: messages.label_unsupported_query_title,
+  useToolingApi: messages.label_use_tooling_api,
   value: messages.label_value
 };
 app.lifecycle = new SoqlBuilderApplication(app, serviceLayer);
