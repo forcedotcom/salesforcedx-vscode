@@ -17,8 +17,7 @@ import {
   openFileFromExplorerTree,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady,
@@ -72,9 +71,7 @@ test('Aura LSP: go to definition', async ({ page }, testInfo) => {
     await waitForAuraLspReady(page);
   });
 
-  const videoName = getVideoName(testInfo, 'go-to-definition');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'go-to-definition', async () => {
     const positionItem = page.locator(WORKBENCH).getByRole('button', { name: /Ln \d+, Col \d+/ });
 
     await test.step('position cursor on the simpleNewContact reference (L8)', async () => {
@@ -111,7 +108,5 @@ test('Aura LSP: go to definition', async ({ page }, testInfo) => {
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

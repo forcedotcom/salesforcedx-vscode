@@ -40,7 +40,8 @@ import {
   upsertSettings,
   validateNoCriticalErrors,
   waitForOutputChannelText,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { waitForDeployProgressNotificationToAppear } from '../pages/notifications';
@@ -51,7 +52,6 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses, cleanupContainerFiles } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Escape regex special characters in a string for use in RegExp */
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -178,7 +178,7 @@ test('Deploy Manifest: deploys via all entry points', async ({ page }, testInfo)
     await manifestEditor.waitFor({ state: 'visible', timeout: 15_000 });
   });
 
-  await recordMetadataFlow(page, testInfo, 'deploy-manifest', async () => {
+  await recordTestSteps(page, testInfo, 'deploy-manifest', async () => {
     await test.step('1. Editor context menu', async () => {
       // Edit apex class to create local change
       await editApexClass('Editor context menu manifest test');

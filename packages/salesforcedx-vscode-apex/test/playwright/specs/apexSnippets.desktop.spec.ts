@@ -16,8 +16,7 @@ import {
   saveFile,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForExtensionsActivated,
   waitForQuickInputFirstOption,
@@ -89,9 +88,7 @@ test('Apex snippets: Insert Snippet applies System Debug in .cls', async ({ page
     await goToLineCol(page, 7, 1);
   });
 
-  const videoName = getVideoName(testInfo, 'insert-snippet');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'insert-snippet', async () => {
     await test.step('insert System Debug snippet', async () => {
       // preserveSelection: true skips openCommandPalette's workbench focus-click. The seeded file is
       // only 9 lines in a tall editor pane, so that click lands in the empty area below the last line
@@ -122,7 +119,5 @@ test('Apex snippets: Insert Snippet applies System Debug in .cls', async ({ page
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

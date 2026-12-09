@@ -33,7 +33,8 @@ import {
   waitForOutputChannelText,
   clickModalDialogButton,
   ensureSecondarySideBarHidden,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { waitForDeployProgressNotificationToAppear } from '../pages/notifications';
@@ -42,7 +43,6 @@ import { messages } from '../../../src/messages/i18n';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 test.setTimeout(DEPLOY_TIMEOUT);
 
@@ -127,7 +127,7 @@ test('Delete Source: deletes file from project and org via command palette', asy
     await statusBarPage.waitForCounts({ local: baselineLocal }, 60_000);
   });
 
-  await recordMetadataFlow(page, testInfo, 'delete-source', async () => {
+  await recordTestSteps(page, testInfo, 'delete-source', async () => {
     await test.step('delete source file from project and org', async () => {
       // File should already be open from createApexClass step
 

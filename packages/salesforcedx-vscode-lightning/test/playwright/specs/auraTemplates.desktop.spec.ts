@@ -17,8 +17,7 @@ import {
   closeWelcomeTabs,
   executeCommandWithCommandPalette,
   validateNoCriticalErrors,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   QUICK_INPUT_WIDGET,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
@@ -47,9 +46,7 @@ test.describe('Aura Templates', () => {
 
   const createAuraTemplate = async (page: Page, command: string, name: string, expectedFiles: string[]) => {
     const testInfo = test.info();
-    const videoName = getVideoName(testInfo, 'create-template');
-    const stopRecording = await startVideoRecording(page, testInfo, videoName);
-    try {
+    await recordTestSteps(page, testInfo, 'create-template', async () => {
       await test.step(`Create Aura ${name}`, async () => {
         await verifyCommandExists(page, command, 30_000);
         await executeCommandWithCommandPalette(page, command);
@@ -69,9 +66,7 @@ test.describe('Aura Templates', () => {
           await expect(explorerFile).toBeVisible();
         }
       });
-    } finally {
-      await stopRecording();
-    }
+    });
   };
 
   test('Create Aura App', async ({ page }) => {

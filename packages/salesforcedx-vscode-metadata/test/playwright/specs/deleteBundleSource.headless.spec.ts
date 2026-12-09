@@ -44,13 +44,13 @@ import {
   QUICK_INPUT_LIST_ROW,
   EDITOR_WITH_URI,
   waitForQuickInputFirstOption,
-  waitForExtensionsActivated
+  waitForExtensionsActivated,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { waitForDeployProgressNotificationToAppear } from '../pages/notifications';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
 import { messages } from '../../../src/messages/i18n';
 import { DEPLOY_TIMEOUT } from '../../constants';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Contributed by salesforcedx-vscode-lwc (loaded as an extra extension in the non-tracking desktop fixture). */
 const CREATE_LWC_COMMAND = 'SFDX: Create Lightning Web Component';
@@ -128,7 +128,7 @@ const createLwcBundle = async (page: Page, camelName: string): Promise<void> => 
       await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
     });
 
-    await recordMetadataFlow(page, testInfo, 'delete-lwc-bundle', async () => {
+    await recordTestSteps(page, testInfo, 'delete-lwc-bundle', async () => {
       await test.step('delete from one bundle file, expect whole bundle removed', async () => {
         // The .js editor is open (launched-from file). Run delete from it.
         await ensureOutputPanelOpen(page);

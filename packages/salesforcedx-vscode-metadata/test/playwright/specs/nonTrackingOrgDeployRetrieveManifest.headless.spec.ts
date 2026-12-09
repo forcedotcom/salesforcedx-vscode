@@ -45,14 +45,14 @@ import {
   NON_TRACKING_ORG_ALIAS,
   resetContainerWorkbench,
   switchDefaultOrgViaPicker,
-  verifyCommandExists
+  verifyCommandExists,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { messages } from '../../../src/messages/i18n';
 import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT, RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedNonTrackingTest as test } from '../fixtures';
 import { cleanupContainerFiles } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Resolve an org's username from the host CLI (the label the in-container picker shows for an unaliased org). */
 const resolveOrgUsername = async (alias: string): Promise<string> => {
@@ -126,7 +126,7 @@ if (isContainer) {
         });
       }
 
-      await recordMetadataFlow(page, testInfo, 'deploy-retrieve-manifest', async () => {
+      await recordTestSteps(page, testInfo, 'deploy-retrieve-manifest', async () => {
         await test.step('create source file', async () => {
           await createApexClass(page, className);
         });

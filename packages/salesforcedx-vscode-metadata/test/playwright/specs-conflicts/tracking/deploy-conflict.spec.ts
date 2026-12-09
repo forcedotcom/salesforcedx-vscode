@@ -11,7 +11,8 @@ import {
   deployCurrentSourceToOrg,
   openFileByName,
   editOpenFile,
-  executeCommandWithCommandPalette
+  executeCommandWithCommandPalette,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { expect } from '@playwright/test';
 import { waitForDeployProgressNotificationToAppear } from '../../pages/notifications';
@@ -19,7 +20,6 @@ import { DEPLOY_TIMEOUT } from '../../../constants';
 import { ConflictModalPage } from '../pages/conflictModalPage';
 import { ConflictTreePage } from '../pages/conflictTreePage';
 import { DiffEditorPage } from '../pages/diffEditorPage';
-import { recordMetadataFlow } from '../../utils/recordMetadataFlow';
 
 test.describe('Deploy Conflict Detection (Source Tracking)', () => {
   test('detects conflict, views diff, then overrides and deploys', async ({
@@ -47,7 +47,7 @@ test.describe('Deploy Conflict Detection (Source Tracking)', () => {
       await editOpenFile(page, 'local v2 modification');
     });
 
-    await recordMetadataFlow(page, testInfo, 'resolve-deploy-conflict', async () => {
+    await recordTestSteps(page, testInfo, 'resolve-deploy-conflict', async () => {
       await test.step('4-5. Wait for status bar to detect conflict', async () => {
         await statusBarPage.waitForCounts({ conflicts: 1 }, 60_000);
         expect(

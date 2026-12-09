@@ -36,7 +36,8 @@ import {
   clearOutputChannel,
   waitForOutputChannelText,
   ensureSecondarySideBarHidden,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
@@ -44,7 +45,6 @@ import { DEPLOY_TIMEOUT, RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -120,7 +120,7 @@ test('Retrieve Source Path: retrieves file via explorer context menu', async ({ 
     await statusBarPage.waitForCounts({ local: initialLocalCount + 1 }, 60_000);
   });
 
-  await recordMetadataFlow(page, testInfo, 'retrieve-source', async () => {
+  await recordTestSteps(page, testInfo, 'retrieve-source', async () => {
     await test.step('retrieve file via explorer context menu', async () => {
       await clearMetadataOutput();
 

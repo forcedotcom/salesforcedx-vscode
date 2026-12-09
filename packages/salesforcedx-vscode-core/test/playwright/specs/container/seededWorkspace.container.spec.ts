@@ -12,8 +12,7 @@ import {
   openFileFromExplorerTree,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
 import { expect } from '@playwright/test';
@@ -38,16 +37,12 @@ test('Seeded workspace (Code Builder): opens fixture Apex class from the Explore
     await clearAllNotifications(page);
   });
 
-  const videoName = getVideoName(testInfo, 'open-class');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'open-class', async () => {
     await test.step('open the fixture class from the Explorer', async () => {
       await openFileFromExplorerTree(page, 'PagedResult.cls', ['force-app', 'main', 'default', 'classes']);
       await expect(page.getByText('public with sharing class PagedResult').first()).toBeVisible({ timeout: 15_000 });
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

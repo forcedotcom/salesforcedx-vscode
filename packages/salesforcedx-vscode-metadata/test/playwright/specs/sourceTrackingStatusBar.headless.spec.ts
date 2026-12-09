@@ -47,7 +47,8 @@ import {
   selectOutputChannel,
   clearOutputChannel,
   waitForOutputChannelText,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
@@ -55,7 +56,6 @@ import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedDreamhouseTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Status-bar refresh may arrive via the workspace file event (fast) or the ~60s poll (fallback).
 const COUNT_REFRESH_TIMEOUT = 90_000;
@@ -102,7 +102,7 @@ test('Source Tracking Status Bar: tracks remote and local changes through full d
     }
   });
 
-  await recordMetadataFlow(page, testInfo, 'track-source-changes', async () => {
+  await recordTestSteps(page, testInfo, 'track-source-changes', async () => {
     const baseline = await test.step('verify error background iff conflicts', async () => {
       const initialCounts = await statusBarPage.getCounts();
       // The always-true invariant: the red/error background appears exactly when there are conflicts.

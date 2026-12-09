@@ -20,12 +20,12 @@ import {
   clearOutputChannel,
   waitForOutputChannelText,
   ensureSecondarySideBarHidden,
-  WORKBENCH
+  WORKBENCH,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../../package.nls.json';
 import { RETRIEVE_TIMEOUT } from '../../../constants';
-import { recordMetadataFlow } from '../../utils/recordMetadataFlow';
 
 // Whole-project retrieve consumes every outstanding remote source-tracking change. Keep this test in
 // the dedicated single-worker tracking suite so parallel metadata tests cannot mutate its scratch org.
@@ -55,7 +55,7 @@ test('Project Retrieve Start: retrieves source from org', async ({ page }, testI
     await page.locator(WORKBENCH).click();
   });
 
-  await recordMetadataFlow(page, testInfo, 'retrieve-project', async () => {
+  await recordTestSteps(page, testInfo, 'retrieve-project', async () => {
     await test.step('retrieve source from org', async () => {
       // Execute retrieve via command palette
       await executeCommandWithCommandPalette(page, packageNls.project_retrieve_start_default_org_text);

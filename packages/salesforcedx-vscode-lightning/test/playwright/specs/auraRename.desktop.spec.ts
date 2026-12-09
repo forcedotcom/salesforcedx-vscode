@@ -20,8 +20,7 @@ import {
   executeEditorContextMenuCommand,
   executeExplorerContextMenuCommand,
   validateNoCriticalErrors,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   QUICK_INPUT_WIDGET,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
@@ -63,9 +62,7 @@ test.describe('Aura Rename', () => {
       await page.locator(EDITOR_WITH_URI).first().waitFor({ state: 'visible', timeout: 15_000 });
     });
 
-    const videoName = getVideoName(testInfo, 'rename-bundle');
-    const stopRecording = await startVideoRecording(page, testInfo, videoName);
-    try {
+    await recordTestSteps(page, testInfo, 'rename-bundle', async () => {
       await test.step('rename via explorer context menu', async () => {
         await executeExplorerContextMenuCommand(
           page,
@@ -117,8 +114,6 @@ test.describe('Aura Rename', () => {
       });
 
       await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-    } finally {
-      await stopRecording();
-    }
+    });
   });
 });

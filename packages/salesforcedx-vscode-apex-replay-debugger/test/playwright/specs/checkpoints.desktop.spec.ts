@@ -25,8 +25,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   stopDebugSession,
   validateNoCriticalErrors,
   waitForOutputChannelText,
@@ -107,9 +106,7 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
     await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
   });
 
-  const videoName = getVideoName(testInfo, 'checkpoint-replay');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'checkpoint-replay', async () => {
     await test.step('toggle a checkpoint at the `return newAcct;` line', async () => {
       // Click directly on the `return newAcct;` line text — `sfToggleCheckpointCommand` reads
       // `vscode.window.activeTextEditor.selection.start.line`, so the caret must sit on a valid
@@ -220,7 +217,5 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

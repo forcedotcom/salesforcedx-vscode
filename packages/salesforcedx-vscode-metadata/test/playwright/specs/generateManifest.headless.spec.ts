@@ -32,14 +32,14 @@ import {
   upsertScratchOrgAuthFieldsToSettings,
   validateNoCriticalErrors,
   verifyCommandExists,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
 import { messages } from '../../../src/messages/i18n';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerFiles } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: the throwaway class's files and the generated manifests, removed after the test (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup. The class is
@@ -86,7 +86,7 @@ test('Generate Manifest: generates via context menu entry points', async ({ page
     await statusBarPage.waitForVisible(120_000);
   });
 
-  await recordMetadataFlow(page, testInfo, 'generate-manifest', async () => {
+  await recordTestSteps(page, testInfo, 'generate-manifest', async () => {
     await test.step('1. Editor context menu', async () => {
       // Create apex class (opens editor automatically)
       await createApexClass(page, className);

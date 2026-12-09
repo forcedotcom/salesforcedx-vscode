@@ -9,8 +9,7 @@ import {
   closeWelcomeTabs,
   createDesktopTest,
   ensureSecondarySideBarHidden,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
 } from '@salesforce/playwright-vscode-ext';
@@ -46,12 +45,6 @@ export const workspaceTelemetryTest = baseTest.extend({
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
     await waitForWorkspaceReady(page);
-    const videoName = getVideoName(testInfo, 'workspace-telemetry');
-    const stopRecording = await startVideoRecording(page, testInfo, videoName);
-    try {
-      await use(page);
-    } finally {
-      await stopRecording();
-    }
+    await recordTestSteps(page, testInfo, 'workspace-telemetry', () => use(page));
   }
 });
