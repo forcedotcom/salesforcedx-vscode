@@ -83,17 +83,18 @@ test.afterEach(({ projectTarget }) => {
         await page.keyboard.press('Enter');
       });
 
-      await test.step('select folder in simple dialog', () => selectProjectFolder(page, projectTarget));
+      await test.step('verify and confirm the project destination', () => selectProjectFolder(page, projectTarget));
 
       await test.step('verify project files on disk', async () => {
         // Poll via host node:fs: on Code Builder the extension's trailing vscode.openFolder navigates the
         // page away, but this check doesn't depend on the page.
         const projectDir = path.join(projectTarget.hostDir, PROJECT_NAME);
+        const projectFile = path.join(projectDir, 'sfdx-project.json');
 
         // Poll for sfdx-project.json (project generation may take a moment)
-        await expect(async () => {
-          await fs.access(path.join(projectDir, 'sfdx-project.json'));
-        }).toPass({ timeout: 120_000 });
+        await expect(() => fs.access(projectFile), `Expected project file at ${projectFile}`).toPass({
+          timeout: 120_000
+        });
 
         await fs.access(path.join(projectDir, 'force-app'));
       });

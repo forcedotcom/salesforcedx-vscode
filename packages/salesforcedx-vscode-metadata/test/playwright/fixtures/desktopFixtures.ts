@@ -64,7 +64,7 @@ export const emptyWorkspaceDesktopTest = createDesktopTest({
 /** emptyWorkspaceDesktopTest plus a `projectTarget` beside the throwaway temp workspace. */
 export const projectTargetDesktopTest = emptyWorkspaceDesktopTest.extend<{ projectTarget: ProjectTarget }>({
   projectTarget: async ({ workspaceDir }, use) => {
-    const targetDir = path.dirname(workspaceDir);
+    const targetDir = await fs.mkdtemp(path.join(path.dirname(workspaceDir), 'vscode-e2e-project-target-'));
     await use({ dialogDir: targetDir, dialogSep: path.sep, hostDir: targetDir, removeProject: () => {} });
   }
 });
