@@ -170,6 +170,18 @@ export const soqlBuilderElementStyles = css`
     gap: 6px;
   }
 
+  soql-structured-query .structured-query-where-group {
+    align-items: flex-start;
+    border-block-start: 1px solid
+      var(--vscode-editorWidget-border, var(--vscode-input-border, rgba(128, 128, 128, 0.45)));
+    margin-block-start: 0.5rem;
+    padding-block-start: 0.5rem;
+  }
+
+  soql-structured-query .structured-query-where {
+    padding-block-start: 0.35rem;
+  }
+
   soql-structured-query .structured-query-where-expression {
     display: contents;
   }
@@ -177,6 +189,7 @@ export const soqlBuilderElementStyles = css`
   soql-structured-query .structured-query-where-leaf {
     align-items: center;
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 4px;
   }
 
@@ -193,6 +206,10 @@ export const soqlBuilderElementStyles = css`
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+
+  soql-structured-query .structured-query-where-rows .structured-query-where-add-row {
+    padding-inline-start: 0;
   }
 
   soql-structured-query .structured-query-where-row-number {
@@ -248,6 +265,21 @@ export const soqlBuilderElementStyles = css`
   soql-structured-query .structured-query-where-leaf-editor vscode-textfield {
     flex: 0 1 12rem;
     min-width: 6rem;
+  }
+
+  soql-structured-query .structured-query-where-leaf-editor vscode-textfield[data-date-value='datetime'] {
+    flex: 0 0 15rem;
+    min-width: 15rem;
+  }
+
+  soql-structured-query .structured-query-where-leaf-editor vscode-single-select[aria-label='Relative date literal'] {
+    flex: 0 1 17rem;
+    min-width: 12rem;
+  }
+
+  soql-structured-query .structured-query-where-leaf-editor vscode-textfield[aria-label='Relative date amount'] {
+    flex: 0 1 7rem;
+    min-width: 5rem;
   }
 
   soql-structured-query .structured-query-where-operator,

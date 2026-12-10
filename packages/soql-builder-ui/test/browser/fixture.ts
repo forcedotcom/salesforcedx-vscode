@@ -171,6 +171,8 @@ window.soqlBuilderHarness = {
       addSubquery: 'Add Subquery',
       cancel: 'Cancel',
       confirmRemoveSubquery: 'Remove Nested Subqueries',
+      dateTimeValuePlaceholder: 'YYYY-MM-DDThh:mm:ssZ',
+      dateValuePlaceholder: 'YYYY-MM-DD',
       subqueryDepthLimit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
       and: 'AND',
       canSetDefaultOrg: true,

@@ -55,6 +55,64 @@ type WhereCompositionParse =
   | { readonly _tag: 'Valid'; readonly root: SoqlWhereNode }
   | { readonly _tag: 'Invalid'; readonly message: string };
 
+const parameterizedRelativeDatePrefixes = [
+  'LAST_N_DAYS:',
+  'NEXT_N_DAYS:',
+  'LAST_N_WEEKS:',
+  'NEXT_N_WEEKS:',
+  'LAST_N_MONTHS:',
+  'NEXT_N_MONTHS:',
+  'LAST_N_QUARTERS:',
+  'NEXT_N_QUARTERS:',
+  'LAST_N_YEARS:',
+  'NEXT_N_YEARS:',
+  'LAST_N_FISCAL_QUARTERS:',
+  'LAST_N_FISCAL_YEARS:',
+  'NEXT_N_FISCAL_QUARTERS:',
+  'NEXT_N_FISCAL_YEARS:'
+] as const;
+
+const relativeDateLiteralOptions = [
+  { label: 'Manual date or literal', value: '' },
+  { label: 'Today — TODAY', value: 'TODAY' },
+  { label: 'Yesterday — YESTERDAY', value: 'YESTERDAY' },
+  { label: 'Tomorrow — TOMORROW', value: 'TOMORROW' },
+  { label: 'Last week — LAST_WEEK', value: 'LAST_WEEK' },
+  { label: 'This week — THIS_WEEK', value: 'THIS_WEEK' },
+  { label: 'Next week — NEXT_WEEK', value: 'NEXT_WEEK' },
+  { label: 'Last month — LAST_MONTH', value: 'LAST_MONTH' },
+  { label: 'This month — THIS_MONTH', value: 'THIS_MONTH' },
+  { label: 'Next month — NEXT_MONTH', value: 'NEXT_MONTH' },
+  { label: 'Last 90 days — LAST_90_DAYS', value: 'LAST_90_DAYS' },
+  { label: 'Next 90 days — NEXT_90_DAYS', value: 'NEXT_90_DAYS' },
+  { label: 'Last quarter — LAST_QUARTER', value: 'LAST_QUARTER' },
+  { label: 'This quarter — THIS_QUARTER', value: 'THIS_QUARTER' },
+  { label: 'Next quarter — NEXT_QUARTER', value: 'NEXT_QUARTER' },
+  { label: 'Last year — LAST_YEAR', value: 'LAST_YEAR' },
+  { label: 'This year — THIS_YEAR', value: 'THIS_YEAR' },
+  { label: 'Next year — NEXT_YEAR', value: 'NEXT_YEAR' },
+  { label: 'Last fiscal quarter — LAST_FISCAL_QUARTER', value: 'LAST_FISCAL_QUARTER' },
+  { label: 'Current fiscal quarter — THIS_FISCAL_QUARTER', value: 'THIS_FISCAL_QUARTER' },
+  { label: 'Next fiscal quarter — NEXT_FISCAL_QUARTER', value: 'NEXT_FISCAL_QUARTER' },
+  { label: 'Last fiscal year — LAST_FISCAL_YEAR', value: 'LAST_FISCAL_YEAR' },
+  { label: 'Current fiscal year — THIS_FISCAL_YEAR', value: 'THIS_FISCAL_YEAR' },
+  { label: 'Next fiscal year — NEXT_FISCAL_YEAR', value: 'NEXT_FISCAL_YEAR' },
+  { label: 'Last N days', value: parameterizedRelativeDatePrefixes[0] },
+  { label: 'Next N days', value: parameterizedRelativeDatePrefixes[1] },
+  { label: 'Last N weeks', value: parameterizedRelativeDatePrefixes[2] },
+  { label: 'Next N weeks', value: parameterizedRelativeDatePrefixes[3] },
+  { label: 'Last N months', value: parameterizedRelativeDatePrefixes[4] },
+  { label: 'Next N months', value: parameterizedRelativeDatePrefixes[5] },
+  { label: 'Last N quarters', value: parameterizedRelativeDatePrefixes[6] },
+  { label: 'Next N quarters', value: parameterizedRelativeDatePrefixes[7] },
+  { label: 'Last N years', value: parameterizedRelativeDatePrefixes[8] },
+  { label: 'Next N years', value: parameterizedRelativeDatePrefixes[9] },
+  { label: 'Last N fiscal quarters', value: parameterizedRelativeDatePrefixes[10] },
+  { label: 'Next N fiscal quarters', value: parameterizedRelativeDatePrefixes[12] },
+  { label: 'Last N fiscal years', value: parameterizedRelativeDatePrefixes[11] },
+  { label: 'Next N fiscal years', value: parameterizedRelativeDatePrefixes[13] }
+] as const;
+
 // SOQL supports four parent-to-child traversals beneath the root query.
 const MAX_SUBQUERY_DEPTH = 4;
 
@@ -64,6 +122,8 @@ export type SoqlStructuredQueryLabels = {
   readonly changeObjectConfirmation: string;
   readonly confirmChangeObject: string;
   readonly confirmRemoveSubquery: string;
+  readonly dateTimeValuePlaceholder: string;
+  readonly dateValuePlaceholder: string;
   readonly fields: string;
   readonly field: string;
   readonly from: string;
@@ -409,18 +469,10 @@ export class SoqlStructuredQueryElement extends LitElement {
 
   private renderWhere(query: SoqlStructuredQuery, where: SoqlStructuredWhere): TemplateResult {
     return html`<div class="structured-query-where-group scope-yellow">
-      <button
-        class="structured-query-line structured-query-where"
-        ?aria-current=${this.addressesEqual([...query.address, { clause: 'where' }], this.focusedAddress)
-          ? 'true'
-          : 'false'}
-        aria-label="Select where"
-        type="button"
-        @click=${() => this.focusQuery([...query.address, { clause: 'where' }])}
-      >
+      <span class="structured-query-line structured-query-where">
         <span class="structured-query-keyword">${this.labels.where}</span
         ><span class="structured-query-bracket" aria-hidden="true">[</span>
-      </button>
+      </span>
       <div class="structured-query-where-expression">
         ${where.kind === 'unsupported'
           ? html`<span class="structured-query-where-unsupported">${where.source}</span>`
@@ -428,19 +480,7 @@ export class SoqlStructuredQueryElement extends LitElement {
       </div>
       ${where.kind === 'unsupported'
         ? ''
-        : html`${this.indexWhereLeaves(where).length > 1 ? this.renderWhereCompositionEditor(query, where) : ''}
-          ${this.isAppendingWhereCondition(query.address)
-            ? this.renderAppendedWhereDraft(query)
-            : html`<vscode-button
-                type="button"
-                secondary
-                aria-label="Add another condition to this filter"
-                class="structured-query-action"
-                data-tooltip="Add another condition to this filter"
-                ?disabled=${this.hasPendingWhereComposition(query, where)}
-                @click=${() => this.startAppendingWhereCondition(query, where)}
-                >+ condition</vscode-button
-              >`}`}
+        : html`${this.indexWhereLeaves(where).length > 1 ? this.renderWhereCompositionEditor(query, where) : ''}`}
       <div class="structured-query-line structured-query-close">
         <span class="structured-query-bracket" aria-hidden="true">]</span>
       </div>
@@ -466,6 +506,21 @@ export class SoqlStructuredQueryElement extends LitElement {
             ${this.renderWhereLeaf(query, condition, path, hasPendingComposition)}
           </li>`
       )}
+      <li class="structured-query-where-add-row">
+        <span class="structured-query-where-row-number" aria-hidden="true"></span>
+        ${this.isAppendingWhereCondition(query.address)
+          ? this.renderAppendedWhereDraft(query)
+          : html`<vscode-button
+              type="button"
+              secondary
+              aria-label="Add another condition to this filter"
+              class="structured-query-action"
+              data-tooltip="Add another condition to this filter"
+              ?disabled=${hasPendingComposition}
+              @click=${() => this.startAppendingWhereCondition(query, where)}
+              >+ condition</vscode-button
+            >`}
+      </li>
     </ol>`;
   }
 
@@ -698,8 +753,11 @@ export class SoqlStructuredQueryElement extends LitElement {
   private renderWhereLeafEditor(query: SoqlStructuredQuery, draft: WhereLeafDraft, isNew = false): TemplateResult {
     const validation = validateWhereCondition(this.fieldsFor(query), draft.fieldName, draft.operator, draft.value);
     const operatorOptions = this.whereOperatorOptionsFor(query, draft.fieldName);
+    const dateFieldType = this.dateFieldType(query, draft.fieldName);
     const validationMessage =
       validation._tag === 'Invalid' ? (validation.criteriaError ?? validation.operatorError) : undefined;
+    const relativeDateLiteral = this.relativeDateLiteralFor(draft.value);
+    const relativeDateAmount = relativeDateLiteral ? draft.value.slice(relativeDateLiteral.length) : '';
     return html`<span class="structured-query-where-leaf structured-query-where-leaf-editor"
       ><span class="structured-query-bracket" aria-hidden="true">[</span
       ><soql-search-select
@@ -721,13 +779,39 @@ export class SoqlStructuredQueryElement extends LitElement {
         >${operatorOptions.map(
           option => html`<vscode-option value=${option.value}>${option.displayValue}</vscode-option>`
         )}</vscode-single-select
-      ><vscode-textfield
+      >${dateFieldType
+        ? html`<vscode-single-select
+            aria-label="Relative date literal"
+            .value=${relativeDateLiteral ?? ''}
+            ?disabled=${this.isFieldsLoading}
+            @change=${(event: Event) => this.changeWhereRelativeDateLiteral(event, isNew ? draft : undefined)}
+            >${relativeDateLiteralOptions.map(
+              option => html`<vscode-option value=${option.value}>${option.label}</vscode-option>`
+            )}</vscode-single-select
+          >`
+        : ''}<vscode-textfield
         aria-label=${this.labels.value}
+        data-date-value=${dateFieldType ?? 'none'}
+        placeholder=${dateFieldType === 'date'
+          ? this.labels.dateValuePlaceholder
+          : dateFieldType === 'datetime'
+            ? this.labels.dateTimeValuePlaceholder
+            : ''}
         .value=${draft.value}
         ?disabled=${this.isFieldsLoading}
         ?invalid=${validation._tag === 'Invalid'}
         @input=${(event: Event) => this.changeWhereLeafValue(event, isNew ? draft : undefined)}
       ></vscode-textfield
+      >${relativeDateLiteral
+        ? html`<vscode-textfield
+            aria-label="Relative date amount"
+            inputmode="numeric"
+            .value=${relativeDateAmount}
+            ?disabled=${this.isFieldsLoading}
+            @input=${(event: Event) =>
+              this.changeWhereRelativeDateAmount(event, relativeDateLiteral, isNew ? draft : undefined)}
+          ></vscode-textfield>`
+        : ''}
       ><span class="structured-query-bracket" aria-hidden="true">]</span
       ><vscode-button
         type="button"
@@ -764,6 +848,17 @@ export class SoqlStructuredQueryElement extends LitElement {
           type
         }).validate(option.value).isValid
     );
+  }
+
+  private dateFieldType(query: SoqlStructuredQuery, fieldName: string): 'date' | 'datetime' | undefined {
+    const type = this.fieldsFor(query)
+      .find(field => field.name === fieldName)
+      ?.type.toLowerCase();
+    return type === 'date' || type === 'datetime' ? type : undefined;
+  }
+
+  private relativeDateLiteralFor(value: string): (typeof parameterizedRelativeDatePrefixes)[number] | undefined {
+    return parameterizedRelativeDatePrefixes.find(prefix => value.toUpperCase().startsWith(prefix));
   }
 
   private isEditingWhereLeaf(queryAddress: SoqlScopeAddress, path: WhereLeafPath): WhereLeafDraft | undefined {
@@ -820,6 +915,22 @@ export class SoqlStructuredQueryElement extends LitElement {
     const target = event.currentTarget;
     if (!(target instanceof HTMLElement) || !('value' in target) || typeof target.value !== 'string') return;
     this.updateWhereLeaf({ value: target.value }, initial);
+  };
+
+  private readonly changeWhereRelativeDateLiteral = (event: Event, initial?: WhereLeafDraft): void => {
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLElement) || !('value' in target) || typeof target.value !== 'string') return;
+    this.updateWhereLeaf({ value: target.value.endsWith(':') ? `${target.value}1` : target.value }, initial);
+  };
+
+  private readonly changeWhereRelativeDateAmount = (
+    event: Event,
+    prefix: `${string}:`,
+    initial?: WhereLeafDraft
+  ): void => {
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLElement) || !('value' in target) || typeof target.value !== 'string') return;
+    this.updateWhereLeaf({ value: `${prefix}${target.value}` }, initial);
   };
 
   private updateWhereLeaf(update: Partial<WhereLeafDraft>, initial?: WhereLeafDraft): void {
