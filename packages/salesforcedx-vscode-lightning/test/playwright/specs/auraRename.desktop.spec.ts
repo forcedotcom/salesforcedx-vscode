@@ -24,6 +24,7 @@ import {
   executeEditorContextMenuCommand,
   executeExplorerContextMenuCommand,
   validateNoCriticalErrors,
+  getVideoName,
   startVideoRecording,
   QUICK_INPUT_WIDGET,
   EDITOR_WITH_URI,
@@ -78,10 +79,7 @@ test.describe('Aura Rename', () => {
           })
         );
 
-        const videoName = [testInfo.project.name, ...testInfo.titlePath, 'rename-bundle', `retry-${testInfo.retry}`]
-          .join('-')
-          .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-          .replaceAll(/^-+|-+$/g, '');
+        const videoName = getVideoName(testInfo, 'rename-bundle');
         yield* Effect.acquireUseRelease(
           Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
           () =>

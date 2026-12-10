@@ -156,12 +156,13 @@ export const getApexClassIds = Effect.fn('Apex.getApexClassIds')(function* (
     testClasses,
     testClass => {
       const { name, namespace } = Match.value(parseDottedName(testClass)).pipe(
-        Match.tag('UnqualifiedName', ({ name }) => ({ name, namespace: undefined })),
-        Match.tag('QualifiedName', ({ namespace, name, suffix }) => ({
-          name: [name, ...suffix].join('.'),
-          namespace
-        })),
-        Match.exhaustive
+        Match.tagsExhaustive({
+          UnqualifiedName: ({ name }) => ({ name, namespace: undefined }),
+          QualifiedName: ({ namespace, name, suffix }) => ({
+            name: [name, ...suffix].join('.'),
+            namespace
+          })
+        })
       );
       const namespaceFilter = isNotUndefined(namespace)
         ? `NamespacePrefix = '${quote(namespace)}'`

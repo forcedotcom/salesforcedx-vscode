@@ -9,5 +9,5 @@ import type { Page, TestInfo } from '@playwright/test';
 import { recordTestSteps } from '@salesforce/playwright-vscode-ext';
 
 /** Call after setup and finish recording before any cleanup. */
-export const recordMetadataFlow = (page: Page, testInfo: TestInfo, flowLabel: string, flow: () => Promise<void>) =>
-  recordTestSteps(page, testInfo, flowLabel, flow);
+export const recordMetadataFlow = (page: Page, testInfo: TestInfo, videoLabel: string, flow: () => Promise<void>) =>
+  recordTestSteps(page, testInfo, videoLabel, flow);

@@ -10,9 +10,7 @@ import { expect } from '@playwright/test';
 import {
   clearAllNotifications,
   createMinimalOrg,
-  EDITOR,
   ensureSecondarySideBarHidden,
-  executeCommandWithCommandPalette,
   hasContent,
   hasTitle,
   isDesktop,
@@ -21,16 +19,17 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForExtensionsActivated,
   waitForNotification,
-  waitForQuickInputFirstOption,
   webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { messages } from '../../../src/messages/i18n';
 import { test } from '../fixtures';
+import { createSoqlFile, replaceSoqlQuery, soqlTextEditor } from '../fixtures/soqlEditor';
 
 const SOQL_FILE = 'W23752055QueryResults';
 const RECORD_COUNT = 55;
@@ -45,6 +44,7 @@ test('SOQL query results: relationship columns, pagination, resize, restoration,
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
   const recordPrefix = `W23752055-${Date.now()}`;
+  const query = `SELECT Id, Name, Owner.Name FROM Account WHERE Name LIKE '${recordPrefix}%' ORDER BY Name`;
   const accountNames = Array.from(
     { length: RECORD_COUNT },
     (_unused, index) => `${recordPrefix}-${String(index + 1).padStart(2, '0')}`
@@ -53,11 +53,13 @@ test('SOQL query results: relationship columns, pagination, resize, restoration,
   const accountIds: string[] = [];
 
   try {
-    await test.step('setup workbench and query records', async () => {
-      await setupMinimalOrgAndAuth(page);
+    await test.step('set up scratch org and authentication', () => setupMinimalOrgAndAuth(page));
+    await test.step('wait for SOQL workbench readiness', async () => {
       await waitForExtensionsActivated(page);
       await ensureSecondarySideBarHidden(page);
+    });
 
+    await test.step('seed Account records for query results', async () => {
       const orgAuth = await createMinimalOrg();
       const authInfo = await AuthInfo.create({
         accessTokenOptions: {
@@ -73,34 +75,28 @@ test('SOQL query results: relationship columns, pagination, resize, restoration,
       expect(failures, 'all pagination records should be created').toEqual([]);
     });
 
-    const videoName = [testInfo.project.name, ...testInfo.titlePath, 'query-results', `retry-${testInfo.retry}`]
-      .join('-')
-      .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-      .replaceAll(/^-+|-+$/g, '');
+    const videoName = getVideoName(testInfo, 'query-results');
     const stopRecording = await startVideoRecording(page, testInfo, videoName);
     try {
-      await test.step('create and run relationship query', async () => {
-        await executeCommandWithCommandPalette(page, packageNls.soql_open_new_text_editor);
-        const quickInput = page.locator(QUICK_INPUT_WIDGET);
-        await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
-        await page.keyboard.type(SOQL_FILE);
-        await page.keyboard.press('Enter');
-        await waitForQuickInputFirstOption(page);
-        await page.keyboard.press('Enter');
-
-        const soqlTab = page.getByRole('tab', { name: `${SOQL_FILE}.soql` });
-        await expect(soqlTab, 'query editor should open').toBeVisible({ timeout: 20_000 });
-        const editor = page.locator(`${EDITOR}[data-uri$="${SOQL_FILE}.soql"]`);
-        await editor.click();
-        await page.keyboard.type(
-          `SELECT Id, Name, Owner.Name FROM Account WHERE Name LIKE '${recordPrefix}%' ORDER BY Name`
-        );
+      await test.step('open the SOQL text editor', () => createSoqlFile(page, SOQL_FILE));
+      await test.step('enter and verify the relationship query', async () => {
+        await replaceSoqlQuery(soqlTextEditor(page, SOQL_FILE), query);
         await saveFile(page);
+      });
 
+      const runQuery = await test.step('open SOQL Builder for the relationship query', async () => {
         await page.getByRole('button', { name: packageNls.soql_builder_toggle }).click();
         const builderFrame = await webviewActiveFrame(page, hasContent('#main'));
-        const runQuery = builderFrame.getByRole('button', { name: 'Run Query' });
-        await expect(runQuery, 'SOQL Builder Run Query button should be visible').toBeVisible({ timeout: 15_000 });
+        await expect(
+          builderFrame.locator('.query-preview-container pre'),
+          'SOQL Builder preview should show the complete relationship query'
+        ).toHaveText(query, { timeout: 15_000 });
+        const runButton = builderFrame.getByRole('button', { name: 'Run Query' });
+        await expect(runButton, 'SOQL Builder Run Query button should be visible').toBeVisible({ timeout: 15_000 });
+        return runButton;
+      });
+
+      await test.step('run the relationship query from SOQL Builder', async () => {
         await runQuery.click();
         await expect(
           page.getByRole('tab', { name: messages.soql_query_results }),

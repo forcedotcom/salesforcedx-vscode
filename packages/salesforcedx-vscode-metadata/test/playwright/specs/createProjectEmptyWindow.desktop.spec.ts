@@ -25,6 +25,7 @@ import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedProjectTargetTest as test } from '../fixtures';
 import { recordMetadataFlow } from '../utils/recordMetadataFlow';
+import { selectProjectFolder } from '../utils/selectProjectFolder';
 
 const PROJECT_NAME = `TestProjectEmptyWindow${Date.now()}`;
 
@@ -79,21 +80,7 @@ test.afterEach(({ projectTarget }) => {
         await page.keyboard.press('Enter');
       });
 
-      await test.step('select folder in simple dialog', async () => {
-        const quickInput = page.locator(QUICK_INPUT_WIDGET);
-        await quickInput.waitFor({ state: 'visible', timeout: 15_000 });
-
-        const input = quickInput.locator('input.input');
-        const { dialogDir, dialogSep } = projectTarget;
-        await input.fill(`${dialogDir}${dialogSep}`);
-
-        await expect(quickInput.getByText('path does not exist')).not.toBeVisible({ timeout: 5000 });
-        const escapedDialogDir = dialogDir.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-        await expect(input).toHaveValue(new RegExp(`${escapedDialogDir}[/\\\\]$`), { timeout: 5000 });
-
-        const createButton = quickInput.getByRole('button', { name: 'Create Project' });
-        await createButton.click();
-      });
+      await test.step('select folder in simple dialog', () => selectProjectFolder(page, projectTarget));
 
       await test.step('verify project files on disk', async () => {
         const projectDir = path.join(projectTarget.hostDir, PROJECT_NAME);

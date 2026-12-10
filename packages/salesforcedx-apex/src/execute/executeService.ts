@@ -10,13 +10,11 @@ import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Result from 'effect/Result';
 import { executeAnonymous } from '../effect';
-import { elapsedTime } from '../utils/elapsedTime';
 
 /** Promise adapter for CLI consumers; the Effect API owns execution and diagnostics. */
 export class ExecuteService {
   constructor(private readonly connection: Connection) {}
 
-  @elapsedTime()
   public async executeAnonymous(options: ApexExecuteOptions): Promise<ExecuteAnonymousResponse> {
     const execution = await executeAnonymous(this.connection, options).pipe(Effect.result, Effect.runPromise);
     // Unwrap typed failures outside the Effect runtime so CLI errors do not acquire a FiberFailure prefix.

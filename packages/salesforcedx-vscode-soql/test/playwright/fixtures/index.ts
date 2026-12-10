@@ -6,15 +6,11 @@
  */
 
 import { test as webTest, type Page } from '@playwright/test';
-import {
-  activeQuickInputWidget,
-  closeEditor,
-  executeCommandWithCommandPalette,
-  waitForQuickInputFirstOption
-} from '@salesforce/playwright-vscode-ext';
+import { closeEditor } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { containerTest } from './containerFixtures';
 import { desktopTest } from './desktopFixtures';
+import { createSoqlFile } from './soqlEditor';
 
 const isDesktop = process.env.VSCODE_DESKTOP === '1';
 // Exported so a spec shared across desktop/web/container can branch on the one thing container
@@ -36,16 +32,9 @@ webTest.afterEach(async ({ page }, testInfo) => {
 export const test = isDesktop ? desktopTest : isContainer ? containerTest : webTest;
 
 export const openNamedQueryInBuilder = async (page: Page, name: string): Promise<void> => {
-  await executeCommandWithCommandPalette(page, packageNls.soql_open_new_text_editor);
-  const quickInput = activeQuickInputWidget(page);
-  await quickInput.waitFor({ state: 'visible' });
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-  await waitForQuickInputFirstOption(page);
-  await page.keyboard.press('Enter');
+  await createSoqlFile(page, name);
 
   const tabs = page.getByRole('tab', { name: `${name}.soql`, exact: true });
-  await tabs.waitFor({ state: 'visible' });
   await page.getByRole('button', { name: packageNls.soql_builder_toggle }).click();
   const inactiveTab = tabs.and(page.getByRole('tab', { selected: false }));
   await inactiveTab.click();

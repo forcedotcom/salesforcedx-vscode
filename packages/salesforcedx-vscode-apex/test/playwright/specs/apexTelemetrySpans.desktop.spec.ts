@@ -12,6 +12,7 @@ import {
   reloadWindow,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForSpanRows,
@@ -50,10 +51,7 @@ test('apex LSP activation telemetry is emitted as Effect spans; client is one sp
     await waitForApexLspReady(page, workspaceDir);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'activation-spans', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'activation-spans');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('apex.lsp.settings span emitted on activation with maxHeapSize', async () => {
@@ -109,10 +107,7 @@ test('apex LSP restart emits a restart span AND still flushes exactly one client
     await waitForApexLspReady(page, workspaceDir);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'restart-spans', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'restart-spans');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('restart emits apex.lsp.restart span with restart attrs', async () => {

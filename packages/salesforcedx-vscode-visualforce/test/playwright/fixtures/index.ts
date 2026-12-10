@@ -9,8 +9,10 @@ import { expect, test as webTest } from '@playwright/test';
 import {
   closeWelcomeTabs,
   ensureSecondarySideBarHidden,
+  getVideoName,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  startVideoRecording,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
 } from '@salesforce/playwright-vscode-ext';
@@ -41,7 +43,6 @@ export const test = platformTest.extend<{ waitForVideoFrame: () => Promise<void>
       await ensureSecondarySideBarHidden(page);
       await waitForWorkspaceReady(page);
 
-      const videoPath = testInfo.outputPath('visualforce-flow.webm');
       let lastFrameTimestamp = 0;
       const waitForVideoFrame = async () => {
         const assertedAt = Date.now();
@@ -51,21 +52,16 @@ export const test = platformTest.extend<{ waitForVideoFrame: () => Promise<void>
           .poll(() => lastFrameTimestamp, { message: 'Video should capture the asserted UI', timeout: 10_000 })
           .toBeGreaterThanOrEqual(assertedAt);
       };
-      await page.screencast.start({
-        path: videoPath,
-        size: { width: 1920, height: 1080 },
-        onFrame: ({ timestamp }) => {
-          lastFrameTimestamp = timestamp;
-          return Promise.resolve();
-        }
+      const videoName = getVideoName(testInfo, 'visualforce-flow');
+      const stopRecording = await startVideoRecording(page, testInfo, videoName, timestamp => {
+        lastFrameTimestamp = timestamp;
       });
       try {
         await use(waitForVideoFrame);
         await waitForVideoFrame();
       } finally {
         // Finalize before Electron teardown can kill the process; retain passing and failing flows.
-        await page.screencast.stop();
-        await testInfo.attach('Visualforce flow', { path: videoPath, contentType: 'video/webm' });
+        await stopRecording();
       }
     },
     { auto: true }

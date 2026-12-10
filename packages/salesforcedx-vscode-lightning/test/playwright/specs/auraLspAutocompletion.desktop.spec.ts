@@ -20,6 +20,7 @@ import {
   saveFile,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
@@ -78,10 +79,7 @@ test('Aura LSP: autocompletion', ({ page }, testInfo) =>
         })
       );
 
-      const videoName = [testInfo.project.name, ...testInfo.titlePath, 'autocompletion', `retry-${testInfo.retry}`]
-        .join('-')
-        .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-        .replaceAll(/^-+|-+$/g, '');
+      const videoName = getVideoName(testInfo, 'autocompletion');
       yield* Effect.acquireUseRelease(
         Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
         () =>

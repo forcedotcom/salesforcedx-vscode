@@ -287,7 +287,7 @@ option._tag; result._tag; exit._tag; span._tag;`,
       'Do not read _tag on an Effect Option. Use Option.isNone or Option.isSome for case checks, or Option.match to handle both cases.',
       'Do not read _tag on an Effect Result. Use Result.isFailure or Result.isSuccess for case checks, or Result.match to handle both cases.',
       'Do not read _tag on an Effect Exit. Use Exit.match to handle success and failure.',
-      'Do not read _tag on an Effect tagged value. Use Predicate.isTagged("Tag") from effect/Predicate for a boolean predicate or type guard, or Match.value(value).pipe(Match.tag(...), Match.exhaustive) for dispatch. Preserve intentional partial matches with Match.option or Match.orElse.'
+      'Do not read _tag on an Effect tagged value. Use Predicate.isTagged("Tag") from effect/Predicate for a boolean predicate or type guard, or Match.value(value).pipe(Match.tagsExhaustive({...})) for complete dispatch. Preserve intentional partial matches with Match.option or Match.orElse.'
     ]);
     expect(reports.every(report => report.fix === undefined && report.suggestions === undefined)).toBe(true);
   }, 30_000);

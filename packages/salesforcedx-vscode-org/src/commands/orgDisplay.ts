@@ -169,25 +169,27 @@ const revealOrgCredentials = Effect.fn('orgDisplay.revealOrgCredentials')(functi
   );
 
   return yield* Match.value(token).pipe(
-    Match.tag('OrgDisplayFailure', ({ message }) => Effect.succeed(message)),
-    Match.tag('CredentialSuccess', ({ result: { accessToken } }) => {
-      const render = (password?: string) => formatOrgInfoAsTable({ ...orgInfo, accessToken, password });
-      if (!orgInfo.devHubId) return Effect.succeed(render());
+    Match.tagsExhaustive({
+      OrgDisplayFailure: ({ message }) => Effect.succeed(message),
+      CredentialSuccess: ({ result: { accessToken } }) => {
+        const render = (password?: string) => formatOrgInfoAsTable({ ...orgInfo, accessToken, password });
+        if (!orgInfo.devHubId) return Effect.succeed(render());
 
-      // A scratch org can have no locally generated password. The CLI reports that as NoPasswordError.
-      return runOrgCommand(['org', 'auth', 'show-user-password', ...targetOrgArgs]).pipe(
-        Effect.flatMap(decodePasswordResponse),
-        Effect.map(
-          Match.type<Schema.Schema.Type<typeof PasswordResponse>>().pipe(
-            Match.when({ _tag: 'OrgDisplayFailure', code: 'NoPasswordError' }, () => render()),
-            Match.tag('OrgDisplayFailure', ({ message }) => message),
-            Match.tag('CredentialSuccess', ({ result: { password } }) => render(password)),
-            Match.exhaustive
+        // A scratch org can have no locally generated password. The CLI reports that as NoPasswordError.
+        return runOrgCommand(['org', 'auth', 'show-user-password', ...targetOrgArgs]).pipe(
+          Effect.flatMap(decodePasswordResponse),
+          Effect.map(
+            Match.type<Schema.Schema.Type<typeof PasswordResponse>>().pipe(
+              Match.when({ _tag: 'OrgDisplayFailure', code: 'NoPasswordError' }, () => render()),
+              Match.tagsExhaustive({
+                OrgDisplayFailure: ({ message }) => message,
+                CredentialSuccess: ({ result: { password } }) => render(password)
+              })
+            )
           )
-        )
-      );
-    }),
-    Match.exhaustive
+        );
+      }
+    })
   );
 });
 
@@ -206,9 +208,10 @@ const displayOrg = Effect.fn('orgDisplay.displayOrg')(function* (
     Effect.flatMap(decodeOrgDisplayResponse),
     Effect.flatMap(
       Match.type<OrgDisplayResponse>().pipe(
-        Match.tag('OrgDisplayFailure', ({ message }) => Effect.succeed(message)),
-        Match.tag('OrgDisplaySuccess', ({ result }) => revealOrgCredentials(result)),
-        Match.exhaustive
+        Match.tagsExhaustive({
+          OrgDisplayFailure: ({ message }) => Effect.succeed(message),
+          OrgDisplaySuccess: ({ result }) => revealOrgCredentials(result)
+        })
       )
     ),
     promptService.withCancellableProgress(nls.localize('org_display_progress'), progressLocation),

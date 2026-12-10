@@ -25,11 +25,10 @@ import { parseDottedName, parseTestSelection, resolveTestSelection, testItemFrom
 
 const classItem = (className: string): TestItem =>
   Match.value(parseDottedName(className.trim())).pipe(
-    Match.tag('UnqualifiedName', ({ name }) =>
-      Schema.is(ApexClassId)(name) ? { classId: name } : { className: name }
-    ),
-    Match.tag('QualifiedName', ({ namespace, name }) => ({ className: `${namespace}.${name}` })),
-    Match.exhaustive
+    Match.tagsExhaustive({
+      UnqualifiedName: ({ name }) => (Schema.is(ApexClassId)(name) ? { classId: name } : { className: name }),
+      QualifiedName: ({ namespace, name }) => ({ className: `${namespace}.${name}` })
+    })
   );
 
 const classPayload = (classNames: string, skipCodeCoverage: boolean, flow: boolean): AsyncTestArrayConfiguration => ({
@@ -44,28 +43,16 @@ const buildTestPayload = Effect.fn('Apex.buildTestPayload')(function* (
   skipCodeCoverage: boolean
 ) {
   // Two-part Apex names and three-part Flow names need org data to distinguish a namespace from a class.
-  const namespaceInfos = yield* Effect.cached(queryNamespaces(connection));
-  return yield* Effect.forEach(
-    testNames.split(','),
-    Effect.fn('Apex.parseTestSelection')(function* (test) {
-      const selection = parseTestSelection(test.trim());
-      return yield* Match.value(selection).pipe(
-        Match.tag('AmbiguousApex', selection =>
-          namespaceInfos.pipe(Effect.map(infos => resolveTestSelection(selection, infos)))
-        ),
-        Match.tag('AmbiguousFlow', selection =>
-          namespaceInfos.pipe(Effect.map(infos => resolveTestSelection(selection, infos)))
-        ),
-        Match.tag('ApexClassId', selection => Effect.succeed(selection)),
-        Match.tag('ApexClass', selection => Effect.succeed(selection)),
-        Match.tag('ApexMethod', selection => Effect.succeed(selection)),
-        Match.tag('FlowClass', selection => Effect.succeed(selection)),
-        Match.tag('FlowMethod', selection => Effect.succeed(selection)),
-        Match.exhaustive,
-        Effect.map(testItemFromSelection)
+  return yield* Effect.cached(queryNamespaces(connection)).pipe(
+    Effect.flatMap(namespaceInfos => {
+      const resolveSelection = resolveTestSelection(namespaceInfos);
+      return Effect.forEach(
+        testNames.split(','),
+        Effect.fn('Apex.parseTestSelection')(function* (test) {
+          return yield* resolveSelection(parseTestSelection(test.trim())).pipe(Effect.map(testItemFromSelection));
+        })
       );
-    })
-  ).pipe(
+    }),
     Effect.map(
       items =>
         ({

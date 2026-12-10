@@ -238,8 +238,9 @@ export const orgCreateCommand = Effect.fn('orgCreateCommand')(function* () {
   });
 
   yield* Match.type<OrgCreateResponse>().pipe(
-    Match.tag('OrgCreateSuccess', handleSuccess),
-    Match.tag('OrgCreateFailure', handleFailure),
-    Match.exhaustive
+    Match.tagsExhaustive({
+      OrgCreateSuccess: handleSuccess,
+      OrgCreateFailure: handleFailure
+    })
   )(response);
 });

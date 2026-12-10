@@ -20,6 +20,7 @@ import {
   openFileFromExplorerTree,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
@@ -83,10 +84,7 @@ test('Aura LSP: go to definition', ({ page }, testInfo) =>
         })
       );
 
-      const videoName = [testInfo.project.name, ...testInfo.titlePath, 'go-to-definition', `retry-${testInfo.retry}`]
-        .join('-')
-        .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-        .replaceAll(/^-+|-+$/g, '');
+      const videoName = getVideoName(testInfo, 'go-to-definition');
       yield* Effect.acquireUseRelease(
         Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
         () =>

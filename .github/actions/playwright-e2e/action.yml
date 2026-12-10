@@ -265,7 +265,6 @@ runs:
         NPM_SCRIPT: ${{ inputs.npm-script }}
         SPEC_FILTER: ${{ inputs.spec-filter }}
         CI: '1'
-        E2E_LAST_FAILED: '1'
         PLAYWRIGHT_WORKERS: '1'
         # A previous single-worker success must not replace this --last-failed run.
         WIREIT_CACHE: none

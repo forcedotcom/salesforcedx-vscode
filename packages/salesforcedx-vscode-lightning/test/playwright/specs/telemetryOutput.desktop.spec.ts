@@ -48,6 +48,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   reloadWindow,
+  getVideoName,
   startVideoRecording,
   verifyCommandExists,
   waitForQuickInputFirstOption,
@@ -147,10 +148,7 @@ test('telemetry output: o11y spans + AppInsights-shape events from a core-depend
         })
       );
 
-      const videoName = [testInfo.project.name, ...testInfo.titlePath, 'telemetry-output', `retry-${testInfo.retry}`]
-        .join('-')
-        .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-        .replaceAll(/^-+|-+$/g, '');
+      const videoName = getVideoName(testInfo, 'telemetry-output');
       yield* Effect.acquireUseRelease(
         Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
         () =>

@@ -19,6 +19,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
+  getVideoName,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForNotification,
@@ -60,10 +61,7 @@ test('Launch Apex Replay Debugger with Selected File: shows error for unsupporte
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'unsupported-file', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'unsupported-file');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('run "Launch Apex Replay Debugger with Selected File" — must show unsupported-file error', async () => {
@@ -97,10 +95,7 @@ test('Update Checkpoints in Org: shows warning when no checkpoints are enabled',
     await ensureOutputPanelOpen(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'no-checkpoints', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'no-checkpoints');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('run "Update Checkpoints in Org" with no checkpoints — must show warning notification', async () => {
@@ -161,10 +156,7 @@ test('Update Checkpoints in Org: shows error when more than 5 checkpoints are en
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'checkpoint-limit', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, 'checkpoint-limit');
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await test.step('toggle one checkpoint in each of the 6 classes', async () => {

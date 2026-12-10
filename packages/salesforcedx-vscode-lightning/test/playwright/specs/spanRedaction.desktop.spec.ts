@@ -32,6 +32,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   reloadWindow,
+  getVideoName,
   startVideoRecording,
   verifyCommandExists,
   waitForQuickInputFirstOption,
@@ -70,10 +71,7 @@ test('redact: planted access token -> <REDACTED ACCESS TOKEN> in span + AppInsig
         })
       );
 
-      const videoName = [testInfo.project.name, ...testInfo.titlePath, 'span-redaction', `retry-${testInfo.retry}`]
-        .join('-')
-        .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-        .replaceAll(/^-+|-+$/g, '');
+      const videoName = getVideoName(testInfo, 'span-redaction');
       yield* Effect.acquireUseRelease(
         Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
         () =>

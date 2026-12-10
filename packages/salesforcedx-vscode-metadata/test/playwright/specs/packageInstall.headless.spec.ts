@@ -10,12 +10,8 @@
  * installable Electron theme package version (no installation key) by 04t id, so no org-specific/
  * private package is required.
  *
- * fixme (CONTAINER ONLY): nondeterministic on the shared, persistent boot org. The first attempt
- * installs the 04t (a slow, up-to-10-minute operation); on Playwright retries that same package is
- * already installed, so the install-key / "wait for completion?" quick-input flow short-circuits and
- * the poll prompt never appears (the "Yes" option waitFor times out). Re-running the install
- * deterministically would require uninstalling first, which adds its own flakiness — skip until the
- * boot org gives a clean slate. Desktop/web are NOT fixme'd — each run gets a fresh org.
+ * fixme (CONTAINER ONLY): installing changes the shared, persistent boot org. Keep disabled until
+ * container runs can start with the package uninstalled.
  */
 
 import { expect } from '@playwright/test';
@@ -80,8 +76,8 @@ if (isContainer) {
 
       await test.step('skip installation key', async () => {
         const keyInput = activeQuickInputWidget(page);
-        await keyInput.waitFor({ state: 'visible', timeout: 30_000 });
-        await expect(page.getByRole('progressbar')).not.toBeVisible({ timeout: 30_000 });
+        // The ID input can still be visible before package verification finishes and opens the key prompt.
+        await expect(keyInput.getByText(messages.package_install_key_prompt)).toBeVisible({ timeout: 30_000 });
         await activeQuickInputTextField(page).press('Enter');
         await keyInput.getByRole('option', { name: messages.package_install_poll_yes }).waitFor({
           state: 'visible',

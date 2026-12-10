@@ -15,7 +15,7 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.6",
+  "version": "68.21.0",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
@@ -752,15 +752,15 @@
         },
         {
           "command": "sf.metadata.project.deploy.start",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.project.deploy.start.ignore.conflicts",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.project.retrieve.start",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.view.all.changes",
@@ -804,7 +804,7 @@
         },
         {
           "command": "sf.metadata.project.retrieve.start.ignore.conflicts",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.retrieve.source.path",

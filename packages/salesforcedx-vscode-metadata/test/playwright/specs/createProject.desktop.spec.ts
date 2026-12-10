@@ -25,6 +25,7 @@ import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedProjectTargetTest as test } from '../fixtures';
 import { recordMetadataFlow } from '../utils/recordMetadataFlow';
+import { selectProjectFolder } from '../utils/selectProjectFolder';
 
 const PROJECT_NAME = `TestProject${Date.now()}`;
 
@@ -82,28 +83,7 @@ test.afterEach(({ projectTarget }) => {
         await page.keyboard.press('Enter');
       });
 
-      await test.step('select folder in simple dialog', async () => {
-        // files.simpleDialog.enable=true replaces native OS dialog with VS Code quick-input folder picker
-        const quickInput = page.locator(QUICK_INPUT_WIDGET);
-        await quickInput.waitFor({ state: 'visible', timeout: 15_000 });
-
-        // Use .fill() to set path directly (avoids autocomplete issues with keyboard.type).
-        // Trailing sep forces the simple dialog to navigate INTO the directory immediately.
-        // Without it, Windows shows the parent dir with the folder highlighted, then auto-navigates
-        // after a debounce - clicking "Create Project" during that transition doesn't register.
-        const input = quickInput.locator('input.input');
-        const { dialogDir, dialogSep } = projectTarget;
-        await input.fill(`${dialogDir}${dialogSep}`);
-
-        // Wait for dialog to show the directory contents (not just highlight the folder name)
-        await expect(quickInput.getByText('path does not exist')).not.toBeVisible({ timeout: 5000 });
-        const escapedDialogDir = dialogDir.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-        await expect(input).toHaveValue(new RegExp(`${escapedDialogDir}[/\\\\]$`), { timeout: 5000 });
-
-        // Click "Create Project" button (openLabel from extension's showOpenDialog call)
-        const createButton = quickInput.getByRole('button', { name: 'Create Project' });
-        await createButton.click();
-      });
+      await test.step('select folder in simple dialog', () => selectProjectFolder(page, projectTarget));
 
       await test.step('verify project files on disk', async () => {
         // Poll via host node:fs: on Code Builder the extension's trailing vscode.openFolder navigates the

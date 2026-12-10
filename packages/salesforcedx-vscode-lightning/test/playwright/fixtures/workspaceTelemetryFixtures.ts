@@ -11,6 +11,7 @@ import {
   closeWelcomeTabs,
   createDesktopTest,
   ensureSecondarySideBarHidden,
+  getVideoName,
   startVideoRecording,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
@@ -50,10 +51,7 @@ export const workspaceTelemetryTest = baseTest.extend({
     (yield* Effect.promise(() => closeWelcomeTabs(page)));
     (yield* Effect.promise(() => ensureSecondarySideBarHidden(page)));
     (yield* Effect.promise(() => waitForWorkspaceReady(page)));
-    const videoName = [testInfo.project.name, ...testInfo.titlePath, 'workspace-telemetry', `retry-${testInfo.retry}`]
-      .join('-')
-      .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-      .replaceAll(/^-+|-+$/g, '');
+    const videoName = getVideoName(testInfo, 'workspace-telemetry');
     yield* Effect.acquireUseRelease(Effect.promise(() => startVideoRecording(page, testInfo, videoName)), () => Effect.gen(function* () {
       (yield* Effect.promise(() => use(page)));
     }), stopRecording => Effect.promise(stopRecording));

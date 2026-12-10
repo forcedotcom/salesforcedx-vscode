@@ -19,7 +19,6 @@ import { FileOutput } from '../effect/fileOutput';
 import { getLogBody, getLogRecords as getEffectLogRecords, getLogs as getEffectLogs } from '../effect/logs.js';
 import { ApexLogId } from '../effect/schema/salesforceId.js';
 import { nls } from '../i18n';
-import { elapsedTime } from '../utils/elapsedTime';
 import { createFile } from '../utils/fileSystemHandler';
 import { ensureTraceFlags } from '../utils/traceFlags';
 import { LISTENER_ABORTED_ERROR_NAME, LOG_TIMER_LENGTH_MINUTES, STREAMING_LOG_TOPIC } from './constants';
@@ -49,7 +48,6 @@ export class LogService {
     this.connection = connection;
   }
 
-  @elapsedTime()
   public async getLogs(options: ApexLogGetOptions): Promise<LogResult[]> {
     const effectOptions: EffectApexLogGetOptions | undefined = isUndefined(options.logId)
       ? isUndefined(options.numberOfLogs)
@@ -68,7 +66,6 @@ export class LogService {
     return logs.map(({ log, logPath }) => (isUndefined(logPath) ? { log } : { log, logPath }));
   }
 
-  @elapsedTime()
   private async getLogById(logId: string): Promise<LogResult> {
     const log = await runLogOperation(
       Schema.decodeUnknownEffect(ApexLogId)(logId).pipe(
@@ -78,12 +75,10 @@ export class LogService {
     return { log };
   }
 
-  @elapsedTime()
   public async getLogRecords(numberOfLogs?: number): Promise<LogRecord[]> {
     return runLogOperation(getEffectLogRecords(this.connection, numberOfLogs));
   }
 
-  @elapsedTime()
   public async tail(org: Org, tailer?: (log: string) => void): Promise<void> {
     this.logger = await Logger.child('apexLogApi', { tag: 'tail' });
     this.logTailer = tailer;
@@ -97,7 +92,6 @@ export class LogService {
     });
   }
 
-  @elapsedTime()
   private async createStreamingClient(org: Org): Promise<StreamingClient> {
     const options = new StreamingClient.DefaultOptions(org, STREAMING_LOG_TOPIC, this.streamingCallback.bind(this));
     options.setSubscribeTimeout(Duration.minutes(LOG_TIMER_LENGTH_MINUTES));
@@ -105,7 +99,6 @@ export class LogService {
     return await StreamingClient.create(options);
   }
 
-  @elapsedTime()
   private async logCallback(message: StreamingLogMessage): Promise<void> {
     if (message.sobject?.Id) {
       const log = await this.getLogById(message.sobject.Id);
@@ -115,7 +108,6 @@ export class LogService {
     }
   }
 
-  @elapsedTime()
   private streamingCallback(rawMessage: JsonObject): StatusResult {
     const message = rawMessage as unknown as StreamingLogMessage;
     if (message.errorName === LISTENER_ABORTED_ERROR_NAME) {
@@ -129,7 +121,6 @@ export class LogService {
     return { completed: false };
   }
 
-  @elapsedTime()
   public async prepareTraceFlag(requestedDebugLevel: string): Promise<void> {
     await ensureTraceFlags(this.connection, requestedDebugLevel);
   }

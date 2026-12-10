@@ -33,7 +33,8 @@ jobs:
     with:
       githubTag: ${{ github.event.release.tag_name || inputs.githubTag }}
       packageManager: pnpm
-      packageManagerVersion: 12.8.2
+      # Override the shared workflow's default so pnpm reads the release tag's root package.json.
+      packageManagerVersion: ''
       cacheDependencyPath: pnpm-lock.yaml
       nodeVersion: ${{ vars.NODE_VERSION || 'lts/*' }}
       packagePath: ./packages/vscode-services-effect-v3
