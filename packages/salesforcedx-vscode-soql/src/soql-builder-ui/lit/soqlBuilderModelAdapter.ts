@@ -9,6 +9,7 @@ import type {
   SoqlBuilderQuery,
   SoqlLiteral,
   SoqlStructuredQuery,
+  SoqlStructuredWhere,
   SoqlScope,
   SoqlWhereCondition,
   SoqlWhereNode
@@ -106,6 +107,9 @@ const whereNodeFromModel = (condition: Condition): SoqlWhereNode | undefined => 
   return undefined;
 };
 
+const structuredWhereFromModel = (condition: Condition): SoqlStructuredWhere =>
+  whereNodeFromModel(condition) ?? { kind: 'unsupported', source: condition.toSoqlSyntax() };
+
 const conditionOperators: Readonly<Record<SoqlWhereCondition['condition']['operator'], ConditionOperator>> = {
   '=': ConditionOperator.Equals,
   '!=': ConditionOperator.NotEquals,
@@ -200,7 +204,7 @@ const structuredQueryFromModel = (
         ]
       : []
   ),
-  ...(query.where?.condition ? { where: true as const } : {})
+  ...(query.where?.condition ? { where: structuredWhereFromModel(query.where.condition) } : {})
 });
 
 const orderByToModel = (orderBy: readonly SoqlBuilderQuery['orderBy'][number][]) =>

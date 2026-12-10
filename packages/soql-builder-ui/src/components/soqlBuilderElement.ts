@@ -208,7 +208,7 @@ export class SoqlBuilderElement extends LitElement {
                             ></soql-builder-from>
                           </div>`
                         : nothing}
-                      ${workspace !== undefined || editableScope?.kind === 'fieldList' || !hasScopeModel
+                      ${!hasScopeModel
                         ? html`<div class="control">
                             <soql-builder-fields
                               .canAddSubquery=${owningWorkspace?.canAddSubquery ?? false}
@@ -248,10 +248,7 @@ export class SoqlBuilderElement extends LitElement {
                             ></soql-builder-fields>
                           </div>`
                         : nothing}
-                      ${workspace !== undefined ||
-                      editableScope?.kind === 'conjunctionGroup' ||
-                      editableScope?.kind === 'condition' ||
-                      !hasScopeModel
+                      ${!hasScopeModel
                         ? html`<div class="control where-control">
                             <soql-builder-where
                               .andOr=${workspace
@@ -357,14 +354,19 @@ export class SoqlBuilderElement extends LitElement {
           changeObjectConfirmation: this.labels.changeObjectConfirmation,
           confirmChangeObject: this.labels.confirmChangeObject,
           confirmRemoveSubquery: this.labels.confirmRemoveSubquery,
+          field: this.labels.field,
           fields: this.labels.fields,
           from: this.labels.from,
           addSubquery: this.labels.addSubquery,
           limit: this.labels.limit,
           orderBy: this.labels.orderBy,
+          operator: this.labels.operator,
+          removeFilter: this.labels.removeFilter,
           removeSubquery: this.labels.removeSubquery,
           removeSubqueryConfirmation: this.labels.removeSubqueryConfirmation,
+          saveFilter: this.labels.saveFilter,
           select: 'SELECT',
+          value: this.labels.value,
           where: this.labels.filter
         }}
         .orderBy=${viewState.query.orderBy}

@@ -185,7 +185,9 @@ describe('VscodeSoqlBuilderService', () => {
   });
 
   it('projects model scopes for structured-editor navigation', () => {
-    const query = parseSoqlBuilderQuery('SELECT Id, (SELECT Id FROM Cases), Name FROM Account');
+    const query = parseSoqlBuilderQuery(
+      "SELECT Id, (SELECT Id FROM Cases), Name FROM Account WHERE Name = 'Acme' AND (Industry = 'Technology' OR IsClosed = true)"
+    );
 
     expect(query.scopeNavigation.scopes).toEqual(
       expect.arrayContaining([
@@ -195,6 +197,44 @@ describe('VscodeSoqlBuilderService', () => {
         { address: [{ clause: 'select' }, { selectItem: 2 }], kind: 'selectItem' }
       ])
     );
+    expect(query.structured.where).toEqual({
+      kind: 'andOr',
+      andOr: 'AND',
+      left: {
+        kind: 'fieldCompare',
+        field: { fieldName: 'Name', kind: 'fieldRef' },
+        operator: '=',
+        compareValue: { kind: 'literal', type: 'STRING', value: "'Acme'" }
+      },
+      right: {
+        kind: 'nested',
+        condition: {
+          kind: 'andOr',
+          andOr: 'OR',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Industry', kind: 'fieldRef' },
+            operator: '=',
+            compareValue: { kind: 'literal', type: 'STRING', value: "'Technology'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'IsClosed', kind: 'fieldRef' },
+            operator: '=',
+            compareValue: { kind: 'literal', type: 'BOOLEAN', value: 'true' }
+          }
+        }
+      }
+    });
+    expect(parseSoqlBuilderQuery('SELECT Id FROM Account WHERE NOT IsClosed = true').structured.where).toEqual({
+      kind: 'not',
+      condition: {
+        kind: 'fieldCompare',
+        field: { fieldName: 'IsClosed', kind: 'fieldRef' },
+        operator: '=',
+        compareValue: { kind: 'literal', type: 'BOOLEAN', value: 'true' }
+      }
+    });
   });
 
   it('persists the focused structured-editor scope without publishing SOQL', async () => {
@@ -684,6 +724,32 @@ describe('VscodeSoqlBuilderService', () => {
     );
   });
 
+  it('refreshes the structured query after publishing a root WHERE', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+
+    const state = await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({
+          _tag: 'WhereRootChanged',
+          root: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          }
+        });
+        return yield* service.initialState;
+      })
+    );
+
+    expect(state.query.structured.where).toEqual({
+      kind: 'fieldCompare',
+      field: { fieldName: 'Name', kind: 'fieldRef' },
+      operator: '=',
+      compareValue: { kind: 'literal', type: 'STRING', value: "'Acme'" }
+    });
+  });
+
   it('preserves sibling predicates when negating the first WHERE predicate', async () => {
     const harness = makeMessageHarness({
       originalSoqlStatement: "SELECT Id FROM Account WHERE Name = 'Acme' AND Industry = 'Technology'"
@@ -717,6 +783,58 @@ describe('VscodeSoqlBuilderService', () => {
     expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
       "WHERE NOT Name = 'Acme' AND Industry = 'Technology'"
     );
+  });
+
+  it('publishes a condition appended to a negated parenthesized conjunction', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: "SELECT Id FROM Account WHERE NOT (Name = 'foo' AND AnnualRevenue > 1)"
+    });
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'WhereRootChanged',
+        root: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'not',
+            condition: {
+              kind: 'nested',
+              condition: {
+                kind: 'andOr',
+                andOr: 'AND',
+                left: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'Name' },
+                  operator: '=',
+                  compareValue: { type: 'STRING', value: "'foo'" }
+                },
+                right: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'AnnualRevenue' },
+                  operator: '>',
+                  compareValue: { type: 'NUMBER', value: '1' }
+                }
+              }
+            }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'BillingAddress' },
+            operator: 'LIKE',
+            compareValue: { type: 'STRING', value: "'A%'" }
+          }
+        }
+      })
+    );
+
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      "WHERE NOT ( Name = 'foo' AND AnnualRevenue > 1 ) AND BillingAddress LIKE 'A%'"
+    );
+    expect(() =>
+      parseSoqlBuilderQuery(
+        "SELECT Id FROM Account WHERE NOT ( Name = 'foo' AND AnnualRevenue > 1 ) AND BillingAddress LIKE 'A%'"
+      )
+    ).not.toThrow();
   });
 
   it('publishes and saves Limit and All Rows changes without altering other clauses', async () => {

@@ -162,6 +162,105 @@ export const soqlBuilderElementStyles = css`
     align-self: center;
   }
 
+  soql-structured-query .structured-query-where-group,
+  soql-structured-query .structured-query-where-composition {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  soql-structured-query .structured-query-where-expression {
+    display: contents;
+  }
+
+  soql-structured-query .structured-query-where-leaf {
+    align-items: center;
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  soql-structured-query .structured-query-where-rows {
+    display: grid;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  soql-structured-query .structured-query-where-rows li {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  soql-structured-query .structured-query-where-row-number {
+    color: var(--vscode-descriptionForeground, inherit);
+    min-width: 1.5rem;
+    text-align: end;
+  }
+
+  soql-structured-query .structured-query-where-composition {
+    border-inline-start: 2px solid var(--vscode-focusBorder, #007fd4);
+    margin-inline-start: 1.5rem;
+    padding-inline-start: 0.75rem;
+  }
+
+  soql-structured-query .structured-query-where-composition label {
+    align-items: center;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  soql-structured-query .structured-query-where-composition vscode-textfield {
+    flex: 1 1 16rem;
+    min-width: 12rem;
+  }
+
+  soql-structured-query .structured-query-where-leaf-button {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    gap: 4px;
+    padding: 0;
+  }
+
+  soql-structured-query .structured-query-where-leaf-button:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder, #007fd4);
+    outline-offset: 2px;
+  }
+
+  soql-structured-query .structured-query-where-leaf-editor soql-search-select {
+    flex: 0 1 12rem;
+    min-width: 8rem;
+  }
+
+  soql-structured-query .structured-query-where-leaf-editor vscode-single-select {
+    flex: 0 1 8rem;
+    min-width: 6rem;
+  }
+
+  soql-structured-query .structured-query-where-leaf-editor vscode-textfield {
+    flex: 0 1 12rem;
+    min-width: 6rem;
+  }
+
+  soql-structured-query .structured-query-where-operator,
+  soql-structured-query .structured-query-parenthesis {
+    font-weight: 700;
+  }
+
+  soql-structured-query .structured-query-where-validation {
+    color: var(--vscode-inputValidation-errorForeground, #f48771);
+    flex-basis: 100%;
+    font-size: 0.9em;
+  }
+
   soql-structured-query .structured-query-confirmation {
     align-items: center;
     display: inline-flex;

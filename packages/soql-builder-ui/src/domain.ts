@@ -93,6 +93,8 @@ export type SoqlWhereNode =
     }
   | { readonly kind: 'nested' | 'not'; readonly condition: SoqlWhereNode };
 
+export type SoqlStructuredWhere = SoqlWhereNode | { readonly kind: 'unsupported'; readonly source: string };
+
 const ScopeKinds = [
   'query',
   'fieldList',
@@ -160,6 +162,11 @@ export const SoqlWhereNodeSchema: Schema.Schema<SoqlWhereNode> = Schema.suspend(
   ])
 );
 
+const SoqlStructuredWhereSchema: Schema.Schema<SoqlStructuredWhere> = Schema.Union([
+  SoqlWhereNodeSchema,
+  Schema.Struct({ kind: Schema.Literal('unsupported'), source: NonEmptyTrimmedString })
+]);
+
 const SoqlParseErrorSchema = Schema.Struct({
   type: Schema.String,
   message: Schema.String,
@@ -202,7 +209,7 @@ export type SoqlStructuredQuery = {
     readonly order?: 'ASC' | 'DESC';
     readonly nulls?: 'NULLS FIRST' | 'NULLS LAST';
   }[];
-  readonly where?: true;
+  readonly where?: SoqlStructuredWhere;
 };
 
 export const SoqlStructuredQuerySchema: Schema.Schema<SoqlStructuredQuery> = Schema.suspend(() =>
@@ -218,7 +225,7 @@ export const SoqlStructuredQuerySchema: Schema.Schema<SoqlStructuredQuery> = Sch
     parentFrom: Schema.optional(NonEmptyTrimmedString),
     limit: Schema.optional(NonNegativeInt),
     orderBy: Schema.Array(SoqlOrderBySchema),
-    where: Schema.optional(Schema.Literal(true))
+    where: Schema.optional(SoqlStructuredWhereSchema)
   })
 );
 

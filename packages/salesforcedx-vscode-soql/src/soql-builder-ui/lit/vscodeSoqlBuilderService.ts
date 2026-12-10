@@ -197,6 +197,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         subqueryValidation: undefined,
         query: {
           ...query,
+          ...refreshed,
           originalSoqlStatement,
           parseErrors: [],
           scopeNavigation,
