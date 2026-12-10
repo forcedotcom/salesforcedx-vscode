@@ -6,6 +6,7 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
+import { GitHub } from '@salesforce/octokit-effect';
 import { Array as Arr, Effect, Exit, HashMap, HashSet, Layer, Logger, Option, Schema } from 'effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
@@ -13,10 +14,13 @@ import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import { posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { commandOutput } from '../commandOutput.mts';
+import { GitHubCliLive } from '../githubCli.mts';
 import { gitLocalEnv } from '../shared/gitLocalEnv.mts';
 import { openCodePrompt } from '../shared/openCode.mts';
 
-const repo = 'forcedotcom/salesforcedx-vscode';
+const owner = 'forcedotcom';
+const repoName = 'salesforcedx-vscode';
+const repo = `${owner}/${repoName}`;
 const keptTypes = ['feat', 'fix', 'perf'] as const;
 const sectionNames = ['Added', 'Fixed', 'Changed', 'Under the Hood'] as const;
 
@@ -42,12 +46,6 @@ const Entry = Schema.Struct({
 });
 type Entry = typeof Entry.Type;
 
-const PullRequest = Schema.Struct({
-  title: Schema.String,
-  body: Schema.NullOr(Schema.String),
-  labels: Schema.Array(Schema.Struct({ name: Schema.String }))
-});
-
 class IdenticalChangelogRefs extends Schema.TaggedError<IdenticalChangelogRefs>()('IdenticalChangelogRefs', {
   from: Schema.String,
   to: Schema.String,
@@ -60,21 +58,14 @@ class MissingChangelogFact extends Schema.TaggedError<MissingChangelogFact>()('M
   message: Schema.String
 }) {}
 
-const runCommand = Effect.fn('changelogBody.runCommand')(function* (
-  cwd: string,
-  command: string,
-  args: readonly string[]
-) {
+const git = Effect.fn('changelogBody.git')(function* (cwd: string, args: readonly string[]) {
   return yield* commandOutput({
-    executable: command,
+    executable: 'git',
     args,
     cwd,
-    ...(command === 'git' ? { env: gitLocalEnv, extendEnv: true } : {})
+    env: gitLocalEnv,
+    extendEnv: true
   }).pipe(Effect.map(({ stdout }) => stdout));
-});
-
-const git = Effect.fn('changelogBody.git')(function* (cwd: string, args: readonly string[]) {
-  return yield* runCommand(cwd, 'git', args);
 });
 
 const revParse = Effect.fn('changelogBody.revParse')(function* (cwd: string, ref: string) {
@@ -198,24 +189,20 @@ const loadKeptCommit = Effect.fn('changelogBody.loadKeptCommit')(function* (
   );
   if (paths.length === 0) return Option.none<Fact>();
 
-  const pull = yield* runCommand(cwd, 'gh', [
-    'pr',
-    'view',
-    String(parsed.pr),
-    '--repo',
-    repo,
-    '--json',
-    'title,body,labels'
-  ]).pipe(Effect.flatMap(json => Schema.decodeUnknownEffect(Schema.fromJsonString(PullRequest))(json)));
-  const references = Option.fromNullOr(pull.body).pipe(Option.flatMap(referenceSection));
+  const pull = yield* GitHub.use(github => github.pullRequest(owner, repoName, parsed.pr));
+  if (isUndefined(pull?.title)) {
+    return yield* new MissingChangelogFact({ pr: parsed.pr, message: `PR ${parsed.pr} has no title` });
+  }
+  const body = Option.fromNullishOr(pull.body);
+  const references = body.pipe(Option.flatMap(referenceSection));
   return yield* Schema.decodeUnknownEffect(Fact)({
     sha,
     pr: parsed.pr,
     type: parsed.type,
     subject: parsed.message,
     title: pull.title,
-    body: Option.getOrUndefined(Option.fromNullOr(pull.body)),
-    labels: pull.labels.map(label => label.name),
+    body: Option.getOrUndefined(body),
+    labels: pull.labels?.nodes.map(label => label.name) ?? [],
     packages: packageSet(paths),
     paths,
     issues: Option.match(references, { onNone: () => [], onSome: section => numbersIn(section, 'issues') }),
@@ -412,7 +399,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
         if (Exit.isFailure(exit)) process.exitCode = 1;
       })
     ),
-    Effect.provide(Layer.mergeAll(NodeServices.layer, Logger.layer([stderrLogger]))),
+    Effect.provide(Layer.mergeAll(GitHubCliLive, NodeServices.layer, Logger.layer([stderrLogger]))),
     Effect.runPromise
   );
 }

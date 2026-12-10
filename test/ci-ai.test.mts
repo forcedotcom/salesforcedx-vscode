@@ -12,13 +12,13 @@ import { changelogBody } from '../scripts/changelogBody/changelogBody.mts';
 import { buildPrompt, parseAgentResult } from '../scripts/shared/categoryDecision.mts';
 import { openCodePrompt } from '../scripts/shared/openCode.mts';
 import {
+  changelogGitHub,
   changelogRepo,
   commands,
   config,
   events,
   git,
   nodeCommand,
-  pull,
   sections,
   tempDirectory
 } from './ciAiFixtures.mts';
@@ -326,10 +326,9 @@ test('changelog migration keeps rendered links and rejects missing PRs, duplicat
   const cwd = changelogRepo(t);
   const run = (reply: unknown, from = 'from', to = 'HEAD') =>
     changelogBody({ cwd, from, to }).pipe(
+      Effect.provide(changelogGitHub(12)),
       Effect.provide(
         commands(command => {
-          if (command.command === 'gh')
-            return nodeCommand(command, `process.stdout.write(${JSON.stringify(JSON.stringify(pull))});`);
           if (command.command !== 'opencode') return command;
           return nodeCommand(
             command,
@@ -338,6 +337,8 @@ test('changelog migration keeps rendered links and rejects missing PRs, duplicat
         process.stdin.on('data', chunk => prompt += chunk);
         process.stdin.on('end', () => {
           require('node:assert/strict').match(prompt, /Changelog judgment/);
+          const facts = JSON.parse(prompt.split('Changelog facts:\\n').at(-1));
+          require('node:assert/strict').deepEqual(facts[0].labels, ['bug']);
           process.stdout.write(${JSON.stringify(events(JSON.stringify(reply)))});
         });
       `
@@ -440,6 +441,7 @@ test('Marketplace changelog filters and attributes PRs by eligible paths', async
     await t.test(`omits a PR with ${description}`, async () => {
       commit(pr, files);
       const body = await changelogBody({ cwd, from: 'HEAD~1', to: 'HEAD' }).pipe(
+        Effect.provide(changelogGitHub(0)),
         Effect.provide(
           commands(command => {
             assert.equal(command.command, 'git');
@@ -459,12 +461,9 @@ test('Marketplace changelog filters and attributes PRs by eligible paths', async
       Fixed: [{ pr, sentence: 'We fixed a bug.', package: expectedPackage }]
     };
     const body = await changelogBody({ cwd, from: fromRef, to: 'HEAD' }).pipe(
+      Effect.provide(changelogGitHub(pr)),
       Effect.provide(
         commands(command => {
-          if (command.command === 'gh') {
-            assert.equal(command.args[2], String(pr));
-            return nodeCommand(command, `process.stdout.write(${JSON.stringify(JSON.stringify(pull))});`);
-          }
           if (command.command !== 'opencode') return command;
           return nodeCommand(
             command,
