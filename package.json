@@ -403,10 +403,14 @@
     },
     "test:ci-ai": {
       "command": "node --test test/ci-ai.test.mts",
+      "dependencies": [
+        "./packages/effect-octokit:compile"
+      ],
       "files": [
         "scripts/shared/openCode.mts",
         "scripts/shared/categoryDecision.mts",
         "scripts/changelogBody/**/*.mts",
+        "scripts/githubCli.mts",
         "scripts/manualTestPlan/**/*.mts",
         ".opencode/skills/{changelog-judgment,manual-test-plan-judgment}/SKILL.md",
         ".github/actions/setup-opencode/action.yml",

@@ -162,7 +162,7 @@ Use these `chore:` subjects for polish commits on `develop`:
 
 - Commit: `chore: changelog for prerelease vXX.YY.ZZ [skip ci]`
 - Range: previous week's promoted prerelease to nightly SHA (disjoint by construction — changelog-body doesn't read the existing file, so there's nothing to dedupe against)
-- Skipped if changelog-body returns an empty body (no `feat`/`fix`/`perf` commits in range)
+- Skipped if changelog-body returns an empty body (no eligible PRs in range)
 
 ### Format
 
@@ -195,12 +195,13 @@ Use these `chore:` subjects for polish commits on `develop`:
 - Multiple PRs for one entry: comma-separate `([PR #A](...), [PR #B](...), [ISSUE #C](...), [DISCUSSION #D](...))`
 - Include `[ISSUE #N](https://github.com/forcedotcom/salesforcedx-vscode/issues/N)` or `[DISCUSSION #N](https://github.com/forcedotcom/salesforcedx-vscode/discussions/N)` when listed in the PR's "What issues does this PR fix or reference?" section
 
-### Package filtering (auto)
+### Source eligibility and package attribution (auto)
 
-- If `salesforcedx-vscode-core` is touched, all other touched packages (except `docs`) are dropped for that commit
-- If `salesforcedx-vscode-services` is touched alongside exactly one other (non-`docs`) package, `salesforcedx-vscode-services` is dropped and the other package keeps the entry
-- Only packages starting with `salesforce` or `docs` count; path segments named `images` or `test` are ignored when detecting touched packages
-- A commit whose surviving paths touch no qualifying package has an empty package set and goes to `Under the Hood`
+- Check changed paths for production source, including shipped grammars, runtime data, templates, and icon sources. Skip tests and fixtures, non-source config and lockfiles, and repository release tooling. See [`isMarketplaceSource`](../../../scripts/changelogBody/changelogBody.mts) for path rules.
+- Excluded packages: `effect-octokit`, `playwright-vscode-ext`, `drivable-vscode`, `opencode-decisions`, `salesforcedx-vscode-services-types`.
+- Omit PRs with no eligible source before PR lookup or attribution.
+- Attribute eligible paths to packages starting with `salesforce` or `docs`. PRs with eligible source and no qualifying package go to `Under the Hood`.
+- If eligible paths touch `salesforcedx-vscode-core`, keep only core and `docs`. If they touch `salesforcedx-vscode-services` plus exactly one other non-`docs` package, drop services from attribution.
 
 ### Commit parsing (auto)
 

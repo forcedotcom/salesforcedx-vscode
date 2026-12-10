@@ -179,7 +179,7 @@ describe('GitHub', () => {
     expect(body).toBe('');
   });
 
-  it('includes the body in the reusable GraphQL pull request schema', async () => {
+  it('reads the title, body, and labels of a pull request', async () => {
     globalThis.fetch = async () =>
       json({
         data: {
@@ -190,6 +190,7 @@ describe('GitHub', () => {
               state: 'OPEN',
               title: 'docs [skip-validate-pr]',
               body: 'manual plan',
+              labels: { nodes: [{ name: 'documentation' }] },
               baseRefName: 'develop',
               headRefOid: 'head',
               author: { login: 'octocat' },
@@ -202,6 +203,7 @@ describe('GitHub', () => {
     const pull = await run(GitHub.use(github => github.pullRequest('o', 'r', 12)));
     expect(pull?.title).toBe('docs [skip-validate-pr]');
     expect(pull?.body).toBe('manual plan');
+    expect(pull?.labels?.nodes).toEqual([{ name: 'documentation' }]);
   });
 
   it('reads workflow runs, job attempts, and workflow artifacts', async () => {
