@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@salesforce/vscode-services-effect-v3": "file:./effect-v3-types.tgz",
+    "@effect/opentelemetry": "4.1.4",
     "@salesforce/vscode-services": "file:./services.tgz",
     "@types/node": "24.19.2",
     "effect": "^4.1.4",

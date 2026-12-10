@@ -23,26 +23,16 @@ on:
         description: Unique caller-provided ID used to correlate a dispatched run
         required: false
         type: string
+      recoverySha256:
+        description: SHA-256 of the reviewed 68.19.8 npm-only recovery tarball (empty for normal releases)
+        required: false
+        type: string
 
 jobs:
-  publish-effect-v3:
-    permissions:
-      id-token: write
-      contents: read
-    uses: salesforcecli/github-workflows/.github/workflows/npmPublish.yml@main
-    with:
-      githubTag: ${{ github.event.release.tag_name || inputs.githubTag }}
-      packageManager: pnpm
-      packageManagerVersion: 12.8.2
-      cacheDependencyPath: pnpm-lock.yaml
-      nodeVersion: ${{ vars.NODE_VERSION || 'lts/*' }}
-      packagePath: ./packages/vscode-services-effect-v3
-      prerelease: false
-      trustedPublishing: true
   publish:
+    if: ${{ inputs.recoverySha256 == '' && github.ref != 'refs/heads/sm/services-types-68198-npm-recovery' }}
     name: Build and publish Services types
     runs-on: ubuntu-latest
-    needs: publish-effect-v3
     permissions:
       id-token: write
       contents: read
@@ -73,6 +63,13 @@ jobs:
             echo "::error::Release tag $GITHUB_TAG does not represent package version $PACKAGE_VERSION"
             exit 1
           fi
+          node -e '
+            const { dependencies } = require("./packages/salesforcedx-vscode-services-types/package.json");
+            if (dependencies?.["@salesforce/vscode-services-effect-v3"]) {
+              console.error(`::error::${process.env.GITHUB_TAG} requires a separately published Effect 3 helper. Use a release tag with standalone Services types.`);
+              process.exitCode = 1;
+            }
+          '
 
       - name: Reject an existing npm version
         run: |
@@ -83,17 +80,96 @@ jobs:
 
       - name: Compile and package declarations
         run: |
-          pnpm --filter salesforcedx-vscode-services compile
           pnpm --filter @salesforce/vscode-services compile
-          # The requested tag can predate TYPES_PACKAGE_VERSION support in syncDeps.mts.
-          # Set the manifest after compiling so retries always pack the requested version.
+          # A nightly's source manifest may differ from the released Services VSIX version.
           npm pkg set version="$PACKAGE_VERSION" --prefix packages/salesforcedx-vscode-services-types
           pnpm --dir packages/salesforcedx-vscode-services-types pack --pack-destination "$RUNNER_TEMP"
 
       - name: Publish declarations
-        working-directory: packages/salesforcedx-vscode-services-types
         env:
           NPM_CONFIG_PROVENANCE: 'true'
         run: |
           DIST_TAG=$([ "$PRERELEASE" = 'true' ] && echo prerelease || echo latest)
-          npm publish --access public --tag "$DIST_TAG"
+          npm publish "$RUNNER_TEMP/salesforce-vscode-services-$PACKAGE_VERSION.tgz" --access public --tag "$DIST_TAG"
+
+  verify-recovery:
+    if: ${{ inputs.recoverySha256 != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          ref: ${{ github.sha }}
+      - name: Verify the exact Services release base
+        env:
+          GITHUB_TAG: ${{ inputs.githubTag }}
+          PACKAGE_VERSION: ${{ inputs.packageVersion }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          RECOVERY_SHA256: ${{ inputs.recoverySha256 }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/sm/services-types-68198-npm-recovery
+          test "$GITHUB_TAG" = v68.19.8-nightly.develop.20261209
+          test "$PACKAGE_VERSION" = 68.19.8
+          test "$PRERELEASE" = true
+          [[ "$RECOVERY_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          git fetch --no-tags --depth=1 origin refs/tags/v68.19.8-nightly.develop.20261209
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = ab0c54b97447d857b8c6a59a8506604e4353f9ac
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA ab0c54b97447d857b8c6a59a8506604e4353f9ac"
+          printf 'Original release: `%s` (`%s`)\n\nBackport: `%s`\n\n' "$GITHUB_TAG" \
+            ab0c54b97447d857b8c6a59a8506604e4353f9ac "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          node-version: '24.20.0'
+      - name: Build and verify the reviewed tarball
+        env:
+          RECOVERY_SHA256: ${{ inputs.recoverySha256 }}
+        run: |
+          pnpm --filter @salesforce/vscode-services compile
+          pkg=packages/salesforcedx-vscode-services-types
+          stage="$PWD/$pkg/dist/npm-recovery-68198"
+          tarball="$RUNNER_TEMP/salesforce-vscode-services-68.19.8.tgz"
+          mkdir -p "$pkg/dist"
+          node "$pkg/scripts/stageNpmRecovery.mts" "$stage"
+          pnpm --dir "$stage" pack --pack-destination "$RUNNER_TEMP"
+          printf '%s  %s\n' "$RECOVERY_SHA256" "$tarball" | sha256sum --check --strict
+          node "$pkg/scripts/probeNpmRecovery.mts" "$tarball" "$RUNNER_TEMP/apex-probes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: services-types-68.19.8
+          path: ${{ runner.temp }}/salesforce-vscode-services-68.19.8.tgz
+          if-no-files-found: error
+
+  publish-recovery:
+    needs: verify-recovery
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.20.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: services-types-68.19.8
+          path: ${{ runner.temp }}
+      - name: Publish the verified prerelease tarball
+        env:
+          NPM_CONFIG_PROVENANCE: 'true'
+          RECOVERY_SHA256: ${{ inputs.recoverySha256 }}
+        run: |
+          tarball="$RUNNER_TEMP/salesforce-vscode-services-68.19.8.tgz"
+          printf '%s  %s\n' "$RECOVERY_SHA256" "$tarball" | sha256sum --check --strict
+          registry=https://registry.npmjs.org/
+          if result=$(npm view @salesforce/vscode-services@68.19.8 version --json --prefer-online --registry="$registry"); then
+            echo '::error::@salesforce/vscode-services@68.19.8 already exists'
+            exit 1
+          fi
+          test "$(jq -r '.error.code' <<< "$result")" = E404
+          tags=$(npm view @salesforce/vscode-services dist-tags --json --prefer-online --registry="$registry")
+          jq -e '.latest and (has("prerelease") | not)' <<< "$tags"
+          npm publish "$tarball" --access public --tag prerelease --registry="$registry"
+          npm view @salesforce/vscode-services dist-tags --json --prefer-online --registry="$registry" | \
+            jq -e --arg latest "$(jq -r '.latest' <<< "$tags")" '.latest == $latest and .prerelease == "68.19.8"'

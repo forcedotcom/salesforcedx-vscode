@@ -1640,9 +1640,6 @@ importers:
       '@salesforce/templates':
         specifier: ^66.19.0
         version: 66.21.3
-      '@salesforce/vscode-services-effect-v3':
-        specifier: '*'
-        version: link:../vscode-services-effect-v3
       '@types/vscode':
         specifier: ^1.129.0
         version: 1.146.0
@@ -1659,6 +1656,9 @@ importers:
         specifier: ^3.1.0
         version: 3.2.0
     devDependencies:
+      '@salesforce/types':
+        specifier: ^1.9.0
+        version: 1.9.0
       '@salesforce/vscode-services-v3-compat':
         specifier: '*'
         version: link:../salesforcedx-vscode-services-v3-compat

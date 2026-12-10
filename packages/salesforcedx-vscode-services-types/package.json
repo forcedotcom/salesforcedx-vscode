@@ -79,7 +79,6 @@
       ],
       "files": [
         "src/**/*.ts",
-        "../vscode-services-effect-v3/out/**/*.d.ts",
         "scripts/*.mjs",
         "tsconfig.json",
         "../../tsconfig.common.json",
@@ -133,10 +132,8 @@
     }
   },
   "dependencies": {
-    "@salesforce/vscode-services-effect-v3": "*",
-    "@salesforce/apex-node": "*",
-    "@effect/opentelemetry": "^4.1.4",
     "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.43",
+    "@effect/opentelemetry": "^4.1.4",
     "@jsforce/jsforce-node": "^3.13.1",
     "@opentelemetry/api": "1.9.1",
     "@opentelemetry/core": "2.8.0",
@@ -146,6 +143,7 @@
     "@opentelemetry/sdk-trace-base": "2.10.0",
     "@opentelemetry/sdk-trace-node": "2.8.0",
     "@opentelemetry/sdk-trace-web": "2.8.0",
+    "@salesforce/apex-node": "*",
     "@salesforce/core": "^9.6.0",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
     "@salesforce/source-tracking": "^8.1.16",
@@ -157,6 +155,7 @@
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
+    "@salesforce/types": "^1.9.0",
     "@salesforce/vscode-services-v3-compat": "*",
     "shx": "^0.4.0"
   },

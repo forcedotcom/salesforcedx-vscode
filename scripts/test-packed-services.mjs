@@ -15,63 +15,66 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = createPackedFixturesDirectory('salesforce-effect-packed-');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const npmOptions = { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', timeout: 180000 };
+const privateServicesPackages = /@salesforce\/vscode-services-(?:effect-v3|v3-compat)/;
+const bundlesDirectory = (bundle, directory) =>
+  Object.keys(bundle.metafile.inputs).some(file => path.resolve(root, file).startsWith(`${directory}${path.sep}`));
 const protocols = [
   {
     fixture: 'packedLegacy',
-    directory: 'salesforcedx-vscode-services-types',
-    name: '@salesforce/vscode-services',
     endpoint: '@salesforce/vscode-services',
     version: '3.22.4'
   },
   {
     fixture: 'packedV2',
-    directory: 'salesforcedx-vscode-services-types',
-    name: '@salesforce/vscode-services',
     endpoint: '@salesforce/vscode-services/v2',
     version: '4.1.4'
   }
 ];
 
 try {
+  const published = packServicesPackage(
+    path.join(root, 'packages/salesforcedx-vscode-services-types'),
+    temp,
+    'services.tgz'
+  );
+  assert.equal(published.name, '@salesforce/vscode-services');
+  assert.doesNotMatch(JSON.stringify(published.publishedPackage.dependencies), privateServicesPackages);
+
   const artifacts = protocols.map(protocol => {
     const directory = path.join(temp, protocol.fixture);
-    const publishedDirectory = path.join(root, 'packages', protocol.directory);
-    const artifact = packServicesPackage(publishedDirectory, directory, 'services.tgz');
-    assert.equal(artifact.name, protocol.name);
+    fs.mkdirSync(directory);
+    const archive = path.join(directory, 'services.tgz');
+    fs.copyFileSync(published.archive, archive);
     const apex = packServicesPackage(path.join(root, 'packages/salesforcedx-apex'), directory, 'apex.tgz');
     const utils = packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), directory, 'utils.tgz');
     const i18n = packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), directory, 'i18n.tgz');
-    const v3Types = packServicesPackage(
-      path.join(root, 'packages/vscode-services-effect-v3'),
-      directory,
-      'effect-v3-types.tgz'
-    );
-    return { ...protocol, ...artifact, apex, utils, i18n, v3Types };
+    return { ...published, ...protocol, directory, archive, apex, utils, i18n };
   });
 
   const mixed = path.join(temp, 'packedMixed');
   fs.mkdirSync(mixed);
-  fs.copyFileSync(artifacts[0].archive, path.join(mixed, 'packedLegacy.tgz'));
+  fs.copyFileSync(published.archive, path.join(mixed, 'packedLegacy.tgz'));
   const mixedApex = packServicesPackage(path.join(root, 'packages/salesforcedx-apex'), mixed, 'apex.tgz');
   const mixedUtils = packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), mixed, 'utils.tgz');
   const mixedI18n = packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), mixed, 'i18n.tgz');
-  const mixedV3Types = packServicesPackage(
-    path.join(root, 'packages/vscode-services-effect-v3'),
-    mixed,
-    'effect-v3-types.tgz'
-  );
   await installAndCompileFixtures([
     ...artifacts.map(artifact => ({
       fixture: artifact.fixture,
       directory: artifact.directory,
-      packedPackages: [artifact, artifact.apex, artifact.utils, artifact.i18n, artifact.v3Types]
+      packedPackages: [artifact, artifact.apex, artifact.utils, artifact.i18n]
     })),
     {
       fixture: 'packedMixed',
       directory: mixed,
-      packedPackages: [artifacts[0], mixedApex, mixedUtils, mixedI18n, mixedV3Types]
+      packedPackages: [published, mixedApex, mixedUtils, mixedI18n]
     }
   ]);
+
+  // Both majors are intentional dependencies; npm must still report a valid peer/dependency tree.
+  for (const directory of [...artifacts.map(artifact => artifact.directory), mixed]) {
+    const npmTree = execFileSync(npm, ['ls', '--all', '--json'], { ...npmOptions, cwd: directory });
+    assert.doesNotMatch(npmTree, privateServicesPackages);
+  }
 
   for (const artifact of artifacts) {
     const requireConsumer = createRequire(path.join(artifact.directory, 'package.json'));
@@ -79,16 +82,21 @@ try {
     const requireServices = createRequire(requireConsumer.resolve(artifact.name));
     assert.equal(requireServices('effect/package.json').version, '4.1.4');
     assert.equal(requireServices('effect-v3/package.json').version, '3.22.4');
-    assert.ok(!Object.keys(artifact.publishedPackage.dependencies).includes('@salesforce/vscode-services-v3-compat'));
-    const declarations = fs.readFileSync(
-      path.join(artifact.directory, 'node_modules/@salesforce/vscode-services/out/services.d.ts'),
-      'utf8'
-    );
-    assert.doesNotMatch(declarations, /@effect\/|vscode-services-v3-compat|from\s+["']effect\//);
-    // Both majors are intentional dependencies; npm must still report a valid peer/dependency tree.
-    execFileSync(npm, ['ls', '--all', '--json'], { ...npmOptions, cwd: artifact.directory });
+    const v4Directory = path.dirname(requireServices.resolve('effect/package.json'));
+    const installed = path.join(artifact.directory, 'node_modules/@salesforce/vscode-services');
+    for (const { path: declaration } of artifact.packed.files.filter(file => /\.d\.[cm]?ts$/.test(file.path))) {
+      assert.doesNotMatch(
+        fs.readFileSync(path.join(installed, declaration), 'utf8'),
+        privateServicesPackages,
+        declaration
+      );
+    }
     if (artifact.fixture === 'packedLegacy') {
       assert.deepEqual(Object.keys(requireConsumer(artifact.name)), ['ICONS']);
+      assert.doesNotMatch(
+        fs.readFileSync(path.join(installed, 'out/services.d.ts'), 'utf8'),
+        /@effect\/|from\s+["']effect\//
+      );
       for (const platform of ['node', 'browser']) {
         const bundle = await esbuild.build({
           entryPoints: [path.join(artifact.directory, 'runtime.ts')],
@@ -98,13 +106,10 @@ try {
           write: false,
           metafile: true
         });
-        const inputs = Object.keys(bundle.metafile.inputs);
-        const v4Directory = path.dirname(requireServices.resolve('effect/package.json'));
+        assert.ok(!bundlesDirectory(bundle, v4Directory), 'unversioned root must not load the V4 runtime');
         assert.ok(
-          inputs.every(
-            file => !path.resolve(root, file).startsWith(`${v4Directory}${path.sep}`) && !file.includes('/out/v2/')
-          ),
-          'unversioned root must not load V4 contracts or its runtime'
+          !bundlesDirectory(bundle, path.join(installed, 'out/v2')),
+          'unversioned root must not load V4 contracts'
         );
         const result = await import(
           `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}#root-${platform}`
@@ -121,14 +126,9 @@ try {
           write: false,
           metafile: true
         });
-        assert.ok(Object.keys(bundle.metafile.inputs).some(file => file.includes('node_modules/effect/')));
+        assert.ok(bundlesDirectory(bundle, v4Directory));
         const legacyEffectDirectory = path.dirname(requireServices.resolve('effect-v3/package.json'));
-        assert.ok(
-          Object.keys(bundle.metafile.inputs).every(
-            file => !path.resolve(root, file).startsWith(`${legacyEffectDirectory}${path.sep}`)
-          ),
-          '/v2 must not load the package-owned V3 runtime'
-        );
+        assert.ok(!bundlesDirectory(bundle, legacyEffectDirectory), '/v2 must not load the package-owned V3 runtime');
         assert.equal(
           requireServices.resolve('effect/Schema'),
           requireConsumer.resolve('effect/Schema'),
