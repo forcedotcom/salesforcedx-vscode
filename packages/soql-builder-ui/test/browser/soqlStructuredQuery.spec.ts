@@ -91,8 +91,22 @@ test('renders a recursive structured root query by default', async ({ page }) =>
     }
   });
   const preview = builder(page).getByTestId('query-preview');
+  const actionsBeforePreview = await page.locator('soql-builder-app .actions').evaluate(actions => {
+    const previewElement = actions.parentElement?.querySelector('[data-testid="query-preview"]');
+    if (!(previewElement instanceof Element)) return false;
+    return Boolean(actions.compareDocumentPosition(previewElement) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(actionsBeforePreview).toBe(true);
   await expect(preview.locator('.structured-query-select')).toHaveCount(2);
   await expect(preview.locator('.structured-query-from').last()).toContainText('Account');
+  await expect(preview.getByRole('button', { name: 'Add or remove fields' }).first()).toHaveText('✎');
+  await expect(
+    preview
+      .locator('.structured-query-select-items')
+      .first()
+      .locator(':scope > [aria-label="Add or remove fields"]')
+      .first()
+  ).toBeVisible();
   await expect(preview.locator('.structured-query-order-by').first()).toBeVisible();
   await expect(preview.getByRole('button', { name: 'Toggle Name sort direction; current DESC' })).toHaveText('↓');
   await expect(preview.getByRole('button', { name: 'Toggle Name sort direction; current DESC' })).toHaveAttribute(
@@ -148,25 +162,11 @@ test('renders a recursive structured root query by default', async ({ page }) =>
   await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toBeVisible();
   await expect(preview.getByText('Subquery', { exact: true })).toHaveCount(0);
   await expect(preview.locator('.structured-query-node')).toHaveCount(2);
-  const bracketColorsByDepth = await preview
+  const selectColorsByDepth = await preview
     .locator('.structured-query-node')
-    .evaluateAll(nodes => nodes.map(node => getComputedStyle(node.querySelector('.structured-query-bracket')!).color));
-  expect(bracketColorsByDepth[0]).not.toBe(bracketColorsByDepth[1]);
+    .evaluateAll(nodes => nodes.map(node => getComputedStyle(node.querySelector('.structured-query-select')!).color));
+  expect(selectColorsByDepth[0]).not.toBe(selectColorsByDepth[1]);
   await expect(preview.getByRole('button', { name: 'Remove Subquery' })).toHaveCount(1);
-  const nodesCloseAfterTheirClauses = await preview
-    .locator('.structured-query-node')
-    .evaluateAll(nodes => nodes.map(node => node.lastElementChild?.querySelector('.structured-query-close') !== null));
-  expect(nodesCloseAfterTheirClauses).toEqual([true, true]);
-
-  await preview.getByRole('button', { name: 'Select query' }).first().click();
-  await expect
-    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toContainEqual({ _tag: 'ScopeFocused', address: [] });
-
-  await preview.getByRole('button', { name: 'Select query' }).nth(1).click();
-  await expect
-    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toContainEqual({ _tag: 'ScopeFocused', address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] });
 
   await preview.getByRole('button', { name: 'Toggle LastName sort direction; current ASC' }).click();
   await expect
@@ -196,11 +196,93 @@ test('renders a recursive structured root query by default', async ({ page }) =>
     });
 
   await preview.getByRole('button', { name: 'Select field Id' }).click();
-  await preview.getByRole('button', { name: 'Select order by' }).last().click();
   await preview.getByRole('button', { name: 'Select limit 10' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({ _tag: 'ScopeFocused', address: [{ clause: 'limit' }] });
+});
+
+test('collapses and restores populated Order By and Filter clauses without changing the query', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name')] },
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [{ field: 'Name', order: 'DESC' }],
+        where: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Acme'" }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Collapse order by' }).click();
+  await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: 'Expand order by' })).toHaveAttribute(
+    'data-tooltip',
+    'Expand order by'
+  );
+  await expect(preview.getByRole('button', { name: 'Expand order by' })).toHaveText('Order By');
+  await expect(preview.getByLabel('Collapsed')).toHaveText('…');
+  await preview.getByRole('button', { name: 'Expand order by' }).click();
+  await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toBeVisible();
+
+  await preview.getByRole('button', { name: 'Collapse filter' }).click();
+  await expect(preview.locator('.structured-query-where-leaf')).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: 'Expand filter' })).toHaveAttribute('data-tooltip', 'Expand filter');
+  await expect(preview.getByRole('button', { name: 'Expand filter' })).toHaveText('Filter');
+  await expect(preview.getByLabel('Collapsed')).toHaveCount(1);
+  await preview.getByRole('button', { name: 'Expand filter' }).click();
+  await expect(preview.locator('.structured-query-where-leaf')).toHaveCount(1);
+  expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
+});
+
+test('collapses and restores only the fields and subqueries beneath SELECT', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Id', 'Record ID'), makeField('Name', 'Account Name')] },
+    query: {
+      structured: {
+        address: [],
+        fields: [
+          { address: [{ clause: 'select' }, { selectItem: 0 }], kind: 'field', name: 'Id' },
+          {
+            kind: 'subquery',
+            query: {
+              address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+              fields: [],
+              from: 'Contacts',
+              orderBy: []
+            }
+          }
+        ],
+        from: 'Account',
+        orderBy: []
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview
+    .locator('.structured-query-node > .structured-query-select-header')
+    .first()
+    .getByRole('button', { name: 'Collapse select' })
+    .click();
+  await expect(preview.getByRole('button', { name: 'Select field Id' })).toHaveCount(0);
+  await expect(preview.getByText('Contacts', { exact: true })).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: 'Select from Account' })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Expand select' })).toHaveAttribute(
+    'data-tooltip',
+    'Expand SELECT fields and subqueries'
+  );
+  await preview.getByRole('button', { name: 'Expand select' }).click();
+  await expect(preview.getByRole('button', { name: 'Select field Id' })).toBeVisible();
+  await expect(preview.getByText('Contacts', { exact: true })).toBeVisible();
 });
 
 test('expands an absent Order By clause into a local draft', async ({ page }) => {
@@ -727,11 +809,8 @@ test('anchors field editing to SELECT rather than an interrupted scalar field ru
 
   const preview = builder(page).getByTestId('query-preview');
   await expect(
-    preview.locator('.structured-query-select-header').first().getByRole('button', { name: 'Add or remove fields' })
-  ).toBeVisible();
-  await expect(
     preview.locator('.structured-query-select-items').first().locator(':scope > [aria-label="Add or remove fields"]')
-  ).toHaveCount(0);
+  ).toHaveCount(1);
 });
 
 test('disables inline Order By controls while fields are loading', async ({ page }) => {
