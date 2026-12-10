@@ -20,7 +20,7 @@ import {
   openFileFromExplorerTree,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  getVideoName,
+  recordTestSteps,
   startVideoRecording,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
@@ -84,57 +84,59 @@ test('Aura LSP: go to definition', ({ page }, testInfo) =>
         })
       );
 
-      const videoName = getVideoName(testInfo, 'go-to-definition');
-      yield* Effect.acquireUseRelease(
-        Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
-        () =>
-          Effect.gen(function* () {
-            const positionItem = page.locator(WORKBENCH).getByRole('button', { name: /Ln \d+, Col \d+/ });
+      yield* Effect.promise(() =>
+        recordTestSteps(page, testInfo, 'go-to-definition', () =>
+          runTest(
+            Effect.gen(function* () {
+              const positionItem = page.locator(WORKBENCH).getByRole('button', { name: /Ln \d+, Col \d+/ });
 
-            yield* testStep(
-              'position cursor on the simpleNewContact reference (L8)',
-              Effect.gen(function* () {
-                // Place the cursor inside `simpleNewContact` on the ref line (8:15). Click the editor first so
-                // it owns focus before the command-palette cursor placement (mirrors lwcLspGoToDefinitionHtml
-                // precedent); without focus, the subsequent Go to Definition runs against a stale/unfocused
-                // editor and resolves nothing.
-                yield* Effect.promise(() => page.locator(`${EDITOR_WITH_URI}[data-uri$="aura1.cmp"]`).first().click());
-                yield* Effect.promise(() => goToLineCol(page, 8, 15));
-                yield* Effect.promise(() => expect(positionItem).toContainText(/Ln 8, Col 15/, { timeout: 10_000 }));
-              })
-            );
+              yield* testStep(
+                'position cursor on the simpleNewContact reference (L8)',
+                Effect.gen(function* () {
+                  // Place the cursor inside `simpleNewContact` on the ref line (8:15). Click the editor first so
+                  // it owns focus before the command-palette cursor placement (mirrors lwcLspGoToDefinitionHtml
+                  // precedent); without focus, the subsequent Go to Definition runs against a stale/unfocused
+                  // editor and resolves nothing.
+                  yield* Effect.promise(() =>
+                    page.locator(`${EDITOR_WITH_URI}[data-uri$="aura1.cmp"]`).first().click()
+                  );
+                  yield* Effect.promise(() => goToLineCol(page, 8, 15));
+                  yield* Effect.promise(() => expect(positionItem).toContainText(/Ln 8, Col 15/, { timeout: 10_000 }));
+                })
+              );
 
-            yield* testStep(
-              'Go to Definition lands on the attribute definition (L3)',
-              Effect.gen(function* () {
-                // Within-file nav (no new tab), so no Ctrl+Click (apex used Ctrl+Click only for its
-                // cross-file nav). LSP readiness already synced by `waitForAuraLspReady`. Use the command
-                // palette (lwcLspGoToDefinitionHtml precedent)
-                // rather than F12, which is more host/environment-sensitive (can be intercepted as a global
-                // shortcut). `preserveSelection` keeps the 8:15 cursor placed above — otherwise the palette's
-                // workbench focus-click re-parks the cursor at end-of-document (below the last line of this
-                // 10-line file) and Go to Definition resolves nothing.
-                yield* Effect.promise(() => goToDefinition(page, { preserveSelection: true }));
+              yield* testStep(
+                'Go to Definition lands on the attribute definition (L3)',
+                Effect.gen(function* () {
+                  // Within-file nav (no new tab), so no Ctrl+Click (apex used Ctrl+Click only for its
+                  // cross-file nav). LSP readiness already synced by `waitForAuraLspReady`. Use the command
+                  // palette (lwcLspGoToDefinitionHtml precedent)
+                  // rather than F12, which is more host/environment-sensitive (can be intercepted as a global
+                  // shortcut). `preserveSelection` keeps the 8:15 cursor placed above — otherwise the palette's
+                  // workbench focus-click re-parks the cursor at end-of-document (below the last line of this
+                  // 10-line file) and Go to Definition resolves nothing.
+                  yield* Effect.promise(() => goToDefinition(page, { preserveSelection: true }));
 
-                // PRIMARY: the VS Code status-bar selection item reports the cursor position. The Aura LS
-                // resolves the def to the `simpleNewContact` name-attribute value range on L3
-                // (`getAuraBindingTemplateDeclaration`); Go to Definition selects that range and places the
-                // cursor at its END. Local run 2026-06-12 (test:desktop, VS Code 1.124.2): status bar read
-                // exactly `Ln 3, Col 27`, so the assertion is locked to the exact value.
-                yield* Effect.promise(() => expect(positionItem).toContainText(/Ln 3, Col 27/, { timeout: 15_000 }));
+                  // PRIMARY: the VS Code status-bar selection item reports the cursor position. The Aura LS
+                  // resolves the def to the `simpleNewContact` name-attribute value range on L3
+                  // (`getAuraBindingTemplateDeclaration`); Go to Definition selects that range and places the
+                  // cursor at its END. Local run 2026-06-12 (test:desktop, VS Code 1.124.2): status bar read
+                  // exactly `Ln 3, Col 27`, so the assertion is locked to the exact value.
+                  yield* Effect.promise(() => expect(positionItem).toContainText(/Ln 3, Col 27/, { timeout: 15_000 }));
 
-                // SECONDARY (defense): aura1.cmp is still the active tab — confirms within-file nav (no spurious
-                // new tab / peek editor).
-                const auraTab = page.getByRole('tab', { name: /aura1\.cmp/ }).first();
-                yield* Effect.promise(() =>
-                  expect(auraTab).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 })
-                );
-              })
-            );
+                  // SECONDARY (defense): aura1.cmp is still the active tab — confirms within-file nav (no spurious
+                  // new tab / peek editor).
+                  const auraTab = page.getByRole('tab', { name: /aura1\.cmp/ }).first();
+                  yield* Effect.promise(() =>
+                    expect(auraTab).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 })
+                  );
+                })
+              );
 
-            yield* Effect.promise(() => validateNoCriticalErrors(test, consoleErrors, networkErrors));
-          }),
-        stopRecording => Effect.promise(stopRecording)
+              yield* Effect.promise(() => validateNoCriticalErrors(test, consoleErrors, networkErrors));
+            })
+          )
+        )
       );
     })
   ));

@@ -45,6 +45,30 @@ test(title, async ({ context, page }, testInfo) => {
     })
   ).rejects.toThrow('Test body failed');
 
+  const flowError = new Error('Flow failed before attachment');
+  const attachmentError = new Error('Video attachment failed');
+  const attemptedAttachments: string[] = [];
+  const failingTestInfo = {
+    project: testInfo.project,
+    titlePath: testInfo.titlePath,
+    retry: testInfo.retry,
+    outputPath: (...segments: string[]) => testInfo.outputPath(...segments),
+    attach: (name: string) => {
+      attemptedAttachments.push(name);
+      return Promise.reject(attachmentError);
+    }
+  };
+  await expect(recordTestSteps(page, failingTestInfo, 'both-fail', () => Promise.reject(flowError))).rejects.toBe(
+    flowError
+  );
+  await expect(recordTestSteps(page, failingTestInfo, 'attachment-fails', () => Promise.resolve())).rejects.toBe(
+    attachmentError
+  );
+  expect(attemptedAttachments).toEqual([
+    expect.stringContaining(`-both-fail-retry-${testInfo.retry}`),
+    expect.stringContaining(`-attachment-fails-retry-${testInfo.retry}`)
+  ]);
+
   expect(page.isClosed(), 'Videos should finalize before the page closes').toBe(false);
   expect(testInfo.attachments, 'The explicit screenshot should be attached').toContainEqual(
     expect.objectContaining({

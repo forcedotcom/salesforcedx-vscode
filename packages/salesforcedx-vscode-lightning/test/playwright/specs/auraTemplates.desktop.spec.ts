@@ -21,8 +21,7 @@ import {
   closeWelcomeTabs,
   executeCommandWithCommandPalette,
   validateNoCriticalErrors,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   QUICK_INPUT_WIDGET,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
@@ -60,35 +59,35 @@ test.describe('Aura Templates', () => {
     expectedFiles: string[]
   ) {
     const testInfo = test.info();
-    const videoName = getVideoName(testInfo, 'create-template');
-    yield* Effect.acquireUseRelease(
-      Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
-      () =>
-        testStep(
-          `Create Aura ${name}`,
-          Effect.gen(function* () {
-            yield* Effect.promise(() => verifyCommandExists(page, command, 30_000));
-            yield* Effect.promise(() => executeCommandWithCommandPalette(page, command));
+    yield* Effect.promise(() =>
+      recordTestSteps(page, testInfo, 'create-template', () =>
+        runTest(
+          testStep(
+            `Create Aura ${name}`,
+            Effect.gen(function* () {
+              yield* Effect.promise(() => verifyCommandExists(page, command, 30_000));
+              yield* Effect.promise(() => executeCommandWithCommandPalette(page, command));
 
-            const quickInput = page.locator(QUICK_INPUT_WIDGET);
-            yield* Effect.promise(() => quickInput.waitFor({ state: 'visible', timeout: 30_000 }));
-            yield* Effect.promise(() => page.keyboard.type(name));
-            yield* Effect.promise(() => page.keyboard.press('Enter'));
+              const quickInput = page.locator(QUICK_INPUT_WIDGET);
+              yield* Effect.promise(() => quickInput.waitFor({ state: 'visible', timeout: 30_000 }));
+              yield* Effect.promise(() => page.keyboard.type(name));
+              yield* Effect.promise(() => page.keyboard.press('Enter'));
 
-            yield* Effect.promise(() => waitForQuickInputFirstOption(page));
-            yield* Effect.promise(() => page.keyboard.press('Enter'));
+              yield* Effect.promise(() => waitForQuickInputFirstOption(page));
+              yield* Effect.promise(() => page.keyboard.press('Enter'));
 
-            yield* Effect.promise(() =>
-              page.locator(EDITOR_WITH_URI).first().waitFor({ state: 'visible', timeout: 15_000 })
-            );
+              yield* Effect.promise(() =>
+                page.locator(EDITOR_WITH_URI).first().waitFor({ state: 'visible', timeout: 15_000 })
+              );
 
-            for (const file of expectedFiles) {
-              const explorerFile = page.locator('[role="treeitem"]').filter({ hasText: new RegExp(`${file}$`, 'i') });
-              yield* Effect.promise(() => expect(explorerFile).toBeVisible());
-            }
-          })
-        ),
-      stopRecording => Effect.promise(stopRecording)
+              for (const file of expectedFiles) {
+                const explorerFile = page.locator('[role="treeitem"]').filter({ hasText: new RegExp(`${file}$`, 'i') });
+                yield* Effect.promise(() => expect(explorerFile).toBeVisible());
+              }
+            })
+          )
+        )
+      )
     );
   });
 

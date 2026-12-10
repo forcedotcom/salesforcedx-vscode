@@ -30,14 +30,14 @@ import {
   outputChannelContains,
   validateNoCriticalErrors,
   ensureSecondarySideBarHidden,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { messages } from '../../../src/messages/i18n';
 import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 if (isContainer) {
   test.beforeEach(async ({ page }) => {
@@ -78,7 +78,7 @@ test('View Changes Commands: each view changes command shows correct sections in
     await statusBar.waitForVisible(120_000);
   });
 
-  await recordMetadataFlow(page, testInfo, 'view-source-changes', async () => {
+  await recordTestSteps(page, testInfo, 'view-source-changes', async () => {
     await test.step('View All Changes shows source tracking details', async () => {
       await clearMetadataOutput();
       await executeCommandWithCommandPalette(page, packageNls.view_all_changes_text);

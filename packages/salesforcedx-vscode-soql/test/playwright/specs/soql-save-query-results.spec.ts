@@ -18,8 +18,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForExtensionsActivated,
   waitForNotification,
@@ -100,9 +99,7 @@ test('SOQL Builder: save query results to CSV and JSON', async ({ page }, testIn
     await ensureSecondarySideBarHidden(page);
   });
 
-  const videoName = getVideoName(testInfo, 'save-results');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'save-results', async () => {
     await test.step('open SOQL Builder and build query', async () => {
       await openNamedQueryInBuilder(page, SOQL_FILE);
 
@@ -188,7 +185,5 @@ test('SOQL Builder: save query results to CSV and JSON', async ({ page }, testIn
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

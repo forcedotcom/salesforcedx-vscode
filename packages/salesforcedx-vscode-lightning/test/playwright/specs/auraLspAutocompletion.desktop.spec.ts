@@ -20,8 +20,7 @@ import {
   saveFile,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
@@ -79,44 +78,44 @@ test('Aura LSP: autocompletion', ({ page }, testInfo) =>
         })
       );
 
-      const videoName = getVideoName(testInfo, 'autocompletion');
-      yield* Effect.acquireUseRelease(
-        Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
-        () =>
-          Effect.gen(function* () {
-            yield* testStep(
-              'type <aura:appl and select the aura:application completion',
-              Effect.gen(function* () {
-                // L2 is the blank tab line per the seeded layout (fixtures/desktopFixtures.ts) — load-bearing
-                // typing target.
-                yield* Effect.promise(() => goToLineCol(page, 2, 1));
-                yield* Effect.promise(() => page.keyboard.type('<aura:appl'));
+      yield* Effect.promise(() =>
+        recordTestSteps(page, testInfo, 'autocompletion', () =>
+          runTest(
+            Effect.gen(function* () {
+              yield* testStep(
+                'type <aura:appl and select the aura:application completion',
+                Effect.gen(function* () {
+                  // L2 is the blank tab line per the seeded layout (fixtures/desktopFixtures.ts) — load-bearing
+                  // typing target.
+                  yield* Effect.promise(() => goToLineCol(page, 2, 1));
+                  yield* Effect.promise(() => page.keyboard.type('<aura:appl'));
 
-                const firstRow = completionRows.first();
-                yield* Effect.promise(() => expect(firstRow).toBeVisible({ timeout: 30_000 }));
-                yield* Effect.promise(() =>
-                  expect(firstRow).toHaveAttribute('aria-label', /aura:application/, { timeout: 30_000 })
-                );
-                yield* Effect.promise(() => firstRow.click());
+                  const firstRow = completionRows.first();
+                  yield* Effect.promise(() => expect(firstRow).toBeVisible({ timeout: 30_000 }));
+                  yield* Effect.promise(() =>
+                    expect(firstRow).toHaveAttribute('aria-label', /aura:application/, { timeout: 30_000 })
+                  );
+                  yield* Effect.promise(() => firstRow.click());
 
-                // Close the tag and save.
-                yield* Effect.promise(() => page.keyboard.type('>'));
-                yield* Effect.promise(() => saveFile(page));
-              })
-            );
+                  // Close the tag and save.
+                  yield* Effect.promise(() => page.keyboard.type('>'));
+                  yield* Effect.promise(() => saveFile(page));
+                })
+              );
 
-            yield* testStep(
-              'verify aura:application was inserted on L2',
-              Effect.gen(function* () {
-                const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="aura1.cmp"]`).first();
-                const lineTwo = editor.locator('.view-line').nth(1);
-                yield* Effect.promise(() => expect(lineTwo).toContainText('aura:application', { timeout: 15_000 }));
-              })
-            );
+              yield* testStep(
+                'verify aura:application was inserted on L2',
+                Effect.gen(function* () {
+                  const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="aura1.cmp"]`).first();
+                  const lineTwo = editor.locator('.view-line').nth(1);
+                  yield* Effect.promise(() => expect(lineTwo).toContainText('aura:application', { timeout: 15_000 }));
+                })
+              );
 
-            yield* Effect.promise(() => validateNoCriticalErrors(test, consoleErrors, networkErrors));
-          }),
-        stopRecording => Effect.promise(stopRecording)
+              yield* Effect.promise(() => validateNoCriticalErrors(test, consoleErrors, networkErrors));
+            })
+          )
+        )
       );
     })
   ));

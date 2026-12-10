@@ -24,8 +24,7 @@ import {
   executeEditorContextMenuCommand,
   executeExplorerContextMenuCommand,
   validateNoCriticalErrors,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   QUICK_INPUT_WIDGET,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
@@ -79,90 +78,94 @@ test.describe('Aura Rename', () => {
           })
         );
 
-        const videoName = getVideoName(testInfo, 'rename-bundle');
-        yield* Effect.acquireUseRelease(
-          Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
-          () =>
-            Effect.gen(function* () {
-              yield* testStep(
-                'rename via explorer context menu',
-                Effect.gen(function* () {
-                  yield* Effect.promise(() =>
-                    executeExplorerContextMenuCommand(
-                      page,
-                      new RegExp(`^${oldName}$`),
-                      packageNls.rename_lightning_component_text
-                    )
-                  );
-                  yield* Effect.promise(() =>
-                    activeQuickInputWidget(page).waitFor({ state: 'attached', timeout: 10_000 })
-                  );
-                  // Input box is pre-filled with the old name; fill atomically to avoid select-all/type focus race
-                  // eslint-disable-next-line playwright/no-force-option -- atomic fill avoids the select-all/type focus race
-                  yield* Effect.promise(() => activeQuickInputTextField(page).fill(newName, { force: true }));
-                  yield* Effect.promise(() => page.keyboard.press('Enter'));
-                })
-              );
+        yield* Effect.promise(() =>
+          recordTestSteps(page, testInfo, 'rename-bundle', () =>
+            runTest(
+              Effect.gen(function* () {
+                yield* testStep(
+                  'rename via explorer context menu',
+                  Effect.gen(function* () {
+                    yield* Effect.promise(() =>
+                      executeExplorerContextMenuCommand(
+                        page,
+                        new RegExp(`^${oldName}$`),
+                        packageNls.rename_lightning_component_text
+                      )
+                    );
+                    yield* Effect.promise(() =>
+                      activeQuickInputWidget(page).waitFor({ state: 'attached', timeout: 10_000 })
+                    );
+                    // Input box is pre-filled with the old name; fill atomically to avoid select-all/type focus race
+                    // eslint-disable-next-line playwright/no-force-option -- atomic fill avoids the select-all/type focus race
+                    yield* Effect.promise(() => activeQuickInputTextField(page).fill(newName, { force: true }));
+                    yield* Effect.promise(() => page.keyboard.press('Enter'));
+                  })
+                );
 
-              yield* testStep(
-                'verify rename',
-                Effect.gen(function* () {
-                  const newFolder = page
-                    .locator('[role="treeitem"]')
-                    .filter({ hasText: new RegExp(`^${newName}$`, 'i') })
-                    .first();
-                  // Debounced file watcher lags the tree refresh; poll until the renamed folder appears.
-                  yield* Effect.promise(() =>
-                    expect(() => runTest(Effect.promise(() => expect(newFolder).toBeVisible()))).toPass({
-                      timeout: 20_000
-                    })
-                  );
+                yield* testStep(
+                  'verify rename',
+                  Effect.gen(function* () {
+                    const newFolder = page
+                      .locator('[role="treeitem"]')
+                      .filter({ hasText: new RegExp(`^${newName}$`, 'i') })
+                      .first();
+                    // Debounced file watcher lags the tree refresh; poll until the renamed folder appears.
+                    yield* Effect.promise(() =>
+                      expect(() => runTest(Effect.promise(() => expect(newFolder).toBeVisible()))).toPass({
+                        timeout: 20_000
+                      })
+                    );
 
-                  const oldFolder = page
-                    .locator('[role="treeitem"]')
-                    .filter({ hasText: new RegExp(`^${oldName}$`, 'i') });
-                  // Same debounced watcher lag can delay the old-name treeitem disappearing.
-                  yield* Effect.promise(() => expect(oldFolder).toHaveCount(0, { timeout: 20_000 }));
-                })
-              );
+                    const oldFolder = page
+                      .locator('[role="treeitem"]')
+                      .filter({ hasText: new RegExp(`^${oldName}$`, 'i') });
+                    // Same debounced watcher lag can delay the old-name treeitem disappearing.
+                    yield* Effect.promise(() => expect(oldFolder).toHaveCount(0, { timeout: 20_000 }));
+                  })
+                );
 
-              // Follow-up: rename again via editor context menu. The renamed bundle's main file is in the active editor.
-              const finalName = `RenameAuraFinal${yield* Clock.currentTimeMillis}`;
-              yield* testStep(
-                'rename again via editor context menu',
-                Effect.gen(function* () {
-                  yield* Effect.promise(() =>
-                    executeEditorContextMenuCommand(page, packageNls.rename_lightning_component_text, `${newName}.cmp`)
-                  );
-                  yield* Effect.promise(() =>
-                    activeQuickInputWidget(page).waitFor({ state: 'attached', timeout: 10_000 })
-                  );
-                  // Input box is pre-filled with the old name; fill atomically to avoid select-all/type focus race
-                  // eslint-disable-next-line playwright/no-force-option -- atomic fill avoids the select-all/type focus race
-                  yield* Effect.promise(() => activeQuickInputTextField(page).fill(finalName, { force: true }));
-                  yield* Effect.promise(() => page.keyboard.press('Enter'));
-                })
-              );
+                // Follow-up: rename again via editor context menu. The renamed bundle's main file is in the active editor.
+                const finalName = `RenameAuraFinal${yield* Clock.currentTimeMillis}`;
+                yield* testStep(
+                  'rename again via editor context menu',
+                  Effect.gen(function* () {
+                    yield* Effect.promise(() =>
+                      executeEditorContextMenuCommand(
+                        page,
+                        packageNls.rename_lightning_component_text,
+                        `${newName}.cmp`
+                      )
+                    );
+                    yield* Effect.promise(() =>
+                      activeQuickInputWidget(page).waitFor({ state: 'attached', timeout: 10_000 })
+                    );
+                    // Input box is pre-filled with the old name; fill atomically to avoid select-all/type focus race
+                    // eslint-disable-next-line playwright/no-force-option -- atomic fill avoids the select-all/type focus race
+                    yield* Effect.promise(() => activeQuickInputTextField(page).fill(finalName, { force: true }));
+                    yield* Effect.promise(() => page.keyboard.press('Enter'));
+                  })
+                );
 
-              yield* testStep(
-                'verify second rename',
-                Effect.gen(function* () {
-                  const finalFolder = page
-                    .locator('[role="treeitem"]')
-                    .filter({ hasText: new RegExp(`^${finalName}$`, 'i') })
-                    .first();
-                  // Debounced file watcher lags the tree refresh; poll until the renamed folder appears.
-                  yield* Effect.promise(() =>
-                    expect(() => runTest(Effect.promise(() => expect(finalFolder).toBeVisible()))).toPass({
-                      timeout: 20_000
-                    })
-                  );
-                })
-              );
+                yield* testStep(
+                  'verify second rename',
+                  Effect.gen(function* () {
+                    const finalFolder = page
+                      .locator('[role="treeitem"]')
+                      .filter({ hasText: new RegExp(`^${finalName}$`, 'i') })
+                      .first();
+                    // Debounced file watcher lags the tree refresh; poll until the renamed folder appears.
+                    yield* Effect.promise(() =>
+                      expect(() => runTest(Effect.promise(() => expect(finalFolder).toBeVisible()))).toPass({
+                        timeout: 20_000
+                      })
+                    );
+                  })
+                );
 
-              yield* Effect.promise(() => validateNoCriticalErrors(test, consoleErrors, networkErrors));
-            }),
-          stopRecording => Effect.promise(stopRecording)
+                yield* Effect.promise(() => validateNoCriticalErrors(test, consoleErrors, networkErrors));
+              })
+            )
+          )
         );
       })
     ));

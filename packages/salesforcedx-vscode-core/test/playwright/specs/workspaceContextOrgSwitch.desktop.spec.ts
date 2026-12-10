@@ -17,8 +17,7 @@ import {
   expectOrgPickerStatusBar,
   MINIMAL_ORG_ALIAS,
   selectOrgInPicker,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   waitForVSCodeWorkbench
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../fixtureExtensions/workspaceContext/package.nls.json';
@@ -58,9 +57,7 @@ test('WorkspaceContext tracks real default-org picker switches', async ({ page, 
   await ensureSecondarySideBarHidden(page);
   await expectOrgPickerStatusBar(page, MINIMAL_ORG_ALIAS, { timeout: 60_000 });
 
-  const videoName = getVideoName(testInfo, 'org-switch');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'org-switch', async () => {
     await test.step('capture the activation snapshot without an event', async () => {
       await expect
         .poll(() => readState(workspaceDir))
@@ -93,7 +90,5 @@ test('WorkspaceContext tracks real default-org picker switches', async ({ page, 
         getters: { username, alias: MINIMAL_ORG_ALIAS, orgId }
       });
     });
-  } finally {
-    await stopRecording();
-  }
+  });
 });

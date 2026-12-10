@@ -11,8 +11,7 @@ import {
   closeWelcomeTabs,
   createDesktopTest,
   ensureSecondarySideBarHidden,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
 } from '@salesforce/playwright-vscode-ext';
@@ -51,9 +50,6 @@ export const workspaceTelemetryTest = baseTest.extend({
     (yield* Effect.promise(() => closeWelcomeTabs(page)));
     (yield* Effect.promise(() => ensureSecondarySideBarHidden(page)));
     (yield* Effect.promise(() => waitForWorkspaceReady(page)));
-    const videoName = getVideoName(testInfo, 'workspace-telemetry');
-    yield* Effect.acquireUseRelease(Effect.promise(() => startVideoRecording(page, testInfo, videoName)), () => Effect.gen(function* () {
-      (yield* Effect.promise(() => use(page)));
-    }), stopRecording => Effect.promise(stopRecording));
+    yield* Effect.promise(() => recordTestSteps(page, testInfo, 'workspace-telemetry', () => use(page)));
    }))
 });

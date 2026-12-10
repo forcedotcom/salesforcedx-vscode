@@ -62,8 +62,7 @@ import {
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
@@ -123,9 +122,7 @@ test('core (Code Builder): WorkspaceContext default-org tracks a real picker swi
     await expectOrgPickerStatusBar(page, bootOrgLabel, { timeout: 60_000 });
   });
 
-  const videoName = getVideoName(testInfo, 'org-switch');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'org-switch', async () => {
     await test.step('baseline: default-org command resolves WorkspaceContext to the boot org', async () => {
       // orgDisplayDefaultCommand reads TargetOrgRef and shells `sf org display --target-org <boot> --json`,
       // so the boot org's username in the rendered table is the pre-switch snapshot of WorkspaceContext.
@@ -169,7 +166,5 @@ test('core (Code Builder): WorkspaceContext default-org tracks a real picker swi
     }
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

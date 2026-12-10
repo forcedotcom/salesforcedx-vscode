@@ -29,8 +29,7 @@ import {
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   showRunAndDebugView,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   stopDebugSession,
   validateNoCriticalErrors,
   waitForOutputChannelText
@@ -185,9 +184,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
     ).toHaveCount(0);
   });
 
-  const videoName = getVideoName(testInfo, 'replay-debugger');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'replay-debugger', async () => {
     await test.step('remove all debug levels so ReplayDebuggerLevels is auto-created', async () => {
       await removeAllDebugLevels(page);
     });
@@ -307,7 +304,5 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

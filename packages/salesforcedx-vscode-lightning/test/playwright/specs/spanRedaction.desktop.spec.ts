@@ -32,8 +32,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   reloadWindow,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   verifyCommandExists,
   waitForQuickInputFirstOption,
   waitForVSCodeWorkbench,
@@ -71,104 +70,104 @@ test('redact: planted access token -> <REDACTED ACCESS TOKEN> in span + AppInsig
         })
       );
 
-      const videoName = getVideoName(testInfo, 'span-redaction');
-      yield* Effect.acquireUseRelease(
-        Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
-        () =>
-          Effect.gen(function* () {
-            yield* testStep(
-              'run a local, org-free command to produce a root command span',
-              Effect.gen(function* () {
-                const command = packageNls.lightning_generate_aura_component_text;
-                yield* Effect.promise(() => verifyCommandExists(page, command, 60_000));
-                yield* Effect.promise(() => executeCommandWithCommandPalette(page, command));
+      yield* Effect.promise(() =>
+        recordTestSteps(page, testInfo, 'span-redaction', () =>
+          runTest(
+            Effect.gen(function* () {
+              yield* testStep(
+                'run a local, org-free command to produce a root command span',
+                Effect.gen(function* () {
+                  const command = packageNls.lightning_generate_aura_component_text;
+                  yield* Effect.promise(() => verifyCommandExists(page, command, 60_000));
+                  yield* Effect.promise(() => executeCommandWithCommandPalette(page, command));
 
-                const quickInput = page.locator(QUICK_INPUT_WIDGET);
-                yield* Effect.promise(() => quickInput.waitFor({ state: 'visible', timeout: 30_000 }));
-                yield* Effect.promise(() => page.keyboard.type('RedactionProbeCmp'));
-                yield* Effect.promise(() => page.keyboard.press('Enter'));
-                yield* Effect.promise(() => waitForQuickInputFirstOption(page));
-                yield* Effect.promise(() => page.keyboard.press('Enter'));
+                  const quickInput = page.locator(QUICK_INPUT_WIDGET);
+                  yield* Effect.promise(() => quickInput.waitFor({ state: 'visible', timeout: 30_000 }));
+                  yield* Effect.promise(() => page.keyboard.type('RedactionProbeCmp'));
+                  yield* Effect.promise(() => page.keyboard.press('Enter'));
+                  yield* Effect.promise(() => waitForQuickInputFirstOption(page));
+                  yield* Effect.promise(() => page.keyboard.press('Enter'));
 
-                yield* Effect.promise(() =>
-                  page.locator(EDITOR_WITH_URI).first().waitFor({ state: 'visible', timeout: 30_000 })
-                );
-              })
-            );
+                  yield* Effect.promise(() =>
+                    page.locator(EDITOR_WITH_URI).first().waitFor({ state: 'visible', timeout: 30_000 })
+                  );
+                })
+              );
 
-            yield* testStep(
-              'settle: let the AppInsights batch POST while the extension host is alive',
-              // BatchSpanProcessor's default scheduledDelay is 5s and an immediate reload tears the host down
-              // before it fires, dropping the async POST to localhost:3003. The file exporter is synchronous.
-              Effect.promise(() => page.waitForTimeout(10_000))
-            );
+              yield* testStep(
+                'settle: let the AppInsights batch POST while the extension host is alive',
+                // BatchSpanProcessor's default scheduledDelay is 5s and an immediate reload tears the host down
+                // before it fires, dropping the async POST to localhost:3003. The file exporter is synchronous.
+                Effect.promise(() => page.waitForTimeout(10_000))
+              );
 
-            yield* testStep(
-              'reload to flush the remaining buffered spans',
-              Effect.gen(function* () {
-                yield* Effect.promise(() => reloadWindow(page));
-                yield* Effect.promise(() => waitForVSCodeWorkbench(page));
-              })
-            );
+              yield* testStep(
+                'reload to flush the remaining buffered spans',
+                Effect.gen(function* () {
+                  yield* Effect.promise(() => reloadWindow(page));
+                  yield* Effect.promise(() => waitForVSCodeWorkbench(page));
+                })
+              );
 
-            yield* testStep(
-              'span file: telemetryTag redacted, raw token absent',
-              Effect.gen(function* () {
-                yield* Effect.promise(() =>
-                  expect
-                    .poll(
-                      () =>
-                        runTest(
-                          Effect.gen(function* () {
-                            const files = yield* Effect.promise(() => readJsonlFiles(SPANS_DIR, since));
-                            return parseJsonlLines<SpanRow>(files).some(
-                              row => row.kind === 'span' && row.attributes?.telemetryTag === REDACTED
-                            );
-                          })
-                        ),
-                      { timeout: 90_000, message: 'no span with a redacted telemetryTag reached ~/.sf/vscode-spans' }
-                    )
-                    .toBe(true)
-                );
+              yield* testStep(
+                'span file: telemetryTag redacted, raw token absent',
+                Effect.gen(function* () {
+                  yield* Effect.promise(() =>
+                    expect
+                      .poll(
+                        () =>
+                          runTest(
+                            Effect.gen(function* () {
+                              const files = yield* Effect.promise(() => readJsonlFiles(SPANS_DIR, since));
+                              return parseJsonlLines<SpanRow>(files).some(
+                                row => row.kind === 'span' && row.attributes?.telemetryTag === REDACTED
+                              );
+                            })
+                          ),
+                        { timeout: 90_000, message: 'no span with a redacted telemetryTag reached ~/.sf/vscode-spans' }
+                      )
+                      .toBe(true)
+                  );
 
-                const raw = (yield* Effect.promise(() => readJsonlFiles(SPANS_DIR, since))).join('\n');
-                expect(raw, 'raw planted token leaked into the span file').not.toContain(PLANTED_TOKEN_TAIL);
-              })
-            );
+                  const raw = (yield* Effect.promise(() => readJsonlFiles(SPANS_DIR, since))).join('\n');
+                  expect(raw, 'raw planted token leaked into the span file').not.toContain(PLANTED_TOKEN_TAIL);
+                })
+              );
 
-            yield* testStep(
-              'AppInsights envelopes: telemetryTag redacted, raw token absent',
-              Effect.gen(function* () {
-                yield* Effect.promise(() =>
-                  expect
-                    .poll(
-                      () =>
-                        runTest(
-                          Effect.gen(function* () {
-                            const files = yield* Effect.promise(() => readJsonlFiles(APPINSIGHTS_DIR, since));
-                            return parseJsonlLines<Envelope>(files).some(
-                              envelope => envelope.data?.baseData?.properties?.telemetryTag === REDACTED
-                            );
-                          })
-                        ),
-                      {
-                        timeout: 90_000,
-                        message: `no envelope with a redacted telemetryTag reached ${APPINSIGHTS_DIR} — is the spans:server wireit service running?`
-                      }
-                    )
-                    .toBe(true)
-                );
+              yield* testStep(
+                'AppInsights envelopes: telemetryTag redacted, raw token absent',
+                Effect.gen(function* () {
+                  yield* Effect.promise(() =>
+                    expect
+                      .poll(
+                        () =>
+                          runTest(
+                            Effect.gen(function* () {
+                              const files = yield* Effect.promise(() => readJsonlFiles(APPINSIGHTS_DIR, since));
+                              return parseJsonlLines<Envelope>(files).some(
+                                envelope => envelope.data?.baseData?.properties?.telemetryTag === REDACTED
+                              );
+                            })
+                          ),
+                        {
+                          timeout: 90_000,
+                          message: `no envelope with a redacted telemetryTag reached ${APPINSIGHTS_DIR} — is the spans:server wireit service running?`
+                        }
+                      )
+                      .toBe(true)
+                  );
 
-                const raw = (yield* Effect.promise(() => readJsonlFiles(APPINSIGHTS_DIR, since))).join('\n');
-                expect(raw, 'raw planted token leaked into the AppInsights envelopes').not.toContain(
-                  PLANTED_TOKEN_TAIL
-                );
-              })
-            );
+                  const raw = (yield* Effect.promise(() => readJsonlFiles(APPINSIGHTS_DIR, since))).join('\n');
+                  expect(raw, 'raw planted token leaked into the AppInsights envelopes').not.toContain(
+                    PLANTED_TOKEN_TAIL
+                  );
+                })
+              );
 
-            // No validateNoCriticalErrors: enabling telemetry surfaces unrelated reporter network noise.
-          }),
-        stopRecording => Effect.promise(stopRecording)
+              // No validateNoCriticalErrors: enabling telemetry surfaces unrelated reporter network noise.
+            })
+          )
+        )
       );
     })
   ));

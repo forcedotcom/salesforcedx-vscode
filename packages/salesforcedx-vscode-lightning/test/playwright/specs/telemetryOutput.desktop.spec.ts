@@ -48,8 +48,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   reloadWindow,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   verifyCommandExists,
   waitForQuickInputFirstOption,
   waitForVSCodeWorkbench,
@@ -148,134 +147,137 @@ test('telemetry output: o11y spans + AppInsights-shape events from a core-depend
         })
       );
 
-      const videoName = getVideoName(testInfo, 'telemetry-output');
-      yield* Effect.acquireUseRelease(
-        Effect.promise(() => startVideoRecording(page, testInfo, videoName)),
-        () =>
-          Effect.gen(function* () {
-            yield* testStep(
-              'run a core-backed command (Create Aura Component)',
-              Effect.gen(function* () {
-                const command = packageNls.lightning_generate_aura_component_text;
-                yield* Effect.promise(() => verifyCommandExists(page, command, 60_000));
-                yield* Effect.promise(() => executeCommandWithCommandPalette(page, command));
+      yield* Effect.promise(() =>
+        recordTestSteps(page, testInfo, 'telemetry-output', () =>
+          runTest(
+            Effect.gen(function* () {
+              yield* testStep(
+                'run a core-backed command (Create Aura Component)',
+                Effect.gen(function* () {
+                  const command = packageNls.lightning_generate_aura_component_text;
+                  yield* Effect.promise(() => verifyCommandExists(page, command, 60_000));
+                  yield* Effect.promise(() => executeCommandWithCommandPalette(page, command));
 
-                const quickInput = page.locator(QUICK_INPUT_WIDGET);
-                yield* Effect.promise(() => quickInput.waitFor({ state: 'visible', timeout: 30_000 }));
-                yield* Effect.promise(() => page.keyboard.type('TelemetryProbeCmp'));
-                yield* Effect.promise(() => page.keyboard.press('Enter'));
-                yield* Effect.promise(() => waitForQuickInputFirstOption(page));
-                yield* Effect.promise(() => page.keyboard.press('Enter'));
+                  const quickInput = page.locator(QUICK_INPUT_WIDGET);
+                  yield* Effect.promise(() => quickInput.waitFor({ state: 'visible', timeout: 30_000 }));
+                  yield* Effect.promise(() => page.keyboard.type('TelemetryProbeCmp'));
+                  yield* Effect.promise(() => page.keyboard.press('Enter'));
+                  yield* Effect.promise(() => waitForQuickInputFirstOption(page));
+                  yield* Effect.promise(() => page.keyboard.press('Enter'));
 
-                yield* Effect.promise(() =>
-                  page.locator(EDITOR_WITH_URI).first().waitFor({ state: 'visible', timeout: 30_000 })
-                );
-              })
-            );
+                  yield* Effect.promise(() =>
+                    page.locator(EDITOR_WITH_URI).first().waitFor({ state: 'visible', timeout: 30_000 })
+                  );
+                })
+              );
 
-            yield* testStep(
-              'wait for the completed command span before reload',
-              waitFor(
-                readAllSpanRows,
-                rows =>
-                  rows.some(
-                    row =>
-                      row.name === 'sf.lightning.generate.aura.component' && row.attributes?.telemetryTag === 'e2e-test'
-                  ),
-                'Aura command span not flushed yet'
-              ).pipe(Effect.asVoid)
-            );
+              yield* testStep(
+                'wait for the completed command span before reload',
+                waitFor(
+                  readAllSpanRows,
+                  rows =>
+                    rows.some(
+                      row =>
+                        row.name === 'sf.lightning.generate.aura.component' &&
+                        row.attributes?.telemetryTag === 'e2e-test'
+                    ),
+                  'Aura command span not flushed yet'
+                ).pipe(Effect.asVoid)
+              );
 
-            yield* testStep(
-              'reload to flush buffered spans + class-telemetry (deactivationEvent)',
-              Effect.gen(function* () {
-                // Reload ends the extension scopes: services flushes its BatchSpanProcessor buffer to
-                // ~/.sf/vscode-spans/*.jsonl, and core's deactivate() calls sendExtensionDeactivationEvent() +
-                // dispose(), flushing TelemetryFile's buffer to {workspace}/salesforcedx-vscode-core-telemetry.json.
-                yield* Effect.promise(() => reloadWindow(page));
-                yield* Effect.promise(() => waitForVSCodeWorkbench(page));
-              })
-            );
+              yield* testStep(
+                'reload to flush buffered spans + class-telemetry (deactivationEvent)',
+                Effect.gen(function* () {
+                  // Reload ends the extension scopes: services flushes its BatchSpanProcessor buffer to
+                  // ~/.sf/vscode-spans/*.jsonl, and core's deactivate() calls sendExtensionDeactivationEvent() +
+                  // dispose(), flushing TelemetryFile's buffer to {workspace}/salesforcedx-vscode-core-telemetry.json.
+                  yield* Effect.promise(() => reloadWindow(page));
+                  yield* Effect.promise(() => waitForVSCodeWorkbench(page));
+                })
+              );
 
-            yield* testStep(
-              'dump o11y spans + org-identity attributes',
-              Effect.gen(function* () {
-                // The default-org ref that stamps org-identity is populated asynchronously (maybeUpdateDefaultOrgRef
-                // runs in a forkDaemon after the first connection), and only core's SDK ever connects to the org —
-                // lightning's command span never carries orgId. So wait for the orgId-bearing root span (a core span
-                // like workspaceOrgShape.getOrgShape) to flush, not merely for any span.
-                // Also require telemetryTag 'e2e-test': the union covers every *.jsonl in SPANS_DIR, including
-                // spanRedaction.desktop.spec.ts's spans, which plant a different tag on purpose.
-                const isThisSpec = (s: SpanRow): boolean =>
-                  isNotUndefined(s.attributes?.orgId) && s.attributes?.telemetryTag === 'e2e-test';
-                const rows = yield* waitFor(
-                  () => readAllSpanRows(),
-                  r => r.some(isThisSpec),
-                  'no orgId-enriched o11y span flushed yet'
-                );
+              yield* testStep(
+                'dump o11y spans + org-identity attributes',
+                Effect.gen(function* () {
+                  // The default-org ref that stamps org-identity is populated asynchronously (maybeUpdateDefaultOrgRef
+                  // runs in a forkDaemon after the first connection), and only core's SDK ever connects to the org —
+                  // lightning's command span never carries orgId. So wait for the orgId-bearing root span (a core span
+                  // like workspaceOrgShape.getOrgShape) to flush, not merely for any span.
+                  // Also require telemetryTag 'e2e-test': the union covers every *.jsonl in SPANS_DIR, including
+                  // spanRedaction.desktop.spec.ts's spans, which plant a different tag on purpose.
+                  const isThisSpec = (s: SpanRow): boolean =>
+                    isNotUndefined(s.attributes?.orgId) && s.attributes?.telemetryTag === 'e2e-test';
+                  const rows = yield* waitFor(
+                    () => readAllSpanRows(),
+                    r => r.some(isThisSpec),
+                    'no orgId-enriched o11y span flushed yet'
+                  );
 
-                const spanNames = [...new Set(rows.map(s => s.name))].toSorted();
-                yield* Effect.log('=== O11Y SPAN NAMES THIS SESSION ===');
-                yield* Effect.log(spanNames);
+                  const spanNames = [...new Set(rows.map(s => s.name))].toSorted();
+                  yield* Effect.log('=== O11Y SPAN NAMES THIS SESSION ===');
+                  yield* Effect.log(spanNames);
 
-                // Org-identity is enriched ONLY onto ROOT spans by spanTransformProcessor (`!span.parentSpanContext`).
-                // Child spans carry no orgId. So target a span that actually has orgId — prefer the command span.
-                const orgAttrKeys = [
-                  'orgId',
-                  'devHubOrgId',
-                  'isScratch',
-                  'isSandbox',
-                  'tracksSource',
-                  'orgEdition',
-                  'telemetryTag',
-                  'cliId',
-                  'webUserId'
-                ];
-                const commandSpan = rows.find(
-                  s => s.name === 'sf.lightning.generate.aura.component' && s.attributes?.telemetryTag === 'e2e-test'
-                );
-                // Prefer the command span IF it carries orgId (it does once the default-org ref is populated), else
-                // fall back to any orgId-bearing root span of THIS spec (e.g. core's workspaceOrgShape.getOrgShape).
-                const enriched = isNotUndefined(commandSpan?.attributes?.orgId) ? commandSpan : rows.find(isThisSpec);
-                const orgAttrs: Record<string, unknown> = Object.fromEntries(
-                  orgAttrKeys.map(k => [k, enriched?.attributes?.[k]] as const).filter(([, v]) => isNotUndefined(v))
-                );
-                yield* Effect.log('=== O11Y ORG-IDENTITY ATTRIBUTES (from span:', enriched?.name, ') ===');
-                yield* Effect.log(orgAttrs);
+                  // Org-identity is enriched ONLY onto ROOT spans by spanTransformProcessor (`!span.parentSpanContext`).
+                  // Child spans carry no orgId. So target a span that actually has orgId — prefer the command span.
+                  const orgAttrKeys = [
+                    'orgId',
+                    'devHubOrgId',
+                    'isScratch',
+                    'isSandbox',
+                    'tracksSource',
+                    'orgEdition',
+                    'telemetryTag',
+                    'cliId',
+                    'webUserId'
+                  ];
+                  const commandSpan = rows.find(
+                    s => s.name === 'sf.lightning.generate.aura.component' && s.attributes?.telemetryTag === 'e2e-test'
+                  );
+                  // Prefer the command span IF it carries orgId (it does once the default-org ref is populated), else
+                  // fall back to any orgId-bearing root span of THIS spec (e.g. core's workspaceOrgShape.getOrgShape).
+                  const enriched = isNotUndefined(commandSpan?.attributes?.orgId) ? commandSpan : rows.find(isThisSpec);
+                  const orgAttrs: Record<string, unknown> = Object.fromEntries(
+                    orgAttrKeys.map(k => [k, enriched?.attributes?.[k]] as const).filter(([, v]) => isNotUndefined(v))
+                  );
+                  yield* Effect.log('=== O11Y ORG-IDENTITY ATTRIBUTES (from span:', enriched?.name, ') ===');
+                  yield* Effect.log(orgAttrs);
 
-                // The FULL attribute set on this enriched span is exactly what the downstream exporters send. The
-                // O11y exporter AND the AppInsights exporter (ApplicationInsightsNodeExporter) both consume the
-                // same enriched span (see spansNode.ts); the common.* keys exist for the AppInsights side. In
-                // dev/test AppInsights diverts over HTTP to localhost:3003 — run `npm run spans:server
-                // -w salesforcedx-vscode-services` to capture the actual Breeze envelopes to ~/.sf/vscode-appinsights/.
-                yield* Effect.log('=== FULL ENRICHED SPAN ATTRIBUTES (what O11y AND AppInsights receive) ===');
-                yield* Effect.log(enriched?.attributes);
+                  // The FULL attribute set on this enriched span is exactly what the downstream exporters send. The
+                  // O11y exporter AND the AppInsights exporter (ApplicationInsightsNodeExporter) both consume the
+                  // same enriched span (see spansNode.ts); the common.* keys exist for the AppInsights side. In
+                  // dev/test AppInsights diverts over HTTP to localhost:3003 — run `npm run spans:server
+                  // -w salesforcedx-vscode-services` to capture the actual Breeze envelopes to ~/.sf/vscode-appinsights/.
+                  yield* Effect.log('=== FULL ENRICHED SPAN ATTRIBUTES (what O11y AND AppInsights receive) ===');
+                  yield* Effect.log(enriched?.attributes);
 
-                yield* Effect.log('=== O11Y COMMAND SPAN (sf.lightning.generate.aura.component) ===');
-                yield* Effect.log(commandSpan ?? 'not flushed to file this run');
+                  yield* Effect.log('=== O11Y COMMAND SPAN (sf.lightning.generate.aura.component) ===');
+                  yield* Effect.log(commandSpan ?? 'not flushed to file this run');
 
-                expect(enriched?.attributes?.telemetryTag, 'e2e spans should carry the telemetry-tag').toBe('e2e-test');
-                expect(orgAttrs.orgId, 'org-identity should populate on the enriched root span').toBeDefined();
-              })
-            );
+                  expect(enriched?.attributes?.telemetryTag, 'e2e spans should carry the telemetry-tag').toBe(
+                    'e2e-test'
+                  );
+                  expect(orgAttrs.orgId, 'org-identity should populate on the enriched root span').toBeDefined();
+                })
+              );
 
-            yield* testStep(
-              'dump legacy class-reporter events (TelemetryFile), if any',
-              Effect.gen(function* () {
-                // The legacy class-based reporters (AppInsights/O11yReporter/TelemetryFile in utils-vscode) are
-                // INERT in dev/test: determineReporters returns only TelemetryFile, gated on localTelemetryLogging,
-                // and even that setting is undeclared in package.json. So this file is usually absent. Best-effort
-                // dump — do NOT fail the run on its absence; the span pipeline above is the source of truth.
-                const events = yield* Effect.promise(() => readTelemetryFileEvents(workspaceDir));
-                yield* Effect.log('=== LEGACY TelemetryFile EVENTS (salesforcedx-vscode-core-telemetry.json) ===');
-                yield* Effect.log(events.length > 0 ? events : 'none — legacy class reporters inert in test mode');
-              })
-            );
+              yield* testStep(
+                'dump legacy class-reporter events (TelemetryFile), if any',
+                Effect.gen(function* () {
+                  // The legacy class-based reporters (AppInsights/O11yReporter/TelemetryFile in utils-vscode) are
+                  // INERT in dev/test: determineReporters returns only TelemetryFile, gated on localTelemetryLogging,
+                  // and even that setting is undeclared in package.json. So this file is usually absent. Best-effort
+                  // dump — do NOT fail the run on its absence; the span pipeline above is the source of truth.
+                  const events = yield* Effect.promise(() => readTelemetryFileEvents(workspaceDir));
+                  yield* Effect.log('=== LEGACY TelemetryFile EVENTS (salesforcedx-vscode-core-telemetry.json) ===');
+                  yield* Effect.log(events.length > 0 ? events : 'none — legacy class reporters inert in test mode');
+                })
+              );
 
-            // No validateNoCriticalErrors: this is a diagnostic dump, not a product-behavior assertion, and
-            // enabling telemetry can surface unrelated network noise from the reporters.
-          }),
-        stopRecording => Effect.promise(stopRecording)
+              // No validateNoCriticalErrors: this is a diagnostic dump, not a product-behavior assertion, and
+              // enabling telemetry can surface unrelated network noise from the reporters.
+            })
+          )
+        )
       );
     })
   ));

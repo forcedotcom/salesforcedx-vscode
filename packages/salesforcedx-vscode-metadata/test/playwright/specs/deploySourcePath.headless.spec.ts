@@ -41,7 +41,8 @@ import {
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForOutputChannelText,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { waitForDeployProgressNotificationToAppear } from '../pages/notifications';
@@ -50,7 +51,6 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Fail if a deploy-error notification is present. */
 const assertNoDeployError = async (page: Page, errorScreenshot?: string): Promise<void> => {
@@ -128,7 +128,7 @@ test('Deploy Source Path: deploys via all entry points', async ({ page }, testIn
     baselineLocal = (await statusBarPage.getCounts()).local;
   });
 
-  await recordMetadataFlow(page, testInfo, 'deploy-from-context-menus', async () => {
+  await recordTestSteps(page, testInfo, 'deploy-from-context-menus', async () => {
     await test.step('1. Editor context menu', async () => {
       await createApexClass(page, className);
 
