@@ -1397,8 +1397,8 @@ importers:
         specifier: workspace:*
         version: link:../effect-ext-utils
       '@salesforce/templates':
-        specifier: ^66.21.3
-        version: 66.21.3
+        specifier: ^66.22.0
+        version: 66.22.0
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1544,8 +1544,8 @@ importers:
         specifier: ^8.1.16
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^66.21.3
-        version: 66.21.3
+        specifier: ^66.22.0
+        version: 66.22.0
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1638,8 +1638,8 @@ importers:
         specifier: ^8.1.16
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^66.19.0
-        version: 66.21.3
+        specifier: ^66.22.0
+        version: 66.22.0
       '@types/vscode':
         specifier: ^1.129.0
         version: 1.146.0
@@ -1684,8 +1684,8 @@ importers:
         specifier: ^8.1.7
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^66.19.0
-        version: 66.21.3
+        specifier: ^66.22.0
+        version: 66.22.0
       '@salesforce/vscode-services-effect-v3':
         specifier: '*'
         version: link:../vscode-services-effect-v3
@@ -4765,8 +4765,8 @@ packages:
     resolution: {integrity: sha512-hl8KXvnbT6sBiy7QXbghAymbXDYlb8Q9BjBAVDuuERAEEWC2suHBI9tbrmlKH2pn+t+NcmtlqA93aFZzj9fX7w==}
     engines: {node: '>=22.0.0'}
 
-  '@salesforce/templates@66.21.3':
-    resolution: {integrity: sha512-7lAXR8ZCKzULrmuMSeHvLTyqpOug79gcKsfq+SChVdzy8aLQ4V+Qbd++NornpjAiRshDhwfUAN+eVlu6em02wg==}
+  '@salesforce/templates@66.22.0':
+    resolution: {integrity: sha512-/h4gjfQvBGfOaLTxmPZwIpYlnATGK9HMZKWmrPzFAWnWX++psKjzgULjR2d4ZIEz57DYN028iyphRuZ8crzmRg==}
     engines: {node: '>=22'}
 
   '@salesforce/ts-types@3.2.4':
@@ -14942,9 +14942,8 @@ snapshots:
       - react-native-b4a
       - supports-color
 
-  '@salesforce/templates@66.21.3':
+  '@salesforce/templates@66.22.0':
     dependencies:
-      '@salesforce/kit': 4.0.10
       ejs: 3.1.10
       got: 11.8.6
       hpagent: 1.2.0
