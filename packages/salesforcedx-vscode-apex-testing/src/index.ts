@@ -9,8 +9,8 @@ import { closeExtensionScope, ExtensionProviderService, getExtensionScope } from
 import * as Effect from 'effect/Effect';
 import * as Scope from 'effect/Scope';
 import * as vscode from 'vscode';
-import { URI } from 'vscode-uri';
-import { CodeCoverageHandler, watchActiveEditorForCoverage } from './codecoverage/colorizer';
+import { URI, Utils } from 'vscode-uri';
+import { CodeCoverageHandler, watchCoverageDecorations } from './codecoverage/colorizer';
 import { StatusBarToggle } from './codecoverage/statusBarToggle';
 import { apexTestRun } from './commands/apexTestRun';
 import {
@@ -52,6 +52,7 @@ const activateEffect = Effect.fn('apex-testing.activation')(function* (context: 
     const scope = yield* getExtensionScope();
     yield* Effect.all(
       [
+        Effect.forkIn(testController.watchRunProfileCoverage(), scope),
         Effect.forkIn(setupTestResultsFileWatcher(testController), scope),
         Effect.forkIn(setupApexMetadataChangeWatcher(testController), scope),
         Effect.forkIn(initializeTestDiscovery(testController), scope)
@@ -76,13 +77,25 @@ const activateEffect = Effect.fn('apex-testing.activation')(function* (context: 
     registerCommand('sf.apex.test.last.method.run', apexTestLastMethodRunCodeAction)
   ]);
 
-  // Always register the remaining (non-Effect) commands (they'll be no-ops if not in a project)
-  const { commands, statusBarToggle } = registerCommands();
+  const preferenceUri =
+    vscode.env.appName === 'Web Console'
+      ? Utils.joinPath(context.globalStorageUri, 'coverage-highlighting')
+      : undefined;
+  const fs = yield* api.v2.services.FsService;
+  const highlightingEnabled = preferenceUri
+    ? yield* fs.readFile(preferenceUri).pipe(
+        Effect.map(value => value !== 'false'),
+        Effect.orElseSucceed(() => true)
+      )
+    : false;
+  const statusBarToggle = new StatusBarToggle(highlightingEnabled);
+  const colorizer = new CodeCoverageHandler(statusBarToggle, enabled =>
+    preferenceUri ? fs.safeWriteFile(preferenceUri, String(enabled)) : Effect.void
+  );
   // apexTestingDiagnostics: single shared diagnostic collection for apex test failures
-  context.subscriptions.push(commands, apexTestingDiagnostics);
+  context.subscriptions.push(registerCommands(statusBarToggle, colorizer), apexTestingDiagnostics);
 
-  // Repaint code-coverage decorations on active-editor changes (forked so it tears down on deactivation).
-  yield* Effect.forkIn(watchActiveEditorForCoverage(statusBarToggle), yield* getExtensionScope());
+  yield* Effect.forkIn(watchCoverageDecorations(statusBarToggle), yield* getExtensionScope());
 
   yield* Effect.log('Salesforce Apex Testing extension is now active!');
 });
@@ -94,10 +107,7 @@ export const activate = (context: vscode.ExtensionContext) => {
   return getApexTestingRuntime().runPromise(Scope.provide(extensionScope)(activateEffect(context)));
 };
 
-const registerCommands = (): { commands: vscode.Disposable; statusBarToggle: StatusBarToggle } => {
-  // Code coverage highlighting (owned by Apex Testing; works in Desktop and Web)
-  const statusBarToggle = new StatusBarToggle();
-  const colorizer = new CodeCoverageHandler(statusBarToggle);
+const registerCommands = (statusBarToggle: StatusBarToggle, colorizer: CodeCoverageHandler): vscode.Disposable => {
   const apexToggleColorizerCmd = vscode.commands.registerCommand('sf.apex.toggle.colorizer', () =>
     colorizer.toggleCoverage()
   );
@@ -156,7 +166,7 @@ const registerCommands = (): { commands: vscode.Disposable; statusBarToggle: Sta
     )
   );
 
-  const commands = vscode.Disposable.from(
+  return vscode.Disposable.from(
     apexToggleColorizerCmd,
     statusBarToggle,
     apexTestClassRunDelegateCmd,
@@ -169,7 +179,6 @@ const registerCommands = (): { commands: vscode.Disposable; statusBarToggle: Sta
     apexTestClearResultsCmd,
     apexTestingWalkthroughOpenCmd
   );
-  return { commands, statusBarToggle };
 };
 
 export const deactivate = () => {

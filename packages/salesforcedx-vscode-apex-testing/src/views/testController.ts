@@ -10,9 +10,11 @@ import type { OrgMetadataComponentReference } from '@salesforce/vscode-services/
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';
+import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
+import { APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE } from '../constants';
 import { nls } from '../messages';
 import { messages } from '../messages/i18n';
 import { getApexTestingRuntime } from '../services/extensionProvider';
@@ -37,6 +39,11 @@ export class ApexTestController {
   private readonly sessionStartTime = DateTime.nowUnsafe().pipe(DateTime.toEpochMillis);
   private discoveryRequested = false;
   private initialResolutionPromise: Promise<void> | undefined;
+  private readonly runProfiles: readonly {
+    profile: vscode.TestRunProfile;
+    label: string;
+    coverageLabel: string;
+  }[];
 
   constructor() {
     this.controller = vscode.tests.createTestController(TEST_CONTROLLER_ID, nls.localize('test_view_name'));
@@ -48,13 +55,35 @@ export class ApexTestController {
     this.suiteTag = new vscode.TestTag('test-suite');
     // Create tag for result freshness (accessibility/filtering)
     this.staleTag = new vscode.TestTag('stale');
-    this.setupRunProfiles();
+    this.runProfiles = this.setupRunProfiles();
     this.setupRefreshHandler();
     this.setupResolveHandler();
   }
 
   public getController(): vscode.TestController {
     return this.controller;
+  }
+
+  public watchRunProfileCoverage() {
+    const profiles = this.runProfiles;
+    return Effect.gen(function* () {
+      const api = yield* (yield* ExtensionProviderService).getServicesApi;
+      const settings = yield* api.v2.services.SettingsService;
+      const settingsChanges = yield* api.v2.services.SettingsChangePubSub;
+      yield* Stream.fromPubSub(settingsChanges).pipe(
+        Stream.filter(event => event.affectsConfiguration(`${APEX_TESTING_SECTION}.${RETRIEVE_TEST_CODE_COVERAGE}`)),
+        Stream.merge(Stream.succeed(undefined)),
+        Stream.runForEach(() =>
+          settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false).pipe(
+            Effect.map(enabled => {
+              profiles.forEach(({ profile, label, coverageLabel }) => {
+                profile.label = enabled ? coverageLabel : label;
+              });
+            })
+          )
+        )
+      );
+    });
   }
 
   private refreshPromise: Promise<void> | undefined;
@@ -214,23 +243,54 @@ export class ApexTestController {
     getApexTestingRuntime().runSync(ApexTestTreeService.use(service => service.reset()));
   }
 
-  private setupRunProfiles(): void {
+  private setupRunProfiles() {
     // Default Run uses no profile tag so VS Code applies it to every test in the tree. Tagged profiles are skipped
     // for org-only tests, which incorrectly forced the org-wide profile for "Run all". Workspace-only filtering is
     // applied in runTests for implicit full runs (empty/undefined include), including when the explorer passes the
     // visible/filtered set as include.
-    this.controller.createRunProfile(
-      nls.localize('run_tests_workspace_default_title'),
-      vscode.TestRunProfileKind.Run,
-      (request, token) => this.runTests(request, token, false, 'workspace-first'),
-      true
-    );
-    this.controller.createRunProfile(
-      nls.localize('run_tests_title'),
-      vscode.TestRunProfileKind.Run,
-      (request, token) => this.runTests(request, token, false, 'all-org'),
-      false
-    );
+    const runProfiles = [
+      {
+        label: nls.localize('run_tests_workspace_default_title'),
+        coverageLabel: nls.localize('run_workspace_tests_with_coverage_title'),
+        scope: 'workspace-first',
+        isDefault: true,
+        tag: undefined
+      },
+      {
+        label: nls.localize('run_tests_title'),
+        coverageLabel: nls.localize('run_org_tests_with_coverage_title'),
+        scope: 'all-org',
+        isDefault: false,
+        tag: undefined
+      },
+      {
+        label: nls.localize('run_stale_workspace_tests_title'),
+        coverageLabel: nls.localize('run_stale_workspace_tests_with_coverage_title'),
+        scope: 'stale-workspace',
+        isDefault: false,
+        tag: this.staleTag
+      },
+      {
+        label: nls.localize('run_stale_org_tests_title'),
+        coverageLabel: nls.localize('run_stale_org_tests_with_coverage_title'),
+        scope: 'stale-org',
+        isDefault: false,
+        tag: this.staleTag
+      }
+    ] as const;
+
+    // VS Code derives the profile ID from its registration label.
+    const profiles = runProfiles.map(({ label, coverageLabel, scope, isDefault, tag }) => ({
+      label,
+      coverageLabel,
+      profile: this.controller.createRunProfile(
+        label,
+        vscode.TestRunProfileKind.Run,
+        (request, token) => this.runTests(request, token, false, scope),
+        isDefault,
+        tag
+      )
+    }));
 
     // Esbuild removes desktop-only test commands from the web bundle.
     // @effect-diagnostics-next-line effect/processEnv:off
@@ -242,21 +302,7 @@ export class ApexTestController {
       );
     }
 
-    this.controller.createRunProfile(
-      nls.localize('run_stale_workspace_tests_title'),
-      vscode.TestRunProfileKind.Run,
-      (request, token) => this.runTests(request, token, false, 'stale-workspace'),
-      false,
-      this.staleTag
-    );
-
-    this.controller.createRunProfile(
-      nls.localize('run_stale_org_tests_title'),
-      vscode.TestRunProfileKind.Run,
-      (request, token) => this.runTests(request, token, false, 'stale-org'),
-      false,
-      this.staleTag
-    );
+    return profiles;
   }
 
   private setupRefreshHandler(): void {

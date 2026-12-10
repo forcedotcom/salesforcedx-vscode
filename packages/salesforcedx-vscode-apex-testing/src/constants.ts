@@ -9,6 +9,7 @@ import * as Duration from 'effect/Duration';
 
 /** VS Code settings section for this extension (SettingsService section arg). */
 export const APEX_TESTING_SECTION = 'salesforcedx-vscode-apex-testing';
+export const RETRIEVE_TEST_CODE_COVERAGE = 'retrieve-test-code-coverage';
 
 export const PASS_RESULT = 'Pass';
 export const FAIL_RESULT = 'Fail';

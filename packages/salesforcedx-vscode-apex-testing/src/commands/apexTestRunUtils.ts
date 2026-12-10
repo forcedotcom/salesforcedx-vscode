@@ -14,7 +14,7 @@ import * as Stream from 'effect/Stream';
 import * as Str from 'effect/String';
 import { type Progress, TestRunRequest } from 'vscode';
 import { type URI } from 'vscode-uri';
-import { APEX_TESTING_SECTION } from '../constants';
+import { APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE } from '../constants';
 import { nls } from '../messages';
 import { writeAndOpenTestReport } from '../utils/testReportGenerator';
 import { writeTestResultJsonFile } from '../utils/testUtils';
@@ -56,7 +56,7 @@ export const resolveRunInputs = <E, R>(
   Effect.gen(function* () {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const settings = yield* api.v2.services.SettingsService;
-    const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false);
+    const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false);
     const concise = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false);
     const resolved = yield* Effect.all(
       {

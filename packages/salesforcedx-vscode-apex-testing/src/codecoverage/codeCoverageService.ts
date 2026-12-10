@@ -12,6 +12,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
 import * as Record from 'effect/Record';
 import * as Ref from 'effect/Ref';
 import * as Result from 'effect/Result';
@@ -140,6 +141,7 @@ const readResult = Effect.fn('CodeCoverageService.readResult')(function* (apexTe
 const makeCodeCoverageService = Effect.gen(function* () {
   const coveredLines = yield* Ref.make<Range[]>([]);
   const uncoveredLines = yield* Ref.make<Range[]>([]);
+  const resultsWritten = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
   const getCoverageData = Effect.fn('CodeCoverageService.getCoverageData')(function* () {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
@@ -286,20 +288,22 @@ const makeCodeCoverageService = Effect.gen(function* () {
    * the previous file's ranges.
    */
   const applyForEditorHandled = Effect.fn('CodeCoverageService.applyForEditorHandled')(function* (
-    document: TextDocument
+    document: TextDocument,
+    showWarnings: boolean
   ) {
+    const clearOnFailure = (error: Parameters<typeof handleCoverageException>[0]) =>
+      (showWarnings ? handleCoverageException(error) : Effect.void).pipe(Effect.andThen(clear()));
     return yield* applyForEditor(document).pipe(
-      // Enumerate tags (not catchAll) so a new failure type forces a compile decision.
       Effect.catchTags({
-        NoCoverageOnProjectError: e => handleCoverageException(e).pipe(Effect.andThen(clear())),
-        StaleResultsError: e => handleCoverageException(e).pipe(Effect.andThen(clear())),
-        NoCoverageForFileError: e => handleCoverageException(e).pipe(Effect.andThen(clear())),
-        OutOfSyncCoverageError: e => handleCoverageException(e).pipe(Effect.andThen(clear()))
+        NoCoverageOnProjectError: clearOnFailure,
+        StaleResultsError: clearOnFailure,
+        NoCoverageForFileError: clearOnFailure,
+        OutOfSyncCoverageError: clearOnFailure
       })
     );
   });
 
-  return { applyForEditor, applyForEditorHandled, clear, getRanges, handleCoverageException };
+  return { applyForEditor, applyForEditorHandled, clear, getRanges, handleCoverageException, resultsWritten };
 });
 
 export class CodeCoverageService extends Context.Service<

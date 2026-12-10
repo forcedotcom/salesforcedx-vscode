@@ -16,13 +16,13 @@ export class StatusBarToggle implements Disposable {
   private isEnabled: boolean;
   private statusBarItem: StatusBarItem;
 
-  constructor() {
+  constructor(highlightingEnabled = false) {
+    this.isEnabled = highlightingEnabled;
     this.statusBarItem = window.createStatusBarItem();
     this.statusBarItem.command = StatusBarToggle.toggleCodeCovCommand;
-    this.statusBarItem.text = StatusBarToggle.showIcon;
+    this.statusBarItem.text = this.isEnabled ? StatusBarToggle.hideIcon : StatusBarToggle.showIcon;
     this.statusBarItem.tooltip = StatusBarToggle.toolTip;
     this.statusBarItem.show();
-    this.isEnabled = false;
   }
 
   public get isHighlightingEnabled(): boolean {

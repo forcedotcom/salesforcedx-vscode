@@ -12,17 +12,20 @@ const settingsValues: { restorePrevious: boolean; disableWarnings: boolean } = {
   disableWarnings: false
 };
 const mockAppendToChannel = vi.fn();
+const mockWriteResultFiles = vi.fn();
 
 // Build the real V4 CodeCoverageService layer over controllable V2 service values.
 vi.mock('../../../src/services/extensionProvider', async () => {
   const EffectActual = await vi.importActual<typeof Effect>('effect/Effect');
   const LayerActual = await vi.importActual<typeof Layer>('effect/Layer');
   const ManagedRuntimeActual = await vi.importActual<typeof ManagedRuntime>('effect/ManagedRuntime');
+  const PubSub = await import('effect/PubSub');
   const { ExtensionProviderService } = await vi.importActual<typeof EffectExtUtils>('@salesforce/effect-ext-utils');
   const { CodeCoverageService: CodeCoverageServiceActual } = await vi.importActual<typeof CodeCoverage>(
     '../../../src/codecoverage/codeCoverageService'
   );
-  const { ChannelService, FsService, SettingsService } = await import('@salesforce/vscode-services/v2');
+  const { ApexTestService, ChannelService, EditorService, FsService, SettingsService } =
+    await import('@salesforce/vscode-services/v2');
   const vscodeMock = await import('vscode');
   const { Utils: UtilsActual } = await import('vscode-uri');
 
@@ -56,6 +59,8 @@ vi.mock('../../../src/services/extensionProvider', async () => {
   const mockServicesApi = {
     v2: {
       services: {
+        ApexTestService,
+        EditorService,
         SettingsService,
         ChannelService,
         FsService
@@ -75,7 +80,14 @@ vi.mock('../../../src/services/extensionProvider', async () => {
     ExtensionProviderLive,
     SettingsServiceLive,
     ChannelServiceLive,
-    FsServiceLive
+    FsServiceLive,
+    LayerActual.effect(
+      EditorService,
+      EffectActual.map(PubSub.unbounded<vscode.TextEditor | undefined>(), pubsub => ({ pubsub }) as never)
+    ),
+    LayerActual.succeed(ApexTestService, {
+      writeResultFiles: () => EffectActual.sync(mockWriteResultFiles)
+    } as never)
   );
 
   return {
@@ -91,9 +103,11 @@ vi.mock('../../../src/utils/pathHelpers', () => ({
 
 import type { Mock as VitestMock } from 'vitest';
 import type * as EffectExtUtils from '@salesforce/effect-ext-utils';
+import type { TestResult } from '@salesforce/vscode-services/v2';
 import type * as Layer from 'effect/Layer';
 import type * as ManagedRuntime from 'effect/ManagedRuntime';
 import type * as CodeCoverage from '../../../src/codecoverage/codeCoverageService';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
@@ -104,10 +118,11 @@ import {
   OutOfSyncCoverageError,
   StaleResultsError
 } from '../../../src/codecoverage/codeCoverageService';
-import { CodeCoverageHandler } from '../../../src/codecoverage/colorizer';
+import { CodeCoverageHandler, watchCoverageDecorations } from '../../../src/codecoverage/colorizer';
 import { type StatusBarToggle } from '../../../src/codecoverage/statusBarToggle';
 import { getApexTestingRuntime } from '../../../src/services/extensionProvider';
 import { getTestResultsFolder } from '../../../src/utils/pathHelpers';
+import { writeTestResultJsonFile } from '../../../src/utils/testUtils';
 
 const orgScopedFolder = URI.file('/workspace/project/.sfdx/tools/testresults/apex/00DQI00000NGcnN2AT');
 const now = Date.now();
@@ -143,12 +158,16 @@ describe('CodeCoverageHandler', () => {
     settingsValues.restorePrevious = true;
     settingsValues.disableWarnings = false;
     mockAppendToChannel.mockClear();
+    mockWriteResultFiles.mockReset();
 
-    mockStatusBar = {
+    const statusBar = {
       isHighlightingEnabled: false,
-      toggle: vi.fn(),
+      toggle: vi.fn((enabled: boolean) => {
+        statusBar.isHighlightingEnabled = enabled;
+      }),
       dispose: vi.fn()
-    } as unknown as StatusBarToggle;
+    };
+    mockStatusBar = statusBar as unknown as StatusBarToggle;
 
     mockEditor = {
       document: makeDocument('/workspace/project/MyClass.cls'),
@@ -160,11 +179,31 @@ describe('CodeCoverageHandler', () => {
       configurable: true,
       writable: true
     });
+    Object.defineProperty(vscode.window, 'visibleTextEditors', {
+      value: [mockEditor],
+      configurable: true,
+      writable: true
+    });
 
     handler = new CodeCoverageHandler(mockStatusBar);
   });
 
   describe('toggleCoverage', () => {
+    it('waits for the preference write before confirming the toggle', async () => {
+      (mockStatusBar as { isHighlightingEnabled: boolean }).isHighlightingEnabled = true;
+      const writeComplete = await Effect.runPromise(Deferred.make<void>());
+      const savePreference = vi.fn(() => Deferred.await(writeComplete));
+      const toggle = new CodeCoverageHandler(mockStatusBar, savePreference).toggleCoverage();
+      try {
+        await vi.waitFor(() => expect(savePreference).toHaveBeenCalledWith(false));
+        expect(mockStatusBar.toggle).not.toHaveBeenCalled();
+      } finally {
+        await Effect.runPromise(Deferred.succeed(writeComplete, undefined));
+        await toggle;
+      }
+      expect(mockStatusBar.toggle).toHaveBeenCalledWith(false);
+    });
+
     it('when highlighting is enabled should turn off and clear decorations', async () => {
       (mockStatusBar as { isHighlightingEnabled: boolean }).isHighlightingEnabled = true;
 
@@ -197,6 +236,35 @@ describe('CodeCoverageHandler', () => {
       expect(lineNumbers(calls[0][1])).toEqual([0]);
       expect(lineNumbers(calls[1][1])).toEqual([1]);
     });
+  });
+
+  it('repaints the already open editor after coverage is saved and stays quiet before results exist', async () => {
+    (mockStatusBar as { isHighlightingEnabled: boolean }).isHighlightingEnabled = true;
+    (getTestResultsFolder as VitestMock).mockReturnValue(Effect.succeed(orgScopedFolder));
+    const readDirectory = vi.spyOn(vscode.workspace.fs, 'readDirectory').mockResolvedValue([]);
+    const warn = vi.spyOn(vscode.window, 'showWarningMessage');
+    vi.spyOn(vscode.workspace.fs, 'stat').mockResolvedValue({ mtime: recentMtime } as vscode.FileStat);
+    vi.spyOn(vscode.workspace.fs, 'readFile').mockResolvedValue(
+      encode({ codecoverage: [{ name: 'MyClass', coveredLines: [1], uncoveredLines: [2] }] })
+    );
+    mockWriteResultFiles.mockImplementation(() => {
+      readDirectory.mockResolvedValue([['test-result-001.json', vscode.FileType.File]]);
+    });
+    const runtime = getApexTestingRuntime();
+    runtime.runFork(watchCoverageDecorations(mockStatusBar));
+    try {
+      await vi.waitFor(() => expect(mockEditor.setDecorations).toHaveBeenCalledTimes(2));
+      expect(warn).not.toHaveBeenCalled();
+
+      await runtime.runPromise(writeTestResultJsonFile({} as TestResult, orgScopedFolder, true));
+
+      await vi.waitFor(() => expect(mockEditor.setDecorations).toHaveBeenCalledTimes(4));
+      const calls = (mockEditor.setDecorations as VitestMock).mock.calls;
+      expect(lineNumbers(calls[2][1])).toEqual([0]);
+      expect(lineNumbers(calls[3][1])).toEqual([1]);
+    } finally {
+      await runtime.dispose();
+    }
   });
 });
 
@@ -469,7 +537,7 @@ describe('CodeCoverageService', () => {
   describe('handleCoverageException routing', () => {
     it('appends to channel when disable-warnings is enabled', async () => {
       settingsValues.disableWarnings = true;
-      await run(handleCoverageException(new StaleResultsError({ message: 'no coverage' })));
+      await new StaleResultsError({ message: 'no coverage' }).pipe(handleCoverageException, run);
       expect(mockAppendToChannel).toHaveBeenCalledWith('no coverage');
     });
 
@@ -478,7 +546,7 @@ describe('CodeCoverageService', () => {
       const showWarning = vi
         .spyOn(vscode.window, 'showWarningMessage')
         .mockResolvedValue(undefined as unknown as vscode.MessageItem);
-      await run(handleCoverageException(new StaleResultsError({ message: 'no coverage' })));
+      await new StaleResultsError({ message: 'no coverage' }).pipe(handleCoverageException, run);
       expect(showWarning).toHaveBeenCalled();
       expect(mockAppendToChannel).not.toHaveBeenCalled();
     });

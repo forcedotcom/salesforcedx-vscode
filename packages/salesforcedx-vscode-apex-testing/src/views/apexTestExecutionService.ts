@@ -17,7 +17,7 @@ import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { APEX_TESTING_SECTION } from '../constants';
+import { APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE } from '../constants';
 import { nls } from '../messages';
 import { messages } from '../messages/i18n';
 import { ApexTestRunCacheService } from '../testRunCache/apexTestRunCacheService';
@@ -162,7 +162,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     const [methodItems, classItems, codeCoverage, concise] = yield* Effect.all([
       ApexTestTreeService.use(service => service.getMethodItems()),
       ApexTestTreeService.use(service => service.getClassItems()),
-      settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false),
+      settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false),
       settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false)
     ]);
     const humanOutput = yield* api.v2.services.ApexTestService.use(service =>
@@ -503,7 +503,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
         const tmpFolder = yield* getTempFolder();
         const api = yield* (yield* ExtensionProviderService).getServicesApi;
         const settings = yield* api.v2.services.SettingsService;
-        const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false);
+        const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false);
         const runAllTestsInOrg =
           runScope === 'all-org' && isImplicitFullRun && (!request.exclude || request.exclude.length === 0);
         yield* executeTests({
