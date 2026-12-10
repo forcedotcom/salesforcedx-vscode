@@ -28,7 +28,7 @@ const Fact = Schema.Struct({
   title: Schema.String,
   body: Schema.optional(Schema.String),
   labels: Schema.Array(Schema.String),
-  packages: Schema.Array(Schema.String),
+  packages: Schema.HashSet(Schema.String),
   paths: Schema.Array(Schema.String),
   issues: Schema.Array(Schema.Number),
   discussions: Schema.Array(Schema.Number)
@@ -151,13 +151,13 @@ const packageName = (file: string) => {
 };
 
 const packageSet = (files: readonly string[]) => {
-  const names = Arr.fromIterable(HashSet.fromIterable(Arr.getSomes(files.map(packageName)))).toSorted();
-  const collapsed = names.includes('salesforcedx-vscode-core')
-    ? names.filter(name => name === 'salesforcedx-vscode-core' || name === 'docs')
+  const names = HashSet.fromIterable(Arr.getSomes(files.map(packageName)));
+  const collapsed = HashSet.has(names, 'salesforcedx-vscode-core')
+    ? HashSet.filter(names, name => name === 'salesforcedx-vscode-core' || name === 'docs')
     : names;
-  const features = collapsed.filter(name => name !== 'salesforcedx-vscode-services' && name !== 'docs');
-  return collapsed.includes('salesforcedx-vscode-services') && features.length === 1
-    ? collapsed.filter(name => name !== 'salesforcedx-vscode-services')
+  const features = HashSet.filter(collapsed, name => name !== 'salesforcedx-vscode-services' && name !== 'docs');
+  return HashSet.has(collapsed, 'salesforcedx-vscode-services') && HashSet.size(features) === 1
+    ? HashSet.remove(collapsed, 'salesforcedx-vscode-services')
     : collapsed;
 };
 
@@ -256,14 +256,14 @@ const sectionsSchema = (facts: readonly Fact[]) =>
         const badPackage = visible.find(entry =>
           Option.match(HashMap.get(byPr, entry.pr), {
             onNone: () => true,
-            onSome: fact => isUndefined(entry.package) || !fact.packages.includes(entry.package)
+            onSome: fact => isUndefined(entry.package) || !HashSet.has(fact.packages, entry.package)
           })
         );
         const badHood = sections['Under the Hood'].find(
           entry => !isUndefined(entry.package) || Option.isNone(HashMap.get(byPr, entry.pr))
         );
         const emptyPackage = HashSet.fromIterable(
-          facts.filter(fact => fact.packages.length === 0).map(fact => fact.pr)
+          facts.filter(fact => HashSet.isEmpty(fact.packages)).map(fact => fact.pr)
         );
         const misplaced = visible.find(entry => HashSet.has(emptyPackage, entry.pr));
         const result =
@@ -380,7 +380,8 @@ export const changelogBody = Effect.fn('changelogBody.program')(function* ({
       fs.readFileString(path.join(cwd, '.opencode', 'skills', 'changelog-judgment', 'SKILL.md'))
     )
   );
-  const text = yield* openCodePrompt({ prompt: `${skill}\n\nChangelog facts:\n${JSON.stringify(facts)}` });
+  const promptFacts = facts.map(fact => ({ ...fact, packages: Arr.fromIterable(fact.packages).toSorted() }));
+  const text = yield* openCodePrompt({ prompt: `${skill}\n\nChangelog facts:\n${JSON.stringify(promptFacts)}` });
   return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(sectionsSchema(facts)))(text).pipe(
     Effect.flatMap(sections => toMarkdown(sections, facts))
   );
