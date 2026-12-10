@@ -11,7 +11,8 @@ import {
   deployCurrentSourceToOrg,
   openFileByName,
   editOpenFile,
-  executeCommandWithCommandPalette
+  executeCommandWithCommandPalette,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { expect } from '@playwright/test';
 import packageNls from '../../../../package.nls.json';
@@ -20,7 +21,6 @@ import { DEPLOY_TIMEOUT } from '../../../constants';
 import { ConflictModalPage } from '../pages/conflictModalPage';
 import { ConflictTreePage } from '../pages/conflictTreePage';
 import { DiffEditorPage } from '../pages/diffEditorPage';
-import { recordMetadataFlow } from '../../utils/recordMetadataFlow';
 
 test.describe('Deploy Conflict Detection (Non-Source Tracking)', () => {
   test('detects conflict, views diff, then overrides and deploys', async ({ page, helperProject }, testInfo) => {
@@ -45,7 +45,7 @@ test.describe('Deploy Conflict Detection (Non-Source Tracking)', () => {
     const tree = new ConflictTreePage(page);
     const diff = new DiffEditorPage(page);
 
-    await recordMetadataFlow(page, testInfo, 'resolve-deploy-conflict', async () => {
+    await recordTestSteps(page, testInfo, 'resolve-deploy-conflict', async () => {
       await test.step('4. Trigger deploy - conflict modal appears', async () => {
         await executeCommandWithCommandPalette(page, packageNls.deploy_this_source_text);
         await modal.waitForVisible('deploy');

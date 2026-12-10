@@ -14,8 +14,7 @@ import {
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
@@ -48,9 +47,7 @@ test("Core output channel (Code Builder): single 'Salesforce CLI' channel, wired
     await clearAllNotifications(page);
   });
 
-  const videoName = getVideoName(testInfo, 'output-channel');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'output-channel', async () => {
     await test.step('metadataXmlSupport wrote to the services-owned channel via getCoreChannelService', async () => {
       await ensureOutputPanelOpen(page);
       await selectOutputChannel(page, CORE_CHANNEL, 30_000);
@@ -66,7 +63,5 @@ test("Core output channel (Code Builder): single 'Salesforce CLI' channel, wired
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

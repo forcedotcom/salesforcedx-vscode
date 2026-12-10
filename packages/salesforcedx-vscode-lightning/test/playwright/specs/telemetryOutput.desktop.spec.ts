@@ -46,8 +46,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   reloadWindow,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   verifyCommandExists,
   waitForQuickInputFirstOption,
   waitForVSCodeWorkbench,
@@ -119,9 +118,7 @@ test('telemetry output: o11y spans + AppInsights-shape events from a core-depend
     await waitForWorkspaceReady(page);
   });
 
-  const videoName = getVideoName(testInfo, 'telemetry-output');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'telemetry-output', async () => {
     await test.step('run a core-backed command (Create Aura Component)', async () => {
       const command = packageNls.lightning_generate_aura_component_text;
       await verifyCommandExists(page, command, 60_000);
@@ -226,7 +223,5 @@ test('telemetry output: o11y spans + AppInsights-shape events from a core-depend
 
     // No validateNoCriticalErrors: this is a diagnostic dump, not a product-behavior assertion, and
     // enabling telemetry can surface unrelated network noise from the reporters.
-  } finally {
-    await stopRecording();
-  }
+  });
 });

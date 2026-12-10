@@ -17,8 +17,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForExtensionsActivated,
@@ -72,9 +71,7 @@ test('SOQL Query Plan: code lens, current file, selected text via command palett
     await verifyCommandExists(page, packageNls.soql_open_new_text_editor, 120_000);
   });
 
-  const videoName = getVideoName(testInfo, 'query-plan');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'query-plan', async () => {
     const editor = soqlTextEditor(page, SOQL_FILE);
     await test.step('open the SOQL text editor', () => createSoqlFile(page, SOQL_FILE));
     await test.step('enter and verify the Account query', async () => {
@@ -132,7 +129,5 @@ test('SOQL Query Plan: code lens, current file, selected text via command palett
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

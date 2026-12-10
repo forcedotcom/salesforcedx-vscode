@@ -15,8 +15,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForExtensionsActivated,
@@ -49,9 +48,7 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
     await verifyCommandExists(page, packageNls.soql_open_new_text_editor);
   });
 
-  const videoName = getVideoName(testInfo, 'query-builder');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'query-builder', async () => {
     await test.step('open SOQL Builder and wait for the query editor', async () => {
       await openNamedQueryInBuilder(page, SOQL_FILE);
 
@@ -227,7 +224,5 @@ test('SOQL Builder: build query, run, get plan, toggle round-trip', async ({ pag
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

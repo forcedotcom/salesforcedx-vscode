@@ -38,7 +38,8 @@ import {
   isDesktop,
   validateNoCriticalErrors,
   waitForOutputChannelText,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
@@ -46,7 +47,6 @@ import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 const verifyDiffCompleted = async (page: Page, className: string) => {
   // Wait for retrieving message
@@ -159,7 +159,7 @@ test('Source Diff: diff shows diff editor', async ({ page }, testInfo) => {
     await statusBarPage.waitForCounts({ local: initialLocalCount }, 60_000);
   });
 
-  await recordMetadataFlow(page, testInfo, 'diff-source', async () => {
+  await recordTestSteps(page, testInfo, 'diff-source', async () => {
     await test.step('create local change and diff via command palette', async () => {
       await makeLocalChange('// Local change for diff test');
       await clearMetadataOutput();

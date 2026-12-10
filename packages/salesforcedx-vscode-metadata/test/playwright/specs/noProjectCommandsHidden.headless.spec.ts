@@ -14,10 +14,10 @@ import {
   ensureSecondarySideBarHidden,
   verifyCommandDoesNotExist,
   validateNoCriticalErrors,
-  isDesktop
+  isDesktop,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // On Code Builder this runs in the test:container:noproject phase, whose seeded workspace is a folder
 // with no sfdx-project.json. The orchestrator re-runs the extension verify gate after that phase's
@@ -38,7 +38,7 @@ import { recordMetadataFlow } from '../utils/recordMetadataFlow';
       await ensureSecondarySideBarHidden(page);
     });
 
-    await recordMetadataFlow(page, testInfo, 'verify-project-commands-hidden', async () => {
+    await recordTestSteps(page, testInfo, 'verify-project-commands-hidden', async () => {
       await test.step('verify deploy/retrieve/delete/generate manifest do not exist', async () => {
         await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_default_org_text);
         await verifyCommandDoesNotExist(page, packageNls.project_deploy_start_ignore_conflicts_default_org_text);

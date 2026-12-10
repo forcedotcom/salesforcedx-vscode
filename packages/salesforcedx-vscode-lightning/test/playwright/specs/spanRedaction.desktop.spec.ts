@@ -28,8 +28,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   reloadWindow,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   verifyCommandExists,
   waitForQuickInputFirstOption,
   waitForVSCodeWorkbench,
@@ -64,9 +63,7 @@ test('redact: planted access token -> <REDACTED ACCESS TOKEN> in span + AppInsig
     await waitForWorkspaceReady(page);
   });
 
-  const videoName = getVideoName(testInfo, 'span-redaction');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'span-redaction', async () => {
     await test.step('run a local, org-free command to produce a root command span', async () => {
       const command = packageNls.lightning_generate_aura_component_text;
       await verifyCommandExists(page, command, 60_000);
@@ -131,7 +128,5 @@ test('redact: planted access token -> <REDACTED ACCESS TOKEN> in span + AppInsig
     });
 
     // No validateNoCriticalErrors: enabling telemetry surfaces unrelated reporter network noise.
-  } finally {
-    await stopRecording();
-  }
+  });
 });

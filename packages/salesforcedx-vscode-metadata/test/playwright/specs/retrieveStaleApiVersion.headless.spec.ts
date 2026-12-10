@@ -41,14 +41,14 @@ import {
   EDITOR,
   DIRTY_EDITOR,
   resetContainerWorkbench,
-  verifyCommandExists
+  verifyCommandExists,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { messages } from '../../../src/messages/i18n';
 import { RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerFiles } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Two distinct non-default values; the warm step pins the first so the test is independent of the
 // platform default (desktop fixture 64.0, web memfs template 67.0, container fixture 64.0).
@@ -186,7 +186,7 @@ test('manifest version tracks mid-session sourceApiVersion edit without reload',
       );
     });
 
-    await recordMetadataFlow(page, testInfo, 'refresh-manifest-api-version', async () => {
+    await recordTestSteps(page, testInfo, 'refresh-manifest-api-version', async () => {
       await test.step(`edit sfdx-project.json sourceApiVersion ${WARM_API_VERSION} -> ${EDITED_API_VERSION} through the editor`, async () => {
         await writeProjectApiVersion(page, EDITED_API_VERSION);
         // The FileSystemWatcher -> FileChangePubSub -> 5ms debounce -> invalidateSfProjectCache pipeline is async.

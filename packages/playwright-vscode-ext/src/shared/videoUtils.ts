@@ -20,7 +20,7 @@ export const getVideoName = (
 /** Start after setup and stop before page teardown. Callers observing frame timestamps handle their own frame waits. */
 export const startVideoRecording = async (
   page: Page,
-  testInfo: TestInfo,
+  testInfo: Pick<TestInfo, 'attach' | 'outputPath'>,
   name = 'flow',
   onFrameTimestamp?: (timestamp: number) => void
 ): Promise<() => Promise<void>> => {

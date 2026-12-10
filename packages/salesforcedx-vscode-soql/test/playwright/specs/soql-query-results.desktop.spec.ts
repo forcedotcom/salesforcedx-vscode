@@ -19,8 +19,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForExtensionsActivated,
   waitForNotification,
@@ -75,9 +74,7 @@ test('SOQL query results: relationship columns, pagination, resize, restoration,
       expect(failures, 'all pagination records should be created').toEqual([]);
     });
 
-    const videoName = getVideoName(testInfo, 'query-results');
-    const stopRecording = await startVideoRecording(page, testInfo, videoName);
-    try {
+    await recordTestSteps(page, testInfo, 'query-results', async () => {
       await test.step('open the SOQL text editor', () => createSoqlFile(page, SOQL_FILE));
       await test.step('enter and verify the relationship query', async () => {
         await replaceSoqlQuery(soqlTextEditor(page, SOQL_FILE), query);
@@ -199,9 +196,7 @@ test('SOQL query results: relationship columns, pagination, resize, restoration,
       await test.step('save results as JSON', () => saveResults('json'));
 
       await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-    } finally {
-      await stopRecording();
-    }
+    });
   } finally {
     const deleted = connection && accountIds.length > 0 ? await connection.sobject('Account').destroy(accountIds) : [];
     expect(

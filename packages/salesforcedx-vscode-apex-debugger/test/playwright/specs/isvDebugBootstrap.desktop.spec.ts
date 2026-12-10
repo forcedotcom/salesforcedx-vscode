@@ -24,8 +24,7 @@ import {
   executeCommandWithCommandPalette,
   isDesktop,
   QUICK_INPUT_WIDGET,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   verifyCommandExists,
   waitForVSCodeWorkbench
 } from '@salesforce/playwright-vscode-ext';
@@ -47,9 +46,7 @@ import packageNls from '../../../package.nls.json';
       await expect(page.getByRole('tree', { name: /Files Explorer/i })).toBeVisible({ timeout: 30_000 });
     });
 
-    const videoName = getVideoName(testInfo, 'bootstrap-cancel');
-    const stopRecording = await startVideoRecording(page, testInfo, videoName);
-    try {
+    await recordTestSteps(page, testInfo, 'bootstrap-cancel', async () => {
       await test.step('verify ISV bootstrap command available', async () => {
         await verifyCommandExists(page, packageNls.isv_bootstrap_command_text, 60_000);
       });
@@ -62,8 +59,6 @@ import packageNls from '../../../package.nls.json';
         await page.keyboard.press('Escape');
         await expect(quickInput).not.toBeVisible({ timeout: 10_000 });
       });
-    } finally {
-      await stopRecording();
-    }
+    });
   }
 );
