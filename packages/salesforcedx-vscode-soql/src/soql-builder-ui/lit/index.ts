@@ -57,6 +57,8 @@ app.labels = {
   or: 'OR',
   ascending: messages.label_ascending,
   descending: messages.label_descending,
+  dateTimeValuePlaceholder: messages.placeholder_date_time_value,
+  dateValuePlaceholder: messages.placeholder_date_value,
   direction: messages.placeholder_direction,
   query: messages.label_soql_query,
   queryPlan: messages.action_get_query_plan,

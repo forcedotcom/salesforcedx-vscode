@@ -6,7 +6,7 @@
  */
 import { expect, test } from '@playwright/test';
 import type { SoqlStructuredQuery } from '../../src/domain.js';
-import { builder, makeField, mountBuilder } from './helpers.js';
+import { builder, makeField, mountBuilder, selectValue } from './helpers.js';
 
 const nestedQuery = (
   from: string,
@@ -108,8 +108,14 @@ test('renders a recursive structured root query by default', async ({ page }) =>
   await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toBeVisible();
   const where = preview.locator('.structured-query-where-group');
   await expect(where).toContainText('Filter');
+  await expect(where.getByRole('button', { name: 'Select where' })).toHaveCount(0);
+  await expect(where).toHaveCSS('border-top-width', '1px');
   await expect(where.locator('.structured-query-where-leaf')).toHaveCount(3);
-  await expect(where.locator('.structured-query-where-row-number')).toHaveText(['1.', '2.', '3.']);
+  await expect(
+    where.locator(
+      '.structured-query-where-rows li:not(.structured-query-where-add-row) .structured-query-where-row-number'
+    )
+  ).toHaveText(['1.', '2.', '3.']);
   await expect(
     where.locator('vscode-textfield[aria-label="Combine numbered filter conditions"]').getByRole('textbox')
   ).toHaveValue('1 AND (2 OR NOT 3)');
@@ -191,7 +197,6 @@ test('renders a recursive structured root query by default', async ({ page }) =>
 
   await preview.getByRole('button', { name: 'Select field Id' }).click();
   await preview.getByRole('button', { name: 'Select order by' }).last().click();
-  await preview.getByRole('button', { name: 'Select where' }).click();
   await preview.getByRole('button', { name: 'Select limit 10' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
@@ -340,6 +345,62 @@ test('filters invalid operators after selecting an inline filter field', async (
   await expect(preview.getByRole('button', { name: 'Accept filter' })).toBeEnabled();
 });
 
+test('assists Date predicate values with Salesforce relative date literals', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [{ ...makeField('CloseDate', 'Close Date'), type: 'date' }] },
+    query: { structured: { address: [], fields: [], from: 'Account', orderBy: [] } }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Show query actions' }).click();
+  await preview.getByRole('button', { name: 'Add filter' }).click();
+  await preview.getByRole('combobox', { name: 'Field' }).fill('CloseDate');
+  await preview.getByRole('option', { name: 'CloseDate', exact: true }).click();
+
+  const literal = preview.locator('vscode-single-select[aria-label="Relative date literal"]');
+  await expect(literal).toBeVisible();
+  await expect(literal).toContainText('Current fiscal year — THIS_FISCAL_YEAR');
+  await expect(preview.locator('vscode-textfield[aria-label="Value"]')).toHaveAttribute('placeholder', 'YYYY-MM-DD');
+  await selectValue(literal, 'THIS_FISCAL_YEAR');
+  await expect(preview.locator('vscode-textfield[aria-label="Value"]').getByRole('textbox')).toHaveValue(
+    'THIS_FISCAL_YEAR'
+  );
+  await expect(preview.getByRole('button', { name: 'Accept filter' })).toBeEnabled();
+
+  await selectValue(literal, 'LAST_N_DAYS:');
+  const amount = preview.locator('vscode-textfield[aria-label="Relative date amount"]').getByRole('textbox');
+  await expect(amount).toHaveValue('1');
+  await amount.fill('30');
+  await preview.getByRole('button', { name: 'Accept filter' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({
+      _tag: 'WhereRootChanged',
+      root: {
+        kind: 'fieldCompare',
+        field: { fieldName: 'CloseDate' },
+        operator: '=',
+        compareValue: { type: 'DATE', value: 'LAST_N_DAYS:30' }
+      }
+    });
+});
+
+test('keeps the DateTime value pattern visible', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [{ ...makeField('ClosedDate', 'Closed Date'), type: 'datetime' }] },
+    query: { structured: { address: [], fields: [], from: 'Account', orderBy: [] } }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Show query actions' }).click();
+  await preview.getByRole('button', { name: 'Add filter' }).click();
+  await preview.getByRole('combobox', { name: 'Field' }).fill('ClosedDate');
+  await preview.getByRole('option', { name: 'ClosedDate', exact: true }).click();
+  const value = preview.locator('vscode-textfield[aria-label="Value"]');
+  await expect(value).toHaveAttribute('placeholder', 'YYYY-MM-DDThh:mm:ssZ');
+  await expect(value).toHaveCSS('min-width', '240px');
+});
+
 test('does not show a composition editor for one filter condition', async ({ page }) => {
   await mountBuilder(page, {
     query: {
@@ -361,6 +422,7 @@ test('does not show a composition editor for one filter condition', async ({ pag
   const preview = builder(page).getByTestId('query-preview');
   await expect(preview.locator('vscode-textfield[aria-label="Combine numbered filter conditions"]')).toHaveCount(0);
   await expect(preview.getByRole('button', { name: 'Add another condition to this filter' })).toBeVisible();
+  await expect(preview.locator('.structured-query-where-add-row .structured-query-where-row-number')).toHaveText('');
 });
 
 test('composes numbered filter conditions without changing their predicate rows', async ({ page }) => {

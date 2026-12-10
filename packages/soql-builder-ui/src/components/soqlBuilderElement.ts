@@ -65,6 +65,8 @@ export type SoqlBuilderLabels = {
   readonly changeObjectConfirmation: string;
   readonly confirmChangeObject: string;
   readonly confirmRemoveSubquery: string;
+  readonly dateTimeValuePlaceholder: string;
+  readonly dateValuePlaceholder: string;
   readonly selectAllFields: string;
   readonly setDefaultOrg: string;
   readonly scopeNavigation: string;
@@ -354,6 +356,8 @@ export class SoqlBuilderElement extends LitElement {
           changeObjectConfirmation: this.labels.changeObjectConfirmation,
           confirmChangeObject: this.labels.confirmChangeObject,
           confirmRemoveSubquery: this.labels.confirmRemoveSubquery,
+          dateTimeValuePlaceholder: this.labels.dateTimeValuePlaceholder,
+          dateValuePlaceholder: this.labels.dateValuePlaceholder,
           field: this.labels.field,
           fields: this.labels.fields,
           from: this.labels.from,

@@ -46,6 +46,8 @@ export const messages = {
   label_field: 'Field',
   label_operator: 'Operator',
   label_value: 'Value',
+  placeholder_date_value: 'YYYY-MM-DD',
+  placeholder_date_time_value: 'YYYY-MM-DDThh:mm:ssZ',
 
   // shared action
   action_add: 'Add',
