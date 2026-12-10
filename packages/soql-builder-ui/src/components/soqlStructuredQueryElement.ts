@@ -54,6 +54,7 @@ type WhereCompositionDraft = { readonly address: SoqlScopeAddress; readonly valu
 type WhereCompositionParse =
   | { readonly _tag: 'Valid'; readonly root: SoqlWhereNode }
   | { readonly _tag: 'Invalid'; readonly message: string };
+type CollapsibleClause = 'select' | 'orderBy' | 'where';
 
 const parameterizedRelativeDatePrefixes = [
   'LAST_N_DAYS:',
@@ -182,6 +183,7 @@ export class SoqlStructuredQueryElement extends LitElement {
   @state() private accessor newWhereLeaf: WhereLeafDraft | undefined;
   @state() private accessor appendingWhereCondition: PendingWhereCondition | undefined;
   @state() private accessor whereCompositionDraft: WhereCompositionDraft | undefined;
+  @state() private accessor collapsedClauseKeys: readonly string[] = [];
 
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
     return this;
@@ -194,50 +196,58 @@ export class SoqlStructuredQueryElement extends LitElement {
   }
 
   private renderQuery(query: SoqlStructuredQuery): TemplateResult {
+    const isSelectCollapsed = this.isClauseCollapsed(query.address, 'select');
     return html`<div class="structured-query-node structured-query-depth-${this.subqueryDepth(query.address)}">
       <div class="structured-query-select-header">
         <button
-          class="structured-query-line structured-query-select scope-blue"
-          ?aria-current=${this.addressesEqual(query.address, this.focusedAddress) ? 'true' : 'false'}
-          aria-label="Select query"
+          class="structured-query-line structured-query-select structured-query-action"
+          aria-label=${isSelectCollapsed ? 'Expand select' : 'Collapse select'}
+          data-tooltip=${isSelectCollapsed
+            ? 'Expand SELECT fields and subqueries'
+            : 'Collapse SELECT fields and subqueries'}
           type="button"
-          @click=${() => this.focusQuery(query.address)}
+          @click=${() =>
+            isSelectCollapsed
+              ? this.expandClause(query.address, 'select')
+              : this.collapseClause(query.address, 'select')}
         >
-          <span class="structured-query-bracket" aria-hidden="true">[</span
-          ><span class="structured-query-keyword">${this.labels.select}</span>
+          <span class="structured-query-keyword">${this.labels.select}</span>
         </button>
-        ${this.addressesEqual(query.address, this.editingFieldsAddress)
-          ? this.renderFieldsPicker(query)
-          : html`<vscode-button
-              type="button"
-              secondary
-              aria-label="Add or remove fields"
-              class="structured-query-action"
-              data-tooltip="Add or remove fields"
-              ?disabled=${this.isFieldsLoading}
-              @click=${() => this.startEditingFields(query.address)}
-              >+ fields</vscode-button
-            >`}
+        ${isSelectCollapsed
+          ? html`<span class="structured-query-collapsed-marker" aria-label="Collapsed">…</span>`
+          : ''}
       </div>
-      <div class="structured-query-children structured-query-select-items">
-        ${repeat(
-          query.fields,
-          (field, index) => `${field.kind}:${field.kind === 'field' ? field.name : index}`,
-          field =>
-            field.kind === 'field'
-              ? html`<button
-                  class="structured-query-line structured-query-field scope-blue"
-                  ?aria-current=${this.addressesEqual(field.address, this.focusedAddress) ? 'true' : 'false'}
-                  aria-label="Select field ${field.name}"
+      ${isSelectCollapsed
+        ? ''
+        : html`<div class="structured-query-children structured-query-select-items">
+            ${repeat(
+              query.fields,
+              (field, index) => `${field.kind}:${field.kind === 'field' ? field.name : index}`,
+              field =>
+                field.kind === 'field'
+                  ? html`<button
+                      class="structured-query-line structured-query-field"
+                      ?aria-current=${this.addressesEqual(field.address, this.focusedAddress) ? 'true' : 'false'}
+                      aria-label="Select field ${field.name}"
+                      type="button"
+                      @click=${() => this.focusQuery(field.address)}
+                    >
+                      <span>${field.name}</span>
+                    </button>`
+                  : this.renderQuery(field.query)
+            )}${this.addressesEqual(query.address, this.editingFieldsAddress)
+              ? this.renderFieldsPicker(query)
+              : html`<vscode-button
                   type="button"
-                  @click=${() => this.focusQuery(field.address)}
-                >
-                  <span class="structured-query-bracket" aria-hidden="true">[</span><span>${field.name}</span
-                  ><span class="structured-query-bracket" aria-hidden="true">]</span>
-                </button>`
-              : this.renderQuery(field.query)
-        )}
-      </div>
+                  secondary
+                  aria-label="Add or remove fields"
+                  class="structured-query-action"
+                  data-tooltip="Add or remove fields"
+                  ?disabled=${this.isFieldsLoading}
+                  @click=${() => this.startEditingFields(query.address)}
+                  >✎</vscode-button
+                >`}
+          </div>`}
       ${query.from
         ? html`<div class="structured-query-clause-row">
             ${this.addressesEqual(query.address, this.pendingFromChange?.address)
@@ -253,70 +263,66 @@ export class SoqlStructuredQueryElement extends LitElement {
                     type="button"
                     @click=${() => this.startEditingFrom(query.address)}
                   >
-                    <span class="structured-query-keyword">${this.labels.from}</span
-                    ><span class="structured-query-bracket" aria-hidden="true">[</span><span>${query.from}</span
-                    ><span class="structured-query-bracket" aria-hidden="true">]</span>
+                    <span class="structured-query-keyword">${this.labels.from}</span><span>${query.from}</span>
                   </button>`}
             ${this.renderQueryActions(query)}
           </div>`
         : ''}
-      ${query.orderBy.length > 0 || this.addressesEqual(query.address, this.addingOrderByAddress)
-        ? html`<div class="structured-query-order-by-group">
-            <div class="structured-query-order-by-prefix">
-              <button
-                class="structured-query-line structured-query-order-by scope-purple"
-                ?aria-current=${this.addressesEqual([...query.address, { clause: 'orderBy' }], this.focusedAddress)
-                  ? 'true'
-                  : 'false'}
-                aria-label="Select order by"
-                type="button"
-                @click=${() => this.focusQuery([...query.address, { clause: 'orderBy' }])}
-              >
-                <span class="structured-query-keyword">${this.labels.orderBy}</span
-                ><span class="structured-query-bracket" aria-hidden="true">[</span>
-              </button>
-            </div>
-            <div class="structured-query-order-by-expressions">
-              ${html`${repeat(
-                query.orderBy,
-                expression => expression.field,
-                expression => this.renderOrderByExpression(query, expression)
-              )}
-              ${this.addressesEqual(query.address, this.addingOrderByAddress) ? this.renderOrderByDraft(query) : ''}
-              ${query.orderBy.length > 0
-                ? html`<vscode-button
+      ${query.orderBy.length > 0 && this.isClauseCollapsed(query.address, 'orderBy')
+        ? this.renderCollapsedClause(query, 'orderBy')
+        : query.orderBy.length > 0 || this.addressesEqual(query.address, this.addingOrderByAddress)
+          ? html`<div class="structured-query-order-by-group">
+              <div class="structured-query-order-by-prefix">
+                <button
+                  class="structured-query-line structured-query-order-by structured-query-action scope-purple"
+                  aria-label="Collapse order by"
+                  data-tooltip="Collapse ORDER BY"
+                  type="button"
+                  @click=${() => this.collapseClause(query.address, 'orderBy')}
+                >
+                  <span class="structured-query-keyword">${this.labels.orderBy}</span>
+                </button>
+              </div>
+              <div class="structured-query-order-by-expressions">
+                ${html`${repeat(
+                  query.orderBy,
+                  expression => expression.field,
+                  expression => this.renderOrderByExpression(query, expression)
+                )}
+                ${this.addressesEqual(query.address, this.addingOrderByAddress) ? this.renderOrderByDraft(query) : ''}
+                ${query.orderBy.length > 0
+                  ? html`<vscode-button
+                      type="button"
+                      secondary
+                      aria-label="Append sort field"
+                      title="Add a sort field"
+                      ?disabled=${this.isFieldsLoading}
+                      @click=${() => this.startAddingOrderBy(query.address)}
+                      >+</vscode-button
+                    >`
+                  : ''}`}
+                <div class="structured-query-clause-row structured-query-order-by-suffix">
+                  <vscode-button
                     type="button"
                     secondary
-                    aria-label="Append sort field"
-                    title="Add a sort field"
+                    aria-label="Remove order by"
+                    class="structured-query-action"
+                    data-tooltip="Remove ORDER BY"
                     ?disabled=${this.isFieldsLoading}
-                    @click=${() => this.startAddingOrderBy(query.address)}
-                    >+</vscode-button
-                  >`
-                : ''}`}
-              <div class="structured-query-clause-row structured-query-order-by-suffix">
-                <div class="structured-query-line structured-query-close scope-purple">
-                  <span class="structured-query-bracket" aria-hidden="true">]</span>
+                    @click=${(event: Event) => this.removeOrderByClause(query, event)}
+                    >×</vscode-button
+                  >
                 </div>
-                <vscode-button
-                  type="button"
-                  secondary
-                  aria-label="Remove order by"
-                  class="structured-query-action"
-                  data-tooltip="Remove ORDER BY"
-                  ?disabled=${this.isFieldsLoading}
-                  @click=${(event: Event) => this.removeOrderByClause(query, event)}
-                  >−</vscode-button
-                >
               </div>
-            </div>
-          </div>`
-        : ''}
-      ${query.where
-        ? this.renderWhere(query, query.where)
-        : this.addressesEqual(query.address, this.addingWhereAddress)
-          ? this.renderWhereDraft(query)
+            </div>`
           : ''}
+      ${query.where && this.isClauseCollapsed(query.address, 'where')
+        ? this.renderCollapsedClause(query, 'where')
+        : query.where
+          ? this.renderWhere(query, query.where)
+          : this.addressesEqual(query.address, this.addingWhereAddress)
+            ? this.renderWhereDraft(query)
+            : ''}
       ${query.limit !== undefined
         ? html`<button
             class="structured-query-line structured-query-limit scope-green"
@@ -330,32 +336,29 @@ export class SoqlStructuredQueryElement extends LitElement {
             <span class="structured-query-keyword">${this.labels.limit}</span><span>${query.limit}</span>
           </button>`
         : ''}
-      <div class="structured-query-clause-row">
-        <div class="structured-query-line structured-query-close scope-blue">
-          <span class="structured-query-bracket" aria-hidden="true">]</span>
-        </div>
-        ${query.address.length > 0
-          ? this.addressesEqual(query.address, this.confirmingSubqueryRemovalAddress)
-            ? html`<span class="structured-query-confirmation" role="alert">
-                <span>${this.labels.removeSubqueryConfirmation}</span>
-                <vscode-button type="button" secondary @click=${this.cancelSubqueryRemoval}
-                  >${this.labels.cancel}</vscode-button
-                >
-                <vscode-button type="button" @click=${() => this.removeSubquery(query.address)}
-                  >${this.labels.confirmRemoveSubquery}</vscode-button
-                >
-              </span>`
-            : html`<vscode-button
-                type="button"
-                secondary
-                aria-label=${this.labels.removeSubquery}
-                class="structured-query-action"
-                data-tooltip=${this.labels.removeSubquery}
-                @click=${() => this.requestSubqueryRemoval(query)}
-                >−</vscode-button
-              >`
-          : ''}
-      </div>
+      ${query.address.length > 0
+        ? html`<div class="structured-query-clause-row">
+            ${this.addressesEqual(query.address, this.confirmingSubqueryRemovalAddress)
+              ? html`<span class="structured-query-confirmation" role="alert">
+                  <span>${this.labels.removeSubqueryConfirmation}</span>
+                  <vscode-button type="button" secondary @click=${this.cancelSubqueryRemoval}
+                    >${this.labels.cancel}</vscode-button
+                  >
+                  <vscode-button type="button" @click=${() => this.removeSubquery(query.address)}
+                    >${this.labels.confirmRemoveSubquery}</vscode-button
+                  >
+                </span>`
+              : html`<vscode-button
+                  type="button"
+                  secondary
+                  aria-label=${this.labels.removeSubquery}
+                  class="structured-query-action"
+                  data-tooltip=${this.labels.removeSubquery}
+                  @click=${() => this.requestSubqueryRemoval(query)}
+                  >×</vscode-button
+                >`}
+          </div>`
+        : ''}
     </div>`;
   }
 
@@ -374,7 +377,6 @@ export class SoqlStructuredQueryElement extends LitElement {
     return html`<div
       class="structured-query-order-controls structured-query-depth-${this.orderByExpressionDepth(query)}"
     >
-      <span class="structured-query-bracket" aria-hidden="true">[</span>
       ${this.editingOrderByField === expression.field
         ? this.renderOrderByField(
             expression.field,
@@ -427,9 +429,8 @@ export class SoqlStructuredQueryElement extends LitElement {
         data-tooltip="Remove ${expression.field} from ORDER BY"
         ?disabled=${this.isFieldsLoading}
         @click=${() => this.removeOrderBy(query, expression.field)}
-        >−</vscode-button
+        >×</vscode-button
       >
-      <span class="structured-query-bracket" aria-hidden="true">]</span>
     </div>`;
   }
 
@@ -469,10 +470,15 @@ export class SoqlStructuredQueryElement extends LitElement {
 
   private renderWhere(query: SoqlStructuredQuery, where: SoqlStructuredWhere): TemplateResult {
     return html`<div class="structured-query-where-group scope-yellow">
-      <span class="structured-query-line structured-query-where">
-        <span class="structured-query-keyword">${this.labels.where}</span
-        ><span class="structured-query-bracket" aria-hidden="true">[</span>
-      </span>
+      <button
+        class="structured-query-line structured-query-where structured-query-action"
+        aria-label="Collapse filter"
+        data-tooltip="Collapse filter"
+        type="button"
+        @click=${() => this.collapseClause(query.address, 'where')}
+      >
+        <span class="structured-query-keyword">${this.labels.where}</span>
+      </button>
       <div class="structured-query-where-expression">
         ${where.kind === 'unsupported'
           ? html`<span class="structured-query-where-unsupported">${where.source}</span>`
@@ -481,9 +487,6 @@ export class SoqlStructuredQueryElement extends LitElement {
       ${where.kind === 'unsupported'
         ? ''
         : html`${this.indexWhereLeaves(where).length > 1 ? this.renderWhereCompositionEditor(query, where) : ''}`}
-      <div class="structured-query-line structured-query-close">
-        <span class="structured-query-bracket" aria-hidden="true">]</span>
-      </div>
       <vscode-button
         type="button"
         secondary
@@ -491,8 +494,26 @@ export class SoqlStructuredQueryElement extends LitElement {
         class="structured-query-action"
         data-tooltip="Remove entire filter"
         @click=${() => this.removeWhere(query.address)}
-        >−</vscode-button
+        >×</vscode-button
       >
+    </div>`;
+  }
+
+  private renderCollapsedClause(query: SoqlStructuredQuery, clause: CollapsibleClause): TemplateResult {
+    const summary = clause === 'orderBy' ? this.orderBySummary(query) : this.whereSummary(query.where!);
+    const label = clause === 'orderBy' ? this.labels.orderBy : this.labels.where;
+    const action = clause === 'orderBy' ? 'Expand order by' : 'Expand filter';
+    return html`<div class="structured-query-collapsed-clause scope-${clause === 'orderBy' ? 'purple' : 'yellow'}">
+      <button
+        class="structured-query-line structured-query-collapsed-clause-label structured-query-action"
+        type="button"
+        aria-label=${action}
+        data-tooltip=${action}
+        @click=${() => this.expandClause(query.address, clause)}
+      >
+        <span class="structured-query-keyword">${label}</span></button
+      ><span class="structured-query-collapsed-marker" aria-label="Collapsed">…</span>
+      <span class="structured-query-collapsed-summary">${summary}</span>
     </div>`;
   }
 
@@ -573,13 +594,9 @@ export class SoqlStructuredQueryElement extends LitElement {
     const draft = this.newWhereLeaf ?? this.blankWhereLeafDraft(query.address);
     return html`<div class="structured-query-where-group scope-yellow">
       <div class="structured-query-line structured-query-where">
-        <span class="structured-query-keyword">${this.labels.where}</span
-        ><span class="structured-query-bracket" aria-hidden="true">[</span>
+        <span class="structured-query-keyword">${this.labels.where}</span>
       </div>
       <div class="structured-query-where-expression">${this.renderWhereLeafEditor(query, draft, true)}</div>
-      <div class="structured-query-line structured-query-close">
-        <span class="structured-query-bracket" aria-hidden="true">]</span>
-      </div>
     </div>`;
   }
 
@@ -592,7 +609,6 @@ export class SoqlStructuredQueryElement extends LitElement {
     const editing = this.isEditingWhereLeaf(query.address, path);
     if (editing) return this.renderWhereLeafEditor(query, editing);
     return html`<span class="structured-query-where-leaf"
-      ><span class="structured-query-bracket" aria-hidden="true">[</span
       ><button
         class="structured-query-where-leaf-button"
         aria-label="Edit filter condition ${this.describeWhereNode(condition)}"
@@ -610,8 +626,8 @@ export class SoqlStructuredQueryElement extends LitElement {
         data-tooltip="Remove filter condition ${this.describeWhereNode(condition)}"
         ?disabled=${disabled}
         @click=${() => this.removeWhereLeaf(query, path)}
-        >−</vscode-button
-      ><span class="structured-query-bracket" aria-hidden="true">]</span></span
+        >×</vscode-button
+      ></span
     >`;
   }
 
@@ -759,7 +775,6 @@ export class SoqlStructuredQueryElement extends LitElement {
     const relativeDateLiteral = this.relativeDateLiteralFor(draft.value);
     const relativeDateAmount = relativeDateLiteral ? draft.value.slice(relativeDateLiteral.length) : '';
     return html`<span class="structured-query-where-leaf structured-query-where-leaf-editor"
-      ><span class="structured-query-bracket" aria-hidden="true">[</span
       ><soql-search-select
         data-where-field-picker=${isNew ? 'new' : 'existing'}
         label=${this.labels.field}
@@ -812,7 +827,6 @@ export class SoqlStructuredQueryElement extends LitElement {
               this.changeWhereRelativeDateAmount(event, relativeDateLiteral, isNew ? draft : undefined)}
           ></vscode-textfield>`
         : ''}
-      ><span class="structured-query-bracket" aria-hidden="true">]</span
       ><vscode-button
         type="button"
         ?disabled=${validation._tag !== 'Valid'}
@@ -1148,12 +1162,7 @@ export class SoqlStructuredQueryElement extends LitElement {
     return html`<div
       class="structured-query-order-controls structured-query-depth-${this.orderByExpressionDepth(query)}"
     >
-      <span class="structured-query-bracket" aria-hidden="true">[</span>${this.renderOrderByField(
-        '',
-        field => this.addOrderBy(query, field),
-        undefined,
-        this.fieldsFor(query)
-      )}
+      ${this.renderOrderByField('', field => this.addOrderBy(query, field), undefined, this.fieldsFor(query))}
       <vscode-button
         type="button"
         secondary
@@ -1161,9 +1170,8 @@ export class SoqlStructuredQueryElement extends LitElement {
         class="structured-query-action"
         data-tooltip="Cancel new sort field"
         @click=${this.cancelAddingOrderBy}
-        >−</vscode-button
+        >×</vscode-button
       >
-      <span class="structured-query-bracket" aria-hidden="true">]</span>
     </div>`;
   }
 
@@ -1223,6 +1231,40 @@ export class SoqlStructuredQueryElement extends LitElement {
     this.expandedQueryActionsAddress = address;
   };
 
+  private clauseKey(address: SoqlScopeAddress, clause: CollapsibleClause): string {
+    return JSON.stringify({ address, clause });
+  }
+
+  private isClauseCollapsed(address: SoqlScopeAddress, clause: CollapsibleClause): boolean {
+    return this.collapsedClauseKeys.includes(this.clauseKey(address, clause));
+  }
+
+  private readonly collapseClause = (address: SoqlScopeAddress, clause: CollapsibleClause): void => {
+    const key = this.clauseKey(address, clause);
+    if (clause === 'select' && this.addressesEqual(address, this.editingFieldsAddress))
+      this.editingFieldsAddress = undefined;
+    this.collapsedClauseKeys = [...this.collapsedClauseKeys, key];
+  };
+
+  private readonly expandClause = (address: SoqlScopeAddress, clause: CollapsibleClause): void => {
+    const key = this.clauseKey(address, clause);
+    this.collapsedClauseKeys = this.collapsedClauseKeys.filter(current => current !== key);
+  };
+
+  private orderBySummary(query: SoqlStructuredQuery): string {
+    const [first] = query.orderBy;
+    if (!first) return this.labels.orderBy;
+    const direction = first.order ?? 'ASC';
+    const remaining = query.orderBy.length - 1;
+    return `${this.labels.orderBy}: ${first.field} ${direction}${remaining > 0 ? ` +${remaining}` : ''}`;
+  }
+
+  private whereSummary(where: SoqlStructuredWhere): string {
+    if (where.kind === 'unsupported') return this.labels.where;
+    const count = this.indexWhereLeaves(where).length;
+    return `${this.labels.where}: ${count} condition${count === 1 ? '' : 's'}`;
+  }
+
   private readonly startAddingSubquery = async (address: SoqlScopeAddress): Promise<void> => {
     this.addingSubqueryAddress = address;
     await this.updateComplete;
@@ -1251,6 +1293,7 @@ export class SoqlStructuredQueryElement extends LitElement {
   };
 
   private readonly addFilter = (query: SoqlStructuredQuery): void => {
+    this.expandClause(query.address, 'where');
     this.addingWhereAddress = query.address;
     this.newWhereLeaf = this.blankWhereLeafDraft(query.address);
     this.expandedQueryActionsAddress = undefined;
@@ -1279,6 +1322,7 @@ export class SoqlStructuredQueryElement extends LitElement {
   };
 
   private readonly removeWhere = (scopeAddress: SoqlScopeAddress): void => {
+    this.expandClause(scopeAddress, 'where');
     this.addingWhereAddress = undefined;
     this.editingWhereLeaf = undefined;
     this.newWhereLeaf = undefined;
@@ -1457,6 +1501,7 @@ export class SoqlStructuredQueryElement extends LitElement {
   };
 
   private readonly addOrderBy = (query: SoqlStructuredQuery, field: string): void => {
+    this.expandClause(query.address, 'orderBy');
     this.addingOrderByAddress = undefined;
     this.dispatchEvent(
       new SoqlBuilderActionEvent({
@@ -1496,6 +1541,7 @@ export class SoqlStructuredQueryElement extends LitElement {
 
   private readonly removeOrderByClause = (query: SoqlStructuredQuery, event: Event): void => {
     event.stopPropagation();
+    this.expandClause(query.address, 'orderBy');
     this.dispatchEvent(
       new SoqlBuilderActionEvent({
         _tag: 'OrderByCleared',

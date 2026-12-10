@@ -152,7 +152,7 @@ export class SoqlBuilderElement extends LitElement {
     return html`
       <main>
         ${state.errorMessage ? html`<p class="warning" role="alert">${state.errorMessage}</p>` : nothing}
-        ${this.renderScopeNavigator(state)} ${this.renderActions(state, canRunQuery)}
+        ${this.renderActions(state, canRunQuery)} ${this.renderScopeNavigator(state)}
         <div class="content">
           <section class="form-container">
             ${state.hasNoDefaultOrg
