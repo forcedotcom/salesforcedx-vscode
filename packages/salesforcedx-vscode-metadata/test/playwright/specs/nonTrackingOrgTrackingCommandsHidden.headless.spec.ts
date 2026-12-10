@@ -44,12 +44,12 @@ import {
   MINIMAL_ORG_ALIAS,
   NON_TRACKING_ORG_ALIAS,
   resetContainerWorkbench,
-  switchDefaultOrgViaPicker
+  switchDefaultOrgViaPicker,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedNonTrackingTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Resolve an org's username from the host CLI (the label the in-container picker shows for an unaliased org). */
 const resolveOrgUsername = async (alias: string): Promise<string> => {
@@ -131,7 +131,7 @@ if (isContainer) {
         });
       }
 
-      await recordMetadataFlow(page, testInfo, 'verify-tracking-commands-hidden', async () => {
+      await recordTestSteps(page, testInfo, 'verify-tracking-commands-hidden', async () => {
         await test.step('verify source tracking status bar is not visible', async () => {
           // On the boot (tracking) org the status bar is visible in the container; switching to a
           // non-tracking default must remove it. Waiting for it to leave also confirms the org/context

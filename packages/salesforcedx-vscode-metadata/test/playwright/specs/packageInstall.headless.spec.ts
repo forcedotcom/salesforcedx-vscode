@@ -29,12 +29,12 @@ import {
   activeQuickInputWidget,
   selectQuickInputOption,
   NOTIFICATION_LIST_ITEM,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { messages } from '../../../src/messages/i18n';
 import { isContainer, sharedTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 const ELECTRON_THEME_PACKAGE_VERSION_ID = '04t6A000002zgKSQAY';
 
@@ -65,7 +65,7 @@ if (isContainer) {
       }
     });
 
-    await recordMetadataFlow(page, testInfo, 'install-package', async () => {
+    await recordTestSteps(page, testInfo, 'install-package', async () => {
       await test.step('run Install Package and submit 04t', async () => {
         await executeCommandWithCommandPalette(page, packageNls.package_install_text);
         const idInput = activeQuickInputWidget(page);

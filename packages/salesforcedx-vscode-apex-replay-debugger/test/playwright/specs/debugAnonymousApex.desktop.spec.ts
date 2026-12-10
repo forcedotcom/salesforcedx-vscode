@@ -22,8 +22,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   stopDebugSession,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
@@ -69,9 +68,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
     await openAnonymousApexScript(page, ANON_APEX_CONTENT);
   });
 
-  const videoName = getVideoName(testInfo, 'debug-anonymous-apex');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'debug-anonymous-apex', async () => {
     // ── Case 1: "Debug" code lens ──────────────────────────────────────────────
     await test.step('click "Debug" code lens — debugger must launch and complete', async () => {
       await openFileByName(page, scriptName);
@@ -116,7 +113,5 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

@@ -4,12 +4,21 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { Resource } from '@effect/opentelemetry/Resource';
 import type { Connection } from '@salesforce/core';
 import type { SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+import type * as vscode from 'vscode';
+
+export const readSdkResource = (api: SalesforceVSCodeServicesApiV2, context: vscode.ExtensionContext) =>
+  Resource.pipe(
+    Effect.provide(api.v2.services.SdkLayerFor(context)),
+    Effect.provide(api.v2.services.prebuiltServicesLayer),
+    Effect.runPromise
+  );
 
 export const connect = (api: SalesforceVSCodeServicesApiV2, username?: string): Promise<Connection> => Effect.runPromise(
   api.v2.services.ConnectionService.use(service => service.getConnection(username)).pipe(

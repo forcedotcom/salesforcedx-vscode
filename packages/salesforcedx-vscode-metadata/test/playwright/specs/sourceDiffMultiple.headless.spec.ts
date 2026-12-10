@@ -40,7 +40,8 @@ import {
   clearOutputChannel,
   waitForOutputChannelText,
   ensureSecondarySideBarHidden,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { ConflictTreePage } from '../specs-conflicts/pages/conflictTreePage';
@@ -50,7 +51,6 @@ import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -130,7 +130,7 @@ test('Source Diff (multiple files): opens first diff and populates conflict tree
     await createAndDeployClass(classNameB);
   });
 
-  await recordMetadataFlow(page, testInfo, 'diff-multiple-files', async () => {
+  await recordTestSteps(page, testInfo, 'diff-multiple-files', async () => {
     await test.step('edit both classes locally', async () => {
       await openFileByName(page, `${classNameA}.cls`);
       await editOpenFile(page, '// Local change A');

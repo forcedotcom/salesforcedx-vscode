@@ -8,12 +8,11 @@
 import { expect } from '@playwright/test';
 import {
   EDITOR_WITH_URI,
-  getVideoName,
   goToLineColumn,
   saveFile,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
 
@@ -43,9 +42,7 @@ test('Apex LSP: indexing, go-to-definition, autocompletion', async ({ page }, te
     await waitForApexLspReady(page);
   });
 
-  const videoName = getVideoName(testInfo, 'lsp-navigation-completion');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'lsp-navigation-completion', async () => {
     await test.step('Go to Definition from ExampleClassTest into ExampleClass', async () => {
       // Use Explorer tree instead of Quick Open — VS Code's file-search index may not have
       // discovered the pre-seeded file yet (only "recently opened" files appear reliably).
@@ -142,7 +139,5 @@ test('Apex LSP: indexing, go-to-definition, autocompletion', async ({ page }, te
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

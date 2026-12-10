@@ -18,13 +18,13 @@ import {
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
-  verifyCommandExists
+  verifyCommandExists,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedProjectTargetTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 import { selectProjectFolder } from '../utils/selectProjectFolder';
 
 const PROJECT_NAME = `TestProjectEmptyWindow${Date.now()}`;
@@ -57,7 +57,7 @@ test.afterEach(({ projectTarget }) => {
       }
     });
 
-    await recordMetadataFlow(page, testInfo, 'create-project-from-empty-window', async () => {
+    await recordTestSteps(page, testInfo, 'create-project-from-empty-window', async () => {
       await test.step('verify Create Project commands available', async () => {
         await verifyCommandExists(page, packageNls.project_generate_text, 120_000);
         await verifyCommandExists(page, packageNls.project_generate_with_manifest_text, 120_000);

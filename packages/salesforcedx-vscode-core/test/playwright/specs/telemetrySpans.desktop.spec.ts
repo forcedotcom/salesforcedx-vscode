@@ -9,8 +9,7 @@ import { expect } from '@playwright/test';
 import {
   readAllSpanRows,
   reloadWindow,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   waitForSpanRows,
   waitForVSCodeWorkbench,
   type SpanRow
@@ -26,9 +25,7 @@ test('startup refresh and deactivation emit exported telemetry spans', async ({ 
   test.setTimeout(180_000);
   await waitForVSCodeWorkbench(page);
 
-  const videoName = getVideoName(testInfo, 'telemetry-spans');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'telemetry-spans', async () => {
     await test.step('startup refresh span is exported', async () => {
       const rows = await waitForSpanRows(
         readCoreSpans,
@@ -62,7 +59,5 @@ test('startup refresh and deactivation emit exported telemetry spans', async ({ 
         })
       );
     });
-  } finally {
-    await stopRecording();
-  }
+  });
 });

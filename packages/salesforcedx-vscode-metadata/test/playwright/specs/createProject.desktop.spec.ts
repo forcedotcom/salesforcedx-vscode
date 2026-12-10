@@ -18,13 +18,13 @@ import {
   setupNetworkMonitoring,
   validateNoCriticalErrors,
   verifyCommandExists,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedProjectTargetTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 import { selectProjectFolder } from '../utils/selectProjectFolder';
 
 const PROJECT_NAME = `TestProject${Date.now()}`;
@@ -61,7 +61,7 @@ test.afterEach(({ projectTarget }) => {
       await expect(page.getByRole('tree', { name: /Files Explorer/i })).toBeVisible({ timeout: 30_000 });
     });
 
-    await recordMetadataFlow(page, testInfo, 'create-project', async () => {
+    await recordTestSteps(page, testInfo, 'create-project', async () => {
       await test.step('verify Create Project command available', async () => {
         await verifyCommandExists(page, packageNls.project_generate_text, 120_000);
       });
@@ -83,17 +83,18 @@ test.afterEach(({ projectTarget }) => {
         await page.keyboard.press('Enter');
       });
 
-      await test.step('select folder in simple dialog', () => selectProjectFolder(page, projectTarget));
+      await test.step('verify and confirm the project destination', () => selectProjectFolder(page, projectTarget));
 
       await test.step('verify project files on disk', async () => {
         // Poll via host node:fs: on Code Builder the extension's trailing vscode.openFolder navigates the
         // page away, but this check doesn't depend on the page.
         const projectDir = path.join(projectTarget.hostDir, PROJECT_NAME);
+        const projectFile = path.join(projectDir, 'sfdx-project.json');
 
         // Poll for sfdx-project.json (project generation may take a moment)
-        await expect(async () => {
-          await fs.access(path.join(projectDir, 'sfdx-project.json'));
-        }).toPass({ timeout: 120_000 });
+        await expect(() => fs.access(projectFile), `Expected project file at ${projectFile}`).toPass({
+          timeout: 120_000
+        });
 
         await fs.access(path.join(projectDir, 'force-app'));
       });

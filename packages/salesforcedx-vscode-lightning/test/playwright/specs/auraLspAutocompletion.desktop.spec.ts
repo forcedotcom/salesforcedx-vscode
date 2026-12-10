@@ -17,8 +17,7 @@ import {
   saveFile,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  getVideoName,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
@@ -68,9 +67,7 @@ test('Aura LSP: autocompletion', async ({ page }, testInfo) => {
     await waitForAuraLspReady(page);
   });
 
-  const videoName = getVideoName(testInfo, 'autocompletion');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'autocompletion', async () => {
     await test.step('type <aura:appl and select the aura:application completion', async () => {
       // L2 is the blank tab line per the seeded layout (fixtures/desktopFixtures.ts) — load-bearing
       // typing target.
@@ -94,7 +91,5 @@ test('Aura LSP: autocompletion', async ({ page }, testInfo) => {
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

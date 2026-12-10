@@ -6,20 +6,26 @@
  */
 
 import type { Page, TestInfo } from '@playwright/test';
+import * as Effect from 'effect/Effect';
 import { getVideoName, startVideoRecording } from './videoUtils';
 
-/** Record video while the supplied test steps run, using the workbench prepared by setup. */
+/** Record after setup and attach before teardown, preserving any failure from the test steps. */
 export const recordTestSteps = async (
   page: Page,
-  testInfo: TestInfo,
+  testInfo: Pick<TestInfo, 'attach' | 'outputPath' | 'project' | 'titlePath' | 'retry'>,
   videoLabel: string,
   testSteps: () => Promise<void>,
   retryIndex?: number
 ): Promise<void> => {
-  const stopRecording = await startVideoRecording(page, testInfo, getVideoName(testInfo, videoLabel, retryIndex));
+  const videoName = getVideoName(testInfo, videoLabel, retryIndex);
+  const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await testSteps();
-  } finally {
-    await stopRecording();
+  } catch (flowError) {
+    await stopRecording().catch(error =>
+      Effect.runPromise(Effect.logWarning(`Could not finalize video ${videoName}`, error))
+    );
+    throw flowError;
   }
+  await stopRecording();
 };

@@ -34,7 +34,8 @@ import {
   selectOutputChannel,
   clearOutputChannel,
   waitForOutputChannelText,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { waitForDeployProgressNotificationToAppear } from '../pages/notifications';
@@ -43,7 +44,6 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -93,7 +93,7 @@ test('Deploy Source Path: deploys via command palette (active editor)', async ({
     await verifyCommandExists(page, 'SFDX: Create Apex Class', 30_000);
   });
 
-  await recordMetadataFlow(page, testInfo, 'deploy-from-command-palette', async () => {
+  await recordTestSteps(page, testInfo, 'deploy-from-command-palette', async () => {
     await test.step('Command palette (active editor)', async () => {
       await createApexClass(page, className);
 
