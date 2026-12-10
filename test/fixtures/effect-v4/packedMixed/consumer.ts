@@ -8,10 +8,15 @@ import type { SalesforceVSCodeServicesApi } from '@salesforce/vscode-services';
 import type { SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/v2';
 import * as V3Effect from 'effect-v3/Effect';
 import * as V3Layer from 'effect-v3/Layer';
+import * as V3ManagedRuntime from 'effect-v3/ManagedRuntime';
 import * as V3SubscriptionRef from 'effect-v3/SubscriptionRef';
 import * as V4Effect from 'effect/Effect';
 import * as V4Layer from 'effect/Layer';
 import * as V4SubscriptionRef from 'effect/SubscriptionRef';
+import type * as vscode from 'vscode';
+
+export const legacyRuntime = (api: SalesforceVSCodeServicesApi, context: vscode.ExtensionContext) =>
+  V3ManagedRuntime.make(api.services.SdkLayerFor(context));
 
 export const crossMajorControls = (legacy: SalesforceVSCodeServicesApi, current: SalesforceVSCodeServicesApiV2) => {
   const v3 = legacy.services.ConnectionService.getConnection().pipe(
