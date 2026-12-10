@@ -5,19 +5,55 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { SoqlBuilderState, SoqlScopeAddress, SoqlStructuredQuery } from '../domain.js';
+import type {
+  SoqlBuilderState,
+  SoqlScopeAddress,
+  SoqlStructuredQuery,
+  SoqlStructuredWhere,
+  SoqlWhereLeaf,
+  SoqlWhereNode
+} from '../domain.js';
+import { getOperatorValidator, SObjectFieldType, type UiOperatorValue } from '@salesforce/soql-model';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
+import '@vscode-elements/elements/dist/vscode-single-select/index.js';
+import '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, LitElement, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { state } from 'lit/decorators/state.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { relationshipOptions } from '../optionPresentation.js';
+import { relationshipOptions, selectedFirstOptions } from '../optionPresentation.js';
+import {
+  displayWhereValue,
+  isWhereOperatorValue,
+  operatorForCondition,
+  validateWhereCondition,
+  whereOperatorOptions
+} from '../wherePresentation.js';
 import { SoqlBuilderActionEvent } from './soqlBuilderActionEvent.js';
 import './soqlSearchMultiSelectElement.js';
 import './soqlSearchSelectElement.js';
 
 type OpenableSearchSelect = HTMLElement & { readonly open: () => Promise<void> };
+type WhereLeafPath = readonly ('left' | 'right' | 'condition')[];
+type WhereLeafDraft = {
+  readonly fieldName: string;
+  readonly operator: UiOperatorValue;
+  readonly path: WhereLeafPath;
+  readonly queryAddress: SoqlScopeAddress;
+  readonly value: string;
+};
+type PendingWhereCondition = {
+  readonly address: SoqlScopeAddress;
+  readonly root: SoqlWhereNode;
+};
+
+type IndexedWhereLeaf = { readonly condition: SoqlWhereLeaf; readonly path: WhereLeafPath };
+type WhereCompositionDraft = { readonly address: SoqlScopeAddress; readonly value: string };
+
+type WhereCompositionParse =
+  | { readonly _tag: 'Valid'; readonly root: SoqlWhereNode }
+  | { readonly _tag: 'Invalid'; readonly message: string };
 
 // SOQL supports four parent-to-child traversals beneath the root query.
 const MAX_SUBQUERY_DEPTH = 4;
@@ -29,12 +65,17 @@ export type SoqlStructuredQueryLabels = {
   readonly confirmChangeObject: string;
   readonly confirmRemoveSubquery: string;
   readonly fields: string;
+  readonly field: string;
   readonly from: string;
   readonly limit: string;
   readonly orderBy: string;
+  readonly operator: string;
+  readonly removeFilter: string;
   readonly removeSubquery: string;
   readonly removeSubqueryConfirmation: string;
+  readonly saveFilter: string;
   readonly select: string;
+  readonly value: string;
   readonly where: string;
 };
 
@@ -76,6 +117,11 @@ export class SoqlStructuredQueryElement extends LitElement {
   @state() private accessor pendingFromChange:
     | { readonly address: SoqlScopeAddress; readonly objectName: string }
     | undefined;
+  @state() private accessor editingWhereLeaf: WhereLeafDraft | undefined;
+  @state() private accessor addingWhereAddress: SoqlScopeAddress | undefined;
+  @state() private accessor newWhereLeaf: WhereLeafDraft | undefined;
+  @state() private accessor appendingWhereCondition: PendingWhereCondition | undefined;
+  @state() private accessor whereCompositionDraft: WhereCompositionDraft | undefined;
 
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
     return this;
@@ -110,7 +156,7 @@ export class SoqlStructuredQueryElement extends LitElement {
               data-tooltip="Add or remove fields"
               ?disabled=${this.isFieldsLoading}
               @click=${() => this.startEditingFields(query.address)}
-              >+</vscode-button
+              >+ fields</vscode-button
             >`}
       </div>
       <div class="structured-query-children structured-query-select-items">
@@ -207,18 +253,10 @@ export class SoqlStructuredQueryElement extends LitElement {
           </div>`
         : ''}
       ${query.where
-        ? html`<button
-            class="structured-query-line structured-query-where scope-yellow"
-            ?aria-current=${this.addressesEqual([...query.address, { clause: 'where' }], this.focusedAddress)
-              ? 'true'
-              : 'false'}
-            aria-label="Select where"
-            type="button"
-            @click=${() => this.focusQuery([...query.address, { clause: 'where' }])}
-          >
-            <span class="structured-query-keyword">${this.labels.where}</span>
-          </button>`
-        : ''}
+        ? this.renderWhere(query, query.where)
+        : this.addressesEqual(query.address, this.addingWhereAddress)
+          ? this.renderWhereDraft(query)
+          : ''}
       ${query.limit !== undefined
         ? html`<button
             class="structured-query-line structured-query-limit scope-green"
@@ -368,6 +406,535 @@ export class SoqlStructuredQueryElement extends LitElement {
       >
     </span>`;
   }
+
+  private renderWhere(query: SoqlStructuredQuery, where: SoqlStructuredWhere): TemplateResult {
+    return html`<div class="structured-query-where-group scope-yellow">
+      <button
+        class="structured-query-line structured-query-where"
+        ?aria-current=${this.addressesEqual([...query.address, { clause: 'where' }], this.focusedAddress)
+          ? 'true'
+          : 'false'}
+        aria-label="Select where"
+        type="button"
+        @click=${() => this.focusQuery([...query.address, { clause: 'where' }])}
+      >
+        <span class="structured-query-keyword">${this.labels.where}</span
+        ><span class="structured-query-bracket" aria-hidden="true">[</span>
+      </button>
+      <div class="structured-query-where-expression">
+        ${where.kind === 'unsupported'
+          ? html`<span class="structured-query-where-unsupported">${where.source}</span>`
+          : this.renderWhereRows(query, where)}
+      </div>
+      ${where.kind === 'unsupported'
+        ? ''
+        : html`${this.indexWhereLeaves(where).length > 1 ? this.renderWhereCompositionEditor(query, where) : ''}
+          ${this.isAppendingWhereCondition(query.address)
+            ? this.renderAppendedWhereDraft(query)
+            : html`<vscode-button
+                type="button"
+                secondary
+                aria-label="Add another condition to this filter"
+                class="structured-query-action"
+                data-tooltip="Add another condition to this filter"
+                ?disabled=${this.hasPendingWhereComposition(query, where)}
+                @click=${() => this.startAppendingWhereCondition(query, where)}
+                >+ condition</vscode-button
+              >`}`}
+      <div class="structured-query-line structured-query-close">
+        <span class="structured-query-bracket" aria-hidden="true">]</span>
+      </div>
+      <vscode-button
+        type="button"
+        secondary
+        aria-label="Remove entire filter"
+        class="structured-query-action"
+        data-tooltip="Remove entire filter"
+        @click=${() => this.removeWhere(query.address)}
+        >−</vscode-button
+      >
+    </div>`;
+  }
+
+  private renderWhereRows(query: SoqlStructuredQuery, where: SoqlWhereNode): TemplateResult {
+    const hasPendingComposition = this.hasPendingWhereComposition(query, where);
+    return html`<ol class="structured-query-where-rows">
+      ${this.indexWhereLeaves(where).map(
+        ({ condition, path }, index) =>
+          html`<li>
+            <span class="structured-query-where-row-number">${index + 1}.</span>
+            ${this.renderWhereLeaf(query, condition, path, hasPendingComposition)}
+          </li>`
+      )}
+    </ol>`;
+  }
+
+  private renderWhereCompositionEditor(query: SoqlStructuredQuery, where: SoqlWhereNode): TemplateResult {
+    const draft = this.whereCompositionDraftFor(query, where);
+    const parse = this.parseWhereComposition(
+      draft.value,
+      this.indexWhereLeaves(where).map(entry => entry.condition)
+    );
+    const hasPendingComposition = this.hasPendingWhereComposition(query, where);
+    return html`<div class="structured-query-where-composition">
+      <label>
+        <span>Combine conditions</span>
+        <vscode-textfield
+          aria-label="Combine numbered filter conditions"
+          .value=${draft.value}
+          ?invalid=${parse._tag === 'Invalid'}
+          @input=${this.changeWhereComposition}
+        ></vscode-textfield>
+      </label>
+      <vscode-button
+        type="button"
+        secondary
+        aria-label="Apply filter composition"
+        data-tooltip="Apply the AND, OR, NOT, and parentheses expression"
+        ?disabled=${parse._tag !== 'Valid' || !hasPendingComposition}
+        @click=${() => this.applyWhereComposition(query, parse)}
+        >✓</vscode-button
+      >
+      <vscode-button
+        type="button"
+        secondary
+        aria-label="Reset filter composition"
+        data-tooltip="Reset to the current filter expression"
+        ?disabled=${!hasPendingComposition}
+        @click=${() => this.resetWhereComposition(query, where)}
+        >↺</vscode-button
+      >
+      ${parse._tag === 'Invalid'
+        ? html`<span class="structured-query-where-validation" role="alert">${parse.message}</span>`
+        : hasPendingComposition
+          ? html`<span class="structured-query-where-validation" role="status"
+              >Apply or reset the composition before editing condition rows.</span
+            >`
+          : ''}
+    </div>`;
+  }
+
+  private renderWhereDraft(query: SoqlStructuredQuery): TemplateResult {
+    const draft = this.newWhereLeaf ?? this.blankWhereLeafDraft(query.address);
+    return html`<div class="structured-query-where-group scope-yellow">
+      <div class="structured-query-line structured-query-where">
+        <span class="structured-query-keyword">${this.labels.where}</span
+        ><span class="structured-query-bracket" aria-hidden="true">[</span>
+      </div>
+      <div class="structured-query-where-expression">${this.renderWhereLeafEditor(query, draft, true)}</div>
+      <div class="structured-query-line structured-query-close">
+        <span class="structured-query-bracket" aria-hidden="true">]</span>
+      </div>
+    </div>`;
+  }
+
+  private renderWhereLeaf(
+    query: SoqlStructuredQuery,
+    condition: SoqlWhereLeaf,
+    path: WhereLeafPath,
+    disabled = false
+  ): TemplateResult {
+    const editing = this.isEditingWhereLeaf(query.address, path);
+    if (editing) return this.renderWhereLeafEditor(query, editing);
+    return html`<span class="structured-query-where-leaf"
+      ><span class="structured-query-bracket" aria-hidden="true">[</span
+      ><button
+        class="structured-query-where-leaf-button"
+        aria-label="Edit filter condition ${this.describeWhereNode(condition)}"
+        data-tooltip="Edit filter condition ${this.describeWhereNode(condition)}"
+        ?disabled=${disabled}
+        type="button"
+        @click=${() => this.startEditingWhereLeaf(query, condition, path)}
+      >
+        ${condition.field.fieldName}<span>${condition.operator}</span
+        ><span>${displayWhereValue(condition)}</span></button
+      ><vscode-button
+        type="button"
+        secondary
+        aria-label="Remove filter condition ${this.describeWhereNode(condition)}"
+        data-tooltip="Remove filter condition ${this.describeWhereNode(condition)}"
+        ?disabled=${disabled}
+        @click=${() => this.removeWhereLeaf(query, path)}
+        >−</vscode-button
+      ><span class="structured-query-bracket" aria-hidden="true">]</span></span
+    >`;
+  }
+
+  private describeWhereNode(node: SoqlWhereNode): string {
+    if (node.kind === 'fieldCompare' || node.kind === 'includes' || node.kind === 'inList')
+      return `${node.field.fieldName} ${node.operator} ${displayWhereValue(node)}`;
+    if (node.kind === 'not') return `NOT (${this.describeWhereNode(node.condition)})`;
+    if (node.kind === 'nested') return `(${this.describeWhereNode(node.condition)})`;
+    if (node.kind === 'andOr')
+      return `${this.describeWhereNode(node.left)} ${node.andOr} ${this.describeWhereNode(node.right)}`;
+    return '';
+  }
+
+  private indexWhereLeaves(node: SoqlWhereNode, path: WhereLeafPath = []): readonly IndexedWhereLeaf[] {
+    if (node.kind === 'fieldCompare' || node.kind === 'includes' || node.kind === 'inList')
+      return [{ condition: node, path }];
+    if (node.kind === 'andOr')
+      return [
+        ...this.indexWhereLeaves(node.left, [...path, 'left']),
+        ...this.indexWhereLeaves(node.right, [...path, 'right'])
+      ];
+    if (node.kind === 'nested' || node.kind === 'not')
+      return this.indexWhereLeaves(node.condition, [...path, 'condition']);
+    return [];
+  }
+
+  private whereCompositionDraftFor(query: SoqlStructuredQuery, where: SoqlWhereNode): WhereCompositionDraft {
+    const current = this.whereCompositionDraft;
+    if (current && this.addressesEqual(current.address, query.address)) return current;
+    return { address: query.address, value: this.serializeWhereComposition(where) };
+  }
+
+  private hasPendingWhereComposition(query: SoqlStructuredQuery, where: SoqlWhereNode): boolean {
+    const draft = this.whereCompositionDraft;
+    return (
+      draft !== undefined &&
+      this.addressesEqual(draft.address, query.address) &&
+      draft.value !== this.serializeWhereComposition(where)
+    );
+  }
+
+  private serializeWhereComposition(where: SoqlWhereNode): string {
+    const leaves = this.indexWhereLeaves(where);
+    const numbers = new Map(leaves.map(({ condition }, index) => [condition, index + 1]));
+    const serialize = (node: SoqlWhereNode, parentPrecedence = 0): string => {
+      if (node.kind === 'fieldCompare' || node.kind === 'includes' || node.kind === 'inList')
+        return String(numbers.get(node));
+      if (node.kind === 'not') {
+        const condition = serialize(node.condition, 3);
+        return `NOT ${condition}`;
+      }
+      if (node.kind === 'nested') return `(${serialize(node.condition)})`;
+      if (node.kind === 'andOr') {
+        const precedence = node.andOr === 'AND' ? 2 : 1;
+        const expression = `${serialize(node.left, precedence)} ${node.andOr} ${serialize(node.right, precedence)}`;
+        return precedence < parentPrecedence ? `(${expression})` : expression;
+      }
+      return '';
+    };
+    return serialize(where);
+  }
+
+  private parseWhereComposition(value: string, leaves: readonly SoqlWhereLeaf[]): WhereCompositionParse {
+    const tokens = value.match(/\d+|AND|OR|NOT|[()]/giu)?.map(token => token.toUpperCase()) ?? [];
+    if (tokens.join('') !== value.replaceAll(/\s+/gu, '').toUpperCase())
+      return { _tag: 'Invalid', message: 'Use condition numbers, AND, OR, NOT, and parentheses.' };
+    let index = 0;
+    const current = (): string | undefined => tokens[index];
+    const consume = (): string | undefined => tokens[index++];
+    const parsePrimary = (): SoqlWhereNode | undefined => {
+      if (current() === '(') {
+        consume();
+        const condition = parseOr();
+        if (!condition || consume() !== ')') return undefined;
+        return { kind: 'nested', condition };
+      }
+      const conditionNumber = Number(consume());
+      return Number.isInteger(conditionNumber) && conditionNumber > 0 ? leaves[conditionNumber - 1] : undefined;
+    };
+    const parseNot = (): SoqlWhereNode | undefined => {
+      if (current() === 'NOT') {
+        consume();
+        const condition = parseNot();
+        return condition ? { kind: 'not', condition } : undefined;
+      }
+      return parsePrimary();
+    };
+    const parseAnd = (): SoqlWhereNode | undefined => {
+      let left = parseNot();
+      while (left && current() === 'AND') {
+        consume();
+        const right = parseNot();
+        left = right ? { kind: 'andOr', andOr: 'AND', left, right } : undefined;
+      }
+      return left;
+    };
+    const parseOr = (): SoqlWhereNode | undefined => {
+      let left = parseAnd();
+      while (left && current() === 'OR') {
+        consume();
+        const right = parseAnd();
+        left = right ? { kind: 'andOr', andOr: 'OR', left, right } : undefined;
+      }
+      return left;
+    };
+    const root = parseOr();
+    return root && index === tokens.length
+      ? { _tag: 'Valid', root }
+      : { _tag: 'Invalid', message: 'Enter a valid expression such as 1 AND NOT (2 OR 3).' };
+  }
+
+  private readonly changeWhereComposition = (event: Event): void => {
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLElement) || !('value' in target) || typeof target.value !== 'string') return;
+    this.whereCompositionDraft = { address: this.query.address, value: target.value };
+  };
+
+  private readonly applyWhereComposition = (query: SoqlStructuredQuery, parse: WhereCompositionParse): void => {
+    if (parse._tag !== 'Valid') return;
+    this.whereCompositionDraft = undefined;
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'WhereRootChanged',
+        root: parse.root,
+        ...(query.address.length > 0 ? { scopeAddress: query.address } : {})
+      })
+    );
+  };
+
+  private readonly resetWhereComposition = (query: SoqlStructuredQuery, where: SoqlWhereNode): void => {
+    this.whereCompositionDraft = { address: query.address, value: this.serializeWhereComposition(where) };
+  };
+
+  private renderAppendedWhereDraft(query: SoqlStructuredQuery): TemplateResult {
+    const draft = this.newWhereLeaf ?? this.blankWhereLeafDraft(query.address);
+    return this.renderWhereLeafEditor(query, draft, true);
+  }
+
+  private renderWhereLeafEditor(query: SoqlStructuredQuery, draft: WhereLeafDraft, isNew = false): TemplateResult {
+    const validation = validateWhereCondition(this.fieldsFor(query), draft.fieldName, draft.operator, draft.value);
+    const operatorOptions = this.whereOperatorOptionsFor(query, draft.fieldName);
+    const validationMessage =
+      validation._tag === 'Invalid' ? (validation.criteriaError ?? validation.operatorError) : undefined;
+    return html`<span class="structured-query-where-leaf structured-query-where-leaf-editor"
+      ><span class="structured-query-bracket" aria-hidden="true">[</span
+      ><soql-search-select
+        data-where-field-picker=${isNew ? 'new' : 'existing'}
+        label=${this.labels.field}
+        ?disabled=${this.isFieldsLoading}
+        .value=${draft.fieldName}
+        .options=${selectedFirstOptions(
+          [draft.fieldName],
+          this.fieldsFor(query).filter(field => field.filterable)
+        ).map(field => ({ label: field.name, value: field.name }))}
+        @change=${(event: Event) => this.changeWhereLeafField(event, isNew ? draft : undefined)}
+      ></soql-search-select
+      ><vscode-single-select
+        aria-label=${this.labels.operator}
+        .value=${draft.operator}
+        ?disabled=${this.isFieldsLoading}
+        @change=${(event: Event) => this.changeWhereLeafOperator(event, isNew ? draft : undefined)}
+        >${operatorOptions.map(
+          option => html`<vscode-option value=${option.value}>${option.displayValue}</vscode-option>`
+        )}</vscode-single-select
+      ><vscode-textfield
+        aria-label=${this.labels.value}
+        .value=${draft.value}
+        ?disabled=${this.isFieldsLoading}
+        ?invalid=${validation._tag === 'Invalid'}
+        @input=${(event: Event) => this.changeWhereLeafValue(event, isNew ? draft : undefined)}
+      ></vscode-textfield
+      ><span class="structured-query-bracket" aria-hidden="true">]</span
+      ><vscode-button
+        type="button"
+        ?disabled=${validation._tag !== 'Valid'}
+        secondary
+        aria-label="Accept filter"
+        data-tooltip=${this.labels.saveFilter}
+        @click=${() => this.saveWhereLeaf(query, isNew)}
+        >✓</vscode-button
+      ><vscode-button
+        type="button"
+        secondary
+        aria-label=${isNew ? 'Cancel new filter' : 'Cancel filter edit'}
+        data-tooltip=${this.labels.cancel}
+        @click=${isNew ? this.cancelAddingWhere : this.cancelEditingWhereLeaf}
+        >×</vscode-button
+      >${validationMessage
+        ? html`<span class="structured-query-where-validation" role="alert">${validationMessage}</span>`
+        : ''}</span
+    >`;
+  }
+
+  private whereOperatorOptionsFor(query: SoqlStructuredQuery, fieldName: string) {
+    const field = this.fieldsFor(query).find(candidate => candidate.name === fieldName);
+    if (!field) return whereOperatorOptions;
+    const type =
+      Object.values(SObjectFieldType).find(fieldType => String(fieldType) === field.type.toLowerCase()) ??
+      SObjectFieldType.AnyType;
+    return whereOperatorOptions.filter(
+      option =>
+        getOperatorValidator({
+          nillable: field.nillable,
+          picklistValues: field.picklistValues.map(item => `'${item.value}'`),
+          type
+        }).validate(option.value).isValid
+    );
+  }
+
+  private isEditingWhereLeaf(queryAddress: SoqlScopeAddress, path: WhereLeafPath): WhereLeafDraft | undefined {
+    const draft = this.editingWhereLeaf;
+    return draft && this.addressesEqual(draft.queryAddress, queryAddress) && this.wherePathsEqual(draft.path, path)
+      ? draft
+      : undefined;
+  }
+
+  private readonly startEditingWhereLeaf = (
+    query: SoqlStructuredQuery,
+    condition: SoqlWhereLeaf,
+    path: WhereLeafPath
+  ): void => {
+    this.editingWhereLeaf = {
+      fieldName: condition.field.fieldName,
+      operator: operatorForCondition(condition),
+      path,
+      queryAddress: query.address,
+      value: displayWhereValue(condition)
+    };
+  };
+
+  private readonly changeWhereLeafField = (event: Event, initial?: WhereLeafDraft): void => {
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLElement) || !('value' in target) || typeof target.value !== 'string') return;
+    const query = this.queryAtAddress(this.query, initial?.queryAddress ?? this.editingWhereLeaf?.queryAddress ?? []);
+    const operatorOptions = query ? this.whereOperatorOptionsFor(query, target.value) : whereOperatorOptions;
+    const current = initial ?? this.editingWhereLeaf;
+    this.updateWhereLeaf(
+      {
+        fieldName: target.value,
+        ...(current && !operatorOptions.some(option => option.value === current.operator)
+          ? { operator: 'EQ' as const }
+          : {})
+      },
+      initial
+    );
+  };
+
+  private readonly changeWhereLeafOperator = (event: Event, initial?: WhereLeafDraft): void => {
+    const target = event.currentTarget;
+    if (
+      !(target instanceof HTMLElement) ||
+      !('value' in target) ||
+      typeof target.value !== 'string' ||
+      !isWhereOperatorValue(target.value)
+    )
+      return;
+    this.updateWhereLeaf({ operator: target.value }, initial);
+  };
+
+  private readonly changeWhereLeafValue = (event: Event, initial?: WhereLeafDraft): void => {
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLElement) || !('value' in target) || typeof target.value !== 'string') return;
+    this.updateWhereLeaf({ value: target.value }, initial);
+  };
+
+  private updateWhereLeaf(update: Partial<WhereLeafDraft>, initial?: WhereLeafDraft): void {
+    const draft = this.editingWhereLeaf ?? initial;
+    if (!draft) return;
+    const next = { ...draft, ...update };
+    if (initial) this.newWhereLeaf = next;
+    else this.editingWhereLeaf = next;
+  }
+
+  private readonly saveWhereLeaf = (query: SoqlStructuredQuery, isNew: boolean): void => {
+    const current = isNew ? this.newWhereLeaf : this.editingWhereLeaf;
+    if (!current) return;
+    const validation = validateWhereCondition(
+      this.fieldsFor(query),
+      current.fieldName,
+      current.operator,
+      current.value
+    );
+    if (validation._tag !== 'Valid') return;
+    const replacement = validation.condition.compareValue
+      ? { ...validation.condition, kind: 'fieldCompare' as const }
+      : {
+          ...validation.condition,
+          kind:
+            current.operator === 'INCLUDES' || current.operator === 'EXCLUDES'
+              ? ('includes' as const)
+              : ('inList' as const)
+        };
+    if (query.where?.kind === 'unsupported') return;
+    const pendingAppend = this.appendingWhereCondition;
+    const root =
+      pendingAppend && this.addressesEqual(pendingAppend.address, query.address)
+        ? { kind: 'andOr' as const, andOr: 'AND' as const, left: pendingAppend.root, right: replacement }
+        : query.where
+          ? this.replaceWhereLeaf(query.where, current.path, replacement)
+          : replacement;
+    if (!root) return;
+    this.addingWhereAddress = undefined;
+    this.editingWhereLeaf = undefined;
+    this.newWhereLeaf = undefined;
+    this.appendingWhereCondition = undefined;
+    this.whereCompositionDraft = undefined;
+    this.dispatchEvent(
+      new SoqlBuilderActionEvent({
+        _tag: 'WhereRootChanged',
+        root,
+        ...(current.queryAddress.length > 0 ? { scopeAddress: current.queryAddress } : {})
+      })
+    );
+  };
+
+  private replaceWhereLeaf(
+    node: SoqlWhereNode,
+    path: WhereLeafPath,
+    replacement: SoqlWhereLeaf
+  ): SoqlWhereNode | undefined {
+    const [segment, ...remaining] = path;
+    if (segment === undefined)
+      return node.kind === 'fieldCompare' || node.kind === 'includes' || node.kind === 'inList'
+        ? replacement
+        : undefined;
+    if (node.kind === 'andOr' && (segment === 'left' || segment === 'right')) {
+      const child = this.replaceWhereLeaf(node[segment], remaining, replacement);
+      return child ? { ...node, [segment]: child } : undefined;
+    }
+    if ((node.kind === 'nested' || node.kind === 'not') && segment === 'condition') {
+      const condition = this.replaceWhereLeaf(node.condition, remaining, replacement);
+      return condition ? { ...node, condition } : undefined;
+    }
+    return undefined;
+  }
+
+  private removeWhereLeaf(query: SoqlStructuredQuery, path: WhereLeafPath): void {
+    if (!query.where || query.where.kind === 'unsupported') return;
+    const root = this.removeWhereNode(query.where, path);
+    if (root) {
+      this.whereCompositionDraft = undefined;
+      this.dispatchEvent(
+        new SoqlBuilderActionEvent({
+          _tag: 'WhereRootChanged',
+          root,
+          ...(query.address.length > 0 ? { scopeAddress: query.address } : {})
+        })
+      );
+      return;
+    }
+    this.removeWhere(query.address);
+  }
+
+  private removeWhereNode(node: SoqlWhereNode, path: WhereLeafPath): SoqlWhereNode | undefined {
+    const [segment, ...remaining] = path;
+    if (segment === undefined) return undefined;
+    if (node.kind === 'andOr' && (segment === 'left' || segment === 'right')) {
+      const child = this.removeWhereNode(node[segment], remaining);
+      if (child) return { ...node, [segment]: child };
+      return segment === 'left' ? node.right : node.left;
+    }
+    if ((node.kind === 'nested' || node.kind === 'not') && segment === 'condition') {
+      const condition = this.removeWhereNode(node.condition, remaining);
+      return condition ? { ...node, condition } : undefined;
+    }
+    return node;
+  }
+
+  private queryAtAddress(query: SoqlStructuredQuery, address: SoqlScopeAddress): SoqlStructuredQuery | undefined {
+    if (this.addressesEqual(query.address, address)) return query;
+    return query.fields
+      .flatMap(field => (field.kind === 'subquery' ? [field.query] : []))
+      .map(child => this.queryAtAddress(child, address))
+      .find((child): child is SoqlStructuredQuery => child !== undefined);
+  }
+
+  private readonly wherePathsEqual = (left: WhereLeafPath, right: WhereLeafPath): boolean =>
+    left.length === right.length && left.every((segment, index) => segment === right[index]);
 
   private renderQueryActions(query: SoqlStructuredQuery): TemplateResult | undefined {
     const relationships = this.childRelationshipsFor(query.from);
@@ -573,9 +1140,45 @@ export class SoqlStructuredQueryElement extends LitElement {
   };
 
   private readonly addFilter = (query: SoqlStructuredQuery): void => {
+    this.addingWhereAddress = query.address;
+    this.newWhereLeaf = this.blankWhereLeafDraft(query.address);
     this.expandedQueryActionsAddress = undefined;
-    this.focusQuery([...query.address, { clause: 'where' }]);
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<OpenableSearchSelect>('[data-where-field-picker="new"]')?.open()
+    );
   };
+
+  private readonly cancelAddingWhere = (): void => {
+    this.addingWhereAddress = undefined;
+    this.newWhereLeaf = undefined;
+    this.appendingWhereCondition = undefined;
+  };
+
+  private readonly startAppendingWhereCondition = (query: SoqlStructuredQuery, root: SoqlStructuredWhere): void => {
+    if (root.kind === 'unsupported') return;
+    this.appendingWhereCondition = { address: query.address, root };
+    this.newWhereLeaf = this.blankWhereLeafDraft(query.address);
+  };
+
+  private readonly isAppendingWhereCondition = (address: SoqlScopeAddress): boolean =>
+    this.appendingWhereCondition !== undefined && this.addressesEqual(this.appendingWhereCondition.address, address);
+
+  private readonly cancelEditingWhereLeaf = (): void => {
+    this.editingWhereLeaf = undefined;
+  };
+
+  private readonly removeWhere = (scopeAddress: SoqlScopeAddress): void => {
+    this.addingWhereAddress = undefined;
+    this.editingWhereLeaf = undefined;
+    this.newWhereLeaf = undefined;
+    this.appendingWhereCondition = undefined;
+    this.whereCompositionDraft = undefined;
+    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'WhereRemoved', scopeAddress }));
+  };
+
+  private blankWhereLeafDraft(queryAddress: SoqlScopeAddress): WhereLeafDraft {
+    return { fieldName: '', operator: 'EQ', path: [], queryAddress, value: '' };
+  }
 
   private readonly requestSubqueryRemoval = (query: SoqlStructuredQuery): void => {
     if (query.fields.some(field => field.kind === 'subquery')) {
@@ -733,7 +1336,9 @@ export class SoqlStructuredQueryElement extends LitElement {
   };
 
   private hasScopedContent(query: SoqlStructuredQuery): boolean {
-    return query.fields.length > 0 || query.orderBy.length > 0 || query.where === true || query.limit !== undefined;
+    return (
+      query.fields.length > 0 || query.orderBy.length > 0 || query.where !== undefined || query.limit !== undefined
+    );
   }
 
   private readonly cancelAddingOrderBy = (): void => {

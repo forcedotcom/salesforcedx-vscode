@@ -21,6 +21,9 @@ const nestedQuery = (
 
 test('renders a recursive structured root query by default', async ({ page }) => {
   await mountBuilder(page, {
+    metadata: {
+      fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry'), makeField('IsClosed', 'Closed')]
+    },
     query: {
       orderBy: [{ field: 'Name', order: 'DESC' }],
       structured: {
@@ -52,7 +55,38 @@ test('renders a recursive structured root query by default', async ({ page }) =>
         from: 'Account',
         limit: 10,
         orderBy: [{ field: 'Name', order: 'DESC' }],
-        where: true
+        where: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          },
+          right: {
+            kind: 'nested',
+            condition: {
+              kind: 'andOr',
+              andOr: 'OR',
+              left: {
+                kind: 'fieldCompare',
+                field: { fieldName: 'Industry' },
+                operator: '=',
+                compareValue: { type: 'STRING', value: "'Technology'" }
+              },
+              right: {
+                kind: 'not',
+                condition: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'IsClosed' },
+                  operator: '=',
+                  compareValue: { type: 'BOOLEAN', value: 'true' }
+                }
+              }
+            }
+          }
+        }
       }
     }
   });
@@ -72,6 +106,36 @@ test('renders a recursive structured root query by default', async ({ page }) =>
     'Add a sort field'
   );
   await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toBeVisible();
+  const where = preview.locator('.structured-query-where-group');
+  await expect(where).toContainText('Filter');
+  await expect(where.locator('.structured-query-where-leaf')).toHaveCount(3);
+  await expect(where.locator('.structured-query-where-row-number')).toHaveText(['1.', '2.', '3.']);
+  await expect(
+    where.locator('vscode-textfield[aria-label="Combine numbered filter conditions"]').getByRole('textbox')
+  ).toHaveValue('1 AND (2 OR NOT 3)');
+  await expect(where.getByRole('button', { name: 'Apply filter composition' })).toHaveAttribute('disabled', '');
+  await expect(where.getByRole('button', { name: 'Reset filter composition' })).toHaveAttribute('disabled', '');
+  await where.getByRole('button', { name: 'Edit filter condition Name = Acme' }).click();
+  await expect(where.getByRole('combobox', { name: 'Field' })).toHaveValue('Name');
+  await where.getByRole('combobox', { name: 'Field' }).fill('Industry');
+  await where.getByRole('option', { name: 'Industry', exact: true }).click();
+  await where.getByRole('button', { name: 'Accept filter' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({
+      _tag: 'WhereRootChanged',
+      root: {
+        kind: 'andOr',
+        andOr: 'AND',
+        left: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Industry' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Acme'" }
+        },
+        right: expect.anything()
+      }
+    });
   await preview.getByRole('button', { name: 'Change sort field Name' }).click();
   await expect(preview.getByRole('listbox', { name: 'Sort field' })).toBeVisible();
   await preview.getByRole('combobox', { name: 'Sort field' }).press('Escape');
@@ -91,15 +155,12 @@ test('renders a recursive structured root query by default', async ({ page }) =>
   await preview.getByRole('button', { name: 'Select query' }).first().click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toEqual([{ _tag: 'ScopeFocused', address: [] }]);
+    .toContainEqual({ _tag: 'ScopeFocused', address: [] });
 
   await preview.getByRole('button', { name: 'Select query' }).nth(1).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toEqual([
-      { _tag: 'ScopeFocused', address: [] },
-      { _tag: 'ScopeFocused', address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] }
-    ]);
+    .toContainEqual({ _tag: 'ScopeFocused', address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] });
 
   await preview.getByRole('button', { name: 'Toggle LastName sort direction; current ASC' }).click();
   await expect
@@ -139,6 +200,7 @@ test('renders a recursive structured root query by default', async ({ page }) =>
 
 test('expands an absent Order By clause into a local draft', async ({ page }) => {
   await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name')] },
     query: {
       structured: { address: [], fields: [], from: 'Account', orderBy: [] }
     }
@@ -151,6 +213,253 @@ test('expands an absent Order By clause into a local draft', async ({ page }) =>
   await expect(preview.getByRole('button', { name: 'Add filter' })).toHaveText('+');
   await preview.getByRole('button', { name: 'Add order by' }).first().click();
   await expect(preview.getByRole('combobox', { name: 'Sort field' })).toBeVisible();
+});
+
+test('opens a local inline predicate draft when adding a filter', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name')] },
+    query: { structured: { address: [], fields: [], from: 'Account', orderBy: [] } }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Show query actions' }).click();
+  await preview.getByRole('button', { name: 'Add filter' }).click();
+  await expect(preview.getByRole('combobox', { name: 'Field' })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Cancel new filter' })).toBeVisible();
+  expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
+
+  await preview.getByRole('combobox', { name: 'Field' }).fill('Name');
+  await preview.getByRole('option', { name: 'Name', exact: true }).click();
+  await expect(preview.getByRole('combobox', { name: 'Field' })).toHaveValue('Name');
+  await expect(preview.locator('vscode-single-select[aria-label="Operator"]')).toBeVisible();
+  const value = preview.locator('vscode-textfield[aria-label="Value"]');
+  await expect(value).toBeVisible();
+  await value.getByRole('textbox').fill('A');
+  await expect(value.getByRole('textbox')).toHaveValue('A');
+  expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
+  await preview.getByRole('button', { name: 'Accept filter' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({
+      _tag: 'WhereRootChanged',
+      root: {
+        kind: 'fieldCompare',
+        field: { fieldName: 'Name' },
+        operator: '=',
+        compareValue: { type: 'STRING', value: "'A'" }
+      }
+    });
+});
+
+test('removes a complete inline filter from its trailing action', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [],
+        where: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Acme'" }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Remove entire filter' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({ _tag: 'WhereRemoved', scopeAddress: [] });
+});
+
+test('adds and removes inline filter conditions', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [],
+        where: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Acme'" }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Add another condition to this filter' }).click();
+  await preview.getByRole('combobox', { name: 'Field' }).fill('Industry');
+  await preview.getByRole('option', { name: 'Industry', exact: true }).click();
+  await preview.locator('vscode-textfield[aria-label="Value"]').getByRole('textbox').fill('Technology');
+  await preview.getByRole('button', { name: 'Accept filter' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({
+      _tag: 'WhereRootChanged',
+      root: {
+        kind: 'andOr',
+        andOr: 'AND',
+        left: expect.anything(),
+        right: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Industry' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Technology'" }
+        }
+      }
+    });
+
+  await preview.getByRole('button', { name: 'Remove filter condition Name = Acme' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({ _tag: 'WhereRemoved', scopeAddress: [] });
+});
+
+test('filters invalid operators after selecting an inline filter field', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('AccountNumber', 'Account Number')] },
+    query: { structured: { address: [], fields: [], from: 'Account', orderBy: [] } }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Show query actions' }).click();
+  await preview.getByRole('button', { name: 'Add filter' }).click();
+  await preview.getByRole('combobox', { name: 'Field' }).fill('AccountNumber');
+  await preview.getByRole('option', { name: 'AccountNumber', exact: true }).click();
+  await expect(preview.getByRole('option', { name: 'includes' })).toHaveCount(0);
+  await preview.locator('vscode-textfield[aria-label="Value"]').getByRole('textbox').fill('100');
+  await expect(preview.getByRole('button', { name: 'Accept filter' })).toBeEnabled();
+});
+
+test('does not show a composition editor for one filter condition', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [],
+        where: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Acme'" }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await expect(preview.locator('vscode-textfield[aria-label="Combine numbered filter conditions"]')).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: 'Add another condition to this filter' })).toBeVisible();
+});
+
+test('composes numbered filter conditions without changing their predicate rows', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [],
+        where: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Industry' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Technology'" }
+          }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview
+    .locator('vscode-textfield[aria-label="Combine numbered filter conditions"]')
+    .getByRole('textbox')
+    .fill('NOT (1 OR 2)');
+  await preview.getByRole('button', { name: 'Apply filter composition' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({
+      _tag: 'WhereRootChanged',
+      root: {
+        kind: 'not',
+        condition: {
+          kind: 'nested',
+          condition: {
+            kind: 'andOr',
+            andOr: 'OR',
+            left: expect.anything(),
+            right: expect.anything()
+          }
+        }
+      }
+    });
+});
+
+test('reports invalid numbered filter composition without changing predicate rows', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [],
+        where: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Industry' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Technology'" }
+          }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview
+    .locator('vscode-textfield[aria-label="Combine numbered filter conditions"]')
+    .getByRole('textbox')
+    .fill('1 AND');
+  await expect(preview.getByRole('button', { name: 'Apply filter composition' })).toHaveAttribute('disabled', '');
+  await expect(preview.getByRole('alert')).toContainText('valid expression');
+  await expect(preview.getByRole('button', { name: 'Add another condition to this filter' })).toHaveAttribute(
+    'disabled',
+    ''
+  );
+  await expect(preview.getByRole('button', { name: 'Edit filter condition Name = Acme' })).toHaveAttribute(
+    'disabled',
+    ''
+  );
+  expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
 });
 
 test('retains the ellipsis for each remaining query-level shadow', async ({ page }) => {
@@ -267,7 +576,12 @@ test('confirms an inline From change that discards the query scope', async ({ pa
         from: 'Account',
         limit: 10,
         orderBy: [{ field: 'Name' }],
-        where: true
+        where: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Acme'" }
+        }
       }
     }
   });
