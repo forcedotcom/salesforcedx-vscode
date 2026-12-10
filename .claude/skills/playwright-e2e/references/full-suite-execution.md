@@ -196,17 +196,18 @@ After all web/desktop tests pass, optionally run **container** Playwright specs.
 
 **Run all at once (recommended):**
 ```bash
-npm run test:container:local [--image-tag TAG | --image REF] [--run-id ID | --release-tag TAG] [--no-teardown] [--keep-org] [--debug]
+npm run test:container:local
 ```
-(from repo root; pulls the image, builds + swaps extensions in, discovers all `test:container` scripts, runs sequentially against 1 shared workbench)
+From repo root. Discovers `test:container` and its phase-specific variants; applies `--only` and `--grep` before setup. Pulls the image and builds or downloads VSIXs once. Selected authenticated phases share one container, re-seeding at phase boundaries and restarting and verifying before suites run. No-org boots a fresh container without org auth, swaps the VSIXs again, and restarts and verifies independently. A no-org-only selection skips scratch-org setup.
 
-**Flags:**
+**Flags** (pass after `--`):
 - `--image-tag TAG` — CB image tag (default: `latest`)
 - `--image REF` — Full image reference (e.g. Falcon ECR build); skips ghcr login, so `docker login` to that registry first
 - `--run-id ID`, `--release-tag TAG` — VSIX source (mutually exclusive)
-- `--no-teardown`, `--keep-org`, `--debug` — see orchestrator header comments in `scripts/codeBuilderLocalE2E.ts`
+- `--only PKGS`, `--grep PATTERN` — comma-separated package list and Playwright title filter
+- `--no-teardown`, `--keep-org`, `--debug` — see the [runner header](../../../../scripts/codeBuilderLocalE2E.mts)
 
-**Run 1 package manually** (if container already running):
+**Run 1 package manually** (requires a running workbench seeded for that phase; substitute the phase's script when needed):
 ```bash
 npm run test:container -w <package>
 ```
@@ -215,4 +216,4 @@ npm run test:container -w <package>
 
 **Sequential only:** Container hosts 1 browser session, so all package suites must run sequentially (not parallel).
 
-**Failure handling:** Orchestrator surfaces all failures across phases before exit. Failure summary lists affected suites with phase: `<pkg> [<phase>]`. Check `packages/<pkg>/playwright-report/<phase>/index.html` per suite. With `--grep`, phases matching no tests auto-skip (no "No tests found" error); `--grep` matching nothing in any phase fails the run.
+**Failure handling:** Suite failures do not stop later suites; setup failures stop the run. The summary still lists failed suites as `<pkg> [<phase>]` and points to `packages/<pkg>/playwright-report/<phase>/index.html`. `--grep` skips suites with zero matches and fails the run if none match.

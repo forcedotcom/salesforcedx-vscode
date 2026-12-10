@@ -118,6 +118,10 @@ describe('swap', () => {
     // Now VERIFY against the very manifest swap emitted, with a runner that returns the installed dirs
     // and hands back the exact trees swap copied. It must pass — proving the two sides reconcile.
     const verifyRunner: CommandRunner = (file, args) => {
+      if (args[0] === 'exec' && args[2] === 'realpath') {
+        const [runtime, override] = args.slice(5);
+        return `${runtime.replace(RUNTIME_EXT_DIR, OVERRIDES_DIR)}\n${override}\n`;
+      }
       const script = args.at(-1);
       if (args[0] === 'exec' && typeof script === 'string' && script.includes('ls -d')) {
         const m = script.match(/ls -d (\S+)-\[0-9\]\*/);
