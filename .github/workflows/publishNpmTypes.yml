@@ -75,7 +75,6 @@ jobs:
 
       - name: Compile and package declarations
         run: |
-          pnpm --filter salesforcedx-vscode-services compile
           pnpm --filter @salesforce/vscode-services compile
           # A nightly's source manifest may differ from the released Services VSIX version.
           npm pkg set version="$PACKAGE_VERSION" --prefix packages/salesforcedx-vscode-services-types

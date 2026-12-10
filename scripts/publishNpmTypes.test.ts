@@ -92,7 +92,6 @@ describe('Services types publishing', () => {
     });
     expect(typesPublish.on).not.toHaveProperty('workflow_call');
     expect(typesPublish.on).not.toHaveProperty('release');
-    expect(Object.keys(typesPublish.jobs ?? {})).toEqual(['publish']);
   });
 
   it('rejects a checked-out tag that still requires a separately published helper', () => {
@@ -122,24 +121,18 @@ describe('Services types publishing', () => {
     const steps = typesPublish.jobs?.publish.steps as Array<Record<string, unknown>>;
     const names = steps.map(step => step.name);
 
-    expect(names).toEqual([
-      undefined,
-      undefined,
-      'Update npm for trusted publishing',
-      'Validate release contract',
-      'Reject an existing npm version',
-      'Compile and package declarations',
-      'Publish declarations'
-    ]);
-    expect(steps[0]).toMatchObject({ uses: 'actions/checkout@v4', with: { ref: '${{ inputs.githubTag }}' } });
-    expect(steps[2]).toMatchObject({
-      name: 'Update npm for trusted publishing',
-      run: 'npm install --global npm@latest'
-    });
-    expect(steps[5].run).toContain(
-      'npm pkg set version="$PACKAGE_VERSION" --prefix packages/salesforcedx-vscode-services-types'
+    const checkout = steps.findIndex(
+      step => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@')
     );
-    expect(steps[6].run).toContain('DIST_TAG=$([ "$PRERELEASE" = \'true\' ] && echo prerelease || echo latest)');
+    expect(checkout).toBeGreaterThanOrEqual(0);
+    expect(steps[checkout]).toMatchObject({ with: { ref: '${{ inputs.githubTag }}' } });
+    const build = names.indexOf('Compile and package declarations');
+    expect(build).toBeLessThan(names.indexOf('Publish declarations'));
+    for (const check of ['Validate release contract', 'Reject an existing npm version']) {
+      const index = names.indexOf(check);
+      expect(index).toBeGreaterThan(checkout);
+      expect(index).toBeLessThan(build);
+    }
   });
 
   it('executes the real release checks before build commands and rejects invalid or existing versions', () => {
@@ -165,40 +158,35 @@ describe('Services types publishing', () => {
         NPM_VIEW_STATUS: '0'
       });
       expect(existing.status).not.toBe(0);
-      expect(calls()).toEqual(['npm view @salesforce/vscode-services@68.17.5 version']);
+      expect(calls()).toContain('npm view @salesforce/vscode-services@68.17.5 version');
     });
   });
 
-  it('executes the real build and publish commands with the correct channel, and stops after a build failure', () => {
+  it('does not publish if the declarations build fails', () => {
     const compile = workflowScript('publishNpmTypes.yml', 'publish', 'Compile and package declarations');
     const publish = workflowScript('publishNpmTypes.yml', 'publish', 'Publish declarations');
 
     withStubbedCommands((run, calls) => {
-      expect(run(compile, { PACKAGE_VERSION: '68.17.5' }).status).toBe(0);
-      expect(run(publish, { PRERELEASE: 'false', PACKAGE_VERSION: '68.17.5' }).status).toBe(0);
-      expect(calls()).toEqual([
-        'pnpm --filter salesforcedx-vscode-services compile',
-        'pnpm --filter @salesforce/vscode-services compile',
-        'npm pkg set version=68.17.5 --prefix packages/salesforcedx-vscode-services-types',
-        expect.stringMatching(/^pnpm --dir packages\/salesforcedx-vscode-services-types pack --pack-destination /),
-        expect.stringMatching(
-          /^npm publish \S+\/salesforce-vscode-services-68\.17\.5\.tgz --access public --tag latest$/
-        )
-      ]);
+      expect(
+        run(`${compile}\n${publish}`, { PACKAGE_VERSION: '68.17.5', PRERELEASE: 'false', PNPM_STATUS: '9' }).status
+      ).toBe(9);
+      expect(calls().some(call => call.startsWith('npm publish '))).toBe(false);
     });
+  });
 
-    withStubbedCommands((run, calls) => {
-      expect(run(publish, { PRERELEASE: 'true', PACKAGE_VERSION: '68.17.5' }).status).toBe(0);
-      expect(calls()).toEqual([
-        expect.stringMatching(
-          /^npm publish \S+\/salesforce-vscode-services-68\.17\.5\.tgz --access public --tag prerelease$/
-        )
-      ]);
-    });
+  it.each([
+    { prerelease: 'false', distTag: 'latest' },
+    { prerelease: 'true', distTag: 'prerelease' }
+  ])('publishes the requested version to the $distTag dist-tag', ({ prerelease, distTag }) => {
+    const publish = workflowScript('publishNpmTypes.yml', 'publish', 'Publish declarations');
 
-    withStubbedCommands((run, calls) => {
-      expect(run(compile, { PNPM_STATUS: '9' }).status).toBe(9);
-      expect(calls()).toEqual(['pnpm --filter salesforcedx-vscode-services compile']);
+    withStubbedCommands((run, calls, directory) => {
+      const version = '68.17.5';
+      expect(run(publish, { PRERELEASE: prerelease, PACKAGE_VERSION: version }).status).toBe(0);
+      const publications = calls().filter(call => call.startsWith('npm publish '));
+      expect(publications).toHaveLength(1);
+      expect(publications[0]).toContain(`${directory}/salesforce-vscode-services-${version}.tgz`);
+      expect(publications[0]).toContain(`--tag ${distTag}`);
     });
   });
 

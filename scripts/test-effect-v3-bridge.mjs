@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -117,6 +118,13 @@ try {
   const sdkHelperPath = path.join(host, 'nodeConnection.mjs');
   fs.writeFileSync(sdkHelperPath, sdkHelper.code);
   const { createOfflineConnection } = await import(pathToFileURL(sdkHelperPath).href);
+  const requireHost = createRequire(path.join(host, 'package.json'));
+  const effectDirectories = [
+    createRequire(path.join(consumer, 'package.json')),
+    createRequire(requireHost.resolve('@salesforce/vscode-services-v3-compat')),
+    requireHost
+  ].map(require => path.dirname(require.resolve('effect/package.json')));
+  assert.equal(new Set(effectDirectories).size, 3, 'consumer, bridge and host must use independent Effect runtimes');
   for (const platform of ['node', 'browser']) {
     const bundle = await esbuild.build({
       entryPoints: [path.join(consumer, 'browser.ts')],
@@ -134,19 +142,13 @@ try {
           : undefined,
       define: { 'process.env.ESBUILD_PLATFORM': JSON.stringify(platform === 'browser' ? 'web' : 'node') }
     });
-    const inputs = Object.keys(bundle.metafile.inputs);
-    assert.ok(
-      inputs.some(file => file.includes('bridgeConsumer/node_modules/effect/')),
-      'independent V3 consumer runtime must be bundled'
-    );
-    assert.ok(
-      inputs.some(file => file.includes('vscode-services-v3-compat/node_modules/effect/')),
-      'actual adapter owns its pinned V3 runtime'
-    );
-    assert.ok(
-      inputs.some(file => file.includes('bridgeHost/node_modules/effect/')),
-      'one V4 host runtime must be bundled'
-    );
+    const inputs = Object.keys(bundle.metafile.inputs).map(file => path.resolve(root, file));
+    for (const directory of effectDirectories) {
+      assert.ok(
+        inputs.some(file => file.startsWith(`${directory}${path.sep}`)),
+        `missing runtime: ${directory}`
+      );
+    }
     const bundled = await import(
       `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`
     );
