@@ -159,6 +159,10 @@ test('Trace Flags CRUD: open, create/delete current user trace flag, create/edit
       await expect(statusBar.filter({ hasText: /Tracing until/ })).toBeVisible({
         timeout: 60_000
       });
+      if (isWeb) {
+        await statusBar.hover();
+        await expectLiteralTraceName(tooltip);
+      }
 
       await openTraceFlagsAndExpectContent(page, '"DEVELOPER_LOG"');
       await expect(
@@ -198,9 +202,6 @@ test('Trace Flags CRUD: open, create/delete current user trace flag, create/edit
 
     await test.step('cleanup: delete current-user trace flag', async () => {
       await statusBar.hover();
-      if (isWeb) {
-        await expectLiteralTraceName(tooltip);
-      }
       await tooltip.getByRole('link', { name: messages.trace_flag_tooltip_stop, exact: true }).click();
       await waitForTraceFlagStatusBar(page, /No Tracing/);
     });
