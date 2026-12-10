@@ -19,6 +19,7 @@ export type { Column, Row } from './table';
 
 export {
   code2ProtocolConverter,
+  escapeMarkdownText,
   extractJson,
   getJsonCandidate,
   identifyJsonTypeInString,
