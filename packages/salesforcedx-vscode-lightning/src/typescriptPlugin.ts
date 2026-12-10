@@ -19,7 +19,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import { extensions, workspace } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { readOptional } from './projectSetup';
+import { auraDeclarationUri, readOptional } from './projectSetup';
 
 const pluginName = '@salesforce/aura-typescript-plugin';
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -48,12 +48,10 @@ const resolveAuraPluginConfiguration = Effect.fn('aura:resolveTypeScriptPluginCo
   webHost: boolean,
   auraFileSnapshots?: readonly Schema.Schema.Type<typeof AuraFileSnapshot>[]
 ) {
-  if (roots.length === 0) return { enable: false as const, roots: [] };
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const declaration = Utils.joinPath(
-    yield* (yield* api.v2.services.ProjectService).getStateFolder(),
-    'typings/aura/aura.d.ts'
-  );
+  const [firstRoot] = roots;
+  if (isUndefined(firstRoot)) return { enable: false as const, roots: [] };
+  // The plugin uses one contract for all roots. Pick the copy project setup writes for the first Aura root.
+  const declaration = yield* auraDeclarationUri(firstRoot);
   return {
     enable: true as const,
     roots: roots.map(typescriptFileName(webHost)),

@@ -6,18 +6,20 @@
  */
 import { URI, Utils } from 'vscode-uri';
 
-// Preserve the public path-string API while also accepting remote workspace URIs.
-const directoryUri = (file: string): URI => URI.parse(file.replaceAll('\\', '/'));
+// A single-letter prefix can be a Windows drive, not a workspace URI scheme.
+const toComponentUri = (pathOrUri: string): URI =>
+  /^[a-z][a-z\d+.-]+:/i.test(pathOrUri) ? URI.parse(pathOrUri) : URI.file(pathOrUri.replaceAll('\\', '/'));
 
-export const componentFromDirectory = (directory: string, sfdxProject: boolean): string => {
-  const uri = directoryUri(directory);
-  return `${sfdxProject ? 'c' : Utils.basename(Utils.dirname(uri))}:${Utils.basename(uri)}`;
-};
+const componentFromDirectoryUri = (uri: URI, sfdxProject: boolean): string =>
+  `${sfdxProject ? 'c' : Utils.basename(Utils.dirname(uri))}:${Utils.basename(uri)}`;
+
+export const componentFromDirectory = (directory: string, sfdxProject: boolean): string =>
+  componentFromDirectoryUri(toComponentUri(directory), sfdxProject);
 
 export const componentFromFile = (file: string, sfdxProject: boolean): string | null => {
-  const uri = directoryUri(file);
+  const uri = toComponentUri(file);
   const directory = Utils.dirname(uri);
   return Utils.basename(uri).replace(/\.[^.]+$/, '') === Utils.basename(directory)
-    ? componentFromDirectory(directory.toString(), sfdxProject)
+    ? componentFromDirectoryUri(directory, sfdxProject)
     : null;
 };

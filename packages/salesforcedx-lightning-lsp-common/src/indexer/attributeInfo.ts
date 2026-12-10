@@ -19,3 +19,14 @@ export type AttributeInfo = {
 export type MemberType = 'PROPERTY' | 'METHOD';
 
 export type DecoratorType = 'API' | 'TRACK';
+
+/** Attribute documentation is displayed only with a type. */
+export const attributeMarkdown = ({
+  name,
+  type,
+  documentation
+}: Pick<AttributeInfo, 'name'> & Partial<Pick<AttributeInfo, 'type' | 'documentation'>>): string => {
+  if (!name) return '';
+  if (!type) return `* **${name}**`;
+  return `* **${name}**: *${type}*${documentation ? ` ${documentation}` : ''}`;
+};

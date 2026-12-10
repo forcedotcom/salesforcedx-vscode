@@ -4,9 +4,10 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { attributeMarkdown } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Schema from 'effect/Schema';
 import { describe, expect, it } from 'vitest';
-import { AttributeInfoSchema, attributeMarkdown, decodeAttributeInfo, tagDocumentation } from '../src/attributeInfo';
+import { AttributeInfoSchema, decodeAttributeInfo, tagDocumentation } from '../src/attributeInfo';
 
 describe('Aura attribute ingestion and markdown', () => {
   it.each([{}, { name: '' }, { name: 'value', type: 2 }, { name: 'value', documentation: false }])(

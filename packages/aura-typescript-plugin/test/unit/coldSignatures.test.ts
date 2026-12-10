@@ -6,7 +6,51 @@
  */
 import ts from 'typescript/lib/tsserverlibrary.js';
 import { fileURLToPath } from 'node:url';
-import { controllerFile, declarationsFile, makeSession } from '../sessionHarness.js';
+import { controllerFile, declarationsFile, helperFile, makeSession } from '../sessionHarness.js';
+
+it('keeps Aura helper overloads when documentation links to a synthetic declaration', () => {
+  const helper = `({
+    /**
+     * Linked {@link $A} and {@link String}.
+     * @overload
+     * @param {string} value
+     * @returns {string}
+     */
+    /**
+     * @overload
+     * @param {number} value
+     * @returns {number}
+     */
+    /** @param {string | number} value */
+    save: function(value) { return value; }
+  });`;
+  const text = '({ run: function(cmp, event, helper) { helper.save("value"); } });';
+  const session = makeSession({
+    files: new Map([
+      [controllerFile, text],
+      [helperFile, helper]
+    ])
+  });
+  try {
+    const position = text.indexOf('helper.save(') + 'helper.save('.length;
+    const signature = session.service.getSignatureHelpItems(controllerFile, position, undefined);
+    expect(signature?.items.map(item => ts.displayPartsToString(item.suffixDisplayParts))).toEqual([
+      '): string',
+      '): number'
+    ]);
+    expect(signature?.items[0]?.documentation).toEqual([
+      { kind: 'text', text: 'Linked ' },
+      { kind: 'text', text: '$A' },
+      { kind: 'text', text: ' and ' },
+      { kind: 'link', text: '{@link ' },
+      expect.objectContaining({ kind: 'linkName', text: 'String', target: expect.any(Object) }),
+      { kind: 'link', text: '}' },
+      { kind: 'text', text: '.' }
+    ]);
+  } finally {
+    session.close();
+  }
+});
 
 const declarations = ts.sys.readFile(
   fileURLToPath(new URL('../../../salesforcedx-vscode-lightning/src/resources/typings/aura.d.ts', import.meta.url))

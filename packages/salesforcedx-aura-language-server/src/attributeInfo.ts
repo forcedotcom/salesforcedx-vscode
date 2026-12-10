@@ -4,9 +4,10 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { attributeMarkdown, getComponentLibraryLink } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { identity } from 'effect/Function';
 import * as Option from 'effect/Option';
-import { isNotUndefined, isUndefined } from 'effect/Predicate';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 
@@ -42,14 +43,6 @@ const AttributeInfoInputSchema = Schema.Struct({
 
 export const decodeAttributeInfo = Schema.decodeUnknownSync(AttributeInfoInputSchema);
 
-/** Preserve historical Aura hover behavior: documentation is displayed only with a type. */
-export const attributeMarkdown = (attribute: AttributeInfo): string => {
-  const name = `* **${attribute.name}**`;
-  if (isUndefined(attribute.type)) return name;
-  const typed = `${name}: *${attribute.type}*`;
-  return isUndefined(attribute.documentation) ? typed : `${typed} ${attribute.documentation}`;
-};
-
 const TagInfoSchema = Schema.Struct({
   name: Schema.NonEmptyString,
   namespace: Schema.String,
@@ -70,9 +63,7 @@ export const decodeTagInfo = Schema.decodeUnknownSync(
 export const tagDocumentation = (tag: TagInfo): string =>
   [
     tag.documentation,
-    tag.type === 'CUSTOM'
-      ? undefined
-      : `[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/${tag.name})`,
+    tag.type === 'CUSTOM' ? undefined : getComponentLibraryLink(tag.name),
     '### Attributes',
     ...tag.attributes.map(attributeMarkdown)
   ]

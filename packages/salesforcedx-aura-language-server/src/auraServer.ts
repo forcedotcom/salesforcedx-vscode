@@ -22,6 +22,7 @@ import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
 import { hasProperty, isNotUndefined, isUndefined } from 'effect/Predicate';
+import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
@@ -62,6 +63,7 @@ import { cssInMarkup } from './cssInMarkup';
 import { HTML_AUTO_INSERT_REQUEST, type HtmlAutoInsertParams } from './htmlAutoInsert';
 import { auraAttributeValues, markupDiagnostics } from './markupDiagnostics';
 import { decodeMarkupSettings, defaultMarkupSettings } from './markupSettings';
+import { nls } from './messages/nls';
 import system from './resources/transformed-aura-system.json';
 
 class WorkspaceReadError extends Schema.TaggedError<WorkspaceReadError>()('WorkspaceReadError', {
@@ -183,7 +185,10 @@ const auraMarkupServerLayer = (connection: Connection) =>
           Effect.mapError(cause => new WorkspaceReadError({ uri, message: String(cause) }))
         );
         if (isNotUndefined(result.error) || isUndefined(result.content)) {
-          return yield* new WorkspaceReadError({ uri, message: result.error ?? 'File unavailable' });
+          return yield* new WorkspaceReadError({
+            uri,
+            message: result.error ?? nls.localize('file_unavailable_message')
+          });
         }
         return result.content;
       });
@@ -257,13 +262,8 @@ const auraMarkupServerLayer = (connection: Connection) =>
             : connection.sendNotification('salesforce/tagAdded', { taginfo: remaining })
         );
       });
-      const updateCustomTagFromDocument = Effect.fn('Aura.updateCustomTagFromDocument')(function* (uri: string) {
-        const snapshot = yield* Ref.get(markupIndex);
-        const name = auraTagNameForUri(snapshot)(uri);
-        const doc = getOpenOrWorkspaceDocument(snapshot.workspaceDocumentsByUri)(uri);
-        if (isUndefined(name) || isUndefined(doc)) {
-          return yield* removeCustomTag(uri);
-        }
+      const extractCustomTag = (name: string, doc: TextDocument): CustomTag => {
+        const uri = doc.uri;
         const all = markupNodes(html.parseHTMLDocument(doc).roots);
         const root = all[0];
         const scanner = html.createScanner(doc.getText(), root?.start ?? 0);
@@ -276,7 +276,7 @@ const auraMarkupServerLayer = (connection: Connection) =>
               }
             : rootNameLocation();
         };
-        const tag: CustomTag = {
+        return {
           name,
           namespace: name.split(':')[0],
           file: uri,
@@ -304,11 +304,28 @@ const auraMarkupServerLayer = (connection: Connection) =>
               })
             )
         };
+      };
+      const updateCustomTagFromDocument = Effect.fn('Aura.updateCustomTagFromDocument')(function* (uri: string) {
+        const snapshot = yield* Ref.get(markupIndex);
+        const name = auraTagNameForUri(snapshot)(uri);
+        const doc = getOpenOrWorkspaceDocument(snapshot.workspaceDocumentsByUri)(uri);
+        if (isUndefined(name) || isUndefined(doc)) {
+          return yield* removeCustomTag(uri);
+        }
+        const tag = yield* Effect.sync(() => extractCustomTag(name, doc)).pipe(
+          Effect.map(Option.some),
+          Effect.catchDefect(cause =>
+            Effect.sync(() =>
+              connection.console.warn(nls.localize('component_indexing_failed_message', uri, String(cause)))
+            ).pipe(Effect.as(Option.none<CustomTag>()))
+          )
+        );
+        if (Option.isNone(tag)) return;
         yield* Ref.update(markupIndex, value => ({
           ...value,
-          customTagsByUri: HashMap.set(value.customTagsByUri, uri, tag)
+          customTagsByUri: HashMap.set(value.customTagsByUri, uri, tag.value)
         }));
-        yield* Effect.promise(() => connection.sendNotification('salesforce/tagAdded', { taginfo: tag }));
+        yield* Effect.promise(() => connection.sendNotification('salesforce/tagAdded', { taginfo: tag.value }));
       });
       const load = Effect.fn('Aura.load')(function* (uri: string) {
         const snapshot = yield* Ref.get(markupIndex);
@@ -341,9 +358,8 @@ const auraMarkupServerLayer = (connection: Connection) =>
       });
       const reloadClosedMarkupDocument = Effect.fn('Aura.reloadClosedMarkupDocument')(function* (uri: string) {
         if (isUndefined(auraTagNameForUri(yield* readIndex)(uri))) return yield* removeCustomTag(uri);
-        const file = yield* stat(uri).pipe(Effect.option);
-        if (Option.isNone(file)) return yield* refresh;
-        if (file.value?.exists === true && file.value.type === 'file') {
+        const file = yield* stat(uri);
+        if (file?.exists === true && file.type === 'file') {
           yield* load(uri);
         } else {
           yield* Ref.update(markupIndex, value => ({
@@ -398,9 +414,32 @@ const auraMarkupServerLayer = (connection: Connection) =>
         );
         return (yield* Ref.get(markupIndex)).revision === revision;
       });
-      const refresh = index().pipe(
-        Effect.repeat({ until: settled => settled }),
-        Effect.andThen(Effect.suspend(() => revalidateOpenDiagnostics()))
+      const finishRefresh = Effect.suspend(() => revalidateOpenDiagnostics()).pipe(
+        Effect.andThen(Deferred.succeed(ready, undefined)),
+        Effect.flatMap(firstSuccess =>
+          firstSuccess
+            ? Effect.promise(() => connection.sendNotification('salesforce/indexingEnded')).pipe(
+                Effect.andThen(Effect.promise(() => connection.sendNotification('custom/auraServerReady')))
+              )
+            : Effect.void
+        )
+      );
+      const refresh = index().pipe(Effect.repeat({ until: settled => settled }), Effect.andThen(finishRefresh));
+      const watchedChanges = yield* Queue.sliding<void>(1);
+      // One worker and one pending invalidation, even while a scan is in flight.
+      yield* Queue.take(watchedChanges).pipe(
+        Effect.andThen(
+          Queue.take(watchedChanges).pipe(Effect.timeoutOption('100 millis'), Effect.repeat({ until: Option.isNone }))
+        ),
+        Effect.andThen(
+          index().pipe(
+            Effect.flatMap(settled => (settled ? finishRefresh : Queue.offer(watchedChanges, undefined))),
+            serial.withPermits(1),
+            Effect.catchTag('WorkspaceReadError', report)
+          )
+        ),
+        Effect.forever,
+        Effect.forkIn(scope)
       );
       const tagsForDocument = (snapshot: Effect.Success<typeof readIndex>) => (uri: string) => {
         const tags = configuredTags(snapshot).pipe(HashMap.values, Array.fromIterable);
@@ -489,7 +528,9 @@ const auraMarkupServerLayer = (connection: Connection) =>
       };
       const configure = (settings: unknown) =>
         Schema.decodeUnknownEffect(AuraMarkupConfigurationSchema)(settings).pipe(
-          Effect.mapError(cause => new WorkspaceReadError({ uri: 'Aura configuration', message: String(cause) })),
+          Effect.mapError(
+            cause => new WorkspaceReadError({ uri: nls.localize('configuration_label'), message: String(cause) })
+          ),
           Effect.flatMap(configuration =>
             Ref.update(markupIndex, value => ({ ...value, configuration, revision: value.revision + 1 }))
           )
@@ -528,12 +569,7 @@ const auraMarkupServerLayer = (connection: Connection) =>
                 { discard: true }
               )
             ),
-            Effect.andThen(refresh),
-            Effect.tap(() => Effect.promise(() => connection.sendNotification('salesforce/indexingEnded'))),
-            Effect.exit,
-            Effect.flatMap(exit => Deferred.done(ready, exit).pipe(Effect.andThen(exit))),
-            Effect.andThen(Deferred.await(ready)),
-            Effect.tap(() => Effect.promise(() => connection.sendNotification('custom/auraServerReady')))
+            Effect.andThen(refresh)
           )
         )
       );
@@ -550,14 +586,12 @@ const auraMarkupServerLayer = (connection: Connection) =>
           )
         }));
       connection.onDidChangeWatchedFiles(params => {
-        // Every watched event schedules a complete refresh/revalidation, including directory deletion.
+        if (params.changes.length === 0) return;
         runSync(
-          filesChanged(
-            params.changes.map(change => change.uri),
-            true
+          Ref.update(markupIndex, value => ({ ...value, revision: value.revision + 1 })).pipe(
+            Effect.andThen(Queue.offer(watchedChanges, undefined))
           )
         );
-        scheduleServerUpdate(refresh);
       });
       connection.onDidChangeConfiguration(params => {
         // Update the revision before queued I/O completes; stale startup reads cannot commit.

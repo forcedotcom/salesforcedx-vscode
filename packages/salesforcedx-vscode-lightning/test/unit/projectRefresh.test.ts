@@ -33,6 +33,9 @@ vi.mock('../../src/typescriptPlugin', () => {
 const snapshot = (name: string) => {
   const root = URI.parse(`memfs://org/${name}/aura`);
   return Object.freeze({
+    workspaceFolderUris: [],
+    packageDirectoryUris: [],
+    auraBundleUris: [],
     auraNamespaceRootUris: Object.freeze([root]),
     auraNamespaceRoots: Object.freeze([Object.freeze({ uri: root.toString(), namespace: 'c' })]),
     workspaceType: 'SFDX' as const

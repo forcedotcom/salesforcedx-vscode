@@ -335,6 +335,7 @@ export const createVSCodeMock = (mockFunction: MockFactory) => {
           dispose: mockFunction()
         }),
         workspaceFolders: [],
+        getWorkspaceFolder: vi.fn(),
         updateWorkspaceFolders: mockFunction(),
         textDocuments: [],
         openTextDocument: mockFunction().mockResolvedValue({

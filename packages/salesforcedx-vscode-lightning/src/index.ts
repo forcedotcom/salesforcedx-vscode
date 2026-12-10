@@ -29,6 +29,7 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { type ExtensionContext, workspace } from 'vscode';
 import { DidChangeConfigurationNotification } from 'vscode-languageserver-protocol/browser';
 import { URI } from 'vscode-uri';
+import { affectsAuraDiscovery, affectsAuraIndex } from './auraFileChanges';
 import AuraLspStatusBarItem from './auraLspStatusBarItem';
 import { registerAuraAutoInsert } from './autoInsert';
 import { createAuraAppCommand } from './commands/createAuraApp';
@@ -134,10 +135,8 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   ).pipe(Scope.provide(scope));
   // Subscribe before starting the client; SubscriptionRef replays the newest discovery after startup.
   yield* Stream.fromSubscription(pendingChanges).pipe(
-    Stream.filter(
-      event =>
-        event.type !== 'change' ||
-        /(?:sfdx-project\.json|[jt]sconfig\.json|\.(?:cmp|app|intf|evt|design|auradoc|tokens|js))$/.test(event.uri.path)
+    Stream.filterEffect(event =>
+      SubscriptionRef.get(projects).pipe(Effect.map(snapshot => affectsAuraDiscovery(snapshot)(event)))
     ),
     Stream.debounce('500 millis'),
     Stream.runForEach(() => refreshProjects),
@@ -160,16 +159,29 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     yield* Effect.tryPromise(() => client.start());
     yield* registerAuraAutoInsert(client);
     yield* SubscriptionRef.changes(projects).pipe(
+      Stream.map(updated => updated.auraNamespaceRoots),
+      Stream.prepend([latest.auraNamespaceRoots]),
+      Stream.changesWith(
+        (previous, current) =>
+          previous.length === current.length &&
+          previous.every(
+            (root, index) => root.uri === current[index]?.uri && root.namespace === current[index]?.namespace
+          )
+      ),
+      Stream.drop(1),
       Stream.runForEach(updated =>
         Effect.tryPromise(() =>
           client.sendNotification(DidChangeConfigurationNotification.type, {
-            settings: { auraNamespaceRoots: updated.auraNamespaceRoots }
+            settings: { auraNamespaceRoots: updated }
           })
         )
       ),
       Effect.forkIn(clientScope)
     );
     yield* Stream.fromPubSub(changes).pipe(
+      Stream.filterEffect(event =>
+        SubscriptionRef.get(projects).pipe(Effect.map(snapshot => affectsAuraIndex(snapshot)(event)))
+      ),
       Stream.tap(event =>
         Effect.tryPromise(() =>
           client.sendNotification('workspace/didChangeWatchedFiles', {

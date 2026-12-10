@@ -7,6 +7,7 @@
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
+import * as Option from 'effect/Option';
 import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
@@ -199,6 +200,26 @@ const open = (client: ReturnType<typeof createProtocolConnection>, uri: string, 
   );
 
 describe('Aura markup over real JSON-RPC streams', () => {
+  it('warns about an extraction defect and still indexes neighboring files', () =>
+    Effect.runPromise(
+      withServer(
+        initialFiles().set(
+          `${namespaceRoot}/main/default/aura/TooDeep/TooDeep.cmp`,
+          `<aura:component>${'<div>'.repeat(20_000)}${'</div>'.repeat(20_000)}</aura:component>`
+        )
+      )(
+        Effect.fn('Test.indexBesideExtractionDefect')(function* (server) {
+          yield* server.initialize;
+          yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
+          yield* Deferred.await(server.ready);
+          expect(yield* Queue.take(server.warnings)).toMatch(
+            /Could not index Aura component .*TooDeep\.cmp: RangeError/
+          );
+          expect([...(yield* Queue.clear(server.tags))]).toMatchObject([{ name: 'c:Hello' }]);
+        })
+      )
+    ));
+
   it('rejects malformed namespace URIs before replacing a working index or issuing filesystem requests', () =>
     Effect.runPromise(
       withServer()(
@@ -1409,6 +1430,61 @@ describe('Aura markup over real JSON-RPC streams', () => {
       })
     ));
 
+  it('coalesces watched-file bursts before and during a scan', () =>
+    Effect.runPromise(
+      withServer()(
+        Effect.fn('Test.coalesceWatchedScans')(function* (server) {
+          yield* start(server);
+          const scans = yield* Queue.unbounded<void>();
+          const release = yield* Deferred.make<void>();
+          const runtime = yield* Effect.context();
+          server.client.onRequest('workspace/findFiles', () =>
+            Queue.offer(scans, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as({ uris: [componentUri] }),
+              Effect.runPromiseWith(runtime)
+            )
+          );
+          const burst = Effect.promise(() =>
+            server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
+              changes: [{ uri: componentUri, type: FileChangeType.Changed }]
+            })
+          ).pipe(Effect.repeat({ times: 9 }));
+          yield* burst;
+          yield* Queue.take(scans);
+          yield* burst;
+          yield* Effect.promise(() => server.client.sendRequest('test/barrier'));
+          yield* Deferred.succeed(release, undefined);
+          yield* Queue.take(scans);
+          expect(yield* Queue.take(scans).pipe(Effect.timeoutOption('250 millis'))).toEqual(Option.none());
+        })
+      )
+    ));
+
+  it('reports ready after a watched-file refresh recovers from a failed initial scan', () =>
+    Effect.runPromise(
+      withServer()(
+        Effect.fn('Test.recoverInitialScan')(function* (server) {
+          server.client.onRequest('workspace/findFiles', () => ({ error: 'Initial scan failed' }));
+          yield* server.initialize;
+          yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
+          expect(yield* Queue.take(server.warnings)).toContain('Initial scan failed');
+          expect(yield* Deferred.isDone(server.ready)).toBe(false);
+
+          server.client.onRequest('workspace/findFiles', () => ({ uris: [componentUri] }));
+          yield* Effect.promise(() =>
+            server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
+              changes: [{ uri: componentUri, type: FileChangeType.Changed }]
+            })
+          );
+          expect(yield* Queue.take(server.tags)).toMatchObject({ name: 'c:Hello' });
+          const list = yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
+          expect(list).toContain('c:Hello');
+          yield* Deferred.await(server.ready);
+        })
+      )
+    ));
+
   it('indexes before ready and queues requests made during startup', () =>
     Effect.runPromise(
       Effect.gen(function* () {
@@ -1564,6 +1640,44 @@ describe('Aura markup over real JSON-RPC streams', () => {
           })
         );
       })
+    ));
+
+  it('preserves the last indexed tag without rescanning when close-time stat fails, but removes missing files', () =>
+    Effect.runPromise(
+      withServer()(
+        Effect.fn('Test.closeStatFailure')(function* (server) {
+          yield* start(server);
+          const openEdited = () => open(server.client, componentUri, markup.replaceAll('title', 'unsaved'));
+          const close = () =>
+            Effect.promise(() =>
+              server.client.sendNotification(DidCloseTextDocumentNotification.type, {
+                textDocument: { uri: componentUri }
+              })
+            );
+          yield* openEdited();
+          expect(yield* Queue.take(server.tags)).toMatchObject({ attributes: [{ name: 'unsaved' }] });
+          yield* Queue.take(server.diagnostics);
+          yield* Queue.clear(server.workspaceRequestUris);
+          server.client.onRequest('workspace/stat', () => ({ error: 'Permission denied', errorCode: 'NoPermissions' }));
+          yield* close();
+          expect(yield* Queue.take(server.diagnostics)).toMatchObject({ uri: componentUri, diagnostics: [] });
+          expect([...(yield* Queue.clear(server.warnings))]).toEqual([`${componentUri}: Permission denied`]);
+          expect([...(yield* Queue.clear(server.workspaceRequestUris))]).toEqual([]);
+          expect([...(yield* Queue.clear(server.tags))]).toEqual([]);
+          expect([...(yield* Queue.clear(server.deleted))]).toEqual([]);
+          const list = yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
+          expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
+            'c:Hello',
+            expect.objectContaining({ attributes: [expect.objectContaining({ name: 'unsaved' })] })
+          ]);
+
+          yield* openEdited();
+          yield* Queue.take(server.diagnostics);
+          server.client.onRequest('workspace/stat', () => ({ error: 'File not found', errorCode: 'FileNotFound' }));
+          yield* close();
+          expect(yield* Queue.take(server.deleted)).toBe('c:Hello');
+        })
+      )
     ));
 
   it('finds new roots and internal namespace components across remote workspaces', () =>

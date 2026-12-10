@@ -43,7 +43,8 @@
       "command": "tsc -p . && node scripts/build.mts",
       "clean": "if-file-deleted",
       "dependencies": [
-        "../salesforcedx-lightning-lsp-common:compile"
+        "../salesforcedx-lightning-lsp-common:compile",
+        "../salesforcedx-vscode-i18n:compile"
       ],
       "files": [
         "src/**/*.ts",
@@ -107,6 +108,7 @@
   },
   "dependencies": {
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
+    "@salesforce/vscode-i18n": "workspace:*",
     "effect": "^4.1.4",
     "entities": "^6.0.1",
     "vscode-css-languageservice": "^6.3.7",

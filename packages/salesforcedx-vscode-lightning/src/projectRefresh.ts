@@ -23,20 +23,21 @@ export const createAuraProjectRefresh = Effect.fn('aura:createProjectRefresh')(f
   const configure = Effect.fn('aura:configureDiscoveredProjects')(function* (
     discovered: Effect.Success<ReturnType<typeof discoverAuraProjects>>
   ) {
-    yield* configurePlugin(discovered.auraNamespaceRootUris).pipe(
-      Effect.matchEffect({
-        onFailure: error =>
-          channel.appendToChannel(
-            `Aura TypeScript plugin configuration failed: ${String(error)}; markup roots remain available.`
-          ),
-        onSuccess: () => Effect.void
-      })
-    );
+    // The native TypeScript host may try to load the declaration as soon as it receives the configuration.
     yield* writeAuraProjectConfiguration(extensionUri, discovered).pipe(
       Effect.matchEffect({
         onFailure: error =>
           channel.appendToChannel(
             `Aura project files could not be written: ${String(error)}; language roots remain available.`
+          ),
+        onSuccess: () => Effect.void
+      })
+    );
+    yield* configurePlugin(discovered.auraNamespaceRootUris).pipe(
+      Effect.matchEffect({
+        onFailure: error =>
+          channel.appendToChannel(
+            `Aura TypeScript plugin configuration failed: ${String(error)}; markup roots remain available.`
           ),
         onSuccess: () => Effect.void
       })

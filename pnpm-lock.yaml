@@ -787,6 +787,9 @@ importers:
       '@salesforce/salesforcedx-lightning-lsp-common':
         specifier: workspace:*
         version: link:../salesforcedx-lightning-lsp-common
+      '@salesforce/vscode-i18n':
+        specifier: workspace:*
+        version: link:../salesforcedx-vscode-i18n
       effect:
         specifier: ^4.1.4
         version: 4.1.4
