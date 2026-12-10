@@ -174,6 +174,9 @@ overrides:
 
 pnpmfileChecksum: sha256-bkMny3tr/68po0d45MpYGzvC+0/oIVYKzHjSGRbbKE8=
 
+patchedDependencies:
+  '@effect/language-service@0.87.5': 5793a22d06c9b75d73e1bfbcf4b397f3134eaef5574d0297f62ea17c47cfc5bb
+
 importers:
 
   .:
@@ -220,7 +223,7 @@ importers:
         version: 0.3.2
       '@effect/language-service':
         specifier: ^0.87.5
-        version: 0.87.5
+        version: 0.87.5(patch_hash=5793a22d06c9b75d73e1bfbcf4b397f3134eaef5574d0297f62ea17c47cfc5bb)
       '@effect/platform-node':
         specifier: ^4.1.4
         version: 4.1.4(effect@4.1.4)(redis@6.4.0(@opentelemetry/api@1.9.1))
@@ -1397,8 +1400,8 @@ importers:
         specifier: workspace:*
         version: link:../effect-ext-utils
       '@salesforce/templates':
-        specifier: ^66.21.3
-        version: 66.21.3
+        specifier: ^67.0.0
+        version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1544,8 +1547,8 @@ importers:
         specifier: ^8.1.16
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^66.21.3
-        version: 66.21.3
+        specifier: ^67.0.0
+        version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1638,8 +1641,8 @@ importers:
         specifier: ^8.1.16
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^66.19.0
-        version: 66.21.3
+        specifier: ^67.0.0
+        version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@types/vscode':
         specifier: ^1.129.0
         version: 1.146.0
@@ -1684,8 +1687,8 @@ importers:
         specifier: ^8.1.7
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^66.19.0
-        version: 66.21.3
+        specifier: ^67.0.0
+        version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/vscode-services-effect-v3':
         specifier: '*'
         version: link:../vscode-services-effect-v3
@@ -2573,11 +2576,24 @@ packages:
     peerDependencies:
       effect: ^4.1.4
 
+  '@effect/platform-node-shared@4.2.0':
+    resolution: {integrity: sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.0
+
   '@effect/platform-node@4.1.4':
     resolution: {integrity: sha512-h7QExTPq/RfYtHP/8tMlgfBvqYsuJKhxfkU6w0+NaF/ihqQ8Y3GH9t28ltupQjoqMM7P6W5gy8rOji7F0qVrmg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       effect: ^4.1.4
+      redis: '>=5.1.0 <7.0.0'
+
+  '@effect/platform-node@4.2.0':
+    resolution: {integrity: sha512-WkG7WrPHMqwt4qEZJ7areQD3jrCqErPsfcwpi/qqgC2aw5ylkIf5iabNxKxzVyyqkkrM6Dmp5BKwZZ+9SXQKHw==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.0
       redis: '>=5.1.0 <7.0.0'
 
   '@effect/platform@0.97.3':
@@ -4765,9 +4781,9 @@ packages:
     resolution: {integrity: sha512-hl8KXvnbT6sBiy7QXbghAymbXDYlb8Q9BjBAVDuuERAEEWC2suHBI9tbrmlKH2pn+t+NcmtlqA93aFZzj9fX7w==}
     engines: {node: '>=22.0.0'}
 
-  '@salesforce/templates@66.21.3':
-    resolution: {integrity: sha512-7lAXR8ZCKzULrmuMSeHvLTyqpOug79gcKsfq+SChVdzy8aLQ4V+Qbd++NornpjAiRshDhwfUAN+eVlu6em02wg==}
-    engines: {node: '>=22'}
+  '@salesforce/templates@67.0.0':
+    resolution: {integrity: sha512-0+xt0ZpVW9r7e0Nrgttq5IbMYwDdn3YK1Ied/CptoAsAm6++o2PGKqomF+evEYxGVyX1vKcP68aSSOlcQq+TZg==}
+    engines: {node: '>=22.19.0'}
 
   '@salesforce/ts-types@3.2.4':
     resolution: {integrity: sha512-kTzgXQbOdon0gJFwdHQ+A+UvMR/E3zzlj6O1Wyl5//waq7OSNjspB49y9LrZefIyqHV+ACfB9/aWBJ9aSKMrvQ==}
@@ -4776,6 +4792,9 @@ packages:
   '@salesforce/types@1.9.0':
     resolution: {integrity: sha512-+VECX78jTYpeAHkv80C6uy86fbrNO/RplqxeLuasLV/rJF1NIYyFtrtAVqFlMvI8YwjQnyuprWOyzI8VF+Wi7g==}
     engines: {node: '>=18'}
+
+  '@salesforce/vscode-i18n@66.8.0':
+    resolution: {integrity: sha512-i1OCn0lC/yAwHH3F5Ky3Z66W1UyiucGNhPiaHuW/7PW9xaiMEtYwsPg6oGqT47XwFPhgb8VGjxUd6u0j+XhtJQ==}
 
   '@salesforce/vscode-service-provider@1.5.8':
     resolution: {integrity: sha512-GbGbGUJPYFAeJzZaDqwEYwi+MoWkI/hDXDDzwlACTnhS49DWIuppMhjAhYblGeC/9iCOkhG4ZfxYDU3zPVIAQg==}
@@ -6868,6 +6887,9 @@ packages:
   effect@4.1.4:
     resolution: {integrity: sha512-Tgrv/9FN+TZYyOn8XSli+fVqAfwDrDAkiX5Uu9vztINb675VTQdhD0gWI5Kzvhlh9QqzjZvw72iugqw5pwoghQ==}
 
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
+
   ejs@3.1.10:
     resolution: {integrity: sha512-UeJmFfOrAQS8OJWPZ4qtgHyWExa088/MtK5UEyoJGFH67cDEXkZSviOiKRCZ4Xij0zxI3JECgYs3oKx+AizQBA==}
     engines: {node: '>=0.10.0'}
@@ -7940,10 +7962,6 @@ packages:
   hosted-git-info@7.0.2:
     resolution: {integrity: sha512-puUZAUKT5m8Zzvs72XWy3HtvVbTWljRE66cP60bxJzAqf2DgICo7lYTY2IHUmLnNpjYvw5bvmoHvPc0QO2a62w==}
     engines: {node: ^16.14.0 || >=18.0.0}
-
-  hpagent@1.2.0:
-    resolution: {integrity: sha512-A91dYTeIB6NoXG+PxTQpCCDDnfHsW9kc06Lvpu1TEe9gnd6ZFeiBoRO9JvzEv6xK7EX97/dUE8g/vBMTqTS3CA==}
-    engines: {node: '>=14'}
 
   html-encoding-sniffer@4.0.0:
     resolution: {integrity: sha512-Y22oTqIU4uuPgEemfz7NDJz6OeKf12Lsu+QC+s3BVpda64lTiMYCyGwg5ki4vFxkMwQdeZDl2adZoqUgdFuTgQ==}
@@ -10093,9 +10111,6 @@ packages:
     resolution: {integrity: sha512-SYjxPOWaz3CrRZxqgj3A/261L3ZSCcWzM0dFsxNP27m43/KiHWtUmtHZFsHvh7fn11E/SmBfcNsWcWqMhZ6fAw==}
     engines: {node: '>= 20'}
 
-  proxy-from-env@1.1.0:
-    resolution: {integrity: sha512-D+zkORCbA9f1tdWRK0RaCR3GPv50cMxcrz4X8k5LTSUD1Dkw47mKJEZQNunItRTkWwgtaUSo1RVFRIG9ZXiFYg==}
-
   proxy-from-env@2.1.0:
     resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
     engines: {node: '>=10'}
@@ -11266,6 +11281,10 @@ packages:
     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
     engines: {node: '>=22.19.0'}
 
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
+    engines: {node: '>=22.19.0'}
+
   unicorn-magic@0.1.0:
     resolution: {integrity: sha512-lRfVq8fE8gz6QMBuDM6a+LO3IAzTi05H6gCVaUpir2E1Rwpo4ZUog45KpNXKC/Mn3Yb9UDuHumeFTo9iV/D9FQ==}
     engines: {node: '>=18'}
@@ -11612,6 +11631,18 @@ packages:
 
   ws@8.23.0:
     resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -12719,7 +12750,7 @@ snapshots:
       '@dprint/typescript': 0.91.8
       prettier-linter-helpers: 1.0.1
 
-  '@effect/language-service@0.87.5': {}
+  '@effect/language-service@0.87.5(patch_hash=5793a22d06c9b75d73e1bfbcf4b397f3134eaef5574d0297f62ea17c47cfc5bb)': {}
 
   '@effect/opentelemetry@0.64.0(@effect/platform@0.97.3(effect@3.22.4))(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-logs@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-metrics@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-node@2.8.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-web@2.8.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@3.22.4)':
     dependencies:
@@ -12771,12 +12802,31 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  '@effect/platform-node-shared@4.2.0(effect@4.2.0)':
+    dependencies:
+      '@types/ws': 8.18.2
+      effect: 4.2.0
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
   '@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.4.0(@opentelemetry/api@1.9.1))':
     dependencies:
       '@effect/platform-node-shared': 4.1.4(effect@4.1.4)
       effect: 4.1.4
       redis: 6.4.0(@opentelemetry/api@1.9.1)
       undici: 8.13.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.9.1))':
+    dependencies:
+      '@effect/platform-node-shared': 4.2.0(effect@4.2.0)
+      effect: 4.2.0
+      redis: 6.4.0(@opentelemetry/api@1.9.1)
+      undici: 8.14.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -14942,20 +14992,23 @@ snapshots:
       - react-native-b4a
       - supports-color
 
-  '@salesforce/templates@66.21.3':
+  '@salesforce/templates@67.0.0(redis@6.4.0(@opentelemetry/api@1.9.1))':
     dependencies:
-      '@salesforce/kit': 4.0.10
+      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.9.1))
+      '@salesforce/vscode-i18n': 66.8.0
+      effect: 4.2.0
       ejs: 3.1.10
-      got: 11.8.6
-      hpagent: 1.2.0
       mime-types: 3.0.2
-      proxy-from-env: 1.1.0
-      tar: 7.5.23
-      tslib: 2.9.1
+    transitivePeerDependencies:
+      - bufferutil
+      - redis
+      - utf-8-validate
 
   '@salesforce/ts-types@3.2.4': {}
 
   '@salesforce/types@1.9.0': {}
+
+  '@salesforce/vscode-i18n@66.8.0': {}
 
   '@salesforce/vscode-service-provider@1.5.8': {}
 
@@ -17420,6 +17473,8 @@ snapshots:
 
   effect@4.1.4: {}
 
+  effect@4.2.0: {}
+
   ejs@3.1.10:
     dependencies:
       jake: 10.9.4
@@ -18727,8 +18782,6 @@ snapshots:
   hosted-git-info@7.0.2:
     dependencies:
       lru-cache: 10.4.3
-
-  hpagent@1.2.0: {}
 
   html-encoding-sniffer@4.0.0:
     dependencies:
@@ -21453,8 +21506,6 @@ snapshots:
       - kerberos
       - supports-color
 
-  proxy-from-env@1.1.0: {}
-
   proxy-from-env@2.1.0: {}
 
   public-encrypt@4.0.3:
@@ -22844,6 +22895,8 @@ snapshots:
 
   undici@8.13.1: {}
 
+  undici@8.14.1: {}
+
   unicorn-magic@0.1.0: {}
 
   unicorn-magic@0.3.0: {}
@@ -23191,6 +23244,8 @@ snapshots:
       signal-exit: 4.1.0
 
   ws@8.23.0: {}
+
+  ws@8.23.1: {}
 
   wsl-utils@1.0.1:
     dependencies:

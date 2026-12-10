@@ -17,6 +17,9 @@ import { URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
 
 type ProjectTemplate = SfTemplates.ProjectTemplate;
+// Compute projects require a computeLanguage that this command does not collect.
+const supportsProjectTemplate = (template: ProjectTemplate) => template !== 'compute';
+const SupportedProjectTemplate = Schema.Literals(SfTemplates.PROJECT_TEMPLATES.filter(supportsProjectTemplate));
 const NonEmptyTrimmedString = Schema.String.check(Schema.isPattern(/\S/));
 type ProjectGenerateArgs = {
   readonly projectTemplate?: ProjectTemplate;
@@ -75,9 +78,6 @@ const TEMPLATE_PRESENTATION: Partial<Record<ProjectTemplate, TemplatePresentatio
   }
 };
 
-/** Templates offered through their own command instead of the Create Project picker. */
-const EXCLUDED_TEMPLATES: ReadonlySet<ProjectTemplate> = new Set(['nativemobile']);
-
 const GROUP_ORDER: readonly TemplateGroup[] = ['general', 'internalApps', 'externalApps', 'other'];
 
 const GROUP_SEPARATOR_LABELS: Record<Exclude<TemplateGroup, 'general'>, string> = {
@@ -89,7 +89,8 @@ const GROUP_SEPARATOR_LABELS: Record<Exclude<TemplateGroup, 'general'>, string> 
 /** Builds picker items from the templates package's list, grouped and in package order within each group. */
 export const buildTemplateItems = (templates: readonly ProjectTemplate[]): vscode.QuickPickItem[] => {
   const items = templates
-    .filter(template => !EXCLUDED_TEMPLATES.has(template))
+    // Native Mobile has its own command.
+    .filter(template => supportsProjectTemplate(template) && template !== 'nativemobile')
     .map(template => {
       const presentation = TEMPLATE_PRESENTATION[template];
       const item: ProjectTemplateItem = {
@@ -109,20 +110,15 @@ export const buildTemplateItems = (templates: readonly ProjectTemplate[]): vscod
 
 const isProjectTemplateItem = (item: vscode.QuickPickItem): item is ProjectTemplateItem => 'projectTemplate' in item;
 
-const promptForTemplate = Effect.fn('projectGenerate.promptForTemplate')(function* (initialTemplate?: ProjectTemplate) {
+const promptForTemplate = Effect.fn('projectGenerate.promptForTemplate')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const promptService = yield* api.v2.services.PromptService;
-  return yield* (
-    isNotUndefined(initialTemplate)
-      ? Effect.succeed(initialTemplate)
-      : Effect.succeed(SfTemplates.PROJECT_TEMPLATES).pipe(
-          Effect.map(buildTemplateItems),
-          Effect.flatMap(items => Effect.promise(() => vscode.window.showQuickPick(items))),
-          Effect.map(selection =>
-            selection && isProjectTemplateItem(selection) ? selection.projectTemplate : undefined
-          )
-        )
-  ).pipe(Effect.flatMap(promptService.considerUndefinedAsCancellation));
+  return yield* Effect.promise(() =>
+    vscode.window.showQuickPick(buildTemplateItems(SfTemplates.PROJECT_TEMPLATES))
+  ).pipe(
+    Effect.map(selection => (selection && isProjectTemplateItem(selection) ? selection.projectTemplate : undefined)),
+    Effect.flatMap(promptService.considerUndefinedAsCancellation)
+  );
 });
 
 const promptForProjectName = Effect.fn('projectGenerate.promptForProjectName')(function* (initialProjectName?: string) {
@@ -159,11 +155,13 @@ const promptForParentFolder = Effect.fn('projectGenerate.promptForParentFolder')
 export const sfProjectGenerateCommand = Effect.fn('sfProjectGenerateCommand')(function* (
   args: ProjectGenerateArgs | undefined
 ) {
+  const projectTemplate = yield* isNotUndefined(args?.projectTemplate)
+    ? Schema.decodeUnknownEffect(SupportedProjectTemplate)(args.projectTemplate)
+    : promptForTemplate();
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fsService = yield* api.v2.services.FsService;
   const promptService = yield* api.v2.services.PromptService;
 
-  const projectTemplate = yield* promptForTemplate(args?.projectTemplate);
   const projectName = yield* promptForProjectName(args?.projectName);
   const parentUri = yield* promptForParentFolder(args?.projectUri);
   const projectDirUri = Utils.joinPath(parentUri, projectName);
