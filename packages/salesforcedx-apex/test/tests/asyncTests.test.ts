@@ -241,10 +241,11 @@ describe('Run Apex tests asynchronously', () => {
     });
 
     it.each([
-      ['3', '5', 2],
+      ['2023-01-01T10:00:00.000+0000', '2023-01-01T12:00:00.002+0200', 2],
       ['2023-01-01T10:00:00.000Z', '2023-01-01T10:00:05.000Z', 5000],
-      ['3', '3', 0],
-      ['3', null, 0]
+      ['2023-01-01T10:00:00.000+0000', '2023-01-01T10:00:00.000+0000', 0],
+      ['2023-01-01T10:00:00.000+0000', null, 0],
+      ['2023-01-01T10:00:00.000+0000', 'invalid', 0]
     ])('reports Flow elapsed milliseconds from %s to %s', async (start, end, elapsed) => {
       $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
         done: true,
@@ -437,8 +438,8 @@ describe('Run Apex tests asynchronously', () => {
           Id: '2hUxx00000F2Xx6UAF',
           ApexTestQueueItemId: '7092M000000Vt94QAC',
           Result: 'Pass',
-          TestStartDateTime: '3',
-          TestEndDateTime: '5',
+          TestStartDateTime: '2023-01-01T10:00:00.000+0000',
+          TestEndDateTime: '2023-01-01T10:00:00.002+0000',
           FlowTest: {
             DeveloperName: 'FlowName_FlowTestName'
           },

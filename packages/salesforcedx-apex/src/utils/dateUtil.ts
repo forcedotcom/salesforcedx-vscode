@@ -6,6 +6,7 @@
  */
 
 import * as DateTime from 'effect/DateTime';
+import * as Duration from 'effect/Duration';
 import * as Option from 'effect/Option';
 
 export const MILLISECONDS_PER_MINUTE = 60_000;
@@ -41,17 +42,15 @@ export function formatStartTime(startTime: string | number | undefined, format: 
   );
 }
 
-const parseTimestamp = (value: string | undefined): number => {
-  if (!value?.trim()) return NaN;
-  const milliseconds = Number(value);
-  return Number.isNaN(milliseconds) ? Date.parse(value) : milliseconds;
-};
-
 /** Returns elapsed milliseconds, or zero when either timestamp is unavailable or invalid. */
-export const elapsedMilliseconds = (start: string | undefined, end: string | undefined): number => {
-  const elapsed = parseTimestamp(end) - parseTimestamp(start);
-  return Number.isFinite(elapsed) ? elapsed : 0;
-};
+export const elapsedMilliseconds = (start: string | undefined, end: string | undefined): number =>
+  Option.all([
+    Option.fromNullishOr(start).pipe(Option.flatMap(DateTime.make)),
+    Option.fromNullishOr(end).pipe(Option.flatMap(DateTime.make))
+  ]).pipe(
+    Option.map(([startTime, endTime]) => Duration.toMillis(DateTime.distance(startTime, endTime))),
+    Option.getOrElse(() => 0)
+  );
 
 export function msToSecond(timestamp: string | number): string {
   return ((timestamp as number) / 1000).toFixed(2);

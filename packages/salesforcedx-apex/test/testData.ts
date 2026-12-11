@@ -203,7 +203,7 @@ export const flowTestResultData: TestResult = {
         fullName: 'FlowName'
       },
       runTime: 2,
-      testTimestamp: '3',
+      testTimestamp: '2023-01-01T10:00:00.000+0000',
       fullName: 'FlowName.FlowName_FlowTestName'
     }
   ],
