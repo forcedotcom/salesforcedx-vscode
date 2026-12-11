@@ -55,7 +55,6 @@
     "test:desktop:debug": "pnpm --dir ../.. --filter ./packages/salesforcedx-vscode-apex-log test:desktop --debug",
     "test:e2e": "wireit",
     "vscode:package": "wireit",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "copy:grammars": "wireit",
     "compile": "wireit",
     "lint": "wireit",

@@ -70,7 +70,6 @@
     "vscode:bundle": "wireit",
     "vscode:package": "wireit",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "compile": "wireit",
     "generate-types": "wireit",
     "lint": "wireit",
