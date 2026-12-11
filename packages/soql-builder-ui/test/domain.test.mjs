@@ -97,7 +97,7 @@ test('the public action Schema covers all builder operations', () => {
     { _tag: 'AllRowsChanged', allRows: true },
     { _tag: 'NotificationsDismissed' },
     { _tag: 'SetDefaultOrgRequested' },
-    { _tag: 'RunQueryRequested' },
+    { _tag: 'RunQueryRequested', tooling: false },
     { _tag: 'QueryPlanRequested' }
   ];
 
