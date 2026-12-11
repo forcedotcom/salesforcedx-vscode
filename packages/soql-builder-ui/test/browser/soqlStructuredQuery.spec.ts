@@ -259,6 +259,30 @@ test('renders a recursive structured root query by default', async ({ page }) =>
     .toContainEqual({ _tag: 'LimitChanged', limit: { _tag: 'Valid', value: 20 } });
 });
 
+test('starts an empty root query with a model-backed FROM picker', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: {
+      objects: [
+        { label: 'Account', name: 'Account', queryable: true },
+        { label: 'Contact', name: 'Contact', queryable: true }
+      ]
+    },
+    query: { originalSoqlStatement: '' }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await expect(preview.getByText('From', { exact: true })).toBeVisible();
+  await expect(preview.getByRole('combobox', { name: 'From' })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Add or remove fields' })).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: 'Show query actions' })).toHaveCount(0);
+
+  await preview.getByRole('combobox', { name: 'From' }).fill('Account');
+  await preview.getByRole('option', { name: 'Account', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toContainEqual({ _tag: 'ObjectSelected', objectName: 'Account', scopeAddress: [] });
+});
+
 test('collapses and restores populated Order By and Filter clauses without changing the query', async ({ page }) => {
   await mountBuilder(page, {
     metadata: { fields: [makeField('Name', 'Account Name')] },
@@ -768,6 +792,8 @@ test('edits a query node scalar fields through its trailing inline picker', asyn
 
   const preview = builder(page).getByTestId('query-preview');
   await preview.getByRole('button', { name: 'Add or remove fields' }).click();
+  await expect(preview.locator('.structured-query-select-header > .structured-query-select-foreground')).toHaveCount(1);
+  await expect(preview.locator('.structured-query-select-items .structured-query-select-foreground')).toHaveCount(0);
   await expect(preview.getByRole('listbox', { name: 'Fields' })).toContainText('Name');
   await preview.getByRole('option', { name: 'Name', exact: true }).click();
   await expect
@@ -904,7 +930,7 @@ test('offers parent relationship names from a nested query From picker', async (
   await expect(preview.getByRole('listbox', { name: 'From' })).toContainText('Contacts — Contact');
 });
 
-test('anchors field editing to SELECT rather than an interrupted scalar field run', async ({ page }) => {
+test('places field editing at the next SELECT insertion point', async ({ page }) => {
   await mountBuilder(page, {
     query: {
       structured: {
@@ -930,11 +956,56 @@ test('anchors field editing to SELECT rather than an interrupted scalar field ru
 
   const preview = builder(page).getByTestId('query-preview');
   await expect(
-    preview.locator('.structured-query-select-header').first().locator(':scope > .structured-query-select-actions')
+    preview
+      .locator('.structured-query-select-header')
+      .first()
+      .locator('.structured-query-select-items > .structured-query-select-actions')
   ).toHaveCount(1);
   await expect(
     preview.locator('.structured-query-select-header').first().getByRole('button', { name: 'Add or remove fields' })
   ).toHaveCount(1);
+});
+
+test('places sort and WHERE append controls at their next insertion points', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Id', 'Record ID'), makeField('Name', 'Account Name')] },
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [{ field: 'Id', order: 'ASC' }],
+        where: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Acme'" }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await expect(
+    preview.locator('.structured-query-order-by-expressions > .structured-query-order-append-action')
+  ).toHaveCount(1);
+  await expect(preview.locator('.structured-query-clause-actions > [aria-label="Append sort field"]')).toHaveCount(0);
+  await expect(preview.locator('.structured-query-where-source > .structured-query-where-append-action')).toHaveCount(
+    1
+  );
+  await expect(
+    preview.locator('.structured-query-clause-actions > [aria-label="Add another WHERE condition"]')
+  ).toHaveCount(0);
+
+  await preview.getByRole('button', { name: 'Change sort field Id' }).click();
+  await expect(preview.locator('.structured-query-order-by-group > .structured-query-order-foreground')).toHaveCount(1);
+  await expect(preview.locator('.structured-query-order-controls .structured-query-order-foreground')).toHaveCount(0);
+  await preview.getByRole('combobox', { name: 'Sort field' }).press('Escape');
+
+  await preview.getByRole('button', { name: 'Edit WHERE field Name' }).click();
+  await expect(preview.locator('.structured-query-where-group > .structured-query-where-foreground')).toHaveCount(1);
+  await expect(preview.locator('.structured-query-where-leaf .structured-query-where-foreground')).toHaveCount(0);
+  await preview.getByRole('combobox', { name: 'Field', exact: true }).press('Escape');
 });
 
 test('disables inline Order By controls while fields are loading', async ({ page }) => {

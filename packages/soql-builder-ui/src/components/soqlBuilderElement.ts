@@ -149,6 +149,7 @@ export class SoqlBuilderElement extends LitElement {
     const parentSObject = workspace?.parentSObject ?? editableScope?.parentSObject;
     const editableFields = editableScope?.kind === 'fieldList' ? editableScope.fields : undefined;
     const hasScopeModel = state.query.scopeNavigation.scopes.length > 0;
+    const isEmptyQuery = state.query.originalSoqlStatement === '';
     return html`
       <main>
         ${state.errorMessage ? html`<p class="warning" role="alert">${state.errorMessage}</p>` : nothing}
@@ -178,7 +179,7 @@ export class SoqlBuilderElement extends LitElement {
                     </ol>
                     <vscode-button @click=${this.dismissNotifications}>${this.labels.editQueryAnyway}</vscode-button>
                   </section>`
-                : editableScope === undefined && workspace === undefined && hasScopeModel
+                : isEmptyQuery || (editableScope === undefined && workspace === undefined && hasScopeModel)
                   ? nothing
                   : html`<form
                       class="form"
@@ -350,6 +351,7 @@ export class SoqlBuilderElement extends LitElement {
         .fieldsByObject=${viewState.metadata.byObjectName}
         .objects=${viewState.metadata.objects}
         .isFieldsLoading=${viewState.isFieldsLoading}
+        .canStartEmptyQuery=${viewState.query.originalSoqlStatement === ''}
         .labels=${{
           cancel: this.labels.cancel,
           changeObjectConfirmation: this.labels.changeObjectConfirmation,

@@ -27,6 +27,7 @@ import {
   removeScopedWhere,
   replaceScopedFrom,
   replaceScopedFields,
+  replaceScopedOrderBy,
   replaceScopedWhere,
   removeScopedWhereCondition,
   upsertScopedWhereCondition,
@@ -501,6 +502,39 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain('SELECT AccountNumber, ( SELECT Subject');
     expect(query?.originalSoqlStatement).toContain('FROM Cases )');
     expect(query?.originalSoqlStatement).toContain('FROM Account');
+  });
+
+  it('retains child subqueries when adding ORDER BY to the root query workspace', () => {
+    const query = replaceScopedOrderBy(
+      'SELECT Id, (SELECT Subject FROM Cases) FROM Account',
+      [],
+      [{ field: 'Name', order: 'ASC' }]
+    );
+
+    expect(query?.originalSoqlStatement).toContain('( SELECT Subject');
+    expect(query?.originalSoqlStatement).toContain('FROM Cases )');
+    expect(query?.originalSoqlStatement).toContain('FROM Account');
+    expect(query?.originalSoqlStatement).toContain('ORDER BY Name ASC');
+  });
+
+  it('publishes a root ORDER BY update without removing selected subqueries', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
+    });
+
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'OrderByUpserted',
+        orderBy: { field: 'Name' },
+        scopeAddress: [],
+        scopeOrderBy: []
+      })
+    );
+
+    const statement = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(statement).toContain('( SELECT Subject');
+    expect(statement).toContain('FROM Cases )');
+    expect(statement).toContain('ORDER BY Name');
   });
 
   it('retains child subqueries when selecting all fields in a scoped workspace', async () => {
@@ -1252,6 +1286,22 @@ describe('VscodeSoqlBuilderService', () => {
     expect(state.query.limit).toEqual({ _tag: 'Valid', value: 10 });
     expect(state.query.allRows).toBe(true);
     expect(harness.messages.filter(message => message.type === MessageType.UI_SOQL_CHANGED)).toHaveLength(0);
+  });
+
+  it('starts an empty document by publishing the selected root object', async () => {
+    const harness = makeMessageHarness();
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        harness.emit({ type: MessageType.TEXT_SOQL_CHANGED, payload: '' });
+        yield* Effect.sleep(Duration.millis(10));
+        yield* service.dispatch({ _tag: 'ObjectSelected', objectName: 'Account', scopeAddress: [] });
+      })
+    );
+
+    const published = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(published?.replace(/\s+/gu, ' ').trim()).toBe('SELECT FROM Account');
+    expect(lastSavedState(harness.states).query.sObject).toBe('Account');
   });
 
   it('restores a legacy string limit as a valid numeric limit', async () => {

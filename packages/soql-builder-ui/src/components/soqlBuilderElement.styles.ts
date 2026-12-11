@@ -120,9 +120,18 @@ export const soqlBuilderElementStyles = css`
     display: flex;
     gap: 0.5ch;
     max-width: 100%;
+    position: relative;
   }
 
   soql-structured-query .structured-query-select-actions {
+    align-self: center;
+    display: inline-flex;
+    flex: 0 0 auto;
+    position: relative;
+  }
+
+  soql-structured-query .structured-query-order-append-action,
+  soql-structured-query .structured-query-where-append-action {
     align-self: center;
     display: inline-flex;
     flex: 0 0 auto;
@@ -147,6 +156,10 @@ export const soqlBuilderElementStyles = css`
     flex: 0 0 28rem;
     max-width: min(36rem, 100%);
     min-width: 18rem;
+  }
+
+  soql-structured-query .structured-query-empty-from-row soql-search-select {
+    flex: 0 1 28rem;
   }
 
   soql-structured-query .structured-query-foreground {
@@ -219,6 +232,7 @@ export const soqlBuilderElementStyles = css`
   soql-structured-query .structured-query-order-by-group {
     gap: 0.5ch;
     max-width: 100%;
+    position: relative;
   }
 
   soql-structured-query .structured-query-order-by-expressions {
