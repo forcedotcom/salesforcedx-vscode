@@ -204,6 +204,7 @@ export class SoqlStructuredQueryElement extends LitElement {
   @property({ attribute: false }) public accessor orderBy: SoqlBuilderState['query']['orderBy'] = [];
   @property({ attribute: false }) public accessor orderByLabels!: SoqlStructuredOrderByLabels;
   @property({ attribute: false }) public accessor query!: SoqlStructuredQuery;
+  @property({ type: Boolean }) public accessor canStartEmptyQuery = false;
 
   @state() private accessor addingOrderByAddress: SoqlScopeAddress | undefined;
   @state() private accessor addingSubqueryAddress: SoqlScopeAddress | undefined;
@@ -280,23 +281,26 @@ export class SoqlStructuredQueryElement extends LitElement {
                         ? html`<span class="structured-query-select-separator" aria-hidden="true">,</span>`
                         : ''}`
                 )}
-              </div>
-              <span class="structured-query-select-actions"
-                >${this.addressesEqual(query.address, this.editingFieldsAddress)
-                  ? html`<span class="structured-query-foreground structured-query-select-foreground"
-                      >${this.renderFieldsPicker(query)}</span
+                ${query.from !== undefined && !this.addressesEqual(query.address, this.editingFieldsAddress)
+                  ? html`<span class="structured-query-select-actions"
+                      ><vscode-button
+                        type="button"
+                        secondary
+                        aria-label="Add or remove fields"
+                        class="structured-query-action"
+                        data-tooltip="Add or remove fields"
+                        ?disabled=${this.isFieldsLoading}
+                        @click=${() => this.startEditingFields(query.address)}
+                        >${editIcon}</vscode-button
+                      ></span
                     >`
-                  : html`<vscode-button
-                      type="button"
-                      secondary
-                      aria-label="Add or remove fields"
-                      class="structured-query-action"
-                      data-tooltip="Add or remove fields"
-                      ?disabled=${this.isFieldsLoading}
-                      @click=${() => this.startEditingFields(query.address)}
-                      >${editIcon}</vscode-button
-                    >`}</span
-              >`}
+                  : ''}
+              </div>
+              ${this.addressesEqual(query.address, this.editingFieldsAddress)
+                ? html`<span class="structured-query-foreground structured-query-select-foreground"
+                    >${this.renderFieldsPicker(query)}</span
+                  >`
+                : ''}`}
       </div>
       ${isSelectCollapsed
         ? ''
@@ -334,7 +338,14 @@ export class SoqlStructuredQueryElement extends LitElement {
                 : ''}
             ${this.renderQueryActions(query)} ${this.renderSubqueryRemoval(query)}
           </div>`
-        : ''}
+        : query.address.length === 0 && this.canStartEmptyQuery
+          ? html`<div class="structured-query-clause-row structured-query-empty-from-row">
+              <span class="structured-query-line structured-query-from structured-query-clause-label">
+                <span class="structured-query-keyword">${this.labels.from}</span>
+              </span>
+              ${this.renderFromPicker(query)}
+            </div>`
+          : ''}
       ${query.where && this.isClauseCollapsed(query.address, 'where')
         ? this.renderCollapsedClause(query, 'where')
         : query.where
@@ -437,19 +448,24 @@ export class SoqlStructuredQueryElement extends LitElement {
           expression => this.renderOrderByExpression(query, expression)
         )}
         ${this.addressesEqual(query.address, this.addingOrderByAddress) ? this.renderOrderByDraft(query) : ''}
+        ${query.orderBy.length > 0
+          ? html`<span class="structured-query-order-append-action">
+              <vscode-button
+                type="button"
+                secondary
+                aria-label="Append sort field"
+                class="structured-query-action"
+                title="Add a sort field"
+                ?disabled=${this.isFieldsLoading}
+                @click=${() => this.startAddingOrderBy(query.address)}
+                >${addIcon}</vscode-button
+              >
+            </span>`
+          : ''}
       </div>
       ${query.orderBy.length > 0
         ? html`<span class="structured-query-clause-actions">
             <vscode-button
-              type="button"
-              secondary
-              aria-label="Append sort field"
-              class="structured-query-action"
-              title="Add a sort field"
-              ?disabled=${this.isFieldsLoading}
-              @click=${() => this.startAddingOrderBy(query.address)}
-              >${addIcon}</vscode-button
-            ><vscode-button
               type="button"
               secondary
               aria-label="Remove order by"
@@ -461,6 +477,7 @@ export class SoqlStructuredQueryElement extends LitElement {
             >
           </span>`
         : ''}
+      ${this.renderOrderByForeground(query)}
     </div>`;
   }
 
@@ -511,25 +528,29 @@ export class SoqlStructuredQueryElement extends LitElement {
       >
         ${closeIcon}
       </button>
-      ${this.editingOrderByField === expression.field
-        ? html`<span class="structured-query-foreground structured-query-order-foreground"
-            >${this.renderOrderByField(
-              expression.field,
-              field => {
-                this.editingOrderByField = undefined;
-                this.replaceOrderBy(query, expression.field, { ...expression, field });
-              },
-              this.stopEditingOrderByField,
-              this.fieldsFor(query)
-            )}</span
-          >`
-        : ''}
-      ${this.editingNullOrdering === expression.field
-        ? html`<span class="structured-query-foreground structured-query-order-foreground"
-            >${this.renderNullOrderingPicker(query, expression)}</span
-          >`
-        : ''}
     </span>`;
+  }
+
+  private renderOrderByForeground(query: SoqlStructuredQuery): TemplateResult | '' {
+    const editingField = query.orderBy.find(expression => expression.field === this.editingOrderByField);
+    if (editingField)
+      return html`<span class="structured-query-foreground structured-query-order-foreground"
+        >${this.renderOrderByField(
+          editingField.field,
+          field => {
+            this.editingOrderByField = undefined;
+            this.replaceOrderBy(query, editingField.field, { ...editingField, field });
+          },
+          this.stopEditingOrderByField,
+          this.fieldsFor(query)
+        )}</span
+      >`;
+    const editingNulls = query.orderBy.find(expression => expression.field === this.editingNullOrdering);
+    return editingNulls
+      ? html`<span class="structured-query-foreground structured-query-order-foreground"
+          >${this.renderNullOrderingPicker(query, editingNulls)}</span
+        >`
+      : '';
   }
 
   private renderFieldsPicker(query: SoqlStructuredQuery): TemplateResult {
@@ -583,6 +604,7 @@ export class SoqlStructuredQueryElement extends LitElement {
           : this.renderWhereExpression(query, where)}
       </div>
       ${where.kind === 'unsupported' ? '' : this.renderWhereActions(query, where)}
+      ${where.kind === 'unsupported' ? '' : this.renderWhereForeground(query)}
       ${where.kind === 'unsupported' || !this.isEditingWhereComposition(query.address)
         ? ''
         : html`<span class="structured-query-foreground structured-query-where-composition-foreground"
@@ -595,26 +617,12 @@ export class SoqlStructuredQueryElement extends LitElement {
     const hasPendingComposition = this.hasPendingWhereComposition(query, where);
     return html`<span class="structured-query-where-source" aria-disabled=${hasPendingComposition ? 'true' : 'false'}>
       ${this.renderWhereNode(query, where, [], hasPendingComposition)}
+      ${this.isAppendingWhereCondition(query.address) ? '' : this.renderWhereAppendAction(query, where)}
     </span>`;
   }
 
   private renderWhereActions(query: SoqlStructuredQuery, where: SoqlWhereNode): TemplateResult {
-    const hasPendingComposition = this.hasPendingWhereComposition(query, where);
     return html`<span class="structured-query-clause-actions">
-      ${this.isAppendingWhereCondition(query.address)
-        ? html`<span class="structured-query-foreground structured-query-where-foreground"
-            >${this.renderAppendedWhereDraft(query)}</span
-          >`
-        : html`<vscode-button
-            type="button"
-            secondary
-            aria-label="Add another WHERE condition"
-            class="structured-query-action"
-            data-tooltip="Add another WHERE condition"
-            ?disabled=${hasPendingComposition}
-            @click=${() => this.startAppendingWhereCondition(query, where)}
-            >${addIcon}</vscode-button
-          >`}
       <vscode-button
         type="button"
         secondary
@@ -633,6 +641,35 @@ export class SoqlStructuredQueryElement extends LitElement {
         >${closeIcon}</vscode-button
       >
     </span>`;
+  }
+
+  private renderWhereAppendAction(query: SoqlStructuredQuery, where: SoqlWhereNode): TemplateResult {
+    const hasPendingComposition = this.hasPendingWhereComposition(query, where);
+    return html`<span class="structured-query-where-append-action">
+      <vscode-button
+        type="button"
+        secondary
+        aria-label="Add another WHERE condition"
+        class="structured-query-action"
+        data-tooltip="Add another WHERE condition"
+        ?disabled=${hasPendingComposition}
+        @click=${() => this.startAppendingWhereCondition(query, where)}
+        >${addIcon}</vscode-button
+      >
+    </span>`;
+  }
+
+  private renderWhereForeground(query: SoqlStructuredQuery): TemplateResult | '' {
+    if (this.isAppendingWhereCondition(query.address))
+      return html`<span class="structured-query-foreground structured-query-where-foreground"
+        >${this.renderAppendedWhereDraft(query)}</span
+      >`;
+    const editing = this.editingWhereLeaf;
+    return editing && this.addressesEqual(editing.queryAddress, query.address)
+      ? html`<span class="structured-query-foreground structured-query-where-foreground"
+          >${this.renderWhereLeafEditor(query, editing)}</span
+        >`
+      : '';
   }
 
   private renderWhereNode(
@@ -761,7 +798,6 @@ export class SoqlStructuredQueryElement extends LitElement {
     path: WhereLeafPath,
     disabled = false
   ): TemplateResult {
-    const editing = this.isEditingWhereLeaf(query.address, path);
     return html`<span class="structured-query-where-leaf"
       ><button
         class="structured-query-where-token"
@@ -798,12 +834,8 @@ export class SoqlStructuredQueryElement extends LitElement {
         ?disabled=${disabled}
         @click=${() => this.removeWhereLeaf(query, path)}
       >
-        ${closeIcon}</button
-      >${editing
-        ? html`<span class="structured-query-foreground structured-query-where-foreground"
-            >${this.renderWhereLeafEditor(query, editing)}</span
-          >`
-        : ''}</span
+        ${closeIcon}
+      </button></span
     >`;
   }
 
@@ -1081,13 +1113,6 @@ export class SoqlStructuredQueryElement extends LitElement {
     return parameterizedRelativeDatePrefixes.find(prefix => value.toUpperCase().startsWith(prefix));
   }
 
-  private isEditingWhereLeaf(queryAddress: SoqlScopeAddress, path: WhereLeafPath): WhereLeafDraft | undefined {
-    const draft = this.editingWhereLeaf;
-    return draft && this.addressesEqual(draft.queryAddress, queryAddress) && this.wherePathsEqual(draft.path, path)
-      ? draft
-      : undefined;
-  }
-
   private readonly startEditingWhereLeaf = (
     query: SoqlStructuredQuery,
     condition: SoqlWhereLeaf,
@@ -1265,9 +1290,6 @@ export class SoqlStructuredQueryElement extends LitElement {
       .map(child => this.queryAtAddress(child, address))
       .find((child): child is SoqlStructuredQuery => child !== undefined);
   }
-
-  private readonly wherePathsEqual = (left: WhereLeafPath, right: WhereLeafPath): boolean =>
-    left.length === right.length && left.every((segment, index) => segment === right[index]);
 
   private renderQueryActions(query: SoqlStructuredQuery): TemplateResult | undefined {
     const relationships = this.childRelationshipsFor(query.from);
@@ -1739,7 +1761,8 @@ export class SoqlStructuredQueryElement extends LitElement {
       new SoqlBuilderActionEvent({
         _tag: 'OrderByUpserted',
         orderBy: { field },
-        ...(query.address.length > 0 ? { scopeAddress: query.address, scopeOrderBy: query.orderBy } : {})
+        scopeAddress: query.address,
+        scopeOrderBy: query.orderBy
       })
     );
   };
@@ -1754,7 +1777,8 @@ export class SoqlStructuredQueryElement extends LitElement {
         _tag: 'OrderByReplaced',
         previousFieldName,
         orderBy,
-        ...(query.address.length > 0 ? { scopeAddress: query.address, scopeOrderBy: query.orderBy } : {})
+        scopeAddress: query.address,
+        scopeOrderBy: query.orderBy
       })
     );
   };
@@ -1766,7 +1790,8 @@ export class SoqlStructuredQueryElement extends LitElement {
       new SoqlBuilderActionEvent({
         _tag: 'OrderByRemoved',
         fieldName,
-        ...(query.address.length > 0 ? { scopeAddress: query.address, scopeOrderBy: query.orderBy } : {})
+        scopeAddress: query.address,
+        scopeOrderBy: query.orderBy
       })
     );
   };
@@ -1777,7 +1802,7 @@ export class SoqlStructuredQueryElement extends LitElement {
     this.dispatchEvent(
       new SoqlBuilderActionEvent({
         _tag: 'OrderByCleared',
-        ...(query.address.length > 0 ? { scopeAddress: query.address } : {})
+        scopeAddress: query.address
       })
     );
   };
