@@ -92,7 +92,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   );
   if (mode === 'off' || (workspace.workspaceFolders?.length ?? 0) === 0) return;
   // Build-time platform literal, not runtime environment configuration (including in the callbacks below).
-  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  // @effect-diagnostics-next-line processEnvInEffect:off
   if (process.env.ESBUILD_PLATFORM === 'web' && !globalThis.crossOriginIsolated) {
     yield* channel.appendToChannel(
       'Full Aura JavaScript project diagnostics require a cross-origin-isolated web host. Hover and navigation remain available through the built-in TypeScript partial-semantic server.'
@@ -101,7 +101,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   const projectWide =
     workspace.getConfiguration().get<boolean>('js/ts.tsserver.web.projectWideIntellisense.enabled') ??
     workspace.getConfiguration().get<boolean>('typescript.tsserver.web.projectWideIntellisense.enabled');
-  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  // @effect-diagnostics-next-line processEnvInEffect:off
   if (process.env.ESBUILD_PLATFORM === 'web' && globalThis.crossOriginIsolated && projectWide === false) {
     yield* channel.appendToChannel(
       'Full Aura JavaScript project diagnostics require web project-wide IntelliSense. Hover and navigation remain available through the built-in TypeScript partial-semantic server.'
@@ -119,15 +119,16 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     ),
     subscription => Effect.sync(() => subscription.dispose())
   ).pipe(Scope.provide(scope));
-  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  // @effect-diagnostics-next-line processEnvInEffect:off
   const { projects, refresh: refreshProjects } = yield* createAuraProjectRefresh(
     URI.from(context.extensionUri),
+    // @effect-diagnostics-next-line processEnvInEffect:off
     process.env.ESBUILD_PLATFORM === 'web'
   ).pipe(Scope.provide(scope));
   const projectSetup = yield* SubscriptionRef.get(projects);
   yield* Deferred.succeed(refreshReady, refreshProjects);
   yield* Effect.addFinalizer(() =>
-    // @effect-diagnostics-next-line effect/processEnv:off
+    // @effect-diagnostics-next-line processEnv:off
     configureAuraPlugin([], process.env.ESBUILD_PLATFORM === 'web').pipe(
       Effect.tapError(error => channel.appendToChannel(`Aura TypeScript plugin cleanup failed: ${String(error)}`)),
       Effect.ignore

@@ -6,15 +6,21 @@
  */
 
 import { buildAllServicesLayer as buildSharedServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
+import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import type { ExtensionContext } from 'vscode';
 import { SOQL_CONFIGURATION_NAME } from '../constants';
 
-export const buildAllServicesLayer = (context: ExtensionContext) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+export const buildAllServicesLayer: (
+  context: ExtensionContext
+) => Layer.Layer<
+  Layer.Success<ReturnType<typeof buildSharedServicesLayer>> | NotificationModeService,
+  Layer.Error<ReturnType<typeof buildSharedServicesLayer>>
+> = context =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildSharedServicesLayer(context, 'SOQL'),
         api.v2.services.NotificationModeServiceLayer(
@@ -23,7 +29,8 @@ export const buildAllServicesLayer = (context: ExtensionContext) =>
           'Salesforce: SOQL Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 let AllServicesLayer: ReturnType<typeof buildAllServicesLayer>;
@@ -42,7 +49,7 @@ type SoqlRuntime = ManagedRuntime.ManagedRuntime<
   Layer.Error<ReturnType<typeof buildAllServicesLayer>>
 >;
 let _soqlRuntime: SoqlRuntime | undefined;
-export const getSoqlRuntime = () => (_soqlRuntime ??= ManagedRuntime.make(AllServicesLayer));
+export const getSoqlRuntime = (): SoqlRuntime => (_soqlRuntime ??= ManagedRuntime.make(AllServicesLayer));
 
 export const disposeSoqlRuntime = async (): Promise<void> => {
   if (_soqlRuntime) {

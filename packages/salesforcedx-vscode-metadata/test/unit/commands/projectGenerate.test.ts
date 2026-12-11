@@ -5,9 +5,13 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ProjectTemplate } from '@salesforce/templates';
+import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { PROJECT_TEMPLATES, type ProjectTemplate } from '@salesforce/templates';
+import { FsService, HashableUri, PromptService, TemplateService } from '@salesforce/vscode-services/v2';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as vscode from 'vscode';
-import { buildTemplateItems } from '../../../src/commands/projectGenerate';
+import { buildTemplateItems, sfProjectGenerateCommand } from '../../../src/commands/projectGenerate';
 
 const separatorLabels = (items: vscode.QuickPickItem[]) =>
   items.filter(item => item.kind === vscode.QuickPickItemKind.Separator).map(item => item.label);
@@ -16,17 +20,21 @@ const templatesOf = (items: vscode.QuickPickItem[]) =>
   items.flatMap(item => ('projectTemplate' in item ? [item.projectTemplate] : []));
 
 describe('projectGenerate buildTemplateItems', () => {
-  it('groups known templates under their separators and drops excluded templates', () => {
-    const items = buildTemplateItems([
-      'standard',
-      'vueexternalapp',
-      'reactexternalapp',
-      'vueinternalapp',
-      'nativemobile',
-      'empty'
-    ]);
+  it('groups the SDK templates in package order without Native Mobile or Compute', () => {
+    const items = buildTemplateItems(PROJECT_TEMPLATES);
 
-    expect(templatesOf(items)).toEqual(['standard', 'empty', 'vueinternalapp', 'vueexternalapp', 'reactexternalapp']);
+    expect(templatesOf(items)).toEqual([
+      'standard',
+      'empty',
+      'analytics',
+      'agent',
+      'reactinternalapp',
+      'angularinternalapp',
+      'vueinternalapp',
+      'reactexternalapp',
+      'angularexternalapp',
+      'vueexternalapp'
+    ]);
     expect(separatorLabels(items)).toEqual(['Internal Apps', 'External Apps']);
   });
 
@@ -51,4 +59,24 @@ describe('projectGenerate buildTemplateItems', () => {
   it('omits separators for empty groups', () => {
     expect(separatorLabels(buildTemplateItems(['standard', 'empty']))).toEqual([]);
   });
+});
+
+it('rejects Compute passed directly to the command before requesting Services', async () => {
+  await expect(
+    sfProjectGenerateCommand({ projectTemplate: 'compute' }).pipe(
+      Effect.provideService(ExtensionProviderService, { getServicesApi: Effect.die('Services were requested') }),
+      Effect.provide([
+        Layer.mock(FsService, { HashableUri }),
+        Layer.mock(PromptService, {
+          withProgress: vi.fn(),
+          withProgressReporting: vi.fn(),
+          withCancellableProgress: vi.fn(),
+          withCancellableProgressReporting: vi.fn()
+        }),
+        Layer.mock(TemplateService, {})
+      ]),
+      Effect.flip,
+      Effect.runPromise
+    )
+  ).resolves.toMatchObject({ _tag: 'SchemaError' });
 });

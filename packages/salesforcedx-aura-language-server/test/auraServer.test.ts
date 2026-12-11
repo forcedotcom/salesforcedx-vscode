@@ -11,6 +11,7 @@ import * as Option from 'effect/Option';
 import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { PassThrough } from 'node:stream';
 import {
   createConnection,

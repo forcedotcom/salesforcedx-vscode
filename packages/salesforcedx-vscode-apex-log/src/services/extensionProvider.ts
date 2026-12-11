@@ -6,7 +6,9 @@
  */
 
 import { buildAllServicesLayer as buildBaseServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
+import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as Ref from 'effect/Ref';
@@ -25,12 +27,20 @@ const apexLogServicesLayer = Layer.mergeAll(
   TraceFlagsContentProviderService.layer,
   Layer.sync(CurrentTraceFlags, getOrCreateTraceFlagRefreshSubscriptionRef),
   Layer.sync(LogCollectorStateRef, getOrCreateLogCollectorStateRef),
-  Layer.effect(KnownLogIdsRef, Ref.make(HashSet.empty<string>()))
+  pipe(HashSet.empty<string>(), Ref.make, value => Layer.effect(KnownLogIdsRef, value))
 );
 
-export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+export const buildAllServicesLayer: (
+  context: ExtensionContext,
+  fallbackDisplayName: string
+) => Layer.Layer<
+  | Layer.Success<ReturnType<typeof buildBaseServicesLayer>>
+  | NotificationModeService
+  | Layer.Success<typeof apexLogServicesLayer>,
+  Layer.Error<ReturnType<typeof buildBaseServicesLayer>>
+> = (context, fallbackDisplayName) =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildBaseServicesLayer(context, fallbackDisplayName),
         apexLogServicesLayer,
@@ -40,5 +50,6 @@ export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplay
           'Salesforce: Apex Log Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );

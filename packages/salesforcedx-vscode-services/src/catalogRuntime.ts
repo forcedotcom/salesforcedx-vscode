@@ -72,7 +72,7 @@ export const createCatalogRuntime = async <R, E = never>(
       const minimumLogLevel = getLogLevel();
       return {
         // Build-time constant; esbuild removes the other platform's SDK/exporters.
-        // @effect-diagnostics-next-line effect/processEnv:off
+        // @effect-diagnostics-next-line processEnv:off
         ...(process.env.ESBUILD_PLATFORM === 'web'
           ? owner.runtime.runSync(webSdkConfigurationFor(config))
           : owner.runtime.runSync(nodeSdkConfigurationFor(config)).config),

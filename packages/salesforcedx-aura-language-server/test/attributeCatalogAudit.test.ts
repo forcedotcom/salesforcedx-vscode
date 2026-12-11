@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createHash } from 'node:crypto';
 import * as Array from 'effect/Array';
 import { isUndefined } from 'effect/Predicate';

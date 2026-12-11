@@ -6,11 +6,15 @@
  */
 
 import type { SfProject } from '@salesforce/core/project';
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import { AURA_TYPE, LWC_TYPE } from '@salesforce/salesforcedx-lightning-lsp-common';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
+import type * as DeclarationeffectCause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
+import type * as DeclarationeffectSchema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -128,10 +132,36 @@ const determineComponentTemplate = Effect.fn('determineComponentTemplate')(funct
 /** Create LWC via TemplateService from services extension.
  * outputDir: when invoked from explorer context (right-click lwc folder), VS Code passes the folder URI
  * options.internal: passed to the template library.  Used for LWC on Salesforce Core, not for customer use  */
-export const createLwcCommand = Effect.fn('createLwcCommand')(function* (
-  outputDirParam?: URI,
-  options?: { internal?: boolean }
-) {
+export const createLwcCommand: (
+  outputDirParam?: URI | undefined,
+  options?:
+    | {
+        internal?: boolean;
+      }
+    | undefined
+) => Effect.Effect<
+  void,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | DeclarationeffectSchema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | Declarationsalesforcevscodeservicesv2.TemplatesRootPathNotAvailableError
+  | Declarationsalesforcevscodeservicesv2.TemplatesManifestLoadError
+  | DeclarationeffectCause.UnknownError
+  | Declarationsalesforcevscodeservicesv2.NoWorkspaceOpenError
+  | Declarationsalesforcevscodeservicesv2.FailedToResolveSfProjectError
+  | Declarationsalesforcevscodeservicesv2.GetRegistryAccessError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConfigAggregatorError
+  | Declarationsalesforcevscodeservicesv2.FailedToBuildComponentSetError
+  | Declarationsalesforcevscodeservicesv2.FsServiceError,
+  | Declarationsalesforcevscodeservicesv2.ComponentSetService
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+  | Declarationsalesforcevscodeservicesv2.TemplateService
+  | Declarationsalesforcevscodeservicesv2.WorkspaceService
+  | ExtensionProviderService
+> = Effect.fn('createLwcCommand')(function* (outputDirParam?: URI, options?: { internal?: boolean }) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const promptService = yield* api.v2.services.PromptService;
   const workspaceInfo = yield* api.v2.services.WorkspaceService.use(service => service.getWorkspaceInfoOrThrow());

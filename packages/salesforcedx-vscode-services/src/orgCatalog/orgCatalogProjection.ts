@@ -71,41 +71,44 @@ export const mergeInventory = Effect.fn('mergeInventory')(function* ({
       )
     )
   ).pipe(Effect.map(HashMap.fromIterable));
-  return yield* Effect.forEach(HashMap.toEntries(workspaceUris), ([fullName, workspaceUri]) => {
-    const reference = { xmlName, fullName };
-    const key = componentIdentity(reference, workspaceNamespace);
-    const existing = Option.getOrUndefined(HashMap.get(orgInventory, key));
-    return (existing ? Effect.succeed(existing.documentUri) : componentDocumentUri(fullName)).pipe(
-      Effect.zipWith(
-        DateTime.now,
-        (uri, now) =>
-          [
-            key,
-            {
-              orgId,
-              observedAt: existing?.observedAt ?? DateTime.formatIso(now),
-              provenance: existing ? ('metadata-api+workspace' as const) : ('workspace' as const),
-              reference:
-                existing && Schema.is(OrgMetadataComponentReference)(existing.reference)
-                  ? existing.reference
-                  : reference,
-              documentUri: uri,
-              name: existing?.name ?? fullName.split('/').at(-1) ?? fullName,
-              kind: 'component' as const,
-              namespacePrefix: existing?.namespacePrefix ?? workspaceNamespace ?? undefined,
-              manageableState: existing?.manageableState,
-              fileName: existing?.fileName,
-              lastModifiedByName: existing?.lastModifiedByName,
-              lastModifiedDate: existing?.lastModifiedDate,
-              remoteLastModifiedDate: existing?.remoteLastModifiedDate,
-              inOrg: existing?.inOrg ?? false,
-              inWorkspace: true,
-              workspaceUri
-            } satisfies OrgMetadataCatalogEntry
-          ] as const
-      )
-    );
-  }).pipe(
+  return yield* pipe(
+    workspaceUris,
+    HashMap.toEntries,
+    Effect.forEach(([fullName, workspaceUri]) => {
+      const reference = { xmlName, fullName };
+      const key = componentIdentity(reference, workspaceNamespace);
+      const existing = pipe(orgInventory, HashMap.get(key), Option.getOrUndefined);
+      return (existing ? Effect.succeed(existing.documentUri) : componentDocumentUri(fullName)).pipe(
+        Effect.zipWith(
+          DateTime.now,
+          (uri, now) =>
+            [
+              key,
+              {
+                orgId,
+                observedAt: existing?.observedAt ?? DateTime.formatIso(now),
+                provenance: existing ? ('metadata-api+workspace' as const) : ('workspace' as const),
+                reference:
+                  existing && Schema.is(OrgMetadataComponentReference)(existing.reference)
+                    ? existing.reference
+                    : reference,
+                documentUri: uri,
+                name: existing?.name ?? fullName.split('/').at(-1) ?? fullName,
+                kind: 'component' as const,
+                namespacePrefix: existing?.namespacePrefix ?? workspaceNamespace ?? undefined,
+                manageableState: existing?.manageableState,
+                fileName: existing?.fileName,
+                lastModifiedByName: existing?.lastModifiedByName,
+                lastModifiedDate: existing?.lastModifiedDate,
+                remoteLastModifiedDate: existing?.remoteLastModifiedDate,
+                inOrg: existing?.inOrg ?? false,
+                inWorkspace: true,
+                workspaceUri
+              } satisfies OrgMetadataCatalogEntry
+            ] as const
+        )
+      );
+    }),
     Effect.map(HashMap.fromIterable),
     Effect.map(workspaceInventory => HashMap.union(orgInventory, workspaceInventory))
   );
@@ -139,7 +142,7 @@ export const projectChildren = Effect.fn('projectChildren')(function* (
         Effect.gen(function* () {
           const fullName = `${prefix}${name}`;
           const component = findInventoryComponent(inventory.components, { xmlName, fullName });
-          const folder = Option.getOrUndefined(HashMap.get(inventory.folders, fullName));
+          const folder = pipe(inventory.folders, HashMap.get(fullName), Option.getOrUndefined);
           if (!folder && !inventoryFullNames.some(candidate => candidate.startsWith(`${fullName}/`)) && component)
             return { ...component, name };
           const descendants = HashMap.toValues(inventory.components).filter(

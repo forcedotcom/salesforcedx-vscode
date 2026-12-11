@@ -5,8 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import type * as DeclarationeffectSchema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -53,7 +56,25 @@ const promptForTemplate = Effect.fn('promptForVisualforceComponentTemplate')(fun
   );
 });
 
-export const createVisualforceComponentCommand = Effect.fn('createVisualforceComponentCommand')(function* (arg?: URI) {
+export const createVisualforceComponentCommand: (
+  arg?: URI | undefined
+) => Effect.Effect<
+  undefined,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | DeclarationeffectSchema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | Declarationsalesforcevscodeservicesv2.TemplateReadError
+  | Declarationsalesforcevscodeservicesv2.ProjectError
+  | Declarationsalesforcevscodeservicesv2.FsServiceError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+  | Declarationsalesforcevscodeservicesv2.TemplateService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.WorkspaceService
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+> = Effect.fn('createVisualforceComponentCommand')(function* (arg?: URI) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const promptService = yield* api.v2.services.PromptService;
   const project = yield* api.v2.services.ProjectService.use(service => service.getSfProject());

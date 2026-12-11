@@ -39,6 +39,7 @@
   "devDependencies": {
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "@salesforce/salesforcedx-visualforce-language-server": "workspace:*",
+    "@salesforce/vscode-services": "workspace:*",
     "salesforcedx-vscode-services": "workspace:*"
   },
   "extensionDependencies": [

@@ -131,19 +131,19 @@ const pollTestRun = (
     Stream.flatMap(
       (event): Stream.Stream<AsyncTestRunEvent, ApexOperationError | ApexResponseDecodeError> =>
         isTestRunFinished(event.status)
-          ? Stream.fromEffect(
-              Ref.set(pending, false).pipe(
-                Effect.as(
-                  AsyncTestResultSchema.make({
-                    testRunId,
-                    result: {
-                      status: event.status,
-                      classesCompleted: event.classesCompleted,
-                      classesEnqueued: event.classesEnqueued
-                    }
-                  })
-                )
-              )
+          ? pending.pipe(
+              Ref.set(false),
+              Effect.as(
+                AsyncTestResultSchema.make({
+                  testRunId,
+                  result: {
+                    status: event.status,
+                    classesCompleted: event.classesCompleted,
+                    classesEnqueued: event.classesEnqueued
+                  }
+                })
+              ),
+              Stream.fromEffect
             )
           : Stream.succeed(event)
     ),

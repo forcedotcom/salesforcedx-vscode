@@ -133,12 +133,18 @@ describe('effect version consistency', () => {
     const visit = (file: string, ownerEffectFile: string): void => {
       const manifestFile = fs.realpathSync(file);
       const relativeFile = path.relative(REPO_ROOT, manifestFile).split(path.sep).join('/');
+      const pkg = readManifest(manifestFile);
+      // Templates uses its own Effect runtime for GitHub downloads. Its public API returns plain values and Promises.
+      const templatesEffect = pkg.name === '@salesforce/templates' ? resolvedEffect(relativeFile) : undefined;
       const expectedEffectFile =
-        packageEffectVersions[relativeFile]?.effect === undefined ? ownerEffectFile : resolvedEffect(relativeFile).file;
+        templatesEffect?.file ??
+        (packageEffectVersions[relativeFile]?.effect === undefined
+          ? ownerEffectFile
+          : resolvedEffect(relativeFile).file);
       const key = `${manifestFile}\0${expectedEffectFile}`;
       if (visited.has(key)) return;
       visited.add(key);
-      const pkg = readManifest(manifestFile);
+      if (templatesEffect) expect(templatesEffect.version, relativeFile).toBe('4.2.0');
       if (pkg.name === 'effect') {
         if (manifestFile !== expectedEffectFile) {
           violations.add(

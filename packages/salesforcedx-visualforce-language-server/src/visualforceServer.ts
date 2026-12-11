@@ -53,6 +53,8 @@ const TagCloseRequest = {
 // Create a connection for the server. Web runs in a web worker (BrowserMessageReader/Writer over globalThis);
 // node uses the default IPC/stdio transport. Branch is build-time via esbuild `define ESBUILD_PLATFORM`.
 const connection: Connection =
+  // esbuild replaces this literal to select the transport at build time.
+  // @effect-diagnostics-next-line processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? createBrowserConnection(new BrowserMessageReader(globalThis), new BrowserMessageWriter(globalThis))
     : createNodeConnection();
@@ -210,6 +212,8 @@ const cleanPendingValidation = (textDocument: TextDocument): void => {
 
 const triggerValidation = (textDocument: TextDocument): void => {
   cleanPendingValidation(textDocument);
+  // The LSP callback owns a host timer canceled by cleanPendingValidation.
+  // @effect-diagnostics-next-line globalTimers:off
   pendingValidationRequests[textDocument.uri] = setTimeout(() => {
     delete pendingValidationRequests[textDocument.uri];
 

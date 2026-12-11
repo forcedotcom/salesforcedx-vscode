@@ -124,7 +124,11 @@ export const createAuraPluginConfiguration = Effect.fn('aura:createPluginConfigu
         root => uri.scheme === root.scheme && uri.authority === root.authority && uri.path.startsWith(`${root.path}/`)
       );
   const notify = () => {
-    runSync(Ref.update(generation, value => value + 1).pipe(Effect.andThen(PubSub.publish(updates, undefined))));
+    generation.pipe(
+      Ref.update(value => value + 1),
+      Effect.andThen(PubSub.publish(updates, undefined)),
+      runSync
+    );
   };
   const helperUris = () =>
     Arr.dedupe(

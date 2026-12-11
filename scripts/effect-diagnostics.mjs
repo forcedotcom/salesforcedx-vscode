@@ -3,9 +3,10 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import ts from 'typescript';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'node:module';
 
 // Effect LS diagnostics ratchet.
-// Runs @effect/language-service `diagnostics` on one package directory (argv),
+// Runs @effect/tsgo `diagnostics` on one package directory (argv),
 // then fails ONLY on findings whose rule name is listed in config/effect-diagnostics.json
 // `enforcedRules` (any severity). Everything else is reported informationally.
 // Decoupled from the CLI exit code (which counts errors) so per-rule gating is uniform.
@@ -15,7 +16,9 @@ import { fileURLToPath } from 'url';
 // `out/*.d.ts`, spawning phantom findings — the wireit `dependencies: ["compile"]` guarantees it.
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = path.join(repoRoot, 'node_modules', '@effect', 'language-service', 'cli.js');
+const require = createRequire(import.meta.url);
+const cliPackage = require.resolve('@effect/tsgo/package.json');
+const cli = path.resolve(path.dirname(cliPackage), require(cliPackage).bin['effect-tsgo']);
 const configPath = path.join(repoRoot, 'config', 'effect-diagnostics.json');
 
 const packageDirArg = process.argv[2];

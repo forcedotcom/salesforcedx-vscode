@@ -15,8 +15,11 @@ import { WorkspaceContextService } from '../context/workspaceContextService';
  */
 export let AllServicesLayer: ReturnType<typeof buildCoreServicesLayer>;
 
-export const buildCoreServicesLayer = (layer: ReturnType<typeof buildAllServicesLayer>) =>
-  WorkspaceContextService.layer.pipe(Layer.provideMerge(layer));
+export const buildCoreServicesLayer: (
+  layer: ReturnType<typeof buildAllServicesLayer>
+) => Layer.Layer<Layer.Success<typeof layer> | WorkspaceContextService, Layer.Error<typeof layer>> = (
+  layer: ReturnType<typeof buildAllServicesLayer>
+) => WorkspaceContextService.layer.pipe(Layer.provideMerge(layer));
 
 export const setAllServicesLayer = (layer: ReturnType<typeof buildCoreServicesLayer>) => {
   AllServicesLayer = layer;

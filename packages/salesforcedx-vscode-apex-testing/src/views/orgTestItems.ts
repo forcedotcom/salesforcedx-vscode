@@ -7,6 +7,7 @@
 
 import type { ResolvedPackageInfo, ToolingTestClass } from '../testDiscovery/schemas';
 import * as Array from 'effect/Array';
+import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
 import * as vscode from 'vscode';
@@ -138,7 +139,11 @@ const resolvePackageInfoForClassId = (
   id: Option.Option<string>,
   classIdToPackage: Map<string, ResolvedPackageInfo>
 ): ResolvedPackageInfo | undefined =>
-  Option.getOrUndefined(Option.flatMap(id, classId => Option.fromNullishOr(classIdToPackage.get(classId))));
+  pipe(
+    id,
+    Option.flatMap(classId => Option.fromNullishOr(classIdToPackage.get(classId))),
+    Option.getOrUndefined
+  );
 
 /**
  * Returns the display label and stable ID for a package node in the Test Explorer.

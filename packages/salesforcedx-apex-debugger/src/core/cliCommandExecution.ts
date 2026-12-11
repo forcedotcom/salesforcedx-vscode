@@ -12,7 +12,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import { type ChildProcess } from 'node:child_process';
 import { fromEvent, interval, type Observable, type Subscription } from 'rxjs';
-import * as treeKill from 'tree-kill';
+import treeKill from 'tree-kill';
 
 type TreeKillFunction = (processId: number, signal: string, callback: (error?: Error) => void) => void;
 

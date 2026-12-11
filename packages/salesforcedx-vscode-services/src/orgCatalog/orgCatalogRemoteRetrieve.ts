@@ -23,6 +23,7 @@ import { pathSuffixWithin } from '@salesforce/vscode-services/v2/uriComparison';
 import * as Arr from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -195,9 +196,10 @@ const makeOrgCatalogRemoteRetrieve = Effect.gen(function* () {
                       },
                       { concurrency: 10 }
                     );
-                    const copiedPrimaryUri = yield* Option.match(
-                      HashMap.get(HashMap.fromIterable(copiedUris), primaryUri),
-                      {
+                    const copiedPrimaryUri = yield* pipe(
+                      HashMap.fromIterable(copiedUris),
+                      HashMap.get(primaryUri),
+                      Option.match({
                         onNone: () =>
                           new OrgMetadataCatalogError({
                             cause: new Error(`Failed to stage ${reference.xmlName} '${reference.fullName}'`),
@@ -205,7 +207,7 @@ const makeOrgCatalogRemoteRetrieve = Effect.gen(function* () {
                             reference
                           }),
                         onSome: Effect.succeed
-                      }
+                      })
                     );
                     const artifact = yield* shadowStore.publish({
                       orgId,

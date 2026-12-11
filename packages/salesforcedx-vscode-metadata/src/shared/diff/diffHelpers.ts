@@ -9,6 +9,7 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { ComponentSet, SourceComponent } from '@salesforce/source-deploy-retrieve';
 import type { HashableUri, NonEmptyComponentSet } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashSet from 'effect/HashSet';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isString } from 'effect/Predicate';
@@ -126,12 +127,13 @@ export const matchUrisToComponents = Effect.fn('matchUrisToComponents')(function
         ),
         Stream.filter(({ localUri }) => !localUriFilter || HashSet.has(localUriFilter, localUri)),
         Stream.filterMap(({ localUri }) =>
-          Result.fromOption(
-            Option.map(Option.fromNullishOr(byBasename.get(Utils.basename(localUri.uri))), remotePath => ({
+          pipe(
+            Option.fromNullishOr(byBasename.get(Utils.basename(localUri.uri))),
+            Option.map(remotePath => ({
               localUri,
               remotePath
             })),
-            () => undefined
+            Result.fromOption(() => undefined)
           )
         ),
         Stream.mapEffect(({ localUri, remotePath }) =>

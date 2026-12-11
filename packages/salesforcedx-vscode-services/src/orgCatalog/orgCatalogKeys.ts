@@ -14,6 +14,7 @@ import {
   type MetadataComponentArtifactIdentity,
   OrgMetadataComponentReference
 } from '@salesforce/vscode-services/v2';
+import { pipe } from 'effect/Function';
 
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
@@ -45,7 +46,7 @@ export const findInventoryComponent = (
   namespace?: ArtifactNamespace
 ): OrgMetadataCatalogInternalEntry | undefined => {
   if (namespace !== undefined)
-    return Option.getOrUndefined(HashMap.get(components, componentIdentity(reference, namespace)));
+    return pipe(components, HashMap.get(componentIdentity(reference, namespace)), Option.getOrUndefined);
   const globalMatch = HashMap.get(components, componentIdentity(reference));
   if (Option.isSome(globalMatch)) return globalMatch.value;
   return [...HashMap.values(components)].find(

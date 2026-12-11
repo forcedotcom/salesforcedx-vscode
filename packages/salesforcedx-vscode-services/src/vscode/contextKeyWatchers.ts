@@ -61,14 +61,15 @@ const isEsrDecomposed = Effect.fn('isEsrDecomposed')(function* () {
  */
 export const watchEsrDecomposedContext = Effect.fn('watchEsrDecomposedContext')(function* () {
   const fileChangePubSub = yield* FileChangePubSub;
-  yield* Stream.merge(
-    Stream.fromEffect(isEsrDecomposed()),
-    Stream.fromPubSub(fileChangePubSub).pipe(
-      Stream.filter(event => event.uri.path.endsWith(`/${SFDX_PROJECT_FILE}`)),
-      Stream.debounce(Duration.millis(50)),
-      Stream.mapEffect(() => isEsrDecomposed())
-    )
-  ).pipe(
+  yield* isEsrDecomposed().pipe(
+    Stream.fromEffect,
+    Stream.merge(
+      Stream.fromPubSub(fileChangePubSub).pipe(
+        Stream.filter(event => event.uri.path.endsWith(`/${SFDX_PROJECT_FILE}`)),
+        Stream.debounce(Duration.millis(50)),
+        Stream.mapEffect(() => isEsrDecomposed())
+      )
+    ),
     Stream.changes,
     Stream.runForEach(value => setContext('sf:is_esr_decomposed', value))
   );

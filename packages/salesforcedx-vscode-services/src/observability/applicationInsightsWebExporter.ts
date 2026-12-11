@@ -67,7 +67,7 @@ export class ApplicationInsightsWebExporter implements SpanExporter {
         Stream.filter(isSpanValidForProductionTelemetry),
         Stream.mapEffect(span => exportSpan(span, () => this.getReporter()), {
           // Esbuild embeds this development-only telemetry switch.
-          // @effect-diagnostics-next-line effect/processEnv:off
+          // @effect-diagnostics-next-line processEnv:off
           concurrency: process.env.ESBUILD_WEB_LOCAL === '1' ? 'unbounded' : 1
         }),
         Stream.runDrain,
@@ -141,7 +141,7 @@ class AppInsightsWebFileExportError extends Schema.TaggedError<AppInsightsWebFil
 
 // Use the browser fetch implementation with an absolute URL; Effect HttpClient fails from blob workers.
 const postLocalAppInsightsFile = (payload: typeof AppInsightsWebFilePayload.Type) =>
-  // @effect-diagnostics-next-line effect/globalFetch:off
+  // @effect-diagnostics-next-line globalFetch:off
   globalThis.fetch(APP_INSIGHTS_WEB_FILE_SERVER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

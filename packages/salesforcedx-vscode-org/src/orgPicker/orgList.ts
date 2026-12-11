@@ -10,6 +10,7 @@ import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import * as Stream from 'effect/Stream';
@@ -86,7 +87,12 @@ const byTypeAndMarkers = (): Order.Order<OrgAuthorizationSummary> =>
 
 const byAliasFirst: Order.Order<OrgAuthorizationSummary> = Order.mapInput(
   Order.flip(Order.Boolean),
-  (o: OrgAuthorizationSummary) => Option.getOrElse(Option.map(Arr.head(o.aliases ?? []), Boolean), () => false)
+  (o: OrgAuthorizationSummary) =>
+    pipe(
+      Arr.head(o.aliases ?? []),
+      Option.map(Boolean),
+      Option.getOrElse(() => false)
+    )
 );
 
 const byAliasOrUsername: Order.Order<OrgAuthorizationSummary> = Order.mapInput(
@@ -240,21 +246,21 @@ export const createOrgPicker = Effect.fn('OrgPicker.createOrgPicker')(function* 
   const targetOrgRef = yield* api.v2.services.TargetOrgRef;
   const extensionScope = yield* getExtensionScope();
 
-  yield* Effect.forkIn(
-    SubscriptionRef.changes(targetOrgRef).pipe(
-      Stream.tap(orgInfo => Effect.log('Org Extension:orgChange', orgInfo)),
-      Stream.tap(orgInfo =>
-        Effect.sync(() => (orgInfo.username ? orgOpenStatusBarItem.show() : orgOpenStatusBarItem.hide()))
-      ),
-      Stream.mapEffect(orgInfo => getStatusBarContent(orgInfo)),
-      Stream.runForEach(({ text, tooltip }) =>
-        Effect.sync(() => {
-          orgPickerStatuBarItem.text = text;
-          orgPickerStatuBarItem.tooltip = tooltip;
-        })
-      )
+  yield* pipe(
+    targetOrgRef,
+    SubscriptionRef.changes,
+    Stream.tap(orgInfo => Effect.log('Org Extension:orgChange', orgInfo)),
+    Stream.tap(orgInfo =>
+      Effect.sync(() => (orgInfo.username ? orgOpenStatusBarItem.show() : orgOpenStatusBarItem.hide()))
     ),
-    extensionScope
+    Stream.mapEffect(orgInfo => getStatusBarContent(orgInfo)),
+    Stream.runForEach(({ text, tooltip }) =>
+      Effect.sync(() => {
+        orgPickerStatuBarItem.text = text;
+        orgPickerStatuBarItem.tooltip = tooltip;
+      })
+    ),
+    Effect.forkIn(extensionScope)
   );
 
   // These statusBarItems stay on the page until the extension is deactivated

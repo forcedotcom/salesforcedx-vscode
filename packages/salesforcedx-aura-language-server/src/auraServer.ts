@@ -253,7 +253,9 @@ const auraMarkupServerLayer = (connection: Connection) =>
           { ...value, customTagsByUri: HashMap.remove(value.customTagsByUri, uri) }
         ]);
         if (Option.isNone(previous)) return;
-        const remaining = HashMap.get(allTags((yield* Ref.get(markupIndex)).customTagsByUri), previous.value.name).pipe(
+        const remaining = (yield* Ref.get(markupIndex)).customTagsByUri.pipe(
+          allTags,
+          HashMap.get(previous.value.name),
           Option.getOrUndefined
         );
         yield* Effect.promise(() =>
@@ -380,9 +382,9 @@ const auraMarkupServerLayer = (connection: Connection) =>
         if ((yield* Ref.get(markupIndex)).revision !== revision) return false;
         const found = HashSet.fromIterable(discovered.flat());
         yield* Effect.forEach(
-          Iterable.filter(
-            HashMap.keys((yield* Ref.get(markupIndex)).workspaceDocumentsByUri),
-            uri => !HashSet.has(found, uri)
+          (yield* Ref.get(markupIndex)).workspaceDocumentsByUri.pipe(
+            HashMap.keys,
+            Iterable.filter(uri => !found.pipe(HashSet.has(uri)))
           ),
           Effect.fn('Aura.removeFile')(function* (uri) {
             yield* Ref.update(markupIndex, value => ({
@@ -396,7 +398,10 @@ const auraMarkupServerLayer = (connection: Connection) =>
         yield* Effect.forEach(found, load, { concurrency: 8, discard: true });
         const snapshot = yield* Ref.get(markupIndex);
         yield* Effect.forEach(
-          Iterable.filter(HashMap.keys(snapshot.customTagsByUri), uri => isUndefined(auraTagNameForUri(snapshot)(uri))),
+          snapshot.customTagsByUri.pipe(
+            HashMap.keys,
+            Iterable.filter(uri => isUndefined(auraTagNameForUri(snapshot)(uri)))
+          ),
           removeCustomTag,
           { discard: true }
         );
@@ -536,7 +541,7 @@ const auraMarkupServerLayer = (connection: Connection) =>
           )
         );
       connection.onInitialize(params => {
-        runSync(Ref.set(scopedSettingsSupported, params.capabilities.workspace?.configuration === true));
+        Ref.set(scopedSettingsSupported, params.capabilities.workspace?.configuration === true).pipe(runSync);
         return (isUndefined(params.initializationOptions) ? Effect.void : configure(params.initializationOptions)).pipe(
           Effect.tapError(error => report(error).pipe(Effect.andThen(Deferred.fail(ready, error)))),
           Effect.as({
@@ -564,7 +569,7 @@ const auraMarkupServerLayer = (connection: Connection) =>
             Effect.andThen(Effect.promise(() => connection.sendNotification('salesforce/tagsCleared'))),
             Effect.andThen(
               Effect.forEach(
-                HashMap.values(builtinTags),
+                builtinTags.pipe(HashMap.values),
                 taginfo => Effect.promise(() => connection.sendNotification('salesforce/tagAdded', { taginfo })),
                 { discard: true }
               )
@@ -587,10 +592,9 @@ const auraMarkupServerLayer = (connection: Connection) =>
         }));
       connection.onDidChangeWatchedFiles(params => {
         if (params.changes.length === 0) return;
-        runSync(
-          Ref.update(markupIndex, value => ({ ...value, revision: value.revision + 1 })).pipe(
-            Effect.andThen(Queue.offer(watchedChanges, undefined))
-          )
+        Ref.update(markupIndex, value => ({ ...value, revision: value.revision + 1 })).pipe(
+          Effect.andThen(Queue.offer(watchedChanges, undefined)),
+          runSync
         );
       });
       connection.onDidChangeConfiguration(params => {
@@ -696,7 +700,7 @@ const auraMarkupServerLayer = (connection: Connection) =>
       });
       documents.onDidClose(({ document }) => {
         runSync(filesChanged([document.uri]));
-        runSync(Ref.update(publishedDiagnostics, cache => HashMap.remove(cache, document.uri)));
+        Ref.update(publishedDiagnostics, cache => HashMap.remove(cache, document.uri)).pipe(runSync);
         if (componentMarkupFile(document.uri))
           scheduleServerUpdate(
             reloadClosedMarkupDocument(document.uri).pipe(Effect.andThen(revalidateOpenDiagnostics()))

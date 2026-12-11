@@ -29,7 +29,11 @@ export const getLanguageModelCache = <T>(
 
   let cleanupInterval =
     cleanupIntervalTimeInSec > 0
-      ? setInterval(() => {
+      ? // This synchronous LSP cache owns and clears its host timer in dispose.
+        // @effect-diagnostics-next-line globalTimers:off
+        setInterval(() => {
+          // Cache expiry compares host time with the access timestamps below.
+          // @effect-diagnostics-next-line globalDate:off
           const cutoffTime = Date.now() - cleanupIntervalTimeInSec * 1000;
           const uris = Object.keys(languageModels);
           for (const uri of uris) {
@@ -48,6 +52,8 @@ export const getLanguageModelCache = <T>(
       const languageId = document.languageId;
       const languageModelInfo = languageModels[document.uri];
       if (languageModelInfo?.version === version && languageModelInfo?.languageId === languageId) {
+        // Synchronous LSP cache access records host time for expiry.
+        // @effect-diagnostics-next-line globalDate:off
         languageModelInfo.cTime = Date.now();
         return languageModelInfo.languageModel;
       }
@@ -56,6 +62,8 @@ export const getLanguageModelCache = <T>(
         languageModel,
         version,
         languageId,
+        // New entries use the same host clock as cache expiry.
+        // @effect-diagnostics-next-line globalDate:off
         cTime: Date.now()
       };
       if (!languageModelInfo) {

@@ -6,6 +6,7 @@
  */
 import { EditorService, NoActiveEditorError } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Layer from 'effect/Layer';
 import * as PubSub from 'effect/PubSub';
 import * as vscode from 'vscode';
@@ -20,7 +21,7 @@ export const EditorServiceLayer = Layer.effect(
         vscode.window.onDidChangeActiveTextEditor(editor => {
           if (PubSub.isShutdownUnsafe(pubsub)) return;
           // Sliding publication is synchronous; later subscribers must not receive this event.
-          Effect.runSyncWith(context)(PubSub.publish(pubsub, editor));
+          pipe(pubsub, PubSub.publish(editor), Effect.runSyncWith(context));
         })
       ),
       listener =>

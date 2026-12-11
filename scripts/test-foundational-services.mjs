@@ -89,7 +89,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = createPackedFixturesDirectory('salesforce-v4-foundations-');
 const directory = path.join(temp, 'foundations');
 const decoderDirectory = path.join(temp, 'decoderConsumer');
-const cli = path.join(root, 'node_modules/@effect/language-service/cli.js');
+const rootRequire = createRequire(import.meta.url);
+const cliPackage = rootRequire.resolve('@effect/tsgo/package.json');
+const cli = path.resolve(path.dirname(cliPackage), rootRequire(cliPackage).bin['effect-tsgo']);
 
 try {
   const packedPackages = [

@@ -15,8 +15,8 @@ import { ApexMetadataService } from './apexMetadataService';
 import { LLMService } from './llmService';
 
 export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildBaseServicesLayer(context, fallbackDisplayName),
         ApexMetadataService.layer,
@@ -27,7 +27,8 @@ export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplay
           'Salesforce: Apex OAS Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 // eslint-disable-next-line functional/no-let -- Module-level mutable for setAllServicesLayer (tests/debug)

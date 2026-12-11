@@ -29,7 +29,7 @@ export const createLanguageClient = Effect.fn('aura:createLanguageClient')(funct
     uriConverters: { code2Protocol: code2ProtocolConverter, protocol2Code: URI.parse }
   };
   // esbuild substitutes this literal before bundling; Config would retain the Node client in web builds.
-  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  // @effect-diagnostics-next-line processEnvInEffect:off
   if (process.env.ESBUILD_PLATFORM === 'web') {
     const browser = yield* Effect.tryPromise(() => import('./languageClientBrowser.js'));
     return yield* browser.createBrowserClient(

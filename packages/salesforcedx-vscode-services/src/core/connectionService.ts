@@ -34,6 +34,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';
 import * as Exit from 'effect/Exit';
+import { pipe } from 'effect/Function';
 import * as Hash from 'effect/Hash';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
@@ -109,7 +110,11 @@ const createConnection = Effect.fn('createConnection')(function* (authInfo: Auth
 });
 const resolveUsername = (connection: Connection) =>
   connection.getUsername() ??
-  Option.getOrUndefined(Option.flatMap(authFieldsFromConnection(connection), fields => fields.username));
+  pipe(
+    authFieldsFromConnection(connection),
+    Option.flatMap(fields => fields.username),
+    Option.getOrUndefined
+  );
 type IdentityKey = Equal.Equal & { readonly orgId: OrgId; readonly username: string; readonly connection: Connection };
 const identityKey = (orgId: OrgId, username: string, connection: Connection): IdentityKey => ({
   orgId,
@@ -436,8 +441,10 @@ export const ConnectionServiceLayer = Layer.effectContext(
       if (isUndefined(username)) {
         const previousOrgId = (yield* orgChanges.snapshot).orgId;
         const orgId = Option.getOrUndefined(orgIdFromConnection(connection));
-        const instanceName = Option.getOrUndefined(
-          Option.flatMap(authFieldsFromConnection(connection), fields => fields.instanceName)
+        const instanceName = pipe(
+          authFieldsFromConnection(connection),
+          Option.flatMap(fields => fields.instanceName),
+          Option.getOrUndefined
         );
         yield* orgChanges.update(current => Effect.succeed({ ...current, orgId, instanceName }));
         yield* enrich(connection, previousOrgId).pipe(

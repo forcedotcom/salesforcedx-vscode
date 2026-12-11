@@ -4,7 +4,11 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import type * as DeclarationviewsapexTestTreeService from '../views/apexTestTreeService';
+import type * as Declarationsalesforceapexnodeeffect from '@salesforce/apex-node/effect';
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 
 import type { BuildAsyncPayloadOptions, AsyncTestOptions, TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
@@ -111,7 +115,143 @@ const rejectionMessages = (error: unknown): readonly string[] =>
  * `result` is undefined when the stream produced no terminal result; `reportUri` is
  * undefined when report generation failed (channel gets a warning line, but the run itself still
  * succeeds — no toast interruption). */
-export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTestRunOptions) {
+export const runApexTests: (options: ApexTestRunOptions) => Effect.Effect<
+  | {
+      result: undefined;
+      reportUri: undefined;
+      outputFormat: 'markdown';
+    }
+  | {
+      result: {
+        readonly summary: {
+          readonly failRate: string;
+          readonly testsRan: number;
+          readonly orgId: string;
+          readonly outcome: 'Aborted' | 'Completed' | 'Failed' | 'Passed' | 'Processing' | 'Queued' | 'Skipped';
+          readonly passing: number;
+          readonly failing: number;
+          readonly skipped: number;
+          readonly passRate: string;
+          readonly skipRate: string;
+          readonly testStartTime: string;
+          readonly testExecutionTimeInMs: number;
+          readonly testTotalTimeInMs: number;
+          readonly testSetupTimeInMs?: number | undefined;
+          readonly commandTimeInMs: number;
+          readonly hostname: string;
+          readonly username?: string | undefined;
+          readonly testRunId?: string | undefined;
+          readonly userId?: string | undefined;
+          readonly testRunCoverage?: string | undefined;
+          readonly orgWideCoverage?: string | undefined;
+          readonly totalLines?: number | undefined;
+          readonly coveredLines?: number | undefined;
+        };
+        readonly tests: {
+          readonly id?: string | undefined;
+          readonly queueItemId?: string | undefined;
+          readonly stackTrace?: string | null | undefined;
+          readonly message?: string | null | undefined;
+          readonly asyncApexJobId?: string | undefined;
+          readonly methodName?: string | undefined;
+          readonly outcome: 'CompileFail' | 'Fail' | 'Pass' | 'Skip';
+          readonly apexLogId?: string | null | undefined;
+          readonly apexClass: {
+            readonly id?: string | undefined;
+            readonly name: string;
+            readonly namespacePrefix?: string | null | undefined;
+            readonly fullName: string;
+          };
+          readonly runTime: number;
+          readonly testTimestamp?: string | undefined;
+          readonly fullName: string;
+          readonly perClassCoverage?:
+            | {
+                readonly apexClassOrTriggerName: string;
+                readonly apexClassOrTriggerId: string;
+                readonly apexTestClassId: string;
+                readonly apexTestMethodName: string;
+                readonly numLinesCovered: number;
+                readonly numLinesUncovered: number;
+                readonly percentage: string;
+                readonly coverage?:
+                  | {
+                      readonly coveredLines: number[];
+                      readonly uncoveredLines: number[];
+                    }
+                  | undefined;
+              }[]
+            | undefined;
+          readonly diagnostic?:
+            | {
+                readonly lineNumber?: number | undefined;
+                readonly columnNumber?: number | undefined;
+                readonly exceptionMessage?: string | undefined;
+                readonly compileProblem?: string | undefined;
+                readonly exceptionStackTrace?: string | undefined;
+                readonly className?: string | undefined;
+              }
+            | undefined;
+          readonly category?: 'Apex' | 'Flow' | undefined;
+        }[];
+        readonly setup?:
+          | {
+              readonly id?: string | undefined;
+              readonly stackTrace?: string | undefined;
+              readonly message?: string | undefined;
+              readonly asyncApexJobId?: string | undefined;
+              readonly methodName: string;
+              readonly apexLogId?: string | undefined;
+              readonly apexClass: {
+                readonly id?: string | undefined;
+                readonly name: string;
+                readonly namespacePrefix?: string | undefined;
+                readonly fullName: string;
+              };
+              readonly testSetupTime: number;
+              readonly testTimestamp?: string | undefined;
+              readonly fullName: string;
+              readonly diagnostic?:
+                | {
+                    readonly lineNumber?: number | undefined;
+                    readonly columnNumber?: number | undefined;
+                    readonly exceptionMessage?: string | undefined;
+                    readonly compileProblem?: string | undefined;
+                    readonly exceptionStackTrace?: string | undefined;
+                    readonly className?: string | undefined;
+                  }
+                | undefined;
+            }[]
+          | undefined;
+        readonly codecoverage?:
+          | {
+              readonly apexId: string;
+              readonly name: string;
+              readonly type: 'ApexClass' | 'ApexTrigger';
+              readonly numLinesCovered: number;
+              readonly numLinesUncovered: number;
+              readonly percentage: string;
+              readonly coveredLines: number[];
+              readonly uncoveredLines: number[];
+            }[]
+          | undefined;
+      };
+      reportUri: URI | undefined;
+      outputFormat: 'markdown' | 'text';
+    },
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforceapexnodeeffect.ApexReportError
+  | ApexTestRunError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.SettingsService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+  | DeclarationviewsapexTestTreeService.ApexTestTreeService
+  | ApexTestExecutionService
+> = Effect.fn('runApexTests')(function* (options: ApexTestRunOptions) {
   yield* Effect.annotateCurrentSpan('trigger', options.telemetryTrigger);
 
   const api = yield* (yield* ExtensionProviderService).getServicesApi;

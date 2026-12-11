@@ -11,8 +11,8 @@ import * as Layer from 'effect/Layer';
 import type { ExtensionContext } from 'vscode';
 
 export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.merge(
         buildBaseServicesLayer(context, fallbackDisplayName),
         api.v2.services.NotificationModeServiceLayer(
@@ -21,7 +21,8 @@ export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplay
           'Salesforce: Apex Interactive Debugger Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 export let AllServicesLayer: ReturnType<typeof buildAllServicesLayer>;

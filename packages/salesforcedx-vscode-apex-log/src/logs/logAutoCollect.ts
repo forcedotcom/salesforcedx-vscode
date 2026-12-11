@@ -12,6 +12,7 @@ import * as Arr from 'effect/Array';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
@@ -128,11 +129,13 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
     yield* Ref.set(pollFailedRef, false);
     if (!(collectWhileInactive || vscode.window.state.active) || activeItems.length === 0) return Option.none();
     const lookbackStart = (yield* DateTime.now).pipe(DateTime.subtractDuration(cursorOverlap), DateTime.formatIso);
-    return Option.some(
-      Option.match(cursor, {
+    return pipe(
+      cursor,
+      Option.match({
         onNone: () => ({ ...filters, orderBy: 'ASC' as const }),
         onSome: value => ({ ...cursorPollOptions(value, filters, lookbackStart), orderBy: 'ASC' as const })
-      })
+      }),
+      Option.some
     );
   });
 
@@ -145,11 +148,13 @@ const createCollectionStream = Effect.fn('LogAutoCollect.createCollectionStream'
       const currentCursor = yield* Ref.get(cursorRef);
       yield* Ref.set(
         cursorRef,
-        Option.some(
-          Option.match(currentCursor, {
+        pipe(
+          currentCursor,
+          Option.match({
             onNone: () => nextCursor,
             onSome: current => (isCursorAfter(nextCursor, current) ? nextCursor : current)
-          })
+          }),
+          Option.some
         )
       );
     }
@@ -270,18 +275,21 @@ export const createLogAutoCollect = Effect.fn('ApexLog.createLogAutoCollect')(fu
           Stream.flatMap(() =>
             isUndefined(orgId)
               ? Stream.empty
-              : Stream.merge(
-                  SubscriptionRef.changes(traceFlagsRef).pipe(Stream.as(true)),
-                  Stream.fromPubSub(settingsChangePubSub).pipe(
-                    Stream.filter(event =>
-                      event.affectsConfiguration('salesforcedx-vscode-apex-log.logPollIntervalSeconds')
-                    ),
-                    Stream.as(false)
-                  )
-                ).pipe(
-                  // Coalesce trace-flag refresh with org readiness, including workspace reload.
+              : // Coalesce trace-flag refresh with org readiness, including workspace reload.
+                // Replace only timer emissions. Serial collection downstream finishes before the next poll.
+                pipe(
+                  traceFlagsRef,
+                  SubscriptionRef.changes,
+                  Stream.as(true),
+                  Stream.merge(
+                    Stream.fromPubSub(settingsChangePubSub).pipe(
+                      Stream.filter(event =>
+                        event.affectsConfiguration('salesforcedx-vscode-apex-log.logPollIntervalSeconds')
+                      ),
+                      Stream.as(false)
+                    )
+                  ),
                   Stream.debounce(calculateDebounce(pollInterval)),
-                  // Replace only timer emissions. Serial collection downstream finishes before the next poll.
                   Stream.switchMap(collectWhileInactive => Stream.unwrap(createPollTriggers(collectWhileInactive))),
                   Stream.flatMap(({ collectWhileInactive, cursorOverlap }) =>
                     Stream.unwrap(

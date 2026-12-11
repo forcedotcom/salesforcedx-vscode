@@ -5,9 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import { isString, isUndefined } from 'effect/Predicate';
+import type * as DeclarationeffectSchema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -24,7 +27,15 @@ const getLocalFilePath = (extensionUri: URI, targetFileNames: string[]): string[
  * Checks the environment and configures RedHat XML extension
  * with LWC js-meta.xml schema support if a compatible version is installed.
  */
-export const activateMetaSupport = Effect.fn('activateMetaSupport')(function* (extensionUri: URI) {
+export const activateMetaSupport: (
+  extensionUri: URI
+) => Effect.Effect<
+  void,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | DeclarationeffectSchema.SchemaError,
+  Declarationsalesforcevscodeservicesv2.ChannelService | ExtensionProviderService
+> = Effect.fn('activateMetaSupport')(function* (extensionUri: URI) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const channelService = yield* api.v2.services.ChannelService;
 

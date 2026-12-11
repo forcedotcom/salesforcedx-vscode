@@ -8,6 +8,7 @@
 import { ExtensionProviderService, getExtensionScope } from '@salesforce/effect-ext-utils';
 import type { OrgMetadataCatalogChange } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import { isString } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
@@ -43,32 +44,32 @@ export const initializeTestDiscovery = Effect.fn('apex-testing.initializeTestDis
   const extensionScope = yield* getExtensionScope();
   yield* Effect.all(
     [
-      Effect.forkIn(
-        SubscriptionRef.changes(targetOrgRef).pipe(
-          Stream.map(org => org.orgId),
-          Stream.changes,
-          Stream.filter(() => testController.isDiscoveryRequested()),
-          Stream.runForEach(orgId =>
-            isString(orgId)
-              ? channelService
-                  .appendToChannel(`Discovering tests for org: ${orgId}`)
-                  .pipe(Effect.tap(() => Effect.promise(() => testController.refresh())))
-              : Effect.promise(() => testController.clearAllTestItems())
-          )
+      pipe(
+        targetOrgRef,
+        SubscriptionRef.changes,
+        Stream.map(org => org.orgId),
+        Stream.changes,
+        Stream.filter(() => testController.isDiscoveryRequested()),
+        Stream.runForEach(orgId =>
+          isString(orgId)
+            ? channelService
+                .appendToChannel(`Discovering tests for org: ${orgId}`)
+                .pipe(Effect.tap(() => Effect.promise(() => testController.refresh())))
+            : Effect.promise(() => testController.clearAllTestItems())
         ),
-        extensionScope
+        Effect.forkIn(extensionScope)
       ),
-      Effect.forkIn(
-        Stream.fromPubSub(catalogChanges).pipe(
-          Stream.filter(() => testController.isDiscoveryRequested()),
-          Stream.filter(
-            (change): change is Extract<OrgMetadataCatalogChange, { kind: 'workspace' }> => change.kind === 'workspace'
-          ),
-          Stream.map(toApexClassChanges),
-          Stream.filter(changes => changes.size > 0),
-          Stream.runForEach(changes => Effect.promise(() => testController.incrementalUpdate(changes, false)))
+      pipe(
+        catalogChanges,
+        Stream.fromPubSub,
+        Stream.filter(() => testController.isDiscoveryRequested()),
+        Stream.filter(
+          (change): change is Extract<OrgMetadataCatalogChange, { kind: 'workspace' }> => change.kind === 'workspace'
         ),
-        extensionScope
+        Stream.map(toApexClassChanges),
+        Stream.filter(changes => changes.size > 0),
+        Stream.runForEach(changes => Effect.promise(() => testController.incrementalUpdate(changes, false))),
+        Effect.forkIn(extensionScope)
       )
     ],
     { discard: true }

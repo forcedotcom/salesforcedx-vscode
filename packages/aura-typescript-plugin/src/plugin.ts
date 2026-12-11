@@ -25,10 +25,9 @@ const init: ts.server.PluginModuleFactory = ({ typescript }) => {
           return {
             ...createLanguageService(auraVirtualFiles, typescript),
             dispose: () => {
-              runSync(
-                Ref.update(projects, current => current.filter(project => project !== auraVirtualFiles)).pipe(
-                  Effect.andThen(Scope.close(scope, Exit.void))
-                )
+              Ref.update(projects, current => current.filter(project => project !== auraVirtualFiles)).pipe(
+                Effect.andThen(Scope.close(scope, Exit.void)),
+                runSync
               );
               info.languageService.dispose();
             }
