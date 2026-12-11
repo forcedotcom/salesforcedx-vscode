@@ -4,78 +4,87 @@
  *--------------------------------------------------------------------------------------------*/
 'use strict';
 
-import { getCSSLanguageService, type Stylesheet } from 'vscode-css-languageservice';
+import * as Effect from 'effect/Effect';
+import { getCSSLanguageService } from 'vscode-css-languageservice';
 import { type ColorInformation } from 'vscode-languageserver-protocol';
-import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { Position } from 'vscode-languageserver-types';
+import { type DocumentSnapshot } from '../documentSnapshot';
 import { getLanguageModelCache, type LanguageModelCache } from '../languageModelCache';
 import { CSS_STYLE_RULE, type HTMLDocumentRegions } from './embeddedSupport';
 import { type LanguageMode, type Settings } from './languageModes';
 
-export const getCSSMode = (documentRegions: LanguageModelCache<HTMLDocumentRegions>): LanguageMode => {
+export const getCSSMode = Effect.fnUntraced(function* (documentRegions: LanguageModelCache<HTMLDocumentRegions>) {
   const cssLanguageService = getCSSLanguageService();
-  const embeddedCSSDocuments = getLanguageModelCache<TextDocument>(10, 60, document =>
-    documentRegions.get(document).getEmbeddedDocument('css')
-  );
-  const cssStylesheets = getLanguageModelCache<Stylesheet>(10, 60, document =>
-    cssLanguageService.parseStylesheet(document)
+  const cssDocuments = yield* getLanguageModelCache(document =>
+    documentRegions.get(document).pipe(
+      Effect.map(regions => {
+        const embedded = regions.getEmbeddedDocument('css');
+        return { embedded, stylesheet: cssLanguageService.parseStylesheet(embedded) };
+      })
+    )
   );
 
   return {
     getId: () => 'css',
-    configure: (options: any) => {
+    configure: (options: Settings) => {
       cssLanguageService.configure(options?.css);
     },
-    doValidation: (document: TextDocument, settings: Settings) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService.doValidation(embedded, cssStylesheets.get(embedded), settings?.css);
-    },
-    doComplete: (document: TextDocument, position: Position) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService.doComplete(embedded, position, cssStylesheets.get(embedded));
-    },
-    doHover: (document: TextDocument, position: Position) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService.doHover(embedded, position, cssStylesheets.get(embedded));
-    },
-    findDocumentHighlight: (document: TextDocument, position: Position) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService.findDocumentHighlights(embedded, position, cssStylesheets.get(embedded));
-    },
-    findDocumentSymbols: (document: TextDocument) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService
-        .findDocumentSymbols(embedded, cssStylesheets.get(embedded))
-        .filter(s => s.name && s.name !== CSS_STYLE_RULE);
-    },
-    findDefinition: (document: TextDocument, position: Position) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService.findDefinition(embedded, position, cssStylesheets.get(embedded));
-    },
-    findReferences: (document: TextDocument, position: Position) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService.findReferences(embedded, position, cssStylesheets.get(embedded));
-    },
-    findDocumentColors: (document: TextDocument) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService.findDocumentColors(embedded, cssStylesheets.get(embedded));
-    },
-    getColorPresentations: (document: TextDocument, colorInfo: ColorInformation) => {
-      const embedded = embeddedCSSDocuments.get(document);
-      return cssLanguageService.getColorPresentations(
-        embedded,
-        cssStylesheets.get(embedded),
-        colorInfo.color,
-        colorInfo.range
-      );
-    },
-    onDocumentRemoved: (document: TextDocument) => {
-      embeddedCSSDocuments.onDocumentRemoved(document);
-      cssStylesheets.onDocumentRemoved(document);
-    },
-    dispose: () => {
-      embeddedCSSDocuments.dispose();
-      cssStylesheets.dispose();
-    }
-  };
-};
+    doValidation: (document: DocumentSnapshot, settings: Settings) =>
+      cssDocuments
+        .get(document)
+        .pipe(
+          Effect.map(({ embedded, stylesheet }) => cssLanguageService.doValidation(embedded, stylesheet, settings?.css))
+        ),
+    doComplete: (document: DocumentSnapshot, position: Position) =>
+      cssDocuments
+        .get(document)
+        .pipe(Effect.map(({ embedded, stylesheet }) => cssLanguageService.doComplete(embedded, position, stylesheet))),
+    doHover: (document: DocumentSnapshot, position: Position) =>
+      cssDocuments
+        .get(document)
+        .pipe(Effect.map(({ embedded, stylesheet }) => cssLanguageService.doHover(embedded, position, stylesheet))),
+    findDocumentHighlight: (document: DocumentSnapshot, position: Position) =>
+      cssDocuments
+        .get(document)
+        .pipe(
+          Effect.map(({ embedded, stylesheet }) =>
+            cssLanguageService.findDocumentHighlights(embedded, position, stylesheet)
+          )
+        ),
+    findDocumentSymbols: (document: DocumentSnapshot) =>
+      cssDocuments
+        .get(document)
+        .pipe(
+          Effect.map(({ embedded, stylesheet }) =>
+            cssLanguageService
+              .findDocumentSymbols(embedded, stylesheet)
+              .filter(s => s.name && s.name !== CSS_STYLE_RULE)
+          )
+        ),
+    findDefinition: (document: DocumentSnapshot, position: Position) =>
+      cssDocuments
+        .get(document)
+        .pipe(
+          Effect.map(({ embedded, stylesheet }) => cssLanguageService.findDefinition(embedded, position, stylesheet))
+        ),
+    findReferences: (document: DocumentSnapshot, position: Position) =>
+      cssDocuments
+        .get(document)
+        .pipe(
+          Effect.map(({ embedded, stylesheet }) => cssLanguageService.findReferences(embedded, position, stylesheet))
+        ),
+    findDocumentColors: (document: DocumentSnapshot) =>
+      cssDocuments
+        .get(document)
+        .pipe(Effect.map(({ embedded, stylesheet }) => cssLanguageService.findDocumentColors(embedded, stylesheet))),
+    getColorPresentations: (document: DocumentSnapshot, colorInfo: ColorInformation) =>
+      cssDocuments
+        .get(document)
+        .pipe(
+          Effect.map(({ embedded, stylesheet }) =>
+            cssLanguageService.getColorPresentations(embedded, stylesheet, colorInfo.color, colorInfo.range)
+          )
+        ),
+    onDocumentRemoved: cssDocuments.onDocumentRemoved
+  } satisfies LanguageMode;
+});

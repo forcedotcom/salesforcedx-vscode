@@ -951,6 +951,9 @@ importers:
 
   packages/salesforcedx-visualforce-language-server:
     dependencies:
+      effect:
+        specifier: ^4.1.4
+        version: 4.1.4
       typescript:
         specifier: 6.0.3
         version: 6.0.3

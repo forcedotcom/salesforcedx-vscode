@@ -8,6 +8,7 @@
     "vscode": "^1.129.0"
   },
   "dependencies": {
+    "effect": "^4.1.4",
     "typescript": "6.0.3",
     "vscode-css-languageservice": "^6.3.7",
     "vscode-html-languageservice": "^5.6.2",
@@ -18,6 +19,7 @@
     "vscode-uri": "^3.1.0"
   },
   "scripts": {
+    "check:effect-diagnostics": "wireit",
     "clean": "shx rm -rf node_modules out dist coverage .nyc_output .wireit .eslintcache",
     "compile": "wireit",
     "lint": "wireit",
@@ -25,6 +27,19 @@
     "test:compile": "wireit"
   },
   "wireit": {
+    "check:effect-diagnostics": {
+      "command": "node ../../scripts/effect-diagnostics.mjs . && node ../../scripts/effect-diagnostics.mjs . test/tsconfig.json",
+      "dependencies": [
+        "compile"
+      ],
+      "files": [
+        "../../config/effect-diagnostics.json",
+        "../../scripts/effect-diagnostics.mjs",
+        "test/**/*.ts",
+        "test/tsconfig.json"
+      ],
+      "output": []
+    },
     "compile": {
       "command": "tsc --pretty",
       "clean": "if-file-deleted",
