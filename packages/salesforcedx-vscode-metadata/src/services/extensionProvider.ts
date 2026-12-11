@@ -10,7 +10,7 @@ import {
   ExtensionProviderService,
   getServicesApi
 } from '@salesforce/effect-ext-utils';
-import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
+import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -26,10 +26,9 @@ export const preventOrgChanges = <A, E, R>(command: Effect.Effect<A, E, R>) =>
 export const buildAllServicesLayer: (
   context: ExtensionContext
 ) => Layer.Layer<
-  | Layer.Success<ReturnType<typeof buildSharedServicesLayer>>
-  | Declarationsalesforcevscodeservicesv2.NotificationModeService,
+  Layer.Success<ReturnType<typeof buildSharedServicesLayer>> | NotificationModeService,
   Layer.Error<ReturnType<typeof buildSharedServicesLayer>>
-> = (context: ExtensionContext) =>
+> = context =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.mergeAll(

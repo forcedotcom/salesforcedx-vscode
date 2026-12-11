@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { escapeMarkdownText, ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { TraceFlagItem } from '@salesforce/vscode-services/v2';
 import * as Array from 'effect/Array';
 import * as Duration from 'effect/Duration';
@@ -22,9 +22,16 @@ import { isTraceFlagActive } from '../traceFlags/traceFlagActive';
 
 const STATUS_BAR_ID = 'apex-trace-flag-status';
 const STATUS_BAR_PRIORITY = 46;
+const TOOLTIP_COMMANDS = {
+  createForCurrentUser: 'sf.apex.traceFlags.createForCurrentUser',
+  createForUser: 'sf.apex.traceFlags.createForUser',
+  deleteForId: 'sf.apex.traceFlags.deleteForId',
+  open: 'sf.apex.traceFlags.open',
+  openFolder: 'sf.apex.log.openFolder'
+};
 
-const stopLink = (rec: TraceFlagItem) =>
-  ` [${nls.localize('trace_flag_tooltip_stop')}](command:sf.apex.traceFlags.deleteForId?${encodeURIComponent(JSON.stringify([rec.id]))})`;
+const stopLink = (id: string) =>
+  ` [${nls.localize('trace_flag_tooltip_stop')}](<command:${TOOLTIP_COMMANDS.deleteForId}?${encodeURIComponent(JSON.stringify([id]))}>)`;
 
 const byName = Order.mapInput(Order.String, (r: TraceFlagItem) => r.tracedEntityName ?? r.tracedEntityId ?? '');
 
@@ -64,7 +71,7 @@ export const createTraceFlagStatusBar = () =>
     );
     // these never change
     statusBarItem.name = 'Salesforce: Trace Flag';
-    statusBarItem.command = 'sf.apex.traceFlags.open';
+    statusBarItem.command = TOOLTIP_COMMANDS.open;
 
     const targetOrgRef = yield* api.v2.services.TargetOrgRef;
     const traceFlagService = yield* api.v2.services.TraceFlagService;
@@ -144,7 +151,7 @@ export const selectCurrentUserFlag = (records: TraceFlagItem[], userId: string):
   records.find(r => r.tracedEntityId === userId);
 
 /** Build the tooltip for the status bar item */
-const buildTooltip = (
+export const buildTooltip = (
   activeRecords: TraceFlagItem[],
   collectorState: LogCollectorState,
   userId: string
@@ -160,10 +167,10 @@ const buildTooltip = (
     { DEVELOPER_LOG: [], USER_DEBUG: [], CLASS_TRACING: [], TRIGGERS: [], OTHER: [] }
   );
   const tooltip = new vscode.MarkdownString();
-  tooltip.isTrusted = true;
+  tooltip.isTrusted = { enabledCommands: Object.values(TOOLTIP_COMMANDS) };
   if (!hasCurrentUserTraceFlag(activeRecords, userId)) {
     tooltip.appendMarkdown(
-      `[${nls.localize('trace_flag_codelens_create')}](command:sf.apex.traceFlags.createForCurrentUser)\n\n---\n\n`
+      `[${nls.localize('trace_flag_codelens_create')}](command:${TOOLTIP_COMMANDS.createForCurrentUser})\n\n---\n\n`
     );
   }
   const sections = LOG_TYPE_ORDER.map(key => ({ recs: byKey[key], labelKey: LABEL_KEYS[key] }));
@@ -173,21 +180,25 @@ const buildTooltip = (
       if (i > 0) tooltip.appendMarkdown('\n---\n\n');
       tooltip.appendMarkdown(`**${nls.localize(s.labelKey)}**\n`);
       s.recs.forEach(r => {
-        tooltip.appendMarkdown(`- ${r.tracedEntityName ?? r.tracedEntityId ?? r.id}${stopLink(r)}\n`);
+        tooltip.appendMarkdown(
+          `- ${escapeMarkdownText(r.tracedEntityName ?? r.tracedEntityId ?? r.id)}${stopLink(r.id)}\n`
+        );
       });
     });
   if (collectorState.isCollecting && collectorState.collectedCount > 0) {
     tooltip.appendMarkdown(
       `\n\n---\n\n**${nls.localize('log_auto_collect_tooltip', String(collectorState.collectedCount))}**\n`
     );
-    tooltip.appendMarkdown(`[${nls.localize('log_auto_collect_open_folder')}](command:sf.apex.log.openFolder)\n`);
+    tooltip.appendMarkdown(
+      `[${nls.localize('log_auto_collect_open_folder')}](command:${TOOLTIP_COMMANDS.openFolder})\n`
+    );
   }
   tooltip.appendMarkdown(`\n\n---\n\n**${nls.localize('trace_flag_tooltip_users')}**\n`);
   tooltip.appendMarkdown(
-    `[${nls.localize('trace_flag_tooltip_add_user')}](command:sf.apex.traceFlags.createForUser)\n`
+    `[${nls.localize('trace_flag_tooltip_add_user')}](command:${TOOLTIP_COMMANDS.createForUser})\n`
   );
   tooltip.appendMarkdown(
-    `\n---\n\n[${nls.localize('trace_flag_tooltip_full_details')}](command:sf.apex.traceFlags.open)`
+    `\n---\n\n[${nls.localize('trace_flag_tooltip_full_details')}](command:${TOOLTIP_COMMANDS.open})`
   );
   return tooltip;
 };

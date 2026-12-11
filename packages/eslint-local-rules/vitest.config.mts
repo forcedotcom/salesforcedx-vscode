@@ -11,6 +11,8 @@ export default defineConfig({
   ...baseConfig,
   test: {
     ...baseConfig.test,
+    // Typed RuleTester fixtures build TypeScript programs while repo diagnostics run concurrently.
+    fileParallelism: false,
     include: ['test/**/*.test.ts'],
     testTimeout: 15_000
   }

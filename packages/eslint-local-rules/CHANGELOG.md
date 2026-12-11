@@ -1,3 +1,12 @@
+# [65.16.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/eslint-plugin-vscode-extensions-v65.15.2...eslint-plugin-vscode-extensions-v65.16.0) (2026-12-11)
+
+
+### Features
+
+* **aura:** replace Tern with TypeScript assistance - W-25067191 ([#8702](https://github.com/forcedotcom/salesforcedx-vscode/issues/8702)) ([d01cce9](https://github.com/forcedotcom/salesforcedx-vscode/commit/d01cce99362b089a2db04dcc64b47ca546537a62))
+
+
+
 ## [65.15.2](https://github.com/forcedotcom/salesforcedx-vscode/compare/eslint-plugin-vscode-extensions-v65.15.1...eslint-plugin-vscode-extensions-v65.15.2) (2026-12-05)
 
 

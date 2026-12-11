@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { buildAllServicesLayer as buildBaseServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
-import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
+import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -36,10 +36,10 @@ export const buildAllServicesLayer: (
   fallbackDisplayName: string
 ) => Layer.Layer<
   | Layer.Success<ReturnType<typeof buildBaseServicesLayer>>
-  | Declarationsalesforcevscodeservicesv2.NotificationModeService
+  | NotificationModeService
   | Layer.Success<typeof ApexTestingServicesLayer>,
   Layer.Error<ReturnType<typeof buildBaseServicesLayer>>
-> = (context: ExtensionContext, fallbackDisplayName: string) =>
+> = (context, fallbackDisplayName) =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.mergeAll(

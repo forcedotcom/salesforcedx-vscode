@@ -36,10 +36,15 @@ const makeFakeRunner = (opts: {
   // id → RUNTIME symlink entries the ls returns. Omit for the healthy default: the same basenames
   // as the override dirs, rebased under RUNTIME_EXT_DIR (i.e. start.sh re-linked them successfully).
   runtimeById?: Record<string, string[]>;
+  runtimeTarget?: string;
 }): { runner: CommandRunner; calls: string[][] } => {
   const calls: string[][] = [];
   const runner: CommandRunner = (file, args) => {
     calls.push([file, ...args]);
+    if (args[0] === 'exec' && args[2] === 'realpath') {
+      const [runtime, override] = args.slice(5);
+      return `${opts.runtimeTarget ?? runtime.replace(RUNTIME_EXT_DIR, OVERRIDES_DIR)}\n${override}\n`;
+    }
     const script = args.at(-1);
     if (args[0] === 'exec' && typeof script === 'string' && script.includes('ls -d')) {
       const runtimeId = Object.keys(opts.dirsById).find(k => script.includes(`${RUNTIME_EXT_DIR}/${k}-[0-9]`));
@@ -187,6 +192,23 @@ describe('verifyExtensions', () => {
     // It actually queried the runtime dir (not just the override dir).
     expect(calls.some(c => (c.at(-1) as string)?.includes(RUNTIME_EXT_DIR))).toBe(true);
   });
+
+  it.each([`${RUNTIME_EXT_DIR}/${basename(CORE_DIR)}`, `/base/extensions/${basename(CORE_DIR)}`])(
+    'rejects a matching runtime basename that resolves to %s instead of the verified override',
+    runtimeTarget => {
+      const tree = track(makeExtensionTree({ name: 'c', version: '67.4.0' }));
+      const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', ...computeExtensionDigest(tree) }]);
+      const { runner } = makeFakeRunner({
+        dirsById: { [CORE_ID]: [CORE_DIR] },
+        treeByContainerDir: { [CORE_DIR]: tree },
+        runtimeTarget
+      });
+
+      const result = verifyExtensions(CONTAINER, manifest, { runner });
+      expect(result.ok).toBe(false);
+      expect(result.entries[0].reason).toContain(`does not resolve to verified override ${CORE_DIR}`);
+    }
+  );
 
   it('fails when there is no override dir (swap did not install)', () => {
     const manifest = makeManifest([{ id: CORE_ID, version: '67.4.0', pkgJsonDigest: 'x', bundleDigest: null }]);

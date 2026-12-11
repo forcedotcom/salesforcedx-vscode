@@ -162,10 +162,8 @@
     "vscode:bundle": "wireit",
     "vscode:package": "wireit",
     "vscode:package:modern": "wireit",
-    "vscode:package:legacy": "wireit",
     "vscode:package:prerelease": "wireit",
     "vscode:package:modern:prerelease": "wireit",
-    "vscode:package:legacy:prerelease": "wireit",
     "package:packages": "pnpm vscode:package",
     "package:packages:prerelease": "pnpm vscode:package:prerelease",
     "run:web": "wireit",
@@ -196,6 +194,7 @@
         "./packages/salesforcedx-apex-debugger:compile",
         "./packages/salesforcedx-apex-replay-debugger:compile",
         "./packages/effect-ext-utils:compile",
+        "./packages/aura-typescript-plugin:compile",
         "./packages/effect-octokit:compile",
         "./packages/opencode-decisions:compile",
         "./packages/salesforcedx-aura-language-server:compile",
@@ -237,6 +236,7 @@
         "./packages/salesforcedx-apex-debugger:lint",
         "./packages/salesforcedx-apex-replay-debugger:lint",
         "./packages/effect-ext-utils:lint",
+        "./packages/aura-typescript-plugin:lint",
         "./packages/effect-octokit:lint",
         "./packages/opencode-decisions:lint",
         "./packages/salesforcedx-visualforce-language-server:lint",
@@ -271,13 +271,14 @@
       "output": []
     },
     "lint:scripts": {
-      "command": "eslint --color \"scripts/*.mts\" --ignore-pattern scripts/categoryApprove.mts \".github/actions/validate-issue/src/*.ts\" \"packages/{salesforcedx-lightning-lsp-common,salesforcedx-aura-language-server,salesforcedx-lwc-language-server}/scripts/*.mts\"",
+      "command": "eslint --color \"scripts/*.mts\" \"scripts/aura/**/*.{mts,ts}\" \"scripts/shared/packageExtension*.{mts,ts}\" scripts/shared/vsceCommand.mts --ignore-pattern scripts/categoryApprove.mts \".github/actions/validate-issue/src/*.ts\" \"packages/{salesforcedx-lightning-lsp-common,salesforcedx-aura-language-server,salesforcedx-lwc-language-server}/scripts/*.mts\"",
       "dependencies": [
         "./packages/eslint-local-rules:compile"
       ],
       "files": [
         "scripts/*.mts",
         "scripts/shared/**/*.mts",
+        "scripts/aura/**/*.{mts,ts,json}",
         "scripts/tsconfig.json",
         "scripts/tsconfig.native.json",
         ".github/actions/validate-issue/src/**/*.ts",
@@ -333,6 +334,7 @@
         "./packages/salesforcedx-vscode-apex-log:test",
         "./packages/playwright-vscode-ext:test",
         "./packages/effect-ext-utils:test",
+        "./packages/aura-typescript-plugin:test",
         "./packages/effect-octokit:test",
         "./packages/opencode-decisions:test"
       ]
@@ -405,10 +407,14 @@
     },
     "test:ci-ai": {
       "command": "node --test test/ci-ai.test.mts",
+      "dependencies": [
+        "./packages/effect-octokit:compile"
+      ],
       "files": [
         "scripts/shared/openCode.mts",
         "scripts/shared/categoryDecision.mts",
         "scripts/changelogBody/**/*.mts",
+        "scripts/githubCli.mts",
         "scripts/manualTestPlan/**/*.mts",
         ".opencode/skills/{changelog-judgment,manual-test-plan-judgment}/SKILL.md",
         ".github/actions/setup-opencode/action.yml",
@@ -428,6 +434,7 @@
       ],
       "files": [
         "package.json",
+        "packages/*/package.json",
         "vitest.config.mts",
         "scripts/**/*.{ts,mts,cts}",
         ".github/actions/*/lib/**/*.js",
@@ -574,16 +581,6 @@
         "./packages/salesforcedx-vscode-apex-testing:vscode:bundle"
       ]
     },
-    "vscode:package:legacy": {
-      "dependencies": [
-        "./packages/salesforcedx-vscode-lightning:vscode:package:legacy"
-      ]
-    },
-    "vscode:package:legacy:prerelease": {
-      "dependencies": [
-        "./packages/salesforcedx-vscode-lightning:vscode:package:legacy:prerelease"
-      ]
-    },
     "vscode:package:modern": {
       "dependencies": [
         "./packages/salesforcedx-vscode-core:vscode:package",
@@ -596,6 +593,7 @@
         "./packages/salesforcedx-vscode-apex-replay-debugger:vscode:package",
         "./packages/salesforcedx-vscode-apex-testing:vscode:package",
         "./packages/salesforcedx-vscode-lwc:vscode:package",
+        "./packages/salesforcedx-vscode-lightning:vscode:package",
         "./packages/salesforcedx-vscode-visualforce:vscode:package",
         "./packages/salesforcedx-vscode-soql:vscode:package",
         "./packages/salesforcedx-vscode-org:vscode:package",
@@ -616,6 +614,7 @@
         "./packages/salesforcedx-vscode-apex-replay-debugger:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-apex-testing:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-lwc:vscode:package:prerelease",
+        "./packages/salesforcedx-vscode-lightning:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-visualforce:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-soql:vscode:package:prerelease",
         "./packages/salesforcedx-vscode-org:vscode:package:prerelease",
@@ -625,28 +624,24 @@
       ]
     },
     "vscode:package": {
-      "command": "pnpm vscode:package:legacy",
-      "env": {
-        "WIREIT_PARALLEL": "1"
-      },
       "dependencies": [
         "vscode:package:modern"
       ]
     },
     "vscode:package:prerelease": {
       "dependencies": [
-        "vscode:package:modern:prerelease",
-        "vscode:package:legacy:prerelease"
+        "vscode:package:modern:prerelease"
       ]
     },
     "run:web": {
-      "command": "pnpm exec vscode-test-web --browserType=chromium --browserOption=--disable-web-security --browserOption=--remote-debugging-port=9222 --extensionDevelopmentPath packages/salesforcedx-vscode-services --extensionPath packages/salesforcedx-vscode-apex-log --extensionPath packages/salesforcedx-vscode-org-browser --extensionPath packages/salesforcedx-vscode-lwc --extensionPath packages/salesforcedx-vscode-metadata --extensionPath packages/salesforcedx-vscode-apex-testing --extensionPath packages/salesforcedx-vscode-soql --extensionPath packages/salesforcedx-vscode-visualforce --open-devtools --port 3001 --quality stable --verbose --printServerLog",
+      "command": "pnpm exec vscode-test-web --browserType=chromium --browserOption=--disable-web-security --browserOption=--remote-debugging-port=9222 --extensionDevelopmentPath packages/salesforcedx-vscode-services --extensionPath packages/salesforcedx-vscode-apex-log --extensionPath packages/salesforcedx-vscode-org-browser --extensionPath packages/salesforcedx-vscode-lwc --extensionPath packages/salesforcedx-vscode-lightning --extensionPath packages/salesforcedx-vscode-metadata --extensionPath packages/salesforcedx-vscode-apex-testing --extensionPath packages/salesforcedx-vscode-soql --extensionPath packages/salesforcedx-vscode-visualforce --open-devtools --port 3001 --quality stable --verbose --printServerLog",
       "service": true,
       "dependencies": [
         "./packages/salesforcedx-vscode-services:vscode:bundle:local",
         "./packages/salesforcedx-vscode-apex-log:vscode:bundle:local",
         "./packages/salesforcedx-vscode-org-browser:vscode:bundle:local",
         "./packages/salesforcedx-vscode-lwc:vscode:bundle:local",
+        "./packages/salesforcedx-vscode-lightning:vscode:bundle:local",
         "./packages/salesforcedx-vscode-metadata:vscode:bundle:local",
         "./packages/salesforcedx-vscode-apex-testing:vscode:bundle:local",
         "./packages/salesforcedx-vscode-soql:vscode:bundle:local",
@@ -706,6 +701,7 @@
         "./packages/opencode-decisions:compile",
         "./packages/salesforcedx-apex:compile",
         "./packages/salesforcedx-vscode-apex-log:compile",
+        "./packages/salesforcedx-vscode-lightning:compile",
         "./packages/effect-octokit:compile",
         "./packages/salesforcedx-utils:compile",
         "./packages/playwright-vscode-ext:compile"
@@ -764,6 +760,7 @@
         "./packages/salesforcedx-apex-debugger:check:effect-diagnostics",
         "./packages/salesforcedx-apex-replay-debugger:check:effect-diagnostics",
         "./packages/effect-ext-utils:check:effect-diagnostics",
+        "./packages/aura-typescript-plugin:check:effect-diagnostics",
         "./packages/effect-octokit:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-core:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-apex:check:effect-diagnostics",
@@ -791,7 +788,7 @@
       ]
     },
     "check:effect-diagnostics:scripts": {
-      "command": "node scripts/effect-diagnostics.mjs scripts/manualTestPlan",
+      "command": "node scripts/effect-diagnostics.mjs scripts/manualTestPlan && node scripts/effect-diagnostics.mjs scripts/shared",
       "dependencies": [
         "./packages/effect-octokit:compile",
         "./packages/salesforcedx-utils:compile"
@@ -801,7 +798,10 @@
         "scripts/effect-diagnostics.mjs",
         "scripts/tsconfig.native.json",
         "scripts/manualTestPlan/tsconfig.json",
-        "scripts/manualTestPlan/**/*.mts"
+        "scripts/manualTestPlan/**/*.mts",
+        "scripts/shared/packageExtension*.{mts,ts}",
+        "scripts/shared/vsceCommand.mts",
+        "scripts/shared/tsconfig.json"
       ],
       "output": []
     },

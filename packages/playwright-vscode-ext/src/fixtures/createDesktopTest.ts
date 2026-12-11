@@ -146,6 +146,8 @@ type CreateDesktopTestOptions = {
   userSettings?: Record<string, unknown>;
   /** Optional setup that must complete before the configured workspace is created and VS Code launches. */
   beforeLaunch?: () => Promise<unknown>;
+  /** Electron-only environment overrides. Use undefined to remove an inherited variable. */
+  electronEnv?: (workspaceDir: string) => NodeJS.ProcessEnv;
   /**
    * When true, install VSIXs and launch VS Code with --extensions-dir instead of --extensionDevelopmentPath.
    * Exercises the real shipping artifact (bundled dist/, packageUpdates, .vscodeignore).
@@ -360,10 +362,11 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
           // Codex and some editor-integrated terminals set ELECTRON_RUN_AS_NODE=1
           // for their own Electron process. Passing it through makes VS Code run
           // as Node and reject Electron launch flags instead of opening the app.
-          env: {
-            ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'ELECTRON_RUN_AS_NODE')),
-            VSCODE_DESKTOP: '1'
-          } as Record<string, string>,
+          env: Object.fromEntries(
+            Object.entries({ ...process.env, ...options.electronEnv?.(workspaceDir), VSCODE_DESKTOP: '1' }).filter(
+              (entry): entry is [string, string] => entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[1] !== undefined
+            )
+          ),
           timeout: 60_000,
           recordVideo: recordVideo
             ? { dir: videosDir, size: { width: 1920, height: 1080 } }

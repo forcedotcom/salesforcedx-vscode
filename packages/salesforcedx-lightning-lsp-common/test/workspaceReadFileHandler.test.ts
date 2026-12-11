@@ -61,7 +61,7 @@ describe.each(['file', 'memfs'])('workspace filesystem handlers (%s)', scheme =>
     );
   });
 
-  afterEach(async () => runtime.dispose());
+  afterEach(() => runtime.dispose());
 
   const cases = [
     {
@@ -120,32 +120,60 @@ describe.each(['file', 'memfs'])('workspace filesystem handlers (%s)', scheme =>
     expect(span.status).toMatchObject({ _tag: 'Ended', exit: { _tag: exit } });
   };
 
-  it.each(cases)(
-    'keeps $operation results and its parentless local span',
-    async ({ operation, params, result, called }) => {
-      expect(await request(operation, params)).toEqual(result);
+  it.each(cases)('keeps $operation results and its parentless local span', ({ operation, params, result, called }) =>
+    Effect.gen(function* () {
+      expect(yield* Effect.tryPromise(() => Promise.resolve(request(operation, params)))).toEqual(result);
       called();
       expectLocalOnlySpan(operation, 'Success');
-    }
+    }).pipe(Effect.runPromise)
   );
 
-  it.each(cases)('keeps $operation error handling and its parentless local span', async ({ operation, params }) => {
-    const error = new Error('Filesystem unavailable');
-    fsService.readFile.mockReturnValue(Effect.fail(error));
-    fsService.stat.mockReturnValue(Effect.fail(error));
-    fsService.findFiles.mockReturnValue(Effect.fail(error));
-    fsService.deleteFile.mockReturnValue(Effect.fail(error));
-    vi.mocked(vscode.workspace.fs.readDirectory).mockRejectedValue(error);
+  it.each(cases)('keeps $operation error handling and its parentless local span', ({ operation, params }) =>
+    Effect.gen(function* () {
+      const error = new Error('Filesystem unavailable');
+      fsService.readFile.mockReturnValue(Effect.fail(error));
+      fsService.stat.mockReturnValue(Effect.fail(error));
+      fsService.findFiles.mockReturnValue(Effect.fail(error));
+      fsService.deleteFile.mockReturnValue(Effect.fail(error));
+      vi.mocked(vscode.workspace.fs.readDirectory).mockRejectedValue(error);
 
-    const message: unknown = operation === 'readDirectory' ? expect.stringMatching(/\S/) : error.message;
-    expect(await request(operation, params)).toEqual(
-      operation === 'findFiles' ? { uris: undefined } : { error: message }
-    );
-    expect(appendLine).toHaveBeenCalledWith(
-      operation === 'readDirectory'
-        ? expect.stringMatching(/^\[readDirectory\] error: \S/)
-        : expect.stringContaining(error.message)
-    );
-    expectLocalOnlySpan(operation, 'Failure');
-  });
+      const message: unknown = operation === 'readDirectory' ? expect.stringMatching(/\S/) : error.message;
+      expect(yield* Effect.tryPromise(() => Promise.resolve(request(operation, params)))).toEqual({ error: message });
+      expect(appendLine).toHaveBeenCalledWith(
+        operation === 'readDirectory'
+          ? expect.stringMatching(/^\[readDirectory\] error: \S/)
+          : expect.stringContaining(error.message)
+      );
+      expectLocalOnlySpan(operation, 'Failure');
+    }).pipe(Effect.runPromise)
+  );
+
+  it('keeps invalid stat result errors', () =>
+    Effect.gen(function* () {
+      fsService.stat.mockReturnValue(Effect.void);
+
+      expect(yield* Effect.tryPromise(() => Promise.resolve(request('stat', { uri: fileUri.toJSON() })))).toEqual({
+        error: 'Invalid stat result'
+      });
+      expectLocalOnlySpan('stat', 'Failure');
+    }).pipe(Effect.runPromise));
+
+  it.each(['FileNotFound', 'NoPermissions', 'Unavailable'] as const)(
+    'retains structured %s through Services and directory wrappers',
+    code =>
+      Effect.gen(function* () {
+        const error = vscode.FileSystemError[code]('denied or missing');
+        fsService.readFile.mockReturnValue(
+          Effect.fail({ _tag: 'FsServiceError', cause: error, message: error.message })
+        );
+        fsService.stat.mockReturnValue(Effect.fail({ _tag: 'FsServiceError', cause: error, message: error.message }));
+        vi.mocked(vscode.workspace.fs.readDirectory).mockRejectedValue(error);
+        yield* Effect.forEach(['readFile', 'stat', 'readDirectory'], operation =>
+          Effect.tryPromise(() => Promise.resolve(request(operation, { uri: fileUri.toJSON() }))).pipe(
+            Effect.tap(result => Effect.sync(() => expect(result).toMatchObject({ errorCode: code })))
+          )
+        );
+        expect(spans.every(span => span.attributes.get('telemetryIgnore') === true)).toBe(true);
+      }).pipe(Effect.runPromise)
+  );
 });

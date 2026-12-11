@@ -8,21 +8,22 @@ The goal here is **maximal** container coverage: every spec that *can* run again
 ported. That is bounded by three hard constraints of the container model, so it is **not** a 1:1
 port of the desktop/web suites:
 
-1. **One shared, persistent workbench.** All container specs drive the single code-server the
-   orchestrator stands up ([`scripts/codeBuilderLocalE2E.ts`](../scripts/codeBuilderLocalE2E.ts)) —
-   there is no fresh instance per spec. They run **serially** (`workers: 1`, `fullyParallel: false`)
+1. **Shared workbench per container.** The [orchestrator](../scripts/codeBuilderLocalE2E.mts) reuses
+   one code-server for selected authenticated phases and starts a fresh container for no-org.
+   Specs run **serially** (`workers: 1`, `fullyParallel: false`)
    and each hardens for leftover state: `beforeEach` closes editors + clears notifications, created
    artifacts use unique (`Date.now()`) names, and assertions avoid absolute/global counts.
-2. **One boot-authed tracking org.** A single tracking scratch org is authed at container boot and
-   is the default target-org. Specs can't create a new org at runtime (no interactive web login, no
+2. **One boot-authed tracking org.** The authenticated container boots with one tracking scratch org
+   as the default target-org. Specs can't create a new org at runtime (no interactive web login, no
    scratch-org creation) or destroy org auth on the shared session; org-dependent specs were rewired
    from `createMinimalOrg`/`setupNonTrackingOrgAndAuth`/etc. to the boot org, deploying what they need
    to it first. Switching between orgs *is* supported, for orgs pre-provisioned by the orchestrator —
    see "Multi-org container support" below.
-3. **One mounted fixture workspace.** The
+3. **Seeded workspace shapes.** The
    [`container-workspace`](../packages/salesforcedx-vscode-core/test/playwright/fixtures/container-workspace)
    fixture (Apex classes `PagedResult`/`ExampleClass` + tests, an anonymous-Apex script, an `aura1`
-   bundle). Specs needing a different workspace shape (no-folder, empty, multi-package) can't run.
+   bundle) serves the DX-project and no-org phases. Other phases seed the non-project mount, the
+   multi-package mount, or a window with no folder open.
 
 Because the container runs the **desktop build** in a Node host, it is strictly *more* capable than
 VS Code Web (the Apex/Aura/LWC language servers, `child_process`, and the `sf` CLI are all present),
@@ -204,7 +205,7 @@ pre-created orgs into the running container:
 - The CI workflow (`codeBuilderE2E.yml`) provisions the extra org(s) per package — a `--no-track-source`
   scratch org (`nonTrackingTestOrg`) and/or a Dreamhouse org (`dreamhouseTestOrg`, cloned +
   deployed + permset) — and passes their aliases via `CB_EXTRA_ORG_ALIASES`.
-- The orchestrator (`scripts/codeBuilderLocalE2E.ts`, `authExtraOrgsIntoContainer`) resolves each org's
+- The orchestrator (`scripts/codeBuilderLocalE2E.mts`, `authExtraOrgsIntoContainer`) resolves each org's
   access token + instance URL on the host (un-redacted, via `resolveOrgBootEnv`) and runs
   `sf org login access-token` INSIDE the container **as the `codebuilder` user** (the workbench user,
   so `~/.sf` matches) **after the restart** (the boot re-auth would otherwise wipe it). The org
@@ -318,14 +319,18 @@ than needing a mount or phase of their own — see the row below.
 | metadata `createProject`, `createProjectWithManifest` | folder open, no `sfdx-project.json` (reuses phase 2's no-project mount) | **DONE** — merged into `createProject.desktop.spec.ts` and `createProjectWithManifest.desktop.spec.ts` with `isContainer` branch; run in phase 2 via `testMatch`. The fixture snapshots `coder.json` before the test and restores it in teardown to prevent a pre-existing flake: `vscode.openFolder` records the new project in `coder.json` as the last-opened folder, so the next test's `page.goto('/')` would reopen the deleted project instead of the seeded mount. |
 | metadata `createProjectEmptyWindow` | no folder open (reuses phase 3's no-folder seed) | **DONE** — merged into `createProjectEmptyWindow.desktop.spec.ts` with `isContainer` branch; runs in phase 3 via `testMatch` on the no-folder config; the file dialog browses the scratch mount regardless of what workspace is open |
 
-**Phased re-seed infrastructure:** after the standard org-authed suites (phase 1), the orchestrator
-runs a sequence of shape-change phases, each re-seeding `coder.json` to a different mounted workspace,
-`restart()`ing (or, for no-org, tearing down + a fresh org-less `run()` since `restart()` reuses the
-baked env), re-running the verify gate, then running that shape's auto-discovered suite:
+**Phase selection and transitions:** the orchestrator discovers suites by script and applies `--only`
+and `--grep` before any container setup or workspace transition. The first selected authenticated
+phase seeds the container and swaps in the VSIXs. Later authenticated phases re-seed `coder.json`
+in the same container. Each selected phase restarts and verifies the workbench before running its
+suites, in this order:
+- **Phase 1 — dx-project** (`container-workspace` fixture, `test:container`)
 - **Phase 2 — no-project** (`container-noproject` fixture, `test:container:noproject`)
 - **Phase 3 — no-folder** (`coder.json` with no `folder` key, `test:container:nofolder`)
 - **Phase 4 — multi-package** (`container-multipackage` fixture with 2 `packageDirectories`, `test:container:multipackage`; runs merged `apexGenerateClassMultiPackageDirs.headless.spec.ts` with `isContainer` branch via `testMatch`)
-- **Phase 5 — no-org** (`bootEnv` optional → org-less boot on the standard DX fixture, `test:container:noorg`)
+- **Phase 5 — no-org** (`container-workspace` fixture, `test:container:noorg`). Replaces the
+  authenticated container if present. Boots without org auth, swaps the VSIXs independently, then
+  restarts and verifies. A no-org-only selection skips scratch-org setup.
 
 New env vars: `CB_FIXTURE_HOST_DIR` (host path of the DX fixture bind mount, for specs writing files),
 `CB_GREP` (grep passed via env, not CLI arg, to preserve shell quoting through wireit/npm),
@@ -374,7 +379,11 @@ delete, warns and continues if it fails, then always removes the class files;
    testMatch: [...] })`, the `testMatch` listing the merged `*.headless.spec.ts`/`*.desktop.spec.ts`
    filenames (see e.g. `salesforcedx-vscode-metadata`'s config) instead of `createContainerConfig({
    testDir: './specs/container' })`.
-4. Add `"VSCODE_CONTAINER": "1"` to the `test:container` wireit env block. Add `"CB_GREP": { "external": true }` and `"CB_UNDER_TEST": { "external": true }` — caching includes the VSIX/image under test in the fingerprint (via orchestrator's CB_UNDER_TEST sha256). **Any phase script** (`test:container:multipackage`, `test:container:noproject`, etc.) whose `testMatch` includes merged specs must also set `VSCODE_CONTAINER: "1"`, or `isContainer` is false and specs silently branch to web or skip.
+4. Declare `"CB_GREP": { "external": true }` and `"CB_UNDER_TEST": { "external": true }` in the
+   suite's Wireit env block. The orchestrator disables Wireit cache replay (`WIREIT_CACHE=none`)
+   and supplies a fresh `CB_UNDER_TEST` UUID per invocation so Wireit also reruns locally fresh suites.
+   Set `"VSCODE_CONTAINER": "1"` in every phase script that runs merged specs so they take the
+   container branch.
 
 A brand-new Code Builder test follows the same steps: write it as a shared `.headless`/`.desktop`
 spec so desktop (and web, where it can) runs it too. Only fall back to a **standalone**

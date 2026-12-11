@@ -41,6 +41,8 @@ jobs:
         with:
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
       - uses: ./.github/actions/setup-opencode
+      - name: Compile octokit-effect
+        run: pnpm --filter @salesforce/octokit-effect compile
       - name: Write changelog body
         id: print
         env:

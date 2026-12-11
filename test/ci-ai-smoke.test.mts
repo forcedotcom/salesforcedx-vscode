@@ -11,7 +11,15 @@ import { manualTestPlanPrompt } from '../scripts/manualTestPlan/manualTestPlan.m
 import { Judgment } from '../scripts/manualTestPlan/schema.mts';
 import { buildPrompt, parseAgentResult } from '../scripts/shared/categoryDecision.mts';
 import { openCodePrompt } from '../scripts/shared/openCode.mts';
-import { changelogRepo, commands, config, nodeCommand, pull, sections, tempDirectory } from './ciAiFixtures.mts';
+import {
+  changelogGitHub,
+  changelogRepo,
+  commands,
+  config,
+  nodeCommand,
+  sections,
+  tempDirectory
+} from './ciAiFixtures.mts';
 
 // Real, pinned OpenCode CLI with a local mock provider. No live secrets or GitHub writes.
 test(
@@ -116,8 +124,6 @@ test(
     const address = server.address();
     assert.ok(address !== null && typeof address !== 'string');
     const layer = commands(command => {
-      if (command.command === 'gh')
-        return nodeCommand(command, `process.stdout.write(${JSON.stringify(JSON.stringify(pull))});`);
       if (command.command !== 'opencode') return command;
       // Substitute a local test provider, retaining the generated permissions and stdin.
       return nodeCommand(
@@ -158,6 +164,7 @@ test(
     });
     await program
       .pipe(
+        Effect.provide(changelogGitHub(12)),
         Effect.provide(layer),
         Effect.provide(NodeServices.layer),
         Effect.provide(ConfigProvider.layer(config())),

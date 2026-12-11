@@ -122,7 +122,9 @@ You'll need a `.vscodeignore` file (to keep unwanted code out of the package).
 
 - downside: managing that ignore file. An alternative might be to ignore `*` and the unignore
 
-**Legacy:** Run `node ../../scripts/vsceBundledExtension.mts` from the extension package directory (for example, `packages/salesforcedx-vscode-lightning`). Uses `packaging` stanza to mutate package.json (main, dependencies, devDependencies) at package time. Runs sequentially (`WIREIT_PARALLEL=1`) due to chdir usage. Logs vsce commands (only public flags, no tokens/secrets); Example: [core](../packages/salesforcedx-vscode-core/package.json).
+**Staged packaging:** Run `node ../../scripts/vsceBundledExtension.mts` from the extension package directory. `packaging.assets` selects files; `packaging.packageUpdates` overrides the staged manifest. Registry dependencies are installed without lifecycle scripts. Optional `packaging.bundledLocalPackages` entries specify a package-relative `directory` and `assets` to copy after registry installation. These packages must already be fully bundled: only name, version, entry points, type, and license enter their staged manifests. Each invocation owns a temporary directory, removed even on failure. `VSCE_PRE_RELEASE=true` selects prerelease packaging.
+
+Aura uses this option because VS Code's built-in TypeScript extension loads plugins from physical `node_modules/<plugin-name>` paths, including the browser entry point. Workspace links and VSCE's `--no-dependencies` cannot provide that layout. See [Aura's packaging configuration](../packages/salesforcedx-vscode-lightning/package.json).
 
 Prefer the modern approach: parallel execution, no package-time mutation, simplicity.
 

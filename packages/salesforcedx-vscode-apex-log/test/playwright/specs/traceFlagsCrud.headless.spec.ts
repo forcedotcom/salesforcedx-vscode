@@ -5,9 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import {
   APEX_TRACE_FLAG_STATUS_BAR,
+  closeAllEditors,
   closeSettingsTab,
   closeWelcomeTabs,
   CODELENS_ITEM,
@@ -15,6 +16,7 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   find,
+  isDesktop,
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
   selectQuickInputOption,
@@ -30,9 +32,44 @@ import packageNls from '../../../package.nls.json';
 import { isContainer, test } from '../fixtures';
 import { waitForTraceFlagStatusBar } from '../helpers';
 
+const isWeb = !isContainer && !isDesktop();
+const tracedDisplayName = [
+  'Trace fixture [command](command:example.noop)',
+  '[link](https://example.invalid)',
+  'https://example.invalid',
+  '![image](https://example.invalid)',
+  '<i>HTML</i>\n\n---\n\nEnd'
+].join(' ');
+
+const mockTracedDisplayName = (page: Page) =>
+  page.context().route(
+    url =>
+      url.pathname.endsWith('/query') &&
+      /^SELECT Id, Name FROM User WHERE Id IN \(/.test(url.searchParams.get('q') ?? ''),
+    async route => {
+      const query = new URL(route.request().url()).searchParams.get('q') ?? '';
+      const records = Array.from(query.matchAll(/'(005\w+)'/g), ([, Id]) => ({ Id, Name: tracedDisplayName }));
+      await route.fulfill({ json: { totalSize: records.length, done: true, records } });
+    }
+  );
+
+const expectLiteralTraceName = async (tooltip: Locator) => {
+  const traceRow = tooltip.getByRole('listitem').filter({ hasText: 'Trace fixture' });
+  await expect(traceRow).toBeVisible();
+  await expect(traceRow).toHaveText(`${tracedDisplayName} ${messages.trace_flag_tooltip_stop}`, { useInnerText: true });
+  await expect(traceRow.locator('a')).toHaveText([messages.trace_flag_tooltip_stop]);
+  await expect(tooltip.locator('img, i')).toHaveCount(0);
+  // One separator before the Users section and one before the details link.
+  await expect(tooltip.locator('hr')).toHaveCount(2);
+};
+
 test.beforeEach(async ({ page }) => {
   test.setTimeout(240_000);
   await test.step('setup org context', async () => {
+    // Only the web extension host sends queries through the browser.
+    if (isWeb) {
+      await mockTracedDisplayName(page);
+    }
     if (isContainer) {
       await closeWelcomeTabs(page);
     } else {
@@ -105,19 +142,27 @@ test('Trace Flags CRUD: open, create/delete current user trace flag, create/edit
   const networkErrors = setupNetworkMonitoring(page);
   const debugLevelMasterLabel = `TraceCrud${Date.now()}`;
   const debugLevelDeveloperName = debugLevelMasterLabel.slice(0, 40);
+  const statusBar = page.locator(APEX_TRACE_FLAG_STATUS_BAR);
+  const tooltip = page.locator('.monaco-hover');
 
   await recordFlow('trace-flags-crud', async () => {
     await test.step('open trace flags and verify virtual document JSON content', async () => {
-      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsOpen']);
+      await closeAllEditors(page);
+      await statusBar.hover();
+      await tooltip.getByRole('link', { name: messages.trace_flag_tooltip_full_details, exact: true }).click();
       await expect(page.locator('.tab').filter({ hasText: /traceFlags\.json/ })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText('"traceFlags": {').first()).toBeVisible({ timeout: 30_000 });
     });
 
     await test.step('create trace flag for current user and verify status bar + code lens', async () => {
       await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsCreateForCurrentUser']);
-      await expect(page.locator(APEX_TRACE_FLAG_STATUS_BAR).filter({ hasText: /Tracing until/ })).toBeVisible({
+      await expect(statusBar.filter({ hasText: /Tracing until/ })).toBeVisible({
         timeout: 60_000
       });
+      if (isWeb) {
+        await statusBar.hover();
+        await expectLiteralTraceName(tooltip);
+      }
 
       await openTraceFlagsAndExpectContent(page, '"DEVELOPER_LOG"');
       await expect(
@@ -156,7 +201,8 @@ test('Trace Flags CRUD: open, create/delete current user trace flag, create/edit
     });
 
     await test.step('cleanup: delete current-user trace flag', async () => {
-      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']);
+      await statusBar.hover();
+      await tooltip.getByRole('link', { name: messages.trace_flag_tooltip_stop, exact: true }).click();
       await waitForTraceFlagStatusBar(page, /No Tracing/);
     });
 
