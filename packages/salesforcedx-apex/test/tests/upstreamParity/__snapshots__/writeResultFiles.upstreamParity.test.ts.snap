@@ -739,7 +739,7 @@ exports[`writeResultFiles - upstream apex-node 9.1.13 parity > special-all > tes
             <property name="testExecutionTime" value="1.50 s"/>
             <property name="testTotalTime" value="2.50 s"/>
             <property name="commandTime" value="3.50 s"/>
-            <property name="hostname" value="host <&> "quoted" 'apos'"/>
+            <property name="hostname" value="host &lt;&amp;&gt; &quot;quoted&quot; &apos;apos&apos;"/>
             <property name="orgId" value="00D000000000000EAA"/>
             <property name="username" value="üser@exämple.com"/>
             <property name="testRunId" value="707000000000002AAA"/>
