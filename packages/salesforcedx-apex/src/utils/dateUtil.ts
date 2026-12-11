@@ -41,6 +41,18 @@ export function formatStartTime(startTime: string | number | undefined, format: 
   );
 }
 
+const parseTimestamp = (value: string | undefined): number => {
+  if (!value?.trim()) return NaN;
+  const milliseconds = Number(value);
+  return Number.isNaN(milliseconds) ? Date.parse(value) : milliseconds;
+};
+
+/** Returns elapsed milliseconds, or zero when either timestamp is unavailable or invalid. */
+export const elapsedMilliseconds = (start: string | undefined, end: string | undefined): number => {
+  const elapsed = parseTimestamp(end) - parseTimestamp(start);
+  return Number.isFinite(elapsed) ? elapsed : 0;
+};
+
 export function msToSecond(timestamp: string | number): string {
   return ((timestamp as number) / 1000).toFixed(2);
 }

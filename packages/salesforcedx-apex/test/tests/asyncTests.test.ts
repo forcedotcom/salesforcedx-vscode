@@ -240,6 +240,23 @@ describe('Run Apex tests asynchronously', () => {
       expect(record.RunTime).toBeNull();
     });
 
+    it.each([
+      ['3', '5', 2],
+      ['2023-01-01T10:00:00.000Z', '2023-01-01T10:00:05.000Z', 5000],
+      ['3', '3', 0],
+      ['3', null, 0]
+    ])('reports Flow elapsed milliseconds from %s to %s', async (start, end, elapsed) => {
+      $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+        done: true,
+        totalSize: 1,
+        records: [{ ...flowRecord, TestStartDateTime: start, TestEndDateTime: end }]
+      });
+
+      const [result] = await new AsyncTests(mockConnection).getFlowTestResults(['709000000000002']);
+
+      expect(result.records[0].RunTime).toBe(elapsed);
+    });
+
     it('normalizes Flow namespace, runtime, timestamps, and Error outcomes', async () => {
       $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({ done: true, totalSize: 99, records: [flowRecord] });
 
