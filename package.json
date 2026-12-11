@@ -430,6 +430,7 @@
       ],
       "files": [
         "package.json",
+        "packages/*/package.json",
         "vitest.config.mts",
         "scripts/**/*.{ts,mts,cts}",
         ".github/actions/*/lib/**/*.js",

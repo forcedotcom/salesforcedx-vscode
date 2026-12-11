@@ -5,35 +5,42 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { expect } from '@playwright/test';
 import {
+  executeCommandWithCommandPalette,
+  expectOrgPickerStatusBar,
+  showExplorer,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
   verifyCommandDoesNotExist,
-  verifyCommandExists,
   isDesktop,
-  recordTestSteps
+  recordTestSteps,
+  waitForWorkspaceReady
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedNoOrgTest as noOrgTest } from '../fixtures';
 
-// The container's variant of this scenario (Code Builder) runs against the NO-ORG boot shape:
-// after the org-authed phases, the orchestrator re-boots the container org-less (no
-// SF_ACCESS_TOKEN/INSTANCE_URL, so the image authenticates no org), re-seeds the STANDARD DX
-// fixture, re-swaps the extensions, restarts, and re-runs the extension verify gate before this
-// suite (test:container:noorg). Reaching this spec therefore means the apex-testing extension IS
-// installed — an org-gated command missing from the palette is the no-org gate hiding it, not a
-// failure to load the extension.
 (isDesktop() || isContainer ? noOrgTest : noOrgTest.skip.bind(noOrgTest))(
   'Apex Testing commands visibility when project is open but no org is connected',
   async ({ page }, testInfo) => {
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
 
+    await noOrgTest.step('verify a Salesforce project is open with no default org', async () => {
+      await showExplorer(page);
+      await waitForWorkspaceReady(page);
+      await expectOrgPickerStatusBar(page, 'No Default Org Set');
+    });
+
     await recordTestSteps(page, testInfo, 'no-org-commands', async () => {
-      await noOrgTest.step('verify project-only commands are visible', async () => {
-        // Open Apex Test Explorer Walkthrough should be visible with just a project
-        await verifyCommandExists(page, packageNls.apex_testing_walkthrough_open_command, 60_000);
+      await noOrgTest.step('open the Apex Test Explorer walkthrough', async () => {
+        // The palette contribution can be visible even when the extension fails to activate.
+        await executeCommandWithCommandPalette(page, packageNls.apex_testing_walkthrough_open_command);
+        await expect(
+          page.getByRole('heading', { name: packageNls.apex_testing_walkthrough_title, exact: true, level: 2 }),
+          'Apex Testing must activate and open its walkthrough'
+        ).toBeVisible();
       });
 
       await noOrgTest.step('verify org-dependent commands are hidden', async () => {
