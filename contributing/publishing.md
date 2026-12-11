@@ -81,8 +81,8 @@ Published releases extract extension names from VSIX filenames in release assets
 
 **Required secrets** (repo settings):
 - `IDEE_GH_TOKEN` — GitHub token for version bumps/releases
-- `VSCE_PERSONAL_ACCESS_TOKEN` — VS Code Marketplace
-- `IDEE_OVSX_PAT` — Open VSX Registry
+
+Nightly builds never publish to either registry (`nightly: true` always skips marketplace publishing), so no registry credentials are needed here. Stable/prerelease publishing (`publishVSCode.yml`, `publishOpenVSXTrusted.yml`) uses OIDC trusted publishing instead of a stored PAT — see [Pushing .vsix to Visual Studio Marketplace](#pushing-vsix-to-visual-studio-marketplace) and [Manual Publish in Open VSX Registry](#manual-publish-in-open-vsx-registry) below for the manual/break-glass PAT flow.
 
 **Environment variables:**
 - `VSCE_PRE_RELEASE=true` — Set by wireit in legacy extension packaging to pass `--pre-release` flag to vsce
@@ -161,7 +161,8 @@ After a release, run the [`/shipped-issues`](../.claude/skills/shipped-issues/SK
 
 ## Troubleshooting
 
-- 401 errors on publish? You probably need to update the VSCE PAT. https://salesforce.quip.com/E8GWA5TuI8jp
+- 401 errors on the automated `publishVSCode.yml`/`publishOpenVSXTrusted.yml` runs? These publish via OIDC trusted publishing, not a stored PAT — check that the repo's trusted-publisher registration on the [VS Code Marketplace](https://marketplace.visualstudio.com/manage) / [Open VSX](https://open-vsx.org/) side still points at the correct workflow filename.
+- 401 errors on a *manual* publish using the break-glass PAT flow below? Update the VSCE PAT. https://salesforce.quip.com/E8GWA5TuI8jp
 
 ## Post-Publishing the .vsix
 
