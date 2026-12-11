@@ -10,6 +10,7 @@ import {
   ExtensionProviderService,
   getServicesApi
 } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -22,7 +23,13 @@ export const preventOrgChanges = <A, E, R>(command: Effect.Effect<A, E, R>) =>
     provider.getServicesApi.pipe(Effect.flatMap(api => api.v2.services.preventOrgChanges(command)))
   );
 
-export const buildAllServicesLayer = (context: ExtensionContext) =>
+export const buildAllServicesLayer: (
+  context: ExtensionContext
+) => Layer.Layer<
+  | Layer.Success<ReturnType<typeof buildSharedServicesLayer>>
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService,
+  Layer.Error<ReturnType<typeof buildSharedServicesLayer>>
+> = (context: ExtensionContext) =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.mergeAll(
@@ -54,7 +61,7 @@ type MetadataRuntime = ManagedRuntime.ManagedRuntime<
 >;
 // eslint-disable-next-line functional/no-let
 let _metadataRuntime: MetadataRuntime | undefined;
-export const getMetadataRuntime = () => (_metadataRuntime ??= ManagedRuntime.make(AllServicesLayer));
+export const getMetadataRuntime = (): MetadataRuntime => (_metadataRuntime ??= ManagedRuntime.make(AllServicesLayer));
 
 export const disposeMetadataRuntime = async (): Promise<void> => {
   if (_metadataRuntime) {

@@ -5,9 +5,19 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type * as DeclarationapexTestRunUtils from './apexTestRunUtils';
+import type * as DeclarationtestDiscoverytestDiscovery from '../testDiscovery/testDiscovery';
+import type * as DeclarationtestRunCacheapexTestRunCacheService from '../testRunCache/apexTestRunCacheService';
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
+import type * as DeclarationutilspathHelpers from '../utils/pathHelpers';
+import type * as DeclarationviewsapexTestExecutionService from '../views/apexTestExecutionService';
+import type * as DeclarationviewsapexTestTreeService from '../views/apexTestTreeService';
+import type * as Declarationsalesforceapexnodeeffect from '@salesforce/apex-node/effect';
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
+import type * as DeclarationeffectCause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -316,7 +326,38 @@ const applyEdits = Effect.fn('apexTestSuite.applyEdits')(function* (
   yield* Effect.promise(() => getTestController().refresh());
 });
 
-export const apexTestSuiteEdit = Effect.fn('apexTestSuiteEdit')(function* () {
+export const apexTestSuiteEdit: () => Effect.Effect<
+  void,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.NoWorkspaceOpenError
+  | DeclarationeffectCause.UnknownError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConfigAggregatorError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateAuthInfoError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConnectionError
+  | Declarationsalesforcevscodeservicesv2.NoTargetOrgConfiguredError
+  | Declarationsalesforcevscodeservicesv2.AccessTokenExpiredError
+  | Declarationsalesforcevscodeservicesv2.FieldError
+  | Declarationsalesforcevscodeservicesv2.SoqlError
+  | Declarationsalesforcevscodeservicesv2.InactiveOrgOperationError
+  | Declarationsalesforceapexnodeeffect.ApexOperationError
+  | Declarationsalesforceapexnodeeffect.ApexResponseDecodeError
+  | Declarationsalesforceapexnodeeffect.ApexToolingMutationError
+  | DeclarationtestDiscoverytestDiscovery.TestDiscoveryFetchError
+  | Declarationsalesforcevscodeservicesv2.FailedToResolveSfProjectError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | SuiteMembershipDeleteError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | Declarationsalesforcevscodeservicesv2.QueryService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService
+  | Declarationsalesforcevscodeservicesv2.ConnectionService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+> = Effect.fn('apexTestSuiteEdit')(function* () {
   yield* Effect.flatMap(ExtensionProviderService, provider => provider.getServicesApi).pipe(
     Effect.flatMap(api => api.v2.services.ProjectService.use(service => service.getSfProject()))
   );
@@ -325,7 +366,32 @@ export const apexTestSuiteEdit = Effect.fn('apexTestSuiteEdit')(function* () {
   );
 });
 
-export const apexTestSuiteCreate = Effect.fn('apexTestSuiteCreate')(function* () {
+export const apexTestSuiteCreate: () => Effect.Effect<
+  void,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.NoWorkspaceOpenError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConfigAggregatorError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateAuthInfoError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConnectionError
+  | Declarationsalesforcevscodeservicesv2.NoTargetOrgConfiguredError
+  | Declarationsalesforcevscodeservicesv2.AccessTokenExpiredError
+  | Declarationsalesforceapexnodeeffect.ApexOperationError
+  | Declarationsalesforceapexnodeeffect.ApexResponseDecodeError
+  | Declarationsalesforceapexnodeeffect.ApexToolingMutationError
+  | DeclarationtestDiscoverytestDiscovery.TestDiscoveryFetchError
+  | Declarationsalesforcevscodeservicesv2.FailedToResolveSfProjectError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService
+  | Declarationsalesforcevscodeservicesv2.ConnectionService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+> = Effect.fn('apexTestSuiteCreate')(function* () {
   yield* Effect.flatMap(ExtensionProviderService, provider => provider.getServicesApi).pipe(
     Effect.flatMap(api => api.v2.services.ProjectService.use(service => service.getSfProject()))
   );
@@ -334,7 +400,44 @@ export const apexTestSuiteCreate = Effect.fn('apexTestSuiteCreate')(function* ()
   );
 });
 
-export const apexTestSuiteRun = Effect.fn('apexTestSuiteRun')(function* () {
+export const apexTestSuiteRun: () => Effect.Effect<
+  void,
+  | DeclarationutilspathHelpers.NoDefaultOrgError
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.NoWorkspaceOpenError
+  | DeclarationeffectCause.UnknownError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConfigAggregatorError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateAuthInfoError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConnectionError
+  | Declarationsalesforcevscodeservicesv2.NoTargetOrgConfiguredError
+  | Declarationsalesforcevscodeservicesv2.AccessTokenExpiredError
+  | Declarationsalesforcevscodeservicesv2.FieldError
+  | Declarationsalesforcevscodeservicesv2.SoqlError
+  | Declarationsalesforcevscodeservicesv2.InactiveOrgOperationError
+  | Declarationsalesforceapexnodeeffect.ApexReportError
+  | Declarationsalesforceapexnodeeffect.ApexOperationError
+  | Declarationsalesforceapexnodeeffect.ApexResponseDecodeError
+  | Declarationsalesforcevscodeservicesv2.FailedToResolveSfProjectError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | DeclarationapexTestRunUtils.ApexTestRunError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.TargetOrgRef
+  | Declarationsalesforcevscodeservicesv2.WorkspaceService
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.SettingsService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | Declarationsalesforcevscodeservicesv2.QueryService
+  | DeclarationtestRunCacheapexTestRunCacheService.ApexTestRunCacheService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService
+  | DeclarationviewsapexTestTreeService.ApexTestTreeService
+  | DeclarationviewsapexTestExecutionService.ApexTestExecutionService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+> = Effect.fn('apexTestSuiteRun')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   yield* api.v2.services.ProjectService.use(service => service.getSfProject());
   yield* Effect.all({

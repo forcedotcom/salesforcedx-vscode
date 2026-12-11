@@ -1847,6 +1847,9 @@ importers:
       '@salesforce/salesforcedx-visualforce-language-server':
         specifier: workspace:*
         version: link:../salesforcedx-visualforce-language-server
+      '@salesforce/vscode-services':
+        specifier: workspace:*
+        version: link:../salesforcedx-vscode-services-types
       salesforcedx-vscode-services:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-services

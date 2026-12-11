@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import {
   AURA_TYPE,
@@ -16,8 +17,10 @@ import {
   NotInBundleError,
   TEST_FOLDER
 } from '@salesforce/salesforcedx-lightning-lsp-common';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import type * as DeclarationeffectSchema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -26,10 +29,25 @@ import { promptForLwcName } from './promptForLwcName';
 /** Explorer context-menu dispatch passes (clickedUri, selectedUris[]). For compact folders the
  * clickedUri is the visual chain's deepest *displayed* segment, not the actual leaf — the bundle
  * URI is in selectedUris[0]. Prefer the selected URI when present. */
-export const renameLwcCommand = Effect.fn('renameLwcCommand')(function* (
-  sourceUri?: URI,
-  selectedUris?: readonly URI[]
-) {
+export const renameLwcCommand: (
+  sourceUri?: URI | undefined,
+  selectedUris?: readonly URI[] | undefined
+) => Effect.Effect<
+  void,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | DeclarationeffectSchema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | Declarationsalesforcevscodeservicesv2.ComponentSetBuildError
+  | Declarationsalesforcevscodeservicesv2.FsServiceError
+  | NotInBundleError,
+  | Declarationsalesforcevscodeservicesv2.ComponentSetService
+  | Declarationsalesforcevscodeservicesv2.EditorService
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.LightningComponentService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+  | ExtensionProviderService
+> = Effect.fn('renameLwcCommand')(function* (sourceUri?: URI, selectedUris?: readonly URI[]) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fsService = yield* api.v2.services.FsService;
   const editorService = yield* api.v2.services.EditorService;

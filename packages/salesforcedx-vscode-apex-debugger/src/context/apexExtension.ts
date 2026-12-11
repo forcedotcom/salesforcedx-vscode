@@ -24,19 +24,26 @@ export class ApexExtensionUnavailable extends Schema.TaggedError<ApexExtensionUn
 ) {}
 
 /** Get the active Apex extension's exports. */
-export const getActiveApexExtension = Effect.fn('ApexDebugger.getActiveApexExtension')(() =>
-  getExtensionExports({
-    extId: APEX_EXTENSION_ID,
-    schema: Schema.Struct({
-      getLineBreakpointInfo: CallableSchema<ApexVSCodeApi['getLineBreakpointInfo']>(),
-      getExceptionBreakpointInfo: CallableSchema<ApexVSCodeApi['getExceptionBreakpointInfo']>(),
-      languageClientManager: languageClientManagerSchema
-    })
-  }).pipe(
-    Effect.catchTags({
-      ExtensionNotFoundError: () => Effect.fail(new ApexExtensionUnavailable({ message: 'Apex extension not found' })),
-      ExtensionActivationError: ({ cause }) =>
-        Effect.fail(new ApexExtensionUnavailable({ message: getMessageFromError(cause) }))
-    })
-  )
+export const getActiveApexExtension = Effect.fn('ApexDebugger.getActiveApexExtension')(
+  (): Effect.Effect<
+    Pick<ApexVSCodeApi, 'getLineBreakpointInfo' | 'getExceptionBreakpointInfo'> & {
+      readonly languageClientManager: Pick<ApexVSCodeApi['languageClientManager'], 'getStatus'>;
+    },
+    ApexExtensionUnavailable | Schema.SchemaError
+  > =>
+    getExtensionExports({
+      extId: APEX_EXTENSION_ID,
+      schema: Schema.Struct({
+        getLineBreakpointInfo: CallableSchema<ApexVSCodeApi['getLineBreakpointInfo']>(),
+        getExceptionBreakpointInfo: CallableSchema<ApexVSCodeApi['getExceptionBreakpointInfo']>(),
+        languageClientManager: languageClientManagerSchema
+      })
+    }).pipe(
+      Effect.catchTags({
+        ExtensionNotFoundError: () =>
+          Effect.fail(new ApexExtensionUnavailable({ message: 'Apex extension not found' })),
+        ExtensionActivationError: ({ cause }) =>
+          Effect.fail(new ApexExtensionUnavailable({ message: getMessageFromError(cause) }))
+      })
+    )
 );

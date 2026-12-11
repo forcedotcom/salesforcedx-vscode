@@ -4,10 +4,14 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import type * as Declarationsalesforceapexnodeeffect from '@salesforce/apex-node/effect';
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import type { TestResult, OutputFormat, TestSortOrder } from '@salesforce/vscode-services/v2';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import type * as DeclarationeffectSchema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { APEX_TESTING_SECTION } from '../constants';
@@ -38,7 +42,27 @@ export const openTestReport = Effect.fn('writeAndOpenTestReport.openReport')(fun
 });
 
 /** Writes test report to file. Callers are responsible for notifying the user and providing action button wiring. */
-export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(function* (
+export const writeAndOpenTestReport: (
+  result: TestResult,
+  outputDir: URI,
+  format: OutputFormat,
+  codeCoverage?: boolean | undefined,
+  sortOrder?: TestSortOrder | undefined
+) => Effect.Effect<
+  URI,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | DeclarationeffectSchema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.FsServiceError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforceapexnodeeffect.ApexReportError
+  | Declarationsalesforceapexnodeeffect.FileOutputError
+  | Declarationsalesforceapexnodeeffect.PartialResultFilesError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.SettingsService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+> = Effect.fn('writeAndOpenTestReport')(function* (
   result: TestResult,
   outputDir: URI,
   format: OutputFormat,

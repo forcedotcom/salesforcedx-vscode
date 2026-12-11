@@ -5,8 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import type * as DeclarationeffectSchema from 'effect/Schema';
 import * as String from 'effect/String';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
@@ -24,7 +27,16 @@ const validateVfTypeName = (value: string): string | undefined => {
   return undefined;
 };
 
-export const promptForVfTypeName = Effect.fn('promptForVfTypeName')(function* (prompt: string) {
+export const promptForVfTypeName: (
+  prompt: string
+) => Effect.Effect<
+  string,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | DeclarationeffectSchema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError,
+  ExtensionProviderService | Declarationsalesforcevscodeservicesv2.PromptService
+> = Effect.fn('promptForVfTypeName')(function* (prompt: string) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const promptService = yield* api.v2.services.PromptService;
   return yield* Effect.promise(() =>

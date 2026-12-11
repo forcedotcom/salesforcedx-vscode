@@ -6,6 +6,7 @@
  */
 
 import { buildAllServicesLayer as buildSharedServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -15,7 +16,13 @@ import type { ExtensionContext } from 'vscode';
  * Layer providing all services from SalesforceVSCodeServicesApi plus NotificationModeService
  * for notification configuration.
  */
-export const buildAllServicesLayer = (context: ExtensionContext) =>
+export const buildAllServicesLayer: (
+  context: ExtensionContext
+) => Layer.Layer<
+  | Layer.Success<ReturnType<typeof buildSharedServicesLayer>>
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService,
+  Layer.Error<ReturnType<typeof buildSharedServicesLayer>>
+> = (context: ExtensionContext) =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.mergeAll(
@@ -48,7 +55,7 @@ type OrgRuntime = ManagedRuntime.ManagedRuntime<
   Layer.Error<ReturnType<typeof buildAllServicesLayer>>
 >;
 let _orgRuntime: OrgRuntime | undefined;
-export const getOrgRuntime = () => (_orgRuntime ??= ManagedRuntime.make(AllServicesLayer));
+export const getOrgRuntime = (): OrgRuntime => (_orgRuntime ??= ManagedRuntime.make(AllServicesLayer));
 
 export const disposeOrgRuntime = async (): Promise<void> => {
   if (_orgRuntime) {

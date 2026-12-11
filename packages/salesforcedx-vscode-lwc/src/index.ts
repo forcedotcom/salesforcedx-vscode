@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import {
   buildAllServicesLayer,
   closeExtensionScope,
@@ -20,6 +21,7 @@ import {
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { detectWorkspaceType } from '@salesforce/salesforcedx-lightning-lsp-common/detectWorkspaceTypeVscode';
 import { registerWorkspaceReadFileHandler } from '@salesforce/salesforcedx-lightning-lsp-common/workspaceReadFileHandler';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -71,9 +73,24 @@ export const activate = async (extensionContext: ExtensionContext) => {
   await getRuntime().runPromise(Scope.provide(extensionScope)(activateEffect(extensionContext)));
 };
 
-export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(function* (
+export const activateEffect: (
   extensionContext: ExtensionContext
-) {
+) => Effect.Effect<
+  void,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | LwcLanguageServerError
+  | Declarationsalesforcevscodeservicesv2.SettingsError,
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | Declarationsalesforcevscodeservicesv2.FileChangePubSub
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.SettingsService
+  | Declarationsalesforcevscodeservicesv2.ExtensionContextService
+  | Declarationsalesforcevscodeservicesv2.ErrorHandlerService
+  | ExtensionProviderService
+> = Effect.fn('activation:salesforcedx-vscode-lwc')(function* (extensionContext: ExtensionContext) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const channelSvc = yield* api.v2.services.ChannelService;
 

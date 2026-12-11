@@ -4,9 +4,15 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import type * as DeclarationapexTestRunUtils from './apexTestRunUtils';
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
+import type * as DeclarationviewsapexTestExecutionService from '../views/apexTestExecutionService';
+import type * as DeclarationviewsapexTestTreeService from '../views/apexTestTreeService';
+import type * as Declarationsalesforceapexnodeeffect from '@salesforce/apex-node/effect';
 import { type NamedPackageDir } from '@salesforce/core';
+import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import type { ApexDiagnostic, ApexTestResultData, TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
@@ -166,13 +172,78 @@ export const apexTestClassRunCodeActionDelegate = (testClass: string) => {
 };
 
 // invokes apex test run on all tests in a class; caches the class for later re-run
-export const apexTestClassRunCodeAction = Effect.fn('apexTestClassRunCodeAction')(function* (testClass: string) {
+export const apexTestClassRunCodeAction: (
+  testClass: string
+) => Effect.Effect<
+  void,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.NoWorkspaceOpenError
+  | Declarationsalesforcevscodeservicesv2.FsServiceError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConfigAggregatorError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateAuthInfoError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConnectionError
+  | Declarationsalesforcevscodeservicesv2.NoTargetOrgConfiguredError
+  | Declarationsalesforcevscodeservicesv2.AccessTokenExpiredError
+  | Declarationsalesforceapexnodeeffect.ApexReportError
+  | Declarationsalesforcevscodeservicesv2.FailedToResolveSfProjectError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | DeclarationapexTestRunUtils.ApexTestRunError
+  | WorkspaceFolderError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.TargetOrgRef
+  | Declarationsalesforcevscodeservicesv2.WorkspaceService
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.SettingsService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | ApexTestRunCacheService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService
+  | DeclarationviewsapexTestTreeService.ApexTestTreeService
+  | DeclarationviewsapexTestExecutionService.ApexTestExecutionService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+> = Effect.fn('apexTestClassRunCodeAction')(function* (testClass: string) {
   yield* ApexTestRunCacheService.use(service => service.setCachedClassTestParam(testClass));
   yield* apexTestRunCodeAction([testClass]);
 });
 
 // re-runs the last cached test class; invoked with no param, so resolves from cache
-export const apexTestLastClassRunCodeAction = Effect.fn('apexTestLastClassRunCodeAction')(function* () {
+export const apexTestLastClassRunCodeAction: () => Effect.Effect<
+  undefined,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.NoWorkspaceOpenError
+  | Declarationsalesforcevscodeservicesv2.FsServiceError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConfigAggregatorError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateAuthInfoError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConnectionError
+  | Declarationsalesforcevscodeservicesv2.NoTargetOrgConfiguredError
+  | Declarationsalesforcevscodeservicesv2.AccessTokenExpiredError
+  | Declarationsalesforceapexnodeeffect.ApexReportError
+  | Declarationsalesforcevscodeservicesv2.FailedToResolveSfProjectError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | DeclarationapexTestRunUtils.ApexTestRunError
+  | WorkspaceFolderError
+  | NoCachedTestError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.TargetOrgRef
+  | Declarationsalesforcevscodeservicesv2.WorkspaceService
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.SettingsService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | ApexTestRunCacheService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService
+  | DeclarationviewsapexTestTreeService.ApexTestTreeService
+  | DeclarationviewsapexTestExecutionService.ApexTestExecutionService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+> = Effect.fn('apexTestLastClassRunCodeAction')(function* () {
   const cached = yield* ApexTestRunCacheService.use(service => service.getLastClassTestParam());
   if (Option.isNone(cached)) {
     // no cached class: nothing to re-run — surface a real error (the runtime toasts the message)
@@ -196,13 +267,78 @@ export const apexDebugMethodRunCodeActionDelegate = (testMethod: string) => {
 };
 
 // invokes apex test run on a test method; caches the method for later re-run
-export const apexTestMethodRunCodeAction = Effect.fn('apexTestMethodRunCodeAction')(function* (testMethod: string) {
+export const apexTestMethodRunCodeAction: (
+  testMethod: string
+) => Effect.Effect<
+  void,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.NoWorkspaceOpenError
+  | Declarationsalesforcevscodeservicesv2.FsServiceError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConfigAggregatorError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateAuthInfoError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConnectionError
+  | Declarationsalesforcevscodeservicesv2.NoTargetOrgConfiguredError
+  | Declarationsalesforcevscodeservicesv2.AccessTokenExpiredError
+  | Declarationsalesforceapexnodeeffect.ApexReportError
+  | Declarationsalesforcevscodeservicesv2.FailedToResolveSfProjectError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | DeclarationapexTestRunUtils.ApexTestRunError
+  | WorkspaceFolderError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.TargetOrgRef
+  | Declarationsalesforcevscodeservicesv2.WorkspaceService
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.SettingsService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | ApexTestRunCacheService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService
+  | DeclarationviewsapexTestTreeService.ApexTestTreeService
+  | DeclarationviewsapexTestExecutionService.ApexTestExecutionService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+> = Effect.fn('apexTestMethodRunCodeAction')(function* (testMethod: string) {
   yield* ApexTestRunCacheService.use(service => service.setCachedMethodTestParam(testMethod));
   yield* apexTestRunCodeAction([testMethod]);
 });
 
 // re-runs the last cached test method; invoked with no param, so resolves from cache
-export const apexTestLastMethodRunCodeAction = Effect.fn('apexTestLastMethodRunCodeAction')(function* () {
+export const apexTestLastMethodRunCodeAction: () => Effect.Effect<
+  undefined,
+  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
+  | Declarationsalesforceeffectextutils.ExtensionActivationError
+  | Schema.SchemaError
+  | Declarationsalesforcevscodeservicesv2.NoWorkspaceOpenError
+  | Declarationsalesforcevscodeservicesv2.FsServiceError
+  | Declarationsalesforcevscodeservicesv2.SettingsError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConfigAggregatorError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateAuthInfoError
+  | Declarationsalesforcevscodeservicesv2.FailedToCreateConnectionError
+  | Declarationsalesforcevscodeservicesv2.NoTargetOrgConfiguredError
+  | Declarationsalesforcevscodeservicesv2.AccessTokenExpiredError
+  | Declarationsalesforceapexnodeeffect.ApexReportError
+  | Declarationsalesforcevscodeservicesv2.FailedToResolveSfProjectError
+  | Declarationsalesforcevscodeservicesv2.UserCancellationError
+  | DeclarationapexTestRunUtils.ApexTestRunError
+  | WorkspaceFolderError
+  | NoCachedTestError,
+  | ExtensionProviderService
+  | Declarationsalesforcevscodeservicesv2.TargetOrgRef
+  | Declarationsalesforcevscodeservicesv2.WorkspaceService
+  | Declarationsalesforcevscodeservicesv2.FsService
+  | Declarationsalesforcevscodeservicesv2.SettingsService
+  | Declarationsalesforcevscodeservicesv2.ChannelService
+  | ApexTestRunCacheService
+  | Declarationsalesforcevscodeservicesv2.ApexTestService
+  | Declarationsalesforcevscodeservicesv2.NotificationModeService
+  | DeclarationviewsapexTestTreeService.ApexTestTreeService
+  | DeclarationviewsapexTestExecutionService.ApexTestExecutionService
+  | Declarationsalesforcevscodeservicesv2.ProjectService
+  | Declarationsalesforcevscodeservicesv2.PromptService
+> = Effect.fn('apexTestLastMethodRunCodeAction')(function* () {
   const cached = yield* ApexTestRunCacheService.use(service => service.getLastMethodTestParam());
   if (Option.isNone(cached)) {
     // no cached method: nothing to re-run — surface a real error (the runtime toasts the message)
