@@ -24,6 +24,13 @@ describe('TAP Formatting Tests', () => {
     expectSnapshot(formatTap(testResults, ['One', 'Two', 'Three']));
   });
 
+  it.each(['/', '|'])('preserves trailing spaces in a single-line diagnostic starting with %s', prefix => {
+    const test = { ...testResults.tests[12], message: `${prefix}failure  ` };
+    expect(formatTap({ ...testResults, tests: [test] })).toBe(
+      `1..1\nnot ok 1 ${test.fullName}\n# ${prefix}failure  \n`
+    );
+  });
+
   it('should report the correct number of test points', async () => {
     const result = buildTapResults(testResults);
     expect(result).not.toHaveLength(0);
