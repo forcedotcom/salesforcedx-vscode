@@ -27,24 +27,29 @@
   "extensionDependencies": [
     "salesforce.salesforcedx-vscode-services"
   ],
-  "activationEvents": [],
-  "main": "./out/src",
+  "activationEvents": [
+    "workspaceContains:**/aura/*/*.{cmp,app,intf,evt}",
+    "workspaceContains:**/components/*/*/*.{cmp,app,intf,evt}"
+  ],
+  "main": "./dist/index.mjs",
+  "browser": "./dist/web/index.js",
+  "capabilities": {
+    "virtualWorkspaces": true
+  },
   "dependencies": {
+    "@salesforce/aura-typescript-plugin": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/salesforcedx-aura-language-server": "workspace:*",
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
-    "acorn": "^6.0.0",
-    "acorn-loose": "^6.0.0",
-    "acorn-walk": "^6.0.0",
-    "applicationinsights": "1.8.10",
     "effect": "^4.1.4",
-    "vscode-html-languageservice": "^5.5.1",
     "vscode-languageclient": "^9.0.1",
+    "vscode-languageserver-protocol": "^3.17.5",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
     "@salesforce/playwright-vscode-ext": "workspace:*",
+    "@salesforce/vscode-services": "workspace:*",
     "salesforcedx-vscode-services": "workspace:*"
   },
   "scripts": {
@@ -57,48 +62,16 @@
     "test:compile": "wireit",
     "test:container": "wireit",
     "test:desktop": "wireit",
+    "test:host:desktop": "wireit",
+    "test:host:web": "wireit",
     "test:desktop:debug": "pnpm --dir ../.. --filter ./packages/salesforcedx-vscode-lightning test:desktop --debug",
     "test:desktop:ui": "VSCODE_DESKTOP=1 pnpm --dir ../.. --filter ./packages/salesforcedx-vscode-lightning test:desktop --headed",
     "vscode:bundle": "wireit",
-    "vscode:package:legacy": "wireit",
-    "vscode:prepublish": "npm prune --production",
+    "vscode:package": "wireit",
     "vscode:publish": "node ../../scripts/publishVsix.mts",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:package:legacy:prerelease": "wireit",
+    "vscode:package:prerelease": "wireit",
     "check:effect-diagnostics": "wireit"
-  },
-  "serverPath": [
-    "dist",
-    "auraServer.js"
-  ],
-  "packaging": {
-    "assets": [
-      "LICENSE.txt",
-      "package.nls.ja.json",
-      "package.nls.json",
-      "README.md",
-      ".vscodeignore",
-      "OSSREADME.json",
-      "images",
-      "syntaxes",
-      "dist",
-      "tern"
-    ],
-    "packageUpdates": {
-      "dependencies": {
-        "acorn": "^6.0.0",
-        "acorn-loose": "^6.0.0",
-        "acorn-walk": "^6.0.0",
-        "applicationinsights": "1.8.10",
-        "vscode-html-languageservice": "^5.5.1"
-      },
-      "devDependencies": {},
-      "main": "dist/index.js",
-      "serverPath": [
-        "dist",
-        "auraServer.js"
-      ]
-    }
   },
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
@@ -108,9 +81,11 @@
       "clean": "if-file-deleted",
       "command": "tsc --pretty",
       "dependencies": [
+        "../aura-typescript-plugin:compile",
         "../effect-ext-utils:compile",
         "../salesforcedx-vscode-i18n:compile",
         "../salesforcedx-vscode-services:compile",
+        "../salesforcedx-vscode-services-types:compile",
         "../salesforcedx-aura-language-server:compile",
         "../salesforcedx-lightning-lsp-common:compile"
       ],
@@ -126,14 +101,18 @@
       ]
     },
     "test:compile": {
-      "command": "tsc -p test/tsconfig.json",
+      "command": "tsc -p test/tsconfig.json && tsc -p test/auraDeclarations/tsconfig.json && tsc -p test/auraDeclarations/module/tsconfig.json && tsc -p ../../scripts/aura/tsconfig.json",
       "dependencies": [
         "compile",
+        "../aura-typescript-plugin:bundle",
         "../playwright-vscode-ext:compile"
       ],
       "files": [
         "test/**/*.ts",
-        "test/tsconfig.json"
+        "test/auraDeclarations/**/*.json",
+        "test/tsconfig.json",
+        "../../scripts/aura/tsconfig.json",
+        "../../scripts/aura/*.{mts,ts}"
       ],
       "output": []
     },
@@ -172,6 +151,8 @@
       ],
       "files": [
         "test/**/*.ts",
+        "test/auraDeclarations/publicApiInventory.json",
+        "src/resources/typings/*.d.ts",
         "vitest.config.mts",
         "../../config/vitest.base.config.mts",
         "../../config/__mocks__/o11y_schema_sf_pdp.js",
@@ -217,7 +198,7 @@
         }
       },
       "dependencies": [
-        "vscode:package:legacy",
+        "vscode:package",
         "../salesforcedx-vscode-services:vscode:package",
         "../salesforcedx-vscode-core:vscode:package",
         "../playwright-vscode-ext:compile",
@@ -230,6 +211,60 @@
       ],
       "output": []
     },
+    "test:host:desktop": {
+      "command": "cd ../.. && node scripts/aura/productionAuraHost.mts --desktop --templates --lwc",
+      "dependencies": [
+        "vscode:package",
+        "../salesforcedx-vscode-services:vscode:package",
+        "../salesforcedx-vscode-lwc:vscode:package",
+        "test:compile"
+      ],
+      "files": [
+        "test/productionAuraHost/*.ts",
+        "../../scripts/aura/productionAuraHost.mts",
+        "../../scripts/aura/tsconfig.json"
+      ],
+      "output": []
+    },
+    "test:host:web": {
+      "command": "cd ../.. && node scripts/aura/productionAuraHost.mts --web --templates --lwc",
+      "dependencies": [
+        "vscode:package",
+        "../salesforcedx-vscode-services:vscode:package",
+        "../salesforcedx-vscode-lwc:vscode:package",
+        "test:compile"
+      ],
+      "files": [
+        "test/productionAuraHost/*.ts",
+        "../../scripts/aura/productionAuraHost.mts",
+        "../../scripts/aura/tsconfig.json"
+      ],
+      "output": []
+    },
+    "vscode:bundle:local": {
+      "env": {
+        "DEBUG_BUNDLE": {
+          "external": true
+        }
+      },
+      "command": "node ./esbuild.config.mjs",
+      "dependencies": [
+        "compile",
+        "../aura-typescript-plugin:bundle",
+        "../salesforcedx-vscode-services:vscode:bundle:local"
+      ],
+      "files": [
+        "esbuild.config.mjs",
+        "../../scripts/bundling/node.mjs",
+        "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "src/resources/typings/*.d.ts",
+        "out/**"
+      ],
+      "output": [
+        "dist/**"
+      ]
+    },
     "vscode:bundle": {
       "env": {
         "DEBUG_BUNDLE": {
@@ -239,25 +274,32 @@
       "command": "node ./esbuild.config.mjs",
       "dependencies": [
         "compile",
+        "../aura-typescript-plugin:bundle",
         "../salesforcedx-vscode-services:vscode:bundle"
       ],
       "files": [
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
+        "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "src/resources/typings/*.d.ts",
         "out/**"
       ],
       "output": [
-        "dist",
-        "tern"
+        "dist/**"
       ]
     },
-    "vscode:package:legacy": {
+    "vscode:package": {
       "command": "node ../../scripts/vsceBundledExtension.mts",
       "dependencies": [
         "vscode:bundle"
       ],
       "files": [
         "../../scripts/vsceBundledExtension.mts",
+        "../../scripts/shared/*.mts",
+        "../aura-typescript-plugin/package.json",
+        "../aura-typescript-plugin/dist/**",
+        "../../scripts/aura/tsconfig.json",
         "package.json",
         "package.nls*.json",
         "LICENSE.txt",
@@ -268,13 +310,17 @@
         "syntaxes/**"
       ]
     },
-    "vscode:package:legacy:prerelease": {
+    "vscode:package:prerelease": {
       "command": "node ../../scripts/vsceBundledExtension.mts",
       "dependencies": [
         "vscode:bundle"
       ],
       "files": [
         "../../scripts/vsceBundledExtension.mts",
+        "../../scripts/shared/*.mts",
+        "../aura-typescript-plugin/package.json",
+        "../aura-typescript-plugin/dist/**",
+        "../../scripts/aura/tsconfig.json",
         "package.json",
         "package.nls*.json",
         "LICENSE.txt",
@@ -289,18 +335,64 @@
       }
     },
     "check:effect-diagnostics": {
-      "command": "node ../../scripts/effect-diagnostics.mjs .",
+      "command": "node ../../scripts/effect-diagnostics.mjs . && node ../../scripts/effect-diagnostics.mjs . test/tsconfig.json && node ../../scripts/effect-diagnostics.mjs . test/auraDeclarations/tsconfig.json && node ../../scripts/effect-diagnostics.mjs . test/auraDeclarations/module/tsconfig.json && node ../../scripts/effect-diagnostics.mjs . ../../scripts/aura/tsconfig.json",
       "dependencies": [
         "compile"
       ],
       "files": [
         "../../config/effect-diagnostics.json",
-        "../../scripts/effect-diagnostics.mjs"
+        "../../scripts/effect-diagnostics.mjs",
+        "test/**/*.ts",
+        "test/tsconfig.json",
+        "test/auraDeclarations/**/tsconfig.json",
+        "src/resources/typings/*.d.ts",
+        "../../scripts/vsceBundledExtension.mts",
+        "../../scripts/shared/*.mts",
+        "../../scripts/aura/productionAuraHost.mts",
+        "../../scripts/aura/processPolyfill.test.ts",
+        "../../scripts/aura/tsconfig.json"
       ],
       "output": []
     }
   },
+  "packaging": {
+    "assets": [
+      "dist",
+      "images",
+      "syntaxes",
+      "LICENSE.txt",
+      "README.md",
+      "OSSREADME.json",
+      "package.nls.json",
+      "package.nls.ja.json",
+      ".vscodeignore"
+    ],
+    "packageUpdates": {
+      "scripts": {},
+      "devDependencies": {},
+      "dependencies": {}
+    },
+    "bundledLocalPackages": [
+      {
+        "directory": "../aura-typescript-plugin",
+        "assets": [
+          "dist"
+        ]
+      }
+    ]
+  },
   "contributes": {
+    "configurationDefaults": {
+      "emmet.includeLanguages": {
+        "aura": "html"
+      }
+    },
+    "typescriptServerPlugins": [
+      {
+        "name": "@salesforce/aura-typescript-plugin",
+        "enableForWorkspaceTypeScriptVersions": true
+      }
+    ],
     "commands": [
       {
         "command": "sf.lightning.generate.app",
@@ -446,7 +538,7 @@
     },
     "grammars": [
       {
-        "language": "html",
+        "language": "aura",
         "path": "./syntaxes/html.tmLanguage.json",
         "scopeName": "aura.html"
       }
@@ -462,7 +554,11 @@
           ".auradoc",
           ".tokens"
         ],
-        "id": "html"
+        "id": "aura",
+        "aliases": [
+          "Aura"
+        ],
+        "configuration": "./syntaxes/languageConfiguration.json"
       }
     ]
   }

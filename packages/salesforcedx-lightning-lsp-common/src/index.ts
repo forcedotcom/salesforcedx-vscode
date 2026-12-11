@@ -36,8 +36,9 @@ export { isLWC, getSfdxProjectFile, detectWorkspaceHelper } from './shared';
 export type { WorkspaceType, WorkspaceFileSystem } from './shared';
 
 // Re-export from indexer
-export { getHover } from './indexer/tagInfo';
+export { getComponentLibraryLink, getHover } from './indexer/tagInfo';
 export type { TagInfo } from './indexer/tagInfo';
+export { attributeMarkdown } from './indexer/attributeInfo';
 export type { AttributeInfo, DecoratorType, MemberType } from './indexer/attributeInfo';
 
 // Re-export from other modules

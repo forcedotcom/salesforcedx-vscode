@@ -6,7 +6,7 @@
  */
 import { type Location } from 'vscode-languageserver';
 import { type ClassMember } from '../decorators';
-import { type AttributeInfo } from './attributeInfo';
+import { attributeMarkdown, type AttributeInfo } from './attributeInfo';
 
 type TagType = 'STANDARD' | 'SYSTEM' | 'CUSTOM';
 
@@ -26,13 +26,13 @@ export type TagInfo = {
 
 // Utility function to get hover information
 export const getHover = (tagInfo: TagInfo, hideComponentLibraryLink?: boolean): string | null => {
-  let retVal = `${tagInfo.documentation}\n${getComponentLibraryLink(tagInfo)}\n### Attributes\n`;
+  let retVal = `${tagInfo.documentation}\n${getComponentLibraryLink(tagInfo.name)}\n### Attributes\n`;
   if (hideComponentLibraryLink || tagInfo.type === 'CUSTOM') {
     retVal = `${tagInfo.documentation}\n### Attributes\n`;
   }
 
   for (const info of tagInfo.attributes) {
-    retVal += getAttributeMarkdown(info);
+    retVal += attributeMarkdown(info);
     retVal += '\n';
   }
 
@@ -49,25 +49,8 @@ export const getHover = (tagInfo: TagInfo, hideComponentLibraryLink?: boolean): 
 };
 
 // Utility function to get component library link
-const getComponentLibraryLink = (tagInfo: TagInfo): string | null =>
-  `[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/${tagInfo.name})`;
-
-// Utility function to get attribute markdown
-const getAttributeMarkdown = (attribute: AttributeInfo): string => {
-  if (attribute.name && attribute.type && attribute.documentation) {
-    return `* **${attribute.name}**: *${attribute.type}* ${attribute.documentation}`;
-  }
-
-  if (attribute.name && attribute.type) {
-    return `* **${attribute.name}**: *${attribute.type}*`;
-  }
-
-  if (attribute.name) {
-    return `* **${attribute.name}**`;
-  }
-
-  return '';
-};
+export const getComponentLibraryLink = (name: TagInfo['name']): string =>
+  `[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/${name})`;
 
 // Utility function to get method markdown
 const getMethodMarkdown = (method: ClassMember): string => {

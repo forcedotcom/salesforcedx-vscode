@@ -18,6 +18,7 @@ import {
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import { isNotUndefined } from 'effect/Predicate';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
@@ -77,7 +78,7 @@ export const renameAuraCommand = Effect.fn('renameAuraCommand')(function* (
     Effect.flatMap(top =>
       Effect.gen(function* () {
         const testDir = top.find(c => Utils.basename(c) === TEST_FOLDER);
-        const tests = testDir ? yield* fsService.readDirectory(testDir) : [];
+        const tests = isNotUndefined(testDir) ? yield* fsService.readDirectory(testDir) : [];
         return [...top, ...tests];
       })
     )

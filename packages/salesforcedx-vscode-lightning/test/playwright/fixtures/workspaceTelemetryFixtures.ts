@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { runTest } from '../../runTest';
+import * as Effect from 'effect/Effect';
 import {
   closeWelcomeTabs,
   createDesktopTest,
@@ -14,8 +16,8 @@ import {
   waitForWorkspaceReady
 } from '@salesforce/playwright-vscode-ext';
 import { randomUUID } from 'node:crypto';
-import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
 export const WORKSPACE_TELEMETRY_TAG = `workspace-handler-${randomUUID()}`;
 
@@ -27,6 +29,7 @@ const baseTest = createDesktopTest({
   additionalExtensionDirs: ['salesforcedx-vscode-core'],
   disableOtherExtensions: false,
   userSettings: {
+    'chat.disableAIFeatures': true,
     'telemetry.telemetryLevel': 'all',
     'salesforcedx-vscode-core.telemetry.enabled': true,
     'salesforcedx-vscode-core.telemetry-tag': WORKSPACE_TELEMETRY_TAG
@@ -34,17 +37,19 @@ const baseTest = createDesktopTest({
 });
 
 export const workspaceTelemetryTest = baseTest.extend({
-  workspaceDir: async ({ workspaceDir }, use) => {
+  workspaceDir: ({ workspaceDir }, use) => runTest(Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const bundleDir = path.join(workspaceDir, 'force-app', 'main', 'default', 'aura', 'WorkspaceTelemetry');
-    await fs.mkdir(bundleDir, { recursive: true });
-    await fs.writeFile(path.join(bundleDir, 'WorkspaceTelemetry.cmp'), '<aura:component/>');
-    await use(workspaceDir);
-  },
-  page: async ({ page }, use, testInfo) => {
-    await waitForVSCodeWorkbench(page);
-    await closeWelcomeTabs(page);
-    await ensureSecondarySideBarHidden(page);
-    await waitForWorkspaceReady(page);
-    await recordTestSteps(page, testInfo, 'workspace-telemetry', () => use(page));
-  }
+    yield* fs.makeDirectory(bundleDir, { recursive: true });
+    yield* fs.writeFileString(path.join(bundleDir, 'WorkspaceTelemetry.cmp'), '<aura:component/>');
+    (yield* Effect.promise(() => use(workspaceDir)));
+   })),
+  page: ({ page }, use, testInfo) => runTest(Effect.gen(function* () {
+    (yield* Effect.promise(() => waitForVSCodeWorkbench(page)));
+    (yield* Effect.promise(() => closeWelcomeTabs(page)));
+    (yield* Effect.promise(() => ensureSecondarySideBarHidden(page)));
+    (yield* Effect.promise(() => waitForWorkspaceReady(page)));
+    yield* Effect.promise(() => recordTestSteps(page, testInfo, 'workspace-telemetry', () => use(page)));
+   }))
 });

@@ -1,0 +1,83 @@
+{
+  "revision": "9a7d0546e843b6bce0a71a4f5d1d18fdad3ab965",
+  "sourceRoot": "packages/salesforcedx-vscode-lightning/src/resources/aura/",
+  "upstream": "https://github.com/forcedotcom/aura/tree/master/aura-impl/src/main/resources/aura",
+  "platformReference": "https://developer.salesforce.com/docs/platform/aura-platform/guide/ref-jsapi-intro.html",
+  "audit": "TypeScript JavaScript AST: top-level prototype assignments with leading @platform JSDoc; storage uses @export. Constructors excluded. Supplemental existing APIs separately approved below. No runtime sources or Git history required by tests.",
+  "interfaces": [
+    {
+      "name": "Aura",
+      "source": "AuraInstance.js",
+      "sha256": "c845f44d525395b9c294d76703d040f94cbf94efc71f62c0b03600020d81f46c",
+      "annotation": "platform",
+      "methods": "error reportError warning getCallback getToken get set getReference getRoot run log",
+      "supplementalMethods": "createComponent createComponents enqueueAction getComponent getDefinition getDefinitions hasDefinition",
+      "supplementalReason": "Existing public delegates to AuraComponentService.js and AuraClientService.js, including documented $A component/action entrypoints; retained definition-loading API.",
+      "properties": "util localizationService storageService"
+    },
+    {
+      "name": "Component",
+      "source": "component/Component.js",
+      "sha256": "9dbd8104fabda059e650a8aed40ee6e7b672bed953aa51bd3c2f72ee43408afc",
+      "annotation": "platform",
+      "methods": "getName getType find isInstanceOf addEventHandler addHandler removeEventHandler addValueHandler destroy superRender superAfterRender superRerender superUnrender isRendered getGlobalId getLocalId getSuper getElements getElement getReference clearReference get set autoDestroy getConcreteComponent isConcrete addValueProvider getEvent isValid getVersion"
+    },
+    {
+      "name": "Action",
+      "source": "controller/Action.js",
+      "sha256": "09f85c2c583a7c12626cf231652b536a3ad7ce7cfb5076753564e85c17be6bd2",
+      "annotation": "platform",
+      "methods": "getName setParams setParam getParam getParams setCallback getState getReturnValue getError isBackground setBackground setAbortable setStorable",
+      "supplementalMethods": "isStorable isAbortable",
+      "supplementalReason": "Existing exported Action state predicates."
+    },
+    {
+      "name": "Event",
+      "source": "event/Event.js",
+      "sha256": "ed2b16d6a8b072fa5f91c9ff1944178c8723f6c33416cc454c2c1b0448967716",
+      "annotation": "platform",
+      "methods": "getSource getSourceEvent getPhase stopPropagation preventDefault pause resume getName getType getEventType setParams setParam getParam getParams fire"
+    },
+    {
+      "name": "Util",
+      "source": "util/Util.js",
+      "sha256": "e800a26aa3cbd5d47a5f53969f7e7d89f3a7ef0c4251ca86a870f3c10eae5d79",
+      "annotation": "platform",
+      "methods": "isArray isObject isUndefined isUndefinedOrNull isEmpty getBooleanValue hasClass addClass removeClass toggleClass",
+      "supplementalMethods": "isString isNumber isFiniteNumber isBoolean isFunction isComponent isAction",
+      "supplementalReason": "Existing exported value predicates; no arbitrary internal utility namespace."
+    },
+    {
+      "name": "LocalizationService",
+      "source": "AuraLocalizationService.js",
+      "sha256": "4c7e556b6a590cad2fedc1b81a320e12885c0944f7b0f058a88313f8a70a169e",
+      "annotation": "platform",
+      "methods": "formatNumber formatPercent formatCurrency getNumberFormat getDefaultNumberFormat getDefaultPercentFormat getDefaultCurrencyFormat displayDuration displayDurationInDays displayDurationInHours displayDurationInMilliseconds displayDurationInMinutes displayDurationInMonths displayDurationInSeconds displayDurationInYears duration formatDate formatTime formatDateTime formatDateUTC formatTimeUTC formatDateTimeUTC getDaysInDuration getHoursInDuration getMillisecondsInDuration getMinutesInDuration getMonthsInDuration getSecondsInDuration getYearsInDuration getLocalizedDateTimeLabels getToday getDateStringBasedOnTimezone isPeriodTimeView isAfter isBefore isSame isBetween parseDateTime parseDateTimeISO8601 parseDateTimeUTC startOf endOf toISOString translateFromLocalizedDigits translateFromOtherCalendar translateToLocalizedDigits translateToOtherCalendar UTCToWallTime WallTimeToUTC"
+    },
+    {
+      "name": "StorageService",
+      "source": "storage/AuraStorageService.js",
+      "sha256": "26a1fbee24a0a996e01cde6aae3cce79cdee525e0ff2de6407edb1867bbe1c4d",
+      "annotation": "export",
+      "methods": "getStorage getStorages initStorage",
+      "decision": "Public application storage entrypoints explicitly described in source JSDoc; storageService is exposed by AuraInstance. Adapter registration, selection, deletion, isolation, partition and service-version configuration belong to framework startup/adapter implementation, not component application code."
+    },
+    {
+      "name": "Storage",
+      "source": "storage/AuraStorage.js",
+      "sha256": "ab340d72d88eed15581cf74cc11301f2776c6f19c31b9d8df698e4fc31ad8d92",
+      "annotation": "export",
+      "methods": "getName getSize getMaxSize clear get inFlightOperations getAll set setAll remove removeAll suspendSweeping resumeSweeping isPersistent isSecure getVersion getExpiration"
+    }
+  ],
+  "excluded": [
+    {
+      "symbol": "$A.getContext",
+      "reason": "Historical @public but absent from the supported platform $A reference. Returns framework AuraContext, not a component API. Do not expose framework internals merely because Tern traversed them."
+    },
+    {
+      "symbol": "Aura.* implementation services, component definitions, storage adapters and unannotated/private helpers",
+      "reason": "Not the platform component JavaScript API; no blanket framework namespace, any or index signature to suggest otherwise."
+    }
+  ]
+}
