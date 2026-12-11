@@ -33,7 +33,7 @@
   },
   "wireit": {
     "compile": {
-      "command": "tsc6 -p . && node scripts/convert.mts && node scripts/build.mts",
+      "command": "tsc -p . && node scripts/convert.mts && node scripts/build.mts",
       "clean": "if-file-deleted",
       "dependencies": [
         "../salesforcedx-utils:compile",

@@ -133,7 +133,7 @@
       ]
     },
     "compile:lit-ui": {
-      "command": "tsc6 --pretty -p tsconfig.lit.json",
+      "command": "tsc --pretty -p tsconfig.lit.json",
       "dependencies": [
         "../soql-builder-ui:compile",
         "../soql-model:compile"

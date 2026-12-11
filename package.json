@@ -656,7 +656,7 @@
       "files": []
     },
     "compile:github-actions": {
-      "command": "tsc6 -p .github/actions/validate-issue/tsconfig.json",
+      "command": "tsc -p .github/actions/validate-issue/tsconfig.json",
       "dependencies": [
         "./packages/effect-octokit:compile"
       ],

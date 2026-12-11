@@ -106,7 +106,7 @@
   "wireit": {
     "compile": {
       "clean": "if-file-deleted",
-      "command": "tsc6 --pretty",
+      "command": "tsc --pretty",
       "dependencies": [
         "../effect-ext-utils:compile",
         "../salesforcedx-vscode-i18n:compile",
@@ -126,7 +126,7 @@
       ]
     },
     "test:compile": {
-      "command": "tsc6 -p test/tsconfig.json",
+      "command": "tsc -p test/tsconfig.json",
       "dependencies": [
         "compile",
         "../playwright-vscode-ext:compile"
