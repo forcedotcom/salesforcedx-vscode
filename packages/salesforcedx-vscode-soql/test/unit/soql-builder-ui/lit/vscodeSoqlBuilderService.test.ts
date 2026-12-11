@@ -27,6 +27,8 @@ import {
   removeScopedWhere,
   replaceScopedFrom,
   replaceScopedFields,
+  replaceScopedOrderBy,
+  replaceScopedWhere,
   removeScopedWhereCondition,
   upsertScopedWhereCondition,
   serializeSoqlBuilderQuery
@@ -185,7 +187,9 @@ describe('VscodeSoqlBuilderService', () => {
   });
 
   it('projects model scopes for structured-editor navigation', () => {
-    const query = parseSoqlBuilderQuery('SELECT Id, (SELECT Id FROM Cases), Name FROM Account');
+    const query = parseSoqlBuilderQuery(
+      "SELECT Id, (SELECT Id FROM Cases), Name FROM Account WHERE Name = 'Acme' AND (Industry = 'Technology' OR IsClosed = true)"
+    );
 
     expect(query.scopeNavigation.scopes).toEqual(
       expect.arrayContaining([
@@ -195,6 +199,44 @@ describe('VscodeSoqlBuilderService', () => {
         { address: [{ clause: 'select' }, { selectItem: 2 }], kind: 'selectItem' }
       ])
     );
+    expect(query.structured.where).toEqual({
+      kind: 'andOr',
+      andOr: 'AND',
+      left: {
+        kind: 'fieldCompare',
+        field: { fieldName: 'Name', kind: 'fieldRef' },
+        operator: '=',
+        compareValue: { kind: 'literal', type: 'STRING', value: "'Acme'" }
+      },
+      right: {
+        kind: 'nested',
+        condition: {
+          kind: 'andOr',
+          andOr: 'OR',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Industry', kind: 'fieldRef' },
+            operator: '=',
+            compareValue: { kind: 'literal', type: 'STRING', value: "'Technology'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'IsClosed', kind: 'fieldRef' },
+            operator: '=',
+            compareValue: { kind: 'literal', type: 'BOOLEAN', value: 'true' }
+          }
+        }
+      }
+    });
+    expect(parseSoqlBuilderQuery('SELECT Id FROM Account WHERE NOT IsClosed = true').structured.where).toEqual({
+      kind: 'not',
+      condition: {
+        kind: 'fieldCompare',
+        field: { fieldName: 'IsClosed', kind: 'fieldRef' },
+        operator: '=',
+        compareValue: { kind: 'literal', type: 'BOOLEAN', value: 'true' }
+      }
+    });
   });
 
   it('persists the focused structured-editor scope without publishing SOQL', async () => {
@@ -332,6 +374,31 @@ describe('VscodeSoqlBuilderService', () => {
     ).toBeDefined();
   });
 
+  it('loads metadata for existing nested queries without selecting their workspace', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
+    });
+
+    await runWithService(harness.layer, () =>
+      Effect.gen(function* () {
+        harness.emit({
+          type: MessageType.SOBJECT_METADATA_RESPONSE,
+          payload: {
+            ...accountMetadata,
+            childRelationships: [{ childSObject: 'Case', field: 'AccountId', relationshipName: 'Cases' }]
+          }
+        });
+        yield* Effect.sleep(Duration.millis(10));
+      })
+    );
+
+    expect(
+      harness.messages.findLast(
+        message => message.type === MessageType.SOBJECT_METADATA_REQUEST && message.payload === 'Case'
+      )
+    ).toBeDefined();
+  });
+
   it('uses the owning nested query workspace when a nested condition is selected', async () => {
     const nestedQueryAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true }];
     const nestedConditionAddress = [...nestedQueryAddress, { clause: 'where' as const }];
@@ -437,6 +504,39 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain('FROM Account');
   });
 
+  it('retains child subqueries when adding ORDER BY to the root query workspace', () => {
+    const query = replaceScopedOrderBy(
+      'SELECT Id, (SELECT Subject FROM Cases) FROM Account',
+      [],
+      [{ field: 'Name', order: 'ASC' }]
+    );
+
+    expect(query?.originalSoqlStatement).toContain('( SELECT Subject');
+    expect(query?.originalSoqlStatement).toContain('FROM Cases )');
+    expect(query?.originalSoqlStatement).toContain('FROM Account');
+    expect(query?.originalSoqlStatement).toContain('ORDER BY Name ASC');
+  });
+
+  it('publishes a root ORDER BY update without removing selected subqueries', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
+    });
+
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'OrderByUpserted',
+        orderBy: { field: 'Name' },
+        scopeAddress: [],
+        scopeOrderBy: []
+      })
+    );
+
+    const statement = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(statement).toContain('( SELECT Subject');
+    expect(statement).toContain('FROM Cases )');
+    expect(statement).toContain('ORDER BY Name');
+  });
+
   it('retains child subqueries when selecting all fields in a scoped workspace', async () => {
     const harness = makeMessageHarness({
       originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account'
@@ -486,6 +586,175 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain('FROM Cases )');
     expect(query?.originalSoqlStatement).not.toContain('IsClosed');
     expect(query?.originalSoqlStatement).toContain("WHERE Name = 'Acme'");
+  });
+
+  it('replaces a nested WHERE expression without removing its subquery', () => {
+    const nestedQueryAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+    const query = replaceScopedWhere(
+      "SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false AND ContactFax = '5551515' AND ClosedDate > 2026-01-01) FROM Account",
+      nestedQueryAddress,
+      {
+        kind: 'andOr',
+        andOr: 'AND',
+        left: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'IsClosed' },
+          operator: '=',
+          compareValue: { type: 'BOOLEAN', value: 'false' }
+        },
+        right: {
+          kind: 'nested',
+          condition: {
+            kind: 'andOr',
+            andOr: 'OR',
+            left: {
+              kind: 'fieldCompare',
+              field: { fieldName: 'ContactFax' },
+              operator: '=',
+              compareValue: { type: 'STRING', value: "'5551515'" }
+            },
+            right: {
+              kind: 'fieldCompare',
+              field: { fieldName: 'ClosedDate' },
+              operator: '>',
+              compareValue: { type: 'DATE', value: '2026-01-01' }
+            }
+          }
+        }
+      }
+    );
+
+    expect(query?.originalSoqlStatement).toContain('FROM Cases');
+    expect(query?.originalSoqlStatement).toContain(
+      "IsClosed = false AND ( ContactFax = '5551515' OR ClosedDate > 2026-01-01 )"
+    );
+    expect(query?.originalSoqlStatement).toContain('FROM Account');
+  });
+
+  it('replaces a root WHERE expression without removing selected subqueries', () => {
+    const query = replaceScopedWhere(
+      "SELECT Id, (SELECT Subject FROM Cases) FROM Account WHERE Name = 'foo' AND BillingCity LIKE 'A%' OR AnnualRevenue > 1",
+      [],
+      {
+        kind: 'andOr',
+        andOr: 'AND',
+        left: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'foo'" }
+        },
+        right: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'BillingCity' },
+            operator: 'LIKE',
+            compareValue: { type: 'STRING', value: "'A%'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'AnnualRevenue' },
+            operator: '>',
+            compareValue: { type: 'NUMBER', value: '1' }
+          }
+        }
+      }
+    );
+
+    expect(query?.originalSoqlStatement).toContain('SELECT Subject');
+    expect(query?.originalSoqlStatement).toContain('FROM Cases');
+    expect(query?.originalSoqlStatement).toContain('FROM Account');
+    expect(query?.originalSoqlStatement).toContain("Name = 'foo' AND BillingCity LIKE 'A%' AND AnnualRevenue > 1");
+  });
+
+  it('publishes a root WHERE replacement with selected subqueries when given its root scope address', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement:
+        "SELECT Id, (SELECT Subject FROM Cases) FROM Account WHERE Name = 'foo' AND BillingCity LIKE 'A%' OR AnnualRevenue > 1"
+    });
+
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'WhereRootChanged',
+        scopeAddress: [],
+        root: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'foo'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'AnnualRevenue' },
+            operator: '>',
+            compareValue: { type: 'NUMBER', value: '1' }
+          }
+        }
+      })
+    );
+
+    const updated = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(updated).toContain('SELECT Subject');
+    expect(updated).toContain('FROM Cases');
+    expect(updated).toContain("FROM Account\n  WHERE Name = 'foo' AND AnnualRevenue > 1");
+  });
+
+  it('replaces a nested WHERE expression as a whole even when a predicate is focused', async () => {
+    const nestedQueryAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+    const nestedConditionAddress = [...nestedQueryAddress, { clause: 'where' as const }, { member: 1 }] as const;
+    const harness = makeMessageHarness({
+      originalSoqlStatement:
+        "SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false AND ContactFax = '5551515' AND ClosedDate > 2026-01-01) FROM Account"
+    });
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({ _tag: 'ScopeFocused', address: nestedConditionAddress });
+        yield* service.dispatch({
+          _tag: 'WhereRootChanged',
+          scopeAddress: nestedQueryAddress,
+          root: {
+            kind: 'andOr',
+            andOr: 'AND',
+            left: {
+              kind: 'fieldCompare',
+              field: { fieldName: 'IsClosed' },
+              operator: '=',
+              compareValue: { type: 'BOOLEAN', value: 'false' }
+            },
+            right: {
+              kind: 'nested',
+              condition: {
+                kind: 'andOr',
+                andOr: 'OR',
+                left: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'ContactFax' },
+                  operator: '=',
+                  compareValue: { type: 'STRING', value: "'5551515'" }
+                },
+                right: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'ClosedDate' },
+                  operator: '>',
+                  compareValue: { type: 'DATE', value: '2026-01-01' }
+                }
+              }
+            }
+          }
+        });
+      })
+    );
+
+    const updated = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(updated).toContain('FROM Cases');
+    expect(updated).toContain("IsClosed = false AND ( ContactFax = '5551515' OR ClosedDate > 2026-01-01 )");
+    expect(updated).toContain('FROM Account');
   });
 
   it('inserts a selected self-child SObject without waiting for relationship metadata', async () => {
@@ -599,11 +868,11 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain("FROM Account\n  WHERE Name = 'Acme'");
   });
 
-  it('projects and updates nested FROM without changing the outer query', () => {
+  it('resets a nested query when changing its FROM without changing the outer query', () => {
     const focusedAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'from' }] as const;
     const projected = parseSoqlBuilderQuery('SELECT Id, (SELECT Subject FROM Cases) FROM Account', focusedAddress);
     const updated = replaceScopedFrom(
-      'SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account',
+      'SELECT Id, (SELECT Subject, (SELECT Id FROM CaseComments) FROM Cases WHERE IsClosed = false ORDER BY Subject DESC LIMIT 10) FROM Account',
       focusedAddress.slice(0, -1),
       'Opportunities'
     );
@@ -611,7 +880,11 @@ describe('VscodeSoqlBuilderService', () => {
     expect(projected.scopeNavigation.editableScope).toMatchObject({ kind: 'from', sObject: 'Cases' });
     expect(updated?.originalSoqlStatement).toContain('FROM Opportunities');
     expect(updated?.originalSoqlStatement).toContain('FROM Account');
-    expect(updated?.originalSoqlStatement).toContain('WHERE IsClosed = false');
+    expect(updated?.originalSoqlStatement).not.toContain('Subject');
+    expect(updated?.originalSoqlStatement).not.toContain('WHERE IsClosed = false');
+    expect(updated?.originalSoqlStatement).not.toContain('ORDER BY');
+    expect(updated?.originalSoqlStatement).not.toContain('LIMIT');
+    expect(updated?.originalSoqlStatement).not.toContain('CaseComments');
   });
 
   it('publishes a recursive WHERE root without flattening its conjunctions', async () => {
@@ -655,6 +928,32 @@ describe('VscodeSoqlBuilderService', () => {
     );
   });
 
+  it('refreshes the structured query after publishing a root WHERE', async () => {
+    const harness = makeMessageHarness({ originalSoqlStatement: 'SELECT Id FROM Account' });
+
+    const state = await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({
+          _tag: 'WhereRootChanged',
+          root: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          }
+        });
+        return yield* service.initialState;
+      })
+    );
+
+    expect(state.query.structured.where).toEqual({
+      kind: 'fieldCompare',
+      field: { fieldName: 'Name', kind: 'fieldRef' },
+      operator: '=',
+      compareValue: { kind: 'literal', type: 'STRING', value: "'Acme'" }
+    });
+  });
+
   it('preserves sibling predicates when negating the first WHERE predicate', async () => {
     const harness = makeMessageHarness({
       originalSoqlStatement: "SELECT Id FROM Account WHERE Name = 'Acme' AND Industry = 'Technology'"
@@ -688,6 +987,58 @@ describe('VscodeSoqlBuilderService', () => {
     expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
       "WHERE NOT Name = 'Acme' AND Industry = 'Technology'"
     );
+  });
+
+  it('publishes a condition appended to a negated parenthesized conjunction', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: "SELECT Id FROM Account WHERE NOT (Name = 'foo' AND AnnualRevenue > 1)"
+    });
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'WhereRootChanged',
+        root: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'not',
+            condition: {
+              kind: 'nested',
+              condition: {
+                kind: 'andOr',
+                andOr: 'AND',
+                left: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'Name' },
+                  operator: '=',
+                  compareValue: { type: 'STRING', value: "'foo'" }
+                },
+                right: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'AnnualRevenue' },
+                  operator: '>',
+                  compareValue: { type: 'NUMBER', value: '1' }
+                }
+              }
+            }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'BillingAddress' },
+            operator: 'LIKE',
+            compareValue: { type: 'STRING', value: "'A%'" }
+          }
+        }
+      })
+    );
+
+    expect(harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload).toContain(
+      "WHERE NOT ( Name = 'foo' AND AnnualRevenue > 1 ) AND BillingAddress LIKE 'A%'"
+    );
+    expect(() =>
+      parseSoqlBuilderQuery(
+        "SELECT Id FROM Account WHERE NOT ( Name = 'foo' AND AnnualRevenue > 1 ) AND BillingAddress LIKE 'A%'"
+      )
+    ).not.toThrow();
   });
 
   it('publishes and saves Limit and All Rows changes without altering other clauses', async () => {
@@ -935,6 +1286,22 @@ describe('VscodeSoqlBuilderService', () => {
     expect(state.query.limit).toEqual({ _tag: 'Valid', value: 10 });
     expect(state.query.allRows).toBe(true);
     expect(harness.messages.filter(message => message.type === MessageType.UI_SOQL_CHANGED)).toHaveLength(0);
+  });
+
+  it('starts an empty document by publishing the selected root object', async () => {
+    const harness = makeMessageHarness();
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        harness.emit({ type: MessageType.TEXT_SOQL_CHANGED, payload: '' });
+        yield* Effect.sleep(Duration.millis(10));
+        yield* service.dispatch({ _tag: 'ObjectSelected', objectName: 'Account', scopeAddress: [] });
+      })
+    );
+
+    const published = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(published?.replace(/\s+/gu, ' ').trim()).toBe('SELECT FROM Account');
+    expect(lastSavedState(harness.states).query.sObject).toBe('Account');
   });
 
   it('restores a legacy string limit as a valid numeric limit', async () => {

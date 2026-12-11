@@ -39,15 +39,19 @@ export const messages = {
   label_running: 'Running...',
   action_get_query_plan: 'Get Query Plan',
   label_getting_plan: 'Getting Plan...',
+  label_use_tooling_api: 'Use Tooling API',
 
   // where
-  label_filter: 'Filter',
+  label_filter: 'WHERE',
   label_field: 'Field',
   label_operator: 'Operator',
   label_value: 'Value',
+  placeholder_date_value: 'YYYY-MM-DD',
+  placeholder_date_time_value: 'YYYY-MM-DDThh:mm:ssZ',
 
   // shared action
   action_add: 'Add',
+  action_add_sort_field: 'Save Sort Field',
 
   // fields
   action_clear_all_fields: 'Clear All',
@@ -75,11 +79,14 @@ export const messages = {
   label_all_rows: 'Include deleted/archived records',
   action_add_subquery: 'Add Subquery',
   action_cancel: 'Cancel',
+  action_confirm_change_object: 'Change SObject',
   action_confirm_remove_subquery: 'Remove Nested Subqueries',
-  action_remove_filter: 'Remove Filter',
+  action_remove_filter: 'Remove WHERE',
   action_remove_subquery: 'Remove Subquery',
-  action_save_filter: 'Save Filter',
+  action_save_filter: 'Save WHERE',
   label_remove_subquery_confirmation: 'This subquery contains nested subqueries. Remove all of them?',
+  label_change_object_confirmation:
+    'Changing the SObject resets this query and removes all fields, WHERE conditions, sort orders, limits, and nested subqueries. Continue?',
   label_subquery_depth_limit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
 
   // customSelect / shared

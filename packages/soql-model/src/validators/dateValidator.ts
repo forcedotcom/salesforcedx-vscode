@@ -26,7 +26,7 @@ const staticDateRangeLiterals = new Set([
   'this_week',
   'next_week',
   'last_month',
-  'thid_month',
+  'this_month',
   'next_month',
   'last_90_days',
   'next_90_days',

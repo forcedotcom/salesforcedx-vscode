@@ -284,19 +284,24 @@ describe('SoqlScopes', () => {
     expect(SoqlScopes.appendSubquery(withFourthNestedSubquery!, fourthNestedAddress, 'FeedComments')).toBeUndefined();
   });
 
-  it('replaces FROM at a nested query scope without changing its other clauses', () => {
-    const query = deserialize('SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false) FROM Account', {
-      preserveNestedSelectExpressions: true
-    });
+  it('resets a nested query scope when replacing FROM', () => {
+    const query = deserialize(
+      'SELECT Id, (SELECT Subject, (SELECT Id FROM CaseComments) FROM Cases WHERE IsClosed = false ORDER BY Subject DESC LIMIT 10) FROM Account',
+      { preserveNestedSelectExpressions: true }
+    );
     const updated = SoqlScopes.replaceFrom(
       query,
       [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
       new FromImpl('Opportunities')
     );
 
-    expect(updated?.toSoqlSyntax()).toContain('SELECT Id, ( SELECT Subject');
+    expect(updated?.toSoqlSyntax()).toContain('SELECT Id, ( SELECT');
     expect(updated?.toSoqlSyntax()).toContain('FROM Opportunities');
-    expect(updated?.toSoqlSyntax()).toContain('WHERE IsClosed = false');
+    expect(updated?.toSoqlSyntax()).not.toContain('Subject');
+    expect(updated?.toSoqlSyntax()).not.toContain('WHERE IsClosed = false');
+    expect(updated?.toSoqlSyntax()).not.toContain('ORDER BY');
+    expect(updated?.toSoqlSyntax()).not.toContain('LIMIT');
+    expect(updated?.toSoqlSyntax()).not.toContain('CaseComments');
     expect(updated?.toSoqlSyntax()).toContain('FROM Account');
   });
 

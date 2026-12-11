@@ -61,7 +61,7 @@ test('adds, publishes, and removes WHERE rows with predictable focus', async ({ 
 test('enables Save Filter after selecting a field', async ({ page }) => {
   await mountBuilder(page, { query: { sObject: 'Account' } });
 
-  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   const field = page.getByRole('combobox', { name: 'Field', exact: true });
   await field.fill('Name');
   await field.press('ArrowDown');
@@ -84,7 +84,7 @@ test('selects a filtered field with a pointer', async ({ page }) => {
     query: { sObject: 'Account' }
   });
 
-  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   const field = page.getByRole('combobox', { name: 'Field', exact: true });
   await field.fill('Account');
   await page.getByRole('option', { name: 'Account Name' }).click();
@@ -95,7 +95,7 @@ test('selects a filtered field with a pointer', async ({ page }) => {
 
 test('disables the Filter Field picker while fields are loading', async ({ page }) => {
   await mountBuilder(page, { metadata: { fields: [makeField('Name', 'Account Name')] } });
-  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
 
   await emitState(page, { isFieldsLoading: true });
 

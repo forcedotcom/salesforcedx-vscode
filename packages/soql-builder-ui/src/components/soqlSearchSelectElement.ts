@@ -119,6 +119,14 @@ export class SoqlSearchSelectElement extends LitElement {
     if (changed.has('value')) this.filter = '';
   }
 
+  /** Opens the searchable option list and gives its input keyboard focus. */
+  public async open(): Promise<void> {
+    if (this.disabled) return;
+    this.openOptions();
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLInputElement>('input')?.focus();
+  }
+
   protected override render() {
     const options = this.options.filter(option => matches(option, this.filter));
     const display = this.isOpen ? this.filter : (this.options.find(option => option.value === this.value)?.label ?? '');
@@ -138,7 +146,7 @@ export class SoqlSearchSelectElement extends LitElement {
         role="combobox"
         .value=${display}
         @blur=${this.close}
-        @focus=${this.open}
+        @focus=${this.openOptions}
         @input=${this.filterOptions}
         @keydown=${this.handleKeydown}
       />
@@ -167,7 +175,7 @@ export class SoqlSearchSelectElement extends LitElement {
     `;
   }
 
-  private readonly open = (): void => {
+  private readonly openOptions = (): void => {
     if (this.disabled) return;
     this.filter = '';
     this.isOpen = true;
@@ -186,6 +194,7 @@ export class SoqlSearchSelectElement extends LitElement {
     this.filter = '';
     this.isOpen = false;
     this.activeIndex = -1;
+    this.dispatchEvent(new Event('soql-search-select-dismissed', { bubbles: true, composed: true }));
   };
 
   private readonly handleKeydown = (event: KeyboardEvent): void => {

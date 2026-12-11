@@ -30,6 +30,9 @@ describe('DateValidator should', () => {
   it('return valid result for date range literals', () => {
     expect(validator.validate('tomorrow')).toEqual(validResult);
     expect(validator.validate('last_week')).toEqual(validResult);
+    expect(validator.validate('THIS_MONTH')).toEqual(validResult);
+    expect(validator.validate('THIS_FISCAL_YEAR')).toEqual(validResult);
+    expect(validator.validate('NEXT_FISCAL_QUARTER')).toEqual(validResult);
   });
   it('return not valid result for incorrect date range literals', () => {
     expect(validator.validate('lastweek')).toEqual(notValidResult);
@@ -37,6 +40,7 @@ describe('DateValidator should', () => {
   it('return true for parameterized date range literals', () => {
     expect(validator.validate('next_n_quarters:5')).toEqual(validResult);
     expect(validator.validate('last_n_weeks:35')).toEqual(validResult);
+    expect(validator.validate('NEXT_N_FISCAL_QUARTERS:2')).toEqual(validResult);
   });
   it('return not valid result for incorrect parameterized date range literals', () => {
     expect(validator.validate('ast_n_weeks: 35')).toEqual(notValidResult);

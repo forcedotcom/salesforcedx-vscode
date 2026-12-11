@@ -19,7 +19,7 @@ test('dispatches query actions once and reflects their independent progress stat
 
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toEqual([{ _tag: 'RunQueryRequested' }, { _tag: 'QueryPlanRequested' }]);
+    .toEqual([{ _tag: 'RunQueryRequested', tooling: false }, { _tag: 'QueryPlanRequested' }]);
 
   await emitState(page, { isQueryRunning: true, isQueryPlanRunning: true });
   await expect(runQueryButton(page)).toHaveAttribute('disabled', '');
@@ -30,6 +30,17 @@ test('dispatches query actions once and reflects their independent progress stat
   await emitState(page, { isQueryRunning: false });
   await expect(runQueryButton(page)).toBeEnabled();
   await expect(queryPlanButton(page)).toHaveAttribute('disabled', '');
+});
+
+test('runs the query through the Tooling API when requested', async ({ page }) => {
+  await mountBuilder(page, { query: { fields: ['Id'], sObject: 'Account' } });
+
+  await page.getByRole('checkbox', { name: 'Use Tooling API' }).setChecked(true, { force: true });
+  await runQueryButton(page).click();
+
+  await expect
+    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
+    .toEqual([{ _tag: 'RunQueryRequested', tooling: true }]);
 });
 
 test('disables query actions until the query is runnable', async ({ page }) => {

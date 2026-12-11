@@ -92,11 +92,12 @@ test('the public action Schema covers all builder operations', () => {
     { _tag: 'WhereConjunctionChanged', andOr: 'OR' },
     { _tag: 'OrderByUpserted', orderBy: { field: 'Name', order: 'ASC', nulls: 'NULLS LAST' } },
     { _tag: 'OrderByRemoved', fieldName: 'Name' },
+    { _tag: 'OrderByMoved', fieldName: 'Name', direction: 'up' },
     { _tag: 'LimitChanged', limit: { _tag: 'Valid', value: 25 } },
     { _tag: 'AllRowsChanged', allRows: true },
     { _tag: 'NotificationsDismissed' },
     { _tag: 'SetDefaultOrgRequested' },
-    { _tag: 'RunQueryRequested' },
+    { _tag: 'RunQueryRequested', tooling: false },
     { _tag: 'QueryPlanRequested' }
   ];
 
