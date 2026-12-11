@@ -13,7 +13,7 @@ import * as Iterable from 'effect/Iterable';
 import { isNotNull, isNull, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
-import { formatStartTime } from '../utils/dateUtil.js';
+import { elapsedMilliseconds, formatStartTime } from '../utils/dateUtil.js';
 import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { causeMessage } from './errors.js';
@@ -106,7 +106,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
           ...(record.FlowDefinition.NamespacePrefix ? { namespacePrefix: record.FlowDefinition.NamespacePrefix } : {}),
           fullName: fullClassName
         },
-        runTime: 0,
+        runTime: elapsedMilliseconds(record.TestStartDateTime, record.TestEndDateTime),
         testTimestamp: record.TestStartDateTime,
         fullName: `${fullClassName}.${record.FlowTest.DeveloperName}`,
         category: 'Flow' as const
