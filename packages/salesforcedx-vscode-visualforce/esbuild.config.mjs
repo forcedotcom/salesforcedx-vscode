@@ -22,7 +22,7 @@ const nodeBuild = await build({
 await writeFile('dist/node-metafile.json', JSON.stringify(nodeBuild.metafile, null, 2));
 
 // the language server is a whole other package and we'll need to bundle that separately
-// No effect in its graph; conditions now inherited from nodeConfig (W-19480954 LS bundling wanted ESM resolution). Keeps mainFields override.
+// Use the node conditions and keep the language server's ESM mainFields override (W-19480954).
 await build({
   ...nodeConfig,
   mainFields: ['module', 'main'],

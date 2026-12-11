@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 'use strict';
 
+import * as Effect from 'effect/Effect';
 import {
   type CompilerOptions,
   createLanguageService,
@@ -26,14 +27,12 @@ import {
   type CompletionItem,
   CompletionItemKind,
   type CompletionList,
-  type Definition,
   type Diagnostic,
   DiagnosticSeverity,
   type DocumentHighlight,
   DocumentHighlightKind,
   type FormattingOptions,
   type Hover,
-  type Location,
   MarkedString,
   type ParameterInformation,
   Position,
@@ -44,6 +43,7 @@ import {
   SymbolKind,
   TextEdit
 } from 'vscode-languageserver-types';
+import { type DocumentSnapshot } from '../documentSnapshot';
 import { getLanguageModelCache, type LanguageModelCache } from '../languageModelCache';
 import { getWordAtText, isWhitespaceOnly, repeat, startsWith } from '../utils/strings';
 import { type HTMLDocumentRegions } from './embeddedSupport';
@@ -52,9 +52,11 @@ import { type LanguageMode, type Settings } from './languageModes';
 const FILE_NAME = 'vscode://javascript/1'; // the same 'file' is used for all contents
 const JS_WORD_REGEX = /(-?\d*\.\d\w*)|([^\`\~\!\@\#\%\^\&\*\(\)\-\=\+\[\{\]\}\\\|\;\:\'\"\,\.\<\>\/\?\s]+)/g;
 
-export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocumentRegions>): LanguageMode => {
-  const jsDocuments = getLanguageModelCache<TextDocument>(10, 60, document =>
-    documentRegions.get(document).getEmbeddedDocument('javascript')
+export const getJavascriptMode = Effect.fnUntraced(function* (
+  documentRegions: LanguageModelCache<HTMLDocumentRegions>
+) {
+  const jsDocuments = yield* getLanguageModelCache(document =>
+    documentRegions.get(document).pipe(Effect.map(regions => regions.getEmbeddedDocument('javascript')))
   );
 
   const compilerOptions: CompilerOptions = {
@@ -65,10 +67,12 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
     moduleResolution: ModuleResolutionKind.Classic
   };
   let currentTextDocument: TextDocument;
+  let currentLiveDocument: TextDocument;
   let scriptFileVersion = 0;
-  const updateCurrentTextDocument = (doc: TextDocument) => {
-    if (doc.uri !== currentTextDocument?.uri || doc.version !== currentTextDocument?.version) {
-      currentTextDocument = jsDocuments.get(doc);
+  const updateCurrentTextDocument = (source: DocumentSnapshot, doc: TextDocument) => {
+    if (doc !== currentTextDocument) {
+      currentTextDocument = doc;
+      currentLiveDocument = source.liveDocument;
       scriptFileVersion++;
     }
   };
@@ -103,7 +107,15 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
     readFile: (path: string, encoding?: string): string => sys.readFile(path, encoding),
     fileExists: (path: string): boolean => sys.fileExists(path)
   };
-  const jsLanguageService = createLanguageService(host);
+  const jsLanguageService = yield* Effect.acquireRelease(
+    Effect.sync(() => createLanguageService(host)),
+    service =>
+      Effect.sync(() => {
+        currentTextDocument = undefined;
+        currentLiveDocument = undefined;
+        service.dispose();
+      })
+  );
 
   let globalSettings: Settings = {};
 
@@ -112,8 +124,8 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
     configure: (options: any) => {
       globalSettings = options;
     },
-    doValidation: (document: TextDocument): Diagnostic[] => {
-      updateCurrentTextDocument(document);
+    doValidation: Effect.fnUntraced(function* (document: DocumentSnapshot) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const syntaxDiagnostics = jsLanguageService.getSyntacticDiagnostics(FILE_NAME);
       const semanticDiagnostics = jsLanguageService.getSemanticDiagnostics(FILE_NAME);
       return syntaxDiagnostics.concat(semanticDiagnostics).map(
@@ -123,9 +135,9 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
           message: flattenDiagnosticMessageText(diag.messageText, '\n')
         })
       );
-    },
-    doComplete: (document: TextDocument, position: Position): CompletionList => {
-      updateCurrentTextDocument(document);
+    }),
+    doComplete: Effect.fnUntraced(function* (document: DocumentSnapshot, position: Position) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const offset = currentTextDocument.offsetAt(position);
       const completions = jsLanguageService.getCompletionsAtPosition(FILE_NAME, offset, {
         includeExternalModuleExports: false
@@ -153,10 +165,10 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
             offset
           }
         }))
-      };
-    },
-    doResolve: (document: TextDocument, item: CompletionItem): CompletionItem => {
-      updateCurrentTextDocument(document);
+      } satisfies CompletionList;
+    }),
+    doResolve: Effect.fnUntraced(function* (document: DocumentSnapshot, item: CompletionItem) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const details = jsLanguageService.getCompletionEntryDetails(
         FILE_NAME,
         item.data.offset,
@@ -172,21 +184,21 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
         delete item.data;
       }
       return item;
-    },
-    doHover: (document: TextDocument, position: Position): Hover => {
-      updateCurrentTextDocument(document);
+    }),
+    doHover: Effect.fnUntraced(function* (document: DocumentSnapshot, position: Position) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const info = jsLanguageService.getQuickInfoAtPosition(FILE_NAME, currentTextDocument.offsetAt(position));
       if (info) {
         const contents = displayPartsToString(info.displayParts);
         return {
           range: convertRange(currentTextDocument, info.textSpan),
           contents: MarkedString.fromPlainText(contents)
-        };
+        } satisfies Hover;
       }
       return null;
-    },
-    doSignatureHelp: (document: TextDocument, position: Position): SignatureHelp => {
-      updateCurrentTextDocument(document);
+    }),
+    doSignatureHelp: Effect.fnUntraced(function* (document: DocumentSnapshot, position: Position) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const signHelp = jsLanguageService.getSignatureHelpItems(
         FILE_NAME,
         currentTextDocument.offsetAt(position),
@@ -224,9 +236,9 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
         return ret;
       }
       return null;
-    },
-    findDocumentHighlight: (document: TextDocument, position: Position): DocumentHighlight[] => {
-      updateCurrentTextDocument(document);
+    }),
+    findDocumentHighlight: Effect.fnUntraced(function* (document: DocumentSnapshot, position: Position) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const highlights = jsLanguageService.getDocumentHighlights(FILE_NAME, currentTextDocument.offsetAt(position), [
         FILE_NAME,
         document.uri
@@ -234,16 +246,20 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
 
       if (highlights?.length > 0) {
         // Only one file to search above so there should only be one result
-        return highlights[0].highlightSpans.map(entry => ({
-          range: convertRange(currentTextDocument, entry.textSpan),
-          kind:
-            entry.kind === HighlightSpanKind.writtenReference ? DocumentHighlightKind.Write : DocumentHighlightKind.Text
-        }));
+        return highlights[0].highlightSpans.map(
+          (entry): DocumentHighlight => ({
+            range: convertRange(currentTextDocument, entry.textSpan),
+            kind:
+              entry.kind === HighlightSpanKind.writtenReference
+                ? DocumentHighlightKind.Write
+                : DocumentHighlightKind.Text
+          })
+        );
       }
       return null;
-    },
-    findDocumentSymbols: (document: TextDocument): SymbolInformation[] => {
-      updateCurrentTextDocument(document);
+    }),
+    findDocumentSymbols: Effect.fnUntraced(function* (document: DocumentSnapshot) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const items = jsLanguageService.getNavigationBarItems(FILE_NAME);
       if (items) {
         const result: SymbolInformation[] = [];
@@ -277,9 +293,9 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
         return result;
       }
       return null;
-    },
-    findDefinition: (document: TextDocument, position: Position): Definition => {
-      updateCurrentTextDocument(document);
+    }),
+    findDefinition: Effect.fnUntraced(function* (document: DocumentSnapshot, position: Position) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const definition = jsLanguageService.getDefinitionAtPosition(FILE_NAME, currentTextDocument.offsetAt(position));
       if (definition) {
         return definition
@@ -290,9 +306,9 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
           }));
       }
       return null;
-    },
-    findReferences: (document: TextDocument, position: Position): Location[] => {
-      updateCurrentTextDocument(document);
+    }),
+    findReferences: Effect.fnUntraced(function* (document: DocumentSnapshot, position: Position) {
+      updateCurrentTextDocument(document, yield* jsDocuments.get(document));
       const references = jsLanguageService.getReferencesAtPosition(FILE_NAME, currentTextDocument.offsetAt(position));
       if (references) {
         return references
@@ -303,15 +319,15 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
           }));
       }
       return null;
-    },
-    format: (
-      document: TextDocument,
+    }),
+    format: Effect.fnUntraced(function* (
+      document: DocumentSnapshot,
       range: Range,
       formatParams: FormattingOptions,
       settings: Settings = globalSettings
-    ): TextEdit[] => {
-      currentTextDocument = documentRegions.get(document).getEmbeddedDocument('javascript', true);
-      scriptFileVersion++;
+    ) {
+      const regions = yield* documentRegions.get(document);
+      updateCurrentTextDocument(document, regions.getEmbeddedDocument('javascript', true));
 
       const formatterSettings = settings?.javascript?.format;
 
@@ -329,7 +345,7 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
       }
       const edits = jsLanguageService.getFormattingEditsForRange(FILE_NAME, start, end, formatSettings);
       if (edits) {
-        const result = [];
+        const result: TextEdit[] = [];
         for (const edit of edits) {
           if (edit.span.start >= start && edit.span.start + edit.span.length <= end) {
             result.push({
@@ -347,16 +363,20 @@ export const getJavascriptMode = (documentRegions: LanguageModelCache<HTMLDocume
         return result;
       }
       return null;
-    },
-    onDocumentRemoved: (document: TextDocument) => {
-      jsDocuments.onDocumentRemoved(document);
-    },
-    dispose: () => {
-      jsLanguageService.dispose();
-      jsDocuments.dispose();
-    }
-  };
-};
+    }),
+    onDocumentRemoved: (document: TextDocument) =>
+      jsDocuments.onDocumentRemoved(document).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (currentLiveDocument === document) {
+              currentTextDocument = undefined;
+              currentLiveDocument = undefined;
+            }
+          })
+        )
+      )
+  } satisfies LanguageMode;
+});
 
 const convertRange = (document: TextDocument, span: { start: number; length: number }): Range => {
   const startPosition = document.positionAt(span.start);

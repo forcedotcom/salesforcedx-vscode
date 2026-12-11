@@ -4,21 +4,23 @@
  *--------------------------------------------------------------------------------------------*/
 'use strict';
 
+import * as Effect from 'effect/Effect';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { type FormattingOptions, Position, Range, TextEdit } from 'vscode-languageserver-types';
+import { type DocumentSnapshot, snapshotDocument } from '../documentSnapshot';
 import { pushAll } from '../utils/arrays';
 import { applyEdits } from '../utils/edits';
 import { isEOL } from '../utils/strings';
 import { type LanguageModes, type Settings } from './languageModes';
 
-export const format = (
+export const format = Effect.fnUntraced(function* (
   languageModes: LanguageModes,
-  document: TextDocument,
+  document: DocumentSnapshot,
   formatRange: Range,
   formattingOptions: FormattingOptions,
   settings: Settings,
   enabledModes: { [mode: string]: boolean }
-) => {
+) {
   const result: TextEdit[] = [];
 
   const endPos = formatRange.end;
@@ -42,14 +44,16 @@ export const format = (
   //  - no worrying of overlapping edits
 
   // make sure we start in html
-  const allRanges = languageModes.getModesInRange(document, formatRange);
+  const allRanges = yield* languageModes.getModesInRange(document, formatRange);
   let i = 0;
   let startPos = formatRange.start;
-  while (i < allRanges.length && allRanges[i].mode.getId() !== 'html') {
+  while (i < allRanges.length && allRanges[i].mode?.getId() !== 'html') {
     const range = allRanges[i];
-    if (!range.attributeValue && range.mode.format) {
-      const edits = range.mode.format(document, Range.create(startPos, range.end), formattingOptions, settings);
-      pushAll(result, edits);
+    if (!range.attributeValue && range.mode?.format) {
+      pushAll(
+        result,
+        yield* range.mode.format(document, Range.create(startPos, range.end), formattingOptions, settings)
+      );
     }
     startPos = range.end;
     i++;
@@ -63,32 +67,31 @@ export const format = (
 
   // perform a html format and apply changes to a new document
   const htmlMode = languageModes.getMode('html');
-  const htmlEdits = htmlMode.format(document, formatRange, formattingOptions, settings);
+  const htmlEdits = yield* htmlMode.format(document, formatRange, formattingOptions, settings);
   const htmlFormattedContent = applyEdits(document, htmlEdits);
-  const newDocument = TextDocument.create(
-    `${document.uri}.tmp`,
+  // Concurrent requests may format different ranges of the same document version.
+  const formattedDocument = TextDocument.create(
+    `${document.uri}.${yield* Effect.fiberId}.tmp`,
     document.languageId,
     document.version,
     htmlFormattedContent
   );
-  try {
+  const newDocument = snapshotDocument(formattedDocument);
+  return yield* Effect.gen(function* () {
     // run embedded formatters on html formatted content: - formatters see correct initial indent
     const afterFormatRangeLength = document.getText().length - document.offsetAt(formatRange.end); // length of unchanged content after replace range
     const newFormatRange = Range.create(
       formatRange.start,
       newDocument.positionAt(htmlFormattedContent.length - afterFormatRangeLength)
     );
-    const embeddedRanges = languageModes.getModesInRange(newDocument, newFormatRange);
+    const embeddedRanges = yield* languageModes.getModesInRange(newDocument, newFormatRange);
 
     const embeddedEdits: TextEdit[] = [];
 
     for (const r of embeddedRanges) {
       const mode = r.mode;
       if (mode?.format && enabledModes[mode.getId()] && !r.attributeValue) {
-        const edits = mode.format(newDocument, r, formattingOptions, settings);
-        for (const edit of edits) {
-          embeddedEdits.push(edit);
-        }
+        pushAll(embeddedEdits, yield* mode.format(newDocument, r, formattingOptions, settings));
       }
     }
 
@@ -106,7 +109,5 @@ export const format = (
 
     result.push(TextEdit.replace(formatRange, resultReplaceText));
     return result;
-  } finally {
-    languageModes.onDocumentRemoved(newDocument);
-  }
-};
+  }).pipe(Effect.ensuring(Effect.suspend(() => languageModes.onDocumentRemoved(formattedDocument))));
+});

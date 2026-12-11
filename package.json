@@ -770,6 +770,7 @@
         "./packages/salesforcedx-vscode-lightning:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-soql:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-visualforce:check:effect-diagnostics",
+        "./packages/salesforcedx-visualforce-language-server:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-services:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-metadata:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-services-types:check:effect-diagnostics",

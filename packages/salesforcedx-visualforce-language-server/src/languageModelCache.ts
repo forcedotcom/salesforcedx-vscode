@@ -2,97 +2,46 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See OSSREADME.json in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-'use strict';
 
+import * as Cache from 'effect/Cache';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
+import { type DocumentSnapshot, isCurrentSnapshot } from './documentSnapshot';
 
-export type LanguageModelCache<T> = {
-  get(document: TextDocument): T;
-  onDocumentRemoved(document: TextDocument): void;
-  dispose(): void;
-};
+export const getLanguageModelCache = <T>(parse: (document: DocumentSnapshot) => Effect.Effect<T>) =>
+  Effect.gen(function* () {
+    const cache = yield* Cache.make({
+      capacity: 10,
+      // Expire 60 seconds after parsing, on access. Hits update LRU order but do not extend the TTL.
+      timeToLive: Duration.seconds(60),
+      lookup: parse
+    });
+    yield* Effect.addFinalizer(() => Cache.invalidateAll(cache));
 
-export const getLanguageModelCache = <T>(
-  maxEntries: number,
-  cleanupIntervalTimeInSec: number,
-  parse: (document: TextDocument) => T
-): LanguageModelCache<T> => {
-  let languageModels: {
-    [uri: string]: {
-      version: number;
-      languageId: string;
-      cTime: number;
-      languageModel: T;
+    const invalidateKeys = (matches: (key: DocumentSnapshot) => boolean) =>
+      Cache.keys(cache).pipe(
+        Effect.flatMap(keys =>
+          Effect.forEach(Array.from(keys).filter(matches), key => Cache.invalidate(cache, key), { discard: true })
+        )
+      );
+
+    return {
+      get: Effect.fnUntraced(function* (document: DocumentSnapshot) {
+        // Queued work can still read its snapshot, but should not cache a closed or superseded revision.
+        if (!isCurrentSnapshot(document)) {
+          return yield* parse(document);
+        }
+        const entry = yield* Cache.getOption(cache, document);
+        if (Option.isSome(entry)) {
+          return entry.value;
+        }
+        yield* invalidateKeys(key => key.liveDocument === document.liveDocument && key.version < document.version);
+        return yield* isCurrentSnapshot(document) ? Cache.get(cache, document) : parse(document);
+      }),
+      onDocumentRemoved: (liveDocument: TextDocument) => invalidateKeys(key => key.liveDocument === liveDocument)
     };
-  } = {};
-  let nModels = 0;
+  });
 
-  let cleanupInterval =
-    cleanupIntervalTimeInSec > 0
-      ? setInterval(() => {
-          const cutoffTime = Date.now() - cleanupIntervalTimeInSec * 1000;
-          const uris = Object.keys(languageModels);
-          for (const uri of uris) {
-            const languageModelInfo = languageModels[uri];
-            if (languageModelInfo.cTime < cutoffTime) {
-              delete languageModels[uri];
-              nModels--;
-            }
-          }
-        }, cleanupIntervalTimeInSec * 1000)
-      : void 0;
-
-  return {
-    get: (document: TextDocument): T => {
-      const version = document.version;
-      const languageId = document.languageId;
-      const languageModelInfo = languageModels[document.uri];
-      if (languageModelInfo?.version === version && languageModelInfo?.languageId === languageId) {
-        languageModelInfo.cTime = Date.now();
-        return languageModelInfo.languageModel;
-      }
-      const languageModel = parse(document);
-      languageModels[document.uri] = {
-        languageModel,
-        version,
-        languageId,
-        cTime: Date.now()
-      };
-      if (!languageModelInfo) {
-        nModels++;
-      }
-
-      if (nModels === maxEntries) {
-        let oldestTime = Number.MAX_VALUE;
-        let oldestUri = null;
-        for (const uri in languageModels) {
-          const localLanguageModelInfo = languageModels[uri];
-          if (localLanguageModelInfo.cTime < oldestTime) {
-            oldestUri = uri;
-            oldestTime = localLanguageModelInfo.cTime;
-          }
-        }
-        if (oldestUri) {
-          delete languageModels[oldestUri];
-          nModels--;
-        }
-      }
-      return languageModel;
-    },
-    onDocumentRemoved: (document: TextDocument) => {
-      const uri = document.uri;
-      if (languageModels[uri]) {
-        delete languageModels[uri];
-        nModels--;
-      }
-    },
-    dispose: () => {
-      if (cleanupInterval !== undefined) {
-        clearInterval(cleanupInterval);
-        cleanupInterval = void 0;
-        languageModels = {};
-        nModels = 0;
-      }
-    }
-  };
-};
+export type LanguageModelCache<T> = Effect.Success<ReturnType<typeof getLanguageModelCache<T>>>;
