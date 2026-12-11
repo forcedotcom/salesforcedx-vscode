@@ -39,30 +39,16 @@ jobs:
     steps:
       - name: Validate required secrets
         env:
-          DRY_RUN: ${{ github.event.inputs.dry-run || false }}
           IDEE_GH_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
-          VSCE_PAT: ${{ secrets.VSCE_PERSONAL_ACCESS_TOKEN }}
-          OVSX_PAT: ${{ secrets.IDEE_OVSX_PAT }}
         run: |
-          MISSING_SECRETS=()
-
-          # IDEE_GH_TOKEN always required (for version bumps and tagging)
+          # IDEE_GH_TOKEN always required (for version bumps and tagging). Registry
+          # publishing tokens aren't checked here: nightly builds always pass
+          # nightly: true to vscode-publish-extensions.yml, which never publishes to
+          # either registry regardless of dry-run, and both registries publish via
+          # OIDC trusted publishing (publishVSCode.yml / publishOpenVSXTrusted.yml),
+          # not a PAT, anyway.
           if [ -z "$IDEE_GH_TOKEN" ]; then
-            MISSING_SECRETS+=("IDEE_GH_TOKEN")
-          fi
-
-          # Publishing tokens only required when not in dry-run
-          if [ "$DRY_RUN" != "true" ]; then
-            if [ -z "$VSCE_PAT" ]; then
-              MISSING_SECRETS+=("VSCE_PERSONAL_ACCESS_TOKEN")
-            fi
-            if [ -z "$OVSX_PAT" ]; then
-              MISSING_SECRETS+=("IDEE_OVSX_PAT")
-            fi
-          fi
-
-          if [ ${#MISSING_SECRETS[@]} -gt 0 ]; then
-            echo "❌ Missing required secrets: ${MISSING_SECRETS[*]}"
+            echo "❌ Missing required secret: IDEE_GH_TOKEN"
             exit 1
           fi
 

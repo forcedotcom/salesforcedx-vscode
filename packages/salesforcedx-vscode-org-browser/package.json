@@ -57,7 +57,6 @@
     "prepare:walkthrough-images": "bash scripts/prepare-walkthrough-images.sh",
     "vscode:package": "wireit",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "compile": "wireit",
     "lint": "wireit",
     "clean": "shx rm -rf node_modules out dist coverage .nyc_output .wireit .eslintcache *.vsix .circular-deps.json",

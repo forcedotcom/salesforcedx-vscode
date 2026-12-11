@@ -32,7 +32,6 @@ const rootScripts = [
   'parseExtensionNames',
   'parsePackageJson',
   'prependReleaseChangelog',
-  'publishVsix',
   'releasePackageSelection',
   'repoRoot',
   'updateReleaseVersions',
@@ -236,43 +235,6 @@ describe('converted automation', () => {
     const result = run('scripts/updateReleaseVersions.mts', ['2.0.0'], command('pnpm', 'process.exit(1);'));
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Error updating pnpm-lock.yaml');
-  });
-
-  it('publishes the version-matched VSIX through the CLI', () => {
-    copyScripts('scripts/publishVsix.mts', 'scripts/parsePackageJson.mts', 'scripts/loggerUtil.mts');
-    write('package.json', JSON.stringify({ version: '1.2.3' }));
-    write('example-1.2.3.vsix', 'vsix');
-    write('example-1.2.2.vsix', 'old');
-    const env = command(
-      'vsce',
-      "require('node:fs').writeFileSync('publish-command.json', JSON.stringify(process.argv.slice(2)));"
-    );
-    const result = run(file('scripts/publishVsix.mts'), [], { ...env, VSCE_PERSONAL_ACCESS_TOKEN: 'fixture-token' });
-    expect(result.status).toBe(0);
-    expect(JSON.parse(fs.readFileSync(file('publish-command.json'), 'utf8'))).toEqual([
-      'publish',
-      '--pat',
-      'fixture-token',
-      '--packagePath',
-      'example-1.2.3.vsix'
-    ]);
-  });
-
-  it.each(['{}', '{"version":123}', '[]', 'null', '{'])('rejects invalid publishing metadata %s', contents => {
-    copyScripts('scripts/publishVsix.mts', 'scripts/parsePackageJson.mts', 'scripts/loggerUtil.mts');
-    write('package.json', contents);
-    const missingVersion = run(file('scripts/publishVsix.mts'));
-    expect(missingVersion.status).toBe(1);
-    expect(missingVersion.stdout).toContain('No version found in package.json');
-  });
-
-  it('fails publishing when no matching VSIX exists or the CLI fails', () => {
-    copyScripts('scripts/publishVsix.mts', 'scripts/parsePackageJson.mts', 'scripts/loggerUtil.mts');
-    write('package.json', JSON.stringify({ version: '1.2.3' }));
-    const env = command('vsce', 'process.exit(1);');
-    expect(run(file('scripts/publishVsix.mts'), [], env).status).toBe(1);
-    write('example-1.2.3.vsix', 'vsix');
-    expect(run(file('scripts/publishVsix.mts'), [], env).status).toBe(1);
   });
 
   it('extracts sorted unique extension names, including prereleases', () => {

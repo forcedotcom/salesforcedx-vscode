@@ -81,8 +81,8 @@ Published releases extract extension names from VSIX filenames in release assets
 
 **Required secrets** (repo settings):
 - `IDEE_GH_TOKEN` — GitHub token for version bumps/releases
-- `VSCE_PERSONAL_ACCESS_TOKEN` — VS Code Marketplace
-- `IDEE_OVSX_PAT` — Open VSX Registry
+
+Nightly builds never publish to either registry (`nightly: true` always skips marketplace publishing), so no registry credentials are needed here. Stable/prerelease publishing (`publishVSCode.yml`, `publishOpenVSXTrusted.yml`) uses OIDC trusted publishing instead of a stored PAT — there is no manual PAT-based publish path; a failed automated run is retried via `workflow_dispatch` on the same workflow (see [Publishing to Marketplace](#publishing-to-marketplace)).
 
 **Environment variables:**
 - `VSCE_PRE_RELEASE=true` — Set by wireit in legacy extension packaging to pass `--pre-release` flag to vsce
@@ -161,7 +161,7 @@ After a release, run the [`/shipped-issues`](../.claude/skills/shipped-issues/SK
 
 ## Troubleshooting
 
-- 401 errors on publish? You probably need to update the VSCE PAT. https://salesforce.quip.com/E8GWA5TuI8jp
+- 401 errors on `publishVSCode.yml`/`publishOpenVSXTrusted.yml`? Both publish via OIDC trusted publishing, not a stored PAT — check that the repo's trusted-publisher registration on the [VS Code Marketplace](https://marketplace.visualstudio.com/manage) / [Open VSX](https://open-vsx.org/) side still points at the correct workflow filename. To retry a failed publish, re-dispatch the same workflow with `workflow_dispatch` rather than publishing manually — see [Publishing to Marketplace](#publishing-to-marketplace).
 
 ## Post-Publishing the .vsix
 
@@ -172,9 +172,7 @@ After a release, run the [`/shipped-issues`](../.claude/skills/shipped-issues/SK
 
 ---
 
-# Manual Publish
-
-The steps used to publish to the VS Code Marketplace can be found in the associated GitHub Actions.
+# Release Build Reference
 
 ## Generating a Major Release
 
@@ -244,40 +242,6 @@ Salesforce developer site (see `vscode:sha256` script).
 1. The SHA256 are appended to the top-level SHA256 file.
 1. Finally the file is added to git so that it can be committed.
 
-## Pushing .vsix to Visual Studio Marketplace
-
-### Prerequisite
-
-- You have a personal access token that for the salesforce publisher id that is
-  exported as `VSCE_PERSONAL_ACCESS_TOKEN`. Go to [Publishing VS Code Extensions][publish_vscode_ext] for steps on getting your personal access token.
-- Or, you have vsce installed and configured with the salesforce publisher id.
-- Verify you have access to publish:
-
-```
-$ vsce login (publisher name)
-```
-
-### Steps
-
-1. `npm run vscode:publish` takes the .vsix that you had _before_ and uploads
-   it to the Visual Studio Code Marketplace.
-
-It's **crucial** that you publish the .vsix that you had before so that the
-SHA256 match. If you were to repackage, the SHA256 would be different.
-
-## Manual Publish in Open VSX Registry
-
-### Option 1: Using the Open VSX Website UI
-
-1. Log in [Open VSX](https://open-vsx.org/) with the svc-idee-bot github account username and password.
-2. In the Open VSX main page, find the settings by clicking the account avatar.
-3. Go to the "Extensions" section under settings. Click the "publish extensions" button to drag and drop the vsix file to publish it.
-
-### Option 2: Using the CLI Tool
-
-1. Get the publish token from the LastPass shared folder.
-2. Run `npx ovsx publish <vsix-file> -p <token>` locally to publish the vsix file on Open VSX.
-
 # Tips
 
 1. To make a previously unpublished extension publishable:
@@ -285,7 +249,7 @@ SHA256 match. If you were to repackage, the SHA256 would be different.
    2. In extension's `package.json`, set `bugs` and `repository` URLs:
       - `bugs`: `https://github.com/forcedotcom/salesforcedx-vscode/issues`
       - `repository`: `https://github.com/forcedotcom/salesforcedx-vscode`
-   3. Add required scripts — modern packages use wireit (see [Build](../docs/Build.md) and [vsce-direct-use](../docs/adr/0017-vsce-package-directly.md)); legacy need `vscode:prepublish`, `vscode:package:legacy`. All need `vscode:sha256`, `vscode:publish`.
+   3. Add required scripts — modern packages use wireit (see [Build](../docs/Build.md) and [vsce-direct-use](../docs/adr/0017-vsce-package-directly.md)); legacy need `vscode:prepublish`, `vscode:package:legacy`. All need `vscode:sha256`.
    4. Ensure `package.json` has `engines.vscode`, `publisher`, `categories` — nightly builds auto-discover via [`scripts/listVscodeExtensions.mts`](../scripts/listVscodeExtensions.mts) (main bundle first, then alphabetical; no workflow updates needed).
 
 [publish_vscode_ext]: https://code.visualstudio.com/docs/extensions/publish-extension

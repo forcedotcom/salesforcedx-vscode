@@ -62,7 +62,6 @@
     "test:e2e": "wireit",
     "vscode:package": "wireit",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "check:circular-deps": "wireit",
     "compile": "wireit",
     "lint": "wireit",

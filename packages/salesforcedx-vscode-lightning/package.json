@@ -68,7 +68,6 @@
     "test:desktop:ui": "VSCODE_DESKTOP=1 pnpm --dir ../.. --filter ./packages/salesforcedx-vscode-lightning test:desktop --headed",
     "vscode:bundle": "wireit",
     "vscode:package": "wireit",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
     "vscode:package:prerelease": "wireit",
     "check:effect-diagnostics": "wireit"

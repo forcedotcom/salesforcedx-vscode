@@ -105,7 +105,7 @@ const nonSourcePaths = [
   'scripts/listVscodeExtensions.mts',
   'scripts/parsePackageJson.mts',
   'scripts/repoRoot.mts',
-  'scripts/{calculate*Version,*Release*,release*,foldStableChangelog,publishVsix}.{mts,sh}'
+  'scripts/{calculate*Version,*Release*,release*,foldStableChangelog}.{mts,sh}'
 ];
 
 const shippedAssetPaths = [
