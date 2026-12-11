@@ -52,7 +52,6 @@ export const messages = {
   // fields
   action_clear_all_fields: 'Clear All',
   action_select_all_fields: 'Select All',
-  label_count: 'COUNT()',
   label_fields: 'Fields',
 
   // from
@@ -74,6 +73,14 @@ export const messages = {
 
   // all rows
   label_all_rows: 'Include deleted/archived records',
+  action_add_subquery: 'Add Subquery',
+  action_cancel: 'Cancel',
+  action_confirm_remove_subquery: 'Remove Nested Subqueries',
+  action_remove_filter: 'Remove Filter',
+  action_remove_subquery: 'Remove Subquery',
+  action_save_filter: 'Save Filter',
+  label_remove_subquery_confirmation: 'This subquery contains nested subqueries. Remove all of them?',
+  label_subquery_depth_limit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
 
   // customSelect / shared
   label_no_results_found: 'No results found.',
@@ -82,6 +89,8 @@ export const messages = {
   // query preview
   label_soql_query: 'SOQL Query',
   label_soql_query_inputs: 'SOQL Query Inputs',
+  label_scope_navigation: 'Editor Scope',
+  label_scope_navigation_help: 'Select a query region to open its structured editor. Click blank space or press Escape to clear the selection.',
 
   // placeholders
   placeholder_search_object: 'Search object...',

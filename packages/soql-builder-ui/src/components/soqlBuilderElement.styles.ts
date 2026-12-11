@@ -20,7 +20,6 @@ export const soqlBuilderElementStyles = css`
   .content {
     display: grid;
     gap: 24px;
-    grid-template-columns: minmax(360px, 1fr) minmax(300px, 1fr);
   }
 
   .form {
@@ -28,8 +27,63 @@ export const soqlBuilderElementStyles = css`
     gap: 16px;
   }
 
+  soql-builder-fields .subquery-actions,
+  soql-builder-fields .subquery-removal-confirmation {
+    align-items: end;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  soql-builder-fields .subquery-actions soql-search-select {
+    flex: 1 1 36rem;
+    min-width: 0;
+  }
+
+  soql-builder-fields .subquery-removal-confirmation {
+    align-items: center;
+  }
+
   .form-container {
     min-width: 0;
+  }
+
+  .scope-navigator {
+    margin-bottom: 24px;
+  }
+
+  .scope-navigation-help {
+    color: var(--vscode-descriptionForeground, inherit);
+    margin: 4px 0 0;
+  }
+
+  .scope-navigator pre {
+    cursor: text;
+  }
+
+  .scope-navigator pre:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder, #007fd4);
+    outline-offset: 2px;
+  }
+
+  .scope-highlight {
+    background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+    color: inherit;
+    outline: 1px solid var(--vscode-focusBorder, transparent);
+  }
+
+  .scope-highlight[data-focused-scope-kind='query'] {
+    background: rgba(55, 148, 255, 0.28);
+  }
+
+  .scope-highlight[data-focused-scope-kind='subquery'],
+  .scope-highlight[data-focused-scope-kind='conjunctionGroup'] {
+    background: rgba(177, 128, 215, 0.28);
+  }
+
+  .scope-highlight[data-focused-scope-kind='condition'],
+  .scope-highlight[data-focused-scope-kind='selectItem'] {
+    background: rgba(137, 209, 133, 0.24);
   }
 
   .control {
@@ -40,8 +94,90 @@ export const soqlBuilderElementStyles = css`
 
   soql-builder-fields,
   soql-builder-from,
-  soql-builder-limit {
+  soql-builder-limit,
+  soql-builder-where {
     display: contents;
+  }
+
+  .where-control {
+    grid-template-columns: 1fr;
+  }
+
+  soql-builder-where .where-editor {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    min-width: 0;
+    padding: 8px;
+    width: 100%;
+  }
+
+  soql-builder-where .where-row {
+    align-items: end;
+    display: grid;
+    gap: 8px;
+    grid-template-columns: 3rem auto auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto 3rem auto;
+    min-width: 0;
+  }
+
+  soql-builder-where label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  soql-builder-where vscode-single-select,
+  soql-builder-where vscode-textfield {
+    min-width: 0;
+    width: 100%;
+  }
+
+  soql-builder-where .where-grouping {
+    width: 3rem;
+  }
+
+  soql-builder-where .where-negation-active {
+    background-color: var(--vscode-button-background, #0e639c);
+    border-color: var(--vscode-focusBorder, #007fd4);
+    color: var(--vscode-button-foreground, #ffffff);
+  }
+
+  soql-builder-where .where-negation-active:hover {
+    background-color: var(--vscode-button-hoverBackground, #1177bb);
+  }
+
+  soql-builder-where .grouping-preview {
+    display: inline-flex;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-weight: 700;
+    gap: 1px;
+    min-width: 0.8rem;
+  }
+
+  soql-builder-where .grouping-level-0 {
+    color: var(--vscode-charts-blue, #3794ff);
+  }
+
+  soql-builder-where .grouping-level-1 {
+    color: var(--vscode-charts-green, #89d185);
+  }
+
+  soql-builder-where .grouping-level-2 {
+    color: var(--vscode-charts-yellow, #cca700);
+  }
+
+  soql-builder-where .grouping-level-3 {
+    color: var(--vscode-charts-purple, #b180d7);
+  }
+
+  soql-builder-where .where-editor > vscode-button {
+    justify-self: start;
+  }
+
+  soql-builder-where .where-actions {
+    border-bottom: 1px solid var(--vscode-widget-border, transparent);
+    margin-bottom: 4px;
+    padding-bottom: 12px;
   }
 
   soql-builder-fields .input,
@@ -89,11 +225,26 @@ export const soqlBuilderElementStyles = css`
     font-size: 0.92em;
   }
 
+  soql-builder-fields .validation-error {
+    color: var(--vscode-inputValidation-errorForeground, var(--vscode-errorForeground, #f48771));
+    font-size: 0.92em;
+  }
+
   .field-actions {
     align-items: center;
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  soql-builder-fields vscode-multi-select {
+    max-inline-size: min(100%, 36rem);
+    width: min(100%, 36rem);
+  }
+
+  soql-builder-from vscode-single-select {
+    max-inline-size: min(100%, 36rem);
+    width: fit-content;
   }
 
   label,
@@ -102,8 +253,8 @@ export const soqlBuilderElementStyles = css`
     padding-top: 4px;
   }
 
-  vscode-single-select,
-  vscode-multi-select {
+  soql-builder-where vscode-single-select,
+  soql-builder-where vscode-multi-select {
     width: 100%;
   }
 
@@ -117,6 +268,7 @@ export const soqlBuilderElementStyles = css`
     flex-wrap: wrap;
     gap: 8px;
     grid-column: 1 / -1;
+    margin-bottom: 16px;
   }
 
   .action-progress {

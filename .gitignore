@@ -69,6 +69,7 @@ jspm_packages/
 /.vscode/selected-extensions/
 /.vscode/selected-extensions-*/
 /.vscode/soql-lit-migration-extensions/
+/.vscode/soql-lit-migration-extension/
 
 # Optional npm cache directory
 .npm

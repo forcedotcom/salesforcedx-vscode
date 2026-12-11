@@ -37,9 +37,11 @@ describe('VscodeMessageService', () => {
     vscodeMessageService.dispose();
   });
 
-  it('calls postMessage with activated type immediately when created', () => {
+  it('calls postMessage with activated type when the first host-message listener is registered', () => {
     vi.spyOn(vsCodeApi, 'postMessage');
     const service = makeVscodeMessageService();
+    expect(vsCodeApi.postMessage).not.toHaveBeenCalled();
+    service.onMessage(vi.fn());
     expect(vsCodeApi.postMessage).toHaveBeenCalledWith({ type: MessageType.UI_ACTIVATED });
     service.dispose();
   });

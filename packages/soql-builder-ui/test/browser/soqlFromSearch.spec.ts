@@ -26,6 +26,7 @@ test('searches and keyboard-selects an object from a large catalog', async ({ pa
 
   await test.step('clears the announcement when the control resets its filter on focus', async () => {
     await from.blur();
+    await expect(page.getByText('No results found.', { exact: true })).toBeHidden();
     await from.focus();
     await expect(page.getByText('No results found.', { exact: true })).toBeHidden();
   });

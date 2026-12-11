@@ -22,6 +22,7 @@ test('renders From loading, empty, recoverable-error, and missing-org states', a
     await expect(fromSelect(page)).toHaveAttribute('aria-busy', 'true');
     await expect(page.getByRole('combobox', { name: 'From' })).toHaveAttribute('aria-busy', 'true');
     await expect(fromSelect(page)).toHaveAttribute('disabled', '');
+    await expect(page.getByRole('combobox', { name: 'From' })).toBeDisabled();
     await expect(page.getByText('Loading...', { exact: true })).toBeVisible();
   });
 
@@ -68,8 +69,34 @@ test('renders restored and externally updated From selections', async ({ page })
       .toBe('Account');
   });
 
+  await test.step('restores the selected object when options arrive after the saved query', async () => {
+    await mountBuilder(page, { metadata: { objects: [] }, query: { sObject: 'Account' } });
+    await emitState(page, { metadata: { objects: [{ label: 'Account', name: 'Account', queryable: true }] } });
+    await expect
+      .poll(() =>
+        fromSelect(page).evaluate(node => {
+          if (!('value' in node) || typeof node.value !== 'string') throw new Error('Expected a single select');
+          return node.value;
+        })
+      )
+      .toBe('Account');
+  });
+
+  await test.step('renders a parsed object before its org metadata is available', async () => {
+    await mountBuilder(page, { metadata: { objects: [] }, query: { sObject: 'Account' } });
+    await expect
+      .poll(() =>
+        fromSelect(page).evaluate(node => {
+          if (!('value' in node) || typeof node.value !== 'string') throw new Error('Expected a single select');
+          return node.value;
+        })
+      )
+      .toBe('Account');
+  });
+
   await test.step('reflects a newer object selected by an external document update', async () => {
     await emitState(page, {
+      metadata: { objects: [{ label: 'Contact', name: 'Contact', queryable: true }] },
       query: { originalSoqlStatement: 'SELECT Id FROM Contact', sObject: 'Contact' }
     });
     await expect
