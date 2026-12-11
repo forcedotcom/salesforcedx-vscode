@@ -61,6 +61,8 @@ test('does not render the legacy Order By editor for a focused query workspace',
   });
 
   await expect(builder(page).locator('soql-builder-order-by')).toHaveCount(0);
+  await expect(builder(page).locator('soql-builder-limit')).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: 'Limit' })).toHaveCount(0);
 });
 
 test('does not mount the legacy Fields editor while switching query scopes', async ({ page }) => {

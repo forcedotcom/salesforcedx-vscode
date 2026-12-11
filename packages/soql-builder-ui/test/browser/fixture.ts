@@ -179,7 +179,7 @@ window.soqlBuilderHarness = {
       clearAllFields: 'Clear All',
       fields: 'Fields',
       field: 'Field',
-      filter: 'Filter',
+      filter: 'WHERE',
       from: 'From',
       inputs: 'Query inputs',
       invalidLimit: 'Enter a whole number greater than or equal to 0.',
