@@ -134,7 +134,7 @@ describe('App should', () => {
       const header = app.shadowRoot.querySelector('querybuilder-header');
       header.dispatchEvent(new Event('header__run_query'));
       await flushLwc();
-      expect(sendMessage).toHaveBeenCalledWith({ type: MessageType.RUN_SOQL_QUERY });
+      expect(sendMessage).toHaveBeenCalledWith({ type: MessageType.RUN_SOQL_QUERY, payload: false });
     });
 
     it('should clear isQueryRunning flag when run query returns', async () => {
