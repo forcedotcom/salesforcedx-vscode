@@ -580,8 +580,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       WhereRootChanged: Effect.fn('VscodeSoqlBuilderService.dispatchWhereRootChanged')(action =>
         SubscriptionRef.get(state).pipe(
           Effect.flatMap(current => {
-            const focusedKind = current.query.scopeNavigation.editableScope?.kind;
-            const replacesSelectedCondition = focusedKind === 'condition' || focusedKind === 'conjunctionGroup';
+            const replacesSelectedCondition = action.scopeAddress?.some(segment => 'member' in segment) === true;
             const scoped =
               action.scopeAddress && current.query.originalSoqlStatement
                 ? action.root

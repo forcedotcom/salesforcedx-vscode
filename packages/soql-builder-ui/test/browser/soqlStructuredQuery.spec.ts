@@ -99,51 +99,101 @@ test('renders a recursive structured root query by default', async ({ page }) =>
   expect(actionsBeforePreview).toBe(true);
   await expect(preview.locator('.structured-query-select')).toHaveCount(2);
   await expect(preview.locator('.structured-query-from').last()).toContainText('Account');
-  await expect(preview.getByRole('button', { name: 'Add or remove fields' }).first()).toHaveText('✎');
+  await expect(preview.getByRole('button', { name: 'Add or remove fields' }).first().locator('svg')).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Add or remove fields' }).first()).toHaveCSS('height', '36px');
   await expect(
     preview
       .locator('.structured-query-select-items')
       .first()
-      .locator(':scope > [aria-label="Add or remove fields"]')
+      .locator(':scope > [aria-label="Edit SELECT field Id"]')
       .first()
   ).toBeVisible();
   await expect(preview.locator('.structured-query-order-by').first()).toBeVisible();
-  await expect(preview.getByRole('button', { name: 'Toggle Name sort direction; current DESC' })).toHaveText('↓');
+  const whereBeforeOrderBy = await preview.evaluate(previewElement => {
+    const rootQuery = previewElement.querySelector(':scope > .structured-query > .structured-query-node');
+    const whereGroup = rootQuery?.querySelector(':scope > .structured-query-where-group');
+    const orderBy = rootQuery?.querySelector(':scope > .structured-query-order-by-group');
+    return (
+      whereGroup instanceof Element &&
+      orderBy instanceof Element &&
+      Boolean(whereGroup.compareDocumentPosition(orderBy) & Node.DOCUMENT_POSITION_FOLLOWING)
+    );
+  });
+  expect(whereBeforeOrderBy).toBe(true);
+  await expect(preview.getByRole('button', { name: 'Toggle Name sort direction; current DESC' })).toHaveText('DESC');
   await expect(preview.getByRole('button', { name: 'Toggle Name sort direction; current DESC' })).toHaveAttribute(
     'data-tooltip',
     'Sort Name ascending'
   );
-  await expect(preview.getByRole('button', { name: 'Change null ordering for Name; current none' })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toHaveCSS('color', 'rgb(55, 148, 255)');
+  await expect(preview.getByRole('button', { name: 'Collapse order by' }).last()).toHaveCSS(
+    'color',
+    'rgb(55, 148, 255)'
+  );
+  await expect(preview.getByRole('button', { name: 'Change null ordering for Name; current none' })).toHaveText(
+    'NULLS'
+  );
   await expect(preview.getByRole('button', { name: 'Append sort field' }).first()).toBeVisible();
   await expect(preview.getByRole('button', { name: 'Append sort field' }).first()).toHaveAttribute(
     'title',
     'Add a sort field'
   );
+  await expect(preview.getByRole('button', { name: 'Append sort field' }).first().locator('svg')).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Append sort field' }).first()).toHaveCSS('height', '36px');
+  await expect(preview.getByRole('button', { name: 'Append sort field' }).first()).toHaveCSS('width', '36px');
   await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toBeVisible();
   const where = preview.locator('.structured-query-where-group');
-  await expect(where).toContainText('Filter');
+  await expect(where).toContainText('WHERE');
   await expect(where.getByRole('button', { name: 'Select where' })).toHaveCount(0);
-  await expect(where).toHaveCSS('border-top-width', '1px');
+  await expect(where).toHaveCSS('border-top-width', '0px');
+  await expect(where.locator(':scope > .structured-query-clause-label')).toHaveCount(1);
+  await expect(where.locator(':scope > .structured-query-clause-content')).toHaveCount(1);
+  await expect(where.locator(':scope > .structured-query-clause-actions')).toHaveCount(1);
+  await expect(where).toHaveCSS('align-items', 'center');
+  await expect(preview.locator('.structured-query-order-by-group').last()).toHaveCSS('align-items', 'center');
+  await expect(preview.locator('.structured-query-select-header').first()).toHaveCSS('align-items', 'center');
+  await expect(where).toHaveCSS('min-height', '36px');
+  await expect(preview.locator('.structured-query-order-by-group').last()).toHaveCSS('min-height', '36px');
+  await expect(preview.locator('.structured-query-select-header').first()).toHaveCSS('min-height', '36px');
+  await expect(preview.locator('.structured-query-select-header > .structured-query-clause-label')).toHaveCount(2);
+  await expect(preview.locator('.structured-query-select-header > .structured-query-clause-content')).toHaveCount(2);
+  await expect(preview.locator('.structured-query-from').last().locator('..')).toHaveClass(
+    /structured-query-clause-row/
+  );
+  await expect(
+    preview.locator('.structured-query-from').last().locator('..').locator(':scope > .structured-query-clause-label')
+  ).toHaveCount(1);
+  await expect(
+    preview.locator('.structured-query-from').last().locator('..').locator(':scope > .structured-query-clause-content')
+  ).toHaveCount(1);
+  await expect(preview.locator('.structured-query-from').last().locator('..')).toHaveCSS('align-items', 'center');
+  await expect(preview.locator('.structured-query-from').last().locator('..')).toHaveCSS('min-height', '36px');
+  await expect(preview.getByRole('button', { name: 'Edit limit 10' }).locator('..')).toHaveCSS('align-items', 'center');
+  await expect(preview.getByRole('button', { name: 'Edit limit 10' }).locator('..')).toHaveCSS('min-height', '36px');
   await expect(where.locator('.structured-query-where-leaf')).toHaveCount(3);
-  await expect(
-    where.locator(
-      '.structured-query-where-rows li:not(.structured-query-where-add-row) .structured-query-where-row-number'
-    )
-  ).toHaveText(['1.', '2.', '3.']);
-  await expect(
-    where.locator('vscode-textfield[aria-label="Combine numbered filter conditions"]').getByRole('textbox')
-  ).toHaveValue('1 AND (2 OR NOT 3)');
-  await expect(where.getByRole('button', { name: 'Apply filter composition' })).toHaveAttribute('disabled', '');
-  await expect(where.getByRole('button', { name: 'Reset filter composition' })).toHaveAttribute('disabled', '');
-  await where.getByRole('button', { name: 'Edit filter condition Name = Acme' }).click();
+  await expect(where.getByRole('button', { name: 'Edit WHERE field Name' })).toHaveText('Name');
+  await expect(where.getByRole('button', { name: 'Edit WHERE operator =' })).toHaveCount(3);
+  await expect(where.getByRole('button', { name: 'Edit WHERE value Acme' })).toHaveText("'Acme'");
+  await expect(where.locator('.structured-query-where-source')).toContainText('AND');
+  await expect(where.getByRole('button', { name: 'Edit WHERE field Industry' })).toHaveText('Industry');
+  await expect(where.getByRole('button', { name: 'Edit WHERE value Technology' })).toHaveText("'Technology'");
+  await expect(where.locator('.structured-query-where-source')).toContainText('OR');
+  await expect(where.locator('.structured-query-where-source')).toContainText('NOT');
+  await expect(where.getByRole('button', { name: 'Edit WHERE field IsClosed' })).toHaveText('IsClosed');
+  await expect(where.getByRole('button', { name: 'Edit WHERE value true' })).toHaveText('true');
+  await expect(where.locator('.structured-query-where-source .structured-query-parenthesis')).toHaveText(['(', ')']);
+  await expect(where.getByRole('button', { name: 'Edit WHERE expression' }).locator('svg')).toBeVisible();
+  await expect(where.locator('vscode-textfield[aria-label="Compose numbered WHERE conditions"]')).toHaveCount(0);
+  await where.getByRole('button', { name: 'Edit WHERE field Name' }).click();
   await expect(where.getByRole('combobox', { name: 'Field' })).toHaveValue('Name');
   await where.getByRole('combobox', { name: 'Field' }).fill('Industry');
   await where.getByRole('option', { name: 'Industry', exact: true }).click();
-  await where.getByRole('button', { name: 'Accept filter' }).click();
+  await where.getByRole('button', { name: 'Accept WHERE condition' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({
       _tag: 'WhereRootChanged',
+      scopeAddress: [],
       root: {
         kind: 'andOr',
         andOr: 'AND',
@@ -166,6 +216,8 @@ test('renders a recursive structured root query by default', async ({ page }) =>
     .locator('.structured-query-node')
     .evaluateAll(nodes => nodes.map(node => getComputedStyle(node.querySelector('.structured-query-select')!).color));
   expect(selectColorsByDepth[0]).not.toBe(selectColorsByDepth[1]);
+  const rootWhereColor = await where.locator('.structured-query-where').evaluate(node => getComputedStyle(node).color);
+  expect(rootWhereColor).toBe(selectColorsByDepth[0]);
   await expect(preview.getByRole('button', { name: 'Remove Subquery' })).toHaveCount(1);
 
   await preview.getByRole('button', { name: 'Toggle LastName sort direction; current ASC' }).click();
@@ -195,11 +247,16 @@ test('renders a recursive structured root query by default', async ({ page }) =>
       scopeAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]
     });
 
-  await preview.getByRole('button', { name: 'Select field Id' }).click();
-  await preview.getByRole('button', { name: 'Select limit 10' }).click();
+  await preview.getByRole('button', { name: 'Edit SELECT field Id' }).click();
+  await expect(preview.getByRole('listbox', { name: 'Fields' })).toBeVisible();
+  await preview.getByRole('combobox', { name: 'Fields' }).press('Escape');
+  await preview.getByRole('button', { name: 'Edit limit 10' }).click();
+  await expect(preview.locator('vscode-textfield[aria-label="Limit"]')).toBeVisible();
+  await preview.locator('vscode-textfield[aria-label="Limit"]').getByRole('spinbutton').fill('20');
+  await preview.locator('vscode-textfield[aria-label="Limit"]').getByRole('spinbutton').press('Enter');
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toContainEqual({ _tag: 'ScopeFocused', address: [{ clause: 'limit' }] });
+    .toContainEqual({ _tag: 'LimitChanged', limit: { _tag: 'Valid', value: 20 } });
 });
 
 test('collapses and restores populated Order By and Filter clauses without changing the query', async ({ page }) => {
@@ -229,16 +286,27 @@ test('collapses and restores populated Order By and Filter clauses without chang
     'Expand order by'
   );
   await expect(preview.getByRole('button', { name: 'Expand order by' })).toHaveText('Order By');
+  await expect(preview.getByRole('button', { name: 'Expand order by' })).toHaveCSS('color', 'rgb(55, 148, 255)');
+  await expect(preview.locator('.structured-query-collapsed-summary')).toHaveText('1 sort field');
+  await expect(preview.locator('.structured-query-collapsed-clause')).toHaveCSS('align-items', 'center');
+  await expect(preview.locator('.structured-query-collapsed-clause')).toHaveCSS('min-height', '36px');
   await expect(preview.getByLabel('Collapsed')).toHaveText('…');
+  await expect(preview.locator('.structured-query-collapsed-summary')).toHaveCSS('color', 'rgb(55, 148, 255)');
+  await expect(preview.locator('.structured-query-collapsed-clause')).not.toContainText('>');
   await preview.getByRole('button', { name: 'Expand order by' }).click();
   await expect(preview.getByRole('button', { name: 'Change sort field Name' })).toBeVisible();
 
-  await preview.getByRole('button', { name: 'Collapse filter' }).click();
+  await preview.getByRole('button', { name: 'Collapse WHERE' }).click();
   await expect(preview.locator('.structured-query-where-leaf')).toHaveCount(0);
-  await expect(preview.getByRole('button', { name: 'Expand filter' })).toHaveAttribute('data-tooltip', 'Expand filter');
-  await expect(preview.getByRole('button', { name: 'Expand filter' })).toHaveText('Filter');
+  await expect(preview.getByRole('button', { name: 'Expand WHERE' })).toHaveAttribute('data-tooltip', 'Expand WHERE');
+  await expect(preview.getByRole('button', { name: 'Expand WHERE' })).toHaveText('WHERE');
+  await expect(preview.getByRole('button', { name: 'Expand WHERE' })).toHaveCSS('color', 'rgb(55, 148, 255)');
+  await expect(preview.locator('.structured-query-collapsed-summary')).toHaveText('1 condition');
+  await expect(preview.locator('.structured-query-collapsed-clause')).toHaveCSS('align-items', 'center');
+  await expect(preview.locator('.structured-query-collapsed-clause')).toHaveCSS('min-height', '36px');
+  await expect(preview.locator('.structured-query-collapsed-summary')).toHaveCSS('color', 'rgb(55, 148, 255)');
   await expect(preview.getByLabel('Collapsed')).toHaveCount(1);
-  await preview.getByRole('button', { name: 'Expand filter' }).click();
+  await preview.getByRole('button', { name: 'Expand WHERE' }).click();
   await expect(preview.locator('.structured-query-where-leaf')).toHaveCount(1);
   expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
 });
@@ -268,21 +336,22 @@ test('collapses and restores only the fields and subqueries beneath SELECT', asy
   });
 
   const preview = builder(page).getByTestId('query-preview');
-  await preview
-    .locator('.structured-query-node > .structured-query-select-header')
-    .first()
-    .getByRole('button', { name: 'Collapse select' })
-    .click();
-  await expect(preview.getByRole('button', { name: 'Select field Id' })).toHaveCount(0);
-  await expect(preview.getByText('Contacts', { exact: true })).toHaveCount(0);
-  await expect(preview.getByRole('button', { name: 'Select from Account' })).toBeVisible();
+  await preview.getByRole('button', { name: 'Collapse select' }).first().click();
+  await expect(preview.locator('.structured-query-select-header').first()).toHaveCSS('align-items', 'center');
+  await expect(preview.locator('.structured-query-select-header').first()).toHaveCSS('min-height', '36px');
+  await expect(preview.getByRole('button', { name: 'Edit SELECT field Id' })).toHaveCount(0);
+  await expect(preview.locator('.structured-query-select-header .structured-query-collapsed-summary')).toHaveText(
+    'Account · 1 field · 1 subquery'
+  );
+  await expect(preview.getByRole('button', { name: 'Select from Account' })).toHaveCount(0);
   await expect(preview.getByRole('button', { name: 'Expand select' })).toHaveAttribute(
     'data-tooltip',
     'Expand SELECT fields and subqueries'
   );
   await preview.getByRole('button', { name: 'Expand select' }).click();
-  await expect(preview.getByRole('button', { name: 'Select field Id' })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Edit SELECT field Id' })).toBeVisible();
   await expect(preview.getByText('Contacts', { exact: true })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Select from Account' })).toBeVisible();
 });
 
 test('expands an absent Order By clause into a local draft', async ({ page }) => {
@@ -294,10 +363,10 @@ test('expands an absent Order By clause into a local draft', async ({ page }) =>
   });
 
   const preview = builder(page).getByTestId('query-preview');
-  await expect(preview.getByRole('button', { name: 'Show query actions' })).toHaveText('…');
+  await expect(preview.getByRole('button', { name: 'Show query actions' }).locator('svg')).toBeVisible();
   await preview.getByRole('button', { name: 'Show query actions' }).click();
-  await expect(preview.getByRole('button', { name: 'Add order by' })).toHaveText('+');
-  await expect(preview.getByRole('button', { name: 'Add filter' })).toHaveText('+');
+  await expect(preview.getByRole('button', { name: 'Add order by' }).locator('svg')).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Add WHERE' }).locator('svg')).toBeVisible();
   await preview.getByRole('button', { name: 'Add order by' }).first().click();
   await expect(preview.getByRole('combobox', { name: 'Sort field' })).toBeVisible();
 });
@@ -310,9 +379,9 @@ test('opens a local inline predicate draft when adding a filter', async ({ page 
 
   const preview = builder(page).getByTestId('query-preview');
   await preview.getByRole('button', { name: 'Show query actions' }).click();
-  await preview.getByRole('button', { name: 'Add filter' }).click();
+  await preview.getByRole('button', { name: 'Add WHERE' }).click();
   await expect(preview.getByRole('combobox', { name: 'Field' })).toBeVisible();
-  await expect(preview.getByRole('button', { name: 'Cancel new filter' })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Cancel new WHERE condition' })).toBeVisible();
   expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
 
   await preview.getByRole('combobox', { name: 'Field' }).fill('Name');
@@ -324,11 +393,12 @@ test('opens a local inline predicate draft when adding a filter', async ({ page 
   await value.getByRole('textbox').fill('A');
   await expect(value.getByRole('textbox')).toHaveValue('A');
   expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
-  await preview.getByRole('button', { name: 'Accept filter' }).click();
+  await preview.getByRole('button', { name: 'Accept WHERE condition' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({
       _tag: 'WhereRootChanged',
+      scopeAddress: [],
       root: {
         kind: 'fieldCompare',
         field: { fieldName: 'Name' },
@@ -357,7 +427,7 @@ test('removes a complete inline filter from its trailing action', async ({ page 
   });
 
   const preview = builder(page).getByTestId('query-preview');
-  await preview.getByRole('button', { name: 'Remove entire filter' }).click();
+  await preview.getByRole('button', { name: 'Remove entire WHERE clause' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({ _tag: 'WhereRemoved', scopeAddress: [] });
@@ -383,15 +453,16 @@ test('adds and removes inline filter conditions', async ({ page }) => {
   });
 
   const preview = builder(page).getByTestId('query-preview');
-  await preview.getByRole('button', { name: 'Add another condition to this filter' }).click();
+  await preview.getByRole('button', { name: 'Add another WHERE condition' }).click();
   await preview.getByRole('combobox', { name: 'Field' }).fill('Industry');
   await preview.getByRole('option', { name: 'Industry', exact: true }).click();
   await preview.locator('vscode-textfield[aria-label="Value"]').getByRole('textbox').fill('Technology');
-  await preview.getByRole('button', { name: 'Accept filter' }).click();
+  await preview.getByRole('button', { name: 'Accept WHERE condition' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({
       _tag: 'WhereRootChanged',
+      scopeAddress: [],
       root: {
         kind: 'andOr',
         andOr: 'AND',
@@ -405,10 +476,49 @@ test('adds and removes inline filter conditions', async ({ page }) => {
       }
     });
 
-  await preview.getByRole('button', { name: 'Remove filter condition Name = Acme' }).click();
+  await preview.getByRole('button', { name: 'Remove WHERE condition Name = Acme' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({ _tag: 'WhereRemoved', scopeAddress: [] });
+});
+
+test('edits a selected WHERE operator or value token without opening the other controls', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name')] },
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [],
+        where: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: 'LIKE',
+          compareValue: { type: 'STRING', value: "'Acme%'" }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Edit WHERE operator LIKE' }).click();
+  await expect(preview.locator('vscode-single-select[aria-label="Operator"]')).toBeVisible();
+  const editorTextNodes = await preview.locator('.structured-query-where-leaf-editor').evaluate(editor =>
+    [...editor.childNodes]
+      .filter((node): node is Text => node.nodeType === Node.TEXT_NODE)
+      .map(node => node.textContent?.trim())
+      .filter(Boolean)
+  );
+  expect(editorTextNodes).not.toContain('>');
+  await expect(preview.locator('.structured-query-where-leaf-editor')).toHaveCSS('display', 'grid');
+  await expect(preview.getByRole('button', { name: 'Edit WHERE field Name' })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Edit WHERE value Acme' })).toBeVisible();
+  await preview.getByRole('button', { name: 'Cancel WHERE edit' }).click();
+
+  await preview.getByRole('button', { name: 'Edit WHERE value Acme' }).click();
+  await expect(preview.locator('vscode-textfield[aria-label="Value"]')).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Edit WHERE operator LIKE' })).toBeVisible();
 });
 
 test('filters invalid operators after selecting an inline filter field', async ({ page }) => {
@@ -419,12 +529,12 @@ test('filters invalid operators after selecting an inline filter field', async (
 
   const preview = builder(page).getByTestId('query-preview');
   await preview.getByRole('button', { name: 'Show query actions' }).click();
-  await preview.getByRole('button', { name: 'Add filter' }).click();
+  await preview.getByRole('button', { name: 'Add WHERE' }).click();
   await preview.getByRole('combobox', { name: 'Field' }).fill('AccountNumber');
   await preview.getByRole('option', { name: 'AccountNumber', exact: true }).click();
   await expect(preview.getByRole('option', { name: 'includes' })).toHaveCount(0);
   await preview.locator('vscode-textfield[aria-label="Value"]').getByRole('textbox').fill('100');
-  await expect(preview.getByRole('button', { name: 'Accept filter' })).toBeEnabled();
+  await expect(preview.getByRole('button', { name: 'Accept WHERE condition' })).toBeEnabled();
 });
 
 test('assists Date predicate values with Salesforce relative date literals', async ({ page }) => {
@@ -435,7 +545,7 @@ test('assists Date predicate values with Salesforce relative date literals', asy
 
   const preview = builder(page).getByTestId('query-preview');
   await preview.getByRole('button', { name: 'Show query actions' }).click();
-  await preview.getByRole('button', { name: 'Add filter' }).click();
+  await preview.getByRole('button', { name: 'Add WHERE' }).click();
   await preview.getByRole('combobox', { name: 'Field' }).fill('CloseDate');
   await preview.getByRole('option', { name: 'CloseDate', exact: true }).click();
 
@@ -447,17 +557,18 @@ test('assists Date predicate values with Salesforce relative date literals', asy
   await expect(preview.locator('vscode-textfield[aria-label="Value"]').getByRole('textbox')).toHaveValue(
     'THIS_FISCAL_YEAR'
   );
-  await expect(preview.getByRole('button', { name: 'Accept filter' })).toBeEnabled();
+  await expect(preview.getByRole('button', { name: 'Accept WHERE condition' })).toBeEnabled();
 
   await selectValue(literal, 'LAST_N_DAYS:');
   const amount = preview.locator('vscode-textfield[aria-label="Relative date amount"]').getByRole('textbox');
   await expect(amount).toHaveValue('1');
   await amount.fill('30');
-  await preview.getByRole('button', { name: 'Accept filter' }).click();
+  await preview.getByRole('button', { name: 'Accept WHERE condition' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({
       _tag: 'WhereRootChanged',
+      scopeAddress: [],
       root: {
         kind: 'fieldCompare',
         field: { fieldName: 'CloseDate' },
@@ -475,7 +586,7 @@ test('keeps the DateTime value pattern visible', async ({ page }) => {
 
   const preview = builder(page).getByTestId('query-preview');
   await preview.getByRole('button', { name: 'Show query actions' }).click();
-  await preview.getByRole('button', { name: 'Add filter' }).click();
+  await preview.getByRole('button', { name: 'Add WHERE' }).click();
   await preview.getByRole('combobox', { name: 'Field' }).fill('ClosedDate');
   await preview.getByRole('option', { name: 'ClosedDate', exact: true }).click();
   const value = preview.locator('vscode-textfield[aria-label="Value"]');
@@ -483,7 +594,7 @@ test('keeps the DateTime value pattern visible', async ({ page }) => {
   await expect(value).toHaveCSS('min-width', '240px');
 });
 
-test('does not show a composition editor for one filter condition', async ({ page }) => {
+test('keeps the composition editor hidden until explicitly requested', async ({ page }) => {
   await mountBuilder(page, {
     query: {
       structured: {
@@ -502,12 +613,18 @@ test('does not show a composition editor for one filter condition', async ({ pag
   });
 
   const preview = builder(page).getByTestId('query-preview');
-  await expect(preview.locator('vscode-textfield[aria-label="Combine numbered filter conditions"]')).toHaveCount(0);
-  await expect(preview.getByRole('button', { name: 'Add another condition to this filter' })).toBeVisible();
-  await expect(preview.locator('.structured-query-where-add-row .structured-query-where-row-number')).toHaveText('');
+  await expect(preview.locator('vscode-textfield[aria-label="Compose numbered WHERE conditions"]')).toHaveCount(0);
+  await expect(preview.getByRole('button', { name: 'Add another WHERE condition' })).toBeVisible();
+  await preview.getByRole('button', { name: 'Edit WHERE expression' }).click();
+  await expect(
+    preview.locator('vscode-textfield[aria-label="Compose numbered WHERE conditions"]').getByRole('textbox')
+  ).toHaveValue('1');
+  await preview.getByRole('button', { name: 'Cancel WHERE composition' }).click();
+  await expect(preview.locator('vscode-textfield[aria-label="Compose numbered WHERE conditions"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
 });
 
-test('composes numbered filter conditions without changing their predicate rows', async ({ page }) => {
+test('composes numbered WHERE conditions without changing the source-like predicate expression', async ({ page }) => {
   await mountBuilder(page, {
     query: {
       structured: {
@@ -536,15 +653,22 @@ test('composes numbered filter conditions without changing their predicate rows'
   });
 
   const preview = builder(page).getByTestId('query-preview');
+  await expect(preview.getByRole('button', { name: 'Edit WHERE field Name' })).toHaveText('Name');
+  await expect(preview.getByRole('button', { name: 'Edit WHERE value Acme' })).toHaveText("'Acme'");
+  await expect(preview.locator('.structured-query-where-source')).toContainText('AND');
+  await expect(preview.getByRole('button', { name: 'Edit WHERE field Industry' })).toHaveText('Industry');
+  await expect(preview.getByRole('button', { name: 'Edit WHERE value Technology' })).toHaveText("'Technology'");
+  await preview.getByRole('button', { name: 'Edit WHERE expression' }).click();
   await preview
-    .locator('vscode-textfield[aria-label="Combine numbered filter conditions"]')
+    .locator('vscode-textfield[aria-label="Compose numbered WHERE conditions"]')
     .getByRole('textbox')
     .fill('NOT (1 OR 2)');
-  await preview.getByRole('button', { name: 'Apply filter composition' }).click();
+  await preview.getByRole('button', { name: 'Apply WHERE composition' }).click();
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({
       _tag: 'WhereRootChanged',
+      scopeAddress: [],
       root: {
         kind: 'not',
         condition: {
@@ -560,7 +684,9 @@ test('composes numbered filter conditions without changing their predicate rows'
     });
 });
 
-test('reports invalid numbered filter composition without changing predicate rows', async ({ page }) => {
+test('reports invalid numbered WHERE composition without changing the source-like predicate expression', async ({
+  page
+}) => {
   await mountBuilder(page, {
     query: {
       structured: {
@@ -589,20 +715,15 @@ test('reports invalid numbered filter composition without changing predicate row
   });
 
   const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Edit WHERE expression' }).click();
   await preview
-    .locator('vscode-textfield[aria-label="Combine numbered filter conditions"]')
+    .locator('vscode-textfield[aria-label="Compose numbered WHERE conditions"]')
     .getByRole('textbox')
     .fill('1 AND');
-  await expect(preview.getByRole('button', { name: 'Apply filter composition' })).toHaveAttribute('disabled', '');
+  await expect(preview.getByRole('button', { name: 'Apply WHERE composition' })).toHaveAttribute('disabled', '');
   await expect(preview.getByRole('alert')).toContainText('valid expression');
-  await expect(preview.getByRole('button', { name: 'Add another condition to this filter' })).toHaveAttribute(
-    'disabled',
-    ''
-  );
-  await expect(preview.getByRole('button', { name: 'Edit filter condition Name = Acme' })).toHaveAttribute(
-    'disabled',
-    ''
-  );
+  await expect(preview.getByRole('button', { name: 'Add another WHERE condition' })).toHaveAttribute('disabled', '');
+  await expect(preview.getByRole('button', { name: 'Edit WHERE field Name' })).toHaveAttribute('disabled', '');
   expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
 });
 
@@ -616,7 +737,7 @@ test('retains the ellipsis for each remaining query-level shadow', async ({ page
   const preview = builder(page).getByTestId('query-preview');
   await preview.getByRole('button', { name: 'Show query actions' }).click();
   await expect(preview.getByRole('button', { name: 'Add order by' })).toBeVisible();
-  await expect(preview.getByRole('button', { name: 'Add filter' })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Add WHERE' })).toBeVisible();
   await expect(preview.getByRole('button', { name: 'Add limit' })).toBeVisible();
 
   await preview.getByRole('button', { name: 'Add order by' }).click();
@@ -809,7 +930,10 @@ test('anchors field editing to SELECT rather than an interrupted scalar field ru
 
   const preview = builder(page).getByTestId('query-preview');
   await expect(
-    preview.locator('.structured-query-select-items').first().locator(':scope > [aria-label="Add or remove fields"]')
+    preview.locator('.structured-query-select-header').first().locator(':scope > .structured-query-select-actions')
+  ).toHaveCount(1);
+  await expect(
+    preview.locator('.structured-query-select-header').first().getByRole('button', { name: 'Add or remove fields' })
   ).toHaveCount(1);
 });
 

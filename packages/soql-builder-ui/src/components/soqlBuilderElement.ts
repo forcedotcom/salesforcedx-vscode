@@ -287,7 +287,7 @@ export class SoqlBuilderElement extends LitElement {
                             ></soql-builder-where>
                           </div>`
                         : nothing}
-                      ${workspace !== undefined || editableScope?.kind === 'limit' || !hasScopeModel
+                      ${editableScope?.kind === 'limit' || !hasScopeModel
                         ? html`<div class="control">
                             <soql-builder-limit
                               .allRows=${state.query.allRows}
@@ -342,7 +342,6 @@ export class SoqlBuilderElement extends LitElement {
 
   private renderScopeNavigator(viewState: SoqlBuilderState) {
     return html`<section class="scope-navigator preview" aria-label="Structured query preview">
-      <div class="preview-title">${this.labels.query}</div>
       <soql-structured-query
         data-testid="query-preview"
         .childRelationships=${viewState.metadata.childRelationships}

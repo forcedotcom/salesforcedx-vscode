@@ -42,7 +42,7 @@ export const messages = {
   label_use_tooling_api: 'Use Tooling API',
 
   // where
-  label_filter: 'Filter',
+  label_filter: 'WHERE',
   label_field: 'Field',
   label_operator: 'Operator',
   label_value: 'Value',
@@ -81,12 +81,12 @@ export const messages = {
   action_cancel: 'Cancel',
   action_confirm_change_object: 'Change SObject',
   action_confirm_remove_subquery: 'Remove Nested Subqueries',
-  action_remove_filter: 'Remove Filter',
+  action_remove_filter: 'Remove WHERE',
   action_remove_subquery: 'Remove Subquery',
-  action_save_filter: 'Save Filter',
+  action_save_filter: 'Save WHERE',
   label_remove_subquery_confirmation: 'This subquery contains nested subqueries. Remove all of them?',
   label_change_object_confirmation:
-    'Changing the SObject resets this query and removes all fields, filters, sort orders, limits, and nested subqueries. Continue?',
+    'Changing the SObject resets this query and removes all fields, WHERE conditions, sort orders, limits, and nested subqueries. Continue?',
   label_subquery_depth_limit: 'Maximum parent-to-child relationship depth reached (5 levels including the root).',
 
   // customSelect / shared

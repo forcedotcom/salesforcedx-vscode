@@ -27,6 +27,7 @@ import {
   removeScopedWhere,
   replaceScopedFrom,
   replaceScopedFields,
+  replaceScopedWhere,
   removeScopedWhereCondition,
   upsertScopedWhereCondition,
   serializeSoqlBuilderQuery
@@ -551,6 +552,175 @@ describe('VscodeSoqlBuilderService', () => {
     expect(query?.originalSoqlStatement).toContain('FROM Cases )');
     expect(query?.originalSoqlStatement).not.toContain('IsClosed');
     expect(query?.originalSoqlStatement).toContain("WHERE Name = 'Acme'");
+  });
+
+  it('replaces a nested WHERE expression without removing its subquery', () => {
+    const nestedQueryAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+    const query = replaceScopedWhere(
+      "SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false AND ContactFax = '5551515' AND ClosedDate > 2026-01-01) FROM Account",
+      nestedQueryAddress,
+      {
+        kind: 'andOr',
+        andOr: 'AND',
+        left: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'IsClosed' },
+          operator: '=',
+          compareValue: { type: 'BOOLEAN', value: 'false' }
+        },
+        right: {
+          kind: 'nested',
+          condition: {
+            kind: 'andOr',
+            andOr: 'OR',
+            left: {
+              kind: 'fieldCompare',
+              field: { fieldName: 'ContactFax' },
+              operator: '=',
+              compareValue: { type: 'STRING', value: "'5551515'" }
+            },
+            right: {
+              kind: 'fieldCompare',
+              field: { fieldName: 'ClosedDate' },
+              operator: '>',
+              compareValue: { type: 'DATE', value: '2026-01-01' }
+            }
+          }
+        }
+      }
+    );
+
+    expect(query?.originalSoqlStatement).toContain('FROM Cases');
+    expect(query?.originalSoqlStatement).toContain(
+      "IsClosed = false AND ( ContactFax = '5551515' OR ClosedDate > 2026-01-01 )"
+    );
+    expect(query?.originalSoqlStatement).toContain('FROM Account');
+  });
+
+  it('replaces a root WHERE expression without removing selected subqueries', () => {
+    const query = replaceScopedWhere(
+      "SELECT Id, (SELECT Subject FROM Cases) FROM Account WHERE Name = 'foo' AND BillingCity LIKE 'A%' OR AnnualRevenue > 1",
+      [],
+      {
+        kind: 'andOr',
+        andOr: 'AND',
+        left: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'foo'" }
+        },
+        right: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'BillingCity' },
+            operator: 'LIKE',
+            compareValue: { type: 'STRING', value: "'A%'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'AnnualRevenue' },
+            operator: '>',
+            compareValue: { type: 'NUMBER', value: '1' }
+          }
+        }
+      }
+    );
+
+    expect(query?.originalSoqlStatement).toContain('SELECT Subject');
+    expect(query?.originalSoqlStatement).toContain('FROM Cases');
+    expect(query?.originalSoqlStatement).toContain('FROM Account');
+    expect(query?.originalSoqlStatement).toContain("Name = 'foo' AND BillingCity LIKE 'A%' AND AnnualRevenue > 1");
+  });
+
+  it('publishes a root WHERE replacement with selected subqueries when given its root scope address', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement:
+        "SELECT Id, (SELECT Subject FROM Cases) FROM Account WHERE Name = 'foo' AND BillingCity LIKE 'A%' OR AnnualRevenue > 1"
+    });
+
+    await runWithService(harness.layer, service =>
+      service.dispatch({
+        _tag: 'WhereRootChanged',
+        scopeAddress: [],
+        root: {
+          kind: 'andOr',
+          andOr: 'AND',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'foo'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'AnnualRevenue' },
+            operator: '>',
+            compareValue: { type: 'NUMBER', value: '1' }
+          }
+        }
+      })
+    );
+
+    const updated = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(updated).toContain('SELECT Subject');
+    expect(updated).toContain('FROM Cases');
+    expect(updated).toContain("FROM Account\n  WHERE Name = 'foo' AND AnnualRevenue > 1");
+  });
+
+  it('replaces a nested WHERE expression as a whole even when a predicate is focused', async () => {
+    const nestedQueryAddress = [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }] as const;
+    const nestedConditionAddress = [...nestedQueryAddress, { clause: 'where' as const }, { member: 1 }] as const;
+    const harness = makeMessageHarness({
+      originalSoqlStatement:
+        "SELECT Id, (SELECT Subject FROM Cases WHERE IsClosed = false AND ContactFax = '5551515' AND ClosedDate > 2026-01-01) FROM Account"
+    });
+
+    await runWithService(harness.layer, service =>
+      Effect.gen(function* () {
+        yield* service.dispatch({ _tag: 'ScopeFocused', address: nestedConditionAddress });
+        yield* service.dispatch({
+          _tag: 'WhereRootChanged',
+          scopeAddress: nestedQueryAddress,
+          root: {
+            kind: 'andOr',
+            andOr: 'AND',
+            left: {
+              kind: 'fieldCompare',
+              field: { fieldName: 'IsClosed' },
+              operator: '=',
+              compareValue: { type: 'BOOLEAN', value: 'false' }
+            },
+            right: {
+              kind: 'nested',
+              condition: {
+                kind: 'andOr',
+                andOr: 'OR',
+                left: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'ContactFax' },
+                  operator: '=',
+                  compareValue: { type: 'STRING', value: "'5551515'" }
+                },
+                right: {
+                  kind: 'fieldCompare',
+                  field: { fieldName: 'ClosedDate' },
+                  operator: '>',
+                  compareValue: { type: 'DATE', value: '2026-01-01' }
+                }
+              }
+            }
+          }
+        });
+      })
+    );
+
+    const updated = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(updated).toContain('FROM Cases');
+    expect(updated).toContain("IsClosed = false AND ( ContactFax = '5551515' OR ClosedDate > 2026-01-01 )");
+    expect(updated).toContain('FROM Account');
   });
 
   it('inserts a selected self-child SObject without waiting for relationship metadata', async () => {
