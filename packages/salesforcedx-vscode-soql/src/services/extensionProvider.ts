@@ -13,8 +13,8 @@ import type { ExtensionContext } from 'vscode';
 import { SOQL_CONFIGURATION_NAME } from '../constants';
 
 export const buildAllServicesLayer = (context: ExtensionContext) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildSharedServicesLayer(context, 'SOQL'),
         api.v2.services.NotificationModeServiceLayer(
@@ -23,7 +23,8 @@ export const buildAllServicesLayer = (context: ExtensionContext) =>
           'Salesforce: SOQL Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 let AllServicesLayer: ReturnType<typeof buildAllServicesLayer>;

@@ -72,7 +72,7 @@
       ]
     },
     "compile": {
-      "command": "tsc --pretty",
+      "command": "tsc6 --pretty",
       "clean": "if-file-deleted",
       "dependencies": [
         "../salesforcedx-utils:compile"

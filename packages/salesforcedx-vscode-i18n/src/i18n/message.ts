@@ -22,6 +22,8 @@ export class Message implements LocalizationProvider {
     let possibleLabel = this.getLabel(label);
 
     if (!possibleLabel) {
+      // Synchronous localization also runs in the TS6 plugin without an Effect runtime.
+      // @effect-diagnostics-next-line globalConsole:off
       console.warn(`Missing label for key: ${label}`);
       possibleLabel = `${MISSING_LABEL_MSG} ${label}`;
       if (args.length > 0) {
@@ -40,6 +42,8 @@ export class Message implements LocalizationProvider {
       const expectedNumArgs = formatSpecifiers ? formatSpecifiers.filter(spec => spec !== '%%').length : 0;
       if (args.length !== expectedNumArgs) {
         // just log it, we might want to hide some in some languages on purpose
+        // Synchronous localization also runs in the TS6 plugin without an Effect runtime.
+        // @effect-diagnostics-next-line globalConsole:off
         console.log(`Arguments do not match for label '${label}', got ${args.length} but want ${expectedNumArgs}`);
         // remove the extra args
         if (args.length > expectedNumArgs) {

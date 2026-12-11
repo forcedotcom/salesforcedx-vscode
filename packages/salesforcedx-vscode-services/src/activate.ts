@@ -50,7 +50,7 @@ type ActiveServices = {
 
 const activeServices: { value: ActiveServices | undefined } = { value: undefined };
 // Build-time define must remain visible to esbuild for dead-code elimination.
-// @effect-diagnostics-next-line effect/processEnv:off
+// @effect-diagnostics-next-line processEnv:off
 const isWeb = process.env.ESBUILD_PLATFORM === 'web';
 
 type ActivationLayer = ReturnType<typeof activationLayers>;
@@ -139,7 +139,7 @@ export const activate = async (context: vscode.ExtensionContext): Promise<Salesf
   // eslint-disable-next-line functional/no-try-statements -- VS Code activation must await bootstrap cleanup before restoring its original rejection.
   try {
     // Build-time define must remain visible to esbuild for dead-code elimination.
-    // @effect-diagnostics-next-line effect/processEnv:off
+    // @effect-diagnostics-next-line processEnv:off
     if (isWeb && process.env.ESBUILD_WEB_CONFIG) await Effect.runPromise(runWebAuthEffect());
     if (isWeb) await bootstrapRuntime.runPromise(WebFileSystemProvider);
     if (isWeb && vscode.workspace.getConfiguration('files').get<boolean>('autoSave', false)) {

@@ -12,7 +12,7 @@
   },
   "wireit": {
     "compile": {
-      "command": "tsc -p tsconfig.json",
+      "command": "tsc6 -p tsconfig.json",
       "files": [
         "src/**/*.ts",
         "tsconfig.json",

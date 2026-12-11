@@ -72,7 +72,7 @@
       ]
     },
     "compile:legacy": {
-      "command": "tsc --pretty && node scripts/writePublicDeclarations.mjs",
+      "command": "tsc6 --pretty && node scripts/writePublicDeclarations.mjs",
       "clean": "if-file-deleted",
       "dependencies": [
         "generate-src"
@@ -91,7 +91,7 @@
       ]
     },
     "compile:v2": {
-      "command": "tsc -p v2/tsconfig.json --pretty && shx cp v2/package.json out/v2/package.json",
+      "command": "tsc6 -p v2/tsconfig.json --pretty && shx cp v2/package.json out/v2/package.json",
       "dependencies": [
         "../salesforcedx-apex:compile"
       ],

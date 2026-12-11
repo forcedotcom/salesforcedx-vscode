@@ -118,6 +118,8 @@ export class MessageBundleManager {
     const configManager = LocalizationConfig.getInstance();
 
     if (!configManager.isLocaleSupported(localeConfig)) {
+      // Synchronous localization also runs in the TS6 plugin without an Effect runtime.
+      // @effect-diagnostics-next-line globalConsole:off
       console.error(`Cannot find ${localeConfig}, defaulting to ${DEFAULT_LOCALE}`);
       return this.baseMessages;
     }
@@ -156,6 +158,8 @@ export class LocalizationService {
         const message = this.messageBundleManager.loadMessageBundle(this.locale ? { locale: this.locale } : undefined);
         this._nls = new Localization(message);
       } catch {
+        // Synchronous localization also runs in the TS6 plugin without an Effect runtime.
+        // @effect-diagnostics-next-line globalConsole:off
         console.warn(
           `LocalizationService: No messages registered for instance '${this.instanceName}', using fallback localization`
         );

@@ -5,21 +5,54 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.actionPromise = exports.IssueRouteSchema = void 0;
 const core_1 = require("@actions/core");
 const github_1 = require("@actions/github");
 const octokit_effect_1 = require("@salesforce/octokit-effect");
-const Cause = require("effect/Cause");
-const Effect = require("effect/Effect");
-const FetchHttpClient = require("effect/http/FetchHttpClient");
-const Match = require("effect/Match");
+const Cause = __importStar(require("effect/Cause"));
+const Effect = __importStar(require("effect/Effect"));
+const FetchHttpClient = __importStar(require("effect/http/FetchHttpClient"));
+const Match = __importStar(require("effect/Match"));
 const Predicate_1 = require("effect/Predicate");
-const Schema = require("effect/Schema");
+const Schema = __importStar(require("effect/Schema"));
 const node_child_process_1 = require("node:child_process");
 const node_fs_1 = require("node:fs");
-const path = require("node:path");
-const semver = require("semver");
+const path = __importStar(require("node:path"));
+const semver = __importStar(require("semver"));
 const nodeVersions_1 = require("./nodeVersions");
 const SkipIssueRoute = Schema.TaggedStruct('Skip', {});
 const NewIssueRoute = Schema.TaggedStruct('NewIssue', {});

@@ -51,7 +51,7 @@
   },
   "wireit": {
     "compile": {
-      "command": "tsc --pretty && tsc -p tsconfig.esm.json --pretty && node esbuild.esm.config.mjs",
+      "command": "tsc6 --pretty && tsc6 -p tsconfig.esm.json --pretty && node esbuild.esm.config.mjs",
       "clean": "if-file-deleted",
       "dependencies": [
         "../salesforcedx-vscode-i18n:compile",
@@ -72,7 +72,7 @@
       ]
     },
     "test:compile": {
-      "command": "tsc -p test/tsconfig.json",
+      "command": "tsc6 -p test/tsconfig.json",
       "dependencies": [
         "compile"
       ],

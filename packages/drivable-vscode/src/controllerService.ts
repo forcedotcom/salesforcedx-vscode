@@ -110,8 +110,14 @@ const makeControllerService = Effect.gen(function* () {
         ({
           state: current.lifecycle,
           objective: Option.getOrUndefined(current.objective),
-          runId: Option.getOrUndefined(Option.map(current.session, session => session.runId)),
-          artifactDir: Option.getOrUndefined(Option.map(current.session, session => session.artifactDir)),
+          runId: current.session.pipe(
+            Option.map(session => session.runId),
+            Option.getOrUndefined
+          ),
+          artifactDir: current.session.pipe(
+            Option.map(session => session.artifactDir),
+            Option.getOrUndefined
+          ),
           findingCount: current.findingCount
         }) satisfies DrivableVscodeStatus
     )

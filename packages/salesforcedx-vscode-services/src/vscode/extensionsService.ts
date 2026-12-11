@@ -6,6 +6,7 @@
  */
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Layer from 'effect/Layer';
 import * as PubSub from 'effect/PubSub';
 import type * as Stream from 'effect/Stream';
@@ -33,7 +34,7 @@ export const ExtensionsServiceLayer = Layer.effect(
         vscode.extensions.onDidChange(() => {
           if (PubSub.isShutdownUnsafe(ref.pubsub)) return;
           // Native callbacks publish before returning, as in the V3 service; no detached runner/fiber.
-          Effect.runSyncWith(context)(SubscriptionRef.set(ref, snapshot()));
+          pipe(ref, SubscriptionRef.set(snapshot()), Effect.runSyncWith(context));
         })
       ),
       listener =>

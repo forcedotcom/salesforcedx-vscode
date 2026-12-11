@@ -8,6 +8,7 @@ import type { PromptGenerationResult } from '../../schemas';
 import { annotateRootSpan, ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isTagged, not } from 'effect/Predicate';
@@ -170,7 +171,7 @@ const prevalidateLLMResponse = Effect.fn('ApexOas.ApexRest.prevalidateLLMRespons
 
 // Retry up to 5 times with exponential backoff (1s base, doubling), capped at 30s between attempts.
 const LLM_RETRY_SCHEDULE = Schedule.exponential(Duration.seconds(1), 2.0).pipe(
-  Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.seconds(30))))
+  Schedule.modifyDelay(({ duration }) => pipe(duration, Duration.min(Duration.seconds(30)), Effect.succeed))
 );
 
 export const callLLMWithRetry = Effect.fn('ApexOas.ApexRest.callLLMWithRetry')(function* (

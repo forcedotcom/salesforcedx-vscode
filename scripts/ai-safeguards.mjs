@@ -364,7 +364,7 @@ const runStepAsync = async ({ root, step, command, args = [], run, limit }) => {
 };
 
 const effectDiagnostics = ({ root, file, run, requireExecutable = false }) => {
-  const executable = resolve(root, 'node_modules/.bin/effect-language-service');
+  const executable = resolve(root, 'node_modules/.bin/effect-tsgo');
   if (!existsSync(executable)) {
     return requireExecutable
       ? failure('effect LS', `${executable} not found — run pnpm install`)
@@ -372,26 +372,40 @@ const effectDiagnostics = ({ root, file, run, requireExecutable = false }) => {
   }
   const result = run({
     command: executable,
-    args: ['diagnostics', '--file', file],
+    args: ['diagnostics', '--file', file, '--format', 'json'],
     cwd: root
   });
-  const summary = /^Checked .* files? out of.*$/m.exec(result.output)?.[0] ?? '';
-  const findings = /[1-9][0-9]* (?:warning|message)/.test(summary);
+  if (!result.ok) return failure(`effect LS (${file})`, result.output, 1500);
+  let findings;
+  try {
+    findings = JSON.parse(result.output).diagnostics.length > 0;
+  } catch {
+    return failure(`effect LS (${file})`, result.output, 1500);
+  }
   return result.ok && !findings
     ? { ok: true, step: `effect LS (${file})` }
     : failure(`effect LS (${file})`, result.output, 1500);
 };
 
 const effectDiagnosticsAsync = async ({ root, file, run, requireExecutable = false }) => {
-  const executable = resolve(root, 'node_modules/.bin/effect-language-service');
+  const executable = resolve(root, 'node_modules/.bin/effect-tsgo');
   if (!existsSync(executable)) {
     return requireExecutable
       ? failure('effect LS', `${executable} not found — run pnpm install`)
       : { ok: true, step: `effect LS (${file})` };
   }
-  const result = await run({ command: executable, args: ['diagnostics', '--file', file], cwd: root });
-  const summary = /^Checked .* files? out of.*$/m.exec(result.output)?.[0] ?? '';
-  const findings = /[1-9][0-9]* (?:warning|message)/.test(summary);
+  const result = await run({
+    command: executable,
+    args: ['diagnostics', '--file', file, '--format', 'json'],
+    cwd: root
+  });
+  if (!result.ok) return failure(`effect LS (${file})`, result.output, 1500);
+  let findings;
+  try {
+    findings = JSON.parse(result.output).diagnostics.length > 0;
+  } catch {
+    return failure(`effect LS (${file})`, result.output, 1500);
+  }
   return result.ok && !findings
     ? { ok: true, step: `effect LS (${file})` }
     : failure(`effect LS (${file})`, result.output, 1500);

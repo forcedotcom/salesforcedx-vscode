@@ -36,10 +36,9 @@ export const watchLwcAuraExtensionActivation = Effect.fn('watchLwcAuraExtensionA
   const isLwcOrAuraUri = (installed: ReadonlySet<string>) => (uri: URI) =>
     (isLwc(uri) && installed.has(LWC_EXTENSION_ID)) || (isAura(uri) && installed.has(AURA_EXTENSION_ID));
 
-  yield* Stream.merge(
-    Stream.fromEffect(Effect.sync(() => vscode.window.activeTextEditor)),
-    Stream.fromPubSub(editorService.pubsub)
-  ).pipe(
+  yield* Effect.sync(() => vscode.window.activeTextEditor).pipe(
+    Stream.fromEffect,
+    Stream.merge(Stream.fromPubSub(editorService.pubsub)),
     Stream.debounce(Duration.millis(50)),
     Stream.filter(isNotUndefined),
     Stream.map(editor => editor.document.uri),

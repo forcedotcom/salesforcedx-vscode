@@ -9,6 +9,7 @@ import { ExtensionProviderService, getMessageFromError } from '@salesforce/effec
 import * as Array from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
@@ -149,7 +150,9 @@ const getUnpackagedApexClassIds = Effect.fn('PackageResolutionService.getUnpacka
       classIds,
       chunk => `SELECT Id, ManageableState FROM ApexClass WHERE Id IN (${inClause(chunk)})`
     ).pipe(
-      Effect.map(Array.filter(row => isUnpackagedState(Option.flatMap(row.ManageableState, Option.fromNullishOr)))),
+      Effect.map(
+        Array.filter(row => pipe(row.ManageableState, Option.flatMap(Option.fromNullishOr), isUnpackagedState))
+      ),
       Effect.map(rows => HashSet.fromIterable(rows.map(row => normalizeId(row.Id)))),
       Effect.catch(() => Effect.succeed(HashSet.empty<string>()))
     )
@@ -177,32 +180,37 @@ const resolveFromInstalledSubscriberPackages = Effect.fn(
   const byNamespace = HashMap.fromIterable(
     Array.filterMap(rows, row => {
       const namespace = Option.flatMap(row.SubscriberPackage.NamespacePrefix, Option.fromNullishOr);
-      return Result.fromOption(trimmedNamespace(namespace).pipe(Option.map(ns => [ns, row] as const)), () => undefined);
+      return pipe(
+        namespace,
+        trimmedNamespace,
+        Option.map(ns => [ns, row] as const),
+        Result.fromOption(() => undefined)
+      );
     })
   );
   const noNamespacePackages = rows.filter(row =>
-    trimmedNamespace(Option.flatMap(row.SubscriberPackage.NamespacePrefix, Option.fromNullishOr)).pipe(Option.isNone)
+    pipe(row.SubscriberPackage.NamespacePrefix, Option.flatMap(Option.fromNullishOr), trimmedNamespace, Option.isNone)
   );
 
   const entries = [...classIdToNamespace.entries()];
 
   // Namespaced classes: package2Id is the SubscriberPackageId (033); no ContainerOptions from this object.
   const namespaced = Array.filterMap(entries, ([classId, ns]) =>
-    Result.fromOption(
-      Option.flatMap(ns, prefix => HashMap.get(byNamespace, prefix)).pipe(
-        Option.map(
-          row =>
-            [
-              classId,
-              {
-                package2Id: row.SubscriberPackageId,
-                packageName: row.SubscriberPackage.Name,
-                containerOptions: Option.none<ContainerOption>()
-              }
-            ] as const
-        )
+    pipe(
+      ns,
+      Option.flatMap(prefix => HashMap.get(byNamespace, prefix)),
+      Option.map(
+        row =>
+          [
+            classId,
+            {
+              package2Id: row.SubscriberPackageId,
+              packageName: row.SubscriberPackage.Name,
+              containerOptions: Option.none<ContainerOption>()
+            }
+          ] as const
       ),
-      () => undefined
+      Result.fromOption(() => undefined)
     )
   );
 
@@ -260,11 +268,11 @@ const resolveByMembers = Effect.fn('PackageResolutionService.resolveByMembers')(
 
   return HashMap.fromIterable(
     Array.filterMap(members, member =>
-      Result.fromOption(
-        HashMap.get(packageBySubscriberId, member.SubscriberPackageId).pipe(
-          Option.map(pkg => [member.SubjectId, toResolvedFromPackage2(pkg)] as const)
-        ),
-        () => undefined
+      pipe(
+        packageBySubscriberId,
+        HashMap.get(member.SubscriberPackageId),
+        Option.map(pkg => [member.SubjectId, toResolvedFromPackage2(pkg)] as const),
+        Result.fromOption(() => undefined)
       )
     )
   );
@@ -337,7 +345,12 @@ const makePackageResolutionService = Effect.gen(function* () {
         onNone: () => [],
         onSome: cache =>
           Array.filterMap(ids, id =>
-            Result.fromOption(HashMap.get(cache, id).pipe(Option.map(info => [id, info] as const)), () => undefined)
+            pipe(
+              cache,
+              HashMap.get(id),
+              Option.map(info => [id, info] as const),
+              Result.fromOption(() => undefined)
+            )
           )
       })
     );
@@ -395,9 +408,11 @@ const makePackageResolutionService = Effect.gen(function* () {
       byOrg: HashMap.set(
         current.byOrg,
         orgKey,
-        HashMap.union(
-          Option.getOrElse(HashMap.get(current.byOrg, orgKey), () => HashMap.empty<string, ResolvedPackageInfo>()),
-          resolved
+        pipe(
+          current.byOrg,
+          HashMap.get(orgKey),
+          Option.getOrElse(() => HashMap.empty<string, ResolvedPackageInfo>()),
+          HashMap.union(resolved)
         )
       )
     }));

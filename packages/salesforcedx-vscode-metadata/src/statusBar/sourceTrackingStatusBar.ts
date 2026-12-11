@@ -9,6 +9,7 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { StatusOutputRow } from '@salesforce/source-tracking';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schedule from 'effect/Schedule';
 import * as Stream from 'effect/Stream';
@@ -171,20 +172,21 @@ export const createSourceTrackingStatusBar = Effect.fn('createSourceTrackingStat
     )
   );
 
-  const fileChangeStream = Stream.merge(
-    // Subscribe to file changes TODO: maybe filter out some changes by type or uri
-    Stream.fromPubSub(fileChangePubSub).pipe(Stream.debounce(Duration.millis(500))),
+  const fileChangeStream = // Subscribe to file changes TODO: maybe filter out some changes by type or uri
     // Poll for remote changes with configurable interval
-    dynamicPollStream
-  ).pipe(
-    Stream.debounce(Duration.millis(500)),
     // we don't care about file events if source tracking is not enabled
-    Stream.filterEffect(() =>
-      SubscriptionRef.get(targetOrgRef).pipe(Effect.map(orgInfo => Boolean(orgInfo.tracksSource)))
-    ),
     // suppress events while a metadata operation is running
-    suppressDuringOperation
-  );
+    pipe(
+      fileChangePubSub,
+      Stream.fromPubSub,
+      Stream.debounce(Duration.millis(500)),
+      Stream.merge(dynamicPollStream),
+      Stream.debounce(Duration.millis(500)),
+      Stream.filterEffect(() =>
+        SubscriptionRef.get(targetOrgRef).pipe(Effect.map(orgInfo => Boolean(orgInfo.tracksSource)))
+      ),
+      suppressDuringOperation
+    );
 
   // Show spinner while in-flight; emit 'operationComplete' when it drains to 0
   const operationCompleteStream = SubscriptionRef.changes(activeOpRef).pipe(

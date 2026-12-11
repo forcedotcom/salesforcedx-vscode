@@ -60,7 +60,7 @@
   },
   "wireit": {
     "compile": {
-      "command": "tsc --pretty && node scripts/build.mts",
+      "command": "tsc6 --pretty && node scripts/build.mts",
       "clean": "if-file-deleted",
       "dependencies": [
         "../effect-ext-utils:compile",

@@ -31,8 +31,8 @@ const ApexTestingServicesLayer = Layer.mergeAll(
  * calls) plus apex-testing-specific services.
  */
 export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildBaseServicesLayer(context, fallbackDisplayName),
         ApexTestingServicesLayer,
@@ -42,7 +42,8 @@ export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplay
           'Salesforce: Apex Testing Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 // eslint-disable-next-line functional/no-let -- module-level mutable set once via setAllServicesLayer at activation

@@ -36,7 +36,7 @@ const TagCloseRequest = {
 
 // Web drops the JavaScript embedded mode (its `typescript` dep is node-only); css stays on both platforms.
 // Esbuild supplies the target platform, not runtime environment configuration.
-// @effect-diagnostics-next-line effect/processEnv:off
+// @effect-diagnostics-next-line processEnv:off
 const embeddedLanguages = { css: true, javascript: process.env.ESBUILD_PLATFORM !== 'web' };
 
 export const startLanguageServer = Effect.fn('startLanguageServer')(function* (context: ExtensionContext) {

@@ -8,6 +8,10 @@ import * as esbuild from 'esbuild';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = path.join(root, 'test/fixtures/effect-v4');
+const require = createRequire(import.meta.url);
+const typescriptPackage = require.resolve('typescript/package.json');
+const typescript = require(typescriptPackage);
+const compiler = path.resolve(path.dirname(typescriptPackage), typescript.bin.tsc6 ?? typescript.bin.tsc);
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 for (const name of ['provider', 'consumer', 'v4']) {
   execFileSync(npm, ['ci', '--prefix', path.join(fixtures, name)], {
@@ -18,11 +22,11 @@ for (const name of ['provider', 'consumer', 'v4']) {
   });
 }
 for (const name of ['consumer', 'v4']) {
-  execFileSync(
-    process.execPath,
-    [path.join(root, 'node_modules/typescript/bin/tsc'), '-p', path.join(fixtures, name)],
-    { cwd: root, stdio: 'inherit', timeout: 120000 }
-  );
+  execFileSync(process.execPath, [compiler, '-p', path.join(fixtures, name)], {
+    cwd: root,
+    stdio: 'inherit',
+    timeout: 120000
+  });
 }
 execFileSync(process.execPath, ['--import', 'tsx', path.join(fixtures, 'consumer/index.ts')], {
   cwd: root,
@@ -30,7 +34,8 @@ execFileSync(process.execPath, ['--import', 'tsx', path.join(fixtures, 'consumer
   timeout: 120000
 });
 
-const cli = path.join(root, 'node_modules/@effect/language-service/cli.js');
+const cliPackage = require.resolve('@effect/tsgo/package.json');
+const cli = path.resolve(path.dirname(cliPackage), require(cliPackage).bin['effect-tsgo']);
 const severity = JSON.parse(fs.readFileSync(path.join(root, 'config/effect-diagnostics.json'), 'utf8')).enforcedRules;
 const diagnostics = spawnSync(
   process.execPath,
@@ -86,11 +91,11 @@ for (const packageName of ['@effect/platform-node', '@effect/opentelemetry']) {
   const packageRequire = createRequire(requireV4.resolve(`${packageName}/package.json`));
   assert.equal(packageRequire('effect/package.json').version, '4.1.4');
 }
-const invalid = spawnSync(
-  process.execPath,
-  [path.join(root, 'node_modules/typescript/bin/tsc'), '-p', path.join(fixtures, 'v4/invalid')],
-  { cwd: root, encoding: 'utf8', timeout: 120000 }
-);
+const invalid = spawnSync(process.execPath, [compiler, '-p', path.join(fixtures, 'v4/invalid')], {
+  cwd: root,
+  encoding: 'utf8',
+  timeout: 120000
+});
 assert.equal(invalid.status, 2, invalid.stdout + invalid.stderr);
 assert.match(invalid.stdout, /MissingConfig/);
 assert.match(invalid.stdout, /NeedsConfig/);

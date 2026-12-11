@@ -27,12 +27,10 @@ const isApexTestFile = (editor: vscode.TextEditor | undefined): boolean =>
 export const watchPackageDirectoriesContext = Effect.fn('watchPackageDirectoriesContext')(function* () {
   const [editorService, projectService] = yield* Effect.all([EditorService, ProjectService]);
 
-  yield* Stream.merge(
-    Stream.fromEffect(
-      editorService.getActiveEditorUri().pipe(Effect.catchTag('NoActiveEditorError', () => Effect.void))
-    ),
-    Stream.fromPubSub(editorService.pubsub).pipe(Stream.map(editor => editor?.document.uri))
-  ).pipe(
+  yield* editorService.getActiveEditorUri().pipe(
+    Effect.catchTag('NoActiveEditorError', () => Effect.void),
+    Stream.fromEffect,
+    Stream.merge(Stream.fromPubSub(editorService.pubsub).pipe(Stream.map(editor => editor?.document.uri))),
     Stream.debounce(Duration.millis(50)),
     Stream.changes,
     Stream.runForEach(uri =>
@@ -51,8 +49,11 @@ export const watchPackageDirectoriesContext = Effect.fn('watchPackageDirectories
 /** Update VS Code context when the active editor is an Apex test file (.cls with @isTest) */
 export const watchApexTestContext = Effect.fn('watchApexTestContext')(function* () {
   const editorService = yield* EditorService;
-  yield* Stream.merge(
-    Stream.fromEffect(Effect.sync(() => isApexTestFile(vscode.window.activeTextEditor))),
-    Stream.fromPubSub(editorService.pubsub).pipe(Stream.map(isApexTestFile))
-  ).pipe(Stream.debounce(Duration.millis(50)), Stream.changes, Stream.runForEach(setApexTestContext));
+  yield* Effect.sync(() => isApexTestFile(vscode.window.activeTextEditor)).pipe(
+    Stream.fromEffect,
+    Stream.merge(Stream.fromPubSub(editorService.pubsub).pipe(Stream.map(isApexTestFile))),
+    Stream.debounce(Duration.millis(50)),
+    Stream.changes,
+    Stream.runForEach(setApexTestContext)
+  );
 });

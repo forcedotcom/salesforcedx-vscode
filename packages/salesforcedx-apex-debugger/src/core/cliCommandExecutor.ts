@@ -6,7 +6,7 @@
  */
 import type { CancellationToken } from '../types/cancellationToken';
 import type { Command } from '../types/command';
-import * as cross_spawn from 'cross-spawn';
+import cross_spawn from 'cross-spawn';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { TELEMETRY_HEADER } from '../constants';
 import { CliCommandExecution } from './cliCommandExecution';

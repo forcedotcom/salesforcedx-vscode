@@ -7,6 +7,7 @@
 
 import { ExtensionProviderService, getExtensionScope } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import { isNotUndefined, isString, isUndefined } from 'effect/Predicate';
 import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
@@ -284,41 +285,41 @@ export const activateEffect = Effect.fn(`activation:${EXTENSION_NAME}`)(function
     treeProvider.fireChangeEvent();
   }
 
-  yield* Effect.forkIn(
-    SubscriptionRef.changes(targetOrgRef).pipe(
-      Stream.map(org => org.orgId),
-      Stream.changes,
-      // skip the snapshot already handled via initialOrgId; any other value (incl. org arriving after read, or no org) refreshes
-      Stream.filter(orgId => orgId !== initialOrgId),
-      Stream.tap(orgId => svc.appendToChannel(`Target org changed to ${orgId ?? '<NOT SET>'}`)),
-      Stream.tap(() => svc.appendToChannel('Org changed, will try to update OrgBrowser')),
-      Stream.runForEach(orgId =>
-        Effect.gen(function* () {
-          if (!orgId) {
-            treeProvider.clearTextFilter();
-            return yield* Effect.tryPromise(() => treeProvider.updateTreeEmptyContext(true)).pipe(
-              Effect.andThen(Effect.sync(() => treeProvider.fireChangeEvent())),
-              Effect.catch(error => Effect.logWarning('Failed to clear the Org Browser tree', error))
-            );
-          }
-          const filter = yield* restoreFilter(orgId, false, true);
-          if (filter?.typeFilter || filter?.componentFilter) {
-            yield* Effect.sync(() =>
-              requestRestoredFilterDiscovery(treeProvider, context, { ...filter }, requestTreeRefresh)
-            );
-            return;
-          }
-          return yield* Effect.tryPromise(() => treeProvider.refreshType()).pipe(
-            Effect.catch(error =>
-              Effect.logWarning('Failed to refresh Org Browser after an org change', error).pipe(
-                Effect.andThen(Effect.sync(() => treeProvider.fireChangeEvent()))
-              )
-            )
+  yield* // skip the snapshot already handled via initialOrgId; any other value (incl. org arriving after read, or no org) refreshes
+  pipe(
+    targetOrgRef,
+    SubscriptionRef.changes,
+    Stream.map(org => org.orgId),
+    Stream.changes,
+    Stream.filter(orgId => orgId !== initialOrgId),
+    Stream.tap(orgId => svc.appendToChannel(`Target org changed to ${orgId ?? '<NOT SET>'}`)),
+    Stream.tap(() => svc.appendToChannel('Org changed, will try to update OrgBrowser')),
+    Stream.runForEach(orgId =>
+      Effect.gen(function* () {
+        if (!orgId) {
+          treeProvider.clearTextFilter();
+          return yield* Effect.tryPromise(() => treeProvider.updateTreeEmptyContext(true)).pipe(
+            Effect.andThen(Effect.sync(() => treeProvider.fireChangeEvent())),
+            Effect.catch(error => Effect.logWarning('Failed to clear the Org Browser tree', error))
           );
-        })
-      )
+        }
+        const filter = yield* restoreFilter(orgId, false, true);
+        if (filter?.typeFilter || filter?.componentFilter) {
+          yield* Effect.sync(() =>
+            requestRestoredFilterDiscovery(treeProvider, context, { ...filter }, requestTreeRefresh)
+          );
+          return;
+        }
+        return yield* Effect.tryPromise(() => treeProvider.refreshType()).pipe(
+          Effect.catch(error =>
+            Effect.logWarning('Failed to refresh Org Browser after an org change', error).pipe(
+              Effect.andThen(Effect.sync(() => treeProvider.fireChangeEvent()))
+            )
+          )
+        );
+      })
     ),
-    extensionScope
+    Effect.forkIn(extensionScope)
   );
 
   // Append completion message

@@ -8,6 +8,6 @@ import ServerBrowser from './lwcServerBrowser';
 import ServerNode from './lwcServerNode';
 
 // Esbuild replaces this constant to remove the other platform's server.
-// @effect-diagnostics-next-line effect/processEnv:off
+// @effect-diagnostics-next-line processEnv:off
 const server = process.env.ESBUILD_PLATFORM === 'web' ? new ServerBrowser() : new ServerNode();
 server.listen();

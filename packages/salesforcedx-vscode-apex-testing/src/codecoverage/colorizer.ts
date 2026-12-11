@@ -36,10 +36,9 @@ export const watchActiveEditorForCoverage = Effect.fn('colorizer.watchActiveEdit
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const editorService = yield* api.v2.services.EditorService;
-  yield* Stream.merge(
-    Stream.fromEffect(Effect.sync(() => window.activeTextEditor)),
-    Stream.fromPubSub(editorService.pubsub)
-  ).pipe(
+  yield* Effect.sync(() => window.activeTextEditor).pipe(
+    Stream.fromEffect,
+    Stream.merge(Stream.fromPubSub(editorService.pubsub)),
     Stream.runForEach(editor => (editor && statusBar.isHighlightingEnabled ? applyForEditor(editor) : Effect.void))
   );
 });

@@ -9,6 +9,7 @@ import type { MetadataMember, RetrieveResult } from '@salesforce/source-deploy-r
 import * as Arr from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import { isString } from 'effect/Predicate';
@@ -56,9 +57,10 @@ const retrieve = Effect.fn('OrgBrowserRetrieveService.retrieve')(function* (
         fsService
           .showTextDocument(
             URI.from({
-              scheme: Option.getOrElse(
-                Option.map(Arr.head(vscode.workspace.workspaceFolders ?? []), folder => folder.uri.scheme),
-                () => 'file'
+              scheme: pipe(
+                Arr.head(vscode.workspace.workspaceFolders ?? []),
+                Option.map(folder => folder.uri.scheme),
+                Option.getOrElse(() => 'file')
               ),
               path: filePath
             })

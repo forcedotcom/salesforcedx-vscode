@@ -71,7 +71,7 @@
   },
   "wireit": {
     "compile": {
-      "command": "tsc --pretty",
+      "command": "tsc6 --pretty",
       "clean": "if-file-deleted",
       "dependencies": [
         "../salesforcedx-apex-replay-debugger:compile",
@@ -114,7 +114,7 @@
       ]
     },
     "test:compile": {
-      "command": "tsc -p test/tsconfig.json",
+      "command": "tsc6 -p test/tsconfig.json",
       "dependencies": [
         "compile",
         "../playwright-vscode-ext:compile"

@@ -72,7 +72,7 @@
   },
   "wireit": {
     "compile": {
-      "command": "tsc --pretty --project tsconfig.build.json && esbuild src/sObjectSchema.ts --bundle --platform=node --format=cjs --external:effect/* --outfile=out/src/sObjectSchema.cjs && shx cp types/sObjectSchema.d.cts out/src/sObjectSchema.d.cts",
+      "command": "tsc6 --pretty --project tsconfig.build.json && esbuild src/sObjectSchema.ts --bundle --platform=node --format=cjs --external:effect/* --outfile=out/src/sObjectSchema.cjs && shx cp types/sObjectSchema.d.cts out/src/sObjectSchema.d.cts",
       "clean": "if-file-deleted",
       "files": [
         "src/**/*.ts",
@@ -123,7 +123,7 @@
       "output": []
     },
     "test:browser:compile": {
-      "command": "tsc --pretty --project tsconfig.json",
+      "command": "tsc6 --pretty --project tsconfig.json",
       "dependencies": [
         "compile"
       ],
@@ -152,7 +152,7 @@
       ]
     },
     "test:browser:emit": {
-      "command": "tsc --pretty --project tsconfig.browser.json",
+      "command": "tsc6 --pretty --project tsconfig.browser.json",
       "clean": "if-file-deleted",
       "dependencies": [
         "compile"

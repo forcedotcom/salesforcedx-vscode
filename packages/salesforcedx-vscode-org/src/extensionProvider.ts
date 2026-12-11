@@ -16,8 +16,8 @@ import type { ExtensionContext } from 'vscode';
  * for notification configuration.
  */
 export const buildAllServicesLayer = (context: ExtensionContext) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildSharedServicesLayer(context, 'Salesforce Org Management'),
         api.v2.services.NotificationModeServiceLayer(
@@ -26,7 +26,8 @@ export const buildAllServicesLayer = (context: ExtensionContext) =>
           'Salesforce: Org Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 let AllServicesLayer: ReturnType<typeof buildAllServicesLayer>;

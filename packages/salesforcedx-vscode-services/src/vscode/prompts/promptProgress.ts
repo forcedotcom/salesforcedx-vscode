@@ -8,6 +8,7 @@ import { type PromptService, UserCancellationError } from '@salesforce/vscode-se
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import { pipe } from 'effect/Function';
 import * as vscode from 'vscode';
 
 /** Only the native task uses a Promise; work retains the caller's context, tracing and Scope. */
@@ -35,15 +36,14 @@ const withNativeProgress =
             })
           )
         ).pipe(Effect.interruptible, Effect.forkChild);
-        return yield* restore(
-          Effect.raceFirst(
-            Deferred.await(ready).pipe(
-              Effect.flatMap(({ progress, token }) => build(progress, token)),
-              Effect.onExit(() => Deferred.succeed(closed, undefined).pipe(Effect.andThen(Fiber.join(host))))
-            ),
-            // A host failure interrupts work; successful closure must not race away the work's value.
-            Fiber.join(host).pipe(Effect.andThen(Effect.never))
-          )
+        return yield* // A host failure interrupts work; successful closure must not race away the work's value.
+        pipe(
+          ready,
+          Deferred.await,
+          Effect.flatMap(({ progress, token }) => build(progress, token)),
+          Effect.onExit(() => Deferred.succeed(closed, undefined).pipe(Effect.andThen(Fiber.join(host)))),
+          Effect.raceFirst(Fiber.join(host).pipe(Effect.andThen(Effect.never))),
+          restore
         );
       })
     );

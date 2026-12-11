@@ -27,7 +27,6 @@ import * as Effect from 'effect/Effect';
 import { isNone } from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
-import { log } from 'node:console';
 import * as path from 'node:path';
 import { type ExtensionContext, workspace } from 'vscode';
 import {
@@ -94,13 +93,13 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   // Run our auto detection routine before we activate
   // 1) If activationMode is off, don't startup no matter what
   if ((yield* getActivationMode()) === 'off') {
-    log('Aura Language Server activationMode set to off, exiting...');
+    yield* Effect.log('Aura Language Server activationMode set to off, exiting...');
     return;
   }
 
   // 2) if we have no workspace folders, exit
   if (!workspace.workspaceFolders) {
-    log('No workspace, exiting extension');
+    yield* Effect.log('No workspace, exiting extension');
     return;
   }
 
@@ -114,7 +113,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   // Check if we have a valid project structure
   if ((yield* getActivationMode()) === 'autodetect' && !isLWC(workspaceType)) {
     // If activationMode === autodetect and we don't have a valid workspace type, exit
-    log(
+    yield* Effect.log(
       `Aura LSP - autodetect did not find a valid project structure, exiting.... WorkspaceType detected: ${workspaceType}`
     );
     return;
@@ -129,7 +128,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     Effect.option
   );
   if (isNone(serverPath)) {
-    log('Aura LSP - package.json serverPath is missing, exiting');
+    yield* Effect.log('Aura LSP - package.json serverPath is missing, exiting');
     return;
   }
   const serverModule = extensionContext.asAbsolutePath(path.join(...serverPath.value));
@@ -207,18 +206,13 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fsService = yield* api.v2.services.FsService;
   registerWorkspaceReadFileHandler(client, { fsService, runPromise: getRuntime().runPromise });
-  log('Workspace read file handler registered');
+  yield* Effect.log('Workspace read file handler registered');
 
   // Start the language server
-  yield* Effect.promise(async () => {
-    try {
-      await client.start();
-    } catch (error) {
-      const errorMessage = `Failed to start Aura Language Server: ${String(error)}`;
-      log(errorMessage);
-      throw error;
-    }
-  });
+  yield* Effect.tryPromise(() => client.start()).pipe(
+    Effect.tapError(error => Effect.logError(`Failed to start Aura Language Server: ${String(error.cause)}`)),
+    Effect.catch(error => Effect.die(error.cause))
+  );
 
   yield* Effect.log('Aura Language Server started successfully');
 
@@ -227,7 +221,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   extensionContext.subscriptions.push(client);
 
   // finising up with workspace awareness
-  log('Finished with workspace awareness');
+  yield* Effect.log('Finished with workspace awareness');
 });
 
 export const deactivate = async (): Promise<void> => {

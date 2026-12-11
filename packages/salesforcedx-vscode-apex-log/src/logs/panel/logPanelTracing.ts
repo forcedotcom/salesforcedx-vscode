@@ -10,6 +10,7 @@ import type { DefaultOrgInfo, TraceFlagItem } from '@salesforce/vscode-services/
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Match from 'effect/Match';
 import * as Queue from 'effect/Queue';
 import * as Schema from 'effect/Schema';
@@ -93,32 +94,33 @@ export const makePanelTracing = Effect.fn('ApexLog.makePanelTracing')(function* 
   const traceTargets = SubscriptionRef.changes(targetOrg).pipe(Stream.changesWith(sameTraceTarget));
   const observeTrace = traceTargets.pipe(
     Stream.switchMap(target =>
-      Stream.unwrap(
-        SubscriptionRef.set(traceSnapshot, { target, available: false }).pipe(
-          Effect.as(
-            visibility.pipe(
-              Stream.switchMap(visible => {
-                const { orgId, userId } = target;
-                if (!visible || !orgId || !userId) return Stream.empty;
-                const read = traceFlags.getTraceFlags().pipe(
-                  Effect.flatMap(flags => findActiveUserTrace(flags, userId)),
-                  Effect.match({
-                    onSuccess: flag => ({ target, available: true, flag }),
-                    onFailure: () => ({ target, available: false, error: nls.localize('log_panel_trace_unavailable') })
-                  }),
-                  Effect.flatMap(data => SubscriptionRef.set(traceSnapshot, data))
-                );
-                return Stream.merge(
-                  Stream.fromQueue(traceRefresh),
-                  Stream.fromPubSub(traceFlags.traceFlagsChanged).pipe(Stream.as(undefined))
-                ).pipe(
-                  Stream.prepend([undefined]),
-                  Stream.mapEffect(() => read)
-                );
-              })
-            )
+      pipe(
+        traceSnapshot,
+        SubscriptionRef.set<TraceSnapshot>({ target, available: false }),
+        Effect.as(
+          visibility.pipe(
+            Stream.switchMap(visible => {
+              const { orgId, userId } = target;
+              if (!visible || !orgId || !userId) return Stream.empty;
+              const read = traceFlags.getTraceFlags().pipe(
+                Effect.flatMap(flags => findActiveUserTrace(flags, userId)),
+                Effect.match({
+                  onSuccess: flag => ({ target, available: true, flag }),
+                  onFailure: () => ({ target, available: false, error: nls.localize('log_panel_trace_unavailable') })
+                }),
+                Effect.flatMap(data => SubscriptionRef.set(traceSnapshot, data))
+              );
+              return Stream.merge(
+                Stream.fromQueue(traceRefresh),
+                Stream.fromPubSub(traceFlags.traceFlagsChanged).pipe(Stream.as(undefined))
+              ).pipe(
+                Stream.prepend([undefined]),
+                Stream.mapEffect(() => read)
+              );
+            })
           )
-        )
+        ),
+        Stream.unwrap
       )
     ),
     Stream.runDrain
