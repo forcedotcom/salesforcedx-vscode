@@ -4,9 +4,9 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off
-import { createHash } from 'node:crypto';
 import * as Array from 'effect/Array';
+import * as Digest from 'effect/crypto/Digest';
+import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { attributeCatalog, type CatalogAttribute } from '../src/attributeCatalog';
@@ -15,6 +15,8 @@ import auditJson from './fixtures/attributeCatalogAudit.json';
 import standard from '../src/resources/aura-standard.json';
 import system from '../src/resources/transformed-aura-system.json';
 import { catalogValidationReview } from './catalogValidationReview';
+
+const encoder = new TextEncoder();
 
 describe('complete catalog input regression guard', () => {
   it('has an explicit current disposition and reason for all 1,553 attributes', () => {
@@ -52,50 +54,63 @@ describe('complete catalog input regression guard', () => {
     const entries = Object.values(audit).flatMap(family => family.attributes);
     expect(entries).toHaveLength(1553);
     expect([...source.keys()].toSorted()).toEqual(entries.map(([key]) => key).toSorted());
-    Object.values(audit).forEach(family => {
-      expect(family.reasons.length).toBeGreaterThan(0);
-      family.attributes.forEach(([key, type, hash]) => {
-        expect(source.get(key)?.type, key).toBe(type);
-        expect(
-          createHash('sha256')
-            .update(JSON.stringify(source.get(key)))
-            .digest('hex'),
-          key
-        ).toBe(hash);
-      });
-    });
-    // Context-dependent domains are explicitly tested, not silently classified as open String/Object.
-    const conditional = new Set([
-      'lightning:dynamicIcon.option',
-      'lightning:input.min',
-      'lightning:input.max',
-      'lightning:input.step',
-      'lightning:input.value',
-      'aura:attribute.default',
-      'aura:set.value'
-    ]);
-    const missing = Object.entries(audit)
-      .filter(([family]) => family.startsWith('missing-'))
-      .flatMap(([, family]) =>
-        family.attributes
-          .filter(([key]) => {
-            const separator = key.lastIndexOf('.');
-            return (
-              !conditional.has(key) &&
-              isUndefined(attributeValueRule(key.slice(0, separator), key.slice(separator + 1)))
-            );
-          })
-          .map(([key]) => key)
-      );
-    expect(missing).toEqual([]);
-  });
-  it('requires an explicit constraint review whenever any attribute metadata changes', () => {
-    // Enum-looking prose is not enough: constraints can appear anywhere, including types/defaults/descriptions.
-    // This guard supplements (never replaces) the property/family tests and the documented audit decisions.
-    expect(createHash('sha256').update(JSON.stringify({ standard, system })).digest('hex')).toBe(
-      '8ce7bb76550b3de313124eb37b49f0e4d626549ede7950d43af04c46428fb9ef'
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const digest = yield* Digest.Digest;
+        for (const family of Object.values(audit)) {
+          expect(family.reasons.length).toBeGreaterThan(0);
+          for (const [key, type, hash] of family.attributes) {
+            expect(source.get(key)?.type, key).toBe(type);
+            expect(
+              yield* digest.digestHex(
+                Digest.sha256,
+                encoder.encode(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(source.get(key)))
+              ),
+              key
+            ).toBe(hash);
+          }
+        }
+        // Context-dependent domains are explicitly tested, not silently classified as open String/Object.
+        const conditional = new Set([
+          'lightning:dynamicIcon.option',
+          'lightning:input.min',
+          'lightning:input.max',
+          'lightning:input.step',
+          'lightning:input.value',
+          'aura:attribute.default',
+          'aura:set.value'
+        ]);
+        const missing = Object.entries(audit)
+          .filter(([family]) => family.startsWith('missing-'))
+          .flatMap(([, family]) =>
+            family.attributes
+              .filter(([key]) => {
+                const separator = key.lastIndexOf('.');
+                return (
+                  !conditional.has(key) &&
+                  isUndefined(attributeValueRule(key.slice(0, separator), key.slice(separator + 1)))
+                );
+              })
+              .map(([key]) => key)
+          );
+        expect(missing).toEqual([]);
+      }).pipe(Effect.withSpan('Test.catalogFingerprints'), Effect.provide(Digest.layerWebCrypto))
     );
   });
+  it('requires an explicit constraint review whenever any attribute metadata changes', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        // Enum-looking prose is not enough: constraints can appear anywhere, including types/defaults/descriptions.
+        // This guard supplements (never replaces) the property/family tests and the documented audit decisions.
+        const digest = yield* Digest.Digest;
+        expect(
+          yield* digest.digestHex(
+            Digest.sha256,
+            encoder.encode(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({ standard, system }))
+          )
+        ).toBe('8ce7bb76550b3de313124eb37b49f0e4d626549ede7950d43af04c46428fb9ef');
+      }).pipe(Effect.withSpan('Test.catalogDigest'), Effect.provide(Digest.layerWebCrypto))
+    ));
   it('inventories every type, including empty and non-scalar type spellings', () => {
     const attributes = [...Object.values(standard), ...Object.values(system)].flatMap<CatalogAttribute>(
       metadata => metadata.attributes
