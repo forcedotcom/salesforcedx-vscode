@@ -6,7 +6,9 @@
     "moduleResolution": "Bundler",
     "rootDir": ".",
     "outDir": "out",
-    "noImplicitAny": true
+    "noImplicitAny": true,
+    "declaration": false,
+    "declarationMap": false
   },
   "exclude": ["src/soql-builder-ui"],
   "include": ["src/**/*.ts", "package.json", "package.nls.json"]

@@ -24,7 +24,6 @@
     "onFileSystem:memfs"
   ],
   "main": "./dist/index.mjs",
-  "types": "./out/src/index.d.ts",
   "browser": "./dist/web/index.js",
   "dependencies": {
     "@salesforce/effect-ext-utils": "workspace:*",

@@ -6,7 +6,6 @@
  */
 
 import { buildAllServicesLayer as buildSharedServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
-import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -16,12 +15,7 @@ import type { ExtensionContext } from 'vscode';
  * Layer providing all services from SalesforceVSCodeServicesApi plus NotificationModeService
  * for notification configuration.
  */
-export const buildAllServicesLayer: (
-  context: ExtensionContext
-) => Layer.Layer<
-  Layer.Success<ReturnType<typeof buildSharedServicesLayer>> | NotificationModeService,
-  Layer.Error<ReturnType<typeof buildSharedServicesLayer>>
-> = context =>
+export const buildAllServicesLayer = (context: ExtensionContext) =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.mergeAll(

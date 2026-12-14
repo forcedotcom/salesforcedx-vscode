@@ -5,10 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import { hasFileNameCollision } from '@salesforce/salesforcedx-lightning-lsp-common';
-import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as String from 'effect/String';
@@ -37,16 +35,7 @@ export const validateLwcName = (value: string, opts: PromptForLwcNameOptions): s
   return undefined;
 };
 
-export const promptForLwcName: (
-  opts: PromptForLwcNameOptions
-) => Effect.Effect<
-  string,
-  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
-  | Declarationsalesforceeffectextutils.ExtensionActivationError
-  | Schema.SchemaError
-  | Declarationsalesforcevscodeservicesv2.UserCancellationError,
-  Declarationsalesforcevscodeservicesv2.PromptService | ExtensionProviderService
-> = Effect.fn('promptForLwcName')(function* (opts: PromptForLwcNameOptions) {
+export const promptForLwcName = Effect.fn('promptForLwcName')(function* (opts: PromptForLwcNameOptions) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const promptService = yield* api.v2.services.PromptService;
   return yield* Effect.promise(() =>

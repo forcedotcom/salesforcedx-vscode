@@ -5,7 +5,6 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { buildAllServicesLayer as buildBaseServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
-import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -31,15 +30,7 @@ const ApexTestingServicesLayer = Layer.mergeAll(
  * so run/suite/retrieve commands can emit a single combined success toast instead of ad hoc showInformationMessage
  * calls) plus apex-testing-specific services.
  */
-export const buildAllServicesLayer: (
-  context: ExtensionContext,
-  fallbackDisplayName: string
-) => Layer.Layer<
-  | Layer.Success<ReturnType<typeof buildBaseServicesLayer>>
-  | NotificationModeService
-  | Layer.Success<typeof ApexTestingServicesLayer>,
-  Layer.Error<ReturnType<typeof buildBaseServicesLayer>>
-> = (context, fallbackDisplayName) =>
+export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.mergeAll(

@@ -6,7 +6,6 @@
  */
 
 import { buildAllServicesLayer as buildBaseServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
-import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as HashSet from 'effect/HashSet';
@@ -30,15 +29,7 @@ const apexLogServicesLayer = Layer.mergeAll(
   pipe(HashSet.empty<string>(), Ref.make, value => Layer.effect(KnownLogIdsRef, value))
 );
 
-export const buildAllServicesLayer: (
-  context: ExtensionContext,
-  fallbackDisplayName: string
-) => Layer.Layer<
-  | Layer.Success<ReturnType<typeof buildBaseServicesLayer>>
-  | NotificationModeService
-  | Layer.Success<typeof apexLogServicesLayer>,
-  Layer.Error<ReturnType<typeof buildBaseServicesLayer>>
-> = (context, fallbackDisplayName) =>
+export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.mergeAll(

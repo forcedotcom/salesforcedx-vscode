@@ -10,7 +10,7 @@ import * as JsonSchema from 'effect/JsonSchema';
 import * as Schema from 'effect/Schema';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { buildTraceFlagsSchemas } from '../out/src/schemas/traceFlagsSchema.js';
+import { buildTraceFlagsSchemas } from '../src/schemas/traceFlagsSchema.ts';
 
 const outPath = join(import.meta.dirname, '..', 'resources', 'traceFlags.schema.json');
 

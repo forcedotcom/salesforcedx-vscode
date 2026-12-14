@@ -10,7 +10,6 @@ import {
   ExtensionProviderService,
   getServicesApi
 } from '@salesforce/effect-ext-utils';
-import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -29,14 +28,7 @@ export const preventOrgChanges = <A, E, R>(command: Effect.Effect<A, E, R>) =>
  * Factory for a Layer that provides all shared services plus the org-browser-specific
  * OrgBrowserRetrieveService (which needs only ExtensionProviderService, present in the shared build).
  */
-export const buildAllServicesLayer: (
-  context: ExtensionContext
-) => Layer.Layer<
-  | Layer.Success<ReturnType<typeof buildSharedServicesLayer>>
-  | NotificationModeService
-  | Layer.Success<typeof OrgBrowserRetrieveServiceLayer>,
-  Layer.Error<ReturnType<typeof buildSharedServicesLayer>>
-> = context =>
+export const buildAllServicesLayer = (context: ExtensionContext) =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.mergeAll(

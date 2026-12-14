@@ -6,18 +6,11 @@
  */
 
 import { buildAllServicesLayer as buildBaseServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
-import type { NotificationModeService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import type { ExtensionContext } from 'vscode';
 
-export const buildAllServicesLayer: (
-  context: ExtensionContext,
-  fallbackDisplayName: string
-) => Layer.Layer<
-  Layer.Success<ReturnType<typeof buildBaseServicesLayer>> | NotificationModeService,
-  Layer.Error<ReturnType<typeof buildBaseServicesLayer>>
-> = (context, fallbackDisplayName) =>
+export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
   getServicesApi.pipe(
     Effect.map(api =>
       Layer.merge(

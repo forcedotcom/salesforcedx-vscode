@@ -5,11 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type * as Declarationsalesforceeffectextutils from '@salesforce/effect-ext-utils';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
-import type * as Declarationsalesforcevscodeservicesv2 from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import type * as DeclarationeffectSchema from 'effect/Schema';
 import {
   Color,
   ColorInformation,
@@ -42,15 +39,7 @@ const TagCloseRequest = {
 // @effect-diagnostics-next-line processEnv:off
 const embeddedLanguages = { css: true, javascript: process.env.ESBUILD_PLATFORM !== 'web' };
 
-export const startLanguageServer: (
-  context: ExtensionContext
-) => Effect.Effect<
-  void,
-  | Declarationsalesforceeffectextutils.ExtensionNotFoundError
-  | Declarationsalesforceeffectextutils.ExtensionActivationError
-  | DeclarationeffectSchema.SchemaError,
-  ExtensionProviderService | Declarationsalesforcevscodeservicesv2.ChannelService
-> = Effect.fn('startLanguageServer')(function* (context: ExtensionContext) {
+export const startLanguageServer = Effect.fn('startLanguageServer')(function* (context: ExtensionContext) {
   const client = yield* createLanguageClient(context.extensionUri, { embeddedLanguages }).pipe(
     Effect.catchTag('LanguageClientWorkerStartError', error =>
       // Non-fatal: LSP unavailable, but the extension still activates.
