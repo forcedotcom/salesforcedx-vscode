@@ -148,7 +148,6 @@
     "@salesforce/source-deploy-retrieve": "^13.14.1",
     "@salesforce/source-tracking": "^8.1.16",
     "@salesforce/templates": "^66.19.0",
-    "@salesforce/vscode-services-effect-v3": "*",
     "@types/vscode": "^1.129.0",
     "effect": "^4.1.4",
     "effect-v3": "npm:effect@^3.22.4",
