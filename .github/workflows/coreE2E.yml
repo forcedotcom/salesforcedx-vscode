@@ -35,11 +35,19 @@ concurrency:
 
 jobs:
   e2e-desktop:
+    name: core·${{ matrix.osLabel }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [ macos-latest, ubuntu-latest, windows-latest ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
 
     env:

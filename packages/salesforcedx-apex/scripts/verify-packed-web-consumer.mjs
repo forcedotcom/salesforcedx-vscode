@@ -56,6 +56,7 @@ try {
     ],
     { cwd: v4, stdio: 'inherit', timeout: 180000 }
   );
+  execFileSync(process.execPath, [join(v4, 'runtime.mjs')], { cwd: v4, stdio: 'inherit', timeout: 180000 });
   execFileSync(
     join(v4, 'node_modules/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
     [join(v4, 'node22.mjs')],

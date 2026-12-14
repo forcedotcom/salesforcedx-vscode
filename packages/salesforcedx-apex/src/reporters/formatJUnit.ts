@@ -36,7 +36,7 @@ function* formatJUnitPropertyChunkIterable(testResult: TestResult): Generator<st
         : key === 'testStartTime'
           ? formatStartTime(value)
           : value;
-    yield `${tab}${tab}${tab}<property name="${propertyName}" value="${propertyValue}"/>\n`;
+    yield `${tab}${tab}${tab}<property name="${escapeXml(propertyName)}" value="${escapeXml(`${propertyValue}`)}"/>\n`;
   }
   yield `${tab}${tab}</properties>\n`;
 }

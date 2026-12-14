@@ -25,7 +25,7 @@ import {
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   showRunAndDebugView,
-  startVideoRecording,
+  recordTestSteps,
   stopDebugSession,
   validateNoCriticalErrors,
   waitForOutputChannelText,
@@ -117,12 +117,7 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
     await expect(breakpointGlyph.first()).toBeVisible({ timeout: 15_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'nested-variables', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'nested-variables', async () => {
     await test.step('launch replay via the anon script and pause at the breakpoint', async () => {
       await openFileByName(page, 'anonymous.apex');
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
@@ -170,7 +165,5 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

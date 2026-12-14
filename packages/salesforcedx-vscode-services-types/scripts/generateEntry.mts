@@ -16,10 +16,10 @@ const compatDeclarationsPath = path.join(
   '..',
   'salesforcedx-vscode-services-v3-compat',
   'out',
-  'externalServices.d.cts'
+  'externalServicesBundle.d.cts'
 );
 const declarations = ts.createSourceFile(
-  'externalServices.d.cts',
+  'externalServicesBundle.d.cts',
   fs.readFileSync(compatDeclarationsPath, 'utf8'),
   ts.ScriptTarget.Latest,
   true
@@ -34,9 +34,6 @@ const rewritten = ts.transform(declarations, [
           (ts.isLiteralTypeNode(node.parent) && ts.isImportTypeNode(node.parent.parent)))
       ) {
         const moduleName = node.text;
-        if (moduleName === '@effect/opentelemetry/Resource') {
-          return ts.factory.createStringLiteral('@salesforce/vscode-services-effect-v3');
-        }
         if (moduleName === 'effect' || moduleName.startsWith('effect/')) {
           return ts.factory.createStringLiteral(`effect-v3${moduleName.slice('effect'.length)}`);
         }

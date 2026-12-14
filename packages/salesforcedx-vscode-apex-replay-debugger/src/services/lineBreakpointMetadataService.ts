@@ -5,7 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { getApexLanguageServerExports, getMessageFromError } from '@salesforce/effect-ext-utils';
+import {
+  code2ProtocolConverter,
+  getApexLanguageServerExports,
+  getMessageFromError
+} from '@salesforce/effect-ext-utils';
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -37,7 +41,10 @@ const getLineBreakpointInfo = Effect.fn('ApexReplayDebugger.getLineBreakpointInf
   yield* Effect.promise(() => workspace.openTextDocument(uri));
   const api = yield* getApexLanguageServerExports(ApexLanguageServerApiSchema);
   return yield* Effect.tryPromise({
-    try: () => api.client.getLineBreakpointInfo(uri.toString()),
+    // The debug adapter maps breakpoint locations using the protocol-normalized URI. Use
+    // the same spelling for the LS request so Windows drive-letter encoding cannot make a
+    // valid line appear absent from the returned mapping.
+    try: () => api.client.getLineBreakpointInfo(code2ProtocolConverter(uri)),
     catch: error => new ApexLanguageServerBreakpointInfoError({ message: getMessageFromError(error) })
   }).pipe(
     Effect.retry({

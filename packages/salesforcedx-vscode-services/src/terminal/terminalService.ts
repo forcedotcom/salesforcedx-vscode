@@ -46,19 +46,20 @@ const platformToExecFailure = (error: PlatformError.PlatformError) =>
     message: commandFailed(
       error.reason.pipe(
         Match.value,
-        Match.tag('BadArgument', () => 'BadArgument'),
-        Match.tag('AlreadyExists', () => 'AlreadyExists'),
-        Match.tag('BadResource', () => 'BadResource'),
-        Match.tag('Busy', () => 'Busy'),
-        Match.tag('InvalidData', () => 'InvalidData'),
-        Match.tag('NotFound', () => 'NotFound'),
-        Match.tag('PermissionDenied', () => 'PermissionDenied'),
-        Match.tag('TimedOut', () => 'TimedOut'),
-        Match.tag('UnexpectedEof', () => 'UnexpectedEof'),
-        Match.tag('Unknown', () => 'Unknown'),
-        Match.tag('WouldBlock', () => 'WouldBlock'),
-        Match.tag('WriteZero', () => 'WriteZero'),
-        Match.orElse(reason => reason.message)
+        Match.tagsExhaustive({
+          BadArgument: () => 'BadArgument',
+          AlreadyExists: () => 'AlreadyExists',
+          BadResource: () => 'BadResource',
+          Busy: () => 'Busy',
+          InvalidData: () => 'InvalidData',
+          NotFound: () => 'NotFound',
+          PermissionDenied: () => 'PermissionDenied',
+          TimedOut: () => 'TimedOut',
+          UnexpectedEof: () => 'UnexpectedEof',
+          Unknown: () => 'Unknown',
+          WouldBlock: () => 'WouldBlock',
+          WriteZero: () => 'WriteZero'
+        })
       )
     )
   });

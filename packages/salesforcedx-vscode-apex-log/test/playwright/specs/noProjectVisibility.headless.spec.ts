@@ -37,8 +37,7 @@ const test = isContainer ? containerTest : emptyWorkspaceTest;
         // Open Anonymous Apex Script
         await verifyCommandDoesNotExist(page, packageNls['apexLog.command.createAnonymousApexScript']);
 
-        // Get Apex Debug Logs
-        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.logGet']);
+        await verifyCommandDoesNotExist(page, packageNls['apexLog.command.logView']);
 
         // Open Trace Flags
         await verifyCommandDoesNotExist(page, packageNls['apexLog.command.traceFlagsOpen']);

@@ -9,7 +9,6 @@ import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
-/** Default environment variables GitHub sets for every workflow step. */
 const rawActionsEnvironment = Config.all({
   ci: Config.Boolean('CI'),
   action: Config.String('GITHUB_ACTION'),
@@ -19,8 +18,8 @@ const rawActionsEnvironment = Config.all({
   actor: Config.String('GITHUB_ACTOR'),
   actorId: Config.Int('GITHUB_ACTOR_ID'),
   apiUrl: Config.URL('GITHUB_API_URL'),
-  artifacts: Config.String('GITHUB_ARTIFACTS'),
-  artifactsList: Config.String('GITHUB_ARTIFACTS_LIST'),
+  artifacts: Config.option(Config.String('GITHUB_ARTIFACTS')),
+  artifactsList: Config.option(Config.String('GITHUB_ARTIFACTS_LIST')),
   baseRef: Config.option(Config.String('GITHUB_BASE_REF')),
   env: Config.String('GITHUB_ENV'),
   eventName: Config.String('GITHUB_EVENT_NAME'),
@@ -55,7 +54,7 @@ const rawActionsEnvironment = Config.all({
   workspace: Config.String('GITHUB_WORKSPACE'),
   runnerArch: Config.String('RUNNER_ARCH'),
   runnerDebug: Config.option(Config.Literal('1', 'RUNNER_DEBUG')),
-  runnerEnvironment: Config.String('RUNNER_ENVIRONMENT'),
+  runnerEnvironment: Config.option(Config.String('RUNNER_ENVIRONMENT')),
   runnerName: Config.String('RUNNER_NAME'),
   runnerOs: Config.String('RUNNER_OS'),
   runnerTemp: Config.String('RUNNER_TEMP'),

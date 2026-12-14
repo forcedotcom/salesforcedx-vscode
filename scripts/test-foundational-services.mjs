@@ -97,6 +97,7 @@ try {
     packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), directory, 'utils.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), directory, 'i18n.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-types'), directory, 'legacy.tgz'),
+    // This copy is for the private compat runtime, not for installing the public types.
     packServicesPackage(path.join(root, 'packages/vscode-services-effect-v3'), directory, 'effect-v3-types.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-v3-compat'), directory, 'compat.tgz'),
     packServicesExtension(path.join(root, 'packages/salesforcedx-vscode-services'), directory, 'services.tgz')

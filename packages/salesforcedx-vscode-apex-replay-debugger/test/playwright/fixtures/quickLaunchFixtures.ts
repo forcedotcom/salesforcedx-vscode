@@ -17,9 +17,9 @@ import {
   hidePanel,
   MINIMAL_ORG_ALIAS,
   openFileByName,
+  recordTestSteps,
   selectOutputChannel,
   setupMinimalOrgAndAuth,
-  startVideoRecording,
   waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
 import { build } from 'esbuild';
@@ -89,12 +89,7 @@ export const quickLaunchTest = desktopTest.extend<{ testClass: string }>({
         editor.locator('.codicon-debug-breakpoint').first(),
         'Replay must pause in the selected method'
       ).toBeVisible();
-      const stopRecording = await startVideoRecording(page, testInfo);
-      try {
-        await use(testClass);
-      } finally {
-        await stopRecording();
-      }
+      await recordTestSteps(page, testInfo, 'quick-launch', () => use(testClass));
     },
     { timeout: 300_000 }
   ]

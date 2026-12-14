@@ -12,6 +12,7 @@ import { isError } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
+import { fileSystemErrorCode } from './fileSystemErrorCode';
 import {
   WORKSPACE_READ_FILE_REQUEST,
   WORKSPACE_STAT_REQUEST,
@@ -39,7 +40,7 @@ const isVscodeFileStat = (x: unknown): x is vscode.FileStat =>
 
 /** Client that can handle LSP requests (Node or Browser LanguageClient). */
 type WorkspaceReadFileClient = {
-  onRequest<P, R>(method: string, handler: (params: P) => Promise<R>): void;
+  onRequest: <P, R>(method: string, handler: (params: P) => Promise<R>) => void;
 };
 
 const vscodeFileTypeToStatType = (vscodeType: vscode.FileType): 'file' | 'directory' =>
@@ -153,7 +154,7 @@ export const registerWorkspaceReadFileHandler = (
       Effect.catch(e =>
         Effect.sync(() => {
           log.appendLine(`[readFile] error: ${getMessageFromError(e)}`);
-          return { error: getMessageFromError(e) };
+          return { error: getMessageFromError(e), errorCode: fileSystemErrorCode(e) };
         })
       ),
       run
@@ -164,10 +165,8 @@ export const registerWorkspaceReadFileHandler = (
     handleStat(params).pipe(
       Effect.catch(e =>
         Effect.sync(() => {
-          log.appendLine(
-            `[stat] error uri=${JSON.stringify(params.uri)}: ${getMessageFromError(e) || `(no message) left=${JSON.stringify(e)}`}`
-          );
-          return { error: getMessageFromError(e) || 'Unknown stat error' };
+          log.appendLine(`[stat] error uri=${URI.revive(params.uri).toString()}: ${getMessageFromError(e)}`);
+          return { error: getMessageFromError(e) || 'Unknown stat error', errorCode: fileSystemErrorCode(e) };
         })
       ),
       run
@@ -181,7 +180,7 @@ export const registerWorkspaceReadFileHandler = (
         Effect.catch(e =>
           Effect.sync(() => {
             log.appendLine(`[readDirectory] error: ${getMessageFromError(e)}`);
-            return { error: getMessageFromError(e) };
+            return { error: getMessageFromError(e), errorCode: fileSystemErrorCode(e) };
           })
         ),
         run
@@ -195,8 +194,8 @@ export const registerWorkspaceReadFileHandler = (
           const message = getMessageFromError(e);
           const stack = isError(e) ? e.stack : undefined;
           log.appendLine(`[findFiles] error: ${message}`);
-          if (stack) log.appendLine(`[findFiles] stack: ${stack}`);
-          return { uris: undefined };
+          if (typeof stack === 'string') log.appendLine(`[findFiles] stack: ${stack}`);
+          return { error: message };
         })
       ),
       run

@@ -19,7 +19,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForNotification,
   waitForOutputChannelText
@@ -60,12 +60,7 @@ test('Launch Apex Replay Debugger with Selected File: shows error for unsupporte
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'unsupported-file', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'unsupported-file', async () => {
     await test.step('run "Launch Apex Replay Debugger with Selected File" — must show unsupported-file error', async () => {
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
 
@@ -77,9 +72,7 @@ test('Launch Apex Replay Debugger with Selected File: shows error for unsupporte
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });
 
 // ── Spec 2: No enabled checkpoints ───────────────────────────────────────────
@@ -97,21 +90,14 @@ test('Update Checkpoints in Org: shows warning when no checkpoints are enabled',
     await ensureOutputPanelOpen(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'no-checkpoints', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'no-checkpoints', async () => {
     await test.step('run "Update Checkpoints in Org" with no checkpoints — must show warning notification', async () => {
       await executeCommandWithCommandPalette(page, packageNls.sf_update_checkpoints_in_org as string);
       await waitForNotification(page, /You don't have any checkpoints enabled/, { timeout: 30_000 });
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });
 
 // ── Spec 3: Checkpoint limit exceeded ────────────────────────────────────────
@@ -161,12 +147,7 @@ test('Update Checkpoints in Org: shows error when more than 5 checkpoints are en
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'checkpoint-limit', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'checkpoint-limit', async () => {
     await test.step('toggle one checkpoint in each of the 6 classes', async () => {
       for (const className of classNames) {
         await openFileByName(page, `${className}.cls`);
@@ -202,7 +183,5 @@ test('Update Checkpoints in Org: shows error when more than 5 checkpoints are en
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

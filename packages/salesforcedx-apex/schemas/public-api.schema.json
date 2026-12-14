@@ -233,7 +233,7 @@
     "ApexTestResultId": { "type": "string", "pattern": "^07M[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
     "FlowTestResultId": { "type": "string", "pattern": "^2hU[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
     "ApexTestQueueItemId_1": { "type": "string", "pattern": "^709[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "ApexTestResultOutcome": { "type": "string", "enum": ["Pass", "Fail", "CompileFail", "Skip"] },
+    "ApexTestOutcome": { "type": "string", "enum": ["Pass", "Fail", "CompileFail", "Skip"] },
     "PerClassCoverage": {
       "type": "object",
       "properties": {
@@ -281,7 +281,7 @@
         "message": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "asyncApexJobId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
         "methodName": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "outcome": { "$ref": "#/$defs/ApexTestResultOutcome" },
+        "outcome": { "$ref": "#/$defs/ApexTestOutcome" },
         "apexLogId": { "anyOf": [{ "$ref": "#/$defs/ApexLogId" }, { "type": "null" }, { "type": "null" }] },
         "apexClass": {
           "type": "object",
@@ -319,7 +319,7 @@
         "message": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "asyncApexJobId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
         "methodName": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "outcome": { "$ref": "#/$defs/ApexTestResultOutcome" },
+        "outcome": { "$ref": "#/$defs/ApexTestOutcome" },
         "apexLogId": { "anyOf": [{ "$ref": "#/$defs/ApexLogId" }, { "type": "null" }, { "type": "null" }] },
         "apexClass": {
           "type": "object",
@@ -497,7 +497,10 @@
       },
       "additionalProperties": false
     },
-    "TestLevel": { "type": "string", "enum": ["RunLocalTests", "RunAllTestsInOrg", "RunSpecifiedTests"] },
+    "TestLevel": {
+      "type": "string",
+      "enum": ["NoTestRun", "RunSpecifiedTests", "RunLocalTests", "RunAllTestsInOrg", "RunRelevantTests"]
+    },
     "AsyncTestArrayConfiguration": {
       "type": "object",
       "properties": {
@@ -636,7 +639,10 @@
       "additionalProperties": false
     },
     "AsyncTestRunEvent": { "anyOf": [{ "$ref": "#/$defs/AsyncTestProgress" }, { "$ref": "#/$defs/AsyncTestResult" }] },
-    "TestLevel_1": { "type": "string", "enum": ["RunLocalTests", "RunAllTestsInOrg", "RunSpecifiedTests"] },
+    "TestLevel_1": {
+      "type": "string",
+      "enum": ["NoTestRun", "RunSpecifiedTests", "RunLocalTests", "RunAllTestsInOrg", "RunRelevantTests"]
+    },
     "BuildAsyncPayloadOptions": {
       "type": "object",
       "properties": {
@@ -653,7 +659,7 @@
     "BuildSyncPayloadOptions": {
       "type": "object",
       "properties": {
-        "testLevel": { "$ref": "#/$defs/TestLevel_1" },
+        "testLevel": { "type": "string", "enum": ["RunSpecifiedTests"] },
         "tests": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "classNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "category": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
@@ -865,7 +871,7 @@
           ]
         },
         "tests": { "anyOf": [{ "$ref": "#/$defs/SyncTestItems" }, { "type": "null" }] },
-        "testLevel": { "anyOf": [{ "type": "string", "pattern": "^RunSpecifiedTests$" }, { "type": "null" }] },
+        "testLevel": { "anyOf": [{ "type": "string", "enum": ["RunSpecifiedTests"] }, { "type": "null" }] },
         "maxFailedTests": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 1000000 }, { "type": "null" }] },
         "skipCodeCoverage": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
         "category": {
@@ -893,6 +899,7 @@
       "required": ["ApexClassId"],
       "additionalProperties": false
     },
+    "TestCategory": { "type": "string", "enum": ["Apex", "Flow"] },
     "OrganizationId": { "type": "string", "pattern": "^00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
     "ApexTestRunResultStatus_1": {
       "type": "string",
@@ -1097,7 +1104,7 @@
     { "$ref": "#/$defs/ApexTestQueueItemStatus" },
     { "$ref": "#/$defs/ApexTestResultData" },
     { "$ref": "#/$defs/ApexTestResultDataRaw" },
-    { "$ref": "#/$defs/ApexTestResultOutcome" },
+    { "$ref": "#/$defs/ApexTestOutcome" },
     { "$ref": "#/$defs/ApexTestRunResultStatus" },
     { "$ref": "#/$defs/ApexTestSetupData" },
     { "$ref": "#/$defs/ApexCompileError" },
@@ -1131,6 +1138,7 @@
     { "$ref": "#/$defs/SyncTestConfiguration" },
     { "$ref": "#/$defs/TestSuite" },
     { "$ref": "#/$defs/TestSuiteMembership" },
+    { "$ref": "#/$defs/TestCategory" },
     { "$ref": "#/$defs/TestItem" },
     { "$ref": "#/$defs/TestLevel" },
     { "$ref": "#/$defs/TestResult" },

@@ -33,9 +33,8 @@ export const OVERRIDES_DIR = '/base/extension-overrides';
  * The runtime extensions dir code-server actually LOADS from. start.sh re-links each override here
  * on restart. Verify checks this too: swap writing correct bytes into OVERRIDES_DIR is necessary but
  * not sufficient — if the restart-time re-link fails (the equal/lower-version case swap's symlink
- * wipe exists to enable), the override dir is pristine yet the host loads stale/no code. Asserting
- * the runtime entry exists closes that loop, so the gate proves the LOADED extension, not just the
- * on-disk source. Kept in sync with swap's wipe target.
+ * wipe exists to enable), the override dir is pristine yet the host loads stale/no code. The
+ * runtime entry must resolve to the verified override. Kept in sync with swap's wipe target.
  */
 export const RUNTIME_EXT_DIR = '/home/codebuilder/.local/share/code-server/extensions';
 
@@ -195,8 +194,8 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
       /*
        * Correct bytes are in the override SOURCE dir — but the host loads from the RUNTIME dir, which
        * start.sh re-links on restart only when the override is strictly-newer than the wiped symlink.
-       * Assert the runtime entry for this exact id-version exists, so a re-link failure (or a missing
-       * restart) fails loud instead of passing green on a container serving stale/no code.
+       * Require the exact id-version to resolve to the hashed override. A stale directory or a
+       * symlink pointing elsewhere can have the right name and still serve different bytes.
        */
       let runtime: string[];
       try {
@@ -205,7 +204,7 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
         entries.push({ id, version, ok: false, reason: (err as Error).message });
         continue;
       }
-      const runtimeMatch = runtime.some(p => p.slice(p.lastIndexOf('/') + 1) === `${id}-${version}`);
+      const runtimeMatch = runtime.find(p => p.slice(p.lastIndexOf('/') + 1) === `${id}-${version}`);
       if (!runtimeMatch) {
         const found = runtime.length > 0 ? ` (found: ${runtime.join(' ')})` : '';
         entries.push({
@@ -213,6 +212,37 @@ export const verifyExtensions = (container: string, manifest: Manifest, options:
           version,
           ok: false,
           reason: `override bytes are correct but no runtime entry ${id}-${version} under ${RUNTIME_EXT_DIR} — the restart re-link did not take (or verify ran before restart), so the host is not loading this version${found}`
+        });
+        continue;
+      }
+
+      try {
+        const [runtimePath, overridePath] = runner('docker', [
+          'exec',
+          container,
+          'realpath',
+          '-e',
+          '--',
+          runtimeMatch,
+          dirs[0]
+        ])
+          .trim()
+          .split('\n');
+        if (!runtimePath || runtimePath !== overridePath) {
+          entries.push({
+            id,
+            version,
+            ok: false,
+            reason: `runtime entry ${runtimeMatch} does not resolve to verified override ${dirs[0]} (resolved to ${runtimePath || 'nothing'})`
+          });
+          continue;
+        }
+      } catch (err) {
+        entries.push({
+          id,
+          version,
+          ok: false,
+          reason: `could not resolve runtime entry ${runtimeMatch} and override ${dirs[0]}: ${(err as Error).message}`
         });
         continue;
       }

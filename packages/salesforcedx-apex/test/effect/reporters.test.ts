@@ -8,6 +8,7 @@
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import * as TestClock from 'effect/testing/TestClock';
+import { parseStringPromise } from 'xml2js';
 import { formatHuman } from '../../src/reporters/humanFormatting';
 import { formatJUnit } from '../../src/reporters/junitFormatting';
 import { formatTap } from '../../src/reporters/tapFormatting';
@@ -101,6 +102,32 @@ describe('Effect reporters', () => {
     await expect(Effect.runPromise(formatJUnitReport(data.setupResult))).resolves.toBe(formatJUnit(data.setupResult));
     await expect(Effect.runPromise(formatJUnitReport(data.successResult))).resolves.toBe(
       formatJUnit(data.successResult)
+    );
+  });
+
+  it('produces parseable JUnit XML with special characters in properties and failures', async () => {
+    const username = 'apex&ci@example.com';
+    const message = 'CustomException: "Double quotes" in Class.Example.<init>';
+    const stackTrace = 'Class.Example.<init>: line 158, column 1';
+    const result = {
+      ...testResults,
+      summary: { ...testResults.summary, username },
+      tests: [{ ...testResults.tests[0], outcome: 'Fail' as const, message, stackTrace }]
+    };
+    const expected = {
+      testsuites: {
+        testsuite: [
+          {
+            properties: [{ property: expect.arrayContaining([{ $: { name: 'username', value: username } }]) }],
+            testcase: [{ failure: [{ $: { message }, _: stackTrace }] }]
+          }
+        ]
+      }
+    };
+
+    await expect(parseStringPromise(formatJUnit(result))).resolves.toMatchObject(expected);
+    await expect(parseStringPromise(await Effect.runPromise(formatJUnitReport(result)))).resolves.toMatchObject(
+      expected
     );
   });
 

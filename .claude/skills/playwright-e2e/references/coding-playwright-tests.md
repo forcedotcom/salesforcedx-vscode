@@ -18,8 +18,7 @@ Use video for automatic test evidence; keep assertions as the pass/fail checks.
 
 1. Disable competing full-session video: `use.video: 'off'` in web/container configs; `recordVideo: false` in `createDesktopTest`. Keep traces enabled; shared configs already disable runner and trace screenshots.
 2. Complete fixture setup before recording: workbench/workspace readiness and fixture-specific preparation.
-3. Call `startVideoRecording(page, testInfo)` from `@salesforce/playwright-vscode-ext` immediately before yielding to the test with `await use()`.
-4. Wrap `await use()` in `try/finally`; await the returned `stopRecording()` in `finally`. It attempts to finalize and attach the video on pass or failure, before cleanup, page closure, or Electron teardown. If no frame arrives within 10 seconds, it throws before stopping or attaching.
+3. Await `recordTestSteps(page, testInfo, label, flow)` from `@salesforce/playwright-vscode-ext`; use `() => use(value)` for a fixture. Keep cleanup outside the callback so finalization and attachment precede cleanup and page teardown.
 
 Fixture example: [playwright-vscode-ext — Recording after setup](../../../../packages/playwright-vscode-ext/README.md#recording-after-setup).
 

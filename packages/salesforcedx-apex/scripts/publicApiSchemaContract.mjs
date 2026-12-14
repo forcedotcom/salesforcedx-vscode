@@ -71,8 +71,10 @@ export const publicApiSchemaHash = schema =>
 // class-level failures, and optional ApexTestRunResult references on queue items.
 // Progress statuses are Tooling statuses; computed Passed/Skipped outcomes belong only to results.
 // LogUser.attributes retains the develop contract's arbitrary values, not only strings.
+// TestLevel matches the five Tooling literals; TestCategory is now a root type.
+// Test requests accept three async Tooling levels or only RunSpecifiedTests for sync.
 assert.equal(
   publicApiSchemaHash(JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'))),
-  '8a4f054bf371c9948bf3b9d32e155ef135e1c4a1b60912d929422f38750a19b6',
-  'Apex public JSON validation changed from the reviewed Effect V4 + Apex log contract'
+  '05d39e0131e30e0babae411be05129386e2c0862b5d9fdb4e1b801bc714e779a',
+  'Apex public JSON validation changed from the checked-in contract'
 );

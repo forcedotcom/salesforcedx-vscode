@@ -10,7 +10,7 @@ import {
   closeWelcomeTabs,
   openFileFromExplorerTree,
   setupConsoleMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
@@ -32,12 +32,7 @@ test('Apex Outline shows class and method symbols', async ({ page }, testInfo) =
     await openFileFromExplorerTree(page, 'ExampleClass.cls', ['force-app', 'main', 'default', 'classes']);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'outline-symbols', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'outline-symbols', async () => {
     await test.step('Outline view shows the class and method', async () => {
       const outlineHeader = page.getByRole('button', { name: 'Outline Section', exact: true });
       await expect(outlineHeader).toBeVisible({ timeout: Duration.toMillis(Duration.seconds(30)) });
@@ -53,7 +48,5 @@ test('Apex Outline shows class and method symbols', async ({ page }, testInfo) =
     });
 
     await validateNoCriticalErrors(test, consoleErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

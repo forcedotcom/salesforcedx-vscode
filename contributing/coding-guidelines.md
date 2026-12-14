@@ -36,3 +36,14 @@ We use spaces, not tabs. [automatic]
 ## null and undefined
 
 Use `undefined`, do not use `null`.
+
+## URI paths in extension source
+
+Keep URIs intact so operations work with virtual filesystems and across platforms. `local/no-uri-fs-path` recommends URI-safe alternatives.
+
+At a native filesystem or process boundary that requires an OS path, suppress only the conversion line and explain the requirement:
+
+```ts
+// eslint-disable-next-line local/no-uri-fs-path -- Native process requires an OS path.
+const executablePath = executableUri.fsPath;
+```

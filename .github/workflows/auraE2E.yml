@@ -35,6 +35,7 @@ concurrency:
 
 jobs:
   e2e-desktop:
+    name: aura·${{ matrix.osLabel }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -49,6 +50,13 @@ jobs:
       matrix:
         os: [ macos-latest, ubuntu-latest, windows-latest ]
         package: [ salesforcedx-vscode-lightning ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
     steps:
       - uses: $/.github/actions/playwright-e2e

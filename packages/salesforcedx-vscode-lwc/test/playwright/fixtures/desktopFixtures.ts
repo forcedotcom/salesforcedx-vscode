@@ -11,6 +11,7 @@ import { seedLwcHeadlessWorkspaceSupplement, seedLwcJestWorkspace } from '../uti
 
 export const desktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   disableOtherExtensions: false,
   additionalExtensionDirs: ['salesforcedx-vscode-metadata']
 }).extend({
@@ -27,6 +28,7 @@ export const desktopTest = createDesktopTest({
  */
 export const desktopJestTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   disableOtherExtensions: false,
   additionalExtensionDirs: ['salesforcedx-vscode-metadata']
 }).extend({

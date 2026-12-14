@@ -15,24 +15,30 @@ const Step = Schema.Struct({
   uses: Schema.optional(Schema.String),
   with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
 });
+const Matrix = Schema.StructWithRest(
+  Schema.Struct({ include: Schema.optional(Schema.Array(Schema.Record(Schema.String, Schema.String))) }),
+  [Schema.Record(Schema.String.check(Schema.makeFilter(key => key !== 'include')), Schema.Array(Schema.String))]
+);
 export const Workflow = Schema.Struct({
   name: Schema.String,
   jobs: Schema.Record(
     Schema.String,
     Schema.Struct({
       name: Schema.optional(Schema.String),
-      strategy: Schema.optional(Schema.Struct({ matrix: Schema.Record(Schema.String, Schema.Array(Schema.String)) })),
+      strategy: Schema.optional(Schema.Struct({ matrix: Matrix })),
       steps: Schema.optional(Schema.Array(Step))
     })
   )
 });
 
-/** Read workflow data only from the caller's checkout. */
+export const parseWorkflow = (text: string) =>
+  Effect.try((): unknown => parse(text)).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Workflow)));
+
+/** Read workflow data from the caller's checkout. */
 export const readWorkflow = Effect.fn('videoTargets.readWorkflow')(function* (path: string) {
   return yield* FileSystem.FileSystem.pipe(
     Effect.flatMap(fs => fs.readFileString(path)),
-    Effect.flatMap(text => Effect.try((): unknown => parse(text))),
-    Effect.flatMap(Schema.decodeUnknownEffect(Workflow))
+    Effect.flatMap(parseWorkflow)
   );
 });
 
@@ -56,13 +62,18 @@ export const targetLanes = (workflow: typeof Workflow.Type, target: VideoTarget)
     !Schema.is(Schema.NonEmptyString)(workspace)
   )
     return [];
-  const matrices = Object.entries(job?.strategy?.matrix ?? {}).reduce<Readonly<Record<string, string>>[]>(
+  const { include = [], ...axes } = job?.strategy?.matrix ?? {};
+  const matrices = Object.entries(axes).reduce<Readonly<Record<string, string>>[]>(
     (rows, [key, values]) => rows.flatMap(row => values.map(value => ({ ...row, [key]: value }))),
     [{}]
   );
-  return matrices.flatMap(matrix => {
+  return matrices.flatMap(baseRow => {
+    const matrix = include.reduce((row, entry) => {
+      const keys = Object.keys(baseRow).filter(key => Object.hasOwn(entry, key));
+      return keys.length > 0 && keys.every(key => baseRow[key] === entry[key]) ? { ...row, ...entry } : row;
+    }, baseRow);
     const expandedWorkspace = expand(workspace, matrix).replace(/\/test-results$/, '');
-    const values = Object.values(matrix);
+    const values = Object.values(baseRow);
     const name =
       job?.name === undefined
         ? `${target.job}${values.length === 0 ? '' : ` (${values.join(', ')})`}`

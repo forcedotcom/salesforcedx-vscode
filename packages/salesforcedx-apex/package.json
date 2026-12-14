@@ -28,6 +28,7 @@
   "dependencies": {
     "@salesforce/core": "^9.4.1",
     "@salesforce/kit": "^4.0.0",
+    "@salesforce/types": "^1.9.0",
     "@types/istanbul-lib-report": "^3.0.3",
     "@types/istanbul-reports": "^3.0.4",
     "effect": "^4.1.4",
@@ -143,6 +144,7 @@
       ],
       "files": [
         "test/**/*.ts",
+        "test/**/*.snap",
         "vitest.config.mts",
         "../../config/vitest.base.config.mts",
         "../../config/__mocks__/o11y_schema_sf_pdp.js",

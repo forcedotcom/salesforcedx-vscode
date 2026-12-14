@@ -35,12 +35,18 @@ concurrency:
 
 jobs:
   e2e-desktop:
+    name: apexOas·${{ matrix.osLabel }}
     # Generation specs remain blocked by A4V v4 (W-22997620); this smoke test needs no LLM or org.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [ macos-latest, ubuntu-latest ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
       fail-fast: false
 
     env:

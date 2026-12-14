@@ -10,6 +10,7 @@ import { Duration } from '@salesforce/kit';
 import * as DateTime from 'effect/DateTime';
 import * as EffectDuration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import { isNotNull, isNotUndefined, isNull } from 'effect/Predicate';
 import * as Schedule from 'effect/Schedule';
@@ -29,13 +30,13 @@ import { ApexTestQueueItemRecordSchema } from '../effect/schema/wire/asyncTests'
 import { calculatePercentage, transformTestResult } from '../effect/testResults';
 import { getTestRunProgress, isTestRunFinished } from '../effect/testRunProgress';
 import {
+  ApexTestOutcomeSchema,
   ApexTestResultQueryRecordSchema,
-  ApexTestResultOutcomeSchema,
   FlowTestResultRecordSchema
 } from '../effect/testTypes';
 import { nls } from '../i18n';
 import { stringifyTestResultChunks } from '../streaming/testResultStringify';
-import { formatStartTime, getCurrentTime } from '../utils/dateUtil';
+import { elapsedMilliseconds, formatStartTime, getCurrentTime } from '../utils/dateUtil';
 import {
   type ApexTestProgressReporter,
   type ApexTestQueueItem,
@@ -502,9 +503,7 @@ export class AsyncTests {
       Message: '', // Default value
       AsyncApexJobId: record.ApexTestQueueItemId, // Assuming this maps from ApexTestQueueItem
       MethodName: record.FlowTest.DeveloperName,
-      Outcome: Schema.decodeUnknownSync(ApexTestResultOutcomeSchema)(
-        record.Result === 'Error' ? 'Fail' : record.Result
-      ),
+      Outcome: Schema.decodeUnknownSync(ApexTestOutcomeSchema)(record.Result === 'Error' ? 'Fail' : record.Result),
       ApexLogId: '', // Default value
       IsTestSetup: false,
       ApexClass: {
@@ -515,11 +514,7 @@ export class AsyncTests {
           ? `${record.FlowDefinition.NamespacePrefix}.${record.FlowDefinition.DeveloperName}`
           : record.FlowDefinition.DeveloperName
       },
-      RunTime: Number.isNaN(Number(record.TestEndDateTime))
-        ? 0
-        : Number(record.TestEndDateTime) - Number(record.TestStartDateTime)
-          ? 0
-          : Number(record.TestStartDateTime), // Default value, replace with actual runtime if available
+      RunTime: elapsedMilliseconds(record.TestStartDateTime, record.TestEndDateTime),
       TestTimestamp: record.TestStartDateTime
     }));
 
@@ -811,15 +806,8 @@ export class AsyncTests {
       return [];
     }
 
-    const queries: string[] = [];
-
-    for (let i = 0; i < recordIds.length; i += QUERY_RECORD_LIMIT) {
-      const chunk = recordIds.slice(i, i + QUERY_RECORD_LIMIT);
-      const quotedIds = chunk.map(id => `'${id}'`).join(',');
-      const query = util.format(queryTemplate, quotedIds);
-      queries.push(query);
-    }
-
-    return queries;
+    return Array.from(Iterable.chunksOf(recordIds, QUERY_RECORD_LIMIT), chunk =>
+      util.format(queryTemplate, chunk.map(id => `'${id}'`).join(','))
+    );
   }
 }

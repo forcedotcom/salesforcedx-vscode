@@ -160,7 +160,7 @@ const run = () => Effect.gen(function* () {
         const minMinor = Math.max(0, minor - 2);
         return `${major}.${minMinor}.0`;
     })));
-    const shouldValidate = yield* Match.value(route).pipe(Match.tags({
+    const shouldValidate = yield* Match.value(route).pipe(Match.tagsExhaustive({
         Skip: () => Effect.succeed(false),
         NewIssue: () => {
             const isFeatureRequest = !(0, Predicate_1.isNull)(bodies[0]) && bodies.filter(Predicate_1.isNotNullish).some(commentBody => /feature\s*request/i.test(commentBody));
@@ -170,7 +170,7 @@ const run = () => Effect.gen(function* () {
         },
         Validate: () => Effect.succeed(true),
         Notify: ({ message }) => postComment(message).pipe(Effect.as(false))
-    }), Match.exhaustive);
+    }));
     if (!shouldValidate)
         return;
     if ((0, Predicate_1.isNull)(bodies[0])) {

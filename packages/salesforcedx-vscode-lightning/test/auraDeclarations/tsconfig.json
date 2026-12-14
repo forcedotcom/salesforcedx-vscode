@@ -1,0 +1,11 @@
+{
+  "extends": "../../../../tsconfig.common.json",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": false,
+    "types": [],
+    "lib": ["ES2024", "DOM"]
+  },
+  "files": ["../../src/resources/typings/auraGlobals.d.ts", "contracts.ts", "moduleContracts.ts"]
+}

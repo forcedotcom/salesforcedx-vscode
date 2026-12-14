@@ -19,8 +19,8 @@ import { type MessageKey } from './i18n';
  */
 export const messages: Partial<Record<MessageKey, string>> = {
   client_name: 'Aura 言語サーバ',
-  aura_language_server_loading: 'Aura ファイルをインデックス化しています。しばらくお待ちください… $(sync~spin)',
-  aura_language_server_loaded: 'インデックス化が完了しました $(check)',
+  aura_language_server_loading: 'Aura マークアップをインデックス化しています… $(sync~spin)',
+  aura_language_server_loaded: 'Aura マークアップの準備が完了しました $(check)',
   aura_event_name_prompt: 'Aura イベント名を入力',
   aura_interface_name_prompt: 'Aura インターフェース名を入力',
   aura_app_name_prompt: 'Aura アプリ名を入力',

@@ -13,13 +13,13 @@ import type {
   ApexDiagnostic,
   ApexExecuteOptions,
   ApexLogGetOptions,
+  ApexTestOutcome,
   ApexTestProgressValue,
   ApexTestQueueItem,
   ApexTestQueueItemRecord,
   ApexTestQueueItemStatus,
   ApexTestResultData,
   ApexTestResultDataRaw,
-  ApexTestResultOutcome,
   ApexTestRunResultStatus,
   ApexTestSetupData,
   AsyncTestArrayConfiguration,
@@ -34,6 +34,7 @@ import type {
   PerClassCoverage,
   ResultFormat,
   SyncTestConfiguration,
+  TestCategory,
   TestItem,
   TestLevel,
   TestResult,
@@ -53,9 +54,9 @@ import {
   ApexDiagnosticSchema,
   ApexLogId,
   AggregateCodeCoverageResultSchema,
+  ApexTestOutcomeSchema,
   ApexTestResultDataRawSchema,
   ApexTestResultDataSchema,
-  ApexTestResultOutcomeSchema,
   ApexTestSetupDataSchema,
   ApexTestSuiteId,
   ApexCompileError,
@@ -90,7 +91,7 @@ import {
   ApexTestQueueItemId,
   ApexTestSuiteIdsSchema
 } from '../out/src/effect/schema/salesforceId.js';
-import { ApexTestRunResultStatusSchema, TestLevelSchema } from '../out/src/effect/testTypes.js';
+import { ApexTestRunResultStatusSchema, TestCategorySchema, TestLevelSchema } from '../out/src/effect/testTypes.js';
 
 // JSON omits absent fields; V4's optional() JSON codec would instead admit null.
 const optional = Schema.optionalKey;
@@ -254,7 +255,7 @@ const PublicApiSchema = Schema.Union([
   ApexTestQueueItemStatusSchema,
   ApexTestResultDataSchema,
   ApexTestResultDataRawSchema,
-  ApexTestResultOutcomeSchema,
+  ApexTestOutcomeSchema,
   ApexTestRunResultStatusSchema,
   ApexTestSetupDataSchema,
   Schema.Struct({
@@ -313,6 +314,7 @@ const PublicApiSchema = Schema.Union([
   SyncTestConfigurationSchema,
   TestSuiteSchema,
   TestSuiteMembershipSchema,
+  TestCategorySchema.annotate({ identifier: 'TestCategory' }),
   TestItemSchema,
   TestLevelSchema,
   TestResultSchema,
@@ -352,13 +354,13 @@ type PublicContractChecks = {
   ApexDiagnostic: Matches<ApexDiagnostic, typeof ApexDiagnosticSchema>;
   ApexExecuteOptions: Matches<ApexExecuteOptions, typeof ApexExecuteOptionsSchema>;
   ApexLogGetOptions: Matches<ApexLogGetOptions, typeof ApexLogGetOptionsSchema>;
+  ApexTestOutcome: Matches<ApexTestOutcome, typeof ApexTestOutcomeSchema>;
   ApexTestProgressValue: Matches<ApexTestProgressValue, typeof ApexTestProgressValueSchema>;
   ApexTestQueueItem: Matches<ApexTestQueueItem, typeof ApexTestQueueItemSchema>;
   ApexTestQueueItemRecord: Matches<ApexTestQueueItemRecord, typeof ApexTestQueueItemRecordSchema>;
   ApexTestQueueItemStatus: Matches<ApexTestQueueItemStatus, typeof ApexTestQueueItemStatusSchema>;
   ApexTestResultData: Matches<ApexTestResultData, typeof ApexTestResultDataSchema>;
   ApexTestResultDataRaw: Matches<ApexTestResultDataRaw, typeof ApexTestResultDataRawSchema>;
-  ApexTestResultOutcome: Matches<ApexTestResultOutcome, typeof ApexTestResultOutcomeSchema>;
   ApexTestRunResultStatus: Matches<ApexTestRunResultStatus, typeof ApexTestRunResultStatusSchema>;
   ApexTestSetupData: Matches<ApexTestSetupData, typeof ApexTestSetupDataSchema>;
   BuildSyncPayloadOptions: Matches<BuildSyncPayloadOptions, typeof BuildSyncPayloadOptionsSchema>;
@@ -374,6 +376,7 @@ type PublicContractChecks = {
   PerClassCoverage: Matches<PerClassCoverage, typeof PerClassCoverageSchema>;
   ResultFormat: Matches<ResultFormat, typeof ResultFormatSchema>;
   SyncTestConfiguration: Matches<SyncTestConfiguration, typeof SyncTestConfigurationSchema>;
+  TestCategory: Matches<TestCategory, typeof TestCategorySchema>;
   TestItem: Matches<TestItem, typeof TestItemSchema>;
   TestLevel: Matches<TestLevel, typeof TestLevelSchema>;
   TestResult: Matches<TestResult, typeof TestResultSchema>;

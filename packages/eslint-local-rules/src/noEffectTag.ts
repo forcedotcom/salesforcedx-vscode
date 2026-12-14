@@ -86,7 +86,7 @@ export const noEffectTag = RuleCreator.withoutDocs({
         'Do not read _tag on an Effect Result. Use Result.isFailure or Result.isSuccess for case checks, or Result.match to handle both cases.',
       useExitMatch: 'Do not read _tag on an Effect Exit. Use Exit.match to handle success and failure.',
       useEffectMatch:
-        'Do not read _tag on an Effect tagged value. Use Predicate.isTagged("Tag") from effect/Predicate for a boolean predicate or type guard, or Match.value(value).pipe(Match.tag(...), Match.exhaustive) for dispatch. Preserve intentional partial matches with Match.option or Match.orElse.'
+        'Do not read _tag on an Effect tagged value. Use Predicate.isTagged("Tag") from effect/Predicate for a boolean predicate or type guard, or Match.value(value).pipe(Match.tagsExhaustive({...})) for complete dispatch. Preserve intentional partial matches with Match.option or Match.orElse.'
     }
   },
   defaultOptions: [],

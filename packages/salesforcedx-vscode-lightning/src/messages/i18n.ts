@@ -17,8 +17,8 @@
  */
 export const messages = {
   client_name: 'Aura Language Server',
-  aura_language_server_loading: 'Indexing Aura files. Hold tight, almost ready… $(sync~spin)',
-  aura_language_server_loaded: 'Indexing complete $(check)',
+  aura_language_server_loading: 'Indexing Aura markup… $(sync~spin)',
+  aura_language_server_loaded: 'Aura Markup Ready $(check)',
   aura_component_name_prompt: 'Enter Aura component name',
   aura_event_name_prompt: 'Enter Aura event name',
   aura_interface_name_prompt: 'Enter Aura interface name',

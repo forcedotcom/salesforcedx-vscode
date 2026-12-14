@@ -118,17 +118,17 @@ See `references/full-suite-execution.md` for complete guide on running web/deskt
 ```bash
 npm run test:container:local
 ```
-(from repo root; pulls image, builds + swaps extensions in, runs all packages' container specs sequentially against 1 shared workbench — flags: `--image-tag TAG`, `--image REF` (ECR/Falcon), `--run-id ID` / `--release-tag TAG` (VSIX source), `--no-teardown`, `--keep-org`, `--debug`; see `references/full-suite-execution.md` for details)
+Run from repo root. See [flags and phase lifecycle](references/full-suite-execution.md#container-specs-code-builder).
 
 **Run 1 package:**
 ```bash
 npm run test:container -w <package>
 ```
-(assumes container already running; typically invoked by orchestrator, not manually)
+(requires the running workbench seeded for the suite's phase; typically invoked by the orchestrator)
 
 See `docs/codeBuilderContainerParity.md` for coverage ledger (which packages have container specs + rationale).
 
-**Orchestrator:** `scripts/codeBuilderLocalE2E.ts` discovers all packages with `test:container` scripts, spins up 1 container, swaps every built extension into it, runs all suites sequentially. Adding a container suite to a package auto-discovers it (no script edit needed).
+**Orchestrator:** [`scripts/codeBuilderLocalE2E.mts`](../../../scripts/codeBuilderLocalE2E.mts) discovers suites from package scripts for each phase (`test:container` and phase-specific variants). Selected suites run serially. Authenticated phases share one workbench; no-org boots a fresh container and swaps and verifies the VSIXs independently.
 
 **Run in CI** (full 15-package matrix, not wired per-PR): see `references/running-codebuilder-e2e-in-ci.md` for dispatching `codeBuilderE2E.yml` — finding a compatible `runId`, testing a specific branch/commit/release candidate, checking results, and known gotchas.
 

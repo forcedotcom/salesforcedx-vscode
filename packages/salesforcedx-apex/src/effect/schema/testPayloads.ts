@@ -12,6 +12,10 @@ import { messages } from '../../i18n/i18n.js';
 import { TestLevelSchema } from '../testTypes.js';
 import { ApexClassIdString } from './salesforceId.js';
 
+const syncTestLevelSchema = Schema.Literal('RunSpecifiedTests').annotate({
+  message: 'Synchronous tests require RunSpecifiedTests'
+});
+
 /** A selected test class, optionally restricted to named methods. */
 export const TestItemSchema = Schema.Struct({
   /** Apex class name, including its namespace when needed (namespace.ClassName). */
@@ -67,11 +71,7 @@ export const SyncTestConfigurationSchema = Schema.Struct({
   /** Only one distinct class is allowed for synchronous runs. */
   tests: Schema.optional(SyncTestItemsSchema),
   /** The only supported synchronous test level is RunSpecifiedTests. */
-  testLevel: Schema.optional(
-    Schema.String.check(
-      Schema.isPattern(/^RunSpecifiedTests$/u, { message: 'Synchronous tests require RunSpecifiedTests' })
-    )
-  ),
+  testLevel: Schema.optional(syncTestLevelSchema),
   /** Stop scheduling tests after this many failures; 0 stops after any failure. */
   maxFailedTests: Schema.optional(
     Schema.Int.check(
@@ -100,15 +100,17 @@ export const SyncTestConfigurationSchema = Schema.Struct({
   )
 );
 
-const payloadOptions = {
-  testLevel: TestLevelSchema,
+const testSelectionFields = {
   tests: Schema.optional(Schema.String),
   classNames: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.String),
-  skipCodeCoverage: Schema.optional(Schema.Boolean)
+  category: Schema.optional(Schema.String)
 };
 
-export const BuildSyncPayloadOptionsSchema = Schema.Struct(payloadOptions).check(
+export const BuildSyncPayloadOptionsSchema = Schema.Struct({
+  testLevel: syncTestLevelSchema,
+  ...testSelectionFields,
+  skipCodeCoverage: Schema.optional(Schema.Boolean)
+}).check(
   Schema.makeFilter(
     ({ tests, classNames, category }) => (tests || classNames || category ? undefined : messages.payloadErr),
     {
@@ -120,7 +122,9 @@ export const BuildSyncPayloadOptionsSchema = Schema.Struct(payloadOptions).check
 export type BuildSyncPayloadOptions = typeof BuildSyncPayloadOptionsSchema.Type;
 
 export const BuildAsyncPayloadOptionsSchema = Schema.Struct({
-  ...payloadOptions,
+  testLevel: TestLevelSchema,
+  ...testSelectionFields,
+  skipCodeCoverage: Schema.optional(Schema.Boolean),
   suiteNames: Schema.optional(Schema.String)
 }).annotate({ identifier: 'BuildAsyncPayloadOptions' });
 export type BuildAsyncPayloadOptions = typeof BuildAsyncPayloadOptionsSchema.Type;

@@ -7,7 +7,6 @@
     "moduleResolution": "nodenext",
     "rootDir": ".",
     "outDir": "out",
-    "experimentalDecorators": true,
     "isolatedModules": false,
     "preserveConstEnums": true
   },

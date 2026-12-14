@@ -22,7 +22,7 @@ import {
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   stopDebugSession,
   validateNoCriticalErrors,
   verifyNoTestRunInProgress,
@@ -287,12 +287,7 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
     await expect(codelens.first()).toBeVisible({ timeout: 120_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'debug-apex-tests', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'debug-apex-tests', async () => {
     await test.step('Debug All Tests via class-level CodeLens', async () => {
       await openFileByName(page, `${class1Test}.cls`);
       await clickCodeLens(page, 'Debug All Tests', { timeout: 180_000 });
@@ -359,7 +354,5 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
     }
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

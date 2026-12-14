@@ -5,25 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-/**
- * Conventions:
- * _message: is for unformatted text that will be shown as-is to
- * the user.
- * _text: is for text that will appear in the UI, possibly with
- * decorations, e.g., $(x) uses the https://octicons.github.com/ and should not
- * be localized
- *
- * If omitted, we will assume _message.
- */
 export const messages = {
-  no_workspace_found_message: 'No workspace found',
-  initialization_unsuccessful_message: 'Aura Language Server initialization unsuccessful. Error message: %s',
-  indexer_initialization_error_message: 'AuraServer initializeIndexer: Error: %s',
-  delayed_initialization_error_message: 'AuraServer performDelayedInitialization: Error: %s',
-  file_not_found_message: 'File not found',
-  failed_to_load_browser_json_message: 'Failed to load browser.json from %s: %s',
-  failed_to_load_ecmascript_json_message: 'Failed to load ecmascript.json from %s: %s',
-  invalid_browser_definition_message: 'Invalid browser definition: type=%s, isNull=%s, isUndefined=%s, keys=%s',
-  invalid_ecmascript_definition_message: 'Invalid ecmascript definition: type=%s, isNull=%s, isUndefined=%s, keys=%s',
-  server_initializing_message: 'Loading... 🔍'
+  file_unavailable_message: 'File unavailable.',
+  configuration_label: 'Aura configuration',
+  component_indexing_failed_message: 'Could not index Aura component %s: %s'
 } as const;
