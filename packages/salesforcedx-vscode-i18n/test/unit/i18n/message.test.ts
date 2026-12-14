@@ -27,9 +27,6 @@ describe('Message Unit Tests.', () => {
 
   beforeEach(() => {
     delegate = new Message(backupMessageBundle);
-    // Avoid printing warnings in tests.
-    vi.spyOn(console, 'warn');
-    vi.spyOn(console, 'log');
   });
 
   it('Should find the label in the primary messageBundle.', () => {
