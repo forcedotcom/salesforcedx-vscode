@@ -8,7 +8,7 @@
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
-/** Generic SOQL response page; nonterminal pages require a continuation URL. */
+/** Local Tooling pagination contract; nonterminal pages require a continuation URL. */
 export const QueryPageSchema = <S extends Schema.ConstraintDecoder<unknown, never>>(recordSchema: S) => {
   const fields = {
     totalSize: Schema.Number,

@@ -6,6 +6,7 @@
  */
 
 import { AuthInfo, Connection, Logger, LoggerLevel } from '@salesforce/core';
+import { AsyncTestRunSubmitResponse } from '@salesforce/effect-schemas/api/apexRest';
 import { Duration } from '@salesforce/kit';
 import * as DateTime from 'effect/DateTime';
 import * as EffectDuration from 'effect/Duration';
@@ -664,12 +665,13 @@ export class AsyncTests {
       });
       const url = `${this.connection.tooling._baseUrl()}/runTestsAsynchronous`;
 
-      return this.connection.tooling.request<string>({
+      const response = await this.connection.tooling.request({
         method: 'POST',
         url,
         body: JSON.stringify(options),
         headers: { 'content-type': 'application/json' }
       });
+      return Schema.decodeUnknownSync(AsyncTestRunSubmitResponse)(response);
     };
   }
 

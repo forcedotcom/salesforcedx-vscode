@@ -13,7 +13,7 @@ import {
   TraceFlags
 } from '@opentelemetry/api';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { BasicTracerProvider, type ReadableSpan, type Span, type SpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { TracerProvider, type ReadableSpan, type Span, type SpanProcessor } from '@opentelemetry/sdk-trace';
 import { RedactingSpanProcessor } from '../../../src/observability/redactingSpanProcessor';
 
 // shaped like a real opaque access token, with the -/=/+ tail bytes core's regex would leave behind
@@ -81,7 +81,7 @@ const makeRecorder = (): { processor: SpanProcessor; ended: ReadableSpan[] } => 
 };
 
 /**
- * Drives a real BasicTracerProvider so the fan-out contract is exercised rather than mocked:
+ * Drives a real TracerProvider so the fan-out contract is exercised rather than mocked:
  * MultiSpanProcessor runs onEnding on every processor before any onEnd.
  */
 const endSpanThrough = (
@@ -92,7 +92,7 @@ const endSpanThrough = (
 ): ReadableSpan => {
   const { processor: recorder, ended } = makeRecorder();
   const redactor = new RedactingSpanProcessor();
-  const provider = new BasicTracerProvider({
+  const provider = new TracerProvider({
     resource: resourceFromAttributes(resourceAttributes),
     spanProcessors:
       order === 'redactorFirst' ? [redactor, ...extraProcessors, recorder] : [recorder, ...extraProcessors, redactor]
@@ -170,7 +170,7 @@ describe('RedactingSpanProcessor', () => {
       shutdown: () => Promise.resolve()
     };
     const resourceSchemaUrl = 'https://schemas.example.com/user@example.com';
-    const provider = new BasicTracerProvider({
+    const provider = new TracerProvider({
       resource: resourceFromAttributes(
         {
           'resource-key@example.com': 'structural key is preserved',

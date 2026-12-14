@@ -27,7 +27,7 @@ const protocols = [
   {
     fixture: 'packedV2',
     endpoint: '@salesforce/vscode-services/v2',
-    version: '4.1.4'
+    version: '4.2.1'
   }
 ];
 

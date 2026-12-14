@@ -16,6 +16,7 @@ import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { createRecord, deleteRecord, queryRecords, updateRecord } from './records.js';
 import { DebugLevelId, TraceFlagId, type TraceFlagEntityId } from './schema/salesforceId.js';
+import { DebugLevelId as WireDebugLevelId } from './schema/wire/ids.js';
 import {
   DebugLevelRecordSchema,
   TraceFlagForEntitySchema,
@@ -70,7 +71,7 @@ export const findDebugLevel = Effect.fn('Apex.findDebugLevel')((connection: Conn
     connection,
     operation: 'findDebugLevel',
     soql: `SELECT Id FROM DebugLevel WHERE DeveloperName = '${quote(developerName)}' LIMIT 1`,
-    record: Schema.Struct({ Id: DebugLevelId }),
+    record: Schema.Struct({ Id: WireDebugLevelId }),
     tooling: true
   }).pipe(Effect.map(records => Arr.head(records).pipe(Option.map(record => record.Id))))
 );

@@ -6,6 +6,7 @@
  */
 
 import type { Connection } from '@salesforce/core';
+import { AsyncTestRunSubmitResponse } from '@salesforce/effect-schemas/api/apexRest';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -176,7 +177,10 @@ export const runTestAsynchronous = Effect.fn('Apex.runTestAsynchronous')(functio
           body: JSON.stringify(encodedOptions),
           headers: { 'content-type': 'application/json' }
         })
-      ).pipe(Effect.flatMap(response => decode(TestRunId, response)))
+      ).pipe(
+        Effect.flatMap(response => decode(AsyncTestRunSubmitResponse, response)),
+        Effect.map(id => TestRunId.make(id))
+      )
     ),
     testRunId => cancelTestRun(connection, testRunId, pending).pipe(Effect.orDie)
   );

@@ -110,9 +110,9 @@ try {
   const require = createRequire(path.join(directory, 'package.json'));
   const decoderRequire = createRequire(path.join(decoderDirectory, 'package.json'));
   const servicesRequire = createRequire(path.join(directory, 'node_modules/salesforcedx-vscode-services/package.json'));
-  assert.equal(require('effect/package.json').version, '4.1.4');
+  assert.equal(require('effect/package.json').version, '4.2.1');
   assert.equal(require.resolve('effect/Effect'), servicesRequire.resolve('effect/Effect'));
-  assert.equal(decoderRequire('effect/package.json').version, '4.1.4');
+  assert.equal(decoderRequire('effect/package.json').version, '4.2.1');
   assert.notEqual(
     fs.realpathSync(require.resolve('effect/Schema')),
     fs.realpathSync(decoderRequire.resolve('effect/Schema'))

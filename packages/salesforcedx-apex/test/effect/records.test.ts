@@ -114,9 +114,11 @@ describe('Tooling mutations', () => {
 describe('queryRecords pagination', () => {
   it.each([
     { done: false, totalSize: 2, records: [{ Name: 'first' }] },
+    { done: true, nextRecordsUrl: '', totalSize: 1, records: [{ Name: 'first' }] },
+    { totalSize: 1, records: [{ Name: 'first' }] },
     { done: true, totalSize: 2, records: [{ Name: 1 }] }
-  ])('rejects malformed query pages: %j', async page => {
-    const connection = { query: vi.fn(async () => page) } as unknown as Connection;
+  ])('rejects malformed raw REST query pages: %j', async page => {
+    const connection = { request: vi.fn().mockResolvedValue(page) } as unknown as Connection;
     expect(
       await Effect.runPromise(
         queryRecords({
@@ -132,34 +134,39 @@ describe('queryRecords pagination', () => {
   it.each([
     ['REST', false],
     ['Tooling', true]
-  ] as const)('follows queryMore for %s queries', async (_name, tooling) => {
-    const rest = { query: vi.fn(), queryMore: vi.fn() };
-    const toolingApi = { query: vi.fn(), queryMore: vi.fn() };
-    const connection = { ...rest, tooling: toolingApi } as unknown as Connection;
-    const selectedApi = tooling ? toolingApi : rest;
-    const unusedApi = tooling ? rest : toolingApi;
-    selectedApi.query.mockResolvedValue({
+  ] as const)('follows the cursor for %s queries', async (_name, tooling) => {
+    const soql = 'SELECT Name FROM Account';
+    const nextRecordsUrl = '/services/data/v67.0/query/next-page';
+    const first = {
       done: false,
-      nextRecordsUrl: '/next-page',
+      nextRecordsUrl,
       totalSize: 2,
       records: [{ Name: 'first' }]
-    });
-    selectedApi.queryMore.mockResolvedValue({ done: true, totalSize: 2, records: [{ Name: 'second' }] });
+    };
+    const next = { done: true, totalSize: 2, records: [{ Name: 'second' }] };
+    const request = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(next);
+    const toolingApi = { query: vi.fn().mockResolvedValue(first), queryMore: vi.fn().mockResolvedValue(next) };
+    const connection = { request, tooling: toolingApi } as unknown as Connection;
 
     const result = await Effect.runPromise(
       queryRecords({
         connection,
         operation: 'testQuery',
-        soql: 'SELECT Name FROM Account',
+        soql,
         record: RecordSchema,
         tooling
       })
     );
 
     expect(result).toEqual([{ Name: 'first' }, { Name: 'second' }]);
-    expect(selectedApi.query).toHaveBeenCalledExactlyOnceWith('SELECT Name FROM Account');
-    expect(selectedApi.queryMore).toHaveBeenCalledExactlyOnceWith('/next-page');
-    expect(unusedApi.query).not.toHaveBeenCalled();
-    expect(unusedApi.queryMore).not.toHaveBeenCalled();
+    if (tooling) {
+      expect(toolingApi.query).toHaveBeenCalledExactlyOnceWith(soql);
+      expect(toolingApi.queryMore).toHaveBeenCalledExactlyOnceWith(nextRecordsUrl);
+      expect(request).not.toHaveBeenCalled();
+    } else {
+      expect(request.mock.calls).toEqual([[`/query?q=${encodeURIComponent(soql)}`], ['/query/next-page']]);
+      expect(toolingApi.query).not.toHaveBeenCalled();
+      expect(toolingApi.queryMore).not.toHaveBeenCalled();
+    }
   });
 });

@@ -6,7 +6,7 @@
  */
 import * as WebSdk from '@effect/opentelemetry/WebSdk';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { ConsoleSpanExporter } from '@opentelemetry/sdk-trace-web';
+import { ConsoleSpanExporter } from '@opentelemetry/sdk-trace';
 import type { SdkLayerConfig } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';

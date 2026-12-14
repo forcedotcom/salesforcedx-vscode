@@ -164,6 +164,7 @@ describe('@salesforce/apex-node public API', () => {
       'getTraceFlagForEntity',
       'getTraceFlags',
       'listLogs',
+      'makeQueryPageRequest',
       'readAsyncTestResults',
       'retrieveAllSuites',
       'retrieveSuiteId',

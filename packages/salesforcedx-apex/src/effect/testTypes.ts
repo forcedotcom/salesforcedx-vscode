@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexTestResult, FlowTestResultResult } from '@salesforce/effect-schemas/api/apexRest';
+import * as WireId from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import { CodeCoverageResultSchema, PerClassCoverageSchema } from './coverageSchemas.js';
 import { ApexDiagnosticSchema } from './diagnostics.js';
@@ -174,10 +176,10 @@ export const TestResultRawSchema = Schema.Struct({
 }).annotate({ identifier: 'TestResultRaw' });
 
 export const FlowTestResultRecordSchema = Schema.Struct({
-  Id: FlowTestResultIdString,
+  Id: WireId.FlowTestResultId.pipe(Schema.decodeTo(FlowTestResultIdString)),
   // This projection is queried with ApexTestQueueItemId IN (...), excluding null references.
-  ApexTestQueueItemId: ApexTestQueueItemIdString,
-  Result: optionalToolingField(Schema.Literals(['Pass', 'Fail', 'Error', 'Skip'])),
+  ApexTestQueueItemId: WireId.ApexTestQueueItemId.pipe(Schema.decodeTo(ApexTestQueueItemIdString)),
+  Result: optionalToolingField(FlowTestResultResult),
   FlowTest: Schema.Struct({ DeveloperName: Schema.String }),
   FlowDefinition: Schema.Struct({
     DeveloperName: Schema.String,
@@ -188,19 +190,19 @@ export const FlowTestResultRecordSchema = Schema.Struct({
 }).annotate({ identifier: 'FlowTestResultRecord' });
 
 export const ApexTestResultQueryRecordSchema = Schema.Struct({
-  Id: ApexTestResultIdString,
-  QueueItemId: ApexTestQueueItemIdString,
-  StackTrace: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  Message: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  Id: WireId.ApexTestResultId.pipe(Schema.decodeTo(ApexTestResultIdString)),
+  QueueItemId: WireId.ApexTestQueueItemId.pipe(Schema.decodeTo(ApexTestQueueItemIdString)),
+  StackTrace: Schema.optional(ApexTestResult.fields.StackTrace),
+  Message: Schema.optional(ApexTestResult.fields.Message),
   RunTime: Schema.NullOr(Schema.Int).annotate({ description: 'Test method execution time in milliseconds.' }),
   TestTimestamp: Schema.optional(Schema.String),
-  AsyncApexJobId: optionalToolingField(TestRunIdString),
+  AsyncApexJobId: optionalToolingField(WireId.AsyncApexJobId.pipe(Schema.decodeTo(TestRunIdString))),
   MethodName: optionalToolingField(Schema.String),
-  Outcome: ApexTestOutcomeSchema,
-  ApexLogId: Schema.NullOr(ApexLogIdString),
-  IsTestSetup: Schema.optional(Schema.Boolean),
+  Outcome: ApexTestResult.fields.Outcome,
+  ApexLogId: Schema.NullOr(WireId.ApexLogId.pipe(Schema.decodeTo(ApexLogIdString))),
+  IsTestSetup: ApexTestResult.fields.IsTestSetup,
   ApexClass: Schema.Struct({
-    Id: Schema.optional(ApexClassIdString),
+    Id: Schema.optional(WireId.ApexClassId.pipe(Schema.decodeTo(ApexClassIdString))),
     Name: Schema.String,
     NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
   })

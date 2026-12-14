@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexCodeCoverage as WireApexCodeCoverage } from '@salesforce/effect-schemas/api/apexRest';
+import { ApexClassId, ApexTriggerId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import {
   ApexClassOrTriggerIdSchema,
@@ -14,14 +16,18 @@ import {
 } from '../coverage.js';
 import { ApexClassIdString } from '../salesforceId.js';
 
-const ApexClassOrTriggerSchema = Schema.Struct({ Id: ApexClassOrTriggerIdSchema, Name: Schema.String });
+const ApexClassOrTriggerSchema = Schema.Struct({
+  Id: Schema.Union([ApexClassId, ApexTriggerId]).pipe(Schema.decodeTo(ApexClassOrTriggerIdSchema)),
+  Name: Schema.String
+});
 
 export const ApexCodeCoverageRecordSchema = Schema.Struct({
   ApexClassOrTrigger: ApexClassOrTriggerSchema,
-  ApexTestClassId: ApexClassIdString,
-  TestMethodName: Schema.String,
+  ApexTestClassId: ApexClassId.pipe(Schema.decodeTo(ApexClassIdString)),
+  TestMethodName: WireApexCodeCoverage.fields.TestMethodName,
   NumLinesCovered: CoverageLineCountSchema,
   NumLinesUncovered: CoverageLineCountSchema,
+  // The shared coverage detail accepts arbitrary numbers; line numbers must be positive integers.
   Coverage: Schema.optional(CoverageLinesSchema)
 }).annotate({ identifier: 'ApexCodeCoverageRecord' });
 export type ApexCodeCoverageRecord = typeof ApexCodeCoverageRecordSchema.Type;

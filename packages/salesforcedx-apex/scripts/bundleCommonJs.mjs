@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 
 const require = createRequire(import.meta.url);
+const esmSchemaDependency = /^(?:effect(?:\/|$)|@salesforce\/effect-schemas\/)/;
 await copyFile('src/effect/package.json', 'out/src/effect/package.json');
 
 // Keep the Promise/class entry CommonJS and /effect native ESM, without either
@@ -30,9 +31,9 @@ await Promise.all(
       packages: 'external',
       plugins: [
         {
-          name: 'embed-effect-v4',
+          name: 'embed-effect-v4-schemas',
           setup: bundler => {
-            bundler.onResolve({ filter: /^effect(?:\/|$)/ }, args => ({
+            bundler.onResolve({ filter: esmSchemaDependency }, args => ({
               path: require.resolve(args.path, { paths: [args.resolveDir] })
             }));
           }
@@ -41,9 +42,9 @@ await Promise.all(
     });
     assert(
       Object.values(result.metafile.outputs).every(output =>
-        output.imports.every(imported => !imported.external || !/^effect(?:\/|$)/.test(imported.path))
+        output.imports.every(imported => !imported.external || !esmSchemaDependency.test(imported.path))
       ),
-      `${entry} must not require Effect's ESM entry from the CommonJS bundle`
+      `${entry} must not require Effect's ESM runtime or schemas from the CommonJS bundle`
     );
   })
 );

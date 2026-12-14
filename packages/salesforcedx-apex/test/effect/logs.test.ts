@@ -23,7 +23,7 @@ const firstUserId = Schema.decodeUnknownSync(UserId)('0053t000007OxppAAC');
 const secondUserId = Schema.decodeUnknownSync(UserId)('0053t000007OxppAAD');
 const userIds = [firstUserId, secondUserId];
 const log = (id: string) => ({
-  Id: apexLogId(`07L${id.padStart(15, '0')}`),
+  Id: apexLogId(`07L${id.padStart(12, '0')}AAA`),
   LogLength: 10,
   StartTime: '2026-10-23T12:00:00.000Z',
   Status: 'Success'

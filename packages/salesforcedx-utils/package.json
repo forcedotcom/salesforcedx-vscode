@@ -101,6 +101,6 @@
     }
   },
   "dependencies": {
-    "effect": "^4.1.4"
+    "effect": "^4.2.1"
   }
 }

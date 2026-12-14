@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@opentelemetry/sdk-trace-base": "2.10.0",
+    "@opentelemetry/sdk-trace": "3.1.2",
     "@salesforce/vscode-services-effect-v3": "file:./effect-v3-types.tgz",
     "@salesforce/core": "^9.4.1",
     "@salesforce/apex-node": "file:./apex.tgz",
@@ -14,7 +14,7 @@
     "@salesforce/vscode-i18n": "file:./i18n.tgz",
     "salesforcedx-vscode-services": "file:./services.tgz",
     "@types/node": "24.19.2",
-    "effect": "4.1.4",
+    "effect": "4.2.1",
     "jsdom": "27.0.1",
     "typescript": "6.0.3"
   },

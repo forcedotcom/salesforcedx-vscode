@@ -242,10 +242,11 @@ const ApexTestProgressValueSchema = Schema.Union([
 ]).annotate({ identifier: 'ApexTestProgressValue' });
 
 const PublicApiSchema = Schema.Union([
-  ApexCodeCoverageSchema,
-  ApexCodeCoverageAggregateSchema,
-  ApexCodeCoverageAggregateRecordSchema,
-  ApexCodeCoverageRecordSchema,
+  // The public JSON contract describes the decoded results, not the stricter wire IDs.
+  Schema.toType(ApexCodeCoverageSchema),
+  Schema.toType(ApexCodeCoverageAggregateSchema),
+  Schema.toType(ApexCodeCoverageAggregateRecordSchema),
+  Schema.toType(ApexCodeCoverageRecordSchema),
   ApexDiagnosticSchema,
   ApexExecuteOptionsSchema,
   ApexLogGetOptionsSchema,
