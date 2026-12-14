@@ -164,27 +164,18 @@ apex-test-coverage li {
   transform: rotate(225deg);
 }
 
-.gap-copy-icon {
-  position: relative;
-  width: 14px;
-  height: 14px;
+.copy-icon {
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  mask: url('./slds/copy.svg') center / contain no-repeat;
 }
 
-.gap-copy-icon::before,
-.gap-copy-icon::after {
-  content: '';
-  position: absolute;
-  border: 1px solid currentColor;
-  border-radius: 1px;
-}
-
-.gap-copy-icon::before {
-  inset: 0 3px 3px 0;
-}
-
-.gap-copy-icon::after {
-  inset: 3px 0 0 3px;
-  background: var(--vscode-editorWidget-background);
+@media (forced-colors: active) {
+  .copy-icon {
+    forced-color-adjust: none;
+    color: ButtonText;
+  }
 }
 
 .gap-popover {
@@ -398,7 +389,7 @@ details ul {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 0.35rem 0.25rem;
+  padding: 8px 0.25rem;
   background: var(--vscode-panel-background);
 }
 
@@ -408,17 +399,80 @@ details ul {
   max-width: 100%;
 }
 
-#view-report {
+.report-actions:not([hidden]) {
+  --report-control-radius: var(--vscode-cornerRadius-medium, 0.46rem);
+  --report-action-hover: var(--vscode-welcomePage-tileHoverBackground, var(--vscode-button-secondaryHoverBackground));
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-inline-start: auto;
-  border-radius: 2px;
-  padding: 0.25rem 0.65rem;
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
 }
 
-#view-report:hover {
-  background: var(--vscode-button-hoverBackground);
+.report-copy-status {
+  color: var(--vscode-descriptionForeground);
+}
+
+.report-copy-status:not(:empty) {
+  margin-inline-end: 0.35rem;
+}
+
+.report-copy-status[data-error] {
+  color: var(--vscode-errorForeground);
+}
+
+.report-actions button {
+  min-height: 26px;
+  border-radius: var(--report-control-radius);
+}
+
+.report-actions button:focus-visible {
+  outline-offset: 2px;
   text-decoration: none;
+}
+
+.report-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+#view-report {
+  padding: 4px 10px;
+  border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, currentColor 58%, var(--vscode-panel-background)));
+  color: var(--vscode-foreground);
+  background: var(--vscode-welcomePage-tileBackground, var(--vscode-button-secondaryBackground));
+  white-space: nowrap;
+}
+
+#view-report:is(:hover, :focus-visible):enabled {
+  background: var(--report-action-hover);
+  text-decoration: none;
+}
+
+.report-copy-control {
+  position: relative;
+  display: inline-flex;
+}
+
+.report-copy {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+}
+
+.report-copy:hover:enabled {
+  background: var(--report-action-hover);
+}
+
+.report-copy-control .column-tooltip:not([hidden]) {
+  width: max-content;
+  max-width: 65vw;
+  border-radius: var(--report-control-radius);
+}
+
+.report-copy-control:has(.report-copy:enabled):hover .column-tooltip:not([hidden]),
+.report-copy-control:has(.report-copy:focus-visible) .column-tooltip:not([hidden]) {
+  display: block;
 }
 
 .missing,

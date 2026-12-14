@@ -67,6 +67,9 @@ export type ResultsLabels = {
   readonly recentRuns: string;
   readonly latestRun: string;
   readonly viewReport: string;
+  readonly copyReport: string;
+  readonly reportCopied: string;
+  readonly reportCopyFailed: string;
   readonly outcomes: Record<TestOutcome, string>;
 };
 
@@ -86,6 +89,12 @@ export type ResultsSnapshot = {
 export type ResultsAction =
   | { readonly type: 'ready' }
   | { readonly type: 'selectRun'; readonly orgId: string; readonly runKey: string }
-  | { readonly type: 'viewReport'; readonly renderId: number }
+  | { readonly type: 'viewReport' | 'copyReport'; readonly renderId: number }
   | { readonly type: 'openThresholdSetting'; readonly setting: ThresholdSetting }
   | { readonly type: 'open' | 'copyUncovered'; readonly renderId: number; readonly action: number };
+
+export type ReportCopyResult = {
+  readonly type: 'reportCopyResult';
+  readonly renderId: number;
+  readonly copied: boolean;
+};

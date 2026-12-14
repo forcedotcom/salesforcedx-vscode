@@ -29,7 +29,7 @@ export const uncoveredLines = (entry: CoverageEntry, gaps: CoverageGaps, rowActi
           aria-label=${labels.copyUncovered}
           title=${labels.copyUncovered}
         >
-          <span class="gap-copy-icon" aria-hidden="true"></span>
+          <span class="copy-icon" aria-hidden="true"></span>
         </button>
       </div>
       <ul class="gap-ranges">

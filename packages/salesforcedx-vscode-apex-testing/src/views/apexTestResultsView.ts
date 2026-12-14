@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { CoverageEntry, CoverageGaps, ResultsSnapshot } from './webview/resultsTypes';
+import type { CoverageEntry, CoverageGaps, ReportCopyResult, ResultsSnapshot } from './webview/resultsTypes';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
@@ -38,6 +38,7 @@ const decodeMessage = Schema.decodeUnknownOption(
     Schema.Struct({ type: Schema.Literal('ready') }),
     Schema.Struct({ type: Schema.Literal('selectRun'), orgId: Schema.String, runKey: Schema.String }),
     Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
+    Schema.Struct({ type: Schema.Literal('copyReport'), renderId: Schema.Int }),
     Schema.Struct({ type: Schema.Literal('openThresholdSetting'), setting: Schema.Literals(['coverage', 'runtime']) }),
     Schema.Struct({ type: Schema.Literals(['open', 'copyUncovered']), renderId: Schema.Int, action: Schema.Int })
   ])
@@ -85,6 +86,9 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   recentRuns: nls.localize('apex_test_results_recent_runs'),
   latestRun: nls.localize('apex_test_results_latest_run'),
   viewReport: nls.localize('apex_test_results_view_report'),
+  copyReport: nls.localize('apex_test_results_copy_report'),
+  reportCopied: nls.localize('apex_test_results_report_copied'),
+  reportCopyFailed: nls.localize('apex_test_results_report_copy_failed'),
   outcomes: {
     Pass: nls.localize('apex_test_results_pass'),
     Fail: nls.localize('apex_test_results_fail'),
@@ -194,11 +198,13 @@ const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode
     sources: ResultSource[];
     copyText: ReadonlyMap<number, string>;
     opening: boolean;
+    reportCopyId: number;
   } = {
     id: 0,
     sources: [],
     copyText: new Map(),
-    opening: false
+    opening: false,
+    reportCopyId: 0
   };
   const postResults = Effect.fn('ApexTestResults.render')(
     function* (force: boolean) {
@@ -268,6 +274,22 @@ const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode
     yield* postResults(false);
   });
 
+  const copyReport = Effect.fn('ApexTestResults.copyReport')(function* (uri: URI, renderId: number) {
+    const request = ++display.reportCopyId;
+    const copied = yield* Effect.gen(function* () {
+      const api = yield* (yield* ExtensionProviderService).getServicesApi;
+      const text = yield* api.v2.services.FsService.use(fs => fs.readFile(uri));
+      if (request !== display.reportCopyId) return false;
+      yield* Effect.tryPromise(() => vscode.env.clipboard.writeText(text));
+      return true;
+    }).pipe(Effect.catch(error => Effect.logWarning('Unable to copy Apex test report', error).pipe(Effect.as(false))));
+    if (request === display.reportCopyId) {
+      yield* Effect.promise(() =>
+        webview.postMessage({ type: 'reportCopyResult', renderId, copied } satisfies ReportCopyResult)
+      );
+    }
+  });
+
   const onMessage = webview.onDidReceiveMessage((input: unknown) => {
     const decoded = decodeMessage(input);
     if (Option.isNone(decoded)) return;
@@ -282,9 +304,13 @@ const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode
       runtime.runFork(postResults(false), { signal });
       return;
     }
-    if (message.type === 'viewReport') {
+    if (message.type === 'viewReport' || message.type === 'copyReport') {
       const report = display.run?.report;
       if (message.renderId !== display.id || !report) return;
+      if (message.type === 'copyReport') {
+        runtime.runFork(copyReport(report.uri, message.renderId), { signal });
+        return;
+      }
       runtime.runFork(
         openTestReport(report.uri, report.format).pipe(
           Effect.catch(error =>

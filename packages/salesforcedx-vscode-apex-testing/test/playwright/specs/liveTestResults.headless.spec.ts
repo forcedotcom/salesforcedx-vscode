@@ -125,6 +125,10 @@ test('Test Explorer streams completed methods before final failure diagnostics',
       await expect(pass.getByText('Passed', { exact: true })).toBeVisible();
       await expect(pass.locator('.result-icon')).toHaveCSS('mask-image', /codicons\/pass\.svg/);
       await expect(view.getByRole('button', { name: 'View Report' })).toBeVisible();
+      const copyReport = view.getByRole('button', { name: 'Copy Report' });
+      await expect(copyReport.locator('.copy-icon')).toHaveCSS('mask-image', /slds\/copy\.svg/);
+      await copyReport.press('Enter');
+      await expect(view.getByText('Report copied', { exact: true })).toBeVisible();
       const recentRuns = view.getByRole('combobox', { name: 'Recent Runs' });
       await recentRuns.press('Space');
       await expect(view.getByRole('option', { name: /^Latest Run/ })).toBeVisible();
