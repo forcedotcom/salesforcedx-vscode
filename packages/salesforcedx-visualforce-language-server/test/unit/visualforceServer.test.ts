@@ -12,6 +12,8 @@ import {
   FormattingOptions,
   InitializedNotification,
   InitializeRequest,
+  PublishDiagnosticsNotification,
+  type PublishDiagnosticsParams,
   Range,
   ShutdownRequest,
   StreamMessageReader,
@@ -113,5 +115,35 @@ it.each(['edit', 'reopen'])('discards formatting edits after a concurrent %s', a
       resume.resolve();
     }
     expect(await edits).toEqual([]);
+  });
+});
+
+it('publishes embedded diagnostics for a visualforce document and clears them on close', async () => {
+  const published: PublishDiagnosticsParams[] = [];
+
+  await withServer(async client => {
+    client.onNotification(PublishDiagnosticsNotification.type, params => {
+      published.push(params);
+    });
+    await open(client, '<style>.broken { colr: red; }</style><script>const broken = ;</script>');
+
+    // Validation is debounced on the server; wait for the publishDiagnostics notification.
+    await vi.waitFor(
+      () => {
+        expect(published.at(-1)?.diagnostics.map(diagnostic => diagnostic.message)).toEqual(
+          expect.arrayContaining([expect.stringContaining("Unknown property: 'colr'"), 'Expression expected.'])
+        );
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+
+    await client.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri } });
+
+    await vi.waitFor(
+      () => {
+        expect(published.at(-1)?.diagnostics).toEqual([]);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
   });
 });

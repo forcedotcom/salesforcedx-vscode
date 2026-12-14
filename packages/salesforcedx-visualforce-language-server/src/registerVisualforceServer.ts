@@ -243,7 +243,7 @@ export const registerVisualforceServer = (connection: Connection): void => {
     const validation = await runtime.runPromiseExit(
       Effect.gen(function* () {
         const result: Diagnostic[] = [];
-        if (textDocument.languageId === 'html') {
+        if (textDocument.languageId === 'html' || textDocument.languageId === 'visualforce') {
           const modes = yield* languageModes.getAllModesInDocument(textDocument);
           const settings = yield* Effect.promise(() =>
             Promise.resolve(getDocumentSettings(textDocument, () => modes.some(m => !!m.doValidation)))
