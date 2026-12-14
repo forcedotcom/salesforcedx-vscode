@@ -131,6 +131,44 @@ describe('Effect reporters', () => {
     );
   });
 
+  it.each(['legacy', 'Effect'])('%s emits suite coverage only when requested and available', async reporter => {
+    const { codecoverage: _coverage, ...withoutCoverage } = testResults;
+    const name = 'pkg.Example&"';
+    const result = {
+      ...withoutCoverage,
+      codecoverage: [
+        {
+          apexId: '01p000000000001AAA',
+          name,
+          type: 'ApexClass' as const,
+          percentage: '75%',
+          numLinesCovered: 3,
+          numLinesUncovered: 1,
+          coveredLines: [1, 2, 3],
+          uncoveredLines: [4]
+        }
+      ]
+    };
+    const format = (input: typeof testResults, detailedCoverage: boolean) =>
+      reporter === 'legacy'
+        ? Promise.resolve(formatJUnit(input, detailedCoverage))
+        : Effect.runPromise(formatJUnitReport(input, { detailedCoverage }));
+    await expect(parseStringPromise(await format(result, true))).resolves.toMatchObject({
+      testsuites: {
+        testsuite: [
+          {
+            properties: [
+              { property: expect.arrayContaining([{ $: { name: `coverage.${name}`, value: '75% (3/4 lines)' } }]) }
+            ]
+          }
+        ]
+      }
+    });
+    const summaryOnly = await format(withoutCoverage, false);
+    expect(await format(result, false)).toBe(summaryOnly);
+    expect(await format(withoutCoverage, true)).toBe(summaryOnly);
+  });
+
   it.each(['markdown', 'text'] as const)('preserves %s output, thresholds, coverage, and sorting', async format => {
     for (const sortOrder of ['runtime', 'coverage', 'severity'] as const) {
       const options: MarkdownTextReporterOptions = {

@@ -14,7 +14,8 @@ export class JUnitFormatTransformer extends Readable {
 
   constructor(
     private readonly testResult: TestResult,
-    options?: ReadableOptions
+    options?: ReadableOptions,
+    private readonly detailedCoverage = false
   ) {
     super(options);
     this.logger = Logger.childFromRoot('JUnitFormatTransformer');
@@ -28,11 +29,14 @@ export class JUnitFormatTransformer extends Readable {
   }
 
   public format(): string {
-    return formatJUnit(this.testResult);
+    return formatJUnit(this.testResult, this.detailedCoverage);
   }
 
   buildProperties(): string {
-    return formatJUnitProperties(this.testResult.summary);
+    return formatJUnitProperties(
+      this.testResult.summary,
+      this.detailedCoverage ? this.testResult.codecoverage : undefined
+    );
   }
 
   buildTestCases(): string {
