@@ -11,13 +11,14 @@ import { formatJUnit, formatJUnitProperties, formatJUnitTestCases } from './juni
 
 export class JUnitFormatTransformer extends Readable {
   private readonly logger: Logger;
+  private readonly detailedCoverage: boolean;
 
   constructor(
     private readonly testResult: TestResult,
-    options?: ReadableOptions,
-    private readonly detailedCoverage = false
+    options?: ReadableOptions & { detailedCoverage?: boolean }
   ) {
     super(options);
+    this.detailedCoverage = options?.detailedCoverage ?? false;
     this.logger = Logger.childFromRoot('JUnitFormatTransformer');
   }
 
