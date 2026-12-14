@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ResultsSnapshot } from './webview/resultsTypes';
+import type { CoverageEntry, CoverageGaps, ResultsSnapshot } from './webview/resultsTypes';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
@@ -25,7 +25,7 @@ import { nls } from '../messages';
 import { getApexTestingRuntime } from '../services/extensionProvider';
 import { openTestReport } from '../utils/testReportGenerator';
 import { ApexTestExecutionService } from './apexTestExecutionService';
-import { buildResultRows, type ResultSource } from './apexTestResultsModel';
+import { buildResultRows, coverageKey, type ResultSource } from './apexTestResultsModel';
 import { openApexTestResultSource } from './apexTestResultSource';
 import { type ApexTestRun, readRecentTestRuns, testRunKey, testRunTimestamp } from './apexTestRunHistory';
 
@@ -39,7 +39,7 @@ const decodeMessage = Schema.decodeUnknownOption(
     Schema.Struct({ type: Schema.Literal('selectRun'), orgId: Schema.String, runKey: Schema.String }),
     Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
     Schema.Struct({ type: Schema.Literal('openThresholdSetting'), setting: Schema.Literals(['coverage', 'runtime']) }),
-    Schema.Struct({ type: Schema.Literal('open'), renderId: Schema.Int, action: Schema.Int })
+    Schema.Struct({ type: Schema.Literals(['open', 'copyUncovered']), renderId: Schema.Int, action: Schema.Int })
   ])
 );
 
@@ -78,6 +78,8 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   warningCoverage: nls.localize('apex_test_results_coverage_warning_legend', coverageThreshold),
   goodCoverage: nls.localize('apex_test_results_coverage_good_legend', coverageThreshold),
   coverageExplanation: nls.localize('apex_test_results_coverage_explanation'),
+  uncoveredLines: nls.localize('apex_test_results_uncovered_lines'),
+  copyUncovered: nls.localize('apex_test_results_copy_uncovered'),
   showFewer: nls.localize('apex_test_results_show_fewer_coverage'),
   opening: nls.localize('apex_test_results_opening'),
   recentRuns: nls.localize('apex_test_results_recent_runs'),
@@ -102,6 +104,56 @@ const describeRun = (run: ApexTestRun) => {
       ? nls.localize('apex_test_results_run_outcome_with_skips', passing, failing, skipped)
       : nls.localize('apex_test_results_run_outcome', passing, failing)
   };
+};
+
+const buildTable = (run: ApexTestRun | undefined, coverageThreshold: number, performanceThresholdMs: number) => {
+  const sources: ResultSource[] = [];
+  const copyText = new Map<number, string>();
+  const coverageGaps: Record<number, CoverageGaps> = {};
+  const coverageEntries = new Map<string, CoverageEntry>();
+  const addAction = (source: ResultSource) => sources.push(source) - 1;
+  const rows = run
+    ? buildResultRows(run.result, coverageThreshold, performanceThresholdMs).map(row => {
+        const coverage = row.coverage.map(({ name, percentage, low, uncovered, source }): CoverageEntry => {
+          const key = coverageKey(source.id);
+          const existing = coverageEntries.get(key);
+          if (existing) return existing;
+
+          const action = addAction(source);
+          const entry = { name, percentage, low, action };
+          coverageEntries.set(key, entry);
+          if (uncovered?.count && percentage !== 100) {
+            const ranges = uncovered.ranges.map(({ start, end }) => ({
+              label: start === end ? String(start) : `${start}–${end}`,
+              action: addAction({ ...source, position: { line: start - 1, column: 0 } })
+            }));
+            coverageGaps[action] = {
+              count: uncovered.count,
+              label: nls.localize('apex_test_results_show_uncovered', uncovered.count, name),
+              ranges
+            };
+            copyText.set(action, `${name}: ${ranges.map(range => range.label).join(', ')}`);
+          }
+          return entry;
+        });
+        return {
+          name: row.name,
+          outcome: row.outcome,
+          runtime: row.runtime,
+          isSlow: row.isSlow,
+          message: row.message,
+          action: addAction(row.source),
+          failure: row.failure ? addAction(row.failure) : undefined,
+          coverage: coverage.slice(0, visibleCoverageCount),
+          moreCoverage: coverage.slice(visibleCoverageCount),
+          moreCoverageLabel: nls.localize(
+            'apex_test_results_show_more_coverage',
+            coverage.length - visibleCoverageCount
+          )
+        };
+      })
+    : [];
+  return { sources, copyText, coverageGaps, rows };
 };
 
 const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode.WebviewView) => {
@@ -140,10 +192,12 @@ const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode
     coverageThreshold?: number;
     performanceThresholdMs?: number;
     sources: ResultSource[];
+    copyText: ReadonlyMap<number, string>;
     opening: boolean;
   } = {
     id: 0,
     sources: [],
+    copyText: new Map(),
     opening: false
   };
   const postResults = Effect.fn('ApexTestResults.render')(
@@ -167,42 +221,16 @@ const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode
         display.run !== shown ||
         display.coverageThreshold !== coverageThreshold ||
         display.performanceThresholdMs !== performanceThresholdMs;
-      const sources: ResultSource[] = [];
-      const addAction = (source: ResultSource) => sources.push(source) - 1;
-      const rows =
-        updateTable && shown
-          ? buildResultRows(shown.result, coverageThreshold, performanceThresholdMs).map(row => {
-              const coverage = row.coverage.map(entry => ({
-                name: entry.name,
-                percentage: entry.percentage,
-                low: entry.low,
-                action: addAction(entry.source)
-              }));
-              return {
-                name: row.name,
-                outcome: row.outcome,
-                runtime: row.runtime,
-                isSlow: row.isSlow,
-                message: row.message,
-                action: addAction(row.source),
-                failure: row.failure ? addAction(row.failure) : undefined,
-                coverage: coverage.slice(0, visibleCoverageCount),
-                moreCoverage: coverage.slice(visibleCoverageCount),
-                moreCoverageLabel: nls.localize(
-                  'apex_test_results_show_more_coverage',
-                  coverage.length - visibleCoverageCount
-                )
-              };
-            })
-          : [];
-      if (updateTable) {
+      const table = updateTable ? buildTable(shown, coverageThreshold, performanceThresholdMs) : undefined;
+      if (table) {
         Object.assign(display, {
           id: display.id + 1,
           orgId: shown?.result.summary.orgId,
           run: shown,
           coverageThreshold,
           performanceThresholdMs,
-          sources
+          sources: table.sources,
+          copyText: table.copyText
         });
       }
       yield* Effect.promise(() =>
@@ -210,7 +238,8 @@ const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode
           type: 'results',
           renderId: display.id,
           orgId: activeOrgId,
-          rows: updateTable ? rows : undefined,
+          rows: table?.rows,
+          coverageGaps: table?.coverageGaps,
           runs: runs.map(describeRun),
           selectedRun: selected && describeRun(selected),
           hasReport: Boolean(shown?.report),
@@ -277,6 +306,28 @@ const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode
         Effect.tryPromise(() =>
           vscode.commands.executeCommand('workbench.action.openSettings', `@id:${APEX_TESTING_SECTION}.${key}`)
         ).pipe(Effect.catch(error => Effect.logWarning('Unable to open Apex Testing settings', error))),
+        { signal }
+      );
+      return;
+    }
+    if (message.type === 'copyUncovered') {
+      const content = display.copyText.get(message.action);
+      if (message.renderId !== display.id || content === undefined) return;
+      runtime.runFork(
+        Effect.tryPromise(() => vscode.env.clipboard.writeText(content)).pipe(
+          Effect.tap(() =>
+            Effect.sync(() =>
+              vscode.window.setStatusBarMessage(nls.localize('apex_test_results_uncovered_copied'), 2000)
+            )
+          ),
+          Effect.catch(error =>
+            Effect.logWarning('Unable to copy uncovered Apex lines', error).pipe(
+              Effect.andThen(
+                Effect.sync(() => void vscode.window.showErrorMessage(nls.localize('apex_test_results_copy_failed')))
+              )
+            )
+          )
+        ),
         { signal }
       );
       return;

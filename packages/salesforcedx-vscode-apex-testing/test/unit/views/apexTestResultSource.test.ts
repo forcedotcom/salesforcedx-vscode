@@ -69,11 +69,11 @@ describe('Apex test result source navigation', () => {
     expect(showTextDocument).toHaveBeenCalledWith(file, expect.objectContaining({ preview: false }));
   });
 
-  it('retrieves missing source by coverage ID and opens the workspace copy', async () => {
+  it('retrieves missing source by coverage ID and opens the first uncovered line in the workspace copy', async () => {
     query.mockReturnValue(Effect.succeed({ records: Stream.make({ Name: 'BrokerRouter', NamespacePrefix: 'demo' }) }));
     resolveComponents.mockReturnValueOnce(Effect.succeed([{ workspacePresenceAvailable: true }]));
 
-    await open({ kind: 'coverage', type: 'ApexClass', id: '01p000000000002' });
+    await open({ kind: 'coverage', type: 'ApexClass', id: '01p000000000002', position: { line: 8, column: 0 } });
 
     expect(query).toHaveBeenCalledWith(
       expect.objectContaining({ soql: expect.stringContaining("WHERE Id = '01p000000000002'"), tooling: true, orgId }),
@@ -83,7 +83,10 @@ describe('Apex test result source navigation', () => {
       [{ type: 'ApexClass', fullName: 'demo__BrokerRouter' }],
       expect.objectContaining({ expectedOrgId: orgId })
     );
-    expect(showTextDocument).toHaveBeenCalledWith(file, expect.anything());
+    expect(showTextDocument).toHaveBeenCalledWith(
+      file,
+      expect.objectContaining({ selection: expect.objectContaining({ start: { line: 8, character: 0 } }) })
+    );
   });
 
   it('selects the failure line in the resolved source', async () => {

@@ -17,6 +17,12 @@ export type CoverageEntry = {
   readonly action: number;
 };
 
+export type CoverageGaps = {
+  readonly count: number;
+  readonly label: string;
+  readonly ranges: readonly { readonly label: string; readonly action: number }[];
+};
+
 export type ResultRow = {
   readonly name: string;
   readonly outcome: TestOutcome;
@@ -54,6 +60,8 @@ export type ResultsLabels = {
   readonly warningCoverage: string;
   readonly goodCoverage: string;
   readonly coverageExplanation: string;
+  readonly uncoveredLines: string;
+  readonly copyUncovered: string;
   readonly showFewer: string;
   readonly opening: string;
   readonly recentRuns: string;
@@ -67,6 +75,7 @@ export type ResultsSnapshot = {
   readonly renderId: number;
   readonly orgId?: string;
   readonly rows?: readonly ResultRow[];
+  readonly coverageGaps?: Readonly<Record<number, CoverageGaps>>;
   readonly runs: readonly RunSummary[];
   readonly selectedRun?: RunSummary;
   readonly hasReport: boolean;
@@ -79,4 +88,4 @@ export type ResultsAction =
   | { readonly type: 'selectRun'; readonly orgId: string; readonly runKey: string }
   | { readonly type: 'viewReport'; readonly renderId: number }
   | { readonly type: 'openThresholdSetting'; readonly setting: ThresholdSetting }
-  | { readonly type: 'open'; readonly renderId: number; readonly action: number };
+  | { readonly type: 'open' | 'copyUncovered'; readonly renderId: number; readonly action: number };

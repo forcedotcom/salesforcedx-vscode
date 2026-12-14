@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ResultRow, ResultsAction, ResultsSnapshot, ThresholdSetting } from './resultsTypes.js';
+import type { CoverageGaps, ResultRow, ResultsAction, ResultsSnapshot, ThresholdSetting } from './resultsTypes.js';
 import { html, LitElement, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { recentRuns } from './recentRuns.js';
@@ -25,9 +25,12 @@ export class ApexTestResultsElement extends LitElement {
   private accessor selecting = false;
 
   private rows: readonly ResultRow[] = [];
+  private gaps: Readonly<Record<number, CoverageGaps>> = {};
 
   public showResults(snapshot: ResultsSnapshot): void {
+    if (snapshot.renderId !== this.snapshot?.renderId) this.querySelector<HTMLElement>(':popover-open')?.hidePopover();
     this.rows = snapshot.rows ?? this.rows;
+    this.gaps = snapshot.coverageGaps ?? this.gaps;
     this.snapshot = snapshot;
     this.opening = snapshot.opening;
     this.selecting = false;
@@ -57,7 +60,9 @@ export class ApexTestResultsElement extends LitElement {
           ${strings.viewReport}
         </button>
       </div>
-      <main @click=${this.openSource}>${resultsTable(this.rows, strings, this.openThresholdSetting)}</main>
+      <main @click=${this.onTableAction}>
+        ${resultsTable(this.rows, this.gaps, strings, this.openThresholdSetting)}
+      </main>
       <p id="status" role="status">${this.opening ? strings.opening : nothing}</p>
     `;
   }
@@ -77,11 +82,21 @@ export class ApexTestResultsElement extends LitElement {
     this.send?.({ type: 'openThresholdSetting', setting });
   };
 
-  private readonly openSource = (event: MouseEvent): void => {
+  private readonly onTableAction = (event: MouseEvent): void => {
     const button =
-      event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-action]') : null;
-    if (!button || !this.snapshot || this.opening || this.selecting) return;
+      event.target instanceof Element
+        ? event.target.closest<HTMLButtonElement>('button[data-action], button[data-copy-uncovered]')
+        : null;
+    if (!button || !this.snapshot || this.selecting) return;
+    const { renderId } = this.snapshot;
+    const { action, copyUncovered } = button.dataset;
+    if (copyUncovered !== undefined) {
+      this.send?.({ type: 'copyUncovered', renderId, action: Number(copyUncovered) });
+      return;
+    }
+    if (this.opening) return;
+    button.closest<HTMLElement>('[popover]')?.hidePopover();
     this.opening = true;
-    this.send?.({ type: 'open', renderId: this.snapshot.renderId, action: Number(button.dataset.action) });
+    this.send?.({ type: 'open', renderId, action: Number(action) });
   };
 }

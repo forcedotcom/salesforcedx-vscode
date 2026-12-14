@@ -112,6 +112,143 @@ button:focus-visible {
   text-decoration-color: currentColor;
 }
 
+.coverage-data {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+}
+
+apex-test-coverage li {
+  align-items: center;
+}
+
+.gap-toggle,
+.gap-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  min-width: 24px;
+  min-height: 24px;
+  padding-inline: 0.25em;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .gap-toggle:hover,
+  .gap-copy:hover {
+    border-color: var(--vscode-descriptionForeground);
+    background: var(--vscode-toolbar-hoverBackground);
+  }
+}
+
+.gap-toggle:has(+ .gap-popover:popover-open) {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.gap-caret {
+  width: 0.35em;
+  height: 0.35em;
+  margin-block-start: -0.17em;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+
+.gap-toggle:has(+ .gap-popover:popover-open) .gap-caret {
+  margin-block-start: 0.17em;
+  transform: rotate(225deg);
+}
+
+.gap-copy-icon {
+  position: relative;
+  width: 14px;
+  height: 14px;
+}
+
+.gap-copy-icon::before,
+.gap-copy-icon::after {
+  content: '';
+  position: absolute;
+  border: 1px solid currentColor;
+  border-radius: 1px;
+}
+
+.gap-copy-icon::before {
+  inset: 0 3px 3px 0;
+}
+
+.gap-copy-icon::after {
+  inset: 3px 0 0 3px;
+  background: var(--vscode-editorWidget-background);
+}
+
+.gap-popover {
+  inset: 10% 0 auto;
+  margin: 0 auto;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(12rem, 90vw);
+  max-width: min(22rem, 90vw);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-descriptionForeground));
+  border-radius: 5px;
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+  box-shadow: 0 2px 6px var(--vscode-widget-shadow);
+}
+
+@supports (position-area: block-end) {
+  .gap-popover {
+    inset: auto;
+    margin: 0.25rem 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+.gap-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.gap-component {
+  color: var(--vscode-descriptionForeground);
+  margin-block-start: 0.15rem;
+}
+
+.gap-popover .gap-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 0.15rem 0.65rem;
+  max-block-size: min(11rem, 36vh);
+  overflow: auto;
+  margin-block-start: 0.4rem;
+}
+
+.gap-ranges li {
+  margin: 0;
+}
+
+.gap-ranges button {
+  min-height: 24px;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  white-space: nowrap;
+}
+
 .result {
   display: inline-flex;
   align-items: center;

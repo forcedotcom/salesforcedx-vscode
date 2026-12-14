@@ -5,10 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { CoverageEntry, ResultRow, ResultsLabels } from './resultsTypes.js';
+import type { CoverageEntry, CoverageGaps, ResultRow, ResultsLabels } from './resultsTypes.js';
 import { html, LitElement, nothing } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { uncoveredLines } from './coverageGaps.js';
 
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
 
@@ -21,7 +22,12 @@ const coveragePercentage = ({ percentage, low }: CoverageEntry, labels: ResultsL
         ></span
       >`;
 
-const coverageList = (entries: readonly CoverageEntry[], testName: string, labels: ResultsLabels) => html`
+const coverageList = (
+  entries: readonly CoverageEntry[],
+  row: ResultRow,
+  gaps: Readonly<Record<number, CoverageGaps>>,
+  labels: ResultsLabels
+) => html`
   <ul>
     ${repeat(
       entries,
@@ -32,11 +38,14 @@ const coverageList = (entries: readonly CoverageEntry[], testName: string, label
             type="button"
             class="coverage-source"
             data-action=${entry.action}
-            aria-label=${`${entry.name} · ${testName}`}
+            aria-label=${`${entry.name} · ${row.name}`}
           >
             ${entry.name}
           </button>
-          ${coveragePercentage(entry, labels)}
+          <div class="coverage-data">
+            ${coveragePercentage(entry, labels)}
+            ${gaps[entry.action] ? uncoveredLines(entry, gaps[entry.action], row.action, labels) : nothing}
+          </div>
         </li>
       `
     )}
@@ -50,6 +59,9 @@ class ApexTestCoverageElement extends LitElement {
   @property({ attribute: false })
   public accessor labels!: ResultsLabels;
 
+  @property({ attribute: false })
+  public accessor gaps!: Readonly<Record<number, CoverageGaps>>;
+
   @state()
   private accessor expanded = false;
 
@@ -58,14 +70,14 @@ class ApexTestCoverageElement extends LitElement {
   }
 
   protected override render() {
-    const { name, coverage, moreCoverage, moreCoverageLabel } = this.row;
+    const { coverage, moreCoverage, moreCoverageLabel } = this.row;
     return html`
-      ${coverageList(coverage, name, this.labels)}
+      ${coverageList(coverage, this.row, this.gaps, this.labels)}
       ${moreCoverage.length > 0
         ? html`
             <details ?open=${this.expanded} @toggle=${this.onToggle}>
               <summary>${this.expanded ? this.labels.showFewer : moreCoverageLabel}</summary>
-              ${this.expanded ? coverageList(moreCoverage, name, this.labels) : nothing}
+              ${this.expanded ? coverageList(moreCoverage, this.row, this.gaps, this.labels) : nothing}
             </details>
           `
         : nothing}

@@ -104,7 +104,7 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
     return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_missing') });
   }
   yield* assertActiveOrg;
-  const position = source.kind === 'failure' ? source.position : undefined;
+  const position = source.kind === 'test' ? undefined : source.position;
   return yield* api.v2.services.FsService.use(service =>
     service.showTextDocument(uri, {
       preview: false,

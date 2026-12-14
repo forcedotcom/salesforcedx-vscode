@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ResultRow, ResultsLabels, ThresholdSetting } from './resultsTypes.js';
+import type { CoverageGaps, ResultRow, ResultsLabels, ThresholdSetting } from './resultsTypes.js';
 import { html } from 'lit';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -31,12 +31,12 @@ const testOutcome = (row: ResultRow, label: string) => {
       `;
 };
 
-const testRow = (row: ResultRow, labels: ResultsLabels) => html`
+const testRow = (row: ResultRow, gaps: Readonly<Record<number, CoverageGaps>>, labels: ResultsLabels) => html`
   <tr>
     <th scope="row"><button type="button" class="test-source" data-action=${row.action}>${row.name}</button></th>
     <td>${testOutcome(row, labels.outcomes[row.outcome])}</td>
     ${row.coverage.length > 0
-      ? html`<td><apex-test-coverage .row=${row} .labels=${labels}></apex-test-coverage></td>`
+      ? html`<td><apex-test-coverage .row=${row} .gaps=${gaps} .labels=${labels}></apex-test-coverage></td>`
       : html`<td class="missing">${labels.unavailable}</td>`}
     <td class="runtime" ?data-slow=${row.isSlow}>${row.runtime}</td>
   </tr>
@@ -44,6 +44,7 @@ const testRow = (row: ResultRow, labels: ResultsLabels) => html`
 
 export const resultsTable = (
   rows: readonly ResultRow[],
+  gaps: Readonly<Record<number, CoverageGaps>>,
   labels: ResultsLabels,
   openThresholdSetting: (setting: ThresholdSetting) => void
 ) =>
@@ -83,7 +84,7 @@ export const resultsTable = (
             ${repeat(
               rows,
               row => `${row.action}:${row.name}`,
-              row => testRow(row, labels)
+              row => testRow(row, gaps, labels)
             )}
           </tbody>
         </table>

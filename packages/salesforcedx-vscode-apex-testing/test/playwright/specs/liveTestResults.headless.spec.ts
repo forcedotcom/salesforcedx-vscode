@@ -132,7 +132,7 @@ test('Test Explorer streams completed methods before final failure diagnostics',
       await expect(view.getByRole('button', { name: 'Edit coverage threshold setting' })).toBeVisible();
       await expect(view.getByRole('button', { name: 'Edit runtime threshold setting' })).toBeVisible();
       await expect(view.getByRole('tooltip')).toBeHidden();
-      const coverageHelp = view.getByRole('button', { name: 'About per-test coverage' });
+      const coverageHelp = view.getByRole('button', { name: 'About class coverage' });
       await coverageHelp.focus();
       await expect(view.getByRole('tooltip')).toContainText('Green at 75% or higher');
       await coverageHelp.press('Escape');

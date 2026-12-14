@@ -10,6 +10,12 @@ import type { TestResult } from '@salesforce/vscode-services/v2';
 
 type ApexSourceType = 'ApexClass' | 'ApexTrigger';
 type SourcePosition = { readonly line: number; readonly column: number };
+type CoverageSource = {
+  readonly kind: 'coverage';
+  readonly type: ApexSourceType;
+  readonly id: string;
+  readonly position?: SourcePosition;
+};
 type ApexSourceReference = {
   readonly type: ApexSourceType;
   readonly fullName: string;
@@ -17,7 +23,7 @@ type ApexSourceReference = {
 
 export type ResultSource =
   | { readonly kind: 'test'; readonly reference: ApexSourceReference }
-  | { readonly kind: 'coverage'; readonly type: ApexSourceType; readonly id: string }
+  | CoverageSource
   | {
       readonly kind: 'failure';
       readonly references: readonly ApexSourceReference[];
@@ -51,8 +57,52 @@ const failureSource = (testClassName: string, stackTrace: string, message?: stri
   };
 };
 
-export const buildResultRows = (result: TestResult, coverageThreshold: number, performanceThresholdMs: number) =>
-  result.tests
+type LineRange = { start: number; end: number };
+
+const summarizeUncoveredLines = (lines: readonly number[]) => {
+  const sorted = Array.from(new Set(lines)).toSorted((a, b) => a - b);
+  const ranges = sorted.reduce<LineRange[]>((grouped, line) => {
+    const previous = grouped.at(-1);
+    if (previous && line === previous.end + 1) {
+      previous.end = line;
+    } else {
+      grouped.push({ start: line, end: line });
+    }
+    return grouped;
+  }, []);
+  return { count: sorted.length, ranges };
+};
+
+export const coverageKey = (id: string) => id.slice(0, 15);
+
+type AggregateCoverage = NonNullable<TestResult['codecoverage']>[number];
+
+const classPercentage = ({ percentage, numLinesCovered, numLinesUncovered }: AggregateCoverage) => {
+  const reported = Number.parseFloat(percentage);
+  if (!Number.isFinite(reported)) return undefined;
+  // The saved report rounds to whole percentages, so a large class with gaps can report 100%.
+  return reported === 100 && numLinesUncovered > 0
+    ? Math.min(99.99, (100 * numLinesCovered) / (numLinesCovered + numLinesUncovered))
+    : reported;
+};
+
+export const buildResultRows = (result: TestResult, coverageThreshold: number, performanceThresholdMs: number) => {
+  const coverageById = new Map(
+    result.codecoverage?.map(entry => {
+      const percentage = classPercentage(entry);
+      return [
+        coverageKey(entry.apexId),
+        {
+          percentage,
+          low: percentage !== undefined && percentage < coverageThreshold,
+          uncovered: summarizeUncoveredLines(entry.uncoveredLines),
+          type: entry.type
+        }
+      ] as const;
+    })
+  );
+
+  return result.tests
     .filter(test => test.category !== 'Flow')
     .map(test => {
       const { name, namespacePrefix } = test.apexClass;
@@ -69,17 +119,18 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         failure:
           failed && test.stackTrace ? failureSource(fullName, test.stackTrace, test.message ?? undefined) : undefined,
         coverage: (test.perClassCoverage ?? []).map(coverage => {
-          const percentage = Number.parseFloat(coverage.percentage);
           const id = coverage.apexClassOrTriggerId;
-          const coverageSource: ResultSource = {
+          const aggregate = coverageById.get(coverageKey(id));
+          const coverageSource: CoverageSource = {
             kind: 'coverage',
             id,
-            type: id.startsWith('01p') ? 'ApexClass' : 'ApexTrigger'
+            type: aggregate?.type ?? (id.startsWith('01p') ? 'ApexClass' : 'ApexTrigger')
           };
           return {
             name: coverage.apexClassOrTriggerName,
-            percentage: Number.isFinite(percentage) ? percentage : undefined,
-            low: Number.isFinite(percentage) && percentage < coverageThreshold,
+            percentage: aggregate?.percentage,
+            low: aggregate?.low ?? false,
+            uncovered: aggregate?.uncovered,
             source: coverageSource
           };
         })
@@ -90,3 +141,4 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         Number(right.outcome === 'Fail' || right.outcome === 'CompileFail') -
         Number(left.outcome === 'Fail' || left.outcome === 'CompileFail')
     );
+};
