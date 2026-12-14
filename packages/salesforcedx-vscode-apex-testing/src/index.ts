@@ -103,9 +103,20 @@ const registerCommands = (): { commands: vscode.Disposable; statusBarToggle: Sta
   );
 
   // Customer-facing commands
+  // The Apex LS emits these stable delegate IDs. The code-lens producer normally rewrites
+  // them to the Effect command IDs, but retain the delegates for startup orders where an
+  // already-open Apex document receives lenses before that registration completes.
+  const apexTestClassRunDelegateCmd = vscode.commands.registerCommand(
+    'sf.apex.test.class.run.delegate',
+    async (testClass: string) => vscode.commands.executeCommand('sf.apex.test.class.run', testClass)
+  );
   const apexDebugClassRunDelegateCmd = vscode.commands.registerCommand(
     'sf.apex.debug.class.run.delegate',
     apexDebugClassRunCodeActionDelegate
+  );
+  const apexTestMethodRunDelegateCmd = vscode.commands.registerCommand(
+    'sf.apex.test.method.run.delegate',
+    async (testMethod: string) => vscode.commands.executeCommand('sf.apex.test.method.run', testMethod)
   );
   const apexDebugMethodRunDelegateCmd = vscode.commands.registerCommand(
     'sf.apex.debug.method.run.delegate',
@@ -151,7 +162,9 @@ const registerCommands = (): { commands: vscode.Disposable; statusBarToggle: Sta
   const commands = vscode.Disposable.from(
     apexToggleColorizerCmd,
     statusBarToggle,
+    apexTestClassRunDelegateCmd,
     apexDebugClassRunDelegateCmd,
+    apexTestMethodRunDelegateCmd,
     apexDebugMethodRunDelegateCmd,
     retrieveOrgOnlyClassCmd,
     openOrgOnlyTestCmd,

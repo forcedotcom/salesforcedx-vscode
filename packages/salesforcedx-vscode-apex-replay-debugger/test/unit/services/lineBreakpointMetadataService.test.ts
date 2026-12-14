@@ -16,11 +16,19 @@ const setPlatform = (platform: NodeJS.Platform) => Object.defineProperty(process
 describe('LineBreakpointMetadataService', () => {
   const originalPlatform = process.platform;
   const getLineBreakpointInfo = vi.fn();
+  const callOrder: string[] = [];
 
   beforeEach(() => {
-    (vscode.workspace.openTextDocument as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    callOrder.length = 0;
+    (vscode.workspace.openTextDocument as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      callOrder.push('openTextDocument');
+      return undefined;
+    });
     (vscode.extensions.getExtension as ReturnType<typeof vi.fn>).mockReturnValue({
-      activate: vi.fn().mockResolvedValue({ client: { getLineBreakpointInfo } })
+      activate: vi.fn().mockImplementation(async () => {
+        callOrder.push('activateLanguageServer');
+        return { client: { getLineBreakpointInfo } };
+      })
     });
   });
 
@@ -35,6 +43,7 @@ describe('LineBreakpointMetadataService', () => {
       await runtime.runPromise(Effect.flatMap(LineBreakpointMetadataService, service => service.ensure([uri])));
 
       expect(getLineBreakpointInfo).toHaveBeenCalledWith(uri.toString().replace('%3A', ':'));
+      expect(callOrder).toEqual(['activateLanguageServer', 'openTextDocument']);
     } finally {
       await runtime.dispose();
     }

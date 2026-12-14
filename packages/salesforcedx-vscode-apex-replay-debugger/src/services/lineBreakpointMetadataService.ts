@@ -38,8 +38,10 @@ const ApexLanguageServerApiSchema = Schema.Struct({
   )
 });
 const getLineBreakpointInfo = Effect.fn('ApexReplayDebugger.getLineBreakpointInfo')(function* (uri: URI) {
-  yield* Effect.promise(() => workspace.openTextDocument(uri));
   const api = yield* getApexLanguageServerExports(ApexLanguageServerApiSchema);
+  // Activate the language server before opening the document. If the document is opened first,
+  // the server's client misses its didOpen notification and never creates the state queried below.
+  yield* Effect.promise(() => workspace.openTextDocument(uri));
   return yield* Effect.tryPromise({
     // The debug adapter maps breakpoint locations using the protocol-normalized URI. Use
     // the same spelling for the LS request so Windows drive-letter encoding cannot make a
