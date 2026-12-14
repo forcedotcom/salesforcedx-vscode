@@ -65,8 +65,6 @@ export default [
       '**/.wireit/**',
       '.opencode/**',
       'packages/salesforcedx-vscode-lightning/src/resources/**',
-      // Vendored Tern sources are generated locally and intentionally untracked.
-      'packages/salesforcedx-vscode-lightning/tern/**',
       'packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/**',
       'test-assets/**',
       'packages/salesforcedx-vscode-soql/test/ui-test/resources/.mocharc-debug.ts',
