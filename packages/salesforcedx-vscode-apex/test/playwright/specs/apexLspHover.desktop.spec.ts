@@ -29,8 +29,6 @@ test('Apex LSP: hover shows method signature for SayHello', async ({ page }, tes
   const networkErrors = setupNetworkMonitoring(page);
 
   await test.step('open ExampleClass.cls and wait for Apex LSP ready', async () => {
-    // openApexFileFromExplorerTree retries the whole open — load-bearing in the container, where
-    // the Explorer tree hydrates progressively over a browser round-trip; harmless on desktop.
     await openApexFileFromExplorerTree(page, 'ExampleClass.cls', CLASSES_DIR);
     // UI-only readiness (the "Indexing complete" language-status button) — sufficient here; the
     // disk-based StandardApexLibrary check only matters for apexLspRestart's clean-DB verification.

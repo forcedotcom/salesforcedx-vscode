@@ -19,17 +19,7 @@ export const waitForApexLspReady = async (page: Page): Promise<void> => {
   await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
 };
 
-/**
- * Open an Apex source file from the Explorer tree, retrying the entire focus + expand + open pass.
- *
- * In the Code Builder container the Explorer tree hydrates progressively (browser round-trip to the
- * server-side file-system provider), so a compact parent folder such as `classes` may not yet be
- * rendered when `openFileFromExplorerTree` runs its one-shot expansion pass. That helper silently
- * skips expanding folders it can't see, so the leaf file never renders and its `treeitem` locator
- * times out (the observed `locator.waitFor: Timeout 15000ms` at the file-open step). Wrapping the
- * whole open in `toPass` re-runs the expansion pass once the tree has hydrated, which reliably
- * surfaces and opens the file.
- */
+/** Open an Apex file from the Explorer with a longer retry budget for container LSP tests. */
 export const openApexFileFromExplorerTree = async (
   page: Page,
   fileName: string,

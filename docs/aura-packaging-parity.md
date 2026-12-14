@@ -4,7 +4,7 @@
 
 - #8581 already converted `scripts/vsce-bundled-extension.ts` to `scripts/vsceBundledExtension.mts`: Node built-in imports, `readFileSync`/`JSON.parse` instead of `require`, erasable types. Both Aura packaging commands already invoke `node`.
 - #8589 completed WI 1 (W-24774419). The root runner declarations were already removed.
-- This change adds the native entry point and unbundled packaging assets to both Wireit input lists. `vscode:bundle` supplies `dist` and `tern`. Packaging remains uncached because stable and prerelease overwrite the same VSIX filename.
+- This change adds the native entry point and unbundled packaging assets to both Wireit input lists. `vscode:bundle` supplies `dist`. Packaging remains uncached because stable and prerelease overwrite the same VSIX filename.
 - Regenerate the lockfile without a runner-specific override. Repository Jest configs are JavaScript; Jest's optional runner peer remains uninstalled. The lock removes the runner and 12 otherwise-unused packages; no package versions change.
 - No tracked executable/configuration references `ts-node` outside the lockfile. The lockfile retains only upstream optional-peer metadata, not an installed runner. Historical documentation is not an executable dependency.
 

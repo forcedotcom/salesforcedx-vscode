@@ -20,16 +20,17 @@ import { formatTapChunks } from '../reporters/formatTap.js';
 import { stringifyTestResultChunks } from '../streaming/testResultStringify.js';
 import { type OutputDirConfig, type TestResult, type TestRunIdResult } from '../tests/apiTypes.js';
 import { FileOutput, FileOutputError, PartialResultFilesError } from './fileOutput.js';
-import { formatMarkdownTextReportStream } from './reporters.js';
+import { formatMarkdownTextReportStream, type HumanReporterOptions } from './reporters.js';
 import { ResultFileFormatsSchema, ResultFormatsSchema, type ResultFileFormat } from './testTypes.js';
 
-export interface WriteResultFilesOptions extends MarkdownTextReporterOptions {
-  /** Write the run ID sidecar when a run ID exists. Defaults to true. */
-  writeTestRunId?: boolean;
-  /** Include setup results in compact result JSON. Defaults to false for apex-node parity. */
-  includeSetup?: boolean;
-  codeCoverage?: boolean;
-}
+export type WriteResultFilesOptions = MarkdownTextReporterOptions &
+  Pick<HumanReporterOptions, 'detailedCoverage'> & {
+    /** Write the run ID sidecar when a run ID exists. Defaults to true. */
+    writeTestRunId?: boolean;
+    /** Include setup results in compact result JSON. Defaults to false for apex-node parity. */
+    includeSetup?: boolean;
+    codeCoverage?: boolean;
+  };
 
 const decodeResultFormats = (value: unknown) => {
   try {
@@ -102,7 +103,9 @@ const writeFiles = Effect.fn('Apex.writeResultFiles.writeFiles')(function* (
           )
         ),
         Match.when('tap', () => fileOutput.writeFile(dirPath, fileName, formatTapChunks(testResult))),
-        Match.when('junit', () => fileOutput.writeFile(dirPath, fileName, formatJUnitChunks(testResult))),
+        Match.when('junit', () =>
+          fileOutput.writeFile(dirPath, fileName, formatJUnitChunks(testResult, options.detailedCoverage))
+        ),
         Match.whenOr('markdown', 'text', format =>
           formatMarkdownTextReportStream(testResult, {
             ...options,

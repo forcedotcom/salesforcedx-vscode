@@ -26,7 +26,7 @@
  *     GitHub user (your team has read on the image repo; the package inherits it). Your gh token
  *     needs the read:packages scope; if it doesn't, the script tells you the one-line refresh.
  *     (Falls back to a CR_PAT env var if you'd rather supply your own classic PAT.)
- *   - sf CLI logged in to a dev hub (for the scratch org)
+ *   - sf CLI logged in to a dev hub (for phases that need a scratch org)
  *
  * Env: set CB_SKIP_GHCR_LOGIN=1 when the caller has already `docker login`-ed to ghcr (e.g. CI,
  * which authenticates with its GITHUB_TOKEN) so this script skips its own gh/CR_PAT login.
@@ -65,7 +65,7 @@ import {
   type ContainerHandle
 } from '@salesforce/playwright-vscode-ext';
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { closeSync, cpSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -161,9 +161,6 @@ type Options = {
   only?: string[];
 };
 
-/** A package's container suite that failed, and the workspace-shape phase it failed in. */
-type FailedSuite = { pkg: string; phase: string };
-
 // Reject a missing value or one starting with `--` (a swallowed flag). A single leading `-` stays legal
 // (e.g. `--grep '-@slow'`).
 const need = (flag: string, value: string | undefined): string => {
@@ -247,44 +244,14 @@ const PULL_TIMEOUT_MS = 15 * 60_000;
 const SPECS_TIMEOUT_MS = 35 * 60_000;
 
 /* execFileSync wrappers: `capture` returns stdout; both bound by a timeout so nothing hangs forever. */
-const capture = (file: string, args: string[]): string =>
-  execFileSync(file, args, { encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS }).trim();
+const capture = (file: string, args: string[], cwd?: string): string =>
+  execFileSync(file, args, { cwd, encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS }).trim();
 const tryCapture = (file: string, args: string[]): string | null => {
   try {
     return capture(file, args);
   } catch {
     return null;
   }
-};
-
-/**
- * Hash the contents of every VSIX: each entry's name, CRC-32, and size, read from the zip's central
- * directory (no extraction). Sorted, and without zip timestamps, because repackaging an unchanged
- * extension (the legacy vsce-bundled-extension packages always repackage) writes the same files in a
- * different order with new timestamps. python3 is the same host dependency as swap's defaultExtract.
- */
-const VSIX_CONTENT_DIGEST_PY = [
-  'import hashlib, os, sys, zipfile',
-  'h = hashlib.sha256()',
-  'for p in sorted(sys.argv[1:], key=os.path.basename):',
-  '    h.update(os.path.basename(p).encode() + b"\\0")',
-  '    for i in sorted(zipfile.ZipFile(p).infolist(), key=lambda i: i.filename):',
-  '        h.update(f"{i.filename}\\0{i.CRC}\\0{i.file_size}\\n".encode())',
-  'print(h.hexdigest())'
-].join('\n');
-
-/**
- * Fingerprint what a container run tests: the VSIX contents plus the pulled image's ID. Published to
- * the suites as CB_UNDER_TEST, which each `test:container*` wireit script declares as external env —
- * wireit can't otherwise see these inputs (only spec files + env), so it would skip or replay a pass
- * for a different build. Same build + same image (an unchanged local tree, or a fixed
- * --run-id/--release-tag artifact) keeps the cache; anything else reruns. If either half can't be
- * read, a unique value: never cache over an unknown build or image.
- */
-const fingerprintUnderTest = (vsixPaths: readonly string[]): string => {
-  const contents = tryCapture('python3', ['-c', VSIX_CONTENT_DIGEST_PY, ...vsixPaths]);
-  const imageId = tryCapture('docker', ['image', 'inspect', '--format', '{{.Id}}', image]);
-  return contents && imageId ? createHash('sha256').update(contents).update(imageId).digest('hex') : randomUUID();
 };
 
 /*
@@ -295,9 +262,13 @@ const fingerprintUnderTest = (vsixPaths: readonly string[]): string => {
  * failure. Logs live under vsixDir, which cleanup removes.
  */
 const activeChildren = new Set<ChildProcess>();
-const runAsync = (file: string, args: string[], asyncOpts: { cwd?: string; timeoutMs: number }): Promise<void> =>
+const runAsync = (
+  file: string,
+  args: string[],
+  asyncOpts: { vsixDir: string; cwd?: string; timeoutMs: number }
+): Promise<void> =>
   new Promise((res, rej) => {
-    const logFile = join(vsixDir, `child-${activeChildren.size}-${Date.now()}.log`);
+    const logFile = join(asyncOpts.vsixDir, `child-${activeChildren.size}-${Date.now()}.log`);
     const fd = openSync(logFile, 'w');
     const child = spawn(file, args, { cwd: asyncOpts.cwd, stdio: ['ignore', fd, fd] });
     activeChildren.add(child);
@@ -338,48 +309,6 @@ const runAsync = (file: string, args: string[], asyncOpts: { cwd?: string; timeo
     });
   });
 
-const opts = parseArgs(process.argv.slice(2));
-if (opts.runId && opts.releaseTag) {
-  console.error('--run-id and --release-tag are mutually exclusive VSIX sources — pass only one.');
-  process.exit(2);
-}
-if (opts.image && opts.imageTag !== 'latest') {
-  console.error('--image and --image-tag are mutually exclusive — --image is a full reference, tag included.');
-  process.exit(2);
-}
-const image = opts.image ?? `ghcr.io/forcedotcom/code-builder-images/workspace-manager/codebuilder:${opts.imageTag}`;
-// A non-ghcr --image comes from a registry the caller already logged in to; ghcr login would be pointless.
-const skipGhcrLogin = Boolean(process.env.CB_SKIP_GHCR_LOGIN) || opts.image !== undefined;
-const vsixDir = mkdtempSync(join(tmpdir(), 'cb-e2e-vsix-'));
-
-// Set once the container is actually started, so a preflight bail-out doesn't emit teardown noise
-// for a container that never launched. Holds the typed handle the toolkit teardown needs.
-let handle: ContainerHandle | undefined;
-const cleanup = (): void => {
-  // Backgrounded children (VSIX build/download, image pull) may still be running if setup failed out
-  // from under them; SIGKILL any survivors so a fatal path doesn't orphan a multi-minute child.
-  for (const child of activeChildren) {
-    child.kill('SIGKILL');
-  }
-  rmSync(vsixDir, { recursive: true, force: true });
-  if (!handle) {
-    return;
-  }
-  if (opts.teardown) {
-    log(`Tearing down container ${CONTAINER_NAME}`);
-    teardown(handle);
-  } else {
-    log(`Leaving ${CONTAINER_NAME} up (--no-teardown). Workbench: ${CODE_BUILDER_URL}`);
-    console.log(`    Remove it later with: docker rm -f ${CONTAINER_NAME}`);
-  }
-};
-process.on('exit', cleanup);
-// Node's 'exit' event does NOT fire on a default-disposition signal, so a Ctrl-C (SIGINT) or a
-// `docker`/CI kill (SIGTERM) mid-run would otherwise leave the container up (holding the port and a
-// live org token) and the temp dir on disk. Route both through process.exit so `cleanup` runs.
-process.on('SIGINT', () => process.exit(130));
-process.on('SIGTERM', () => process.exit(143));
-
 /* --- preflight -------------------------------------------------------------
  * Assume a teammate's box has none of the required tooling. Check every external
  * dependency up front, collect ALL problems, and print one consolidated report with
@@ -394,66 +323,57 @@ const has = (file: string): boolean => spawnSync(file, ['--version'], { stdio: '
  * blocker for the calls this script makes directly (resolveOrgBootEnv, via sfRunner below). Note:
  * the toolkit's createMinimalOrg invokes `sf` directly, so org create/reuse still needs a real sf
  * install. docker and gh must be installed. */
-const sfInstalled = has('sf');
-const sfCmd = (): [string, string[]] => (sfInstalled ? ['sf', []] : ['pnpm', ['dlx', '@salesforce/cli']]);
 /*
  * A CommandRunner (the toolkit's injection seam) that routes `sf` through the pnpm fallback when sf
  * isn't on PATH, so resolveOrgBootEnv works on a box without a global sf install — the same
  * convenience the scratch-org helpers below rely on. Non-`sf` files pass straight through.
  */
-const sfRunner: CommandRunner = (file, args) => {
-  // Bound like capture() above — resolveOrgBootEnv's `sf org auth show-access-token` is a quick
-  // metadata read, so CAPTURE_TIMEOUT_MS is a generous ceiling that still prevents an indefinite hang.
-  if (file === 'sf') {
-    const [f, prefix] = sfCmd();
-    return execFileSync(f, [...prefix, ...args], { encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS });
-  }
-  return execFileSync(file, args, { encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS });
-};
+const createSfRunner =
+  (sfInstalled: boolean): CommandRunner =>
+  (file, args) => {
+    // Bound like capture() above — resolveOrgBootEnv's `sf org auth show-access-token` is a quick
+    // metadata read, so CAPTURE_TIMEOUT_MS is a generous ceiling that still prevents an indefinite hang.
+    if (file === 'sf' && !sfInstalled) {
+      return execFileSync('pnpm', ['dlx', '@salesforce/cli', ...args], {
+        encoding: 'utf-8',
+        timeout: CAPTURE_TIMEOUT_MS
+      });
+    }
+    return execFileSync(file, args, { encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS });
+  };
 
-const problems: string[] = [];
-
-if (!has('docker')) {
-  problems.push(
-    'docker — not installed. Needed to run the Code Builder image.\n' +
-      `      Install Docker Desktop: ${brewOr('--cask docker', 'https://docs.docker.com/engine/install/')}`
-  );
-} else if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
-  problems.push('docker — installed but the daemon is not running. Start Docker Desktop and re-run.');
-}
-
-/*
- * ghcr auth uses your own GitHub identity via the gh CLI — the team has read on the image repo and
- * the package inherits it, so no shared token. gh is required unless the dev supplies a CR_PAT.
- *
- * CB_SKIP_GHCR_LOGIN opts out entirely: the caller has already `docker login`-ed to ghcr (CI does
- * this with its GITHUB_TOKEN), so this script relies on that ambient auth and neither logs in nor
- * requires gh for login. gh may still be needed for --run-id, which re-checks it at download time.
- * --image (a non-ghcr registry) opts out the same way.
- */
-if (!skipGhcrLogin && !process.env.CR_PAT) {
-  if (!has('gh')) {
+const preflight = (opts: Options): void => {
+  const problems: string[] = [];
+  if (!has('docker')) {
     problems.push(
-      'gh (GitHub CLI) — not installed. Used to authenticate the image pull as your GitHub user.\n' +
-        `      Install: ${brewOr('gh', 'https://github.com/cli/cli#installation')}, then: gh auth login\n` +
-        '      (Or set CR_PAT to a classic PAT with read:packages, SSO-authorized for forcedotcom.)'
+      'docker — not installed. Needed to run the Code Builder image.\n' +
+        `      Install Docker Desktop: ${brewOr('--cask docker', 'https://docs.docker.com/engine/install/')}`
     );
-  } else if (spawnSync('gh', ['auth', 'status', '-h', 'github.com'], { stdio: 'ignore' }).status !== 0) {
-    problems.push('gh (GitHub CLI) — not logged in to github.com. Run: gh auth login');
+  } else if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
+    problems.push('docker — installed but the daemon is not running. Start Docker Desktop and re-run.');
   }
-}
 
-if (!sfInstalled) {
-  log('sf CLI not found on PATH — falling back to `pnpm dlx @salesforce/cli` (slower; consider a global install).');
-}
-
-if (problems.length > 0) {
-  console.error('\nMissing prerequisites — fix these and re-run:\n');
-  for (const p of problems) {
-    console.error(`  • ${p}\n`);
+  // Ambient registry auth or a PAT skips ghcr login. Artifact downloads check gh separately.
+  if (opts.image === undefined && !process.env.CB_SKIP_GHCR_LOGIN && !process.env.CR_PAT) {
+    if (!has('gh')) {
+      problems.push(
+        'gh (GitHub CLI) — not installed. Used to authenticate the image pull as your GitHub user.\n' +
+          `      Install: ${brewOr('gh', 'https://github.com/cli/cli#installation')}, then: gh auth login\n` +
+          '      (Or set CR_PAT to a classic PAT with read:packages, SSO-authorized for forcedotcom.)'
+      );
+    } else if (spawnSync('gh', ['auth', 'status', '-h', 'github.com'], { stdio: 'ignore' }).status !== 0) {
+      problems.push('gh (GitHub CLI) — not logged in to github.com. Run: gh auth login');
+    }
   }
-  process.exit(1);
-}
+
+  if (problems.length > 0) {
+    console.error('\nMissing prerequisites — fix these and re-run:\n');
+    for (const p of problems) {
+      console.error(`  • ${p}\n`);
+    }
+    process.exit(1);
+  }
+};
 
 /* --- ghcr login: your own GitHub identity via gh, no shared token ---------- */
 const dockerLogin = (user: string, token: string): boolean =>
@@ -551,11 +471,9 @@ const modernVsixName = (pkgDir: string): string | null => {
 };
 
 /*
- * Every package whose package.json declares a `test:container` script. The orchestrator swaps ALL
- * built extensions into the ONE running container, so each package's container specs drive that same
- * live workbench. Discovering the suites from the packages themselves keeps this self-maintaining —
- * adding a container suite to a new package wires it in with no edit here. core sorts first (its
- * specs smoke-test the mounted fixture), the rest alphabetically.
+ * Discover packages declaring the script for a workspace phase. Selected suites run serially:
+ * authenticated phases share a container, and no-org gets a fresh container with its own swap.
+ * Core sorts first (to smoke-test the fixture), then the rest alphabetically.
  */
 const discoverPackagesWithScript = (scriptName: string): string[] => {
   const packagesDir = join(REPO_ROOT, 'packages');
@@ -573,11 +491,8 @@ const discoverPackagesWithScript = (scriptName: string): string[] => {
     .toSorted((a, b) => (a === CORE ? -1 : b === CORE ? 1 : a.localeCompare(b)));
 };
 
-/** The standard (DX-project-shape) container suites — every package declaring `test:container`. */
-const discoverContainerPackages = (): string[] => discoverPackagesWithScript('test:container');
-
 /* --- gather the VSIX under test (backgroundable) --------------------------- */
-const acquireVsix = async (): Promise<string[]> => {
+const acquireVsix = async (opts: Options, vsixDir: string): Promise<string[]> => {
   if (opts.runId) {
     // `gh run download` needs gh both INSTALLED and AUTHENTICATED. The preflight only checks gh auth
     // when it owns the login (skipped under CB_SKIP_GHCR_LOGIN / CR_PAT — exactly the CI path, which
@@ -597,7 +512,7 @@ const acquireVsix = async (): Promise<string[]> => {
     await runAsync(
       'gh',
       ['run', 'download', opts.runId, '-n', ARTIFACT_NAME, '-D', vsixDir, '-R', 'forcedotcom/salesforcedx-vscode'],
-      { timeoutMs: DOWNLOAD_TIMEOUT_MS }
+      { vsixDir, timeoutMs: DOWNLOAD_TIMEOUT_MS }
     );
     logRunProvenance(opts.runId);
   } else if (opts.releaseTag) {
@@ -618,12 +533,12 @@ const acquireVsix = async (): Promise<string[]> => {
     await runAsync(
       'gh',
       ['release', 'download', opts.releaseTag, '-D', vsixDir, '-p', '*.vsix', '-R', 'forcedotcom/salesforcedx-vscode'],
-      { timeoutMs: DOWNLOAD_TIMEOUT_MS }
+      { vsixDir, timeoutMs: DOWNLOAD_TIMEOUT_MS }
     );
     logReleaseProvenance(opts.releaseTag);
   } else {
     log('Building VSIX from your working tree (pnpm vscode:package) — running alongside docker + org setup');
-    await runAsync('pnpm', ['vscode:package'], { cwd: REPO_ROOT, timeoutMs: BUILD_TIMEOUT_MS });
+    await runAsync('pnpm', ['vscode:package'], { vsixDir, cwd: REPO_ROOT, timeoutMs: BUILD_TIMEOUT_MS });
     // vscode:package drops a .vsix in each package dir; gather them the way CI's Build All does,
     // keeping only each package's own-version (modern) VSIX (see modernVsixName).
     const packagesDir = join(REPO_ROOT, 'packages');
@@ -659,12 +574,12 @@ const acquireVsix = async (): Promise<string[]> => {
  * and it can overlap the org create/reuse below. Retry a few times to ride out a transient ghcr
  * hiccup, matching the retry the toolkit's synchronous runner gave the old `pull` call.
  */
-const pullImage = async (): Promise<void> => {
+const pullImage = async (image: string, opts: Options, vsixDir: string): Promise<void> => {
   log(`Pulling ${image}`);
   const attempts = 3;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      await runAsync('docker', ['pull', image], { timeoutMs: PULL_TIMEOUT_MS });
+      await runAsync('docker', ['pull', image], { vsixDir, timeoutMs: PULL_TIMEOUT_MS });
       return;
     } catch {
       if (attempt < attempts) {
@@ -705,15 +620,33 @@ const pullImage = async (): Promise<void> => {
  * scaffolding. It reuses an existing minimalTestOrg when present and otherwise creates one — EXCEPT in
  * CI, where createMinimalOrg's requireOrgInCI intentionally refuses to create, so the
  * codeBuilderE2E.yml workflow creates the org up front (matching coreE2E et al.) and this call just
- * reuses it. Async, so it overlaps the image pull.
+ * reuses it. Resolve the boot token only when an authenticated phase is selected.
  */
-const ensureOrg = async (): Promise<void> => {
-  log(`Ensuring scratch org ${ORG_ALIAS} (reuse if present, else create)`);
-  await createMinimalOrg();
+const prepareBootAuth = async () => {
+  const sfInstalled = has('sf');
+  if (!sfInstalled) {
+    log('sf CLI not found on PATH — falling back to `pnpm dlx @salesforce/cli` (slower; consider a global install).');
+  }
+  const sfRunner = createSfRunner(sfInstalled);
+  try {
+    log(`Ensuring scratch org ${ORG_ALIAS} (reuse if present, else create)`);
+    await createMinimalOrg();
+  } catch (err) {
+    console.error(`Scratch org setup failed: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(
+      '    In CI the org must be created by the workflow first; locally, ensure a dev hub is set as default\n' +
+        '    (sf org login web --set-default-dev-hub).'
+    );
+    process.exit(1);
+  }
+
+  return {
+    bootEnv: resolveOrgBootEnv(ORG_ALIAS, { runner: sfRunner }),
+    authExtraOrgs: (containerName: string) => authExtraOrgsIntoContainer(containerName, sfRunner)
+  };
 };
 
-/* --- ghcr login (sync, quick) + image pull + scratch org (async, overlapped) --- */
-const setUpInfra = async (): Promise<BootEnv> => {
+const setUpImage = async (image: string, opts: Options, vsixDir: string): Promise<void> => {
   if (opts.image) {
     log(`Skipping ghcr login (--image set — using ambient docker auth for ${image})`);
   } else if (process.env.CB_SKIP_GHCR_LOGIN) {
@@ -744,24 +677,7 @@ const setUpInfra = async (): Promise<BootEnv> => {
     }
   }
 
-  // The image pull and the org create/reuse are independent multi-minute operations — run them
-  // concurrently (both async, so neither blocks the event loop or the other). pullImage exits the
-  // process on its own failure; a failure from createMinimalOrg surfaces here.
-  try {
-    await Promise.all([pullImage(), ensureOrg()]);
-  } catch (err) {
-    console.error(`Scratch org setup failed: ${err instanceof Error ? err.message : String(err)}`);
-    console.error(
-      '    In CI the org must be created by the workflow first; locally, ensure a dev hub is set as default\n' +
-        '    (sf org login web --set-default-dev-hub).'
-    );
-    process.exit(1);
-  }
-
-  // Boot env for the container's start-time org login. resolveOrgBootEnv reads the REAL access token
-  // from `sf org auth show-access-token` (not the redacted `org display`) — the #7718 lesson, now
-  // encapsulated in the toolkit. Routed through sfRunner for the pnpm dlx fallback.
-  return resolveOrgBootEnv(ORG_ALIAS, { runner: sfRunner });
+  await pullImage(image, opts, vsixDir);
 };
 
 /*
@@ -775,7 +691,7 @@ const setUpInfra = async (): Promise<BootEnv> => {
  * a login before the specs run is enumerated without a window reload. No-op when the env var is unset.
  * The boot org stays the default; specs that switch to an extra org save/restore the default themselves.
  */
-const authExtraOrgsIntoContainer = (containerName: string): void => {
+const authExtraOrgsIntoContainer = (containerName: string, sfRunner: CommandRunner): void => {
   const aliases = (process.env.CB_EXTRA_ORG_ALIASES ?? '')
     .split(',')
     .map(s => s.trim())
@@ -909,24 +825,15 @@ const seedNoFolder = (containerName: string): void => {
   }
 };
 
-/* --- stand up + swap + gate (all via the toolkit) -------------------------- */
-const main = async (): Promise<number> => {
-  // The three slow, independent operations — VSIX build/download, image pull, and org create/reuse —
-  // all run concurrently: acquireVsix() and setUpInfra() are both async (setUpInfra overlaps the pull
-  // and the org internally), and none blocks the event loop, so the loop's expensive halves overlap
-  // instead of running back-to-back. Collect both results together.
-  const [vsixPaths, bootEnv] = await Promise.all([acquireVsix(), setUpInfra()]);
+const clearDxOrgState = (fixtureHostDir: string): void => {
+  // The bind mount outlives the container. Clear the project default and source-tracking state.
+  for (const dir of ['.sf', '.sfdx']) {
+    rmSync(join(fixtureHostDir, dir), { recursive: true, force: true });
+  }
+};
 
-  // Multi-org specs switch the mounted project's default org and restore it in a `finally`. That
-  // restore doesn't run if the process dies mid-test (crash, --keep-org abort, host reboot) — and
-  // because `.sf/` lives in the bind-mounted fixture, not inside the ephemeral container, a leftover
-  // non-boot default (config.json) or a stale source-tracking cache (orgs/<id>/maxRevision.json,
-  // localSourceTracking/) silently survives every future "fresh" container. The container's own boot
-  // script only sets a default if none exists ("preserves existing default if set"), so once poisoned
-  // this never self-heals — confirmed: tracking data for 7 different org IDs had piled up, several for
-  // orgs recreated under the same alias earlier today and long gone. None of `.sf/` is meant to persist
-  // here; it's regenerated fresh on first org interaction. Wipe it before every run.
-  rmSync(join(FIXTURE_HOST_DIR, '.sf'), { recursive: true, force: true });
+const resetDxFixture = (): void => {
+  clearDxOrgState(FIXTURE_HOST_DIR);
 
   // Specs that scaffold a throwaway artifact (unique Date.now()-suffixed classes/components, so a
   // single run never collides with itself) rely on each PACKAGE's own cleanup to remove it — but
@@ -938,7 +845,7 @@ const main = async (): Promise<number> => {
   // reuse that distinction instead of hardcoding every spec's naming convention: `git clean -X` only
   // removes IGNORED files, never a tracked seed file, so this can't delete something intentional even
   // if the ignore list is wrong. `manifest/` isn't ignored (it's just untracked), so remove it plainly.
-  spawnSync('git', ['clean', '-fdX', 'force-app', 'scripts'], { cwd: FIXTURE_HOST_DIR, stdio: 'ignore' });
+  capture('git', ['clean', '-fdX', 'force-app', 'scripts'], FIXTURE_HOST_DIR);
   rmSync(join(FIXTURE_HOST_DIR, 'manifest'), { recursive: true, force: true });
 
   // A different flavor of the same problem: a run can mutate a TRACKED fixture file in place (e.g.
@@ -946,347 +853,291 @@ const main = async (): Promise<number> => {
   // the fixture is bind-mounted, that edit would carry into the next run, where a seeded file that
   // diverges from the boot org's copy surfaces as a real deploy conflict. `git clean` only touches
   // ignored/untracked paths, so it can't fix a tracked file; restore every tracked file in the
-  // fixture to its committed state too.
-  spawnSync('git', ['checkout', '--', '.'], { cwd: FIXTURE_HOST_DIR, stdio: 'ignore' });
+  // fixture from the index too.
+  capture('git', ['checkout', '--', '.'], FIXTURE_HOST_DIR);
+};
 
-  log(`Starting container ${CONTAINER_NAME}`);
-  // A stale container from a prior --no-teardown run would collide on the name; clear it first.
-  spawnSync('docker', ['rm', '-f', CONTAINER_NAME], { stdio: 'ignore' });
-  // run resolves only once the workbench answers (readiness is folded into the toolkit lifecycle),
-  // and tears its own container down if it never comes up — so a returned handle is always healthy.
-  handle = await runContainer({
-    name: CONTAINER_NAME,
-    imageRef: image,
-    publishedPort: PUBLISHED_PORT,
-    url: CODE_BUILDER_URL,
-    bootEnv,
-    // No SFDX_COBU_PROJECTNAME — that generate path would collide with the mount and only runs first
-    // boot. seedWorkspace points code-server at a mount instead. Both fixture shapes are mounted up
-    // front (the DX project the standard suites use, and the non-project folder the noproject phase
-    // re-seeds to); seedWorkspace validates its fixturePath against these recorded mounts.
-    mounts: [
-      { hostPath: FIXTURE_HOST_DIR, containerPath: FIXTURE_MOUNT_PATH },
-      { hostPath: NOPROJECT_FIXTURE_HOST_DIR, containerPath: NOPROJECT_MOUNT_PATH },
-      { hostPath: MULTIPACKAGE_FIXTURE_HOST_DIR, containerPath: MULTIPACKAGE_MOUNT_PATH }
-    ]
-  });
+const phases = [
+  { name: 'dx-project', script: 'test:container', fixturePath: FIXTURE_MOUNT_PATH },
+  { name: 'no-project', script: 'test:container:noproject', fixturePath: NOPROJECT_MOUNT_PATH },
+  { name: 'no-folder', script: 'test:container:nofolder', fixturePath: undefined },
+  { name: 'multi-package', script: 'test:container:multipackage', fixturePath: MULTIPACKAGE_MOUNT_PATH },
+  { name: 'no-org', script: 'test:container:noorg', fixturePath: FIXTURE_MOUNT_PATH }
+] as const;
 
-  // A bind mount keeps the host's ownership, so the container's workbench user can't write into the
-  // fixture — VS Code's attempt to persist workspace settings (`.vscode/settings.json`) then fails
-  // with EACCES, which breaks any spec that upserts a setting AND the metadata-XML (Red Hat) setup
-  // that writes one on activation. Make the mounted tree writable by any uid so those writes land.
-  // `a+rwX` only adds the execute bit to dirs/already-exec files, so it doesn't flip tracked file
-  // modes (git sees no change). Runs as root inside the container; a failure is a warning, not fatal.
-  log('Making the mounted fixtures writable by the container user (chmod a+rwX)');
-  for (const mountPath of [FIXTURE_MOUNT_PATH, NOPROJECT_MOUNT_PATH, MULTIPACKAGE_MOUNT_PATH]) {
-    const chmodMount = spawnSync('docker', ['exec', '-u', 'root', handle.name, 'chmod', '-R', 'a+rwX', mountPath], {
-      stdio: 'ignore'
-    });
-    if (chmodMount.status !== 0) {
-      console.warn(`    WARNING: could not chmod ${mountPath} — settings-writing specs may hit EACCES.`);
+type Phase = (typeof phases)[number];
+type SelectedPhase = Phase & { packages: string[] };
+type Suite = { pkg: string; phase: Phase; env: NodeJS.ProcessEnv };
+
+const phaseIo = {
+  listSuite: ({ pkg, phase, env }: Suite): { output: string; failure?: string } => {
+    const listing = spawnSync(
+      'npm',
+      ['run', phase.script, '-w', pkg, '--', '--list', '--reporter=list', '--pass-with-no-tests'],
+      { cwd: REPO_ROOT, env, encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS }
+    );
+    const output = [listing.stdout, listing.stderr].filter(Boolean).join('\n').trim();
+    return listing.error || listing.status !== 0
+      ? { output, failure: listing.error?.message ?? `npm exited with ${listing.signal ?? listing.status}` }
+      : { output };
+  },
+  runSuite: ({ pkg, phase, env }: Suite): boolean =>
+    spawnSync('npm', ['run', phase.script, '-w', pkg], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+      env,
+      timeout: SPECS_TIMEOUT_MS
+    }).status === 0,
+  removeStaleContainer: (name: string) => {
+    spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore', timeout: CAPTURE_TIMEOUT_MS });
+  },
+  boot: runContainer,
+  makeMountsWritable: ({ name, mounts }: ContainerHandle) => {
+    // Bind mounts keep host ownership. a+rwX lets the workbench write without making every file executable.
+    for (const { containerPath } of mounts) {
+      capture('docker', ['exec', '-u', 'root', name, 'chmod', '-R', 'a+rwX', containerPath]);
     }
+  },
+  seed: (handle: ContainerHandle, fixturePath: Phase['fixturePath']) => {
+    if (fixturePath === undefined) {
+      seedNoFolder(handle.name);
+    } else {
+      seedWorkspace(handle, { fixturePath });
+    }
+  },
+  swap: (handle: ContainerHandle, vsixPaths: string[]) =>
+    swap(handle.name, vsixPaths, { publisherPrefix: PUBLISHER_PREFIX }),
+  restartAndVerify: async (handle: ContainerHandle, manifest: ReturnType<typeof swap>) => {
+    await restart(handle);
+    assertVerified(handle.name, manifest);
+  },
+  teardown,
+  recentLogs: (handle: ContainerHandle) =>
+    tryCapture('docker', ['logs', handle.name])?.split('\n').slice(-40).join('\n')
+};
+
+type BootAuth = Awaited<ReturnType<typeof prepareBootAuth>>;
+
+/** Select suites, verify the workbench after each transition, and return the CLI exit status. */
+export const runCodeBuilderPhases = async (
+  opts: Pick<Options, 'only' | 'grep' | 'debug' | 'teardown'>,
+  {
+    image,
+    prepare,
+    prepareBootAuth: prepareAuth,
+    fixtureHostDir = FIXTURE_HOST_DIR,
+    io = phaseIo
+  }: {
+    image: string;
+    prepare: () => Promise<string[]>;
+    prepareBootAuth: () => Promise<BootAuth>;
+    fixtureHostDir?: string;
+    io?: typeof phaseIo;
+  }
+): Promise<number> => {
+  const discovered = phases.map(phase => ({ ...phase, packages: discoverPackagesWithScript(phase.script) }));
+  const known = discovered[0].packages;
+  const unknown = opts.only?.filter(pkg => !known.includes(pkg)) ?? [];
+  if (unknown.length > 0) {
+    console.error(`--only names have no container suite: ${unknown.join(', ')}. Known: ${known.join(', ')}`);
+    return 1;
   }
 
-  // Point code-server at the mounted fixture + disable workspace trust (one toolkit exec does both).
-  log('Seeding workspace (point code-server at the mounted fixture, disable workspace trust)');
-  seedWorkspace(handle);
-
-  // Swap the built VSIXes into the override dirs and capture the manifest the gate checks against.
-  log('Swapping in built extensions');
-  const manifest = swap(handle.name, vsixPaths, { publisherPrefix: PUBLISHER_PREFIX });
-
-  // One restart re-scans the overrides (applies the swap) AND re-runs the image's org auth.
-  log('Restarting container (applies swap + re-auths org)');
-  await restart(handle);
-
-  // Gate: assert every extension is present exactly once at the expected version AND bytes. A
-  // mismatch means the swap did not take, not a spec bug — assertVerified throws loud saying so.
-  log('Verifying extension versions (gate)');
-  assertVerified(handle.name, manifest);
-
-  // Auth extra orgs AFTER the restart: the restart re-runs the image's boot org auth, which
-  // re-initializes the auth dir and would wipe a login done earlier. The org extension reads the org
-  // list fresh on every picker open, so a login now (before the specs run) is enumerated without any
-  // window reload. No-op unless CB_EXTRA_ORG_ALIASES is set.
-  //
-  // NOTE (extra orgs are PHASE-1 ONLY): the later re-seed phases (no-project/no-folder/multi-package/
-  // no-org) each `restart()` the container, which re-inits the auth dir and wipes these extra-org
-  // logins — they are NOT re-authed. This is fine today: every extra-org-dependent spec lives in the
-  // phase-1 `./specs/container` suite. If you ever add an extra-org spec to a `container-noproject`/
-  // `-nofolder`/`-multipackage` suite, re-invoke `authExtraOrgsIntoContainer(handle.name)` after that
-  // phase's restart (below) — don't rely on this phase-1 login surviving.
-  authExtraOrgsIntoContainer(handle.name);
-
-  /* --- run the specs ------------------------------------------------------- */
-  // Run every package's container suite against the one shared container, SEQUENTIALLY: a single
-  // container serves a single browser session, so concurrent Playwright runs would fight over the
-  // same workbench. Every suite runs even if an earlier one fails, so one invocation surfaces all
-  // failures rather than stopping at the first. No --reporter override: a CLI --reporter REPLACES
-  // the config's reporter list, which would drop the CI junit reporter createContainerConfig selects.
-  const discovered = discoverContainerPackages();
-  // --only shards the run to the named package(s); the CI matrix passes one per job so the whole
-  // suite fits in the per-job timeout. An --only name that matches nothing is a typo/misconfig — fail
-  // loud rather than silently running zero specs (which would look like a spurious pass).
-  const containerPackages = opts.only ? discovered.filter(p => opts.only!.includes(p)) : discovered;
-  if (opts.only) {
-    const unknown = opts.only.filter(p => !discovered.includes(p));
-    if (unknown.length > 0) {
-      console.error(`--only names have no container suite: ${unknown.join(', ')}. Known: ${discovered.join(', ')}`);
-      return 1;
-    }
-  }
-  log(`Running container Playwright specs for ${containerPackages.length} package(s): ${containerPackages.join(', ')}`);
-
-  // CB_FIXTURE_HOST_DIR: the HOST side of the bind mount. Specs that need to place files INTO the
-  // opened workspace (e.g. metadata manifestCommandVisibility, which writes a *Package.xml + a plain
-  // .xml at the project root) write here with node:fs — the bind mount reflects the write into the
-  // container's opened folder. The container path (FIXTURE_MOUNT_PATH) is where code-server reads;
-  // the host path is where a host-side spec can write. Both local and CI drive this orchestrator, so
-  // this one env var covers both.
-  // CB_CONTAINER_NAME + CB_FIXTURE_CONTAINER_DIR: the container name and the CONTAINER side of the
-  // fixture bind mount. A spec that scaffolds files through an in-container command (e.g. analytics
-  // create-template) writes them as the image's `codebuilder` user, so a host-side node:fs remove
-  // fails with EACCES; such a spec cleans up with `docker exec -u codebuilder` against these two,
-  // deleting inside the container as the owning user (see removePathsInContainer in the toolkit).
-  //
-  // CB_NOPROJECT_HOST_DIR + CB_NOPROJECT_CONTAINER_DIR: the same host/container split, for the
-  // non-project mount (NOPROJECT_FIXTURE_HOST_DIR / NOPROJECT_MOUNT_PATH). The createProject* specs
-  // (test:container:noproject / :nofolder) scaffold a brand-new SFDX project under this mount's
-  // checked-in `scratch/` subfolder — a sibling of workspaceDir doesn't exist as a bind mount in the
-  // container, so they need an ALREADY-mounted, writable folder to target instead. Reusing the
-  // no-project mount (rather than adding a fourth mount) means no lifecycle/chmod changes: it's
-  // already bind-mounted and already chmod'd a+rwX for every phase (see the two chmod loops below).
+  // Specs use the host paths to write into the bind mounts and the container paths for in-container
+  // cleanup. Create-project specs also use the writable scratch folder under the no-project mount.
   const testEnv: NodeJS.ProcessEnv = {
     ...process.env,
     CODE_BUILDER_URL,
-    CB_FIXTURE_HOST_DIR: FIXTURE_HOST_DIR,
+    CB_FIXTURE_HOST_DIR: fixtureHostDir,
     CB_CONTAINER_NAME: CONTAINER_NAME,
     CB_FIXTURE_CONTAINER_DIR: FIXTURE_MOUNT_PATH,
     CB_NOPROJECT_HOST_DIR: NOPROJECT_FIXTURE_HOST_DIR,
     CB_NOPROJECT_CONTAINER_DIR: NOPROJECT_MOUNT_PATH,
-    // Wireit cache key for what's under test — see fingerprintUnderTest
-    CB_UNDER_TEST: fingerprintUnderTest(vsixPaths)
+    // WIREIT_CACHE=none disables cache replay, but Wireit still skips a locally fresh script.
+    // Make its external input unique so each invocation exercises the workbench it just seeded.
+    WIREIT_CACHE: 'none',
+    CB_UNDER_TEST: randomUUID(),
+    ...(opts.debug ? { PWDEBUG: '1' } : {}),
+    // Wireit doesn't shell-quote forwarded arguments. Keep regexes with spaces or pipes in the env.
+    ...(opts.grep ? { CB_GREP: opts.grep } : {})
   };
-  if (opts.debug) {
-    testEnv.PWDEBUG = '1';
-  }
-  // --grep is forwarded to Playwright via CB_GREP (an env var), NOT a `--grep` CLI arg: the suites run
-  // through `npm run … -w <pkg>` → wireit, which does not shell-quote forwarded args, so a title regex
-  // with spaces or a `|` alternation would be split/mis-parsed. createContainerConfig reads CB_GREP.
-  if (opts.grep) {
-    testEnv.CB_GREP = opts.grep;
-  }
 
-  // With --grep, keep only the packages whose `scriptName` suite has a test the grep matches. Otherwise
-  // a phase the grep excludes still re-seeds + restarts (or re-boots) the container, then fails on
-  // Playwright's "No tests found". `--list` (fixed tokens, so wireit's unquoted forwarding is safe)
-  // needs no container; `--reporter=list` because a failed listing still runs the config's HTML
-  // reporter, which would clear `playwright-report/` — earlier phases' reports included. Any other
-  // listing error keeps the package, so the real failure surfaces when its suite runs.
-  const withGrepMatches = (packages: string[], scriptName: string): string[] =>
-    opts.grep
-      ? packages.filter(pkg => {
-          const listing = spawnSync('npm', ['run', scriptName, '-w', pkg, '--', '--list', '--reporter=list'], {
-            cwd: REPO_ROOT,
-            env: testEnv,
-            encoding: 'utf-8'
-          });
-          const noMatch = listing.status !== 0 && `${listing.stdout}${listing.stderr}`.includes('No tests found');
-          if (noMatch) {
-            log(`Skipping ${scriptName} for ${pkg}: no test matches --grep ${opts.grep}`);
-          }
-          return !noMatch;
-        })
-      : packages;
-
-  // Every suite run, so a --grep that matched nothing anywhere fails instead of passing vacuously.
-  let suitesRun = 0;
-
-  // Run one npm script across the given packages sequentially, returning the ones that failed.
-  // `phase` names the workspace shape (dx-project, no-project, …) in the log, and is passed to the
-  // suite as CB_PHASE so createContainerConfig writes each phase's report + results to their own
-  // subfolder (a later phase would otherwise overwrite them). Shared by every phase so the run-a-suite
-  // mechanics (grep passthrough, SPECS_TIMEOUT_MS backstop, per-package failure collection) live in
-  // one place.
-  const runSuites = (packages: string[], scriptName: string, phase: string): FailedSuite[] => {
-    const suiteFailed: FailedSuite[] = [];
-    for (const pkg of packages) {
-      log(`Specs [${phase}]: ${pkg}`);
-      suitesRun++;
-      // grep is passed via testEnv.CB_GREP (see above), not a forwarded --grep arg, so the argv is a
-      // fixed, quoting-safe token list.
-      const testArgs = ['run', scriptName, '-w', pkg];
-      // SPECS_TIMEOUT_MS backstop: a single stuck browser/page is a routine Playwright failure mode,
-      // and this is the most expensive step (after the pull + org setup). Without it a wedged run
-      // hangs the loop forever here; on timeout the child is killed and the package counts as failed.
-      const specs = spawnSync('npm', testArgs, {
-        cwd: REPO_ROOT,
-        stdio: 'inherit',
-        env: { ...testEnv, CB_PHASE: phase },
-        timeout: SPECS_TIMEOUT_MS
-      });
-      if ((specs.status ?? 1) !== 0) {
-        suiteFailed.push({ pkg, phase });
-      }
+  const selected = discovered
+    .map(({ packages, ...phase }) => ({
+      ...phase,
+      packages: packages.filter(pkg => {
+        if (opts.only && !opts.only.includes(pkg)) {
+          return false;
+        }
+        if (!opts.grep) {
+          return true;
+        }
+        // A clean no-match exits successfully and prints a zero count with --pass-with-no-tests.
+        const { output, failure } = io.listSuite({ pkg, phase, env: { ...testEnv, CB_PHASE: phase.name } });
+        const total = output.match(/^Total: (\d+) tests? in \d+ files?$/m);
+        if (failure || !total) {
+          throw new Error(
+            `Could not list ${pkg} [${phase.name}] (${phase.script}): ${failure ?? 'missing Playwright test count'}\n${output}`.trimEnd()
+          );
+        }
+        if (total[1] === '0') {
+          log(`Skipping ${phase.script} for ${pkg}: no test matches --grep ${opts.grep}`);
+          return false;
+        }
+        return true;
+      })
+    }))
+    .filter(phase => phase.packages.length > 0);
+  if (selected.length === 0) {
+    if (opts.grep) {
+      console.error(`--grep ${opts.grep} matched no container test in any phase.`);
+      return 1;
     }
-    return suiteFailed;
-  };
-
-  // Phase 1 — standard container suites against the DX-project shape (the seeded fixture).
-  const failed = runSuites(withGrepMatches(containerPackages, 'test:container'), 'test:container', 'dx-project');
-
-  // Phase 2 — no-project shape. Any package declaring `test:container:noproject` needs a workspace
-  // with NO sfdx-project.json open (project-gated commands must be hidden). Change the shape at a
-  // phase boundary — re-seed coder.json to the non-project mount + restart() — never mid-suite in the
-  // shared session. Discovered self-maintaining like phase 1; a no-op when no package declares it.
-  const noProjectPackages = withGrepMatches(
-    opts.only
-      ? discoverPackagesWithScript('test:container:noproject').filter(p => opts.only!.includes(p))
-      : discoverPackagesWithScript('test:container:noproject'),
-    'test:container:noproject'
-  );
-  if (noProjectPackages.length > 0) {
-    log(`Re-seeding code-server at the non-project folder (${NOPROJECT_MOUNT_PATH}) + restarting`);
-    seedWorkspace(handle, { fixturePath: NOPROJECT_MOUNT_PATH });
-    // restart() resolves only once the workbench URL answers again, so returning from it is the proof
-    // code-server reopened the re-seeded non-project folder cleanly (the workspace-shape re-seed spike).
-    await restart(handle);
-    log('Workbench came up after re-seed+restart to the non-project shape (re-seed spike: PASS)');
-    // Re-run the verify gate: the restart re-scans the overrides, so confirm the swapped extensions
-    // are STILL present at the expected bytes. Without this a lost extension would make the
-    // "commands hidden" assertions pass for the wrong reason (no extension = no commands either).
-    assertVerified(handle.name, manifest);
-    failed.push(...runSuites(noProjectPackages, 'test:container:noproject', 'no-project'));
+    return 0;
   }
 
-  // Phase 3 — no-folder shape. Any package declaring `test:container:nofolder` needs a window with NO
-  // folder open at all (e.g. metadata createProjectEmptyWindow: the Create Project commands must
-  // still be contributed). Change the shape at a phase boundary — re-seed coder.json to an empty
-  // query (no `folder` key) + restart() — never mid-suite in the shared session. Discovered
-  // self-maintaining like phases 1–2; a no-op when no package declares it.
-  const noFolderPackages = withGrepMatches(
-    opts.only
-      ? discoverPackagesWithScript('test:container:nofolder').filter(p => opts.only!.includes(p))
-      : discoverPackagesWithScript('test:container:nofolder'),
-    'test:container:nofolder'
-  );
-  if (noFolderPackages.length > 0) {
-    log('Re-seeding code-server to a no-folder window (empty coder.json query) + restarting');
-    seedNoFolder(handle.name);
-    // restart() resolves only once the workbench URL answers again, so returning from it is the proof
-    // code-server reopened cleanly with no folder.
-    await restart(handle);
-    log('Workbench came up after re-seed+restart to the no-folder shape');
-    // Re-run the verify gate: the restart re-scans the overrides, so confirm the swapped extensions
-    // are STILL present at the expected bytes. Without this a lost extension would make the
-    // "commands present" assertions fail for the wrong reason (or a hidden-command regression hide).
-    assertVerified(handle.name, manifest);
-    failed.push(...runSuites(noFolderPackages, 'test:container:nofolder', 'no-folder'));
-  }
+  const orgPhases = selected.filter(phase => phase.name !== 'no-org');
+  const noOrgPhases = selected.filter(phase => phase.name === 'no-org');
+  const [vsixPaths, bootAuth] = await Promise.all([prepare(), orgPhases.length > 0 ? prepareAuth() : undefined]);
 
-  // Phase 4 — multi-package shape. Any package declaring `test:container:multipackage` needs a DX
-  // project with TWO packageDirectories open (e.g. apex-log apexGenerateClassMultiPackageDirs: the
-  // output-dir picker must list BOTH package dirs' classes folders). Change the shape at a phase
-  // boundary — re-seed coder.json to the multi-package mount + restart() — never mid-suite in the
-  // shared session. Discovered self-maintaining like phases 1–3; a no-op when no package declares it.
-  const multiPackagePackages = withGrepMatches(
-    opts.only
-      ? discoverPackagesWithScript('test:container:multipackage').filter(p => opts.only!.includes(p))
-      : discoverPackagesWithScript('test:container:multipackage'),
-    'test:container:multipackage'
-  );
-  if (multiPackagePackages.length > 0) {
-    log(`Re-seeding code-server at the multi-package project (${MULTIPACKAGE_MOUNT_PATH}) + restarting`);
-    seedWorkspace(handle, { fixturePath: MULTIPACKAGE_MOUNT_PATH });
-    // restart() resolves only once the workbench URL answers again, so returning from it is the proof
-    // code-server reopened the re-seeded multi-package project cleanly.
-    await restart(handle);
-    log('Workbench came up after re-seed+restart to the multi-package shape');
-    // Re-run the verify gate: the restart re-scans the overrides, so confirm the swapped extensions
-    // are STILL present at the expected bytes. Without this a lost extension would make the picker
-    // assertions fail for the wrong reason (no extension = no command = no picker at all).
-    assertVerified(handle.name, manifest);
-    failed.push(...runSuites(multiPackagePackages, 'test:container:multipackage', 'multi-package'));
-  }
-
-  // Phase 5 — no-org shape. Any package declaring `test:container:noorg` needs the STANDARD DX project
-  // open but NO org authenticated, so the `sf:has_target_org` context key is false and org-gated
-  // commands hide (while project-only commands / the walkthrough stay visible). Unlike phases 2–4
-  // (which only re-seed coder.json + restart the SAME org-authed container), no-org needs a fresh boot
-  // WITHOUT the org env: `docker restart` reuses the env baked at `docker run`, so it re-auths the boot
-  // org — there is no restart path that "forgets" the org. So tear the org-authed container down and
-  // re-run() it org-less (bootEnv omitted) against the same DX fixture, re-swap the extensions, restart
-  // to apply, and re-run the verify gate. This is the LAST phase, so the torn-down org container never
-  // needs restoring. Discovered self-maintaining like phases 1–4; a no-op when no package declares it.
-  const noOrgPackages = withGrepMatches(
-    opts.only
-      ? discoverPackagesWithScript('test:container:noorg').filter(p => opts.only!.includes(p))
-      : discoverPackagesWithScript('test:container:noorg'),
-    'test:container:noorg'
-  );
-  if (noOrgPackages.length > 0) {
-    log('Re-booting the container org-less (no SF_ACCESS_TOKEN/INSTANCE_URL) for the no-org phase');
-    // Tear the org-authed container down; a fresh org-less container reuses the same name/port/mounts.
-    teardown(handle);
-    handle = await runContainer({
+  // A stale container from a prior --no-teardown run would collide on the name.
+  io.removeStaleContainer(CONTAINER_NAME);
+  const failed: { pkg: string; phase: Phase['name'] }[] = [];
+  const runGroup = async (group: SelectedPhase[], auth?: BootAuth): Promise<void> => {
+    const firstPhase = group[0];
+    if (!firstPhase) {
+      return;
+    }
+    if (!auth) {
+      clearDxOrgState(fixtureHostDir);
+    }
+    log(`Starting container ${CONTAINER_NAME} for ${firstPhase.name}`);
+    const handle = await io.boot({
       name: CONTAINER_NAME,
       imageRef: image,
       publishedPort: PUBLISHED_PORT,
       url: CODE_BUILDER_URL,
-      // bootEnv OMITTED → no-org boot: the image authenticates no org, so sf:has_target_org is false.
+      ...(auth ? { bootEnv: auth.bootEnv } : {}),
       mounts: [
-        { hostPath: FIXTURE_HOST_DIR, containerPath: FIXTURE_MOUNT_PATH },
+        { hostPath: fixtureHostDir, containerPath: FIXTURE_MOUNT_PATH },
         { hostPath: NOPROJECT_FIXTURE_HOST_DIR, containerPath: NOPROJECT_MOUNT_PATH },
         { hostPath: MULTIPACKAGE_FIXTURE_HOST_DIR, containerPath: MULTIPACKAGE_MOUNT_PATH }
       ]
     });
-    // A fresh container = fresh mounts, so re-apply the same fixture-writability chmod as the first boot.
-    log('Making the mounted fixtures writable by the container user (chmod a+rwX)');
-    for (const mountPath of [FIXTURE_MOUNT_PATH, NOPROJECT_MOUNT_PATH, MULTIPACKAGE_MOUNT_PATH]) {
-      const chmodMount = spawnSync('docker', ['exec', '-u', 'root', handle.name, 'chmod', '-R', 'a+rwX', mountPath], {
-        stdio: 'ignore'
-      });
-      if (chmodMount.status !== 0) {
-        console.warn(`    WARNING: could not chmod ${mountPath} — settings-writing specs may hit EACCES.`);
+    let removeContainer = opts.teardown;
+    const cleanup = (): void => {
+      if (removeContainer) {
+        log(`Tearing down container ${handle.name}`);
+        io.teardown(handle);
+      } else {
+        log(`Leaving ${handle.name} up (--no-teardown). Workbench: ${CODE_BUILDER_URL}`);
+        console.log(`    Remove it later with: docker rm -f ${handle.name}`);
+      }
+    };
+    const seed = (phase: Phase): void => {
+      log(`Seeding workspace [${phase.name}]`);
+      io.seed(handle, phase.fixturePath);
+    };
+
+    process.once('exit', cleanup);
+    const previousFailures = failed.length;
+    try {
+      io.makeMountsWritable(handle);
+      seed(firstPhase);
+      const manifest = io.swap(handle, vsixPaths);
+      const installedIds = new Set(manifest.entries.map(({ id }) => id));
+      for (const phase of group) {
+        if (phase !== firstPhase) {
+          seed(phase);
+        }
+        const missing = phase.packages.filter(pkg => !installedIds.has(`${PUBLISHER_PREFIX}.${pkg}`));
+        if (missing.length > 0) {
+          throw new Error(`VSIX swap manifest is missing extensions for ${phase.name}: ${missing.join(', ')}`);
+        }
+        // Recheck bytes and runtime entries after every restart, before specs use the workbench.
+        await io.restartAndVerify(handle, manifest);
+        if (phase.name === 'dx-project') {
+          // Extra orgs are used only by DX suites. A later restart wipes these logins.
+          auth?.authExtraOrgs(handle.name);
+        }
+
+        // Run sequentially even after a suite fails. CB_PHASE keeps reports and results separate.
+        for (const pkg of phase.packages) {
+          log(`Specs [${phase.name}]: ${pkg}`);
+          if (!io.runSuite({ pkg, phase, env: { ...testEnv, CB_PHASE: phase.name } })) {
+            failed.push({ pkg, phase: phase.name });
+          }
+        }
+      }
+      if (failed.length > previousFailures) {
+        const logs = io.recentLogs(handle);
+        if (logs) {
+          log(`Recent container logs [${firstPhase.name}]:\n${logs}`);
+        }
+      }
+      // Restart reuses boot auth. The no-org group always gets a fresh container, even with --no-teardown.
+      removeContainer ||= Boolean(auth && noOrgPhases.length > 0);
+    } finally {
+      process.removeListener('exit', cleanup);
+      cleanup();
+    }
+  };
+
+  try {
+    await runGroup(orgPhases, bootAuth);
+    await runGroup(noOrgPhases);
+  } finally {
+    if (failed.length > 0) {
+      const suites = failed.map(({ pkg, phase }) => `${pkg} [${phase}]`).join(', ');
+      log(`Container specs failed in ${failed.length} suite(s): ${suites}.`);
+      for (const { pkg, phase } of failed) {
+        console.log(`    HTML report [${phase}]: packages/${pkg}/playwright-report/${phase}/index.html`);
       }
     }
-    // Open the STANDARD DX project (same shape as phase 1); the only difference is the absent org.
-    log('Seeding workspace at the DX fixture (no-org phase)');
-    seedWorkspace(handle);
-    // The fresh container carries none of the earlier swap, so re-swap the built VSIXes + re-gate.
-    log('Re-swapping in built extensions (fresh no-org container)');
-    const noOrgManifest = swap(handle.name, vsixPaths, { publisherPrefix: PUBLISHER_PREFIX });
-    log('Restarting container (applies swap; no org to re-auth)');
-    await restart(handle);
-    log('Workbench came up after the org-less boot (no-org boot spike: PASS)');
-    // Re-run the verify gate: confirm the swapped extensions are present at the expected bytes, so a
-    // "command hidden" assertion can't pass for the wrong reason (a missing extension = no command).
-    assertVerified(handle.name, noOrgManifest);
-    failed.push(...runSuites(noOrgPackages, 'test:container:noorg', 'no-org'));
   }
-
-  if (opts.grep && suitesRun === 0) {
-    console.error(`--grep ${opts.grep} matched no container test in any phase.`);
-    return 1;
-  }
-  if (failed.length > 0) {
-    const suites = failed.map(({ pkg, phase }) => `${pkg} [${phase}]`).join(', ');
-    log(`Container specs failed in ${failed.length} suite(s): ${suites}. Recent container logs:`);
-    const logs = tryCapture('docker', ['logs', CONTAINER_NAME]);
-    if (logs) {
-      console.log(logs.split('\n').slice(-40).join('\n'));
-    }
-    for (const { pkg, phase } of failed) {
-      console.log(`    HTML report [${phase}]: packages/${pkg}/playwright-report/${phase}/index.html`);
-    }
-    return 1;
-  }
-  return 0;
+  return failed.length > 0 ? 1 : 0;
 };
 
-main()
-  .then(rc => process.exit(rc))
-  .catch(err => {
-    console.error(err instanceof Error ? err.message : err);
-    process.exit(1);
+const main = async (): Promise<number> => {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.runId && opts.releaseTag) {
+    console.error('--run-id and --release-tag are mutually exclusive VSIX sources — pass only one.');
+    return 2;
+  }
+  if (opts.image && opts.imageTag !== 'latest') {
+    console.error('--image and --image-tag are mutually exclusive — --image is a full reference, tag included.');
+    return 2;
+  }
+  const image = opts.image ?? `ghcr.io/forcedotcom/code-builder-images/workspace-manager/codebuilder:${opts.imageTag}`;
+  return runCodeBuilderPhases(opts, {
+    image,
+    prepareBootAuth,
+    prepare: async () => {
+      preflight(opts);
+      const vsixDir = mkdtempSync(join(tmpdir(), 'cb-e2e-vsix-'));
+      process.once('exit', () => {
+        // Setup operations run concurrently; kill any survivors if one fails or the run is stopped.
+        for (const child of activeChildren) {
+          child.kill('SIGKILL');
+        }
+        rmSync(vsixDir, { recursive: true, force: true });
+      });
+
+      const [vsixPaths] = await Promise.all([acquireVsix(opts, vsixDir), setUpImage(image, opts, vsixDir)]);
+      resetDxFixture();
+      return vsixPaths;
+    }
   });
+};
+
+if (import.meta.main) {
+  // Node's 'exit' event doesn't fire on default-disposition signals. Route them through cleanup.
+  process.on('SIGINT', () => process.exit(130));
+  process.on('SIGTERM', () => process.exit(143));
+  main()
+    .then(rc => process.exit(rc))
+    .catch(err => {
+      console.error(err instanceof Error ? err.message : err);
+      process.exit(1);
+    });
+}

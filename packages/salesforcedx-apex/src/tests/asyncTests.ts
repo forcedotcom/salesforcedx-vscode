@@ -37,7 +37,7 @@ import {
 } from '../effect/testTypes';
 import { nls } from '../i18n';
 import { stringifyTestResultChunks } from '../streaming/testResultStringify';
-import { formatStartTime, getCurrentTime } from '../utils/dateUtil';
+import { elapsedMilliseconds, formatStartTime, getCurrentTime } from '../utils/dateUtil';
 import {
   type ApexTestProgressReporter,
   type ApexTestQueueItem,
@@ -515,11 +515,7 @@ export class AsyncTests {
           ? `${record.FlowDefinition.NamespacePrefix}.${record.FlowDefinition.DeveloperName}`
           : record.FlowDefinition.DeveloperName
       },
-      RunTime: Number.isNaN(Number(record.TestEndDateTime))
-        ? 0
-        : Number(record.TestEndDateTime) - Number(record.TestStartDateTime)
-          ? 0
-          : Number(record.TestStartDateTime), // Default value, replace with actual runtime if available
+      RunTime: elapsedMilliseconds(record.TestStartDateTime, record.TestEndDateTime),
       TestTimestamp: record.TestStartDateTime
     }));
 

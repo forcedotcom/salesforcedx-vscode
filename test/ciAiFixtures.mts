@@ -41,7 +41,13 @@ export const commands = (replace: (command: ChildProcess.StandardCommand) => Chi
 
 export const nodeCommand = (command: ChildProcess.StandardCommand, code: string) =>
   ChildProcess.make(process.execPath, ['-e', code, '--', ...command.args], {
-    env: command.options.env,
+    env: {
+      ...command.options.env,
+      // Windows Node needs SystemRoot to initialize OpenSSL's RNG before evaluating this credential-free fixture.
+      ...(process.platform === 'win32'
+        ? Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() === 'SYSTEMROOT'))
+        : {})
+    },
     extendEnv: command.options.extendEnv,
     stdin: command.options.stdin,
     cwd: command.options.cwd

@@ -74,16 +74,19 @@ export const logoutDesktopTest = createDesktopTest({
 export const noOrgDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
   recordVideo: false,
-  additionalExtensionDirs: [
-    'salesforcedx-vscode-metadata',
-    'salesforcedx-vscode-apex-log',
-    'salesforcedx-vscode-apex'
-  ],
+  additionalExtensionDirs: sharedExtensionDirs,
   disableOtherExtensions: false,
   userSettings: {
     'git.terminalAuthentication': false,
     'git.autofetch': false
-  }
+  },
+  // An empty project config otherwise inherits the host's global CLI default in Electron.
+  electronEnv: workspaceDir => ({
+    HOME: workspaceDir,
+    USERPROFILE: workspaceDir,
+    SF_TARGET_ORG: undefined,
+    SFDX_DEFAULTUSERNAME: undefined
+  })
 });
 
 export const emptyWorkspaceDesktopTest = createDesktopTest({

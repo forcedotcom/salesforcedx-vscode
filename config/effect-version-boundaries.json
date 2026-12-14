@@ -1,4 +1,5 @@
 {
+  "packages/aura-typescript-plugin/package.json": { "effect": "4.2.1" },
   "packages/effect-ext-utils/package.json": { "effect": "4.2.1" },
   "packages/drivable-vscode/package.json": { "effect": "4.2.1" },
   "packages/salesforcedx-lightning-lsp-common/package.json": { "effect": "4.2.1" },

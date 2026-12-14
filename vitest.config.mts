@@ -10,6 +10,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
-    include: ['scripts/**/*.test.ts', 'scripts/*.test.mts']
+    include: ['scripts/**/*.test.ts', 'scripts/*.test.mts', 'scripts/shared/*.test.mts']
   }
 });
