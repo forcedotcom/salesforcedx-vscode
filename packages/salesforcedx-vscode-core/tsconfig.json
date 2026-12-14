@@ -4,9 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "rootDir": ".",
-    "outDir": "out",
-    "declaration": false,
-    "declarationMap": false
+    "outDir": "out"
   },
   "include": ["src/**/*.ts", "package.nls.json"]
 }
