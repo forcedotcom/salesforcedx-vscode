@@ -261,7 +261,17 @@ describe('converted automation', () => {
   it.each(['{}', '{"version":123}', '[]', 'null', '{'])('rejects invalid publishing metadata %s', contents => {
     copyScripts('scripts/publishVsix.mts', 'scripts/parsePackageJson.mts', 'scripts/loggerUtil.mts');
     write('package.json', contents);
-    const missingVersion = run(file('scripts/publishVsix.mts'));
+    // Node 24 reads the current directory's package.json before executing a
+    // script, so enter the invalid fixture after the process has started.
+    const missingVersion = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        `process.chdir(${JSON.stringify(directory)}); await import(${JSON.stringify(pathToFileURL(path.join(repoRoot, 'scripts/publishVsix.mts')).href)});`
+      ],
+      { encoding: 'utf8', timeout: 30_000 }
+    );
     expect(missingVersion.status).toBe(1);
     expect(missingVersion.stdout).toContain('No version found in package.json');
   });
@@ -342,7 +352,10 @@ describe('converted automation', () => {
       'packages/salesforcedx-vscode-soql/src/soql-builder-ui/index.ts',
       '.github/actions/example/src/index.ts'
     ];
-    [...removed, ...preserved].forEach(name => write(name, name));
+    [...removed, ...preserved.filter(name => name !== 'packages/standard/package.json')].forEach(name =>
+      write(name, name)
+    );
+    write('packages/standard/package.json', '{}');
     const result = spawnSync(process.execPath, [file('scripts/cleanBuildArtifacts.mts')], {
       cwd: file('packages/standard'),
       encoding: 'utf8',
@@ -351,7 +364,10 @@ describe('converted automation', () => {
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     removed.forEach(name => expect(fs.existsSync(file(name)), name).toBe(false));
-    preserved.forEach(name => expect(fs.readFileSync(file(name), 'utf8'), name).toBe(name));
+    preserved
+      .filter(name => name !== 'packages/standard/package.json')
+      .forEach(name => expect(fs.readFileSync(file(name), 'utf8'), name).toBe(name));
+    expect(JSON.parse(fs.readFileSync(file('packages/standard/package.json'), 'utf8'))).toEqual({});
   });
 
   it('discovers publishable VS Code extensions with the main bundle first, then alphabetical', () => {

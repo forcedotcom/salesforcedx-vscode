@@ -137,19 +137,28 @@ const makeOrgCatalogRemoteRetrieve = Effect.gen(function* () {
                   const responsePaths = responses.flatMap(response =>
                     sameMember(response, reference) && response.filePath ? [response.filePath] : []
                   );
-                  const reportedUris = yield* Effect.forEach(
+                  const basenames = yield* sourceBasenames(orgId, reference);
+                  // SDR may report a decomposed component's directory alongside
+                  // its files. Copying the directory after its contents creates
+                  // the same destination twice, so only stage regular files.
+                  const fileUris = yield* Effect.forEach(
                     Arr.dedupe([...result.components.getComponentFilenamesByNameAndType(member), ...responsePaths]),
                     path => fsService.toUri(path),
                     { concurrency: 'unbounded' }
+                  ).pipe(
+                    Effect.zipWith(
+                      Effect.forEach(sourceComponentFilePaths(sourceComponent), path => fsService.toUri(path), {
+                        concurrency: 'unbounded'
+                      }),
+                      (reportedUris, sourceComponentUris) =>
+                        uniqueHashableUris([
+                          ...reportedUris,
+                          ...stagedFiles.filter(uri => basenames.has(Utils.basename(uri))),
+                          ...sourceComponentUris
+                        ])
+                    ),
+                    Effect.flatMap(Effect.filter(uri => fsService.isFile(uri.uri), { concurrency: 'unbounded' }))
                   );
-                  const basenames = yield* sourceBasenames(orgId, reference);
-                  const discoveredUris = stagedFiles.filter(uri => basenames.has(Utils.basename(uri)));
-                  const sourceComponentUris = yield* Effect.forEach(
-                    sourceComponentFilePaths(sourceComponent),
-                    path => fsService.toUri(path),
-                    { concurrency: 'unbounded' }
-                  );
-                  const fileUris = uniqueHashableUris([...reportedUris, ...discoveredUris, ...sourceComponentUris]);
                   const sourceContentUri = sourceComponent?.content
                     ? yield* fsService.toUri(sourceComponent.content)
                     : undefined;
