@@ -23,14 +23,14 @@ import { FileOutput, FileOutputError, PartialResultFilesError } from './fileOutp
 import { formatMarkdownTextReportStream, type HumanReporterOptions } from './reporters.js';
 import { ResultFileFormatsSchema, ResultFormatsSchema, type ResultFileFormat } from './testTypes.js';
 
-export interface WriteResultFilesOptions
-  extends MarkdownTextReporterOptions, Pick<HumanReporterOptions, 'detailedCoverage'> {
-  /** Write the run ID sidecar when a run ID exists. Defaults to true. */
-  writeTestRunId?: boolean;
-  /** Include setup results in compact result JSON. Defaults to false for apex-node parity. */
-  includeSetup?: boolean;
-  codeCoverage?: boolean;
-}
+export type WriteResultFilesOptions = MarkdownTextReporterOptions &
+  Pick<HumanReporterOptions, 'detailedCoverage'> & {
+    /** Write the run ID sidecar when a run ID exists. Defaults to true. */
+    writeTestRunId?: boolean;
+    /** Include setup results in compact result JSON. Defaults to false for apex-node parity. */
+    includeSetup?: boolean;
+    codeCoverage?: boolean;
+  };
 
 const decodeResultFormats = (value: unknown) => {
   try {
