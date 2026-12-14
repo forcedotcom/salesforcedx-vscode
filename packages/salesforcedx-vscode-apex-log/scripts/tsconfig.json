@@ -1,8 +1,0 @@
-{
-  "extends": "../../../scripts/tsconfig.native.json",
-  "compilerOptions": {
-    "module": "ESNext",
-    "moduleResolution": "Bundler"
-  },
-  "include": ["**/*.mts"]
-}

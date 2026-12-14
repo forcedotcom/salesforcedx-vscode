@@ -8,5 +8,5 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["src/**/*.ts", "package.nls.json"]
+  "include": ["src/**/*.ts", "scripts/**/*.mts", "package.nls.json"]
 }

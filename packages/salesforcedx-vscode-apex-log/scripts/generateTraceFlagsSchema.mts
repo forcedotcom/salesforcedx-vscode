@@ -10,11 +10,11 @@ import * as JsonSchema from 'effect/JsonSchema';
 import * as Schema from 'effect/Schema';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { buildTraceFlagsSchemas } from '../src/schemas/traceFlagsSchema.ts';
+import { buildTraceFlagsSchemas } from '../src/schemas/traceFlagsSchema.js';
 
-const outPath = join(import.meta.dirname, '..', 'resources', 'traceFlags.schema.json');
+const outPath = join(import.meta.dirname, '..', '..', 'resources', 'traceFlags.schema.json');
 
 await mkdir(dirname(outPath), { recursive: true });
 const { TraceFlagsConfigSchema } = buildTraceFlagsSchemas();
-const document = JsonSchema.toDocumentDraft07(Schema.toJsonSchemaDocument(TraceFlagsConfigSchema));
+const document = TraceFlagsConfigSchema.pipe(Schema.toJsonSchemaDocument, JsonSchema.toDocumentDraft07);
 await writeFile(outPath, JSON.stringify(document, undefined, 2), 'utf-8');
