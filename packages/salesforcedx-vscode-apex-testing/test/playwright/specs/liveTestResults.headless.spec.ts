@@ -12,10 +12,12 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   focusAndTypeInFilter,
+  hasTitle,
   recordTestSteps,
   setupNonTrackingOrgAndAuth,
   verifyCommandExists,
-  verifyNoTestRunInProgress
+  verifyNoTestRunInProgress,
+  webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 import { sharedTest as test } from '../fixtures';
 import { TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT } from '../constants';
@@ -109,6 +111,42 @@ test('Test Explorer streams completed methods before final failure diagnostics',
         page.locator('.statusbar-item').filter({ hasText: /Ln 6, Col 1/ }),
         'failure links to the assertion line'
       ).toBeVisible();
+    });
+
+    await test.step('show pass and fail icons in the full-width Apex Test Results panel', async () => {
+      await page.locator('a.action-label[aria-label="Apex Test Results"]').click();
+      const panel = page.locator('[id="workbench.view.extension.sf-apex-test-results"]');
+      await expect(panel).toBeVisible();
+      const view = await webviewActiveFrame(page, hasTitle('Apex Test Results'));
+      const failure = view.getByRole('row').filter({ hasText: `${testClassName}.failsWithSourceLocation` });
+      await expect(failure.getByRole('button', { name: /^Failed/ })).toBeVisible();
+      await expect(failure.locator('.result-icon')).toHaveCSS('mask-image', /codicons\/error\.svg/);
+      const pass = view.getByRole('row').filter({ hasText: `${testClassName}.keepsRunActive1` });
+      await expect(pass.getByText('Passed', { exact: true })).toBeVisible();
+      await expect(pass.locator('.result-icon')).toHaveCSS('mask-image', /codicons\/pass\.svg/);
+      await expect(view.getByRole('button', { name: 'View Report' })).toBeVisible();
+      const recentRuns = view.getByRole('combobox', { name: 'Recent Runs' });
+      await recentRuns.press('Space');
+      await expect(view.getByRole('option', { name: /^Latest Run/ })).toBeVisible();
+      await recentRuns.press('Escape');
+      await expect(view.getByRole('button', { name: 'Edit coverage threshold setting' })).toBeVisible();
+      await expect(view.getByRole('button', { name: 'Edit runtime threshold setting' })).toBeVisible();
+      await expect(view.getByRole('tooltip')).toBeHidden();
+      const coverageHelp = view.getByRole('button', { name: 'About per-test coverage' });
+      await coverageHelp.focus();
+      await expect(view.getByRole('tooltip')).toContainText('Green at 75% or higher');
+      await coverageHelp.press('Escape');
+      await expect(view.getByRole('tooltip')).toBeHidden();
+      const runtimeHelp = view.getByRole('button', { name: 'About the runtime threshold' });
+      await runtimeHelp.focus();
+      await expect(view.getByRole('tooltip')).toHaveText('Runtime turns red above 5,000 ms.');
+      await runtimeHelp.press('Escape');
+      await expect(view.getByRole('tooltip')).toBeHidden();
+      const [panelBounds, tableBounds] = await Promise.all([
+        panel.boundingBox(),
+        view.getByRole('table').boundingBox()
+      ]);
+      expect(tableBounds?.width ?? 0).toBeGreaterThan((panelBounds?.width ?? 0) - 40);
     });
   });
 });

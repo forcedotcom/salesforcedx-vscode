@@ -71,6 +71,7 @@ vi.mock('../../../src/services/extensionProvider', async () => {
   };
   const mockFsService = {
     readFile: mockReadFile,
+    isFile: () => EffectLib.succeed(false),
     createDirectory: () => EffectLib.void,
     safeDelete: () => EffectLib.void,
     safeWriteFile: () => EffectLib.void,

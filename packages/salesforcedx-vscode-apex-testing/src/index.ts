@@ -28,6 +28,7 @@ import { nls } from './messages';
 import { registerOrgOnlyRetrieveCodeLensProvider } from './retrieve/orgOnlyRetrieveCodeLensProvider';
 import { buildAllServicesLayer, getApexTestingRuntime, setAllServicesLayer } from './services/extensionProvider';
 import { apexTestingDiagnostics } from './utils/diagnostics';
+import { registerApexTestResultsView } from './views/apexTestResultsView';
 import { disposeTestController, getTestController } from './views/testController';
 import { setupApexMetadataChangeWatcher } from './watchers/apexMetadataChangeWatcher';
 import { initializeTestDiscovery } from './watchers/testDiscovery';
@@ -61,6 +62,7 @@ const activateEffect = Effect.fn('apex-testing.activation')(function* (context: 
     );
 
     registerOrgOnlyRetrieveCodeLensProvider(context);
+    context.subscriptions.push(registerApexTestResultsView(context.extensionUri));
   }
 
   // Register Effect-pipeline commands via the runtime so spans/tracing/error-handling and

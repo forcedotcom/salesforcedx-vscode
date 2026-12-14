@@ -32,7 +32,7 @@ vi.mock('../../../src/utils/testResultProcessor', async () => {
 });
 vi.mock('../../../src/utils/testReportGenerator', async () => {
   const EffectLib = await vi.importActual<typeof Effect>('effect/Effect');
-  return { writeAndOpenTestReport: () => EffectLib.void };
+  return { writeAndOpenTestReport: () => EffectLib.void, findSavedTestReport: () => EffectLib.succeed(undefined) };
 });
 
 const mockGetTestResultsFolder = vi.fn();
@@ -399,6 +399,45 @@ describe('ApexTestExecutionService', () => {
       });
       expect(run.appendOutput).toHaveBeenCalledWith('Formatted test report\r\n');
     });
+
+    it.each(['openOnTestStart', 'neverOpen'])(
+      'honors the %s results setting in Web Console without writing native terminal output',
+      async autoOpen => {
+        const originalAppName = vscode.env.appName;
+        const configuration = vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+          ...vscode.workspace.getConfiguration(),
+          get: vi.fn().mockReturnValue(autoOpen)
+        });
+        Object.assign(vscode.env, { appName: 'Web Console' });
+        const { run } = fakeRun();
+        try {
+          await runEff(
+            executionService.executeTests({
+              outputDir: URI.file('/tmp'),
+              codeCoverage: true,
+              token: cancellationToken,
+              run,
+              testsToRun: [fakeItem('method:MyClass.testA', 'testA')],
+              runAllTestsInOrg: false
+            })
+          );
+        } finally {
+          Object.assign(vscode.env, { appName: originalAppName });
+          configuration.mockRestore();
+        }
+        expect(activeTestService.formatHumanReport).not.toHaveBeenCalled();
+        expect(run.appendOutput).not.toHaveBeenCalled();
+        if (autoOpen === 'openOnTestStart') {
+          expect(vscode.commands.executeCommand).toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
+            preserveFocus: true
+          });
+        } else {
+          expect(vscode.commands.executeCommand).not.toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
+            preserveFocus: true
+          });
+        }
+      }
+    );
 
     it('emits the run-path sentinel once when tests ran', async () => {
       const method = fakeItem('method:MyClass.testA', 'testA');

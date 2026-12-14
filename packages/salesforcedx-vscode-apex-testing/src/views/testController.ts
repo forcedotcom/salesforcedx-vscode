@@ -194,6 +194,8 @@ export class ApexTestController {
     await getApexTestingRuntime().runPromise(
       Effect.gen(function* () {
         const api = yield* (yield* ExtensionProviderService).getServicesApi;
+        const { orgId } = yield* api.v2.services.TargetOrgRef.use(SubscriptionRef.get);
+        if (orgId) yield* ApexTestExecutionService.use(service => service.clearLatestResult(orgId));
         const resultDir = yield* getTestResultsFolder();
         yield* api.v2.services.FsService.use(service => service.safeDelete(resultDir, { recursive: true }));
       }).pipe(

@@ -173,6 +173,9 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
     )
   );
 
+  yield* ApexTestExecutionService.use(service =>
+    service.publishCompletedResult(result, reportUri ? { uri: reportUri, format: outputFormat } : undefined)
+  );
   const summary = result.summary;
   // annotate the enclosing `runApexTests` span; duration captured automatically
   yield* Effect.annotateCurrentSpan({

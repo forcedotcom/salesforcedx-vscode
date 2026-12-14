@@ -1,0 +1,82 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import type { TestResult } from '@salesforce/vscode-services/v2';
+
+type TestOutcome = TestResult['tests'][number]['outcome'];
+export type ThresholdSetting = 'coverage' | 'runtime';
+
+export type CoverageEntry = {
+  readonly name: string;
+  readonly percentage?: number;
+  readonly low: boolean;
+  readonly action: number;
+};
+
+export type ResultRow = {
+  readonly name: string;
+  readonly outcome: TestOutcome;
+  readonly runtime: string;
+  readonly isSlow: boolean;
+  readonly message?: string | null;
+  readonly action: number;
+  readonly failure?: number;
+  readonly coverage: readonly CoverageEntry[];
+  readonly moreCoverage: readonly CoverageEntry[];
+  readonly moreCoverageLabel: string;
+};
+
+export type RunSummary = {
+  readonly key: string;
+  readonly timestamp?: number;
+  readonly testClass?: string;
+  readonly outcome: string;
+};
+
+export type ResultsLabels = {
+  readonly empty: string;
+  readonly test: string;
+  readonly outcome: string;
+  readonly coverage: string;
+  readonly runtime: string;
+  readonly runtimeHelp: string;
+  readonly runtimeThreshold: string;
+  readonly editCoverageThreshold: string;
+  readonly editRuntimeThreshold: string;
+  readonly unavailable: string;
+  readonly low: string;
+  readonly meetsThreshold: string;
+  readonly coverageHelp: string;
+  readonly warningCoverage: string;
+  readonly goodCoverage: string;
+  readonly coverageExplanation: string;
+  readonly showFewer: string;
+  readonly opening: string;
+  readonly recentRuns: string;
+  readonly latestRun: string;
+  readonly viewReport: string;
+  readonly outcomes: Record<TestOutcome, string>;
+};
+
+export type ResultsSnapshot = {
+  readonly type: 'results';
+  readonly renderId: number;
+  readonly orgId?: string;
+  readonly rows?: readonly ResultRow[];
+  readonly runs: readonly RunSummary[];
+  readonly selectedRun?: RunSummary;
+  readonly hasReport: boolean;
+  readonly opening: boolean;
+  readonly strings: ResultsLabels;
+};
+
+export type ResultsAction =
+  | { readonly type: 'ready' }
+  | { readonly type: 'selectRun'; readonly orgId: string; readonly runKey: string }
+  | { readonly type: 'viewReport'; readonly renderId: number }
+  | { readonly type: 'openThresholdSetting'; readonly setting: ThresholdSetting }
+  | { readonly type: 'open'; readonly renderId: number; readonly action: number };

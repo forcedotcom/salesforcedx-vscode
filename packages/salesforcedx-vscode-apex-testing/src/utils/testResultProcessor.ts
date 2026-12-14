@@ -55,15 +55,25 @@ export const updateTestRunResults = (params: {
   methodItems: Map<string, vscode.TestItem>;
   classItems: Map<string, vscode.TestItem>;
   humanOutput?: string;
+  showTextOutput?: boolean;
   provisional?: boolean;
 }): void => {
-  const { result, run, testsToRun, methodItems, classItems, humanOutput, provisional = false } = params;
-  if (humanOutput) {
+  const {
+    result,
+    run,
+    testsToRun,
+    methodItems,
+    classItems,
+    humanOutput,
+    showTextOutput = true,
+    provisional = false
+  } = params;
+  if (showTextOutput && humanOutput) {
     // Split by lines and add each line separately with \r\n to ensure newlines are preserved
     // This is important for table formatting in VS Code's Test Results panel
     const lines = humanOutput.split('\n');
     lines.forEach(line => run.appendOutput(`${line}\r\n`));
-  } else if (!provisional) {
+  } else if (showTextOutput && !provisional) {
     // Fall back to the summary if formatting produced no output.
     run.appendOutput(
       `Test execution completed. Tests ran: ${result.summary.testsRan ?? 0}, Passed: ${result.summary.passing ?? 0}, Failed: ${result.summary.failing ?? 0}\r\n`

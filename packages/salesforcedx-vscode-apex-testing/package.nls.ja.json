@@ -9,6 +9,7 @@
   "apex_test_method_run_text": "SFDX: Apex テストメソッドを実行",
   "configuration_title": "Salesforce Apex Testing 設定",
   "test_view_name": "Apex テスト",
+  "apex_test_latest_results_view_name": "Apex テスト結果",
   "apex_test_suites_parent_text": "Apex テストスイート",
   "apex_test_run_concise": "失敗したテスト結果のみを表示します。",
   "apex_test_payload_build_failed_message": "テストペイロードのビルドに失敗しました",

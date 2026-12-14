@@ -111,4 +111,19 @@ describe('showRunOutcomeNotification', () => {
     expect(showErrorWithActions).not.toHaveBeenCalled();
     expect(showErrorMessage).toHaveBeenCalledWith('SFDX: Run Apex Tests failed to run');
   });
+
+  it('uses the Apex results panel for completed Web Console runs and still reports execution errors', async () => {
+    const original = vscode.env.appName;
+    Object.assign(vscode.env, { appName: 'Web Console' });
+    try {
+      await notify(resultWith('Passed'));
+      await notify(resultWith('Failed', 1));
+      await notify(undefined);
+    } finally {
+      Object.assign(vscode.env, { appName: original });
+    }
+    expect(showSuccessNotification).not.toHaveBeenCalled();
+    expect(showErrorWithActions).not.toHaveBeenCalled();
+    expect(showErrorMessage).toHaveBeenCalledExactlyOnceWith('SFDX: Run Apex Tests failed to run');
+  });
 });

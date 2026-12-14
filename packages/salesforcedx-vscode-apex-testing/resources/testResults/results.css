@@ -1,0 +1,301 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+body {
+  margin: 0;
+  padding: 0 0.75rem;
+  color: var(--vscode-foreground);
+  font: var(--vscode-font-weight) var(--vscode-font-size) var(--vscode-font-family);
+}
+
+apex-test-results,
+apex-test-coverage {
+  display: block;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+th,
+td {
+  padding: 0.4rem 0.25rem;
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+  border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, transparent));
+}
+
+thead th:nth-child(1) {
+  width: 50%;
+}
+
+thead th:nth-child(2) {
+  width: 16%;
+}
+
+thead th.runtime {
+  width: clamp(6.5rem, 10%, 7.5rem);
+  white-space: nowrap;
+}
+
+.runtime {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.runtime[data-slow] {
+  color: var(--vscode-errorForeground);
+  font-weight: 600;
+}
+
+tbody th {
+  font-weight: inherit;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+li + li {
+  margin-top: 0.25rem;
+}
+
+li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.65em;
+}
+
+button {
+  padding: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+button:hover,
+button:focus-visible {
+  text-decoration: underline;
+}
+
+button:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.test-source {
+  font-weight: 600;
+}
+
+.coverage-source {
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-underline-offset: 0.16em;
+}
+
+.coverage-source:hover,
+.coverage-source:focus-visible {
+  color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground));
+  text-decoration-color: currentColor;
+}
+
+.result {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+
+.result-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: center / contain no-repeat url('./codicons/debug-step-over.svg');
+  color: var(--vscode-testing-iconSkipped, var(--vscode-descriptionForeground));
+}
+
+.result[data-outcome='Pass'] .result-icon {
+  mask-image: url('./codicons/pass.svg');
+  color: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
+}
+
+.result[data-outcome='Fail'],
+.result[data-outcome='CompileFail'] {
+  color: var(--vscode-testing-iconFailed, var(--vscode-errorForeground));
+}
+
+.result[data-outcome='Fail'] .result-icon,
+.result[data-outcome='CompileFail'] .result-icon {
+  color: inherit;
+  mask-image: url('./codicons/error.svg');
+}
+
+button.result > span:last-child {
+  text-decoration: underline;
+}
+
+.low {
+  color: var(--vscode-list-warningForeground, var(--vscode-editorWarning-foreground));
+  font-weight: 600;
+}
+
+/* Use a legible amber for light themes whose warning colors can be olive or too pale for text. */
+body.vscode-light .low {
+  color: #906200;
+}
+
+.meets-threshold {
+  color: var(--vscode-charts-green);
+  font-weight: 600;
+}
+
+apex-test-column-help {
+  display: inline-flex;
+  vertical-align: middle;
+  gap: 2px;
+  margin-inline-start: 0.35em;
+}
+
+.column-help {
+  position: relative;
+  display: inline-flex;
+}
+
+.column-help-icon,
+.column-help-edit {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.column-help-icon::before,
+.column-help-edit::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+
+.column-help-icon::before {
+  mask-image: url('./codicons/info.svg');
+}
+
+.column-help-edit::before {
+  mask-image: url('./slds/edit.svg');
+}
+
+.column-help-icon:hover,
+.column-help-edit:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.column-tooltip:not([hidden]) {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  width: min(20rem, 65vw);
+  padding: 0.55rem 0.65rem;
+  color: var(--vscode-editorHoverWidget-foreground);
+  background: var(--vscode-editorHoverWidget-background);
+  border: 1px solid var(--vscode-editorHoverWidget-border);
+  border-radius: 4px;
+  box-shadow: 0 2px 6px var(--vscode-widget-shadow);
+  font-weight: normal;
+  text-align: start;
+  white-space: normal;
+}
+
+.column-help:hover .column-tooltip:not([hidden]),
+.column-help:focus-within .column-tooltip:not([hidden]) {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+details {
+  margin-block-start: 0.35rem;
+}
+
+details summary {
+  color: var(--vscode-textLink-foreground);
+  cursor: pointer;
+}
+
+details ul {
+  max-block-size: 14rem;
+  overflow: auto;
+  margin-block-start: 0.25rem;
+}
+
+.results-toolbar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.35rem 0.25rem;
+  background: var(--vscode-panel-background);
+}
+
+#recent-runs {
+  min-width: 0;
+  width: min(34rem, 100%);
+  max-width: 100%;
+}
+
+#view-report {
+  margin-inline-start: auto;
+  border-radius: 2px;
+  padding: 0.25rem 0.65rem;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+#view-report:hover {
+  background: var(--vscode-button-hoverBackground);
+  text-decoration: none;
+}
+
+.missing,
+#status {
+  color: var(--vscode-descriptionForeground);
+}
+
+#status {
+  position: sticky;
+  bottom: 0;
+  background: var(--vscode-panel-background);
+  margin: 0;
+}
+
+#status:not(:empty) {
+  padding: 0.35rem;
+}

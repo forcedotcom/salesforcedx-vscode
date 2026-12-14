@@ -28,15 +28,17 @@
     "Other"
   ],
   "dependencies": {
+    "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
+    "@vscode-elements/elements": "^2.5.1",
     "effect": "^4.1.4",
+    "lit": "3.3.3",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
   },
   "devDependencies": {
-    "@salesforce/apex-node": "workspace:*",
     "@salesforce/core": "^9.6.0",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
@@ -550,13 +552,31 @@
   "types": "./out/src/index.d.ts",
   "contributes": {
     "viewsContainers": {
-      "activitybar": []
+      "panel": [
+        {
+          "id": "sf-apex-test-results",
+          "title": "%apex_test_latest_results_view_name%",
+          "icon": "$(beaker)"
+        }
+      ]
     },
     "views": {
-      "test": []
+      "sf-apex-test-results": [
+        {
+          "type": "webview",
+          "id": "sf.apex.test.runResults",
+          "name": "%apex_test_latest_results_view_name%",
+          "when": "sf:project_opened && sf:has_target_org"
+        }
+      ]
     },
     "menus": {
-      "view/title": [],
+      "view/title": [
+        {
+          "command": "sf.apex.test.results.clear",
+          "when": "view == sf.apex.test.runResults"
+        }
+      ],
       "view/item/context": [],
       "testing/test/context": [],
       "explorer/context": [],

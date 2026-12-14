@@ -52,6 +52,9 @@ export const showRunOutcomeNotification = Effect.fn('ApexTesting.showRunOutcomeN
   reportUri: URI | undefined,
   outputFormat: OutputFormat
 ) {
+  const outcome = result?.summary.outcome;
+  if (vscode.env.appName === 'Web Console' && (outcome === 'Passed' || outcome === 'Failed')) return;
+
   const notificationMode = yield* (yield* (yield* ExtensionProviderService).getServicesApi).v2.services
     .NotificationModeService;
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof openTestReport>>>();

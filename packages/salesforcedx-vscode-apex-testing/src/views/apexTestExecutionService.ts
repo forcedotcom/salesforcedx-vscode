@@ -6,18 +6,20 @@
  */
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
-import type { AsyncTestOptions, AsyncTestProgress } from '@salesforce/vscode-services/v2';
+import type { AsyncTestOptions, AsyncTestProgress, TestResult } from '@salesforce/vscode-services/v2';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isTagged, isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE } from '../constants';
+import { APEX_TESTING_SECTION, APEX_TEST_RESULTS_VIEW_ID, RETRIEVE_TEST_CODE_COVERAGE } from '../constants';
 import { nls } from '../messages';
 import { messages } from '../messages/i18n';
 import { ApexTestRunCacheService } from '../testRunCache/apexTestRunCacheService';
@@ -37,7 +39,7 @@ import {
   isSuite,
   isSuiteClass
 } from '../utils/testItemUtils';
-import { writeAndOpenTestReport } from '../utils/testReportGenerator';
+import { findSavedTestReport, type ApexTestReport, writeAndOpenTestReport } from '../utils/testReportGenerator';
 import { updateTestRunResults } from '../utils/testResultProcessor';
 import { readTestRunIdFile, writeTestResultJsonFile } from '../utils/testUtils';
 import { ApexTestTreeService, type TreeMutationContext } from './apexTestTreeService';
@@ -113,6 +115,37 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   // Streamed Test Explorer and command runs claim their file before writing; the watcher
   // reads this Ref to avoid creating a second run for those same results.
   const lastProcessedResultFile = yield* Ref.make(Option.none<URI>());
+  const latestResults = yield* SubscriptionRef.make(
+    HashMap.empty<string, { readonly result: TestResult; readonly report?: ApexTestReport }>()
+  );
+  const isWebConsole = vscode.env.appName === 'Web Console';
+  const revealResultsView = Effect.fn('ApexTestExecutionService.revealResultsView')(
+    function* (result: TestResult) {
+      if (!isWebConsole) return;
+      const testing = vscode.workspace.getConfiguration('testing');
+      const autoOpen =
+        testing.get<string>('automaticallyOpenTestResults') ?? testing.get('openTesting', 'openOnTestStart');
+      if (autoOpen === 'openOnTestStart' || (autoOpen === 'openOnTestFailure' && result.summary.failing > 0)) {
+        yield* Effect.tryPromise(() =>
+          vscode.commands.executeCommand(`${APEX_TEST_RESULTS_VIEW_ID}.focus`, { preserveFocus: true })
+        );
+      }
+    },
+    Effect.catch(error => Effect.logWarning('Could not open the Apex Test Results panel', error))
+  );
+
+  const publishResult = (result: TestResult, report?: ApexTestReport) =>
+    SubscriptionRef.update(latestResults, current => {
+      const key = result.summary.orgId.slice(0, 15);
+      const previous = Option.getOrUndefined(HashMap.get(current, key));
+      return previous && Date.parse(previous.result.summary.testStartTime) > Date.parse(result.summary.testStartTime)
+        ? current
+        : HashMap.set(current, key, { result, report });
+    });
+  const publishCompletedResult = (result: TestResult, report?: ApexTestReport) =>
+    publishResult(result, report).pipe(Effect.andThen(revealResultsView(result)));
+  const clearLatestResult = (orgId: string) =>
+    SubscriptionRef.update(latestResults, HashMap.remove(orgId.slice(0, 15)));
 
   const claimResultFile = Effect.fn('ApexTestExecutionService.claimResultFile')(function* (
     result: Parameters<typeof updateTestRunResults>[0]['result'],
@@ -157,6 +190,10 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     testResultUri: URI
   ) {
     const resultContent = yield* readTestResult(testResultUri);
+    const report = yield* findSavedTestReport(Utils.dirname(testResultUri), resultContent.summary.testRunId).pipe(
+      Effect.catch(error => Effect.logWarning('Unable to locate the saved Apex test report', error))
+    );
+    yield* publishResult(resultContent, report ?? undefined);
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const settings = yield* api.v2.services.SettingsService;
     const [methodItems, classItems, codeCoverage, concise] = yield* Effect.all([
@@ -165,12 +202,11 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false),
       settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false)
     ]);
-    const humanOutput = yield* api.v2.services.ApexTestService.use(service =>
-      service.formatHumanReport(resultContent, {
-        detailedCoverage: codeCoverage,
-        concise
-      })
-    );
+    const humanOutput = isWebConsole
+      ? undefined
+      : yield* api.v2.services.ApexTestService.use(service =>
+          service.formatHumanReport(resultContent, { detailedCoverage: codeCoverage, concise })
+        );
     const run = yield* Effect.sync(() => ctx.controller.createTestRun(new vscode.TestRunRequest()));
     yield* Effect.sync(() =>
       updateTestRunResults({
@@ -179,7 +215,8 @@ const makeApexTestExecutionService = Effect.gen(function* () {
         testsToRun: [],
         methodItems,
         classItems,
-        humanOutput
+        humanOutput,
+        showTextOutput: !isWebConsole
       })
     ).pipe(Effect.ensuring(Effect.sync(() => run.end())));
   });
@@ -253,12 +290,13 @@ const makeApexTestExecutionService = Effect.gen(function* () {
                     ...event.snapshot.tests.map(test => methodItems.get(test.fullName)).filter(isNotUndefined)
                   ])
                 );
-                const humanOutput = isTagged('Result')(event)
-                  ? yield* testService.formatHumanReport(event.snapshot, {
-                      detailedCoverage: codeCoverage,
-                      concise
-                    })
-                  : undefined;
+                const humanOutput =
+                  !isWebConsole && isTagged('Result')(event)
+                    ? yield* testService.formatHumanReport(event.snapshot, {
+                        detailedCoverage: codeCoverage,
+                        concise
+                      })
+                    : undefined;
                 yield* Effect.sync(() =>
                   updateTestRunResults({
                     result: event.snapshot,
@@ -267,7 +305,8 @@ const makeApexTestExecutionService = Effect.gen(function* () {
                     methodItems,
                     classItems,
                     provisional: isTagged('Progress')(event),
-                    humanOutput
+                    humanOutput,
+                    showTextOutput: !isWebConsole
                   })
                 );
               })
@@ -347,6 +386,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       )
     );
 
+    yield* publishCompletedResult(result, reportUri ? { uri: reportUri, format: outputFormat } : undefined);
     const totalCount = result.summary.testsRan ?? 0;
     const command: ProgressAndSuccessCommandKey = messages.apex_test_run_text;
     const executionName = hasSuite
@@ -634,6 +674,9 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     claimResultFile,
     streamTestRun,
     updateTestResults,
+    latestResults,
+    publishCompletedResult,
+    clearLatestResult,
     onResultFileCreate,
     executeTests,
     debugTests,

@@ -1,0 +1,74 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import { html, LitElement, type TemplateResult } from 'lit';
+import { property, state } from 'lit/decorators.js';
+
+class ApexTestColumnHelpElement extends LitElement {
+  @property({ attribute: false })
+  public accessor label!: string;
+
+  @property({ attribute: false })
+  public accessor tooltipId!: string;
+
+  @property({ attribute: false })
+  public accessor content!: string | TemplateResult;
+
+  @property({ attribute: false })
+  public accessor editLabel!: string;
+
+  @property({ attribute: false })
+  public accessor edit!: () => void;
+
+  @state()
+  private accessor dismissed = false;
+
+  protected override createRenderRoot(): HTMLElement {
+    return this;
+  }
+
+  protected override render() {
+    return html`
+      <span class="column-help" @pointerenter=${this.show} @focusin=${this.show} @keydown=${this.onKeyDown}>
+        <button
+          type="button"
+          class="column-help-icon"
+          aria-label=${this.label}
+          aria-describedby=${this.tooltipId}
+          @click=${this.onClick}
+        ></button>
+        <span id=${this.tooltipId} class="column-tooltip" role="tooltip" ?hidden=${this.dismissed}>
+          ${this.content}
+        </span>
+      </span>
+      <button
+        type="button"
+        class="column-help-edit"
+        aria-label=${this.editLabel}
+        title=${this.editLabel}
+        @click=${this.edit}
+      ></button>
+    `;
+  }
+
+  private readonly show = (): void => {
+    this.dismissed = false;
+  };
+
+  private readonly onClick = (event: MouseEvent): void => {
+    this.show();
+    if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
+  };
+
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    this.dismissed = true;
+  };
+}
+
+customElements.define('apex-test-column-help', ApexTestColumnHelpElement);

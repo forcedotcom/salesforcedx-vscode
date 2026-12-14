@@ -8,18 +8,39 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { TestResult, OutputFormat, TestSortOrder } from '@salesforce/vscode-services/v2';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { APEX_TESTING_SECTION } from '../constants';
+import {
+  APEX_TESTING_SECTION,
+  DEFAULT_TEST_PERFORMANCE_THRESHOLD_MS,
+  TEST_PERFORMANCE_THRESHOLD_KEY
+} from '../constants';
 import { nls } from '../messages';
 
+export type ApexTestReport = { readonly uri: URI; readonly format: OutputFormat };
+
 /** Generates report URI using the library's format: test-result-{testRunId}.{ext} */
-const generateReportUri = (outputDir: URI, testRunId: string | undefined, extension: string): URI => {
+const generateReportUri = (outputDir: URI, testRunId: string | undefined, format: OutputFormat): URI => {
+  const extension = format === 'markdown' ? '.md' : '.txt';
   const filename = `test-result-${testRunId ?? 'default'}${extension}`;
   return Utils.joinPath(outputDir, filename);
 };
 
-/** Opens the report file in the editor. Wired as a success-toast action's `run` callback by callers. */
+export const findSavedTestReport = Effect.fn('ApexTesting.findSavedTestReport')(function* (
+  outputDir: URI,
+  testRunId: string | undefined
+) {
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const fs = yield* api.v2.services.FsService;
+  const settings = yield* api.v2.services.SettingsService;
+  const preferred = yield* settings.getValueOrElse<OutputFormat>(APEX_TESTING_SECTION, 'outputFormat', 'markdown');
+  const formats: OutputFormat[] = [preferred, preferred === 'markdown' ? 'text' : 'markdown'];
+  const reports = formats.map(format => ({ format, uri: generateReportUri(outputDir, testRunId, format) }));
+  return yield* Effect.findFirst(reports, report => fs.isFile(report.uri)).pipe(Effect.map(Option.getOrUndefined));
+});
+
+/** Opens the report in the editor using the format it was saved in. */
 export const openTestReport = Effect.fn('writeAndOpenTestReport.openReport')(function* (
   reportUri: URI,
   format: OutputFormat
@@ -51,8 +72,8 @@ export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(functi
   const settings = yield* api.v2.services.SettingsService;
   const performanceThresholdMs = yield* settings.getValueOrElse(
     APEX_TESTING_SECTION,
-    'testPerformanceThresholdMs',
-    5000
+    TEST_PERFORMANCE_THRESHOLD_KEY,
+    DEFAULT_TEST_PERFORMANCE_THRESHOLD_MS
   );
   const coverageThresholdPercent = yield* settings.getValueOrElse(
     APEX_TESTING_SECTION,
@@ -80,9 +101,8 @@ export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(functi
   ).pipe(Effect.tapError(error => channelSvc.appendToChannel(`Failed to write test report: ${String(error)}`)));
 
   // Generate filename using library's format: test-result-{testRunId}.{ext}
-  const extension = format === 'markdown' ? '.md' : '.txt';
   const testRunId = result.summary?.testRunId;
-  const reportUri = generateReportUri(outputDir, testRunId, extension);
+  const reportUri = generateReportUri(outputDir, testRunId, format);
 
   // Always print the report location to the Apex Testing output channel so it's easy to find later.
   yield* channelSvc.appendToChannel(nls.localize('apex_test_report_written_to_message', reportUri.toString()));

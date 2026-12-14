@@ -1,0 +1,1 @@
+The unmodified `edit.svg` is the [Salesforce Lightning Design System](https://www.lightningdesignsystem.com/) Utility Edit icon by Salesforce. It is licensed under [Creative Commons Attribution-NoDerivatives 4.0 International](https://creativecommons.org/licenses/by-nd/4.0/).

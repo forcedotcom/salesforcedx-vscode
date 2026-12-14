@@ -21,6 +21,9 @@
     "packages/salesforcedx-vscode-soql": {
       "entry": ["src/index.ts", "src/soql-builder-ui/index.ts", "src/soql-builder-ui/modules/querybuilder/app/app.ts"]
     },
+    "packages/salesforcedx-vscode-apex-testing": {
+      "entry": ["src/index.ts", "src/views/webview/results.ts"]
+    },
     "packages/salesforcedx-aura-language-server": {
       "entry": ["src/index.ts", "src/server.ts"]
     },
