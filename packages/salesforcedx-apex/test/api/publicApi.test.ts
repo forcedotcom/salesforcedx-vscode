@@ -196,6 +196,10 @@ describe('@salesforce/apex-node public API', () => {
       './effect/testServiceWithFileOutput': {
         types: './out/src/effect/testServiceWithFileOutput.d.ts',
         default: './out/src/effect/testServiceWithFileOutput.js'
+      },
+      './reporters/formatDuration': {
+        types: './out/src/reporters/formatDuration.d.ts',
+        default: './out/src/reporters/formatDuration.js'
       }
     });
   });

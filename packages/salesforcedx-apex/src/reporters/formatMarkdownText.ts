@@ -11,8 +11,8 @@ import * as DateTime from 'effect/DateTime';
 import * as Order from 'effect/Order';
 import * as Stream from 'effect/Stream';
 import { escapeHtml, escapeMarkdown } from './escaping.js';
+import { formatDuration } from './formatDuration.js';
 import {
-  formatDuration,
   formatTimestamp,
   getCoveragePercentage,
   getSeverityScore,
@@ -96,9 +96,8 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
             outcomeEmoji: outcome === 'Pass' ? '✅' : outcome === 'Fail' ? '❌' : '⏭️',
             coverage: typeof coverage === 'string' ? coverage : 'N/A',
             runtime: test.runTime !== undefined ? formatDuration(test.runTime) : 'N/A',
-            hasWarning:
-              isPoorlyPerforming(test.runTime, performanceThresholdMs) ||
-              hasPoorCoverage(coverage, coverageThresholdPercent)
+            isSlow: isPoorlyPerforming(test.runTime, performanceThresholdMs),
+            hasLowCoverage: hasPoorCoverage(coverage, coverageThresholdPercent)
           };
         })
       : [];
@@ -197,11 +196,11 @@ function* renderMarkdown(data: ReportData, options: Required<MarkdownTextReporte
     yield '<th style="text-align: left; padding: 8px; width: 13%;">Runtime</th>\n</tr>\n</thead>\n<tbody>\n';
     for (const row of data.testTable.rows) {
       yield '<tr style="border-bottom: 1px solid #ddd;">\n';
-      yield `<td style="padding: 8px;"><code>${escapeHtml(row.testName)}</code>${row.hasWarning ? ' ⚠️' : ''}</td>\n`;
+      yield `<td style="padding: 8px;"><code>${escapeHtml(row.testName)}</code>${row.isSlow || row.hasLowCoverage ? ' ⚠️' : ''}</td>\n`;
       yield `<td style="padding: 8px;">${escapeHtml(row.className)}</td>\n`;
       yield `<td style="padding: 8px;">${row.outcomeEmoji} ${row.outcome}</td>\n`;
-      yield `<td style="${row.coverage && row.hasWarning ? 'padding: 8px; font-weight: bold; color: #d32f2f;' : 'padding: 8px;'}">${row.coverage || 'N/A'}</td>\n`;
-      yield `<td style="${row.hasWarning ? 'padding: 8px; font-weight: bold; color: #d32f2f;' : 'padding: 8px;'}">${row.runtime}</td>\n`;
+      yield `<td style="${row.hasLowCoverage ? 'padding: 8px; font-weight: bold; color: #d32f2f;' : 'padding: 8px;'}">${row.coverage || 'N/A'}</td>\n`;
+      yield `<td style="${row.isSlow ? 'padding: 8px; font-weight: bold; color: #d32f2f;' : 'padding: 8px;'}">${row.runtime}</td>\n`;
       yield '</tr>\n';
     }
     yield '</tbody>\n</table>\n\n';
