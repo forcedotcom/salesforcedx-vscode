@@ -149,7 +149,17 @@ const makeOrgCatalogRemoteRetrieve = Effect.gen(function* () {
                     path => fsService.toUri(path),
                     { concurrency: 'unbounded' }
                   );
-                  const fileUris = uniqueHashableUris([...reportedUris, ...discoveredUris, ...sourceComponentUris]);
+                  const candidateUris = uniqueHashableUris([
+                    ...reportedUris,
+                    ...discoveredUris,
+                    ...sourceComponentUris
+                  ]);
+                  // SDR may report a decomposed component's directory alongside
+                  // its files. Copying the directory after its contents creates
+                  // the same destination twice, so only stage regular files.
+                  const fileUris = yield* Effect.filter(candidateUris, uri => fsService.isFile(uri.uri), {
+                    concurrency: 'unbounded'
+                  });
                   const sourceContentUri = sourceComponent?.content
                     ? yield* fsService.toUri(sourceComponent.content)
                     : undefined;
