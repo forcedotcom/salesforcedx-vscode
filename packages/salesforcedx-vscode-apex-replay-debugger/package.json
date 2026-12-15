@@ -49,7 +49,6 @@
   },
   "extensionDependencies": [
     "salesforce.apex-language-server-extension",
-    "salesforce.salesforcedx-vscode-apex",
     "salesforce.salesforcedx-vscode-apex-log",
     "salesforce.salesforcedx-vscode-services"
   ],
