@@ -39,6 +39,27 @@ const makeConnection = (request = vi.fn().mockResolvedValue(response)): Connecti
   }) as unknown as Connection;
 
 describe('synchronous schema validation', () => {
+  it('accepts flow test result IDs in synchronous successes', async () => {
+    const flowId = '07M000000000001AAA';
+    const flowResponse = {
+      ...response,
+      successes: [
+        {
+          id: flowId,
+          methodName: 'ExampleFlow_TestOne',
+          name: 'ExampleFlow',
+          namespace: 'FlowTesting.PkgNs1',
+          seeAllData: true,
+          time: 1
+        }
+      ]
+    };
+    expect(Schema.decodeUnknownSync(SyncTestResultSchema)(flowResponse).successes[0].id).toBe(flowId);
+    const result = await Effect.runPromise(formatSyncResults(makeConnection(), flowResponse, 1000));
+    expect(result.tests[0].apexClass.id).toBe(flowId);
+    expect(result.tests[0].category).toBe('Flow');
+  });
+
   it.each([null, undefined])('omits nullish failure text %#', async value => {
     const failure = {
       id: classId,
