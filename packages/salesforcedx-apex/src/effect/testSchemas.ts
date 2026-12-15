@@ -5,7 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ApexClassId, ApexLogId, ApexTestResultId } from '@salesforce/effect-schemas/ids';
+import { SyncTestResultId } from '@salesforce/effect-schemas/api/apexRest';
+import { ApexLogId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
@@ -19,11 +20,8 @@ const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Finite).pipe(
   Schema.withDecodingDefaultType(Effect.succeed(0))
 );
 
-// Apex sync entries carry the class ID; flow sync entries carry the ApexTestResult ID (Tooling docs).
-const syncTestId = Schema.Union([ApexClassId, ApexTestResultId]);
-
 const SyncTestSuccessSchema = Schema.Struct({
-  id: syncTestId,
+  id: SyncTestResultId,
   methodName: Schema.String,
   name: Schema.String,
   namespace: Schema.NullOr(Schema.String),
