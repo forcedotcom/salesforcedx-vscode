@@ -173,7 +173,19 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     },
     tests
   });
-  return yield* (codeCoverage ? addCodeCoverage(connection, result) : Effect.succeed(result)).pipe(
+  const rawResult = {
+    ...result,
+    tests: result.tests.map(test => ({
+      ...test,
+      perClassCoverage: test.perClassCoverage?.map(item => ({
+        ...item,
+        apexClassOrTriggerId: String(item.apexClassOrTriggerId),
+        apexTestClassId: String(item.apexTestClassId)
+      }))
+    })),
+    codecoverage: result.codecoverage?.map(item => ({ ...item, apexId: String(item.apexId) }))
+  };
+  return yield* (codeCoverage ? addCodeCoverage(connection, rawResult) : Effect.succeed(rawResult)).pipe(
     Effect.map(transformTestResult),
     Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema))
   );

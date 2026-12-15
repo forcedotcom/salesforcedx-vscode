@@ -13,14 +13,14 @@ import {
   CoverageLinesSchema,
   CoverageNumberArraySchema
 } from './schema/coverage.js';
-import { ApexClassIdString } from './schema/salesforceId.js';
+import { ApexClassId } from './schema/salesforceId.js';
 
-// Keep the mutable arrays and string IDs accepted by existing coverage consumers.
+// Keep the mutable arrays accepted by existing coverage consumers.
 
 export const PerClassCoverageSchema = Schema.Struct({
   apexClassOrTriggerName: Schema.String,
   apexClassOrTriggerId: ApexClassOrTriggerIdSchema,
-  apexTestClassId: ApexClassIdString,
+  apexTestClassId: ApexClassId,
   apexTestMethodName: Schema.String,
   numLinesCovered: CoverageLineCountSchema,
   numLinesUncovered: CoverageLineCountSchema,

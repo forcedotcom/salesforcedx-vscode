@@ -6,9 +6,9 @@
  */
 
 import * as Schema from 'effect/Schema';
-import { ApexClassIdString, ApexTriggerIdString } from './salesforceId.js';
+import { ApexClassId, ApexTriggerId } from './salesforceId.js';
 
-export const ApexClassOrTriggerIdSchema = Schema.Union([ApexClassIdString, ApexTriggerIdString]);
+export const ApexClassOrTriggerIdSchema = Schema.Union([ApexClassId, ApexTriggerId]);
 
 const coverageLineCountMessage = 'Coverage line counts must be non-negative integers';
 const coverageLineNumberMessage = 'Coverage line numbers must be positive integers';

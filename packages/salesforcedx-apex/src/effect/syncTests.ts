@@ -16,7 +16,7 @@ import { type ApexTestResultData, type SyncTestConfiguration, type TestResultRaw
 import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
-import { OrgIdString, UserIdString } from './schema/salesforceId.js';
+import { OrgId, UserId } from './schema/salesforceId.js';
 import { SyncTestConfigurationSchema } from './schema/testPayloads.js';
 import { calculatePercentage, computeTestCategory, transformTestResult } from './testResults.js';
 import { SyncTestResultSchema } from './testSchemas.js';
@@ -72,7 +72,7 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
   const failed = result.failures.length;
   const username = connection.getUsername();
   const userId = connection.getConnectionOptions().userId;
-  const orgId = yield* Schema.decodeUnknownEffect(OrgIdString)(connection.getAuthInfoFields().orgId).pipe(
+  const orgId = yield* Schema.decodeUnknownEffect(OrgId)(connection.getAuthInfoFields().orgId).pipe(
     Effect.mapError(
       cause =>
         new ApexResponseDecodeError({
@@ -84,7 +84,7 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
   );
   const decodedUserId = isUndefined(userId)
     ? undefined
-    : yield* Schema.decodeUnknownEffect(UserIdString)(userId).pipe(
+    : yield* Schema.decodeUnknownEffect(UserId)(userId).pipe(
         Effect.mapError(
           cause =>
             new ApexResponseDecodeError({

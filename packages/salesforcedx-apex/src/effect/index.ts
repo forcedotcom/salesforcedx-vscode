@@ -88,9 +88,13 @@ export { createRecord, deleteRecord, updateRecord } from './records.js';
 export {
   ApexClassId,
   ApexLogId,
+  ApexTestQueueItemId,
+  ApexTestResultId,
   ApexTestSuiteId,
   ApexTriggerId,
   DebugLevelId,
+  FlowTestResultId,
+  OrgId,
   SalesforceId,
   TestRunId,
   TraceFlagEntityId,

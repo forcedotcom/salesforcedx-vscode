@@ -13,7 +13,7 @@ import {
   CoverageLinesSchema,
   CoveragePercentSchema
 } from '../coverage.js';
-import { ApexClassIdString } from '../salesforceId.js';
+import { ApexClassId } from '../salesforceId.js';
 
 const ApexClassOrTriggerSchema = Schema.Struct({
   Id: ApexClassOrTriggerIdSchema,
@@ -22,7 +22,7 @@ const ApexClassOrTriggerSchema = Schema.Struct({
 
 export const ApexCodeCoverageRecordSchema = Schema.Struct({
   ApexClassOrTrigger: ApexClassOrTriggerSchema,
-  ApexTestClassId: ApexClassIdString,
+  ApexTestClassId: ApexClassId,
   TestMethodName: WireApexCodeCoverage.fields.TestMethodName,
   NumLinesCovered: CoverageLineCountSchema,
   NumLinesUncovered: CoverageLineCountSchema,

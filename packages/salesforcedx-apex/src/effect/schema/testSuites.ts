@@ -6,9 +6,9 @@
  */
 
 import * as Schema from 'effect/Schema';
-import { ApexClassId, ApexTestSuiteIdString } from './salesforceId.js';
+import { ApexClassId, ApexTestSuiteId } from './salesforceId.js';
 
-export const TestSuiteSchema = Schema.Struct({ id: ApexTestSuiteIdString, TestSuiteName: Schema.String }).annotate({
+export const TestSuiteSchema = Schema.Struct({ id: ApexTestSuiteId, TestSuiteName: Schema.String }).annotate({
   identifier: 'TestSuite'
 });
 export type TestSuite = typeof TestSuiteSchema.Type;

@@ -9,7 +9,7 @@ import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import { ApexClassIdString, ApexLogIdString } from './schema/salesforceId.js';
+import { ApexClassId, ApexLogId } from './schema/salesforceId.js';
 
 const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Number).pipe(
   Schema.decodeTo(Schema.Number, {
@@ -20,7 +20,7 @@ const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Number).pipe(
 );
 
 const SyncTestMethodFields = {
-  id: ApexClassIdString,
+  id: ApexClassId,
   methodName: Schema.String,
   name: Schema.String,
   namespace: Schema.NullOr(Schema.String),
@@ -43,7 +43,7 @@ const SyncTestFailureSchema = Schema.Struct({
 
 /** Known fields from the Tooling runTestsSynchronous response. */
 export const SyncTestResultSchema = Schema.Struct({
-  apexLogId: Schema.NullOr(ApexLogIdString),
+  apexLogId: Schema.NullOr(ApexLogId),
   failures: Schema.Array(SyncTestFailureSchema),
   numFailures: Schema.Number,
   numTestsRun: Schema.Number,
