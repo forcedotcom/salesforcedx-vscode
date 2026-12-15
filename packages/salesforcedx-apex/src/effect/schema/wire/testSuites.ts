@@ -14,11 +14,12 @@ export const TestSuiteIdQueryResponseSchema = Schema.Struct({ Id: ApexTestSuiteI
 export const ApexClassIdQueryResponseSchema = Schema.Struct({ Id: ApexClassId });
 export const TestSuiteMembershipRecordSchema = Schema.Struct({ ApexClassId });
 
-const suiteId = ApexTestSuiteId;
-const suiteFields = { TestSuiteName: TestSuiteSchema.fields.TestSuiteName };
 export const TestSuiteRecordSchema = Schema.Union([
-  Schema.Struct({ id: suiteId, ...suiteFields }),
-  Schema.Struct({ Id: suiteId, ...suiteFields })
+  TestSuiteSchema,
+  Schema.Struct({
+    Id: TestSuiteSchema.fields.id,
+    TestSuiteName: TestSuiteSchema.fields.TestSuiteName
+  })
 ]).pipe(
   Schema.decodeTo(TestSuiteSchema, {
     decode: SchemaGetter.transform(record => ({

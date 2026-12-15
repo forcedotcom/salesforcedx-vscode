@@ -65,7 +65,7 @@ export const ApexTestRunResultStatusSchema = Schema.Literals([
   'Skipped'
 ]).pipe(Schema.annotate({ identifier: 'ApexTestRunResultStatus' }));
 
-const ApexTestResultDataFields = {
+export const ApexTestResultDataSchema = Schema.Struct({
   /** Salesforce Apex or Flow test result ID; absent for synchronous results. */
   id: Schema.optional(Schema.Union([ApexTestResultId, FlowTestResultId])),
   /** Queue item for async tests; absent for synchronous results. */
@@ -103,14 +103,10 @@ const ApexTestResultDataFields = {
   diagnostic: Schema.optional(ApexDiagnosticSchema),
   /** The category of the test (Apex or Flow). */
   category: Schema.optional(TestCategorySchema)
-};
-
-export const ApexTestResultDataSchema = Schema.Struct(ApexTestResultDataFields).annotate({
-  identifier: 'ApexTestResultData'
-});
+}).annotate({ identifier: 'ApexTestResultData' });
 
 export const ApexTestResultDataRawSchema = Schema.Struct({
-  ...ApexTestResultDataFields,
+  ...ApexTestResultDataSchema.fields,
   /** Indicates if the results are for a test setup method. The default is false. */
   isTestSetup: Schema.optional(Schema.Boolean)
 }).annotate({ identifier: 'ApexTestResultDataRaw' });

@@ -19,15 +19,14 @@ const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Number).pipe(
   Schema.withDecodingDefaultType(Effect.succeed(0))
 );
 
-const SyncTestMethodFields = {
+const SyncTestSuccessSchema = Schema.Struct({
   id: ApexClassId,
   methodName: Schema.String,
   name: Schema.String,
   namespace: Schema.NullOr(Schema.String),
   seeAllData: Schema.Boolean,
   time: nullableNumberWithDefaultZero
-};
-const SyncTestSuccessSchema = Schema.Struct(SyncTestMethodFields);
+});
 const OptionalFailureTextSchema = Schema.NullOr(Schema.String).pipe(
   Schema.decodeTo(Schema.UndefinedOr(Schema.String), {
     decode: SchemaGetter.transform(value => (isNull(value) ? undefined : value)),
@@ -35,7 +34,7 @@ const OptionalFailureTextSchema = Schema.NullOr(Schema.String).pipe(
   })
 );
 const SyncTestFailureSchema = Schema.Struct({
-  ...SyncTestMethodFields,
+  ...SyncTestSuccessSchema.fields,
   message: Schema.optional(OptionalFailureTextSchema),
   stackTrace: Schema.optional(OptionalFailureTextSchema),
   type: Schema.String
