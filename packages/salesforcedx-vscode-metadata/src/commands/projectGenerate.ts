@@ -17,15 +17,16 @@ import { URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
 
 type ProjectTemplate = SfTemplates.ProjectTemplate;
-// Compute projects require a computeLanguage that this command does not collect.
-const supportsProjectTemplate = (template: ProjectTemplate) => template !== 'compute';
-const SupportedProjectTemplate = Schema.Literals(SfTemplates.PROJECT_TEMPLATES.filter(supportsProjectTemplate));
+type ComputeLanguage = SfTemplates.ComputeLanguage;
+const ProjectTemplateSchema = Schema.Literals(SfTemplates.PROJECT_TEMPLATES);
+const SupportedComputeLanguage = Schema.Literals(SfTemplates.COMPUTE_LANGUAGES);
 const NonEmptyTrimmedString = Schema.String.check(Schema.isPattern(/\S/));
 type ProjectGenerateArgs = {
   readonly projectTemplate?: ProjectTemplate;
   readonly projectName?: string;
   readonly projectUri?: string;
   readonly manifest?: boolean;
+  readonly computeLanguage?: ComputeLanguage;
 };
 
 type ProjectTemplateItem = vscode.QuickPickItem & {
@@ -46,6 +47,7 @@ const TEMPLATE_PRESENTATION: Partial<Record<ProjectTemplate, TemplatePresentatio
   empty: { label: nls.localize('project_generate_empty_template_display_text'), group: 'general' },
   analytics: { label: nls.localize('project_generate_analytics_template_display_text'), group: 'general' },
   agent: { label: nls.localize('project_generate_agent_template_display_text'), group: 'general' },
+  compute: { label: nls.localize('project_generate_compute_template_display_text'), group: 'general' },
   reactinternalapp: {
     label: nls.localize('project_generate_react_internal_app_display_text'),
     detail: nls.localize('project_generate_react_b2e_template'),
@@ -90,7 +92,7 @@ const GROUP_SEPARATOR_LABELS: Record<Exclude<TemplateGroup, 'general'>, string> 
 export const buildTemplateItems = (templates: readonly ProjectTemplate[]): vscode.QuickPickItem[] => {
   const items = templates
     // Native Mobile has its own command.
-    .filter(template => supportsProjectTemplate(template) && template !== 'nativemobile')
+    .filter(template => template !== 'nativemobile')
     .map(template => {
       const presentation = TEMPLATE_PRESENTATION[template];
       const item: ProjectTemplateItem = {
@@ -109,6 +111,41 @@ export const buildTemplateItems = (templates: readonly ProjectTemplate[]): vscod
 };
 
 const isProjectTemplateItem = (item: vscode.QuickPickItem): item is ProjectTemplateItem => 'projectTemplate' in item;
+
+type ComputeLanguageItem = vscode.QuickPickItem & {
+  readonly computeLanguage: ComputeLanguage;
+};
+
+const COMPUTE_LANGUAGE_LABELS: Record<ComputeLanguage, string> = {
+  node: nls.localize('project_generate_compute_language_node_text'),
+  python: nls.localize('project_generate_compute_language_python_text')
+};
+
+const isComputeLanguageItem = (item: vscode.QuickPickItem): item is ComputeLanguageItem => 'computeLanguage' in item;
+
+const promptForComputeLanguage = Effect.fn('projectGenerate.promptForComputeLanguage')(function* (
+  initialComputeLanguage?: ComputeLanguage
+) {
+  if (isNotUndefined(initialComputeLanguage)) {
+    return yield* Schema.decodeUnknownEffect(SupportedComputeLanguage)(initialComputeLanguage);
+  }
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const promptService = yield* api.v2.services.PromptService;
+  return yield* Effect.promise(() =>
+    vscode.window.showQuickPick(
+      SfTemplates.COMPUTE_LANGUAGES.map(
+        (computeLanguage): ComputeLanguageItem => ({
+          label: COMPUTE_LANGUAGE_LABELS[computeLanguage],
+          computeLanguage
+        })
+      ),
+      { placeHolder: nls.localize('project_generate_compute_language_prompt') }
+    )
+  ).pipe(
+    Effect.map(selection => (selection && isComputeLanguageItem(selection) ? selection.computeLanguage : undefined)),
+    Effect.flatMap(promptService.considerUndefinedAsCancellation)
+  );
+});
 
 const promptForTemplate = Effect.fn('projectGenerate.promptForTemplate')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
@@ -156,8 +193,10 @@ export const sfProjectGenerateCommand = Effect.fn('sfProjectGenerateCommand')(fu
   args: ProjectGenerateArgs | undefined
 ) {
   const projectTemplate = yield* isNotUndefined(args?.projectTemplate)
-    ? Schema.decodeUnknownEffect(SupportedProjectTemplate)(args.projectTemplate)
+    ? Schema.decodeUnknownEffect(ProjectTemplateSchema)(args.projectTemplate)
     : promptForTemplate();
+  const computeLanguage =
+    projectTemplate === 'compute' ? yield* promptForComputeLanguage(args?.computeLanguage) : undefined;
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fsService = yield* api.v2.services.FsService;
   const promptService = yield* api.v2.services.PromptService;
@@ -169,7 +208,8 @@ export const sfProjectGenerateCommand = Effect.fn('sfProjectGenerateCommand')(fu
 
   yield* Effect.annotateCurrentSpan({
     projectTemplate,
-    manifest: args?.manifest ?? false
+    manifest: args?.manifest ?? false,
+    ...(isNotUndefined(computeLanguage) ? { computeLanguage } : {})
   });
 
   yield* promptService.ensureMetadataOverwriteOrThrow({ uris: [projectDirUri] });
@@ -182,7 +222,8 @@ export const sfProjectGenerateCommand = Effect.fn('sfProjectGenerateCommand')(fu
         projectname: projectName,
         template: projectTemplate,
         defaultpackagedir: 'force-app',
-        manifest: args?.manifest ?? false
+        manifest: args?.manifest ?? false,
+        ...(isNotUndefined(computeLanguage) ? { computeLanguage } : {})
       }
     })
   ).pipe(promptService.withProgress(nls.localize('project_generate_text')));
