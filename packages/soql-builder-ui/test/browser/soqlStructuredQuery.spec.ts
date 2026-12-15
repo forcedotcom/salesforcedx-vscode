@@ -826,9 +826,8 @@ test('retains the ellipsis for each remaining query-level shadow', async ({ page
   await preview.getByRole('button', { name: 'Cancel new sort field' }).click();
   await preview.getByRole('button', { name: 'Show query actions' }).click();
   await preview.getByRole('button', { name: 'Add limit' }).click();
-  await expect
-    .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toContainEqual({ _tag: 'ScopeFocused', address: [{ clause: 'limit' }] });
+  await expect(preview.locator('vscode-textfield[aria-label="Limit"]')).toBeVisible();
+  expect(await page.evaluate(() => window.soqlBuilderHarness.recordedActions())).toEqual([]);
   await expect(preview.getByRole('button', { name: 'Show query actions' })).toBeVisible();
 });
 
