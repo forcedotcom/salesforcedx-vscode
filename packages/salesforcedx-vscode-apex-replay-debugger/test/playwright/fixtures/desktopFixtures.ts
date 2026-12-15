@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { createDesktopTest, MINIMAL_ORG_ALIAS } from '@salesforce/playwright-vscode-ext';
+import { createDesktopTest, MINIMAL_ORG_ALIAS, waitForExtensionsActivated } from '@salesforce/playwright-vscode-ext';
 
 export const desktopTest = createDesktopTest({
   fixturesDir: __dirname,
@@ -28,3 +28,7 @@ export const desktopTest = createDesktopTest({
     'salesforcedx-vscode-core.useMetadataExtensionCommands': true
   }
 });
+
+// The Apex Language Server starts on `onStartupFinished`. Wait for that activation before specs create
+// and open Apex files; otherwise its client misses their didOpen events and cannot provide breakpoint metadata.
+desktopTest.beforeEach(async ({ page }) => waitForExtensionsActivated(page));
