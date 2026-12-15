@@ -114,9 +114,37 @@
       },
       "additionalProperties": false
     },
+    "DebugCategory": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "Db",
+            "Workflow",
+            "Validation",
+            "Callout",
+            "Apex_code",
+            "Apex_profiling",
+            "Visualforce",
+            "System",
+            "Wave",
+            "Nba",
+            "All"
+          ]
+        },
+        "level": { "type": "string", "enum": ["NONE", "ERROR", "WARN", "INFO", "DEBUG", "FINE", "FINER", "FINEST"] }
+      },
+      "required": ["category", "level"],
+      "additionalProperties": false
+    },
     "ApexExecuteOptions": {
       "type": "object",
-      "properties": { "apexCode": { "type": "string" } },
+      "properties": {
+        "apexCode": { "type": "string" },
+        "debugLevel": { "type": "string", "enum": ["NONE", "DEBUGONLY", "DB", "PROFILING", "CALLOUT", "DETAIL"] },
+        "debugCategories": { "type": "array", "items": { "$ref": "#/$defs/DebugCategory" } }
+      },
       "required": ["apexCode"],
       "additionalProperties": false
     },
@@ -675,7 +703,40 @@
     },
     "ExecuteAnonymousOptions": {
       "type": "object",
-      "properties": { "apexCode": { "type": "string" } },
+      "properties": {
+        "apexCode": { "type": "string" },
+        "debugLevel": { "type": "string", "enum": ["NONE", "DEBUGONLY", "DB", "PROFILING", "CALLOUT", "DETAIL"] },
+        "debugCategories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "Db",
+                  "Workflow",
+                  "Validation",
+                  "Callout",
+                  "Apex_code",
+                  "Apex_profiling",
+                  "Visualforce",
+                  "System",
+                  "Wave",
+                  "Nba",
+                  "All"
+                ]
+              },
+              "level": {
+                "type": "string",
+                "enum": ["NONE", "ERROR", "WARN", "INFO", "DEBUG", "FINE", "FINER", "FINEST"]
+              }
+            },
+            "required": ["category", "level"],
+            "additionalProperties": false
+          }
+        }
+      },
       "required": ["apexCode"],
       "additionalProperties": false
     },

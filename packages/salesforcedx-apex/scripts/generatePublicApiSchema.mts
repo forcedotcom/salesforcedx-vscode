@@ -26,10 +26,14 @@ import type {
   AsyncTestConfiguration,
   CodeCoverageResult,
   CommonOptions,
+  DebugCategory,
   ExecuteAnonymousResponse,
+  LogCategory,
+  LogCategoryLevel,
   LogLevel,
   LogRecord,
   LogResult,
+  LogType,
   OutputDirConfig,
   PerClassCoverage,
   ResultFormat,
@@ -92,6 +96,7 @@ import {
   ApexTestSuiteIdsSchema
 } from '../out/src/effect/schema/salesforceId.js';
 import { ApexTestRunResultStatusSchema, TestCategorySchema, TestLevelSchema } from '../out/src/effect/testTypes.js';
+import { LOG_CATEGORIES, LOG_CATEGORY_LEVELS, LOG_TYPES } from '../out/src/execute/types.js';
 
 // JSON omits absent fields; V4's optional() JSON codec would instead admit null.
 const optional = Schema.optionalKey;
@@ -106,8 +111,19 @@ const CommonOptionsSchema = Schema.Struct({
   loglevel: optional(LogLevelSchema)
 }).annotate({ identifier: 'CommonOptions' });
 
+const LogTypeSchema = Schema.Literals(LOG_TYPES);
+const LogCategorySchema = Schema.Literals(LOG_CATEGORIES);
+const LogCategoryLevelSchema = Schema.Literals(LOG_CATEGORY_LEVELS);
+
+const DebugCategorySchema = Schema.Struct({
+  category: LogCategorySchema,
+  level: LogCategoryLevelSchema
+}).annotate({ identifier: 'DebugCategory' });
+
 const ApexExecuteOptionsSchema = Schema.Struct({
-  apexCode: Schema.String
+  apexCode: Schema.String,
+  debugLevel: optional(LogTypeSchema),
+  debugCategories: optional(Schema.Array(DebugCategorySchema))
 }).annotate({ identifier: 'ApexExecuteOptions' });
 
 const ExecuteAnonymousResponseSchema = Schema.Struct({
@@ -368,10 +384,14 @@ type PublicContractChecks = {
   AsyncTestConfiguration: Matches<AsyncTestConfiguration, typeof AsyncTestConfigurationSchema>;
   CodeCoverageResult: Matches<CodeCoverageResult, typeof CodeCoverageResultSchema>;
   CommonOptions: Matches<CommonOptions, typeof CommonOptionsSchema>;
+  DebugCategory: Matches<DebugCategory, typeof DebugCategorySchema>;
   ExecuteAnonymousResponse: Matches<ExecuteAnonymousResponse, typeof ExecuteAnonymousResponseSchema>;
+  LogCategory: Matches<LogCategory, typeof LogCategorySchema>;
+  LogCategoryLevel: Matches<LogCategoryLevel, typeof LogCategoryLevelSchema>;
   LogLevel: Matches<LogLevel, typeof LogLevelSchema>;
   LogRecord: Matches<LogRecord, typeof LogRecordSchema>;
   LogResult: Matches<LogResult, typeof LogResultSchema>;
+  LogType: Matches<LogType, typeof LogTypeSchema>;
   OutputDirConfig: Matches<OutputDirConfig, typeof OutputDirConfigSchema>;
   PerClassCoverage: Matches<PerClassCoverage, typeof PerClassCoverageSchema>;
   ResultFormat: Matches<ResultFormat, typeof ResultFormatSchema>;

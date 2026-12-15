@@ -32,7 +32,15 @@ export const executeAnonymousWithConnection: (
 )(function* (connection: Connection, code: string): Effect.fn.Return<ExecuteAnonymousWithLog, ExecuteAnonymousError> {
   if (!connection.accessToken)
     return yield* new ExecuteAnonymousError({ message: 'Execute anonymous failed: no access token' });
-  const { result, logBody } = yield* executeAnonymous(connection, { apexCode: code }).pipe(
+  const { result, logBody } = yield* executeAnonymous(connection, {
+    apexCode: code,
+    // Preserve the VS Code log shape (replay-debugger header + cumulative limits) now that the library defaults to DEBUGONLY.
+    debugCategories: [
+      { category: 'Apex_code', level: 'FINEST' },
+      { category: 'Visualforce', level: 'FINER' },
+      { category: 'Apex_profiling', level: 'INFO' }
+    ]
+  }).pipe(
     Effect.map(({ logBody: log, ...outcomeResult }) => ({
       result: { ...outcomeResult, line: -1, column: -1 } satisfies ExecuteAnonymousResult,
       logBody: log ?? ''

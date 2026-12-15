@@ -73,8 +73,9 @@ export const publicApiSchemaHash = schema =>
 // LogUser.attributes retains the develop contract's arbitrary values, not only strings.
 // TestLevel matches the five Tooling literals; TestCategory is now a root type.
 // Test requests accept three async Tooling levels or only RunSpecifiedTests for sync.
+// ApexExecuteOptions/ExecuteAnonymousOptions gain optional debugLevel/debugCategories (W-24126996).
 assert.equal(
   publicApiSchemaHash(JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'))),
-  '05d39e0131e30e0babae411be05129386e2c0862b5d9fdb4e1b801bc714e779a',
+  '8a4024717dc9d03da479cd684baa6d83f306fcfa81167ca844dcdd4b96acd8aa',
   'Apex public JSON validation changed from the checked-in contract'
 );

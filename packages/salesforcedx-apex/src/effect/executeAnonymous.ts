@@ -12,6 +12,7 @@ import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { executeAnonymousAction } from '../execute/constants.js';
+import { LOG_CATEGORIES, LOG_CATEGORY_LEVELS, LOG_TYPES, type DebugCategory, type LogType } from '../execute/types.js';
 import { encodeBody } from '../execute/utils.js';
 import { messages } from '../i18n/i18n.js';
 import { ApexCompileError, ApexRuntimeError } from './errors.js';
@@ -28,8 +29,17 @@ import {
 const operation = 'executeAnonymous';
 const optionalLogBody = (logBody: string | undefined) => (isUndefined(logBody) ? {} : { logBody });
 
+const DebugCategorySchema = Schema.Struct({
+  category: Schema.Literals(LOG_CATEGORIES),
+  level: Schema.Literals(LOG_CATEGORY_LEVELS)
+});
+
 /** Apex source selected by the caller; file and terminal input belong to the host. */
-export const ExecuteAnonymousOptionsSchema = Schema.Struct({ apexCode: Schema.String }).annotate({
+export const ExecuteAnonymousOptionsSchema = Schema.Struct({
+  apexCode: Schema.String,
+  debugLevel: Schema.optionalKey(Schema.Literals(LOG_TYPES)),
+  debugCategories: DebugCategorySchema.pipe(Schema.Array, Schema.optionalKey)
+}).annotate({
   identifier: 'ExecuteAnonymousOptions'
 });
 export type ExecuteAnonymousOptions = typeof ExecuteAnonymousOptionsSchema.Type;
@@ -46,12 +56,17 @@ const operationError = (cause: unknown, message = getErrorMessage(cause)): ApexO
   new ApexOperationError({ operation, message, cause: getErrorMessage(cause) });
 
 // Tooling REST would require separate trace-flag, execution, and log-retrieval calls.
-const buildRequest = (connection: Connection, code: string): HttpRequest => {
+const buildRequest = (
+  connection: Connection,
+  code: string,
+  debugLevel?: LogType,
+  debugCategories?: readonly DebugCategory[]
+): HttpRequest => {
   const accessToken = connection.accessToken ?? '';
   return {
     method: 'POST',
     url: `${connection.instanceUrl}/services/Soap/s/${connection.version}/${accessToken.split('!')[0]}`,
-    body: encodeBody(accessToken, code),
+    body: encodeBody(accessToken, code, debugLevel, debugCategories),
     headers: { 'content-type': 'text/xml', soapaction: executeAnonymousAction }
   };
 };
@@ -105,9 +120,14 @@ const refineExecutionResult = Effect.fn('Apex.refineExecutionResult')(function* 
   };
 });
 
-const sendRequest = (connection: Connection, code: string) =>
+const sendRequest = (
+  connection: Connection,
+  code: string,
+  debugLevel?: LogType,
+  debugCategories?: readonly DebugCategory[]
+) =>
   Effect.tryPromise({
-    try: () => connection.request<unknown>(buildRequest(connection, code)),
+    try: () => connection.request<unknown>(buildRequest(connection, code, debugLevel, debugCategories)),
     catch: cause =>
       Schema.is(invalidSessionErrorSchema)(cause)
         ? new InvalidSessionError({ message: getErrorMessage(cause) })
@@ -119,16 +139,16 @@ export const executeAnonymous = Effect.fn('Apex.executeAnonymous')(function* (
   connection: Connection,
   options: ExecuteAnonymousOptions
 ) {
-  const { apexCode } = yield* Schema.decodeUnknownEffect(ExecuteAnonymousOptionsSchema)(options).pipe(
-    Effect.catchTag('SchemaError', cause => Effect.fail(operationError(cause, messages.optionExecAnonError)))
-  );
-  return yield* sendRequest(connection, apexCode).pipe(
+  const { apexCode, debugLevel, debugCategories } = yield* Schema.decodeUnknownEffect(ExecuteAnonymousOptionsSchema)(
+    options
+  ).pipe(Effect.catchTag('SchemaError', cause => Effect.fail(operationError(cause, messages.optionExecAnonError))));
+  return yield* sendRequest(connection, apexCode, debugLevel, debugCategories).pipe(
     // Only the first SOAP session fault triggers refresh. Rebuild the request after the token changes.
     Effect.catchTag('InvalidSessionError', () =>
       Effect.tryPromise({
         try: () => connection.request({ url: connection.baseUrl(), method: 'GET' }),
         catch: refreshCause => operationError(refreshCause)
-      }).pipe(Effect.flatMap(() => sendRequest(connection, apexCode)))
+      }).pipe(Effect.flatMap(() => sendRequest(connection, apexCode, debugLevel, debugCategories)))
     ),
     Effect.catchTag('InvalidSessionError', error =>
       Effect.fail(operationError(error.message, messages.authForAnonymousApexFailed))
