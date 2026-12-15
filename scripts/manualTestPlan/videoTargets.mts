@@ -16,7 +16,7 @@ const Step = Schema.Struct({
   with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
 });
 const Matrix = Schema.StructWithRest(
-  Schema.Struct({ include: Schema.optional(Schema.Array(Schema.Record(Schema.String, Schema.String))) }),
+  Schema.Struct({ include: Schema.Record(Schema.String, Schema.String).pipe(Schema.Array, Schema.optional) }),
   [Schema.Record(Schema.String.check(Schema.makeFilter(key => key !== 'include')), Schema.Array(Schema.String))]
 );
 export const Workflow = Schema.Struct({
@@ -26,7 +26,7 @@ export const Workflow = Schema.Struct({
     Schema.Struct({
       name: Schema.optional(Schema.String),
       strategy: Schema.optional(Schema.Struct({ matrix: Matrix })),
-      steps: Schema.optional(Schema.Array(Step))
+      steps: Step.pipe(Schema.Array, Schema.optional)
     })
   )
 });

@@ -69,7 +69,7 @@ export class ApplicationInsightsWebExporter implements SpanExporter {
         Stream.filter(isSpanValidForProductionTelemetry),
         Stream.mapEffect(span => exportSpan(span, () => this.getReporter()), {
           // Esbuild embeds this development-only telemetry switch.
-          // @effect-diagnostics-next-line effect/processEnv:off
+          // @effect-diagnostics-next-line processEnv:off
           concurrency: process.env.ESBUILD_WEB_LOCAL === '1' ? 'unbounded' : 1
         }),
         Stream.runDrain,
@@ -152,6 +152,6 @@ const sendToLocalAppInsightsFile = (
     Effect.ignore, // server optional in local dev
     Effect.withTracerEnabled(false),
     // Each local send owns its HTTP layer; the production reporter never acquires it.
-    // @effect-diagnostics-next-line effect/strictEffectProvide:off
+    // @effect-diagnostics-next-line strictEffectProvide:off
     Effect.provide(FetchHttpClient.layer)
   );

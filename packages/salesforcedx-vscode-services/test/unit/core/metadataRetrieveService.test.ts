@@ -34,6 +34,8 @@ import { ConnectionHost } from '../../../src/core/connectionHost.js';
 import { OrgCatalogState } from '../../../src/orgCatalog/orgCatalogState.js';
 import { OrgCatalogRemoteRetrieve } from '../../../src/orgCatalog/orgCatalogRemoteRetrieve.js';
 import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
+import { nativeHomedir, snapshotSfHome } from '../support/fixtureHome.mjs';
+import { isolateSdkHome } from '../support/isolateSdkHome.js';
 import { installVscodeFs } from '../support/vscodeFs.js';
 
 const originalFs = coreFs.fs;
@@ -77,10 +79,8 @@ const start = async () => {
   const directory = await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-retrieve-`);
   directories.push(directory);
   const root = URI.file(directory);
-  vi.stubEnv('HOME', directory);
-  vi.spyOn(Global, 'SF_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sf').fsPath);
-  vi.spyOn(Global, 'SFDX_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
-  vi.spyOn(Global, 'DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
+  const assertHome = isolateSdkHome(join(root.fsPath, 'home'));
+  assertHome();
   const classes = Utils.joinPath(root, 'force-app', 'main', 'default', 'classes');
   await coreFs.fs.promises.mkdir(classes.fsPath, { recursive: true });
   await coreFs.fs.promises.writeFile(
@@ -115,6 +115,7 @@ const start = async () => {
     '{"target-org":"retrieve@example.com","org-api-version":"67.0"}'
   );
   await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(Global.SFDX_DIR), 'alias.json').fsPath, '{"orgs":{}}');
+  assertHome();
   const auth = await AuthInfo.create({
     accessTokenOptions: {
       instanceUrl: 'https://fixture.example',
@@ -128,6 +129,7 @@ const start = async () => {
     }
   });
   auth.update({ refreshToken: 'fixture-refresh-secret', tracksSource: false });
+  assertHome();
   await auth.save();
   const runtime = ManagedRuntime.make(graph);
   const connection = await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
@@ -169,7 +171,8 @@ const start = async () => {
   vi.spyOn(connection.metadata, 'checkRetrieveStatus').mockResolvedValue(response);
   return { runtime, connection, service, components, output, source, response, root };
 };
-beforeEach(async () => {
+beforeEach(async ({ onTestFinished }) => {
+  onTestFinished(await snapshotSfHome(nativeHomedir(), ['retrieve@example.com']));
   vi.stubEnv('FORCE_MEMFS', 'false');
   vi.stubEnv('ESBUILD_PLATFORM', 'node');
   vi.stubEnv('SF_USE_GENERIC_UNIX_KEYCHAIN', 'true');

@@ -6,7 +6,8 @@
  */
 
 import { createDesktopTest } from '@salesforce/playwright-vscode-ext';
-import * as crypto from 'node:crypto';
+import * as Effect from 'effect/Effect';
+import * as Random from 'effect/Random';
 
 /**
  * Tail bytes of the planted token, unique per run so a stale file from an earlier run can never
@@ -14,7 +15,7 @@ import * as crypto from 'node:crypto';
  * `@salesforce/core`'s own `accessTokenRegex` tail (`[.\w]*`) stops at those, so this value also
  * proves the widened tail in redactSecrets.ts.
  */
-export const PLANTED_TOKEN_TAIL = `AQE-plant=+${crypto.randomBytes(8).toString('base64url')}`;
+export const PLANTED_TOKEN_TAIL = `AQE-plant=+${Effect.runSync(Random.nextInt).toString(16)}`;
 
 /**
  * Shaped like a real opaque Salesforce access token: `00D` org prefix, `!`, then the secret. The `!`

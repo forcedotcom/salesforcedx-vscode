@@ -46,6 +46,8 @@ import { MetadataOperationOrg } from '../../../src/core/metadataOperationOrg.js'
 import { SourceTrackingResultUpdates } from '../../../src/core/sourceTrackingService.js';
 import { OrgCatalogState } from '../../../src/orgCatalog/orgCatalogState.js';
 import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
+import { nativeHomedir, snapshotSfHome } from '../support/fixtureHome.mjs';
+import { assertSdkHome, isolateSdkHome } from '../support/isolateSdkHome.js';
 import { installVscodeFs } from '../support/vscodeFs.js';
 
 const originalFs = coreFs.fs;
@@ -89,10 +91,8 @@ const start = async (enabled = true) => {
   const directory = await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-tracking-`);
   directories.push(directory);
   const root = URI.file(directory);
-  vi.stubEnv('HOME', directory);
-  vi.spyOn(Global, 'SF_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sf').fsPath);
-  vi.spyOn(Global, 'SFDX_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
-  vi.spyOn(Global, 'DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
+  const assertHome = isolateSdkHome(Utils.joinPath(root, 'home').fsPath);
+  assertHome();
   const classes = Utils.joinPath(root, 'force-app', 'main', 'default', 'classes');
   await coreFs.fs.promises.mkdir(classes.fsPath, { recursive: true });
   await coreFs.fs.promises.writeFile(
@@ -125,6 +125,7 @@ const start = async (enabled = true) => {
     '{"target-org":"tracking@example.com","org-api-version":"67.0"}'
   );
   await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(Global.SFDX_DIR), 'alias.json').fsPath, '{"orgs":{}}');
+  assertHome();
   const auth = await AuthInfo.create({
     accessTokenOptions: {
       instanceUrl: 'https://fixture.example',
@@ -138,6 +139,7 @@ const start = async (enabled = true) => {
     }
   });
   auth.update({ refreshToken: 'fixture-refresh-secret', tracksSource: enabled });
+  assertHome();
   await auth.save();
   const runtime = ManagedRuntime.make(graph);
   const connection = await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
@@ -147,7 +149,8 @@ const start = async (enabled = true) => {
   );
   return { runtime, connection, service: await runtime.runPromise(SourceTrackingService), root, source };
 };
-beforeEach(async () => {
+beforeEach(async ({ onTestFinished }) => {
+  onTestFinished(await snapshotSfHome(nativeHomedir(), ['tracking@example.com', 'second@example.com']));
   vi.stubEnv('FORCE_MEMFS', 'false');
   vi.stubEnv('ESBUILD_PLATFORM', 'node');
   vi.stubEnv('SF_USE_GENERIC_UNIX_KEYCHAIN', 'true');
@@ -388,6 +391,8 @@ it('reuses tracking for the same org after credential invalidation, replaces it 
     expect(create).toHaveBeenCalledTimes(1);
 
     const secondOrgId = Schema.decodeUnknownSync(OrgId)('00D000000000998');
+    const home = Utils.joinPath(root, 'home').fsPath;
+    assertSdkHome(home);
     const auth = await AuthInfo.create({
       accessTokenOptions: {
         instanceUrl: 'https://fixture.example',
@@ -397,6 +402,7 @@ it('reuses tracking for the same org after credential invalidation, replaces it 
       }
     });
     auth.update({ refreshToken: 'second-refresh', tracksSource: true });
+    assertSdkHome(home);
     await auth.save();
     await coreFs.fs.promises.writeFile(
       Utils.joinPath(root, '.sf', 'config.json').fsPath,
