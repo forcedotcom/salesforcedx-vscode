@@ -31,9 +31,9 @@ const desktopTest = createDesktopTest({
   useVsix: true,
   recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
+  marketplaceExtensions: ['salesforce.apex-language-server-extension'],
   additionalExtensionDirs: [
     'salesforcedx-vscode-core',
-    'salesforcedx-vscode-apex',
     'salesforcedx-vscode-apex-log',
     'salesforcedx-vscode-apex-testing',
     'salesforcedx-vscode-metadata'
