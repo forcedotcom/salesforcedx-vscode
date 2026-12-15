@@ -30,57 +30,54 @@ const wirePattern = (wire: Schema.Schema<string>): string => {
   if (pattern === undefined) throw new Error('Shared Salesforce ID schema has no pattern annotation');
   return pattern;
 };
-const idString = (wire: Schema.Schema<string>, message: string, identifier: string) =>
+const idString = (wire: Schema.Schema<string>, message: string | ((value: string) => string), identifier: string) =>
   Schema.String.check(
-    Schema.makeFilter(value => (Schema.is(wire)(value) ? undefined : message), {
-      toJsonSchema: () => ({ pattern: wirePattern(wire) })
-    })
+    Schema.makeFilter(
+      value => (Schema.is(wire)(value) ? undefined : typeof message === 'function' ? message(value) : message),
+      {
+        toJsonSchema: () => ({ pattern: wirePattern(wire) })
+      }
+    )
   ).annotate({ identifier });
 
-const SalesforceIdString = idString(
+/** A 15- or 18-character Salesforce record ID. */
+export const SalesforceId = idString(
   WireId.SalesforceId,
   'ID must contain 15 or 18 alphanumeric characters',
   'SalesforceId'
-);
-
-/** A 15- or 18-character Salesforce record ID. */
-export const SalesforceId = SalesforceIdString.pipe(Schema.brand('@salesforcedx-apex/SalesforceId'));
+).pipe(Schema.brand('@salesforcedx-apex/SalesforceId'));
 export type SalesforceId = typeof SalesforceId.Type;
 
 /** Salesforce User record ID. */
-const UserIdString = idString(
+export const UserId = idString(
   WireId.UserId,
   'User ID must contain 15 or 18 alphanumeric characters and start with 005',
   'UserId'
-);
-export const UserId = UserIdString.pipe(Schema.brand('@salesforcedx-apex/UserId'));
+).pipe(Schema.brand('@salesforcedx-apex/UserId'));
 export type UserId = typeof UserId.Type;
 
 /** Salesforce Organization record ID. */
-const OrgIdString = idString(
+export const OrgId = idString(
   WireId.OrgId,
   'Organization ID must contain 15 or 18 alphanumeric characters and start with 00D',
   'OrganizationId'
-);
-export const OrgId = OrgIdString.pipe(Schema.brand('@salesforcedx-apex/OrgId'));
+).pipe(Schema.brand('@salesforcedx-apex/OrgId'));
 export type OrgId = typeof OrgId.Type;
 
 /** Salesforce ApexClass record ID. */
-const ApexClassIdString = idString(
+export const ApexClassId = idString(
   WireId.ApexClassId,
   'ApexClass ID must contain 15 or 18 alphanumeric characters and start with 01p',
   'ApexClassId'
-);
-export const ApexClassId = ApexClassIdString.pipe(Schema.brand('@salesforcedx-apex/ApexClassId'));
+).pipe(Schema.brand('@salesforcedx-apex/ApexClassId'));
 export type ApexClassId = typeof ApexClassId.Type;
 
 /** Salesforce ApexTrigger record ID. */
-const ApexTriggerIdString = idString(
+export const ApexTriggerId = idString(
   WireId.ApexTriggerId,
   'ApexTrigger ID must contain 15 or 18 alphanumeric characters and start with 01q',
   'ApexTriggerId'
-);
-export const ApexTriggerId = ApexTriggerIdString.pipe(Schema.brand('@salesforcedx-apex/ApexTriggerId'));
+).pipe(Schema.brand('@salesforcedx-apex/ApexTriggerId'));
 export type ApexTriggerId = typeof ApexTriggerId.Type;
 
 /** Salesforce IDs that can be traced by a Tooling API TraceFlag. */
@@ -106,61 +103,51 @@ export const TraceFlagId = idString(
 export type TraceFlagId = typeof TraceFlagId.Type;
 
 /** Salesforce Tooling API ApexLog record ID. */
-const ApexLogIdString = idString(
+export const ApexLogId = idString(
   WireId.ApexLogId,
   'ApexLog ID must contain 15 or 18 alphanumeric characters and start with 07L',
   'ApexLogId'
-);
-export const ApexLogId = ApexLogIdString.pipe(Schema.brand('@salesforcedx-apex/ApexLogId'));
+).pipe(Schema.brand('@salesforcedx-apex/ApexLogId'));
 export type ApexLogId = typeof ApexLogId.Type;
 
 /** Salesforce Apex test run ID. */
-const TestRunIdString = Schema.String.check(
-  Schema.makeFilter(
-    value =>
-      Schema.is(WireId.AsyncApexJobId)(value) ? undefined : messages.invalidTestRunIdErr.replace('%s', () => value),
-    { identifier: 'AsyncApexJobId', toJsonSchema: () => ({ pattern: wirePattern(WireId.AsyncApexJobId) }) }
-  )
-).annotate({ identifier: 'AsyncApexJobId' });
-export const TestRunId = TestRunIdString.pipe(Schema.brand('@salesforcedx-apex/TestRunId'));
+export const TestRunId = idString(
+  WireId.AsyncApexJobId,
+  value => messages.invalidTestRunIdErr.replace('%s', () => value),
+  'AsyncApexJobId'
+).pipe(Schema.brand('@salesforcedx-apex/TestRunId'));
 export type TestRunId = typeof TestRunId.Type;
 
 /** Salesforce ApexTestSuite record ID. */
-const ApexTestSuiteIdString = idString(
+export const ApexTestSuiteId = idString(
   WireId.ApexTestSuiteId,
   'ApexTestSuite ID must contain 15 or 18 alphanumeric characters and start with 05F',
   'ApexTestSuiteId'
-);
-export const ApexTestSuiteId = ApexTestSuiteIdString.pipe(Schema.brand('@salesforcedx-apex/ApexTestSuiteId'));
+).pipe(Schema.brand('@salesforcedx-apex/ApexTestSuiteId'));
 export type ApexTestSuiteId = typeof ApexTestSuiteId.Type;
 
 /** Salesforce Apex test result ID. */
-const ApexTestResultIdString = idString(
+export const ApexTestResultId = idString(
   WireId.ApexTestResultId,
   'ApexTestResult ID must contain 15 or 18 alphanumeric characters and start with 07M',
   'ApexTestResultId'
-);
-export const ApexTestResultId = ApexTestResultIdString.pipe(Schema.brand('@salesforcedx-apex/ApexTestResultId'));
+).pipe(Schema.brand('@salesforcedx-apex/ApexTestResultId'));
 export type ApexTestResultId = typeof ApexTestResultId.Type;
 
 /** Salesforce Flow test result ID. */
-const FlowTestResultIdString = idString(
+export const FlowTestResultId = idString(
   WireId.FlowTestResultId,
   'FlowTestResult ID must contain 15 or 18 alphanumeric characters and start with 2hU',
   'FlowTestResultId'
-);
-export const FlowTestResultId = FlowTestResultIdString.pipe(Schema.brand('@salesforcedx-apex/FlowTestResultId'));
+).pipe(Schema.brand('@salesforcedx-apex/FlowTestResultId'));
 export type FlowTestResultId = typeof FlowTestResultId.Type;
 
 /** Salesforce Apex test queue item ID. */
-const ApexTestQueueItemIdString = idString(
+export const ApexTestQueueItemId = idString(
   WireId.ApexTestQueueItemId,
   'ApexTestQueueItem ID must contain 15 or 18 alphanumeric characters and start with 709',
   'ApexTestQueueItemId'
-);
-export const ApexTestQueueItemId = ApexTestQueueItemIdString.pipe(
-  Schema.brand('@salesforcedx-apex/ApexTestQueueItemId')
-);
+).pipe(Schema.brand('@salesforcedx-apex/ApexTestQueueItemId'));
 export type ApexTestQueueItemId = typeof ApexTestQueueItemId.Type;
 
 const csvPattern = (wire: Schema.Schema<string>): string => {

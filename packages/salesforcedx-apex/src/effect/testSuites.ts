@@ -22,10 +22,10 @@ import {
   type ApexTestSuiteId as ApexTestSuiteIdType,
   type ApexClassId
 } from './schema/salesforceId.js';
+import { TestSuiteMembershipSchema } from './schema/testSuites.js';
 import {
   ApexClassIdQueryResponseSchema,
   TestSuiteIdQueryResponseSchema,
-  TestSuiteMembershipRecordSchema,
   TestSuiteRecordSchema
 } from './schema/wire/testSuites.js';
 import { parseDottedName } from './testSelection.js';
@@ -62,7 +62,7 @@ export const getTestsInSuite = Effect.fn('Apex.getTestsInSuite')(function* (
     connection,
     operation: 'getTestsInSuite',
     soql: `SELECT ApexClassId FROM TestSuiteMembership WHERE ApexTestSuiteId = '${quote(suiteId)}'`,
-    record: TestSuiteMembershipRecordSchema,
+    record: TestSuiteMembershipSchema,
     tooling: true
   });
 });

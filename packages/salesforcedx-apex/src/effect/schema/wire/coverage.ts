@@ -5,7 +5,6 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ApexCodeCoverage as WireApexCodeCoverage } from '@salesforce/effect-schemas/api/apexRest';
 import * as Schema from 'effect/Schema';
 import {
   ApexClassOrTriggerIdSchema,
@@ -23,7 +22,7 @@ const ApexClassOrTriggerSchema = Schema.Struct({
 export const ApexCodeCoverageRecordSchema = Schema.Struct({
   ApexClassOrTrigger: ApexClassOrTriggerSchema,
   ApexTestClassId: ApexClassId,
-  TestMethodName: WireApexCodeCoverage.fields.TestMethodName,
+  TestMethodName: Schema.String,
   NumLinesCovered: CoverageLineCountSchema,
   NumLinesUncovered: CoverageLineCountSchema,
   // The shared coverage detail accepts arbitrary numbers; line numbers must be positive integers.
@@ -51,6 +50,8 @@ export const ApexCodeCoverageAggregateSchema = Schema.Struct({
   totalSize: Schema.Number,
   records: Schema.Array(ApexCodeCoverageAggregateRecordSchema).pipe(Schema.mutable)
 }).annotate({ identifier: 'ApexCodeCoverageAggregate' });
+
+export const ApexCodeCoveragePageSchema = Schema.Union([ApexCodeCoverageSchema, ApexCodeCoverageAggregateSchema]);
 export type ApexCodeCoverageAggregate = typeof ApexCodeCoverageAggregateSchema.Type;
 
 export const ApexOrgWideCoverageSchema = Schema.Struct({

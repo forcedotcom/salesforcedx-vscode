@@ -12,8 +12,6 @@ import { TestSuiteSchema } from '../testSuites.js';
 
 export const TestSuiteIdQueryResponseSchema = Schema.Struct({ Id: ApexTestSuiteId });
 export const ApexClassIdQueryResponseSchema = Schema.Struct({ Id: ApexClassId });
-export const TestSuiteMembershipRecordSchema = Schema.Struct({ ApexClassId });
-
 export const TestSuiteRecordSchema = Schema.Union([
   TestSuiteSchema,
   Schema.Struct({

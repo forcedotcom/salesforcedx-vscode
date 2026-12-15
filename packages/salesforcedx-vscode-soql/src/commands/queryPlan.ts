@@ -14,9 +14,7 @@ import { SFDX_CORE_SECTION } from '../constants';
 import { nls } from '../messages';
 import { formatErrorMessage, getDocumentQueryInputsForPlan, getQueryInputsForPlan } from './queryUtils';
 
-export const QueryPlanResponse = QueryExplainResult;
-
-export const formatQueryPlanResults = (response: Schema.Schema.Type<typeof QueryPlanResponse>): string => {
+export const formatQueryPlanResults = (response: Schema.Schema.Type<typeof QueryExplainResult>): string => {
   const { plans } = response;
 
   if (!plans?.length) {
@@ -73,7 +71,7 @@ export const executeQueryPlan = Effect.fn('executeQueryPlan')(function* (query: 
     const path = `/query?explain=${encodedQuery}`;
 
     const result = yield* Effect.promise(() => connection.request(path)).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(QueryPlanResponse))
+      Effect.flatMap(Schema.decodeUnknownEffect(QueryExplainResult))
     );
     yield* channelService.appendToChannel(`\n${formatQueryPlanResults(result)}\n`);
     yield* channelService.appendToChannel(nls.localize('query_plan_complete'));

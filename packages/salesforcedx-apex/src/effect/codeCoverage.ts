@@ -164,11 +164,11 @@ export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
     connection,
     new Set(
       result.tests.flatMap(test =>
-        test.apexClass.id && Schema.is(ApexClassId)(test.apexClass.id) ? [ApexClassId.make(test.apexClass.id)] : []
+        test.apexClass.id && Schema.is(ApexClassId)(test.apexClass.id) ? [test.apexClass.id] : []
       )
     )
   );
-  const testsWithCoverage = result.tests.map(test => {
+  const tests = result.tests.map(test => {
     const coverage =
       test.methodName === undefined ? undefined : perClass.get(`${test.apexClass.id}-${test.methodName}`);
     return coverage ? { ...test, perClassCoverage: coverage } : test;
@@ -177,22 +177,10 @@ export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
     connection,
     new Set([...perClass.values()].flatMap(items => items.map(item => item.apexClassOrTriggerId)))
   );
-  const tests = testsWithCoverage.map(test =>
-    test.perClassCoverage
-      ? {
-          ...test,
-          perClassCoverage: test.perClassCoverage.map(item => ({
-            ...item,
-            apexClassOrTriggerId: String(item.apexClassOrTriggerId),
-            apexTestClassId: String(item.apexTestClassId)
-          }))
-        }
-      : test
-  );
   return {
     ...result,
     tests,
-    codecoverage: aggregate.codeCoverageResults.map(item => ({ ...item, apexId: String(item.apexId) })),
+    codecoverage: aggregate.codeCoverageResults,
     summary: {
       ...result.summary,
       totalLines: aggregate.totalLines,

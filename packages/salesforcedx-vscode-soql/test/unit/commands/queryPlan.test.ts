@@ -10,12 +10,13 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { ChannelService, ConnectionService, SettingsService } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
-import { executeQueryPlan, formatQueryPlanResults, QueryPlanResponse } from '../../../src/commands/queryPlan';
+import { QueryExplainResult } from '@salesforce/effect-schemas/api/smallRest';
+import { executeQueryPlan, formatQueryPlanResults } from '../../../src/commands/queryPlan';
 import { formatErrorMessage } from '../../../src/commands/queryUtils';
 import { nls } from '../../../src/messages';
 import { prepareQuery } from '../../../src/prepareQuery';
 
-const decode = Schema.decodeUnknownSync(QueryPlanResponse);
+const decode = Schema.decodeUnknownSync(QueryExplainResult);
 const settingsService = {
   getValue: (_section: string, _key: string, defaultValue?: unknown) => Effect.succeed(defaultValue),
   getValueOrElse: (_section: string, _key: string, defaultValue: unknown) => Effect.succeed(defaultValue)

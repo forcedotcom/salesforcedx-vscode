@@ -16,7 +16,7 @@ import * as path from 'node:path';
 import { globSync } from 'tinyglobby';
 import { generateCoverageReports, IstanbulReports } from '../effect/coverageReports';
 import { ApexReportError, causeMessage } from '../effect/errors';
-import { ApexCodeCoverageAggregateSchema, ApexCodeCoverageSchema } from '../effect/schema/wire/coverage';
+import { ApexCodeCoveragePageSchema } from '../effect/schema/wire/coverage';
 import { nls } from '../i18n';
 import { type ApexCodeCoverage, type ApexCodeCoverageAggregate } from '../tests/apiTypes';
 import { type CoverageSource } from './coverageMap';
@@ -57,9 +57,7 @@ export class CoverageReporter {
     try {
       fs.statSync(this.reportDir);
       generateCoverageReports(
-        Schema.decodeUnknownSync(Schema.Union([ApexCodeCoverageSchema, ApexCodeCoverageAggregateSchema]))(
-          this.coverage
-        ),
+        Schema.decodeUnknownSync(ApexCodeCoveragePageSchema)(this.coverage),
         resolveSources(this.coverage, this.sourceDir),
         {
           ...this.options,

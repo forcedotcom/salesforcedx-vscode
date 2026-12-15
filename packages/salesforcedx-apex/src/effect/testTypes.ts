@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ApexTestResult, FlowTestResultResult } from '@salesforce/effect-schemas/api/apexRest';
+import { ApexTestResult, ApexTestResultOutcome, FlowTestResultResult } from '@salesforce/effect-schemas/api/apexRest';
 import * as Schema from 'effect/Schema';
 import { CodeCoverageResultSchema, PerClassCoverageSchema } from './coverageSchemas.js';
 import { ApexDiagnosticSchema } from './diagnostics.js';
@@ -51,9 +51,7 @@ export const ResultFileFormatsSchema = Schema.Array(ResultFileFormatSchema).pipe
   Schema.annotate({ identifier: 'ResultFileFormats' })
 );
 
-export const ApexTestOutcomeSchema = Schema.Literals(['Pass', 'Fail', 'CompileFail', 'Skip']).pipe(
-  Schema.annotate({ identifier: 'ApexTestOutcome' })
-);
+export const ApexTestOutcomeSchema = ApexTestResultOutcome.annotate({ identifier: 'ApexTestOutcome' });
 
 export const ApexTestRunResultStatusSchema = Schema.Literals([
   'Queued',

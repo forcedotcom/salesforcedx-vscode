@@ -40,21 +40,11 @@ export class CodeCoverage {
   public async getPerClassCodeCoverage(
     apexTestClassSet: ReadonlySet<string>
   ): Promise<Map<string, PerClassCoverage[]>> {
-    const perClass = await runCoverage(
+    return runCoverage(
       getPerClassCodeCoverage(
         this.connection,
         new Set([...apexTestClassSet].map(id => Schema.decodeUnknownSync(ApexClassId)(id)))
       )
-    );
-    return new Map(
-      [...perClass].map(([key, items]) => [
-        key,
-        items.map(item => ({
-          ...item,
-          apexClassOrTriggerId: String(item.apexClassOrTriggerId),
-          apexTestClassId: String(item.apexTestClassId)
-        }))
-      ])
     );
   }
 
@@ -63,15 +53,11 @@ export class CodeCoverage {
     totalLines: number;
     coveredLines: number;
   }> {
-    const aggregate = await runCoverage(
+    return runCoverage(
       getAggregateCodeCoverage(
         this.connection,
         new Set([...apexClassIdSet].map(id => Schema.decodeUnknownSync(ApexClassOrTriggerIdSchema)(id)))
       )
     );
-    return {
-      ...aggregate,
-      codeCoverageResults: aggregate.codeCoverageResults.map(item => ({ ...item, apexId: String(item.apexId) }))
-    };
   }
 }
