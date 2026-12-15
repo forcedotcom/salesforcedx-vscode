@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ApexTestQueueItem, ApexTestRunResult } from '@salesforce/effect-schemas/api/apexRest';
+import { ApexTestQueueItem, ApexTestRunResult, ApexTestRunResultStatus } from '@salesforce/effect-schemas/api/apexRest';
 import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
@@ -22,16 +22,7 @@ import { optionalToolingField } from '../toolingFields.js';
 
 const testLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests']);
 const testCategorySchema = Schema.Literals(['Apex', 'Flow']);
-// The shared ApexTestRunResult status doesn't yet accept Holding.
-export const AsyncTestRunStatusSchema = Schema.Literals([
-  'Holding',
-  'Queued',
-  'Preparing',
-  'Processing',
-  'Aborted',
-  'Failed',
-  'Completed'
-]);
+export const AsyncTestRunStatusSchema = ApexTestRunResultStatus;
 
 /** Selected Tooling API ApexTestRunResult fields; nullable wire values decode to absence. */
 export const AsyncTestRunSummarySchema = Schema.Struct({

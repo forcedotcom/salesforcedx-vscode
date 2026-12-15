@@ -21,11 +21,9 @@ describe('selected Tooling fields', () => {
   const decodeQueueItem = Schema.decodeUnknownSync(ApexTestQueueItemRecordSchema);
   it('accepts Holding, keeps a null class relationship and omits a null run result reference', () => {
     expect(decodeQueueItem(queueItem)).toEqual({ Id: queueId, Status: 'Holding', ApexClassId: null });
-    expect(Schema.decodeUnknownSync(summariesSchema)({ records: [{ Status: 'Holding', ClassesEnqueued: 1 }] })).toEqual(
-      {
-        records: [{ Status: 'Holding', ClassesCompleted: 0, ClassesEnqueued: 1 }]
-      }
-    );
+    expect(() =>
+      Schema.decodeUnknownSync(summariesSchema)({ records: [{ Status: 'Holding', ClassesEnqueued: 1 }] })
+    ).toThrow();
   });
 
   it.each([
