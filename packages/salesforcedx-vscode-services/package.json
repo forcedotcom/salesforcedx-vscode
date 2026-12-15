@@ -530,5 +530,5 @@
       }
     }
   },
-  "sideEffects": true
+  "sideEffects": false
 }
