@@ -220,6 +220,12 @@ const orderByToModel = (orderBy: readonly SoqlBuilderQuery['orderBy'][number][])
 const cloneWith = <A extends object>(value: A, properties: Partial<A>): A =>
   Object.assign(Object.create(Object.getPrototypeOf(value)), value, properties);
 
+/** Changes ALL ROWS on a parsed statement without rebuilding its nested clauses. */
+export const replaceAllRows = (statement: string, allRows: boolean): SoqlBuilderQuery => {
+  const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
+  return parseSoqlBuilderQuery(new ModelSerializer(cloneWith(model, { allRows })).serialize());
+};
+
 export const replaceScopedOrderBy = (
   statement: string,
   queryAddress: ScopeAddress,
