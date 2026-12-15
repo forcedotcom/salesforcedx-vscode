@@ -18,16 +18,17 @@ const npmOptions = { cwd: root, encoding: 'utf8', shell: process.platform === 'w
 const privateServicesPackages = /@salesforce\/vscode-services-(?:effect-v3|v3-compat)/;
 const bundlesDirectory = (bundle, directory) =>
   Object.keys(bundle.metafile.inputs).some(file => path.resolve(root, file).startsWith(`${directory}${path.sep}`));
+const boundaries = JSON.parse(fs.readFileSync(path.join(root, 'config/effect-version-boundaries.json'), 'utf8'));
 const protocols = [
   {
     fixture: 'packedLegacy',
     endpoint: '@salesforce/vscode-services',
-    version: '3.22.4'
+    version: boundaries['packages/salesforcedx-vscode-services-types/package.json']['effect-v3']
   },
   {
     fixture: 'packedV2',
     endpoint: '@salesforce/vscode-services/v2',
-    version: '4.2.1'
+    version: boundaries['packages/salesforcedx-vscode-services-types/package.json'].effect
   }
 ];
 
@@ -78,7 +79,8 @@ try {
 
   for (const artifact of artifacts) {
     const requireConsumer = createRequire(path.join(artifact.directory, 'package.json'));
-    assert.equal(requireConsumer('effect/package.json').version, artifact.version);
+    const consumerEffectVersion = requireConsumer('effect/package.json').version;
+    assert.equal(consumerEffectVersion, artifact.version);
     const requireServices = createRequire(requireConsumer.resolve(artifact.name));
     const v4Directory = path.dirname(requireServices.resolve('effect/package.json'));
     const installed = path.join(artifact.directory, 'node_modules/@salesforce/vscode-services');
@@ -135,7 +137,7 @@ try {
       }
     }
     console.log(
-      `PASS actual packed ${artifact.endpoint} declarations and bundle isolation with independent consumer Effect ${artifact.version}`
+      `PASS actual packed ${artifact.endpoint} declarations and bundle isolation with independent consumer Effect ${consumerEffectVersion}`
     );
   }
 
