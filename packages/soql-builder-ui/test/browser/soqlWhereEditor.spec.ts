@@ -349,7 +349,7 @@ test('does not publish an invalid condition and exposes its validation message',
   await page.keyboard.type('maybe');
 
   await expect(editor.getByRole('alert')).toContainText('TRUE or FALSE');
-  await expect(editor.getByRole('button', { name: 'Save Filter' })).toBeDisabled();
+  await expect(editor.getByRole('button', { name: 'Save Filter' })).toHaveAttribute('disabled', '');
   await expect
     .poll(() =>
       page.evaluate(async () =>
