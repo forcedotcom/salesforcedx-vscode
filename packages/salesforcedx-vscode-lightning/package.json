@@ -182,7 +182,11 @@
       ],
       "files": [
         "test/playwright/**",
-        "package*.json"
+        "package*.json",
+        "../salesforcedx-vscode-core/test/playwright/fixtures/container-workspace/force-app/main/default/aura/QaContract/QaContract.intf",
+        "../salesforcedx-vscode-core/test/playwright/fixtures/container-workspace/force-app/main/default/aura/QaUi/QaUi.cmp",
+        "../salesforcedx-vscode-core/test/playwright/fixtures/container-workspace/force-app/main/default/aura/QaUi/QaUiController.js",
+        "../salesforcedx-vscode-core/test/playwright/fixtures/container-workspace/force-app/main/default/aura/QaUi/QaUiHelper.js"
       ],
       "output": []
     },
