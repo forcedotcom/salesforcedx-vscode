@@ -42,7 +42,7 @@ export const AsyncTestOptionsSchema = Schema.Struct({
     namespace: Schema.optional(Schema.String),
     category: Schema.optional(TestCategorySchema)
   }).pipe(Schema.Array, Schema.optional),
-  maxFailedTests: Schema.optional(Schema.Number),
+  maxFailedTests: Schema.optional(Schema.Finite),
   skipCodeCoverage: Schema.optional(Schema.Boolean),
   category: TestCategorySchema.pipe(Schema.Array, Schema.optional)
 }).annotate({ identifier: 'AsyncTestOptions' });
@@ -51,7 +51,7 @@ export type AsyncTestOptions = typeof AsyncTestOptionsSchema.Type;
 const ApexTestRunSummarySchema = Schema.Struct({
   Status: AsyncTestRunStatusSchema,
   ClassesCompleted: ApexTestRunResult.fields.ClassesCompleted.pipe(
-    Schema.decodeTo(Schema.Number, {
+    Schema.decodeTo(Schema.Finite, {
       decode: SchemaGetter.transform(value => (isNull(value) ? 0 : value)),
       encode: SchemaGetter.transform(value => value)
     }),

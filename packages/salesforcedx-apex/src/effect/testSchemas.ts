@@ -11,8 +11,8 @@ import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 
-const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Number).pipe(
-  Schema.decodeTo(Schema.Number, {
+const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Finite).pipe(
+  Schema.decodeTo(Schema.Finite, {
     decode: SchemaGetter.transform(value => (isNull(value) ? 0 : value)),
     encode: SchemaGetter.transform(value => value)
   }),
@@ -44,8 +44,8 @@ const SyncTestFailureSchema = Schema.Struct({
 export const SyncTestResultSchema = Schema.Struct({
   apexLogId: Schema.NullOr(ApexLogId),
   failures: Schema.Array(SyncTestFailureSchema),
-  numFailures: Schema.Number,
-  numTestsRun: Schema.Number,
+  numFailures: Schema.Finite,
+  numTestsRun: Schema.Finite,
   successes: Schema.Array(SyncTestSuccessSchema),
   totalTime: nullableNumberWithDefaultZero
 }).annotate({ identifier: 'SyncTestResult' });

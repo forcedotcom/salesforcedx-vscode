@@ -8,8 +8,8 @@
 import * as Schema from 'effect/Schema';
 
 export const ApexDiagnosticSchema = Schema.Struct({
-  lineNumber: Schema.optional(Schema.Number),
-  columnNumber: Schema.optional(Schema.Number),
+  lineNumber: Schema.optional(Schema.Finite),
+  columnNumber: Schema.optional(Schema.Finite),
   exceptionMessage: Schema.optional(Schema.NonEmptyString),
   compileProblem: Schema.optional(Schema.NonEmptyString),
   exceptionStackTrace: Schema.optional(Schema.NonEmptyString),

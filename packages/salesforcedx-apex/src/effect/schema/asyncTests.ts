@@ -11,7 +11,7 @@ import { AsyncTestRunStatusSchema } from './wire/asyncTests.js';
 
 const asyncTestRunSummarySchema = Schema.Struct({
   status: AsyncTestRunStatusSchema,
-  classesCompleted: Schema.Number,
+  classesCompleted: Schema.Finite,
   classesEnqueued: Schema.Number
 });
 export type AsyncTestRunSummary = typeof asyncTestRunSummarySchema.Type;

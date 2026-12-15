@@ -91,7 +91,7 @@ export const ApexTestResultDataSchema = Schema.Struct({
     fullName: Schema.String
   }),
   /** The time it took the test method to run, in seconds. */
-  runTime: Schema.Number,
+  runTime: Schema.Finite,
   /** The start time of the test method. */
   testTimestamp: Schema.optional(Schema.NonEmptyString),
   /** The full name of the associated ApexClass method. */
@@ -122,7 +122,7 @@ export const ApexTestSetupDataSchema = Schema.Struct({
     namespacePrefix: Schema.optional(Schema.NonEmptyString),
     fullName: Schema.String
   }),
-  testSetupTime: Schema.Number,
+  testSetupTime: Schema.Finite,
   testTimestamp: Schema.optional(Schema.NonEmptyString),
   fullName: Schema.String,
   diagnostic: Schema.optional(ApexDiagnosticSchema)
@@ -130,19 +130,19 @@ export const ApexTestSetupDataSchema = Schema.Struct({
 
 export const TestResultSummarySchema = Schema.Struct({
   failRate: Schema.String,
-  testsRan: Schema.Number,
+  testsRan: Schema.Finite,
   orgId: OrgId,
   outcome: ApexTestRunResultStatusSchema,
-  passing: Schema.Number,
-  failing: Schema.Number,
-  skipped: Schema.Number,
+  passing: Schema.Finite,
+  failing: Schema.Finite,
+  skipped: Schema.Finite,
   passRate: Schema.String,
   skipRate: Schema.String,
   testStartTime: Schema.String,
-  testExecutionTimeInMs: Schema.Number,
-  testTotalTimeInMs: Schema.Number,
-  testSetupTimeInMs: Schema.optional(Schema.Number),
-  commandTimeInMs: Schema.Number,
+  testExecutionTimeInMs: Schema.Finite,
+  testTotalTimeInMs: Schema.Finite,
+  testSetupTimeInMs: Schema.optional(Schema.Finite),
+  commandTimeInMs: Schema.Finite,
   hostname: Schema.String,
   username: Schema.optional(Schema.NonEmptyString),
   /** Absent for synchronous test results. */
@@ -150,8 +150,8 @@ export const TestResultSummarySchema = Schema.Struct({
   userId: Schema.optional(UserId),
   testRunCoverage: Schema.optional(Schema.String),
   orgWideCoverage: Schema.optional(Schema.String),
-  totalLines: Schema.optional(Schema.Number),
-  coveredLines: Schema.optional(Schema.Number)
+  totalLines: Schema.optional(Schema.Finite),
+  coveredLines: Schema.optional(Schema.Finite)
 });
 
 /** Formatted Apex test results written by the test service. */

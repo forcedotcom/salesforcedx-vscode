@@ -11,7 +11,7 @@ import * as Schema from 'effect/Schema';
 /** Local Tooling pagination contract; nonterminal pages require a continuation URL. */
 export const QueryPageSchema = <S extends Schema.ConstraintDecoder<unknown, never>>(recordSchema: S) => {
   const fields = {
-    totalSize: Schema.Number,
+    totalSize: Schema.Finite,
     records: Schema.Array(recordSchema).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([])))
   };
   return Schema.Union([

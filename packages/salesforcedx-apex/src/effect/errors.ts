@@ -11,8 +11,8 @@ import * as Schema from 'effect/Schema';
 const AnonymousExecutionErrorFields = {
   operation: Schema.NonEmptyString.check(Schema.isTrimmed()),
   message: Schema.String,
-  line: Schema.Number,
-  column: Schema.Number,
+  line: Schema.Finite,
+  column: Schema.Finite,
   logBody: Schema.optional(Schema.String)
 };
 

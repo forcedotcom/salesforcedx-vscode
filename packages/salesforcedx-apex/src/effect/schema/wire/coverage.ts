@@ -32,7 +32,7 @@ export type ApexCodeCoverageRecord = typeof ApexCodeCoverageRecordSchema.Type;
 
 export const ApexCodeCoverageSchema = Schema.Struct({
   done: Schema.Boolean,
-  totalSize: Schema.Number,
+  totalSize: Schema.Finite,
   records: Schema.Array(ApexCodeCoverageRecordSchema).pipe(Schema.mutable)
 }).annotate({ identifier: 'ApexCodeCoverage' });
 export type ApexCodeCoverage = typeof ApexCodeCoverageSchema.Type;
@@ -47,7 +47,7 @@ export type ApexCodeCoverageAggregateRecord = typeof ApexCodeCoverageAggregateRe
 
 export const ApexCodeCoverageAggregateSchema = Schema.Struct({
   done: Schema.Boolean,
-  totalSize: Schema.Number,
+  totalSize: Schema.Finite,
   records: Schema.Array(ApexCodeCoverageAggregateRecordSchema).pipe(Schema.mutable)
 }).annotate({ identifier: 'ApexCodeCoverageAggregate' });
 
@@ -56,7 +56,7 @@ export type ApexCodeCoverageAggregate = typeof ApexCodeCoverageAggregateSchema.T
 
 export const ApexOrgWideCoverageSchema = Schema.Struct({
   done: Schema.Boolean,
-  totalSize: Schema.Number,
+  totalSize: Schema.Finite,
   records: Schema.Struct({ PercentCovered: Schema.String }).pipe(Schema.Array, Schema.mutable)
 }).annotate({ identifier: 'ApexOrgWideCoverage' });
 export type ApexOrgWideCoverage = typeof ApexOrgWideCoverageSchema.Type;

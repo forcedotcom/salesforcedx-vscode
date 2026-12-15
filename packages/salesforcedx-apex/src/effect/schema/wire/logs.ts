@@ -19,9 +19,9 @@ const LogUserSchema = Schema.Struct({
 export const ApexLogRecordSchema = Schema.Struct({
   Id: ApexLogId,
   Application: optionalToolingField(Schema.String),
-  DurationMilliseconds: optionalToolingField(Schema.Number),
+  DurationMilliseconds: optionalToolingField(Schema.Finite),
   Location: optionalToolingField(Schema.String),
-  LogLength: Schema.Number,
+  LogLength: Schema.Finite,
   LogUserId: optionalToolingField(UserId),
   LogUser: optionalToolingField(LogUserSchema),
   Operation: optionalToolingField(Schema.String),
