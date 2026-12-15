@@ -19,7 +19,7 @@ const localExportFailureLogged = { logged: false };
 
 // Use the browser fetch implementation with an absolute URL; Effect HttpClient fails from blob workers.
 const postLocalOtlpSpans = (lines: string[]) =>
-  // @effect-diagnostics-next-line effect/globalFetch:off
+  // @effect-diagnostics-next-line globalFetch:off
   globalThis.fetch(OTLP_SPAN_FILE_SERVER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

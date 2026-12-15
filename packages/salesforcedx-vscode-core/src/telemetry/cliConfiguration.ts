@@ -13,7 +13,7 @@ import { ConfigAggregatorProvider } from './configAggregatorProvider';
 export const isCLITelemetryAllowed = async (): Promise<boolean> => {
   // In web mode, ConfigAggregator may not work correctly, so default to allowing telemetry
   // Esbuild replaces this constant to remove Node-only CLI code from web.
-  // @effect-diagnostics-next-line effect/processEnv:off
+  // @effect-diagnostics-next-line processEnv:off
   if (process.env.ESBUILD_PLATFORM === 'web') {
     return true;
   }

@@ -5,12 +5,16 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import { AllServicesLayer } from './extensionProvider';
 
 const createCoreRuntime = () => ManagedRuntime.make(AllServicesLayer);
 let _coreRuntime: ReturnType<typeof createCoreRuntime> | undefined;
-export const getRuntime = () => {
+export const getRuntime = (): ManagedRuntime.ManagedRuntime<
+  Layer.Success<typeof AllServicesLayer>,
+  Layer.Error<typeof AllServicesLayer>
+> => {
   _coreRuntime ??= createCoreRuntime();
   return _coreRuntime;
 };

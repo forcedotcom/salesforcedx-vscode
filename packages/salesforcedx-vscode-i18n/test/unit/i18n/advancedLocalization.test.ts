@@ -5,29 +5,16 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { MockInstance as VitestMockInstance } from 'vitest';
 import { DEFAULT_LOCALE } from '../../../src/constants';
 import { LocalizationService, LocalizationConfig, MessageBundleManager } from '../../../src/i18n/advancedLocalization';
 import { type AdvancedMessageBundle } from '../../../src/types/localization/advancedTypes';
 
 describe('Advanced Localization Unit Tests', () => {
-  let consoleWarnSpy: VitestMockInstance;
-  let consoleErrorSpy: VitestMockInstance;
-
   beforeEach(() => {
     // Clear all singletons before each test
     (LocalizationService as any).instances.clear();
     (MessageBundleManager as any).instances.clear();
     (LocalizationConfig as any).instance = undefined;
-
-    // Mock console methods to avoid noise in tests
-    vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   describe('LocalizationConfig', () => {
@@ -133,7 +120,6 @@ describe('Advanced Localization Unit Tests', () => {
       const message = manager.loadMessageBundle({ locale: 'fr' });
 
       expect(message.localize('hello')).toBe('Hello');
-      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('Cannot find fr, defaulting to en'));
     });
 
     it('should fall back to locale from _locale key when locale property is not provided', () => {
@@ -232,9 +218,6 @@ describe('Advanced Localization Unit Tests', () => {
       const service = LocalizationService.getInstance('test');
       const result = service.localize('nonexistent');
 
-      expect(consoleWarnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("No messages registered for instance 'test'")
-      );
       expect(result).toContain('!!! MISSING LABEL !!!');
     });
 

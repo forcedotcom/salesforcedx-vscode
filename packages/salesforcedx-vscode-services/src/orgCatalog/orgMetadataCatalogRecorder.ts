@@ -27,6 +27,7 @@ import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';
+import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -75,13 +76,17 @@ export const compareTrackingObservations = Effect.fn('OrgMetadataCatalogRecorder
   (previous: RemoteTrackingObservations, current: RemoteTrackingObservations) =>
     Stream.fromIterable(previous).pipe(
       Stream.filterMap(([identity, previousObservation]) =>
-        Option.match(HashMap.get(current, identity), {
-          onNone: () => Result.succeed(previousObservation.reference),
-          onSome: currentObservation =>
-            previousObservation.signature === currentObservation.signature
-              ? Result.fail(undefined)
-              : Result.succeed(currentObservation.reference)
-        })
+        pipe(
+          current,
+          HashMap.get(identity),
+          Option.match({
+            onNone: () => Result.succeed(previousObservation.reference),
+            onSome: currentObservation =>
+              previousObservation.signature === currentObservation.signature
+                ? Result.fail(undefined)
+                : Result.succeed(currentObservation.reference)
+          })
+        )
       ),
       Stream.concat(
         Stream.fromIterable(current).pipe(
@@ -143,7 +148,7 @@ const makeOrgMetadataCatalogRecorder = Effect.gen(function* () {
       componentsWithDocumentUris.reduce((inventories, { component, documentUri: uri }) => {
         const reference = { xmlName: component.type, fullName: component.fullName };
         const key = typeCacheKey(orgId, component.type);
-        const inventory = Option.getOrUndefined(HashMap.get(inventories, key));
+        const inventory = pipe(inventories, HashMap.get(key), Option.getOrUndefined);
         const previous = inventory
           ? findInventoryComponent(inventory.components, reference, component.namespacePrefix ?? null)
           : undefined;
@@ -340,7 +345,11 @@ const makeOrgMetadataCatalogRecorder = Effect.gen(function* () {
             const key = componentIdentity(reference);
             return HashMap.set(current, key, {
               reference,
-              signature: `${row.state}\0${Option.getOrElse(HashMap.get(revisionByIdentity, key), () => '')}`
+              signature: `${row.state}\0${pipe(
+                revisionByIdentity,
+                HashMap.get(key),
+                Option.getOrElse(() => '')
+              )}`
             });
           }, tracking)
       ),

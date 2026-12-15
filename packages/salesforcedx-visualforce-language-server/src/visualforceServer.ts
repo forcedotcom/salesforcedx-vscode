@@ -14,7 +14,7 @@ import { registerVisualforceServer } from './registerVisualforceServer';
 
 // Web uses the worker transport; Node uses the default IPC/stdio transport.
 const connection: Connection =
-  // @effect-diagnostics-next-line effect/processEnv:off
+  // @effect-diagnostics-next-line processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? createBrowserConnection(new BrowserMessageReader(globalThis), new BrowserMessageWriter(globalThis))
     : createNodeConnection();
