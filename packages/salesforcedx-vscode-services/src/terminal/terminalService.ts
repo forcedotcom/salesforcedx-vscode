@@ -218,7 +218,7 @@ export const TerminalServiceWebLayer = Layer.succeed(
 // The web define removes this import and all native process code from browser bundles.
 export const terminalPlatformLayer =
   // Build-time define must remain visible to esbuild for dead-code elimination.
-  // @effect-diagnostics-next-line effect/processEnv:off
+  // @effect-diagnostics-next-line processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? TerminalServiceWebLayer
     : Layer.unwrap(

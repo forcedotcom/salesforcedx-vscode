@@ -10,7 +10,6 @@ import {
   closeWelcomeTabs,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
-  QUICK_INPUT_WIDGET,
   isDesktop,
   resetContainerWorkbench,
   selectQuickInputOption,
@@ -25,6 +24,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedProjectTargetTest as test } from '../fixtures';
+import { enterProjectName } from '../utils/enterProjectName';
 import { selectProjectFolder } from '../utils/selectProjectFolder';
 
 const PROJECT_NAME = `TestManifestProject${Date.now()}`;
@@ -73,12 +73,7 @@ test.afterEach(({ projectTarget }) => {
         });
       });
 
-      await test.step('enter project name', async () => {
-        const quickInput = page.locator(QUICK_INPUT_WIDGET);
-        await quickInput.waitFor({ state: 'visible', timeout: 30_000 });
-        await page.keyboard.type(PROJECT_NAME);
-        await page.keyboard.press('Enter');
-      });
+      await test.step('enter project name', () => enterProjectName(page, PROJECT_NAME));
 
       await test.step('select folder in simple dialog', () => selectProjectFolder(page, projectTarget));
 

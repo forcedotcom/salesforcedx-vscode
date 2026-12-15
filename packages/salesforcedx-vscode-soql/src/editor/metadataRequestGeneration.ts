@@ -7,6 +7,7 @@
 
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Layer from 'effect/Layer';
 import * as Ref from 'effect/Ref';
 import * as Semaphore from 'effect/Semaphore';
@@ -49,8 +50,11 @@ export const invalidateMetadataRequests = Effect.fn('MetadataRequestGeneration.i
   R
 >(notifyUi: Effect.Effect<A, E, R>) {
   const gate = yield* MetadataRequestGenerationGate;
-  return yield* gate.semaphore.withPermits(1)(
-    Ref.update(gate.generation, current => current + 1).pipe(Effect.andThen(notifyUi))
+  return yield* pipe(
+    gate.generation,
+    Ref.update(current => current + 1),
+    Effect.andThen(notifyUi),
+    gate.semaphore.withPermits(1)
   );
 });
 

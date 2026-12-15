@@ -5,7 +5,9 @@
     "moduleResolution": "Bundler",
     "rootDir": ".",
     "outDir": "out",
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "declaration": false,
+    "declarationMap": false
   },
   "include": ["src/**/*.ts", "src/sobjects/resources/*.json", "package.json", "package.nls.json"]
 }
