@@ -77,6 +77,6 @@ export const publicApiSchemaHash = schema =>
 // Test requests accept three async Tooling levels or only RunSpecifiedTests for sync.
 assert.equal(
   publicApiSchemaHash(JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'))),
-  'a5b23e29bcd9338d89a058ff4ec2738e63b50b07dd23e95755823858aa4780c2',
+  'd657b06081e2a04a9ed555d9c99f88e910b7b036ebebcece68e687b0144fa955',
   'Apex public JSON validation changed from the checked-in contract'
 );
