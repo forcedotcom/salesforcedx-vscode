@@ -10,7 +10,7 @@ import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
 import '@vscode-elements/elements/dist/vscode-single-select/index.js';
 import '@vscode-elements/elements/dist/vscode-textfield/index.js';
-import { html, LitElement, type TemplateResult } from 'lit';
+import { html, LitElement, nothing, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { state } from 'lit/decorators/state.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -49,6 +49,7 @@ type PendingWhereCondition = {
   readonly address: SoqlScopeAddress;
   readonly root: SoqlWhereNode;
 };
+type OrderByEditor = { readonly address: SoqlScopeAddress; readonly field: string };
 
 type IndexedWhereLeaf = { readonly condition: SoqlWhereLeaf; readonly path: WhereLeafPath };
 type WhereCompositionDraft = {
@@ -210,8 +211,8 @@ export class SoqlStructuredQueryElement extends LitElement {
   @state() private accessor addingSubqueryAddress: SoqlScopeAddress | undefined;
   @state() private accessor expandedQueryActionsAddress: SoqlScopeAddress | undefined;
   @state() private accessor confirmingSubqueryRemovalAddress: SoqlScopeAddress | undefined;
-  @state() private accessor editingOrderByField: string | undefined;
-  @state() private accessor editingNullOrdering: string | undefined;
+  @state() private accessor editingOrderByField: OrderByEditor | undefined;
+  @state() private accessor editingNullOrdering: OrderByEditor | undefined;
   @state() private accessor editingFieldsAddress: SoqlScopeAddress | undefined;
   @state() private accessor editingFromAddress: SoqlScopeAddress | undefined;
   @state() private accessor editingLimitAddress: SoqlScopeAddress | undefined;
@@ -270,7 +271,7 @@ export class SoqlStructuredQueryElement extends LitElement {
                   (field, index) =>
                     html`<button
                         class="structured-query-line structured-query-field"
-                        ?aria-current=${this.addressesEqual(field.address, this.focusedAddress) ? 'true' : 'false'}
+                        aria-current=${this.addressesEqual(field.address, this.focusedAddress) ? 'true' : nothing}
                         aria-label="Edit SELECT field ${field.name}"
                         data-tooltip="Edit SELECT fields"
                         type="button"
@@ -318,9 +319,9 @@ export class SoqlStructuredQueryElement extends LitElement {
             </span>
             <button
               class="structured-query-line structured-query-from structured-query-clause-content"
-              ?aria-current=${this.addressesEqual([...query.address, { clause: 'from' }], this.focusedAddress)
+              aria-current=${this.addressesEqual([...query.address, { clause: 'from' }], this.focusedAddress)
                 ? 'true'
-                : 'false'}
+                : nothing}
               aria-label="Select from ${query.from}"
               type="button"
               @click=${() => this.startEditingFrom(query.address)}
@@ -354,22 +355,22 @@ export class SoqlStructuredQueryElement extends LitElement {
             ? this.renderWhereDraft(query)
             : ''}
       ${this.renderOrderByClause(query)}
-      ${query.limit !== undefined
+      ${query.limit !== undefined || this.addressesEqual(query.address, this.editingLimitAddress)
         ? html`<div class="structured-query-clause-row structured-query-limit-container">
             <span class="structured-query-line structured-query-limit structured-query-clause-label">
               <span class="structured-query-keyword">${this.labels.limit}</span>
             </span>
             <button
               class="structured-query-line structured-query-limit structured-query-clause-content"
-              ?aria-current=${this.addressesEqual([...query.address, { clause: 'limit' }], this.focusedAddress)
+              aria-current=${this.addressesEqual([...query.address, { clause: 'limit' }], this.focusedAddress)
                 ? 'true'
-                : 'false'}
+                : nothing}
               aria-label="Edit limit ${query.limit}"
               data-tooltip="Edit LIMIT"
               type="button"
               @click=${() => this.startEditingLimit(query.address)}
             >
-              <span>${query.limit}</span></button
+              <span>${query.limit ?? ''}</span></button
             >${this.addressesEqual(query.address, this.editingLimitAddress)
               ? html`<span class="structured-query-foreground structured-query-limit-foreground"
                   >${this.renderLimitEditor(query)}</span
@@ -381,10 +382,6 @@ export class SoqlStructuredQueryElement extends LitElement {
     </div>`;
   }
 
-  private readonly focusQuery = (address: SoqlScopeAddress): void => {
-    this.dispatchEvent(new SoqlBuilderActionEvent({ _tag: 'ScopeFocused', address }));
-  };
-
   private renderLimitEditor(query: SoqlStructuredQuery): TemplateResult {
     return html`<span class="structured-query-line structured-query-limit scope-green">
       <span class="structured-query-keyword">${this.labels.limit}</span
@@ -393,7 +390,7 @@ export class SoqlStructuredQueryElement extends LitElement {
         type="number"
         min="0"
         step="1"
-        .value=${String(query.limit)}
+        .value=${String(query.limit ?? '')}
         @change=${(event: Event) => this.changeLimit(query, event)}
         @keydown=${this.stopEditingLimitOnEscape}
       ></vscode-textfield>
@@ -492,7 +489,7 @@ export class SoqlStructuredQueryElement extends LitElement {
         class="structured-query-order-token"
         data-tooltip="Change sort field ${expression.field}"
         ?disabled=${this.isFieldsLoading}
-        @click=${() => this.startEditingOrderByField(expression.field)}
+        @click=${() => this.startEditingOrderByField(query.address, expression.field)}
       >
         ${expression.field}
       </button>
@@ -514,7 +511,7 @@ export class SoqlStructuredQueryElement extends LitElement {
         class="structured-query-order-token"
         data-tooltip="Change null ordering for ${expression.field}"
         ?disabled=${this.isFieldsLoading}
-        @click=${() => this.startEditingNullOrdering(expression.field)}
+        @click=${() => this.startEditingNullOrdering(query.address, expression.field)}
       >
         ${expression.nulls ?? 'NULLS'}
       </button>
@@ -532,7 +529,9 @@ export class SoqlStructuredQueryElement extends LitElement {
   }
 
   private renderOrderByForeground(query: SoqlStructuredQuery): TemplateResult | '' {
-    const editingField = query.orderBy.find(expression => expression.field === this.editingOrderByField);
+    const editingField = this.addressesEqual(query.address, this.editingOrderByField?.address)
+      ? query.orderBy.find(expression => expression.field === this.editingOrderByField?.field)
+      : undefined;
     if (editingField)
       return html`<span class="structured-query-foreground structured-query-order-foreground"
         >${this.renderOrderByField(
@@ -542,10 +541,13 @@ export class SoqlStructuredQueryElement extends LitElement {
             this.replaceOrderBy(query, editingField.field, { ...editingField, field });
           },
           this.stopEditingOrderByField,
-          this.fieldsFor(query)
+          this.fieldsFor(query),
+          { address: query.address, field: editingField.field }
         )}</span
       >`;
-    const editingNulls = query.orderBy.find(expression => expression.field === this.editingNullOrdering);
+    const editingNulls = this.addressesEqual(query.address, this.editingNullOrdering?.address)
+      ? query.orderBy.find(expression => expression.field === this.editingNullOrdering?.field)
+      : undefined;
     return editingNulls
       ? html`<span class="structured-query-foreground structured-query-order-foreground"
           >${this.renderNullOrderingPicker(query, editingNulls)}</span
@@ -615,8 +617,9 @@ export class SoqlStructuredQueryElement extends LitElement {
 
   private renderWhereExpression(query: SoqlStructuredQuery, where: SoqlWhereNode): TemplateResult {
     const hasPendingComposition = this.hasPendingWhereComposition(query, where);
-    return html`<span class="structured-query-where-source" aria-disabled=${hasPendingComposition ? 'true' : 'false'}>
-      ${this.renderWhereNode(query, where, [], hasPendingComposition)}
+    const editingDisabled = hasPendingComposition || this.isAppendingWhereCondition(query.address);
+    return html`<span class="structured-query-where-source" aria-disabled=${editingDisabled ? 'true' : 'false'}>
+      ${this.renderWhereNode(query, where, [], editingDisabled)}
       ${this.isAppendingWhereCondition(query.address) ? '' : this.renderWhereAppendAction(query, where)}
     </span>`;
   }
@@ -629,6 +632,7 @@ export class SoqlStructuredQueryElement extends LitElement {
         aria-label="Edit WHERE expression"
         class="structured-query-action"
         data-tooltip="Edit AND, OR, NOT, and parentheses"
+        ?disabled=${this.isAppendingWhereCondition(query.address)}
         @click=${() => this.startEditingWhereComposition(query, where)}
         >${editIcon}</vscode-button
       ><vscode-button
@@ -637,6 +641,7 @@ export class SoqlStructuredQueryElement extends LitElement {
         aria-label="Remove entire WHERE clause"
         class="structured-query-action"
         data-tooltip="Remove entire WHERE clause"
+        ?disabled=${this.isAppendingWhereCondition(query.address)}
         @click=${() => this.removeWhere(query.address)}
         >${closeIcon}</vscode-button
       >
@@ -652,7 +657,7 @@ export class SoqlStructuredQueryElement extends LitElement {
         aria-label="Add another WHERE condition"
         class="structured-query-action"
         data-tooltip="Add another WHERE condition"
-        ?disabled=${hasPendingComposition}
+        ?disabled=${hasPendingComposition || this.isAppendingWhereCondition(query.address)}
         @click=${() => this.startAppendingWhereCondition(query, where)}
         >${addIcon}</vscode-button
       >
@@ -933,7 +938,7 @@ export class SoqlStructuredQueryElement extends LitElement {
       while (left && current() === 'AND') {
         consume();
         const right = parseNot();
-        left = right ? { kind: 'andOr', andOr: 'AND', left, right } : undefined;
+        left = right ? this.combineWhereNodes(left, right, 'AND') : undefined;
       }
       return left;
     };
@@ -942,7 +947,7 @@ export class SoqlStructuredQueryElement extends LitElement {
       while (left && current() === 'OR') {
         consume();
         const right = parseAnd();
-        left = right ? { kind: 'andOr', andOr: 'OR', left, right } : undefined;
+        left = right ? this.combineWhereNodes(left, right, 'OR') : undefined;
       }
       return left;
     };
@@ -1211,7 +1216,9 @@ export class SoqlStructuredQueryElement extends LitElement {
     const pendingAppend = this.appendingWhereCondition;
     const root =
       pendingAppend && this.addressesEqual(pendingAppend.address, query.address)
-        ? { kind: 'andOr' as const, andOr: 'AND' as const, left: pendingAppend.root, right: replacement }
+        ? query.where
+          ? this.combineWhereNodes(query.where, replacement, 'AND')
+          : replacement
         : query.where
           ? this.replaceWhereLeaf(query.where, current.path, replacement)
           : replacement;
@@ -1281,6 +1288,12 @@ export class SoqlStructuredQueryElement extends LitElement {
       return condition ? { ...node, condition } : undefined;
     }
     return node;
+  }
+
+  private combineWhereNodes(left: SoqlWhereNode, right: SoqlWhereNode, andOr: 'AND' | 'OR'): SoqlWhereNode {
+    const nestMixed = (node: SoqlWhereNode): SoqlWhereNode =>
+      node.kind === 'andOr' && node.andOr !== andOr ? { kind: 'nested', condition: node } : node;
+    return { kind: 'andOr', andOr, left: nestMixed(left), right: nestMixed(right) };
   }
 
   private queryAtAddress(query: SoqlStructuredQuery, address: SoqlScopeAddress): SoqlStructuredQuery | undefined {
@@ -1407,9 +1420,11 @@ export class SoqlStructuredQueryElement extends LitElement {
     value: string,
     onChange: (field: string) => void,
     onDismiss?: () => void,
-    fields = this.fields
+    fields = this.fields,
+    editor?: OrderByEditor
   ): TemplateResult {
     return html`<soql-search-select
+      data-order-by-picker=${editor ? JSON.stringify(editor) : nothing}
       label="Sort field"
       .value=${value}
       ?disabled=${this.isFieldsLoading}
@@ -1431,6 +1446,7 @@ export class SoqlStructuredQueryElement extends LitElement {
     expression: SoqlBuilderState['query']['orderBy'][number]
   ): TemplateResult {
     return html`<soql-search-select
+      data-order-by-picker=${JSON.stringify({ address: query.address, field: expression.field })}
       label="Null ordering for ${expression.field}"
       .value=${expression.nulls ?? 'NONE'}
       ?disabled=${this.isFieldsLoading}
@@ -1590,7 +1606,7 @@ export class SoqlStructuredQueryElement extends LitElement {
 
   private readonly addLimit = (query: SoqlStructuredQuery): void => {
     this.expandedQueryActionsAddress = undefined;
-    this.focusQuery([...query.address, { clause: 'limit' }]);
+    this.editingLimitAddress = query.address;
   };
 
   private childRelationshipsFor(from: string | undefined): SoqlBuilderState['metadata']['childRelationships'] {
@@ -1647,10 +1663,10 @@ export class SoqlStructuredQueryElement extends LitElement {
     return address.filter(segment => 'subquery' in segment).length;
   }
 
-  private readonly startEditingOrderByField = async (field: string): Promise<void> => {
-    this.editingOrderByField = field;
+  private readonly startEditingOrderByField = async (address: SoqlScopeAddress, field: string): Promise<void> => {
+    this.editingOrderByField = { address, field };
     await this.updateComplete;
-    await this.renderRoot.querySelector<OpenableSearchSelect>('soql-search-select')?.open();
+    await this.orderByPicker(address, field)?.open();
   };
 
   private readonly startEditingFields = async (address: SoqlScopeAddress): Promise<void> => {
@@ -1677,7 +1693,7 @@ export class SoqlStructuredQueryElement extends LitElement {
       new SoqlBuilderActionEvent({
         _tag: 'LimitChanged',
         limit: soqlLimitFromInput(target.value),
-        ...(query.address.length > 0 ? { scopeAddress: query.address } : {})
+        scopeAddress: query.address
       })
     );
   };
@@ -1687,10 +1703,10 @@ export class SoqlStructuredQueryElement extends LitElement {
     this.editingLimitAddress = undefined;
   };
 
-  private readonly startEditingNullOrdering = async (field: string): Promise<void> => {
-    this.editingNullOrdering = field;
+  private readonly startEditingNullOrdering = async (address: SoqlScopeAddress, field: string): Promise<void> => {
+    this.editingNullOrdering = { address, field };
     await this.updateComplete;
-    await this.renderRoot.querySelector<OpenableSearchSelect>('soql-search-select')?.open();
+    await this.orderByPicker(address, field)?.open();
   };
 
   private readonly stopEditingOrderByField = (): void => {
@@ -1700,6 +1716,13 @@ export class SoqlStructuredQueryElement extends LitElement {
   private readonly stopEditingNullOrdering = (): void => {
     this.editingNullOrdering = undefined;
   };
+
+  private orderByPicker(address: SoqlScopeAddress, field: string): OpenableSearchSelect | undefined {
+    const key = JSON.stringify({ address, field });
+    return Array.from(this.renderRoot.querySelectorAll<OpenableSearchSelect>('[data-order-by-picker]')).find(
+      picker => picker.dataset.orderByPicker === key
+    );
+  }
 
   private readonly stopEditingFields = (): void => {
     this.editingFieldsAddress = undefined;
@@ -1784,8 +1807,16 @@ export class SoqlStructuredQueryElement extends LitElement {
   };
 
   private readonly removeOrderBy = (query: SoqlStructuredQuery, fieldName: string): void => {
-    if (this.editingOrderByField === fieldName) this.editingOrderByField = undefined;
-    if (this.editingNullOrdering === fieldName) this.editingNullOrdering = undefined;
+    if (
+      this.editingOrderByField?.field === fieldName &&
+      this.addressesEqual(this.editingOrderByField.address, query.address)
+    )
+      this.editingOrderByField = undefined;
+    if (
+      this.editingNullOrdering?.field === fieldName &&
+      this.addressesEqual(this.editingNullOrdering.address, query.address)
+    )
+      this.editingNullOrdering = undefined;
     this.dispatchEvent(
       new SoqlBuilderActionEvent({
         _tag: 'OrderByRemoved',

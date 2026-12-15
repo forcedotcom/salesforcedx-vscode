@@ -217,6 +217,9 @@ const orderByToModel = (orderBy: readonly SoqlBuilderQuery['orderBy'][number][])
       )
   );
 
+const cloneWith = <A extends object>(value: A, properties: Partial<A>): A =>
+  Object.assign(Object.create(Object.getPrototypeOf(value)), value, properties);
+
 export const replaceScopedOrderBy = (
   statement: string,
   queryAddress: ScopeAddress,
@@ -225,23 +228,18 @@ export const replaceScopedOrderBy = (
   const model = deserialize(statement, { preserveComplexWhereGroups: true, preserveNestedSelectExpressions: true });
   const resolution = SoqlScopes.resolve(model, queryAddress);
   if (!resolution || resolution.target !== resolution.query) return undefined;
-  const expressions = orderByToModel(orderBy);
+  const replacements = new Map(orderBy.map(item => [item.field, item]));
+  const expressions = (resolution.query.orderBy?.orderByExpressions ?? []).flatMap(expression => {
+    if (!(expression.field instanceof FieldRefImpl)) return [expression];
+    const replacement = replacements.get(expression.field.fieldName);
+    replacements.delete(expression.field.fieldName);
+    return replacement ? orderByToModel([replacement]) : [];
+  });
+  expressions.push(...orderByToModel([...replacements.values()]));
   const updated = SoqlScopes.replaceQuery(
     model,
     queryAddress,
-    new QueryImpl(
-      resolution.query.select,
-      resolution.query.from,
-      resolution.query.where,
-      resolution.query.with,
-      resolution.query.groupBy,
-      expressions.length > 0 ? new OrderByImpl(expressions) : undefined,
-      resolution.query.limit,
-      resolution.query.offset,
-      resolution.query.bind,
-      resolution.query.recordTrackingType,
-      resolution.query.update
-    )
+    cloneWith(resolution.query, { orderBy: expressions.length > 0 ? new OrderByImpl(expressions) : undefined })
   );
   return updated ? parseSoqlBuilderQuery(new ModelSerializer(updated).serialize(), queryAddress) : undefined;
 };

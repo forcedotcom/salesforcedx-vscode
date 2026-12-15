@@ -193,7 +193,12 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         errorMessage: undefined,
         notificationsDismissed: false,
         subqueryValidation: undefined,
-        query: { ...refreshed, scopeNavigation }
+        query: {
+          ...query,
+          ...refreshed,
+          originalSoqlStatement,
+          scopeNavigation
+        }
       };
       yield* SubscriptionRef.set(state, nextState);
       yield* trySendMessage(() =>
@@ -321,6 +326,8 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
           if (Predicate.isNotUndefined(query.sObject) && objectChanged) {
             yield* requestMetadata(query.sObject);
           }
+          const nestedSObject = nextUnloadedNestedSObject(query.structured, nextState.metadata);
+          if (nestedSObject) yield* requestMetadata(nestedSObject);
         }
       ),
       [MessageType.NO_DEFAULT_ORG]: Effect.fn('VscodeSoqlBuilderService.handleNoDefaultOrg')(function* () {
@@ -628,7 +635,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       ),
       OrderByUpserted: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByUpserted')(action =>
         SubscriptionRef.get(state).pipe(Effect.flatMap(current => {
-          if (action.scopeAddress && current.query.originalSoqlStatement) {
+          if (action.scopeAddress !== undefined && current.query.originalSoqlStatement) {
             const scoped = replaceScopedOrderBy(
               current.query.originalSoqlStatement,
               action.scopeAddress,
@@ -636,6 +643,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
             );
             if (scoped) return publishScopedQuery(current, scoped);
           }
+          if (action.scopeAddress !== undefined) return Effect.void;
           return modifyQuery(({ query }) => {
           const existingIndex = query.orderBy.findIndex(item => item.field === action.orderBy.field);
           const orderBy =
@@ -648,7 +656,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       ),
       OrderByRemoved: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByRemoved')(action =>
         SubscriptionRef.get(state).pipe(Effect.flatMap(current => {
-          if (action.scopeAddress && current.query.originalSoqlStatement) {
+          if (action.scopeAddress !== undefined && current.query.originalSoqlStatement) {
             const scoped = replaceScopedOrderBy(
               current.query.originalSoqlStatement,
               action.scopeAddress,
@@ -656,6 +664,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
             );
             if (scoped) return publishScopedQuery(current, scoped);
           }
+          if (action.scopeAddress !== undefined) return Effect.void;
           return modifyQuery(({ query }) => {
             const orderBy = query.orderBy.filter(expression => expression.field !== action.fieldName);
             return { ...query, orderBy, structured: { ...query.structured, orderBy } };
@@ -664,16 +673,17 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
       ),
       OrderByCleared: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByCleared')(action =>
         SubscriptionRef.get(state).pipe(Effect.flatMap(current => {
-          if (action.scopeAddress && current.query.originalSoqlStatement) {
+          if (action.scopeAddress !== undefined && current.query.originalSoqlStatement) {
             const scoped = replaceScopedOrderBy(current.query.originalSoqlStatement, action.scopeAddress, []);
             if (scoped) return publishScopedQuery(current, scoped);
           }
+          if (action.scopeAddress !== undefined) return Effect.void;
           return modifyQuery(({ query }) => ({ ...query, orderBy: [], structured: { ...query.structured, orderBy: [] } }));
         }))
       ),
       OrderByReplaced: Effect.fn('VscodeSoqlBuilderService.dispatchOrderByReplaced')(action =>
         SubscriptionRef.get(state).pipe(Effect.flatMap(current => {
-          if (action.scopeAddress && current.query.originalSoqlStatement) {
+          if (action.scopeAddress !== undefined && current.query.originalSoqlStatement) {
             const scoped = replaceScopedOrderBy(
               current.query.originalSoqlStatement,
               action.scopeAddress,
@@ -681,6 +691,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
             );
             if (scoped) return publishScopedQuery(current, scoped);
           }
+          if (action.scopeAddress !== undefined) return Effect.void;
           return modifyQuery(({ query }) => {
             const orderBy = query.orderBy.map(item => (item.field === action.previousFieldName ? action.orderBy : item));
             return { ...query, orderBy, structured: { ...query.structured, orderBy } };

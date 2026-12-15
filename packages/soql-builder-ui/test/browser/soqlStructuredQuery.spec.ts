@@ -256,7 +256,7 @@ test('renders a recursive structured root query by default', async ({ page }) =>
   await preview.locator('vscode-textfield[aria-label="Limit"]').getByRole('spinbutton').press('Enter');
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-    .toContainEqual({ _tag: 'LimitChanged', limit: { _tag: 'Valid', value: 20 } });
+    .toContainEqual({ _tag: 'LimitChanged', limit: { _tag: 'Valid', value: 20 }, scopeAddress: [] });
 });
 
 test('starts an empty root query with a model-backed FROM picker', async ({ page }) => {
@@ -504,6 +504,61 @@ test('adds and removes inline filter conditions', async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
     .toContainEqual({ _tag: 'WhereRemoved', scopeAddress: [] });
+});
+
+test('groups mixed WHERE precedence when appending a condition', async ({ page }) => {
+  await mountBuilder(page, {
+    metadata: { fields: [makeField('Name', 'Account Name'), makeField('Industry', 'Industry')] },
+    query: {
+      structured: {
+        address: [],
+        fields: [],
+        from: 'Account',
+        orderBy: [],
+        where: {
+          kind: 'andOr',
+          andOr: 'OR',
+          left: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Acme'" }
+          },
+          right: {
+            kind: 'fieldCompare',
+            field: { fieldName: 'Name' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'Global'" }
+          }
+        }
+      }
+    }
+  });
+
+  const preview = builder(page).getByTestId('query-preview');
+  await preview.getByRole('button', { name: 'Add another WHERE condition' }).click();
+  await expect(preview.getByRole('button', { name: 'Edit WHERE expression' })).toHaveAttribute('disabled', '');
+  await expect(preview.getByRole('button', { name: 'Remove WHERE condition Name = Acme' })).toHaveAttribute(
+    'disabled',
+    ''
+  );
+  await preview.getByRole('combobox', { name: 'Field' }).fill('Industry');
+  await preview.getByRole('option', { name: 'Industry', exact: true }).click();
+  await preview.locator('vscode-textfield[aria-label="Value"]').getByRole('textbox').fill('Technology');
+  await preview.getByRole('button', { name: 'Accept WHERE condition' }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).findLast(action => action._tag === 'WhereRootChanged')
+      )
+    )
+    .toMatchObject({
+      root: {
+        kind: 'andOr',
+        andOr: 'AND',
+        left: { kind: 'nested', condition: { kind: 'andOr', andOr: 'OR' } }
+      }
+    });
 });
 
 test('edits a selected WHERE operator or value token without opening the other controls', async ({ page }) => {

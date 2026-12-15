@@ -136,6 +136,18 @@ describe('VscodeSoqlBuilderService', () => {
     expect(restored.allRows).toBe(true);
   });
 
+  it('preserves root query metadata and unmodeled ORDER BY expressions when replacing a modeled field', () => {
+    const query = replaceScopedOrderBy(
+      "// retained comment\nSELECT Id FROM Account ORDER BY Name, DISTANCE(Location__c, GEOLOCATION(1, 2), 'mi') ALL ROWS",
+      [],
+      [{ field: 'Name', order: 'DESC' }]
+    );
+
+    expect(query?.originalSoqlStatement).toContain('// retained comment');
+    expect(query?.originalSoqlStatement).toContain('ALL ROWS');
+    expect(query?.originalSoqlStatement).toContain('ORDER BY Name DESC, DISTANCE');
+  });
+
   it('blocks the Lit structured editor for COUNT() until SELECT-function support is implemented', () => {
     const query = parseSoqlBuilderQuery('SELECT COUNT() FROM Account');
 
