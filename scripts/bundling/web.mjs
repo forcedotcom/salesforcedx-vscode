@@ -15,6 +15,23 @@ const fsPolyfillPath = join(__dirname, 'fs-polyfill.js');
 const urlPolyfillPath = join(__dirname, 'url-polyfill.js');
 const ttyPolyfillPath = join(__dirname, 'tty-polyfill.js');
 
+// The ESBUILD_PLATFORM branch drops the Node SDK calls, but static imports can still retain
+// the Azure SDK and filesystem exporters for their top-level initialization. The web SDK
+// needs none of that initialization, so allow esbuild to drop the unused import entirely.
+const dropUnusedNodeObservability = {
+  name: 'drop-unused-node-observability',
+  setup(build) {
+    build.onResolve({ filter: /^\.\/(?:observability\/)?spansNode(?:\.js)?$/ }, async args => {
+      if (!/[/\\]salesforcedx-vscode-services[/\\](?:out[/\\])?src[/\\]/.test(args.importer)) return;
+      const resolved = await build.resolve(join(args.resolveDir, args.path), {
+        kind: args.kind,
+        resolveDir: args.resolveDir
+      });
+      return { ...resolved, sideEffects: false };
+    });
+  }
+};
+
 // Plugin to transform jszip's nodestream check to always return true
 const jszipNodestreamTransformPlugin = () => ({
   name: 'jszip-nodestream-transform',
@@ -141,6 +158,7 @@ export const commonConfigBrowser = {
     'node:string_decoder': 'string_decoder'
   },
   plugins: [
+    dropUnusedNodeObservability,
     jszipNodestreamTransformPlugin(),
     nodeModulesPolyfillPlugin({
       modules: {

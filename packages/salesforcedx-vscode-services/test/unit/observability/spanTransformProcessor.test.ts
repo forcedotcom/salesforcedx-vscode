@@ -10,11 +10,8 @@ import * as os from 'node:os';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { ExportResultCode } from '@opentelemetry/core';
 import type { SpanExporter } from '@opentelemetry/sdk-trace-base';
-import {
-  isInternalUser,
-  setSpanCreationIdentity,
-  SpanTransformProcessor
-} from '../../../src/observability/spanTransformProcessor';
+import { isInternalUser } from '../../../src/observability/spanAttributesNode';
+import { setSpanCreationIdentity, SpanTransformProcessor } from '../../../src/observability/spanTransformProcessor';
 
 describe('isInternalUser', () => {
   let hostnameSpy: VitestMockInstance;
