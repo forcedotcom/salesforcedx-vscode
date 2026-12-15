@@ -92,7 +92,7 @@ describe('Effect suite discovery', () => {
     });
   });
 
-  it('validates wire suffixes on suite membership without narrowing the public schema', async () => {
+  it('validates suffixes on suite membership and the public schema', async () => {
     const membership = { ApexClassId: '01p000000000001abc' };
     $$.SANDBOX.stub(connection.tooling, 'query').resolves({ done: true, totalSize: 1, records: [membership] });
 
@@ -101,6 +101,6 @@ describe('Effect suite discovery', () => {
       _tag: 'ApexResponseDecodeError',
       operation: 'getTestsInSuite'
     });
-    expect(Schema.decodeUnknownSync(TestSuiteMembershipSchema)(membership)).toEqual(membership);
+    expect(() => Schema.decodeUnknownSync(TestSuiteMembershipSchema)(membership)).toThrow();
   });
 });

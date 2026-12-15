@@ -9,14 +9,14 @@ import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 import { messages } from '../../i18n/i18n.js';
 
-const salesforceIdPattern = /^(?:[A-Za-z0-9]{15}|[A-Za-z0-9]{18})$/u;
+const salesforceIdPattern = /^[A-Za-z0-9]{15}(?:[A-Z0-9]{3})?$/u;
 const SalesforceIdString = Schema.String.check(
   Schema.isPattern(salesforceIdPattern, { message: 'ID must contain 15 or 18 alphanumeric characters' })
 );
 const prefixedSalesforceIdString = (prefix: string, recordType: string) => {
   const message = `${recordType} ID must contain 15 or 18 alphanumeric characters and start with ${prefix}`;
   return Schema.String.check(
-    Schema.isPattern(new RegExp(`^${prefix}[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$`, 'u'), { message })
+    Schema.isPattern(new RegExp(`^${prefix}[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$`, 'u'), { message })
   ).annotate({ identifier: `${recordType}Id` });
 };
 
@@ -66,7 +66,7 @@ export const ApexLogId = ApexLogIdString.pipe(Schema.brand('@salesforcedx-apex/A
 export type ApexLogId = typeof ApexLogId.Type;
 
 /** Salesforce Apex test run ID. */
-const testRunIdPattern = /^707[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/u;
+const testRunIdPattern = /^707[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$/u;
 export const TestRunIdString = Schema.String.check(
   Schema.makeFilter(
     input => (testRunIdPattern.test(input) ? undefined : messages.invalidTestRunIdErr.replace('%s', () => input)),
@@ -98,7 +98,7 @@ export const ApexTestQueueItemId = ApexTestQueueItemIdString.pipe(
 export type ApexTestQueueItemId = typeof ApexTestQueueItemId.Type;
 
 export const ApexClassIdsSchema = Schema.String.check(
-  Schema.isPattern(/^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$/u)
+  Schema.isPattern(/^01p[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?(?:,01p[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?)*$/u)
 )
   .pipe(
     Schema.decodeTo(Schema.Array(ApexClassId), {
@@ -108,7 +108,7 @@ export const ApexClassIdsSchema = Schema.String.check(
   )
   .annotate({ description: 'a comma-separated list of 15- or 18-character ApexClass IDs' });
 export const ApexTestSuiteIdsSchema = Schema.String.check(
-  Schema.isPattern(/^05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$/u)
+  Schema.isPattern(/^05F[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?(?:,05F[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?)*$/u)
 )
   .pipe(
     Schema.decodeTo(Schema.Array(ApexTestSuiteId), {

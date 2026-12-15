@@ -10,9 +10,15 @@ import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import { ApexClassId as InputApexClassId, ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../salesforceId.js';
+import {
+  ApexClassId,
+  ApexClassIdsSchema,
+  ApexTestQueueItemId,
+  ApexTestSuiteIdsSchema,
+  SalesforceId,
+  UserId
+} from '../salesforceId.js';
 import { optionalToolingField } from '../toolingFields.js';
-import { ApexClassId, ApexTestQueueItemId, SalesforceId, UserId } from './ids.js';
 
 const testLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests']);
 const testCategorySchema = Schema.Literals(['Apex', 'Flow']);
@@ -46,7 +52,7 @@ export const AsyncTestOptionsSchema = Schema.Struct({
   suiteids: Schema.optional(ApexTestSuiteIdsSchema),
   tests: Schema.Struct({
     className: Schema.optional(Schema.String),
-    classId: Schema.optional(InputApexClassId),
+    classId: Schema.optional(ApexClassId),
     testMethods: Schema.String.pipe(Schema.Array, Schema.optional),
     namespace: Schema.optional(Schema.String),
     category: Schema.optional(testCategorySchema)

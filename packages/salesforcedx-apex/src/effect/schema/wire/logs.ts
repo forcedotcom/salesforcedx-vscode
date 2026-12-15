@@ -7,8 +7,8 @@
 
 import * as Schema from 'effect/Schema';
 import { QueryPageSchema } from '../queryPage.js';
+import { ApexLogId, UserId } from '../salesforceId.js';
 import { optionalToolingField } from '../toolingFields.js';
-import { ApexLogId, UserId } from './ids.js';
 
 const LogUserSchema = Schema.Struct({
   Name: optionalToolingField(Schema.String),

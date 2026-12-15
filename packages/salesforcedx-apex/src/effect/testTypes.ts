@@ -6,7 +6,6 @@
  */
 
 import { ApexTestResult, FlowTestResultResult } from '@salesforce/effect-schemas/api/apexRest';
-import * as WireId from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import { CodeCoverageResultSchema, PerClassCoverageSchema } from './coverageSchemas.js';
 import { ApexDiagnosticSchema } from './diagnostics.js';
@@ -176,9 +175,9 @@ export const TestResultRawSchema = Schema.Struct({
 }).annotate({ identifier: 'TestResultRaw' });
 
 export const FlowTestResultRecordSchema = Schema.Struct({
-  Id: WireId.FlowTestResultId.pipe(Schema.decodeTo(FlowTestResultIdString)),
+  Id: FlowTestResultIdString,
   // This projection is queried with ApexTestQueueItemId IN (...), excluding null references.
-  ApexTestQueueItemId: WireId.ApexTestQueueItemId.pipe(Schema.decodeTo(ApexTestQueueItemIdString)),
+  ApexTestQueueItemId: ApexTestQueueItemIdString,
   Result: optionalToolingField(FlowTestResultResult),
   FlowTest: Schema.Struct({ DeveloperName: Schema.String }),
   FlowDefinition: Schema.Struct({
@@ -190,19 +189,19 @@ export const FlowTestResultRecordSchema = Schema.Struct({
 }).annotate({ identifier: 'FlowTestResultRecord' });
 
 export const ApexTestResultQueryRecordSchema = Schema.Struct({
-  Id: WireId.ApexTestResultId.pipe(Schema.decodeTo(ApexTestResultIdString)),
-  QueueItemId: WireId.ApexTestQueueItemId.pipe(Schema.decodeTo(ApexTestQueueItemIdString)),
+  Id: ApexTestResultIdString,
+  QueueItemId: ApexTestQueueItemIdString,
   StackTrace: Schema.optional(ApexTestResult.fields.StackTrace),
   Message: Schema.optional(ApexTestResult.fields.Message),
   RunTime: Schema.NullOr(Schema.Int).annotate({ description: 'Test method execution time in milliseconds.' }),
   TestTimestamp: Schema.optional(Schema.String),
-  AsyncApexJobId: optionalToolingField(WireId.AsyncApexJobId.pipe(Schema.decodeTo(TestRunIdString))),
+  AsyncApexJobId: optionalToolingField(TestRunIdString),
   MethodName: optionalToolingField(Schema.String),
   Outcome: ApexTestResult.fields.Outcome,
-  ApexLogId: Schema.NullOr(WireId.ApexLogId.pipe(Schema.decodeTo(ApexLogIdString))),
+  ApexLogId: Schema.NullOr(ApexLogIdString),
   IsTestSetup: ApexTestResult.fields.IsTestSetup,
   ApexClass: Schema.Struct({
-    Id: Schema.optional(WireId.ApexClassId.pipe(Schema.decodeTo(ApexClassIdString))),
+    Id: Schema.optional(ApexClassIdString),
     Name: Schema.String,
     NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
   })

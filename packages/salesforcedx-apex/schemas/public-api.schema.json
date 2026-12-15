@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$defs": {
-    "ApexClassId": { "type": "string", "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "ApexTriggerId": { "type": "string", "pattern": "^01q[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "ApexClassId": { "type": "string", "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
+    "ApexTriggerId": { "type": "string", "pattern": "^01q[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
     "CoverageLineCount": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
     "CoverageLineNumber": { "type": "integer", "maximum": 9007199254740991, "exclusiveMinimum": 0 },
     "ApexCodeCoverageRecord": {
@@ -121,7 +121,7 @@
       "additionalProperties": false
     },
     "LogLevel": { "type": "string", "enum": ["trace", "debug", "info", "warn", "error", "fatal"] },
-    "ApexLogId": { "type": "string", "pattern": "^07L[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "ApexLogId": { "type": "string", "pattern": "^07L[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
     "ApexLogGetOptions": {
       "type": "object",
       "properties": {
@@ -133,8 +133,8 @@
       },
       "additionalProperties": false
     },
-    "AsyncApexJobId": { "type": "string", "pattern": "^707[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "ApexTestQueueItemId": { "type": "string", "pattern": "^709[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "AsyncApexJobId": { "type": "string", "pattern": "^707[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
+    "ApexTestQueueItemId": { "type": "string", "pattern": "^709[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
     "ApexTestQueueItemStatus": {
       "type": "string",
       "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Completed", "Failed"]
@@ -146,7 +146,7 @@
         "Status": { "$ref": "#/$defs/ApexTestQueueItemStatus" },
         "ApexClassId": { "anyOf": [{ "$ref": "#/$defs/ApexClassId" }, { "type": "null" }] },
         "TestRunResultId": {
-          "anyOf": [{ "type": "string", "pattern": "^(?:[A-Za-z0-9]{15}|[A-Za-z0-9]{18})$" }, { "type": "null" }]
+          "anyOf": [{ "type": "string", "pattern": "^[A-Za-z0-9]{15}(?:[A-Z0-9]{3})?$" }, { "type": "null" }]
         }
       },
       "required": ["Id", "Status", "ApexClassId"],
@@ -230,9 +230,9 @@
         }
       ]
     },
-    "ApexTestResultId": { "type": "string", "pattern": "^07M[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "FlowTestResultId": { "type": "string", "pattern": "^2hU[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "ApexTestQueueItemId_1": { "type": "string", "pattern": "^709[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "ApexTestResultId": { "type": "string", "pattern": "^07M[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
+    "FlowTestResultId": { "type": "string", "pattern": "^2hU[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
+    "ApexTestQueueItemId_1": { "type": "string", "pattern": "^709[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
     "ApexTestOutcome": { "type": "string", "enum": ["Pass", "Fail", "CompileFail", "Skip"] },
     "PerClassCoverage": {
       "type": "object",
@@ -520,12 +520,12 @@
         "classNames": { "type": "string" },
         "classids": {
           "type": "string",
-          "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$"
+          "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?(?:,01p[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?)*$"
         },
         "suiteNames": { "type": "string" },
         "suiteids": {
           "type": "string",
-          "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$"
+          "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?(?:,05F[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?)*$"
         },
         "maxFailedTests": { "type": "number" },
         "testLevel": { "$ref": "#/$defs/TestLevel" },
@@ -545,7 +545,7 @@
           "anyOf": [
             {
               "type": "string",
-              "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$"
+              "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?(?:,01p[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?)*$"
             },
             { "type": "null" }
           ]
@@ -555,7 +555,7 @@
           "anyOf": [
             {
               "type": "string",
-              "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$"
+              "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?(?:,05F[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?)*$"
             },
             { "type": "null" }
           ]
@@ -854,7 +854,7 @@
       "required": ["apexLogId", "failures", "numFailures", "numTestsRun", "successes"],
       "additionalProperties": false
     },
-    "ApexTestSuiteId": { "type": "string", "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "ApexTestSuiteId": { "type": "string", "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
     "SyncTestItems": { "type": "array", "items": { "$ref": "#/$defs/TestItem" }, "minItems": 1 },
     "SyncTestConfiguration": {
       "type": "object",
@@ -900,12 +900,12 @@
       "additionalProperties": false
     },
     "TestCategory": { "type": "string", "enum": ["Apex", "Flow"] },
-    "OrganizationId": { "type": "string", "pattern": "^00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "OrganizationId": { "type": "string", "pattern": "^00D[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
     "ApexTestRunResultStatus_1": {
       "type": "string",
       "enum": ["Queued", "Processing", "Aborted", "Passed", "Failed", "Completed", "Skipped"]
     },
-    "UserId": { "type": "string", "pattern": "^005[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "UserId": { "type": "string", "pattern": "^005[A-Za-z0-9]{12}(?:[A-Z0-9]{3})?$" },
     "TestResult": {
       "type": "object",
       "properties": {

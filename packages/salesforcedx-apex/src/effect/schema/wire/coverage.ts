@@ -6,7 +6,6 @@
  */
 
 import { ApexCodeCoverage as WireApexCodeCoverage } from '@salesforce/effect-schemas/api/apexRest';
-import { ApexClassId, ApexTriggerId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import {
   ApexClassOrTriggerIdSchema,
@@ -17,13 +16,13 @@ import {
 import { ApexClassIdString } from '../salesforceId.js';
 
 const ApexClassOrTriggerSchema = Schema.Struct({
-  Id: Schema.Union([ApexClassId, ApexTriggerId]).pipe(Schema.decodeTo(ApexClassOrTriggerIdSchema)),
+  Id: ApexClassOrTriggerIdSchema,
   Name: Schema.String
 });
 
 export const ApexCodeCoverageRecordSchema = Schema.Struct({
   ApexClassOrTrigger: ApexClassOrTriggerSchema,
-  ApexTestClassId: ApexClassId.pipe(Schema.decodeTo(ApexClassIdString)),
+  ApexTestClassId: ApexClassIdString,
   TestMethodName: WireApexCodeCoverage.fields.TestMethodName,
   NumLinesCovered: CoverageLineCountSchema,
   NumLinesUncovered: CoverageLineCountSchema,

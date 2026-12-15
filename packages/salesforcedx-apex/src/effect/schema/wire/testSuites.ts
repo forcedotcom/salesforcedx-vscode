@@ -5,17 +5,16 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ApexTestSuiteId as WireApexTestSuiteId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
+import { ApexClassId, ApexTestSuiteId, ApexTestSuiteIdString } from '../salesforceId.js';
 import { TestSuiteSchema } from '../testSuites.js';
-import { ApexClassId, ApexTestSuiteId } from './ids.js';
 
 export const TestSuiteIdQueryResponseSchema = Schema.Struct({ Id: ApexTestSuiteId });
 export const ApexClassIdQueryResponseSchema = Schema.Struct({ Id: ApexClassId });
 export const TestSuiteMembershipRecordSchema = Schema.Struct({ ApexClassId });
 
-const suiteId = WireApexTestSuiteId.pipe(Schema.decodeTo(Schema.String));
+const suiteId = ApexTestSuiteIdString;
 const suiteFields = { TestSuiteName: TestSuiteSchema.fields.TestSuiteName };
 export const TestSuiteRecordSchema = Schema.Union([
   Schema.Struct({ id: suiteId, ...suiteFields }),

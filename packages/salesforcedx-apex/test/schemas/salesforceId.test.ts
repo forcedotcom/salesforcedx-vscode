@@ -46,6 +46,14 @@ describe('Salesforce ID schemas', () => {
     id => expect(Schema.is(TraceFlagEntityId)(id)).toBe(false)
   );
 
+  it('rejects lowercase 18-character suffixes', () => {
+    expect(Schema.is(SalesforceId)('001xx0000000001aaa')).toBe(false);
+    expect(Schema.is(ApexClassId)('01p2M00000O6tXZqaz')).toBe(false);
+    expect(Schema.is(TestRunId)('707xx0000AGQ3jbqqd')).toBe(false);
+    expect(Schema.is(DebugLevelId)('7dl000000000001aaa')).toBe(false);
+    expect(Schema.is(TraceFlagEntityId)('005000000000001aaa')).toBe(false);
+  });
+
   it('requires correctly sized DebugLevel and TraceFlag IDs with their own prefixes', () => {
     expect(Schema.is(DebugLevelId)('7dl000000000001')).toBe(true);
     expect(Schema.is(TraceFlagId)('7tf000000000001AAA')).toBe(true);

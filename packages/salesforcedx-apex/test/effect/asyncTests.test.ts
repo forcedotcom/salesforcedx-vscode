@@ -45,8 +45,8 @@ const drainRun = (connection: Connection, polling: { interval?: Duration.Input }
   );
 
 describe('Effect asynchronous tests', () => {
-  it('still accepts lowercase suffixes in user-supplied run IDs', () => {
-    expect(Schema.decodeUnknownSync(TestRunId)('707000000000001aaa')).toBe('707000000000001aaa');
+  it('rejects lowercase suffixes in user-supplied run IDs', () => {
+    expect(() => Schema.decodeUnknownSync(TestRunId)('707000000000001aaa')).toThrow();
   });
 
   it('validates queued IDs as ApexTestQueueItem IDs', () => {
