@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { isNull } from 'effect/Predicate';
-import { type Page, type Locator, expect } from '@playwright/test';
+import { type Page, type Locator, errors, expect } from '@playwright/test';
 import {
   activeQuickInputTextField,
   showExplorer,
@@ -172,24 +172,40 @@ export class OrgBrowserPage {
     }).toPass({ timeout: 60_000, intervals: [1000, 2000, 3000] });
   }
 
-  /**
-   * Find a specific metadata type by name using type-to-search navigation
-   * Much more reliable than scrolling in virtualized lists
-   * @param typeName The name of the metadata type to find (e.g., 'CustomObject', 'Report')
-   * @returns The locator for the found element, or null if not found
-   */
+  /** Page through the virtualized tree until the requested metadata type is fully inside its scroll viewport. */
   public async findMetadataType(typeName: string): Promise<Locator> {
+    const tree = this.sidebar.getByRole('tree', { name: 'Salesforce Org Browser', exact: true });
+    const treeViewport = tree.locator(':scope > .monaco-scrollable-element');
     // Match the exact type at aria-level 1, tolerant of trailing accessible-name
     // decorations (e.g. ", has actions") but not sibling types like
     // CustomObjectTranslation. See exactTreeItemName.
-    const metadataTypeLocator = this.sidebar.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) });
+    const metadataType = tree.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) }).first();
 
-    // Check if already visible
-    if (await metadataTypeLocator.first().isVisible()) {
-      return metadataTypeLocator.first();
+    const isInTreeViewport = async (): Promise<boolean> => {
+      const [rowBox, viewportBox] = await Promise.all([
+        metadataType.boundingBox({ timeout: 250 }).catch((error: unknown) => {
+          // The virtualized tree may not have mounted the row yet.
+          if (!(error instanceof errors.TimeoutError)) throw error;
+          return undefined;
+        }),
+        treeViewport.boundingBox({ timeout: 250 })
+      ]);
+      // A mounted row can fit inside the sidebar while still being clipped by the tree viewport.
+      return Boolean(
+        rowBox &&
+        viewportBox &&
+        rowBox.x >= viewportBox.x &&
+        rowBox.y >= viewportBox.y &&
+        rowBox.x + rowBox.width <= viewportBox.x + viewportBox.width &&
+        rowBox.y + rowBox.height <= viewportBox.y + viewportBox.height
+      );
+    };
+
+    if (await isInTreeViewport()) {
+      return metadataType;
     }
 
-    await this.sidebar
+    await tree
       .getByRole('treeitem', {
         level: 1,
         includeHidden: true
@@ -197,16 +213,23 @@ export class OrgBrowserPage {
       .nth(1)
       .click();
 
-    const tree = this.sidebar.getByRole('tree', { name: 'Salesforce Org Browser', exact: true });
     // Page through the virtualized tree: incremental search can retain a previous lookup's prefix.
     await tree.press('Home');
-    await expect(async () => {
-      if (!(await metadataTypeLocator.first().isVisible())) {
-        await tree.press('PageDown');
-      }
-      await expect(metadataTypeLocator.first()).toBeVisible({ timeout: 250 });
-    }).toPass({ timeout: 15_000, intervals: [100] });
-    return metadataTypeLocator.first();
+    await expect
+      .poll(
+        async () => {
+          if (await isInTreeViewport()) return true;
+          await tree.press('PageDown');
+          return false;
+        },
+        {
+          message: `${typeName} should be fully inside the Org Browser tree viewport`,
+          timeout: 15_000,
+          intervals: [100]
+        }
+      )
+      .toBe(true);
+    return metadataType;
   }
 
   /**
