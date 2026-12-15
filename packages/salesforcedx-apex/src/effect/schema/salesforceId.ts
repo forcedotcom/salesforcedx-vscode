@@ -150,22 +150,13 @@ export const ApexTestQueueItemId = idString(
 ).pipe(Schema.brand('@salesforcedx-apex/ApexTestQueueItemId'));
 export type ApexTestQueueItemId = typeof ApexTestQueueItemId.Type;
 
-const csvPattern = (wire: Schema.Schema<string>): string => {
-  const inner = wirePattern(wire).replace(/^\^/, '').replace(/\$$/, '');
-  return `^${inner}(?:,${inner})*$`;
-};
-const idListString = (isId: (value: string) => boolean, message: string, pattern: string) =>
-  Schema.String.check(
-    Schema.makeFilter(value => (value.split(',').every(isId) ? undefined : message), {
-      toJsonSchema: () => ({ pattern })
-    })
-  );
+const idListString = (isId: (value: string) => boolean, message: string) =>
+  Schema.String.check(Schema.makeFilter(value => (value.split(',').every(isId) ? undefined : message)));
 
-// Element schemas validate each ID; the check only adds the comma-list JSON pattern.
+// Element schemas validate each ID; the check only repeats that validation for the encoded string.
 export const ApexClassIdsSchema = idListString(
   (value: string) => Schema.is(ApexClassId)(value),
-  'Invalid comma-separated ApexClass ID list',
-  csvPattern(WireId.ApexClassId)
+  'Invalid comma-separated ApexClass ID list'
 )
   .pipe(
     Schema.decodeTo(Schema.Array(ApexClassId), {
@@ -176,8 +167,7 @@ export const ApexClassIdsSchema = idListString(
   .annotate({ description: 'a comma-separated list of 15- or 18-character ApexClass IDs' });
 export const ApexTestSuiteIdsSchema = idListString(
   (value: string) => Schema.is(ApexTestSuiteId)(value),
-  'Invalid comma-separated ApexTestSuite ID list',
-  csvPattern(WireId.ApexTestSuiteId)
+  'Invalid comma-separated ApexTestSuite ID list'
 )
   .pipe(
     Schema.decodeTo(Schema.Array(ApexTestSuiteId), {
