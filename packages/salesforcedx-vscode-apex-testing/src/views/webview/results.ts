@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ReportCopyResult, ResultsAction, ResultsSnapshot } from './resultsTypes.js';
+import type { ResultsAction, ResultsEvent } from './resultsTypes.js';
 import { ApexTestResultsElement } from './apexTestResultsElement.js';
 
 declare function acquireVsCodeApi(): { postMessage: (message: ResultsAction) => void };
@@ -14,13 +14,10 @@ const panel = document.querySelector('apex-test-results');
 if (panel instanceof ApexTestResultsElement) {
   const host = acquireVsCodeApi();
   panel.send = message => host.postMessage(message);
-  window.addEventListener(
-    'message',
-    ({ data }: MessageEvent<ResultsSnapshot | ReportCopyResult | { type: 'sourceSettled' }>) => {
-      if (data?.type === 'results') panel.showResults(data);
-      if (data?.type === 'sourceSettled') panel.settleSource();
-      if (data?.type === 'reportCopyResult') panel.settleReportCopy(data);
-    }
-  );
+  window.addEventListener('message', ({ data }: MessageEvent<ResultsEvent>) => {
+    if (data?.type === 'results') panel.showResults(data);
+    if (data?.type === 'sourceSettled') panel.settleSource();
+    if (data?.type === 'reportCopyResult') panel.settleReportCopy(data);
+  });
   host.postMessage({ type: 'ready' });
 }

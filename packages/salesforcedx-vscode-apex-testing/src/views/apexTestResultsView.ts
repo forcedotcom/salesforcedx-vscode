@@ -5,10 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { CoverageEntry, CoverageGaps, ReportCopyResult, ResultsSnapshot } from './webview/resultsTypes';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
+import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -29,21 +29,20 @@ import { buildResultRows, coverageKey, type ResultSource } from './apexTestResul
 import { openApexTestResultSource } from './apexTestResultSource';
 import { trackApexTestResultsVisibility } from './apexTestResultsVisibility';
 import { type ApexTestRun, readRecentTestRuns, testRunKey, testRunTimestamp } from './apexTestRunHistory';
+import {
+  type CoverageEntry,
+  type CoverageGaps,
+  type ResultsAction,
+  ResultsActionSchema,
+  type ResultsEvent,
+  type ThresholdSetting
+} from './webview/resultsTypes';
 
 const coverageThresholdKey = 'testCoverageThresholdPercent';
 const visibleCoverageCount = 3;
 const thresholdNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
 
-const decodeMessage = Schema.decodeUnknownOption(
-  Schema.Union([
-    Schema.Struct({ type: Schema.Literal('ready') }),
-    Schema.Struct({ type: Schema.Literal('selectRun'), orgId: Schema.String, runKey: Schema.String }),
-    Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
-    Schema.Struct({ type: Schema.Literal('copyReport'), renderId: Schema.Int }),
-    Schema.Struct({ type: Schema.Literal('openThresholdSetting'), setting: Schema.Literals(['coverage', 'runtime']) }),
-    Schema.Struct({ type: Schema.Literals(['open', 'copyUncovered']), renderId: Schema.Int, action: Schema.Int })
-  ])
-);
+const decodeMessage = Schema.decodeUnknownOption(ResultsActionSchema);
 
 const webviewHtml = (webview: vscode.Webview, resources: URI, scripts: URI) => {
   const css = webview.asWebviewUri(Utils.joinPath(resources, 'results.css')).toString();
@@ -168,8 +167,8 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
   webview.options = { enableScripts: true, localResourceRoots: [resources, scripts] };
 
   const runtime = getApexTestingRuntime();
-  const scope = new AbortController();
-  const { signal } = scope;
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
   const failureDecoration = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
     rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
@@ -208,6 +207,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     opening: false,
     reportCopyId: 0
   };
+  const post = (event: ResultsEvent) => Effect.tryPromise(() => webview.postMessage(event));
   const postResults = Effect.fn('ApexTestResults.render')(
     function* (force: boolean) {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
@@ -241,20 +241,18 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
           copyText: table.copyText
         });
       }
-      yield* Effect.promise(() =>
-        webview.postMessage({
-          type: 'results',
-          renderId: display.id,
-          orgId: activeOrgId,
-          rows: table?.rows,
-          coverageGaps: table?.coverageGaps,
-          runs: runs.map(describeRun),
-          selectedRun: selected && describeRun(selected),
-          hasReport: Boolean(shown?.report),
-          opening: display.opening,
-          strings: strings(coverageThreshold, performanceThresholdMs)
-        } satisfies ResultsSnapshot)
-      );
+      yield* post({
+        type: 'results',
+        renderId: display.id,
+        orgId: activeOrgId,
+        rows: table?.rows,
+        coverageGaps: table?.coverageGaps,
+        runs: runs.map(describeRun),
+        selectedRun: selected && describeRun(selected),
+        hasReport: Boolean(shown?.report),
+        opening: display.opening,
+        strings: strings(coverageThreshold, performanceThresholdMs)
+      });
     },
     Effect.catch(error => Effect.logWarning('Unable to render Apex test results', error))
   );
@@ -276,137 +274,129 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     yield* postResults(false);
   });
 
-  const copyReport = Effect.fn('ApexTestResults.copyReport')(function* (uri: URI, renderId: number) {
+  const selectRun = Effect.fn('ApexTestResults.selectRun')(function* (orgId: string, runKey: string) {
+    const run = history.runs.find(entry => testRunKey(entry) === runKey);
+    if (orgId === history.orgId && (!runKey || run)) history.selected = run;
+    yield* postResults(false);
+  });
+
+  const reportForRender = (renderId: number) => (renderId === display.id ? display.run?.report : undefined);
+
+  const viewReport = Effect.fn('ApexTestResults.viewReport')(function* (renderId: number) {
+    const report = reportForRender(renderId);
+    if (!report) return;
+    yield* openTestReport(report.uri, report.format).pipe(
+      Effect.catch(error =>
+        Effect.sync(() => {
+          void vscode.window.showErrorMessage(
+            nls.localize('apex_test_results_report_open_failed', getMessageFromError(error))
+          );
+        })
+      )
+    );
+  });
+
+  const copyReport = Effect.fn('ApexTestResults.copyReport')(function* (renderId: number) {
+    const report = reportForRender(renderId);
+    if (!report) return;
     const request = ++display.reportCopyId;
     const copied = yield* Effect.gen(function* () {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const text = yield* api.v2.services.FsService.use(fs => fs.readFile(uri));
+      const text = yield* api.v2.services.FsService.use(fs => fs.readFile(report.uri));
       if (request !== display.reportCopyId) return false;
       yield* Effect.tryPromise(() => vscode.env.clipboard.writeText(text));
       return true;
     }).pipe(Effect.catch(error => Effect.logWarning('Unable to copy Apex test report', error).pipe(Effect.as(false))));
     if (request === display.reportCopyId) {
-      yield* Effect.promise(() =>
-        webview.postMessage({ type: 'reportCopyResult', renderId, copied } satisfies ReportCopyResult)
+      yield* post({ type: 'reportCopyResult', renderId, copied }).pipe(
+        Effect.catch(error => Effect.logDebug('Unable to post the Apex report copy status', error))
       );
     }
   });
 
-  const onMessage = webview.onDidReceiveMessage((input: unknown) => {
-    const decoded = decodeMessage(input);
-    if (Option.isNone(decoded)) return;
-    const message = decoded.value;
-    if (message.type === 'ready') {
-      runtime.runFork(postResults(true), { signal });
-      return;
-    }
-    if (message.type === 'selectRun') {
-      const run = history.runs.find(entry => testRunKey(entry) === message.runKey);
-      if (message.orgId === history.orgId && (!message.runKey || run)) history.selected = run;
-      runtime.runFork(postResults(false), { signal });
-      return;
-    }
-    if (message.type === 'viewReport' || message.type === 'copyReport') {
-      const report = display.run?.report;
-      if (message.renderId !== display.id || !report) return;
-      if (message.type === 'copyReport') {
-        runtime.runFork(copyReport(report.uri, message.renderId), { signal });
-        return;
-      }
-      runtime.runFork(
-        openTestReport(report.uri, report.format).pipe(
-          Effect.catch(error =>
-            Effect.sync(
-              () =>
-                void vscode.window.showErrorMessage(
-                  nls.localize('apex_test_results_report_open_failed', getMessageFromError(error))
-                )
-            )
-          )
-        ),
-        { signal }
-      );
-      return;
-    }
-    if (message.type === 'openThresholdSetting') {
-      const key = message.setting === 'runtime' ? TEST_PERFORMANCE_THRESHOLD_KEY : coverageThresholdKey;
-      runtime.runFork(
-        Effect.tryPromise(() =>
-          vscode.commands.executeCommand('workbench.action.openSettings', `@id:${APEX_TESTING_SECTION}.${key}`)
-        ).pipe(Effect.catch(error => Effect.logWarning('Unable to open Apex Testing settings', error))),
-        { signal }
-      );
-      return;
-    }
-    if (message.type === 'copyUncovered') {
-      const content = display.copyText.get(message.action);
-      if (message.renderId !== display.id || content === undefined) return;
-      runtime.runFork(
-        Effect.tryPromise(() => vscode.env.clipboard.writeText(content)).pipe(
-          Effect.tap(() =>
-            Effect.sync(() =>
-              vscode.window.setStatusBarMessage(nls.localize('apex_test_results_uncovered_copied'), 2000)
-            )
-          ),
-          Effect.catch(error =>
-            Effect.logWarning('Unable to copy uncovered Apex lines', error).pipe(
-              Effect.andThen(
-                Effect.sync(() => void vscode.window.showErrorMessage(nls.localize('apex_test_results_copy_failed')))
-              )
-            )
-          )
-        ),
-        { signal }
-      );
-      return;
-    }
-    const source = display.sources[message.action];
-    if (message.renderId !== display.id || !source || !display.orgId || display.opening) {
-      void webview.postMessage({ type: 'sourceSettled' });
-      return;
-    }
-    display.opening = true;
-    clearFailure();
-    runtime.runFork(
-      openApexTestResultSource(source, display.orgId).pipe(
-        Effect.tap(editor =>
-          Effect.sync(() => {
-            if (source.kind !== 'failure' || message.renderId !== display.id) return;
-            const range = editor.document.lineAt(editor.selection.active.line).range;
-            const details = source.message ?? nls.localize('apex_test_failed_no_details_message');
-            const summary = details.split(/\r?\n/, 1)[0];
-            editor.setDecorations(failureDecoration, [
-              {
-                range,
-                hoverMessage: new vscode.MarkdownString().appendText(details),
-                renderOptions: { after: { contentText: ` ${summary} ` } }
-              }
-            ]);
-            marked.editor = editor;
-          })
-        ),
-        Effect.catchTag('UserCancellationError', () => Effect.void),
-        Effect.catch(error =>
-          Effect.logWarning('Unable to open Apex test result source', error).pipe(
-            Effect.andThen(
-              Effect.sync(
-                () =>
-                  void vscode.window.showErrorMessage(
-                    nls.localize('apex_test_results_open_failed', getMessageFromError(error))
-                  )
-              )
-            )
-          )
-        ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            display.opening = false;
-            void webview.postMessage({ type: 'sourceSettled' });
-          })
-        )
+  const openThresholdSetting = Effect.fn('ApexTestResults.openThresholdSetting')(function* (setting: ThresholdSetting) {
+    const key = setting === 'runtime' ? TEST_PERFORMANCE_THRESHOLD_KEY : coverageThresholdKey;
+    yield* Effect.tryPromise(() =>
+      vscode.commands.executeCommand('workbench.action.openSettings', `@id:${APEX_TESTING_SECTION}.${key}`)
+    ).pipe(Effect.catch(error => Effect.logWarning('Unable to open Apex Testing settings', error)));
+  });
+
+  const copyUncovered = Effect.fn('ApexTestResults.copyUncovered')(function* (renderId: number, action: number) {
+    const content = display.copyText.get(action);
+    if (renderId !== display.id || content === undefined) return;
+    yield* Effect.tryPromise(() => vscode.env.clipboard.writeText(content)).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => vscode.window.setStatusBarMessage(nls.localize('apex_test_results_uncovered_copied'), 2000))
       ),
-      { signal }
+      Effect.catch(
+        Effect.fnUntraced(function* (error) {
+          yield* Effect.logWarning('Unable to copy uncovered Apex lines', error);
+          void vscode.window.showErrorMessage(nls.localize('apex_test_results_copy_failed'));
+        })
+      )
     );
+  });
+
+  const sourceSettled = post({ type: 'sourceSettled' }).pipe(Effect.ignore);
+
+  const openSource = Effect.fn('ApexTestResults.open')(function* (renderId: number, action: number) {
+    const source = display.sources[action];
+    const orgId = display.orgId;
+    if (renderId !== display.id || !source || !orgId || display.opening) {
+      return yield* sourceSettled;
+    }
+    yield* Effect.acquireUseRelease(
+      Effect.sync(() => {
+        display.opening = true;
+      }),
+      () =>
+        Effect.gen(function* () {
+          clearFailure();
+          const editor = yield* openApexTestResultSource(source, orgId);
+          if (source.kind !== 'failure' || renderId !== display.id) return;
+          const range = editor.document.lineAt(editor.selection.active.line).range;
+          const details = source.message ?? nls.localize('apex_test_failed_no_details_message');
+          const summary = details.split(/\r?\n/, 1)[0];
+          editor.setDecorations(failureDecoration, [
+            {
+              range,
+              hoverMessage: new vscode.MarkdownString().appendText(details),
+              renderOptions: { after: { contentText: ` ${summary} ` } }
+            }
+          ]);
+          marked.editor = editor;
+        }),
+      () =>
+        Effect.sync(() => {
+          display.opening = false;
+        }).pipe(Effect.andThen(sourceSettled))
+    ).pipe(
+      Effect.catchTag('UserCancellationError', () => Effect.void),
+      Effect.catch(
+        Effect.fnUntraced(function* (error) {
+          yield* Effect.logWarning('Unable to open Apex test result source', error);
+          void vscode.window.showErrorMessage(
+            nls.localize('apex_test_results_open_failed', getMessageFromError(error))
+          );
+        })
+      )
+    );
+  });
+
+  const handleMessage = Match.type<ResultsAction>().pipe(
+    Match.discriminatorsExhaustive('type')({
+      ready: () => postResults(true),
+      selectRun: ({ orgId, runKey }) => selectRun(orgId, runKey),
+      viewReport: ({ renderId }) => viewReport(renderId),
+      copyReport: ({ renderId }) => copyReport(renderId),
+      openThresholdSetting: ({ setting }) => openThresholdSetting(setting),
+      copyUncovered: ({ renderId, action }) => copyUncovered(renderId, action),
+      open: ({ renderId, action }) => openSource(renderId, action)
+    })
+  );
+  const onMessage = webview.onDidReceiveMessage((input: unknown) => {
+    const message = decodeMessage(input);
+    if (Option.isSome(message)) runtime.runFork(handleMessage(message.value), { signal });
   });
   const settingsListener = vscode.workspace.onDidChangeConfiguration(event => {
     if (
@@ -439,7 +429,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
   const stopTrackingVisibility = trackApexTestResultsVisibility(view);
   const dispose = onDidDispose(() => {
     stopTrackingVisibility();
-    scope.abort();
+    lifetime.abort();
     onDocumentEdit.dispose();
     failureDecoration.dispose();
     onMessage.dispose();

@@ -7,6 +7,10 @@
 
 import { formatDuration } from '@salesforce/apex-node/reporters/formatDuration';
 import type { TestResult } from '@salesforce/vscode-services/v2';
+import * as Arr from 'effect/Array';
+import * as Filter from 'effect/Filter';
+
+const isFailure = (outcome: TestResult['tests'][number]['outcome']) => outcome === 'Fail' || outcome === 'CompileFail';
 
 type ApexSourceType = 'ApexClass' | 'ApexTrigger';
 type SourcePosition = { readonly line: number; readonly column: number };
@@ -102,12 +106,11 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
     })
   );
 
-  return result.tests
+  const rows = result.tests
     .filter(test => test.category !== 'Flow')
     .map(test => {
       const { name, namespacePrefix } = test.apexClass;
       const fullName = toMetadataName(name, namespacePrefix);
-      const failed = test.outcome === 'Fail' || test.outcome === 'CompileFail';
       const source: ResultSource = { kind: 'test', reference: { type: 'ApexClass', fullName } };
       return {
         name: test.fullName,
@@ -117,7 +120,9 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         message: test.message,
         source,
         failure:
-          failed && test.stackTrace ? failureSource(fullName, test.stackTrace, test.message ?? undefined) : undefined,
+          isFailure(test.outcome) && test.stackTrace
+            ? failureSource(fullName, test.stackTrace, test.message ?? undefined)
+            : undefined,
         coverage: (test.perClassCoverage ?? []).map(coverage => {
           const id = coverage.apexClassOrTriggerId;
           const aggregate = coverageById.get(coverageKey(id));
@@ -135,10 +140,10 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
           };
         })
       };
-    })
-    .toSorted(
-      (left, right) =>
-        Number(right.outcome === 'Fail' || right.outcome === 'CompileFail') -
-        Number(left.outcome === 'Fail' || left.outcome === 'CompileFail')
-    );
+    });
+  const [failures, otherResults] = Arr.partition(
+    rows,
+    Filter.fromPredicate(row => isFailure(row.outcome))
+  );
+  return [...failures, ...otherResults];
 };

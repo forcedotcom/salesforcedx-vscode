@@ -6,9 +6,11 @@
  */
 
 import type { TestResult } from '@salesforce/vscode-services/v2';
+import * as Schema from 'effect/Schema';
 
 type TestOutcome = TestResult['tests'][number]['outcome'];
-export type ThresholdSetting = 'coverage' | 'runtime';
+const ThresholdSetting = Schema.Literals(['coverage', 'runtime']);
+export type ThresholdSetting = typeof ThresholdSetting.Type;
 
 export type CoverageEntry = {
   readonly name: string;
@@ -86,15 +88,21 @@ export type ResultsSnapshot = {
   readonly strings: ResultsLabels;
 };
 
-export type ResultsAction =
-  | { readonly type: 'ready' }
-  | { readonly type: 'selectRun'; readonly orgId: string; readonly runKey: string }
-  | { readonly type: 'viewReport' | 'copyReport'; readonly renderId: number }
-  | { readonly type: 'openThresholdSetting'; readonly setting: ThresholdSetting }
-  | { readonly type: 'open' | 'copyUncovered'; readonly renderId: number; readonly action: number };
+export const ResultsActionSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('ready') }),
+  Schema.Struct({ type: Schema.Literal('selectRun'), orgId: Schema.String, runKey: Schema.String }),
+  Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
+  Schema.Struct({ type: Schema.Literal('copyReport'), renderId: Schema.Int }),
+  Schema.Struct({ type: Schema.Literal('openThresholdSetting'), setting: ThresholdSetting }),
+  Schema.Struct({ type: Schema.Literal('open'), renderId: Schema.Int, action: Schema.Int }),
+  Schema.Struct({ type: Schema.Literal('copyUncovered'), renderId: Schema.Int, action: Schema.Int })
+]);
+export type ResultsAction = typeof ResultsActionSchema.Type;
 
 export type ReportCopyResult = {
   readonly type: 'reportCopyResult';
   readonly renderId: number;
   readonly copied: boolean;
 };
+
+export type ResultsEvent = ResultsSnapshot | ReportCopyResult | { readonly type: 'sourceSettled' };

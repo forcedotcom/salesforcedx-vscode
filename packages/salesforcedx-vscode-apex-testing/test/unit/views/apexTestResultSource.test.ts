@@ -13,6 +13,7 @@ import {
   OrgMetadataCatalog,
   ProjectService,
   QueryService,
+  SourceTrackingConflictError,
   TargetOrgRef,
   type DefaultOrgInfo,
   type SalesforceVSCodeServicesApiV2
@@ -33,7 +34,7 @@ const source = { kind: 'test', reference } as const;
 const resolveComponents = vi.fn();
 const find = vi.fn();
 const query = vi.fn();
-const retrieve = vi.fn(() => Effect.void);
+const retrieve = vi.fn<() => Effect.Effect<void, SourceTrackingConflictError>>(() => Effect.void);
 const showTextDocument = vi.fn(() => Effect.void);
 const api = {
   v2: {
@@ -102,5 +103,14 @@ describe('Apex test result source navigation', () => {
     resolveComponents.mockReturnValueOnce(Effect.succeed([{ workspacePresenceAvailable: false }]));
     await expect(open(source)).rejects.toThrow(/check the workspace/u);
     expect(retrieve).not.toHaveBeenCalled();
+  });
+
+  it('explains a source conflict without attempting to open the editor', async () => {
+    resolveComponents.mockReturnValueOnce(Effect.succeed([{ workspacePresenceAvailable: true }]));
+    retrieve.mockReturnValueOnce(
+      Effect.fail(new SourceTrackingConflictError({ conflicts: ['ApexClass:BrokerRouter'] }))
+    );
+    await expect(open(source)).rejects.toThrow(/Resolve the source conflict/u);
+    expect(showTextDocument).not.toHaveBeenCalled();
   });
 });
