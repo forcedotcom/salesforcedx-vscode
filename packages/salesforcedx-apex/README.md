@@ -39,7 +39,7 @@ The root remains the Promise/class entry point for CLI and Node tools. Keep impo
 
 `TestService.buildSyncPayload` and `TestService.buildAsyncPayload` still accept positional arguments on the class. Narrow the synchronous payload's level to `'RunSpecifiedTests'` before calling; do not cast a general `TestLevel` to it. If deliberately moving payload calls to `/effect`, pass the selected connection and a named options object. For example, `service.buildAsyncPayload(level, tests, classes, suites, category, skipCoverage)` becomes `buildAsyncPayload(connection, { testLevel: level, tests, classNames: classes, suiteNames: suites, category, skipCodeCoverage: skipCoverage })` and returns an Effect, not a Promise.
 
-Install the actual candidate tarball in the consumer checkout and run the consumer's compile/typecheck before changing its release dependency. Check existing behavior as well as compilation, especially where argument types did not change but flags, defaults, or output may have changed. See the [consumer compatibility record](https://github.com/forcedotcom/salesforcedx-vscode/blob/develop/packages/salesforcedx-apex/docs/consumer-compatibility.md) for the release gate.
+Install the actual candidate tarball in the consumer checkout and run the consumer's compile/typecheck before changing its release dependency. Check existing behavior as well as compilation, especially where argument types did not change but flags, defaults, or output may have changed. Step-by-step instructions are in the [migration guide](docs/migration-guide.md). See the [consumer compatibility record](https://github.com/forcedotcom/salesforcedx-vscode/blob/develop/packages/salesforcedx-apex/docs/consumer-compatibility.md) for the release gate.
 
 ## Using the Effect API
 

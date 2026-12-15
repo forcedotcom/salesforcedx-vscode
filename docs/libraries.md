@@ -37,6 +37,6 @@ Related: `@salesforce/apex` (LWC module resolver; repo not in metadata). `@sales
 
 ## Consumer Library Verification in CI
 
-`apexConsumerNuts.yml` is currently disabled while the CLI consumers migrate. See the [Apex Node major compatibility gate](../packages/salesforcedx-apex/docs/consumer-compatibility.md) for the pinned consumer compile results and release blockers.
+`apexConsumerNuts.yml` is currently disabled while the CLI consumers migrate. See the [Apex Node major compatibility gate](../packages/salesforcedx-apex/docs/consumer-compatibility.md) for the pinned consumer compile results and release blockers, and the [Apex Node migration guide](../packages/salesforcedx-apex/docs/migration-guide.md) for the consumer migration steps.
 
 **SHA Marker Pattern:** Workflow stamps `$GITHUB_SHA` into the packed lib as `BRANCH_BUILD_SHA.txt`. Before tests run, verification step resolves the lib's entry and checks the marker matches the branch SHA, ensuring the consumer loaded the branch tarball (not published npm). Guards against silent fallback if tarball swap fails.
