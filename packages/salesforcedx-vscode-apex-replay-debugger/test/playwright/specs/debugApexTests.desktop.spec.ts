@@ -279,10 +279,10 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
 
   await test.step('wait for CodeLens in test class', async () => {
     await openFileByName(page, `${class1Test}.cls`);
-    // Apex LS must finish indexing before CodeLens appear; CI is slower. The language-status button
-    // renders only while an Apex editor is active, so wait after opening the test class.
-    const indexingComplete = page.getByRole('button', { name: /Indexing complete/ });
-    await expect(indexingComplete).toBeVisible({ timeout: 120_000 });
+    // Apex LS must be ready before CodeLens appear; CI is slower. Its language-status button renders
+    // only while an Apex editor is active, so wait after opening the test class.
+    const apexLanguageServerReady = page.getByRole('button', { name: /Apex-LS-TS Server Ready/ });
+    await expect(apexLanguageServerReady).toBeVisible({ timeout: 120_000 });
     const codelens = page.locator('.codelens-decoration a').filter({ hasText: /Run Test|Debug Test/ });
     await expect(codelens.first()).toBeVisible({ timeout: 120_000 });
   });

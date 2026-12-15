@@ -103,11 +103,11 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
     await openFileByName(page, `${className}.cls`);
     const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
-    // The breakpoint only BINDS (and replay pauses on it) once the Apex LS has indexed the class and
-    // can supply its line-breakpoint typeRefs. Gate on the Apex language-status "Indexing complete"
-    // button — it renders only while an Apex editor is active (the .cls above is), which is why it
-    // must be waited on here, not after a deploy.
-    await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
+    // The breakpoint only BINDS (and replay pauses on it) once the Apex LS can supply its
+    // line-breakpoint typeRefs. Gate on the new Apex LS's ready language-status button; it renders
+    // only while an Apex editor is active (the .cls above is), which is why it must be waited on
+    // here, not after a deploy.
+    await expect(page.getByRole('button', { name: /Apex-LS-TS Server Ready/ })).toBeVisible({ timeout: 120_000 });
     const debugLine = editor.locator('.view-line').filter({ hasText: 'System.debug(c);' }).first();
     await expect(debugLine).toBeVisible({ timeout: 15_000 });
     await debugLine.click();

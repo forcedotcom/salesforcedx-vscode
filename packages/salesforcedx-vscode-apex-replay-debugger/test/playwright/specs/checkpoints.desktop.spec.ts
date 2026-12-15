@@ -101,9 +101,9 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
     await openFileByName(page, `${className}.cls`);
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
     // Update Checkpoints in Org's step 2 ("Retrieving source and line information") asks the Apex LS for
-    // line info and only waits ~3s for it, so gate on the Apex language-status "Indexing complete"
-    // button first — it renders only while an Apex editor is active (the .cls above is).
-    await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
+    // line info and only waits ~3s for it, so gate on the new Apex LS's ready language-status button
+    // first — it renders only while an Apex editor is active (the .cls above is).
+    await expect(page.getByRole('button', { name: /Apex-LS-TS Server Ready/ })).toBeVisible({ timeout: 120_000 });
   });
 
   await recordTestSteps(page, testInfo, 'checkpoint-replay', async () => {

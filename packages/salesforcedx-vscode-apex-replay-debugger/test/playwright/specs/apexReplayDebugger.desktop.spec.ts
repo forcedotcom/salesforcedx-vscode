@@ -168,9 +168,9 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
 
   await test.step('wait for CodeLens in test class', async () => {
     await openFileByName(page, `${exampleTestClass}.cls`);
-    // Apex LS must finish indexing before CodeLens appear; CI is slower. The Apex language-status
-    // "Indexing complete" button renders only while an Apex editor is active (the test class above is).
-    await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
+    // Apex LS must be ready before CodeLens appear; CI is slower. The new Apex LS exposes this
+    // through its language-status button while an Apex editor is active (the test class above is).
+    await expect(page.getByRole('button', { name: /Apex-LS-TS Server Ready/ })).toBeVisible({ timeout: 120_000 });
     const codelens = page.locator('.codelens-decoration a').filter({ hasText: /Run Test|Debug Test/ });
     await expect(codelens.first()).toBeVisible({ timeout: 120_000 });
   });
