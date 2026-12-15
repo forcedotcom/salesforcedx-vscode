@@ -656,7 +656,7 @@ importers:
         specifier: ^9.4.1
         version: 9.6.0
       '@salesforce/effect-schemas':
-        specifier: ^0.2.1
+        specifier: ^0.2.0
         version: 0.2.1(effect@4.2.1)
       '@salesforce/kit':
         specifier: ^4.0.0
@@ -1696,7 +1696,7 @@ importers:
         specifier: workspace:*
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
-        specifier: ^0.2.1
+        specifier: ^0.2.0
         version: 0.2.1(effect@4.2.1)
       '@salesforce/soql-builder-ui':
         specifier: workspace:*
