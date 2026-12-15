@@ -26,7 +26,7 @@ import assert from 'node:assert/strict';
 import type * as FsPromises from 'node:fs/promises';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { catalogReaderLayers } from '../../../src/catalogLayers.js';
@@ -306,6 +306,54 @@ it('materializes native binary metadata into an org/revision shadow without text
         name.endsWith('.__staging__')
       )
     ).toBe(false);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('excludes an SDR-reported parent directory from a staged artifact', async () => {
+  const { runtime, connection } = await start();
+  let injectedDirectory: string | undefined;
+  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the ComponentSet receiver.
+  const original = ComponentSet.prototype.getComponentFilenamesByNameAndType;
+  vi.spyOn(ComponentSet.prototype, 'getComponentFilenamesByNameAndType').mockImplementation(function (
+    this: ComponentSet,
+    member
+  ) {
+    const paths = original.call(this, member);
+    expect(paths).not.toHaveLength(0);
+    injectedDirectory = dirname(paths[0]!);
+    return [...paths, injectedDirectory];
+  });
+  try {
+    vi.mocked(connection.metadata.checkRetrieveStatus).mockResolvedValue({
+      id: '09S000000000001',
+      done: true,
+      success: true,
+      status: 'Succeeded',
+      zipFile: binaryMetadataZip,
+      fileProperties: [
+        {
+          fullName: 'Blob',
+          type: 'StaticResource',
+          fileName: 'unpackaged/staticresources/Blob.resource',
+          lastModifiedDate: '2026-10-30T00:00:00.000Z'
+        }
+      ]
+    } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>);
+    const remote = await runtime.runPromise(OrgCatalogRemoteRetrieve);
+
+    const artifacts = await runtime.runPromise(
+      remote.materializeRetrievedComponents(orgId, [{ reference: { xmlName: 'StaticResource', fullName: 'Blob' } }])
+    );
+    expect(artifacts).toHaveLength(1);
+    expect(injectedDirectory).toBeDefined();
+    expect(artifacts[0]!.artifact.fileUris).toHaveLength(2);
+    expect(artifacts[0]!.artifact.fileUris.map(uri => uri.path)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Blob\.bin$/), expect.stringMatching(/Blob\.resource-meta\.xml$/)])
+    );
+    const staged = await Promise.all(artifacts[0]!.artifact.fileUris.map(uri => coreFs.fs.promises.stat(uri.fsPath)));
+    expect(staged.every(stat => stat.isFile())).toBe(true);
   } finally {
     await runtime.dispose();
   }
