@@ -23,7 +23,6 @@ import {
   selectOutputChannel,
   selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   recordTestSteps,
   stopDebugSession,
@@ -81,19 +80,18 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
   ].join('\n');
 
   await test.step('setup and deploy the class', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
-    await createApexClass(page, className, accountServiceContent);
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await executeCommandWithCommandPalette(
-      page,
-      metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
-    );
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    if (isContainer) {
+      await createApexClass(page, className, accountServiceContent);
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await executeCommandWithCommandPalette(
+        page,
+        metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
+      );
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    }
   });
 
   const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
@@ -167,7 +165,11 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
       await selectOutputChannel(page, 'Salesforce Apex Log');
       await clearOutputChannel(page);
 
-      await openAnonymousApexScript(page, `new ${className}().createAccount('Acme', '123', 'ACME');`);
+      if (isContainer) {
+        await openAnonymousApexScript(page, `new ${className}().createAccount('Acme', '123', 'ACME');`);
+      } else {
+        await openFileByName(page, 'accountCheckpoint.apex');
+      }
 
       await page.keyboard.press('F1');
       await selectQuickInputOptionByTyping(page, apexLogNls['apexLog.command.executeDocument'] as string);

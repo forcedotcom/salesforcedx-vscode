@@ -20,7 +20,6 @@ import {
   openVariablesView,
   resetContainerWorkbench,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   recordTestSteps,
   stopDebugSession,
@@ -58,14 +57,15 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
   const scriptName = 'anonymous.apex';
 
   await test.step('create and open a shared anonymous apex script', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
     if (!isContainer) {
       await ensureOutputPanelOpen(page);
     }
-    await openAnonymousApexScript(page, ANON_APEX_CONTENT);
+    if (isContainer) {
+      await openAnonymousApexScript(page, ANON_APEX_CONTENT);
+    } else {
+      await openFileByName(page, scriptName);
+    }
   });
 
   await recordTestSteps(page, testInfo, 'debug-anonymous-apex', async () => {

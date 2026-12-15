@@ -7,7 +7,7 @@
 
 // This is Node.js test infrastructure, not extension code
 import type { WorkerFixtures, TestFixtures } from './desktopFixtureTypes';
-import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { test as base, _electron as electron, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { downloadAndUnzipVSCode, resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
 import * as Console from 'effect/Console';
@@ -146,6 +146,8 @@ type CreateDesktopTestOptions = {
   userSettings?: Record<string, unknown>;
   /** Optional setup that must complete before the configured workspace is created and VS Code launches. */
   beforeLaunch?: () => Promise<unknown>;
+  /** Optional setup that runs after the temporary workspace is created and before VS Code launches. */
+  prepareWorkspace?: (workspaceDir: string, testInfo: TestInfo) => Promise<void>;
   /** Electron-only environment overrides. Use undefined to remove an inherited variable. */
   electronEnv?: (workspaceDir: string) => NodeJS.ProcessEnv;
   /**
@@ -198,6 +200,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
     disableOtherExtensions = true,
     userSettings,
     beforeLaunch,
+    prepareWorkspace,
     recordVideo = true
   } = options;
 
@@ -242,9 +245,10 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
     ],
 
     // Create workspace directory (shared with electronApp so tests can access path)
-    workspaceDir: async ({}, use): Promise<void> => {
+    workspaceDir: async ({}, use, testInfo): Promise<void> => {
       await beforeLaunch?.();
       const dir = emptyWorkspace ? await createEmptyTestWorkspace() : await createTestWorkspace(orgAlias);
+      await prepareWorkspace?.(dir, testInfo);
       await use(dir);
     },
 

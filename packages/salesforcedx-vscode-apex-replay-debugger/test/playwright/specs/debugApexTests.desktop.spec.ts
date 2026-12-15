@@ -20,7 +20,6 @@ import {
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   recordTestSteps,
   stopDebugSession,
@@ -201,10 +200,10 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
   // Unique per-run names so the container's shared, persistent workbench never collides with a class
   // left by a prior run (harmless on desktop's fresh workspace).
   const uid = Date.now().toString(36);
-  const class1 = `ExampleApexClass1_${uid}`;
-  const class1Test = `ExampleApexClass1_${uid}Test`;
-  const class2 = `ExampleApexClass2_${uid}`;
-  const class2Test = `ExampleApexClass2_${uid}Test`;
+  const class1 = isContainer ? `ExampleApexClass1_${uid}` : 'ReplayApexClass1';
+  const class1Test = isContainer ? `ExampleApexClass1_${uid}Test` : 'ReplayApexClass1Test';
+  const class2 = isContainer ? `ExampleApexClass2_${uid}` : 'ReplayApexClass2';
+  const class2Test = isContainer ? `ExampleApexClass2_${uid}Test` : 'ReplayApexClass2Test';
 
   const class1Content = [
     `public with sharing class ${class1} {`,
@@ -250,7 +249,7 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
 
   // Fails on purpose: debugging a failing test still launches the replay debugger, but ends with the
   // failure notification instead of success.
-  const failingTest = `ExampleFailingApexTest_${uid}`;
+  const failingTest = isContainer ? `ExampleFailingApexTest_${uid}` : 'ReplayFailingApexTest';
   const failingTestContent = [
     `@IsTest public class ${failingTest} {`,
     '  @IsTest static void validateFails() {',
@@ -261,20 +260,19 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
   ].join('\n');
 
   await test.step('setup with two Apex classes, their tests, and a failing test', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
-    await createApexClass(page, class1, class1Content);
-    await createApexClass(page, class1Test, class1TestContent);
-    await createApexClass(page, class2, class2Content);
-    await createApexClass(page, class2Test, class2TestContent);
-    await createApexClass(page, failingTest, failingTestContent);
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await executeCommandWithCommandPalette(page, metadataNls.project_deploy_start_ignore_conflicts_default_org_text);
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    if (isContainer) {
+      await createApexClass(page, class1, class1Content);
+      await createApexClass(page, class1Test, class1TestContent);
+      await createApexClass(page, class2, class2Content);
+      await createApexClass(page, class2Test, class2TestContent);
+      await createApexClass(page, failingTest, failingTestContent);
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await executeCommandWithCommandPalette(page, metadataNls.project_deploy_start_ignore_conflicts_default_org_text);
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    }
   });
 
   await test.step('wait for CodeLens in test class', async () => {
