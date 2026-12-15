@@ -99,7 +99,7 @@ const parseFlowSelection = (test: string): TestSelection =>
 
 /** Parses selection syntax without guessing whether a two-part name is a namespace or method. */
 export const parseTestSelection = (test: string): TestSelection =>
-  test.startsWith(flowTestingPrefix) ? parseFlowSelection(test) : parseApexSelection(test);
+  test.toLowerCase().startsWith(flowTestingPrefix.toLowerCase()) ? parseFlowSelection(test) : parseApexSelection(test);
 
 /** Resolves namespace-versus-method candidates using the org's namespace records. */
 export const resolveTestSelection =
