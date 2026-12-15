@@ -51,7 +51,7 @@ app.labels = {
   queryPlanRunning: messages.label_getting_plan,
   runQuery: messages.action_run_query,
   runQueryRunning: messages.label_running,
-  remove: 'Remove',
+  remove: messages.action_remove,
   removeFilter: messages.action_remove_filter,
   removeSubquery: messages.action_remove_subquery,
   saveFilter: messages.action_save_filter,

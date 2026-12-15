@@ -18,7 +18,6 @@ const soqlBuilderUiSource = isLitMigration ? './src/soql-builder-ui/dist-lit/**'
 const distDir = isLitMigration ? './dist-migration' : './dist';
 
 const commonConfig = {
-  define: { __SOQL_LIT_MIGRATION__: JSON.stringify(isLitMigration) },
   external: ['vscode']
 };
 
@@ -26,6 +25,7 @@ const commonConfig = {
 await build({
   ...nodeEsmConfig,
   ...commonConfig,
+  define: { ...nodeEsmConfig.define, __SOQL_LIT_MIGRATION__: JSON.stringify(isLitMigration) },
   entryPoints: ['./out/src/index.js'],
   outfile: `${distDir}/index.mjs`,
   plugins: [
@@ -48,6 +48,7 @@ await build({
 await build({
   ...nodeConfig,
   ...commonConfig,
+  define: { ...nodeConfig.define, __SOQL_LIT_MIGRATION__: JSON.stringify(isLitMigration) },
   entryPoints: [require.resolve('@salesforce/soql-language-server/server')],
   outfile: `${distDir}/server.js`
 });

@@ -76,6 +76,15 @@ const literalType = (fieldType: SObjectFieldType, value: string): LiteralType =>
   return 'STRING';
 };
 
+const isUnquotedLiteral = (value: string): boolean =>
+  value.toLowerCase() === 'true' ||
+  value.toLowerCase() === 'false' ||
+  value.toLowerCase() === 'null' ||
+  /^-?\d+(?:\.\d+)?$/u.test(value);
+
+const normalizeUnresolvedValue = (value: string): string =>
+  value.startsWith("'") && value.endsWith("'") ? value : isUnquotedLiteral(value) ? value : toSoqlStringLiteral(value);
+
 export const isMultipleWhereOperator = (operator: UiOperatorValue): boolean => multipleOperators.has(operator);
 
 export const isWhereOperatorValue = (value: string): value is UiOperatorValue =>
@@ -122,7 +131,7 @@ export const validateWhereCondition = (
   const normalized = isMultipleWhereOperator(operator)
     ? value
     : !hasResolvedField
-      ? value
+      ? normalizeUnresolvedValue(value)
       : fieldType === SObjectFieldType.Boolean ||
           fieldType === SObjectFieldType.Integer ||
           fieldType === SObjectFieldType.Long ||

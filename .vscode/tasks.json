@@ -138,7 +138,7 @@
     },
     {
       "label": "Prepare SOQL Lit Migration",
-      "dependsOn": ["Bundle SOQL Lit Migration", "Select SOQL Lit Migration Host Extensions"],
+      "dependsOn": ["Compile and Bundle", "Bundle SOQL Lit Migration", "Select SOQL Lit Migration Host Extensions"],
       "dependsOrder": "sequence",
       "problemMatcher": []
     },

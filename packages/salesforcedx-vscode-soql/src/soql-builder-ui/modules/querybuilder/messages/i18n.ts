@@ -71,11 +71,12 @@ export const messages = {
   label_limit: 'Limit',
   placeholder_limit: 'Limit...',
 
-  // all rows
+  // structured query controls
   label_all_rows: 'Include deleted/archived records',
   action_add_subquery: 'Add Subquery',
   action_cancel: 'Cancel',
   action_confirm_remove_subquery: 'Remove Nested Subqueries',
+  action_remove: 'Remove',
   action_remove_filter: 'Remove Filter',
   action_remove_subquery: 'Remove Subquery',
   action_save_filter: 'Save Filter',

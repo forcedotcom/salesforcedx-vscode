@@ -48,6 +48,7 @@ import {
   replaceScopedWhere,
   replaceScopedWhereCondition,
   removeScopedWhereCondition,
+  replaceAllRows,
   upsertScopedWhereCondition,
   serializeSoqlBuilderQuery
 } from './soqlBuilderModelAdapter';
@@ -81,9 +82,6 @@ const resolveRelationshipSObject = (
 ): string =>
   (parentSObject ? metadata.byObjectName?.[sObjectKey(parentSObject)]?.childRelationships : undefined)
     ?.find(relationship => isSameSObject(relationship.relationshipName ?? undefined, relationshipOrSObject))?.childSObject ??
-  Object.values(metadata.byObjectName ?? {})
-    .flatMap(entry => entry.childRelationships)
-    .find(relationship => isSameSObject(relationship.relationshipName ?? undefined, relationshipOrSObject))?.childSObject ??
   relationshipOrSObject;
 
 const clearedMetadata = (objects: SoqlBuilderState['metadata']['objects']): SoqlBuilderState['metadata'] => ({
@@ -173,13 +171,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         errorMessage: undefined,
         notificationsDismissed: false,
         subqueryValidation: undefined,
-        query: {
-          ...query,
-          originalSoqlStatement,
-          parseErrors: [],
-          scopeNavigation,
-          unsupportedSyntax: []
-        }
+        query: { ...refreshed, scopeNavigation }
       };
       yield* SubscriptionRef.set(state, nextState);
       yield* trySendMessage(() =>
@@ -205,7 +197,7 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         errorMessage: undefined,
         notificationsDismissed: false,
         subqueryValidation: undefined,
-        query: { ...query, parseErrors: [], unsupportedSyntax: [] }
+        query
       };
       yield* SubscriptionRef.set(state, nextState);
       yield* trySendMessage(() =>
@@ -435,7 +427,11 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         SubscriptionRef.get(state).pipe(
           Effect.flatMap(current => {
             const statement = current.query.originalSoqlStatement;
-            const parentSObject = resolveRelationshipSObject(current.metadata, action.parentSObject);
+            const parentSObject = resolveRelationshipSObject(
+              current.metadata,
+              action.parentSObject,
+              current.query.scopeNavigation.queryWorkspace?.parentSObject
+            );
             const parentObjectKey = sObjectKey(parentSObject);
             const parentMetadata = current.metadata.byObjectName?.[parentObjectKey];
             const relationship = parentMetadata?.childRelationships.find(
@@ -634,7 +630,14 @@ const makeVscodeSoqlBuilderService = Effect.gen(function* () {
         )
       ),
       AllRowsChanged: Effect.fn('VscodeSoqlBuilderService.dispatchAllRowsChanged')(action =>
-        modifyQuery(({ query }) => ({ ...query, allRows: action.allRows }))
+        SubscriptionRef.get(state).pipe(
+          Effect.flatMap(current => {
+            const statement = current.query.originalSoqlStatement;
+            if (statement && !Predicate.isTagged('Invalid')(current.query.limit))
+              return publishScopedQuery(current, replaceAllRows(statement, action.allRows));
+            return modifyQuery(({ query }) => ({ ...query, allRows: action.allRows }));
+          })
+        )
       ),
       NotificationsDismissed: Effect.fn('VscodeSoqlBuilderService.dispatchNotificationsDismissed')(
         function* () {

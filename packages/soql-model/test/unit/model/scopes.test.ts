@@ -210,6 +210,7 @@ describe('SoqlScopes', () => {
     });
     const semiJoinAddress = [{ clause: 'where' as const }, { subquery: true }];
 
+    expect(SoqlScopes.canAppendSubquery(query, semiJoinAddress)).toBe(false);
     expect(SoqlScopes.appendSubquery(query, semiJoinAddress, 'Cases')).toBeUndefined();
   });
 

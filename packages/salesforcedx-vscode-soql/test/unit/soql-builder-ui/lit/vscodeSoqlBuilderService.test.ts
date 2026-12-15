@@ -146,6 +146,19 @@ describe('VscodeSoqlBuilderService', () => {
     ]);
   });
 
+  it('blocks the structured editor for a semi-join until it can preserve its predicate', () => {
+    const query = parseSoqlBuilderQuery('SELECT Id FROM Account WHERE Id IN (SELECT AccountId FROM Contact)');
+
+    expect(query.unsupportedSyntax).toEqual(
+      expect.arrayContaining([
+        {
+          reason: { message: 'Semi-join subquery', reasonCode: 'unmodeled:in-semi-join' },
+          unmodeledSyntax: 'IN (SELECT ...)'
+        }
+      ])
+    );
+  });
+
   it('preserves a mixed, parenthesized WHERE tree through the model adapter', () => {
     const statement = "SELECT Id FROM Account WHERE Name = 'Acme' AND (Industry = 'Technology' OR Industry = 'Media')";
     const parsed = parseSoqlBuilderQuery(statement);
@@ -452,6 +465,19 @@ describe('VscodeSoqlBuilderService', () => {
     const statement = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
     expect(statement).toContain('( SELECT Subject');
     expect(statement).toContain('FROM Cases');
+  });
+
+  it('retains nested clauses when changing ALL ROWS', async () => {
+    const harness = makeMessageHarness({
+      originalSoqlStatement: 'SELECT Id, (SELECT Subject FROM Cases) FROM Account ALL ROWS'
+    });
+
+    await runWithService(harness.layer, service => service.dispatch({ _tag: 'AllRowsChanged', allRows: false }));
+
+    const statement = harness.messages.findLast(message => message.type === MessageType.UI_SOQL_CHANGED)?.payload;
+    expect(statement).toContain('( SELECT Subject');
+    expect(statement).toContain('FROM Cases');
+    expect(statement).not.toContain('ALL ROWS');
   });
 
   it('appends a child relationship subquery with Id selected', () => {

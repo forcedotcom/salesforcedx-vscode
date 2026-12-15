@@ -192,7 +192,7 @@ test('projects nested groups into row parentheses and per-boundary conjunction t
     )
     .toMatchObject({
       _tag: 'WhereRootChanged',
-      root: { kind: 'andOr', andOr: 'AND' }
+      root: { right: { condition: { andOr: 'AND', kind: 'andOr' }, kind: 'nested' } }
     });
 });
 
@@ -349,11 +349,14 @@ test('does not publish an invalid condition and exposes its validation message',
   await page.keyboard.type('maybe');
 
   await expect(editor.getByRole('alert')).toContainText('TRUE or FALSE');
-  await expect(
-    page.evaluate(async () =>
-      (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereRootChanged')
+  await expect(editor.getByRole('button', { name: 'Save Filter' })).toBeDisabled();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await window.soqlBuilderHarness.recordedActions()).filter(action => action._tag === 'WhereRootChanged')
+      )
     )
-  ).resolves.toEqual([]);
+    .toEqual([]);
 });
 
 test('publishes a raw 18-character ID entered through the native text field', async ({ page }) => {

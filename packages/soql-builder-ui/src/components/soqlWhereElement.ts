@@ -432,7 +432,7 @@ export class SoqlWhereElement extends LitElement {
   private rootFromDrafts(): SoqlWhereNode | undefined {
     const operands: SoqlWhereNode[] = [];
     const operators: WhereExpressionOperator[] = [];
-    const reduce = (parenthesize = false): boolean => {
+    const reduce = (): boolean => {
       const operator = operators.pop();
       if (operator === 'NOT') {
         const condition = operands.pop();
@@ -443,8 +443,9 @@ export class SoqlWhereElement extends LitElement {
       const right = operands.pop();
       const left = operands.pop();
       if ((operator !== 'AND' && operator !== 'OR') || !left || !right) return false;
-      const combined: SoqlWhereNode = { kind: 'andOr', andOr: operator, left, right };
-      operands.push(parenthesize ? { kind: 'nested', condition: combined } : combined);
+      const nestMixed = (condition: SoqlWhereNode): SoqlWhereNode =>
+        condition.kind === 'andOr' && condition.andOr !== operator ? { kind: 'nested', condition } : condition;
+      operands.push({ kind: 'andOr', andOr: operator, left: nestMixed(left), right: nestMixed(right) });
       return true;
     };
     for (const draft of this.drafts) {
@@ -469,7 +470,7 @@ export class SoqlWhereElement extends LitElement {
       }
       if (draft.connector) {
         while (shouldReduceFor(operators.at(-1), draft.connector)) {
-          if (!reduce(operators.at(-1) !== draft.connector)) return undefined;
+          if (!reduce()) return undefined;
         }
         operators.push(draft.connector);
       }
