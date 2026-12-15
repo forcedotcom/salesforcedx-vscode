@@ -5,7 +5,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { deserialize } from 'node:v8';
 import { build } from 'esbuild';
+import {
+  nativeHomedir,
+  snapshotSfHome
+} from '../packages/salesforcedx-vscode-services/test/unit/support/fixtureHome.mts';
 import { commonConfigBrowser } from './bundling/web.mjs';
 import {
   createPackedFixturesDirectory,
@@ -13,6 +18,56 @@ import {
   packServicesExtension,
   packServicesPackage
 } from './packedServicesFixtures.mjs';
+
+// Core's file logger is process-wide and can open a stream before a fixture redirects HOME.
+process.env.SF_DISABLE_LOG_FILE = 'true';
+
+const runCatalog = async (outfile, platform) => {
+  const directory = path.dirname(outfile);
+  const project = path.join(directory, `${platform}-catalog-project`);
+  const home = path.join(project, 'home');
+  const runner = path.join(directory, `run-${platform}-catalog.mjs`);
+  const observations = path.join(directory, `${platform}-catalog-observed.bin`);
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(
+    runner,
+    `
+    import { writeFileSync } from 'node:fs';
+    import { serialize } from 'node:v8';
+    ${
+      platform === 'browser'
+        ? `
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html>', { url: 'https://fixture.example/' });
+      globalThis.window = dom.window;
+      globalThis.document = dom.window.document;
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+    `
+        : ''
+    }
+    try {
+      const { observed } = await import(${JSON.stringify(pathToFileURL(outfile).href)});
+      writeFileSync(${JSON.stringify(observations)}, serialize(observed));
+    } finally {
+      ${platform === 'browser' ? 'dom.window.close();' : ''}
+    }
+  `
+  );
+  const checkOriginalHome = await snapshotSfHome(nativeHomedir(), ['catalog@example.com']);
+  try {
+    const child = spawnSync(process.execPath, [runner], {
+      cwd: directory,
+      stdio: 'inherit',
+      timeout: 180000,
+      env: { ...process.env, HOME: home, USERPROFILE: home, FORCE_MEMFS: 'false', SF_USE_GENERIC_UNIX_KEYCHAIN: 'true' }
+    });
+    if (child.error) throw child.error;
+    assert.equal(child.status, 0, `Packed ${platform} catalog child failed (${child.signal ?? child.status})`);
+    return deserialize(fs.readFileSync(observations));
+  } finally {
+    await checkOriginalHome();
+  }
+};
 
 // Use the shipping browser aliases, including core's actual memfs backend, not a filesystem mock.
 const { outputFiles } = await build({
@@ -401,7 +456,7 @@ try {
           file.includes('salesforcedx-vscode-services/out/src/orgCatalog/orgCatalogRemoteRetrieve.js')
         )
       );
-      const { observed: catalog } = await import(pathToFileURL(catalogOutfile).href);
+      const catalog = await runCatalog(catalogOutfile, platform);
       assert.deepEqual(catalog.callerDecoding, {
         firstPageNames: ['First', 'Second'],
         subsequentNames: ['Third', 'Third'],
