@@ -146,13 +146,13 @@ describe('synchronous schema validation', () => {
 
     expect(result).toMatchObject({
       _tag: 'ApexResponseDecodeError',
-      message: expect.stringContaining('ID must contain 15 or 18 alphanumeric characters')
+      message: expect.stringContaining('Expected a string matching the RegExp')
     });
   });
 
   it('preserves response field errors through the Promise adapter', async () => {
     await expect(
       new SyncTests(makeConnection()).formatSyncResults({ ...response, apexLogId: 'bad' }, Date.now())
-    ).rejects.toThrow('ApexLog ID must contain 15 or 18 alphanumeric characters and start with 07L');
+    ).rejects.toThrow('Expected a string matching the RegExp ^[a-zA-Z0-9]{15}([A-Z0-9]{3})?$');
   });
 });
