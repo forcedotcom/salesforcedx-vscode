@@ -6,19 +6,13 @@
  */
 
 import { ApexTestQueueItem, ApexTestRunResult, ApexTestRunResultStatus } from '@salesforce/effect-schemas/api/apexRest';
+import { ApexClassId, ApexTestQueueItemId, SalesforceId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 import { TestCategorySchema } from '../../testTypes.js';
-import {
-  ApexClassId,
-  ApexClassIdsSchema,
-  ApexTestQueueItemId,
-  ApexTestSuiteIdsSchema,
-  SalesforceId,
-  UserId
-} from '../salesforceId.js';
+import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../salesforceId.js';
 import { optionalToolingField } from '../toolingFields.js';
 
 const testLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests']);

@@ -15,7 +15,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { FileOutputError } from '../../src/effect/fileOutput';
 import { apexLogId } from '../schemaHelpers';
-import { UserId } from '../../src/effect/schema/salesforceId';
+import { UserId } from '@salesforce/effect-schemas/ids';
 import { getLogBody, getLogRecords, getLogs, listLogs, streamLogs } from '../../src/effect/logs';
 import type { EffectApexLogGetOptions } from '../../src/effect/schema/logs';
 

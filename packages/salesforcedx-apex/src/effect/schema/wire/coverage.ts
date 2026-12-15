@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import {
   ApexClassOrTriggerIdSchema,
@@ -12,7 +13,6 @@ import {
   CoverageLinesSchema,
   CoveragePercentSchema
 } from '../coverage.js';
-import { ApexClassId } from '../salesforceId.js';
 
 const ApexClassOrTriggerSchema = Schema.Struct({
   Id: ApexClassOrTriggerIdSchema,

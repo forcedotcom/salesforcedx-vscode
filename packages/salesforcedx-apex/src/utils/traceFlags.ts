@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { Connection } from '@salesforce/core';
+import { DebugLevelId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
@@ -12,7 +13,6 @@ import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { queryRecords } from '../effect/records';
 import { ApexToolingMutationError } from '../effect/schema/errors';
-import { DebugLevelId, UserId } from '../effect/schema/salesforceId';
 import {
   createDebugLevel,
   createTraceFlag,

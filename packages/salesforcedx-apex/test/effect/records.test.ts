@@ -10,7 +10,7 @@ import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Schema from 'effect/Schema';
 import { createRecord, deleteRecord, queryRecords, updateRecord } from '../../src/effect/records.js';
-import { ApexTestSuiteId, SalesforceId } from '../../src/effect/schema/salesforceId.js';
+import { ApexTestSuiteId, SalesforceId } from '@salesforce/effect-schemas/ids';
 import { RecordSaveResultSchema } from '../../src/effect/schema/wire/records.js';
 
 const RecordSchema = Schema.Struct({ Name: Schema.String });

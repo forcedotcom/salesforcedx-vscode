@@ -8,12 +8,12 @@
 import type { CodeCoverageResult, PerClassCoverage } from './apiTypes';
 import type { ApexOperationError, ApexResponseDecodeError } from '../effect/schema/errors';
 import type { Connection } from '@salesforce/core';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { getAggregateCodeCoverage, getOrgWideCoverage, getPerClassCodeCoverage } from '../effect/codeCoverage';
 import { ApexClassOrTriggerIdSchema } from '../effect/schema/coverage';
-import { ApexClassId } from '../effect/schema/salesforceId';
 
 const runCoverage = async <A>(
   operation: Effect.Effect<A, ApexOperationError | ApexResponseDecodeError>

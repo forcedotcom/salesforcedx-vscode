@@ -7,6 +7,7 @@
 
 import type { TestResultRaw } from '../tests/apiTypes.js';
 import type { Connection } from '@salesforce/core';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
@@ -20,7 +21,6 @@ import { type AggregateCodeCoverageResult, type PerClassCoverage } from './cover
 import { type ApexClassOrTriggerIdSchema } from './schema/coverage.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import { QueryPageSchema } from './schema/queryPage.js';
-import { ApexClassId } from './schema/salesforceId.js';
 import {
   ApexCodeCoverageAggregateRecordSchema,
   ApexCodeCoverageRecordSchema,

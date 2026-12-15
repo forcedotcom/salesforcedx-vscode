@@ -7,6 +7,7 @@
 
 import { AuthInfo, Connection, Logger, LoggerLevel } from '@salesforce/core';
 import { AsyncTestRunSubmitResponse } from '@salesforce/effect-schemas/api/apexRest';
+import { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import { Duration } from '@salesforce/kit';
 import * as DateTime from 'effect/DateTime';
 import * as EffectDuration from 'effect/Duration';
@@ -26,7 +27,7 @@ import { causeMessage } from '../effect/errors';
 import { FileOutput } from '../effect/fileOutput';
 import { queryRecords } from '../effect/records';
 import { ApexOperationError } from '../effect/schema/errors';
-import { ApexClassIdsSchema, ApexTestSuiteIdsSchema, TestRunId } from '../effect/schema/salesforceId';
+import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../effect/schema/salesforceId';
 import { ApexTestQueueItemRecordSchema } from '../effect/schema/wire/asyncTests';
 import { calculatePercentage, transformTestResult } from '../effect/testResults';
 import { getTestRunProgress, isTestRunFinished } from '../effect/testRunProgress';
@@ -184,7 +185,7 @@ export class AsyncTests {
 
             // Query for test run summary first to check overall status
             const summary = await Effect.runPromise(
-              getTestRunProgress(this.connection, Schema.decodeUnknownSync(TestRunId)(testRunId))
+              getTestRunProgress(this.connection, Schema.decodeUnknownSync(AsyncApexJobId)(testRunId))
             );
             const isCompleted = isTestRunFinished(summary.status);
 
@@ -356,7 +357,7 @@ export class AsyncTests {
     testsComplete: boolean;
     testRunSummary: ApexTestRunResult;
   }> {
-    Schema.decodeUnknownSync(TestRunId)(testRunId);
+    Schema.decodeUnknownSync(AsyncApexJobId)(testRunId);
     const hasTestSetupTimeField = await this.supportsTestSetupFeature();
 
     const fields = [

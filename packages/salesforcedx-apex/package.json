@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@salesforce/core": "^9.4.1",
-    "@salesforce/effect-schemas": "^0.1.4",
+    "@salesforce/effect-schemas": "^0.2.0",
     "@salesforce/kit": "^4.0.0",
     "@salesforce/types": "^1.9.0",
     "@types/istanbul-lib-report": "^3.0.3",

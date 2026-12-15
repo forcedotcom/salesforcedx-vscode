@@ -6,14 +6,8 @@
  */
 
 import * as Schema from 'effect/Schema';
-import {
-  ApexClassId,
-  DebugLevelId,
-  SalesforceId,
-  TestRunId,
-  TraceFlagEntityId,
-  TraceFlagId
-} from '../../src/effect/schema/salesforceId';
+import { ApexClassId, DebugLevelId, SalesforceId, AsyncApexJobId, TraceFlagId } from '@salesforce/effect-schemas/ids';
+import { TraceFlagEntityId } from '../../src/effect/schema/salesforceId';
 
 describe('Salesforce ID schemas', () => {
   it('accepts 15- and 18-character alphanumeric Salesforce IDs', () => {
@@ -29,8 +23,8 @@ describe('Salesforce ID schemas', () => {
   });
 
   it('accepts only IDs with the test run prefix', () => {
-    expect(Schema.is(TestRunId)('707xx0000AGQ3jbQQD')).toBe(true);
-    expect(Schema.is(TestRunId)('01p2M00000O6tXZQAZ')).toBe(false);
+    expect(Schema.is(AsyncApexJobId)('707xx0000AGQ3jbQQD')).toBe(true);
+    expect(Schema.is(AsyncApexJobId)('01p2M00000O6tXZQAZ')).toBe(false);
   });
 
   it.each(['005000000000001', '01p000000000001', '01q000000000001'])(
@@ -49,7 +43,7 @@ describe('Salesforce ID schemas', () => {
   it('rejects lowercase 18-character suffixes', () => {
     expect(Schema.is(SalesforceId)('001xx0000000001aaa')).toBe(false);
     expect(Schema.is(ApexClassId)('01p2M00000O6tXZqaz')).toBe(false);
-    expect(Schema.is(TestRunId)('707xx0000AGQ3jbqqd')).toBe(false);
+    expect(Schema.is(AsyncApexJobId)('707xx0000AGQ3jbqqd')).toBe(false);
     expect(Schema.is(DebugLevelId)('7dl000000000001aaa')).toBe(false);
     expect(Schema.is(TraceFlagEntityId)('005000000000001aaa')).toBe(false);
   });

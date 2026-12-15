@@ -6,6 +6,7 @@
  */
 
 import type { Connection } from '@salesforce/core';
+import { OrgId, UserId } from '@salesforce/effect-schemas/ids';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
@@ -16,7 +17,6 @@ import { type ApexTestResultData, type SyncTestConfiguration, type TestResultRaw
 import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
-import { OrgId, UserId } from './schema/salesforceId.js';
 import { SyncTestConfigurationSchema } from './schema/testPayloads.js';
 import { calculatePercentage, computeTestCategory, transformTestResult } from './testResults.js';
 import { SyncTestResultSchema } from './testSchemas.js';

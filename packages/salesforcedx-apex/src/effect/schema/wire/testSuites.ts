@@ -5,9 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexClassId, ApexTestSuiteId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import { ApexClassId, ApexTestSuiteId } from '../salesforceId.js';
 import { TestSuiteSchema } from '../testSuites.js';
 
 export const TestSuiteIdQueryResponseSchema = Schema.Struct({ Id: ApexTestSuiteId });

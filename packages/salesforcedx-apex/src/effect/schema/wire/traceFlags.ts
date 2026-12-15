@@ -5,11 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { DebugLevelId, SalesforceId, TraceFlagId } from '@salesforce/effect-schemas/ids';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 import * as Struct from 'effect/Struct';
-import { DebugLevelId, SalesforceId, TraceFlagId } from '../salesforceId.js';
 import { optionalToolingField } from '../toolingFields.js';
 
 /** TraceFlag.LogType values — https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_traceflag.htm */

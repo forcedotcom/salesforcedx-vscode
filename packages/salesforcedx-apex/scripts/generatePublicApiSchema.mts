@@ -87,11 +87,7 @@ import {
   ExecuteAnonymousOutcomeSchema,
   type BuildSyncPayloadOptions
 } from '../out/src/effect/index.js';
-import {
-  ApexClassIdsSchema,
-  ApexTestQueueItemId,
-  ApexTestSuiteIdsSchema
-} from '../out/src/effect/schema/salesforceId.js';
+import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../out/src/effect/schema/salesforceId.js';
 import { ApexTestRunResultStatusSchema, TestCategorySchema, TestLevelSchema } from '../out/src/effect/testTypes.js';
 
 // JSON omits absent fields; V4's optional() JSON codec would instead admit null.
@@ -196,7 +192,7 @@ const ApexTestQueueItemStatusSchema = Schema.Literals([
 ]).annotate({ identifier: 'ApexTestQueueItemStatus' });
 
 const ApexTestQueueItemRecordSchema = Schema.Struct({
-  Id: ApexTestQueueItemId,
+  Id: WireId.ApexTestQueueItemId,
   Status: ApexTestQueueItemStatusSchema,
   ApexClassId: Schema.NullOr(ApexClassId),
   TestRunResultId: Schema.optional(SalesforceId)
@@ -425,7 +421,7 @@ const idPatterns: Record<string, Schema.Schema<string>> = {
   ApexTestResultId: WireId.ApexTestResultId,
   FlowTestResultId: WireId.FlowTestResultId,
   ApexTestSuiteId: WireId.ApexTestSuiteId,
-  OrganizationId: WireId.OrgId,
+  OrgId: WireId.OrgId,
   UserId: WireId.UserId,
   DebugLevelId: WireId.DebugLevelId,
   TraceFlagId: WireId.TraceFlagId

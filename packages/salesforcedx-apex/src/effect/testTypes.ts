@@ -6,9 +6,6 @@
  */
 
 import { ApexTestResult, ApexTestResultOutcome, FlowTestResultResult } from '@salesforce/effect-schemas/api/apexRest';
-import * as Schema from 'effect/Schema';
-import { CodeCoverageResultSchema, PerClassCoverageSchema } from './coverageSchemas.js';
-import { ApexDiagnosticSchema } from './diagnostics.js';
 import {
   ApexClassId,
   ApexLogId,
@@ -16,9 +13,12 @@ import {
   ApexTestResultId,
   FlowTestResultId,
   OrgId,
-  TestRunId,
+  AsyncApexJobId,
   UserId
-} from './schema/salesforceId.js';
+} from '@salesforce/effect-schemas/ids';
+import * as Schema from 'effect/Schema';
+import { CodeCoverageResultSchema, PerClassCoverageSchema } from './coverageSchemas.js';
+import { ApexDiagnosticSchema } from './diagnostics.js';
 import { optionalToolingField } from './schema/toolingFields.js';
 
 /** Specifies which Apex tests run. */
@@ -73,7 +73,7 @@ export const ApexTestResultDataSchema = Schema.Struct({
   /** The exception error message if a test failure occurs; otherwise, null. */
   message: Schema.NonEmptyString.pipe(Schema.NullOr, Schema.optional),
   /** AsyncApexJob for async Apex runs; absent for synchronous and Flow tests. */
-  asyncApexJobId: Schema.optional(TestRunId),
+  asyncApexJobId: Schema.optional(AsyncApexJobId),
   /** The name of the test method. */
   methodName: Schema.optional(Schema.String),
   /** The result of the test. */
@@ -113,7 +113,7 @@ export const ApexTestSetupDataSchema = Schema.Struct({
   id: Schema.optional(Schema.Union([ApexTestResultId, FlowTestResultId])),
   stackTrace: Schema.optional(Schema.NonEmptyString),
   message: Schema.optional(Schema.NonEmptyString),
-  asyncApexJobId: Schema.optional(TestRunId),
+  asyncApexJobId: Schema.optional(AsyncApexJobId),
   methodName: Schema.String,
   apexLogId: Schema.optional(ApexLogId),
   apexClass: Schema.Struct({
@@ -146,7 +146,7 @@ export const TestResultSummarySchema = Schema.Struct({
   hostname: Schema.String,
   username: Schema.optional(Schema.NonEmptyString),
   /** Absent for synchronous test results. */
-  testRunId: Schema.optional(TestRunId),
+  testRunId: Schema.optional(AsyncApexJobId),
   userId: Schema.optional(UserId),
   testRunCoverage: Schema.optional(Schema.String),
   orgWideCoverage: Schema.optional(Schema.String),
@@ -189,7 +189,7 @@ export const ApexTestResultQueryRecordSchema = Schema.Struct({
   Message: Schema.optional(ApexTestResult.fields.Message),
   RunTime: Schema.NullOr(Schema.Int).annotate({ description: 'Test method execution time in milliseconds.' }),
   TestTimestamp: Schema.optional(Schema.String),
-  AsyncApexJobId: optionalToolingField(TestRunId),
+  AsyncApexJobId: optionalToolingField(AsyncApexJobId),
   MethodName: optionalToolingField(Schema.String),
   Outcome: ApexTestResult.fields.Outcome,
   ApexLogId: Schema.NullOr(ApexLogId),

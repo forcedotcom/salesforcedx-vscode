@@ -6,11 +6,11 @@
  */
 
 import type { NamespaceInfo, TestItem } from '../tests/apiTypes.js';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
-import { ApexClassId } from './schema/salesforceId.js';
 import {
   AmbiguousApexSelectionSchema,
   AmbiguousFlowSelectionSchema,

@@ -6,6 +6,7 @@
  */
 
 import type { Mutable } from '../utils/mutable.js';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import {
   ApexClassOrTriggerIdSchema,
@@ -13,7 +14,6 @@ import {
   CoverageLinesSchema,
   CoverageNumberArraySchema
 } from './schema/coverage.js';
-import { ApexClassId } from './schema/salesforceId.js';
 
 // Keep the mutable arrays accepted by existing coverage consumers.
 

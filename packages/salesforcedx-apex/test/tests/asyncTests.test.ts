@@ -1920,7 +1920,7 @@ describe('Create Result Files', () => {
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
 
-  it('should still create test-run-id.txt if result format is specified with TestRunId result', async () => {
+  it('should still create test-run-id.txt if result format is specified with AsyncApexJobId result', async () => {
     const config: OutputDirConfig = {
       dirPath: 'path/to/directory',
       resultFormats: ['tap']
@@ -1931,7 +1931,7 @@ describe('Create Result Files', () => {
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
 
-  it('should still create test-run-id.txt if code coverage is specified with TestRunId result', async () => {
+  it('should still create test-run-id.txt if code coverage is specified with AsyncApexJobId result', async () => {
     const config = {
       dirPath: 'path/to/directory'
     };

@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexClassId, ApexTriggerId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
-import { ApexClassId, ApexTriggerId } from './salesforceId.js';
 
 export const ApexClassOrTriggerIdSchema = Schema.Union([ApexClassId, ApexTriggerId]);
 

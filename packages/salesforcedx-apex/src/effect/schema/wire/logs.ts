@@ -5,9 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexLogId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import { QueryPageSchema } from '../queryPage.js';
-import { ApexLogId, UserId } from '../salesforceId.js';
 import { optionalToolingField } from '../toolingFields.js';
 
 const LogUserSchema = Schema.Struct({

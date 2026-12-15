@@ -5,11 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexClassId, ApexLogId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import { ApexClassId, ApexLogId } from './schema/salesforceId.js';
 
 const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Number).pipe(
   Schema.decodeTo(Schema.Number, {

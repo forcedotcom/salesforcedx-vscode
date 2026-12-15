@@ -15,7 +15,7 @@ import * as Fiber from 'effect/Fiber';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { AsyncTestOptionsSchema, runTestAsynchronous } from '../../src/effect';
-import { TestRunId } from '../../src/effect/schema/salesforceId';
+import { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import { queueSchema } from '../../src/effect/schema/wire/asyncTests';
 
 const testRunId = '707000000000001AAA';
@@ -46,7 +46,7 @@ const drainRun = (connection: Connection, polling: { interval?: Duration.Input }
 
 describe('Effect asynchronous tests', () => {
   it('rejects lowercase suffixes in user-supplied run IDs', () => {
-    expect(() => Schema.decodeUnknownSync(TestRunId)('707000000000001aaa')).toThrow();
+    expect(() => Schema.decodeUnknownSync(AsyncApexJobId)('707000000000001aaa')).toThrow();
   });
 
   it('validates queued IDs as ApexTestQueueItem IDs', () => {
