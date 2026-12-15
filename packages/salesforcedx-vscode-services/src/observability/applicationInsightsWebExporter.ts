@@ -18,8 +18,10 @@ import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-b
 import { TelemetryReporter } from '@vscode/extension-telemetry';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import * as Match from 'effect/Match';
-import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { workspace } from 'vscode';
 import { unknownToErrorCause } from '../core/shared';
@@ -113,40 +115,25 @@ const exportSpan = Effect.fn('exportSpan')(function* (span: ReadableSpan, getRep
     duration: telemetrySpanDuration(span)
   };
 
-  const send =
-    process.env.ESBUILD_WEB_LOCAL === '1'
-      ? sendToLocalAppInsightsFile(span.name, success, props, measurements)
-      : Effect.try({
-          try: () =>
-            success
-              ? getReporter().sendDangerousTelemetryEvent(span.name, props, measurements)
-              : getReporter().sendDangerousTelemetryErrorEvent(span.name, props, measurements),
-          catch: error => new AppInsightsWebFileExportError(unknownToErrorCause(error))
-        });
-  yield* send.pipe(
-    Effect.catchTag('AppInsightsWebFileExportError', error =>
-      Console.error('❌ Failed to send dangerous telemetry:', JSON.stringify(error.cause))
-    )
-  );
+  yield* process.env.ESBUILD_WEB_LOCAL === '1'
+    ? sendToLocalAppInsightsFile(span.name, success, props, measurements)
+    : Effect.try(() =>
+        success
+          ? getReporter().sendDangerousTelemetryEvent(span.name, props, measurements)
+          : getReporter().sendDangerousTelemetryErrorEvent(span.name, props, measurements)
+      ).pipe(
+        Effect.catchTag('UnknownError', error =>
+          Console.error(
+            '❌ Failed to send dangerous telemetry:',
+            JSON.stringify(unknownToErrorCause(error.cause).cause)
+          )
+        )
+      );
 });
 
 // Local-dev sink: POST the App Insights payload to the span file server instead of Azure (ESBUILD_WEB_LOCAL).
 // Shares the Node divert /v2.1/track endpoint; the server sorts web events from Breeze envelopes by shape.
 const APP_INSIGHTS_WEB_FILE_SERVER_URL = 'http://localhost:3003/v2.1/track';
-
-class AppInsightsWebFileExportError extends Schema.TaggedError<AppInsightsWebFileExportError>()(
-  'AppInsightsWebFileExportError',
-  { message: Schema.String, cause: Schema.Unknown }
-) {}
-
-// Use the browser fetch implementation with an absolute URL; Effect HttpClient fails from blob workers.
-const postLocalAppInsightsFile = (payload: typeof AppInsightsWebFilePayload.Type) =>
-  // @effect-diagnostics-next-line effect/globalFetch:off
-  globalThis.fetch(APP_INSIGHTS_WEB_FILE_SERVER_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
 
 const sendToLocalAppInsightsFile = (
   name: string,
@@ -154,11 +141,17 @@ const sendToLocalAppInsightsFile = (
   properties: Record<string, string | undefined>,
   measurements: Record<string, number>
 ) =>
-  Effect.tryPromise({
-    try: () =>
-      postLocalAppInsightsFile({ name, eventType: success ? 'event' : 'errorEvent', properties, measurements }),
-    catch: error => new AppInsightsWebFileExportError(unknownToErrorCause(error))
-  }).pipe(
+  HttpClientRequest.post(APP_INSIGHTS_WEB_FILE_SERVER_URL).pipe(
+    HttpClientRequest.bodyJson({
+      name,
+      eventType: success ? 'event' : 'errorEvent',
+      properties,
+      measurements
+    } satisfies typeof AppInsightsWebFilePayload.Type),
+    Effect.flatMap(HttpClient.execute),
     Effect.ignore, // server optional in local dev
-    Effect.withTracerEnabled(false)
+    Effect.withTracerEnabled(false),
+    // Each local send owns its HTTP layer; the production reporter never acquires it.
+    // @effect-diagnostics-next-line effect/strictEffectProvide:off
+    Effect.provide(FetchHttpClient.layer)
   );
