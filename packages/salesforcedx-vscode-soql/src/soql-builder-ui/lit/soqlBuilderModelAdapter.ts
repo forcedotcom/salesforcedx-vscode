@@ -26,6 +26,7 @@ import {
   HeaderCommentsImpl,
   IncludesConditionImpl,
   InListConditionImpl,
+  InSubqueryConditionImpl,
   LimitImpl,
   LiteralImpl,
   ModelSerializer,
@@ -158,6 +159,13 @@ const fieldsFromSelect = (select: Query['select']): readonly string[] | undefine
           : []
       )
     : undefined;
+
+const containsInSubquery = (condition: Condition | undefined): boolean => {
+  if (!condition) return false;
+  if (condition instanceof InSubqueryConditionImpl) return true;
+  if (condition instanceof AndOrConditionImpl) return containsInSubquery(condition.leftCondition) || containsInSubquery(condition.rightCondition);
+  return (condition instanceof NestedConditionImpl || condition instanceof NotConditionImpl) && containsInSubquery(condition.condition);
+};
 
 const structuredQueryFromModel = (
   query: Query,
@@ -344,6 +352,14 @@ export const parseSoqlBuilderQuery = (statement: string, focusedAddress?: ScopeA
           {
             reason: { message: 'Function expression', reasonCode: 'unmodeled:function-reference' },
             unmodeledSyntax: 'COUNT()'
+          }
+        ]
+       : []),
+    ...(containsInSubquery(model.where?.condition)
+      ? [
+          {
+            reason: { message: 'Semi-join subquery', reasonCode: 'unmodeled:in-semi-join' },
+            unmodeledSyntax: 'IN (SELECT ...)'
           }
         ]
       : [])

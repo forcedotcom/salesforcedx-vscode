@@ -94,7 +94,9 @@ const nextUnloadedNestedSObject = (
   metadata: SoqlBuilderState['metadata']
 ): string | undefined =>
   nestedQueries(query)
-    .flatMap(nested => (nested.from ? [resolveRelationshipSObject(metadata, nested.from)] : []))
+    .flatMap(nested =>
+      nested.from ? [resolveRelationshipSObject(metadata, nested.from, nested.parentFrom)] : []
+    )
     .find(sObject => metadata.byObjectName?.[sObjectKey(sObject)] === undefined);
 
 const isNestedQuerySObject = (
@@ -103,7 +105,9 @@ const isNestedQuerySObject = (
   sObject: string
 ): boolean =>
   nestedQueries(query).some(
-    nested => nested.from !== undefined && isSameSObject(resolveRelationshipSObject(metadata, nested.from), sObject)
+    nested =>
+      nested.from !== undefined &&
+      isSameSObject(resolveRelationshipSObject(metadata, nested.from, nested.parentFrom), sObject)
   );
 
 const clearedMetadata = (objects: SoqlBuilderState['metadata']['objects']): SoqlBuilderState['metadata'] => ({
