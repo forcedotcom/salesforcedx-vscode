@@ -130,7 +130,7 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
 
   // Only a terminal event supplies the authoritative result.
   if (isUndefined(result)) {
-    return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const };
+    return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const, resultsRevealed: false };
   }
 
   // This stream already populated Test Explorer; its result-file watcher must not create another run.
@@ -173,7 +173,7 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
     )
   );
 
-  yield* ApexTestExecutionService.use(service =>
+  const resultsRevealed = yield* ApexTestExecutionService.use(service =>
     service.publishCompletedResult(result, reportUri ? { uri: reportUri, format: outputFormat } : undefined)
   );
   const summary = result.summary;
@@ -185,5 +185,5 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
     testsFailed: Number(summary?.failing ?? 0)
   });
 
-  return { result, reportUri, outputFormat };
+  return { result, reportUri, outputFormat, resultsRevealed };
 });

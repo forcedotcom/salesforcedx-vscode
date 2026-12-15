@@ -51,7 +51,7 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
     getTempFolder()
   );
 
-  const { result, reportUri, outputFormat } = yield* promptService.withCancellableProgressReporting(
+  const { result, reportUri, outputFormat, resultsRevealed } = yield* promptService.withCancellableProgressReporting(
     executionName,
     progressLocation
   )(progress =>
@@ -68,11 +68,12 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
     )
   );
 
-  yield* channelService.showChannel;
   if (isNotUndefined(result)) {
     yield* handleDiagnostics(result);
+  } else {
+    yield* channelService.showChannel;
   }
-  yield* showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat);
+  yield* showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat, resultsRevealed);
 });
 
 const handleDiagnostics = Effect.fn('apexTestRunCodeAction.handleDiagnostics')(function* (result: TestResult) {

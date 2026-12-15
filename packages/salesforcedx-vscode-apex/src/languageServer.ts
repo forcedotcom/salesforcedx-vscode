@@ -27,7 +27,7 @@ import {
 import { URI } from 'vscode-uri';
 import { ApexErrorHandler } from './apexErrorHandler';
 import { ApexLanguageClient } from './apexLanguageClient';
-import { APEX_SETTINGS_SECTION, UBER_JAR_NAME } from './constants';
+import { APEX_SETTINGS_SECTION, APEX_TEST_COVERAGE_SETTING, UBER_JAR_NAME } from './constants';
 import { dropLsAnonymousApexExecuteLenses } from './dropLsAnonymousApexExecuteLenses';
 import { soqlMiddleware } from './embeddedSoql/soqlCompletion';
 import { languageClientSetupError } from './languageClientSetupErrors';
@@ -286,6 +286,21 @@ const provideCodeLenses = async (
   const rewritten = isNotNullish(lenses)
     ? await Effect.forEach(lenses, rewriteNamespaceLens(nsFromOrg)(nsFromProject)).pipe(getRuntime().runPromise)
     : undefined;
+  if (vscode.workspace.getConfiguration().get(APEX_TEST_COVERAGE_SETTING, false)) {
+    rewritten?.forEach(lens => {
+      const command = lens.command;
+      switch (command?.command) {
+        case 'sf.apex.test.method.run':
+        case 'sf.apex.test.method.run.delegate':
+          command.title = nls.localize('apex_code_lens_run_with_coverage');
+          break;
+        case 'sf.apex.test.class.run':
+        case 'sf.apex.test.class.run.delegate':
+          command.title = nls.localize('apex_code_lens_run_all_with_coverage');
+          break;
+      }
+    });
+  }
   return rewritten === undefined ? undefined : dropLsAnonymousApexExecuteLenses(rewritten);
 };
 

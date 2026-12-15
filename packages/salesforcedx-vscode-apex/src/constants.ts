@@ -17,4 +17,5 @@ export const API = {
 };
 export const UBER_JAR_NAME = 'apex-jorje-lsp.jar';
 export const APEX_SETTINGS_SECTION = 'salesforcedx-vscode-apex';
+export const APEX_TEST_COVERAGE_SETTING = 'salesforcedx-vscode-apex-testing.retrieve-test-code-coverage';
 export const AUTO_TERMINATE_KEY = 'autoTerminateOrphanedProcesses';

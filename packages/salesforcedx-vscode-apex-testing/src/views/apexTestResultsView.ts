@@ -27,6 +27,7 @@ import { openTestReport } from '../utils/testReportGenerator';
 import { ApexTestExecutionService } from './apexTestExecutionService';
 import { buildResultRows, coverageKey, type ResultSource } from './apexTestResultsModel';
 import { openApexTestResultSource } from './apexTestResultSource';
+import { trackApexTestResultsVisibility } from './apexTestResultsVisibility';
 import { type ApexTestRun, readRecentTestRuns, testRunKey, testRunTimestamp } from './apexTestRunHistory';
 
 const coverageThresholdKey = 'testCoverageThresholdPercent';
@@ -160,7 +161,8 @@ const buildTable = (run: ApexTestRun | undefined, coverageThreshold: number, per
   return { sources, copyText, coverageGaps, rows };
 };
 
-const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode.WebviewView) => {
+const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
+  const { webview, onDidDispose } = view;
   const resources = Utils.joinPath(extensionUri, 'resources', 'testResults');
   const scripts = Utils.joinPath(extensionUri, 'dist', 'webviews');
   webview.options = { enableScripts: true, localResourceRoots: [resources, scripts] };
@@ -434,7 +436,9 @@ const resolveResultsView = (extensionUri: URI, { webview, onDidDispose }: vscode
     }),
     { signal }
   );
+  const stopTrackingVisibility = trackApexTestResultsVisibility(view);
   const dispose = onDidDispose(() => {
+    stopTrackingVisibility();
     scope.abort();
     onDocumentEdit.dispose();
     failureDecoration.dispose();

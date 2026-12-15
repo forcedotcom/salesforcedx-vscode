@@ -7,14 +7,13 @@
 
 import { expect, type Page } from '@playwright/test';
 import {
-  acceptNotification,
-  clearAllNotifications,
   clearOutputChannel,
   createAndDeployApexTestClass,
   deployCurrentSourceToOrg,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
+  hasContent,
   isDesktop,
   NOTIFICATION_LIST_ITEM,
   openFileByName,
@@ -28,9 +27,9 @@ import {
   setupNonTrackingOrgAndAuth,
   validateNoCriticalErrors,
   verifyNoTestRunInProgress,
-  waitForNotification,
   waitForOutputChannelText,
-  waitForRunApexTestsProgressNotificationGone
+  waitForRunApexTestsProgressNotificationGone,
+  webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 
 import packageNls from '../../../package.nls.json';
@@ -74,10 +73,7 @@ const ACCOUNT_SERVICE_TEST_CONTENT = [
   '}'
 ].join('\n');
 
-// Notification pattern for the consolidated success notification: "[name] successfully ran"
-const SUCCESS_NOTIFICATION_PATTERN = /successfully ran/;
-// Notification pattern for a run that completed with failing tests: "[name] completed with N failing test(s). ..."
-const FAILURE_NOTIFICATION_PATTERN = /completed with 1 failing test\(s\)/;
+const COMPLETION_NOTIFICATION_PATTERN = /successfully ran|completed with \d+ failing test\(s\)/;
 
 const runAccountServiceTestViaPalette = async (page: Page, testClassName: string): Promise<void> => {
   await executeCommandWithCommandPalette(page, packageNls.apex_test_run_text);
@@ -93,9 +89,7 @@ test.beforeEach(async ({ page }) => {
   }
 });
 
-// Drives the Apex test runner via Command Palette and asserts the failing run shows the failure
-// notification, then the passing run shows the success notification with an "Open Report" action button
-// on both desktop and web.
+// Both runs surface their outcome and report in Apex Test Results.
 test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, testInfo) => {
   test.setTimeout(TEST_SETUP_TIMEOUT + TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
@@ -140,11 +134,12 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
 
     await test.step('verify failing test output', async () => {
       await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      const failureNotification = await waitForNotification(page, FAILURE_NOTIFICATION_PATTERN, { timeout: 60_000 });
-      await failureNotification.waitFor({ state: 'visible', timeout: 5000 });
-      await expect(page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: SUCCESS_NOTIFICATION_PATTERN })).toHaveCount(
-        0
-      );
+      const results = await webviewActiveFrame(page, hasContent('apex-test-results'));
+      const row = results.getByRole('row').filter({ hasText: `${testClassName}.should_create_account` });
+      await expect(row.getByText('Failed', { exact: true })).toBeVisible();
+      await expect(
+        page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: COMPLETION_NOTIFICATION_PATTERN })
+      ).toHaveCount(0);
 
       await ensureOutputPanelOpen(page);
       await selectOutputChannel(page, 'Apex Testing');
@@ -155,8 +150,6 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
       await clearOutputChannel(page);
       await verifyNoTestRunInProgress(page);
-      // Clear the failure toast so the passing run's toast is verified against a clean notification list.
-      await clearAllNotifications(page);
     });
 
     await test.step('clear Salesforce Metadata channel before redeploy', async () => {
@@ -195,14 +188,15 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       await runAccountServiceTestViaPalette(page, testClassName);
     });
 
-    await test.step('verify passing run success notification and Open Report flow', async () => {
+    await test.step('open the passing run report from Apex Test Results', async () => {
       await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-
-      // Click Open Report on the success notification toast BEFORE doing any palette/maximize ops.
-      // Palette opens/closes and a maximized output panel can hide or collapse the toast,
-      // after which the locator never matches. acceptNotification waits for the notification
-      // internally — no separate waitForNotification call needed.
-      await acceptNotification(page, SUCCESS_NOTIFICATION_PATTERN, 'Open Report', { timeout: 60_000 });
+      const results = await webviewActiveFrame(page, hasContent('apex-test-results'));
+      const row = results.getByRole('row').filter({ hasText: `${testClassName}.should_create_account` });
+      await expect(row.getByText('Passed', { exact: true })).toBeVisible();
+      await expect(
+        page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: COMPLETION_NOTIFICATION_PATTERN })
+      ).toHaveCount(0);
+      await results.getByRole('button', { name: 'View Report' }).click();
       // Confirm a markdown preview tab opened for the test-result-*.md report.
       await expect(page.getByRole('tab', { name: /test-result-[a-zA-Z0-9]+\.md/ }).first()).toBeVisible({
         timeout: 10_000

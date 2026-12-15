@@ -121,7 +121,6 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   const isWebConsole = vscode.env.appName === 'Web Console';
   const revealResultsView = Effect.fn('ApexTestExecutionService.revealResultsView')(
     function* (result: TestResult) {
-      if (!isWebConsole) return;
       const testing = vscode.workspace.getConfiguration('testing');
       const autoOpen =
         testing.get<string>('automaticallyOpenTestResults') ?? testing.get('openTesting', 'openOnTestStart');
@@ -129,9 +128,11 @@ const makeApexTestExecutionService = Effect.gen(function* () {
         yield* Effect.tryPromise(() =>
           vscode.commands.executeCommand(`${APEX_TEST_RESULTS_VIEW_ID}.focus`, { preserveFocus: true })
         );
+        return true;
       }
+      return false;
     },
-    Effect.catch(error => Effect.logWarning('Could not open the Apex Test Results panel', error))
+    Effect.catch(error => Effect.logWarning('Could not open the Apex Test Results panel', error).pipe(Effect.as(false)))
   );
 
   const publishResult = (result: TestResult, report?: ApexTestReport) =>
@@ -386,7 +387,10 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       )
     );
 
-    yield* publishCompletedResult(result, reportUri ? { uri: reportUri, format: outputFormat } : undefined);
+    const resultsRevealed = yield* publishCompletedResult(
+      result,
+      reportUri ? { uri: reportUri, format: outputFormat } : undefined
+    );
     const totalCount = result.summary.testsRan ?? 0;
     const command: ProgressAndSuccessCommandKey = messages.apex_test_run_text;
     const executionName = hasSuite
@@ -399,7 +403,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     const channelService = yield* api.v2.services.ChannelService;
     yield* channelService.appendToChannel(`Ended ${executionName}`);
     if (totalCount > 0) {
-      yield* showRunOutcomeNotification(command, executionName, result, reportUri, outputFormat);
+      yield* showRunOutcomeNotification(command, executionName, result, reportUri, outputFormat, resultsRevealed);
     }
   });
 

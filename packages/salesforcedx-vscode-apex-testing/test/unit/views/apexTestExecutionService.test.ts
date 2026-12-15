@@ -307,6 +307,33 @@ describe('ApexTestExecutionService', () => {
     readFile.mockImplementation(() => Effect.succeed(JSON.stringify(makeTestResult())));
   });
 
+  it.each([
+    ['openOnTestStart', 0, true],
+    ['openOnTestFailure', 0, false],
+    ['openOnTestFailure', 1, true],
+    ['openExplorerOnTestStart', 1, false],
+    ['neverOpen', 1, false]
+  ])('honors desktop auto-open setting %s with %i failures', async (autoOpen, failing, shouldReveal) => {
+    const configuration = vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+      ...vscode.workspace.getConfiguration(),
+      get: vi.fn().mockReturnValue(autoOpen)
+    });
+    try {
+      const revealed = await runEff(
+        ApexTestExecutionService.use(service => service.publishCompletedResult(makeTestResult({ failing })))
+      );
+      expect(revealed).toBe(shouldReveal);
+      expect(vscode.commands.executeCommand).toHaveBeenCalledTimes(shouldReveal ? 1 : 0);
+      if (shouldReveal) {
+        expect(vscode.commands.executeCommand).toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
+          preserveFocus: true
+        });
+      }
+    } finally {
+      configuration.mockRestore();
+    }
+  });
+
   describe('executeTests', () => {
     it('keeps provisional failures running, then publishes one authoritative failure and source location', async () => {
       const method = fakeItem('method:MyClass.testA', 'testA');
