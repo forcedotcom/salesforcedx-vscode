@@ -492,6 +492,7 @@
       ],
       "files": [
         "scripts/test-effect-v3-bridge.mjs",
+        "packages/salesforcedx-vscode-services/test/unit/support/fixtureHome.mts",
         "scripts/packedServicesFixtures.mjs",
         "test/fixtures/effect-v4/bridgeHost/*.{ts,mjs,json}",
         "scripts/bundling/*.{js,mjs}",
@@ -538,6 +539,7 @@
       ],
       "files": [
         "scripts/test-foundational-services.mjs",
+        "packages/salesforcedx-vscode-services/test/unit/support/fixtureHome.mts",
         "scripts/packedServicesFixtures.mjs",
         "scripts/effect-diagnostics.mjs",
         "scripts/bundling/*.{js,mjs}",
