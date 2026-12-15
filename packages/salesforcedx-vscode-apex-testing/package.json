@@ -15,7 +15,7 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.21.5",
+  "version": "68.21.6",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
@@ -547,7 +547,6 @@
   ],
   "main": "./dist/index.mjs",
   "browser": "./dist/web/index.js",
-  "types": "./out/src/index.d.ts",
   "contributes": {
     "viewsContainers": {
       "activitybar": []

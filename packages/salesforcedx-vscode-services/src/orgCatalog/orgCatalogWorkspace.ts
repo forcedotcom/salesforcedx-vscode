@@ -20,6 +20,7 @@ import {
 import * as Arr from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -113,7 +114,7 @@ const makeOrgCatalogWorkspace = Effect.gen(function* () {
           const sourcePath = component.content ?? component.xml;
           if (!sourcePath) return workspaceUris;
           const candidate = toUri(sourcePath);
-          const existing = Option.getOrUndefined(HashMap.get(workspaceUris, component.fullName));
+          const existing = pipe(workspaceUris, HashMap.get(component.fullName), Option.getOrUndefined);
           if (!existing || candidate.path.length < existing.path.length) {
             return HashMap.set(workspaceUris, component.fullName, candidate);
           }
@@ -143,9 +144,9 @@ const makeOrgCatalogWorkspace = Effect.gen(function* () {
       { concurrency: 10 }
     ).pipe(Effect.map(HashMap.fromIterable));
     const resolutions = references.map(reference => {
-      const inventory = Option.getOrUndefined(HashMap.get(inventories, reference.xmlName));
+      const inventory = pipe(inventories, HashMap.get(reference.xmlName), Option.getOrUndefined);
       const workspaceUri = inventory
-        ? Option.getOrUndefined(HashMap.get(inventory.components, reference.fullName))
+        ? pipe(inventory.components, HashMap.get(reference.fullName), Option.getOrUndefined)
         : undefined;
       return { reference, workspaceUri, workspacePresenceAvailable: inventory?.workspacePresenceAvailable ?? false };
     });
@@ -197,9 +198,9 @@ const makeOrgCatalogWorkspace = Effect.gen(function* () {
       Effect.provideService(MetadataRegistryService, registry)
     );
     const resolutions = componentReferences.map((reference, index) => {
-      const typeWorkspaceInventory = Option.getOrUndefined(HashMap.get(workspaceByType, reference.xmlName));
+      const typeWorkspaceInventory = pipe(workspaceByType, HashMap.get(reference.xmlName), Option.getOrUndefined);
       const workspaceUri = typeWorkspaceInventory
-        ? Option.getOrUndefined(HashMap.get(typeWorkspaceInventory.components, reference.fullName))
+        ? pipe(typeWorkspaceInventory.components, HashMap.get(reference.fullName), Option.getOrUndefined)
         : undefined;
       const orgUri = orgUris[index];
       return {

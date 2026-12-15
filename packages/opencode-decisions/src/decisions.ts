@@ -47,6 +47,8 @@ export const decisions = (
       })
     );
   }).pipe(
+    // Promise entry point owns this client layer and its scope.
+    // @effect-diagnostics-next-line strictEffectProvide:off
     Effect.provide(FetchHttpClient.layer),
     Effect.provideService(FetchHttpClient.Fetch, options.fetch ?? globalThis.fetch),
     Effect.scoped,
