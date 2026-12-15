@@ -293,33 +293,41 @@ export const SourceTrackingServiceLayer = Layer.effectContext(
     const getConflicts = Effect.fn('SourceTrackingService.getConflicts')((expectedOrgId?: OrgId) =>
       withTracking({ local: true, remote: true }, readConflicts, expectedOrgId)
     );
-    const checkConflicts = Effect.fn('SourceTrackingService.checkConflicts')((expectedOrgId?: OrgId) =>
-      withTracking(
-        { local: true, remote: true },
-        tracking =>
-          readConflicts(tracking).pipe(
-            Effect.flatMap(conflicts => {
-              if (conflicts.length === 0) return Effect.void;
-              const details = conflicts
-                .slice(0, 30)
-                .map(row => `${row.type}:${row.name} (${(row.filenames ?? []).join(', ')})`);
-              return channel
-                .appendToChannel(
-                  [
-                    'Conflicts detected',
-                    ...details.map(detail => `  ${detail}`),
-                    ...(conflicts.length > 30 ? [`  ... and ${conflicts.length - 30} more (only first 30 shown)`] : [])
-                  ].join('\n')
-                )
-                .pipe(
-                  Effect.andThen(channel.getChannel),
-                  Effect.tap(output => Effect.sync(() => output.show())),
-                  Effect.andThen(Effect.fail(new SourceTrackingConflictError({ conflicts: details })))
-                );
-            })
-          ),
-        expectedOrgId
-      )
+    const checkConflicts = Effect.fn('SourceTrackingService.checkConflicts')(
+      (expectedOrgId?: OrgId, components?: ComponentSet) =>
+        withTracking(
+          { local: true, remote: true },
+          tracking =>
+            readConflicts(tracking).pipe(
+              Effect.map(conflicts =>
+                components
+                  ? conflicts.filter(({ type, name }) => !type || !name || components.has({ type, fullName: name }))
+                  : conflicts
+              ),
+              Effect.flatMap(conflicts => {
+                if (conflicts.length === 0) return Effect.void;
+                const details = conflicts
+                  .slice(0, 30)
+                  .map(row => `${row.type}:${row.name} (${(row.filenames ?? []).join(', ')})`);
+                return channel
+                  .appendToChannel(
+                    [
+                      'Conflicts detected',
+                      ...details.map(detail => `  ${detail}`),
+                      ...(conflicts.length > 30
+                        ? [`  ... and ${conflicts.length - 30} more (only first 30 shown)`]
+                        : [])
+                    ].join('\n')
+                  )
+                  .pipe(
+                    Effect.andThen(channel.getChannel),
+                    Effect.tap(output => Effect.sync(() => output.show())),
+                    Effect.andThen(Effect.fail(new SourceTrackingConflictError({ conflicts: details })))
+                  );
+              })
+            ),
+          expectedOrgId
+        )
     );
     const maybeUpdateTrackingFromRetrieve = Effect.fn('SourceTrackingService.maybeUpdateTrackingFromRetrieve')(
       function* (result: RetrieveResult, expectedOrgId?: OrgId) {

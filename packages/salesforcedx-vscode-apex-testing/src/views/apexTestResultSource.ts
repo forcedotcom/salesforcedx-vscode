@@ -96,6 +96,9 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
     (yield* api.v2.services.MetadataRetrieveService.use(service =>
       service.retrieve([workspaceReference], { expectedOrgId: orgId, progressLocation: ProgressLocation.Notification })
     ).pipe(
+      Effect.catchTag('SourceTrackingConflictError', () =>
+        Effect.fail(new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_conflict') }))
+      ),
       Effect.andThen(assertActiveOrg),
       Effect.andThen(catalog.resolveComponents([workspaceReference])),
       Effect.map(([retrieved]) => retrieved?.workspaceUri)

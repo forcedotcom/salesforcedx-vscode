@@ -57,6 +57,7 @@ export const messages = {
   apex_test_results_skip: 'Skipped',
   apex_test_results_open_failed: 'Could not open Apex source. %s',
   apex_test_results_org_changed: 'Switch back to the org that ran the test to open its source.',
+  apex_test_results_source_conflict: 'Resolve the source conflict shown in Salesforce Services output and try again.',
   apex_test_results_source_missing: 'The source is unavailable in the workspace or org.',
   apex_test_results_workspace_unavailable: 'Could not check the workspace for existing Apex source.',
   apex_test_run_all_local_test_label: 'All Local Tests',

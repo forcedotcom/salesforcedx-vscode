@@ -48,6 +48,8 @@ export const messages: Partial<Record<MessageKey, string>> = {
   apex_test_results_skip: 'スキップ',
   apex_test_results_open_failed: 'Apex ソースを開けませんでした。%s',
   apex_test_results_org_changed: 'ソースを開くには、テストを実行した組織に切り替えてください。',
+  apex_test_results_source_conflict:
+    'Salesforce Services の出力に表示されているソースの競合を解決してから、もう一度お試しください。',
   apex_test_results_source_missing: 'ワークスペースまたは組織にソースが見つかりません。',
   apex_test_results_workspace_unavailable: 'ワークスペースの既存の Apex ソースを確認できませんでした。',
   retrieving_tests_message: 'テストを取得しています…',
