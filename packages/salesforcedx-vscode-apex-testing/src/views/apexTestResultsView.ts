@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
+import { annotateRootSpan, ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as Match from 'effect/Match';
@@ -43,6 +43,14 @@ const visibleCoverageCount = 3;
 const thresholdNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
 
 const decodeMessage = Schema.decodeUnknownOption(ResultsActionSchema);
+
+const sourceAction = Match.type<ResultSource>().pipe(
+  Match.discriminatorsExhaustive('kind')({
+    test: () => 'openTestSource',
+    failure: () => 'openFailureSource',
+    coverage: source => (source.position ? 'openUncoveredLine' : 'openCoveredSource')
+  })
+);
 
 const webviewHtml = (webview: vscode.Webview, resources: URI, scripts: URI) => {
   const css = webview.asWebviewUri(Utils.joinPath(resources, 'results.css')).toString();
@@ -169,6 +177,9 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
   const runtime = getApexTestingRuntime();
   const lifetime = new AbortController();
   const { signal } = lifetime;
+  const panelHost =
+    vscode.env.appName === 'Web Console' ? 'webConsole' : vscode.env.uiKind === vscode.UIKind.Web ? 'web' : 'desktop';
+  const recordAction = (panelAction: string) => annotateRootSpan({ panelAction, panelHost });
   const failureDecoration = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
     rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
@@ -276,7 +287,10 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
 
   const selectRun = Effect.fn('ApexTestResults.selectRun')(function* (orgId: string, runKey: string) {
     const run = history.runs.find(entry => testRunKey(entry) === runKey);
-    if (orgId === history.orgId && (!runKey || run)) history.selected = run;
+    if (orgId === history.orgId && (!runKey || run)) {
+      history.selected = run;
+      yield* recordAction(run ? 'selectHistoricalRun' : 'selectLatestRun');
+    }
     yield* postResults(false);
   });
 
@@ -285,6 +299,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
   const viewReport = Effect.fn('ApexTestResults.viewReport')(function* (renderId: number) {
     const report = reportForRender(renderId);
     if (!report) return;
+    yield* recordAction('viewReport');
     yield* openTestReport(report.uri, report.format).pipe(
       Effect.catch(error =>
         Effect.sync(() => {
@@ -300,6 +315,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     const report = reportForRender(renderId);
     if (!report) return;
     const request = ++display.reportCopyId;
+    yield* recordAction('copyReport');
     const copied = yield* Effect.gen(function* () {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
       const text = yield* api.v2.services.FsService.use(fs => fs.readFile(report.uri));
@@ -316,14 +332,20 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
 
   const openThresholdSetting = Effect.fn('ApexTestResults.openThresholdSetting')(function* (setting: ThresholdSetting) {
     const key = setting === 'runtime' ? TEST_PERFORMANCE_THRESHOLD_KEY : coverageThresholdKey;
+    yield* recordAction(setting === 'runtime' ? 'openRuntimeThreshold' : 'openCoverageThreshold');
     yield* Effect.tryPromise(() =>
       vscode.commands.executeCommand('workbench.action.openSettings', `@id:${APEX_TESTING_SECTION}.${key}`)
     ).pipe(Effect.catch(error => Effect.logWarning('Unable to open Apex Testing settings', error)));
   });
 
+  const showCoverageGaps = Effect.fn('ApexTestResults.showCoverageGaps')(function* (renderId: number, action: number) {
+    if (renderId === display.id && display.copyText.has(action)) yield* recordAction('showCoverageGaps');
+  });
+
   const copyUncovered = Effect.fn('ApexTestResults.copyUncovered')(function* (renderId: number, action: number) {
     const content = display.copyText.get(action);
     if (renderId !== display.id || content === undefined) return;
+    yield* recordAction('copyUncovered');
     yield* Effect.tryPromise(() => vscode.env.clipboard.writeText(content)).pipe(
       Effect.tap(() =>
         Effect.sync(() => vscode.window.setStatusBarMessage(nls.localize('apex_test_results_uncovered_copied'), 2000))
@@ -351,6 +373,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       }),
       () =>
         Effect.gen(function* () {
+          yield* recordAction(sourceAction(source));
           clearFailure();
           const editor = yield* openApexTestResultSource(source, orgId);
           if (source.kind !== 'failure' || renderId !== display.id) return;
@@ -390,6 +413,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       viewReport: ({ renderId }) => viewReport(renderId),
       copyReport: ({ renderId }) => copyReport(renderId),
       openThresholdSetting: ({ setting }) => openThresholdSetting(setting),
+      showCoverageGaps: ({ renderId, action }) => showCoverageGaps(renderId, action),
       copyUncovered: ({ renderId, action }) => copyUncovered(renderId, action),
       open: ({ renderId, action }) => openSource(renderId, action)
     })
@@ -427,6 +451,17 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     { signal }
   );
   const stopTrackingVisibility = trackApexTestResultsVisibility(view);
+  const panelViewed = Effect.void.pipe(
+    Effect.withSpan('ApexTestResults.panelViewed', { root: true, attributes: { panelAction: 'viewPanel', panelHost } })
+  );
+  const visibility = { wasVisible: false };
+  const recordVisibility = () => {
+    const visible = view.visible;
+    if (visible && !visibility.wasVisible) runtime.runFork(panelViewed, { signal });
+    visibility.wasVisible = visible;
+  };
+  const visibilityListener = view.onDidChangeVisibility(recordVisibility);
+  recordVisibility();
   const dispose = onDidDispose(() => {
     stopTrackingVisibility();
     lifetime.abort();
@@ -434,6 +469,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     failureDecoration.dispose();
     onMessage.dispose();
     settingsListener.dispose();
+    visibilityListener.dispose();
     dispose.dispose();
   });
 };

@@ -155,11 +155,19 @@ export class ApexTestResultsElement extends LitElement {
   private readonly onTableAction = (event: MouseEvent): void => {
     const button =
       event.target instanceof Element
-        ? event.target.closest<HTMLButtonElement>('button[data-action], button[data-copy-uncovered]')
+        ? event.target.closest<HTMLButtonElement>(
+            'button[data-action], button[data-copy-uncovered], button[data-show-coverage-gaps]'
+          )
         : null;
     if (!button || !this.snapshot || this.selecting) return;
     const { renderId } = this.snapshot;
-    const { action, copyUncovered } = button.dataset;
+    const { action, copyUncovered, showCoverageGaps } = button.dataset;
+    if (showCoverageGaps !== undefined) {
+      if (button.popoverTargetElement?.matches(':popover-open') === false) {
+        this.send?.({ type: 'showCoverageGaps', renderId, action: Number(showCoverageGaps) });
+      }
+      return;
+    }
     if (copyUncovered !== undefined) {
       this.send?.({ type: 'copyUncovered', renderId, action: Number(copyUncovered) });
       return;

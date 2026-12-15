@@ -94,6 +94,7 @@ export const ResultsActionSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
   Schema.Struct({ type: Schema.Literal('copyReport'), renderId: Schema.Int }),
   Schema.Struct({ type: Schema.Literal('openThresholdSetting'), setting: ThresholdSetting }),
+  Schema.Struct({ type: Schema.Literal('showCoverageGaps'), renderId: Schema.Int, action: Schema.Int }),
   Schema.Struct({ type: Schema.Literal('open'), renderId: Schema.Int, action: Schema.Int }),
   Schema.Struct({ type: Schema.Literal('copyUncovered'), renderId: Schema.Int, action: Schema.Int })
 ]);
