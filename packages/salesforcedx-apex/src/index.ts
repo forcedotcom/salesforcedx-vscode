@@ -16,7 +16,15 @@ export { CancellationTokenSource } from './tests/cancellation';
 export { TestService } from './tests/testService';
 
 export type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
-export type { ExecuteAnonymousResponse, ApexExecuteOptions } from './execute/types';
+export { LOG_CATEGORIES, LOG_CATEGORY_LEVELS, LOG_TYPES } from './execute/types';
+export type {
+  ExecuteAnonymousResponse,
+  ApexExecuteOptions,
+  DebugCategory,
+  LogCategory,
+  LogCategoryLevel,
+  LogType
+} from './execute/types';
 export type { ApexLogGetOptions, LogRecord, LogResult } from './logs/types';
 export type { CoverageReporterOptions, CoverageReportFormats } from './reporters/coverageOptions';
 export type { MarkdownTextReporterOptions, OutputFormat, TestSortOrder } from './reporters/markdownTextReporter';

@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { LogCategoryLevelSchema, LogCategorySchema, LogTypeSchema } from '../out/src/effect/schema/logging.js';
 import type {
   ApexCodeCoverage,
   ApexCodeCoverageAggregate,
@@ -26,10 +27,14 @@ import type {
   AsyncTestConfiguration,
   CodeCoverageResult,
   CommonOptions,
+  DebugCategory,
   ExecuteAnonymousResponse,
+  LogCategory,
+  LogCategoryLevel,
   LogLevel,
   LogRecord,
   LogResult,
+  LogType,
   OutputDirConfig,
   PerClassCoverage,
   ResultFormat,
@@ -103,9 +108,9 @@ const CommonOptionsSchema = Schema.Struct({
   loglevel: optional(LogLevelSchema)
 }).annotate({ identifier: 'CommonOptions' });
 
-const ApexExecuteOptionsSchema = Schema.Struct({
-  apexCode: Schema.String
-}).annotate({ identifier: 'ApexExecuteOptions' });
+type DebugCategorySchema = typeof ExecuteAnonymousOptionsSchema.fields.debugCategories.schema.value;
+
+const ApexExecuteOptionsSchema = ExecuteAnonymousOptionsSchema.annotate({ identifier: 'ApexExecuteOptions' });
 
 const ExecuteAnonymousResponseSchema = Schema.Struct({
   compiled: Schema.Boolean,
@@ -293,9 +298,7 @@ const PublicApiSchema = Schema.Union([
   ExecuteAnonymousOptionsSchema,
   Schema.Struct({
     ...ExecuteAnonymousOutcomeSchema.fields,
-    line: Schema.Finite,
-    column: Schema.Finite,
-    logBody: optional(Schema.String)
+    logBody: optional(ExecuteAnonymousOutcomeSchema.fields.logBody.schema.members[0])
   }).annotate({
     identifier: 'ExecuteAnonymousOutcome'
   }),
@@ -366,10 +369,14 @@ type PublicContractChecks = {
   AsyncTestConfiguration: Matches<AsyncTestConfiguration, typeof AsyncTestConfigurationSchema>;
   CodeCoverageResult: Matches<CodeCoverageResult, typeof CodeCoverageResultSchema>;
   CommonOptions: Matches<CommonOptions, typeof CommonOptionsSchema>;
+  DebugCategory: Matches<DebugCategory, DebugCategorySchema>;
   ExecuteAnonymousResponse: Matches<ExecuteAnonymousResponse, typeof ExecuteAnonymousResponseSchema>;
+  LogCategory: Matches<LogCategory, typeof LogCategorySchema>;
+  LogCategoryLevel: Matches<LogCategoryLevel, typeof LogCategoryLevelSchema>;
   LogLevel: Matches<LogLevel, typeof LogLevelSchema>;
   LogRecord: Matches<LogRecord, typeof LogRecordSchema>;
   LogResult: Matches<LogResult, typeof LogResultSchema>;
+  LogType: Matches<LogType, typeof LogTypeSchema>;
   OutputDirConfig: Matches<OutputDirConfig, typeof OutputDirConfigSchema>;
   PerClassCoverage: Matches<PerClassCoverage, typeof PerClassCoverageSchema>;
   ResultFormat: Matches<ResultFormat, typeof ResultFormatSchema>;
