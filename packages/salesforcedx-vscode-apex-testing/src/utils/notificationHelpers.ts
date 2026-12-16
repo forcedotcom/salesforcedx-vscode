@@ -51,10 +51,7 @@ export const showRunOutcomeNotification = Effect.fn('ApexTesting.showRunOutcomeN
   resultsRevealed: boolean
 ) {
   const outcome = result?.summary.outcome;
-  if (
-    (outcome === 'Passed' || outcome === 'Failed') &&
-    (vscode.env.appName === 'Web Console' || resultsRevealed || isApexTestResultsVisible())
-  ) {
+  if ((outcome === 'Passed' || outcome === 'Failed') && (resultsRevealed || isApexTestResultsVisible())) {
     return;
   }
 

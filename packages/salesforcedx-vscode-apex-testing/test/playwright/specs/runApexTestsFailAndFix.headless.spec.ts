@@ -89,7 +89,7 @@ test.beforeEach(async ({ page }) => {
   }
 });
 
-// Both runs surface their outcome and report in Apex Test Results.
+// Both runs surface their outcome and report in Apex Test Runs.
 test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, testInfo) => {
   test.setTimeout(TEST_SETUP_TIMEOUT + TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
@@ -188,7 +188,7 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       await runAccountServiceTestViaPalette(page, testClassName);
     });
 
-    await test.step('open the passing run report from Apex Test Results', async () => {
+    await test.step('open the passing run report from Apex Test Runs', async () => {
       await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
       const results = await webviewActiveFrame(page, hasContent('apex-test-results'));
       const row = results.getByRole('row').filter({ hasText: `${testClassName}.should_create_account` });

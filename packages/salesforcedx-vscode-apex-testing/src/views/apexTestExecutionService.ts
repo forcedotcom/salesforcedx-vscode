@@ -133,10 +133,23 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   });
   const revealResultsView = Effect.fn('ApexTestExecutionService.revealResultsView')(
     function* (result: TestResult) {
-      const testing = vscode.workspace.getConfiguration('testing');
-      const autoOpen =
-        testing.get<string>('automaticallyOpenTestResults') ?? testing.get('openTesting', 'openOnTestStart');
-      if (autoOpen === 'openOnTestStart' || (autoOpen === 'openOnTestFailure' && result.summary.failing > 0)) {
+      const api = yield* (yield* ExtensionProviderService).getServicesApi;
+      const preference = yield* api.v2.services.SettingsService.use(settings =>
+        settings.getValueOrElse<string>(APEX_TESTING_SECTION, 'openTestResults', 'default')
+      );
+      const failed = result.summary.failing > 0;
+      const shouldOpen = Match.value(preference).pipe(
+        Match.when('always', () => true),
+        Match.when('onFailure', () => failed),
+        Match.when('never', () => false),
+        Match.orElse(() => {
+          const testing = vscode.workspace.getConfiguration('testing');
+          const autoOpen =
+            testing.get<string>('automaticallyOpenTestResults') ?? testing.get('openTesting', 'openOnTestStart');
+          return autoOpen === 'openOnTestStart' || (autoOpen === 'openOnTestFailure' && failed);
+        })
+      );
+      if (shouldOpen) {
         yield* Effect.tryPromise(() =>
           vscode.commands.executeCommand(`${APEX_TEST_RESULTS_VIEW_ID}.focus`, { preserveFocus: true })
         );
@@ -144,7 +157,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       }
       return false;
     },
-    Effect.catch(error => Effect.logWarning('Could not open the Apex Test Results panel', error).pipe(Effect.as(false)))
+    Effect.catch(error => Effect.logWarning('Could not open the Apex Test Runs panel', error).pipe(Effect.as(false)))
   );
 
   const publishResult = (result: TestResult, report?: ApexTestReport) =>

@@ -789,6 +789,23 @@
           "default": false,
           "description": "%apex_test_run_concise%"
         },
+        "salesforcedx-vscode-apex-testing.openTestResults": {
+          "type": "string",
+          "enum": [
+            "default",
+            "always",
+            "onFailure",
+            "never"
+          ],
+          "default": "default",
+          "description": "%apex_test_open_results_description%",
+          "enumDescriptions": [
+            "%apex_test_open_results_default%",
+            "%apex_test_open_results_always%",
+            "%apex_test_open_results_on_failure%",
+            "%apex_test_open_results_never%"
+          ]
+        },
         "salesforcedx-vscode-apex-testing.outputFormat": {
           "type": "string",
           "enum": [

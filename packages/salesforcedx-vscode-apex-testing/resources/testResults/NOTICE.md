@@ -1,4 +1,4 @@
-# Apex Test Results icons
+# Apex Test Runs icons
 
 The unmodified icons in `codicons/` come from [VS Code Codicons 0.0.45](https://github.com/microsoft/vscode-codicons/tree/0.0.45/src/icons), copyright Microsoft Corporation. They are licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
 

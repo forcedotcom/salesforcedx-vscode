@@ -142,18 +142,22 @@ describe('showRunOutcomeNotification', () => {
     expect(showErrorWithActions).not.toHaveBeenCalled();
   });
 
-  it('uses the Apex results panel for completed Web Console runs and still reports execution errors', async () => {
+  it('falls back to notifications in Web Console when Apex Test Runs stays hidden', async () => {
     const original = vscode.env.appName;
     Object.assign(vscode.env, { appName: 'Web Console' });
     try {
+      await notify(resultWith('Passed'), { resultsRevealed: true });
+      await notify(resultWith('Failed', 1), { resultsRevealed: true });
+      expect(showSuccessNotification).not.toHaveBeenCalled();
+      expect(showErrorWithActions).not.toHaveBeenCalled();
       await notify(resultWith('Passed'));
       await notify(resultWith('Failed', 1));
       await notify(undefined);
     } finally {
       Object.assign(vscode.env, { appName: original });
     }
-    expect(showSuccessNotification).not.toHaveBeenCalled();
-    expect(showErrorWithActions).not.toHaveBeenCalled();
+    expect(showSuccessNotification).toHaveBeenCalledTimes(1);
+    expect(showErrorWithActions).toHaveBeenCalledTimes(1);
     expect(showErrorMessage).toHaveBeenCalledExactlyOnceWith('SFDX: Run Apex Tests failed to run');
   });
 });

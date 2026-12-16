@@ -113,11 +113,11 @@ test('Test Explorer streams completed methods before final failure diagnostics',
       ).toBeVisible();
     });
 
-    await test.step('show pass and fail icons in the full-width Apex Test Results panel', async () => {
-      await page.locator('a.action-label[aria-label="Apex Test Results"]').click();
+    await test.step('show pass and fail icons in the full-width Apex Test Runs panel', async () => {
+      await page.locator('a.action-label[aria-label="Apex Test Runs"]').click();
       const panel = page.locator('[id="workbench.view.extension.sf-apex-test-results"]');
       await expect(panel).toBeVisible();
-      const view = await webviewActiveFrame(page, hasTitle('Apex Test Results'));
+      const view = await webviewActiveFrame(page, hasTitle('Apex Test Runs'));
       const failure = view.getByRole('row').filter({ hasText: `${testClassName}.failsWithSourceLocation` });
       await expect(failure.getByRole('button', { name: /^Failed/ })).toBeVisible();
       await expect(failure.locator('.result-icon')).toHaveCSS('mask-image', /codicons\/error\.svg/);

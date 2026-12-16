@@ -68,6 +68,7 @@ import * as Effect from 'effect/Effect';
 import * as Deferred from 'effect/Deferred';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
+import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -308,19 +309,31 @@ describe('ApexTestExecutionService', () => {
   });
 
   it.each([
-    ['openOnTestStart', 0, true],
-    ['openOnTestFailure', 0, false],
-    ['openOnTestFailure', 1, true],
-    ['openExplorerOnTestStart', 1, false],
-    ['neverOpen', 1, false]
-  ])('honors desktop auto-open setting %s with %i failures', async (autoOpen, failing, shouldReveal) => {
+    ['default', 'openOnTestStart', 0, true],
+    ['default', 'openOnTestFailure', 0, false],
+    ['default', 'openOnTestFailure', 1, true],
+    ['default', 'openExplorerOnTestStart', 1, false],
+    ['default', 'neverOpen', 1, false],
+    ['always', 'neverOpen', 0, true],
+    ['onFailure', 'openOnTestStart', 0, false],
+    ['onFailure', 'neverOpen', 1, true],
+    ['never', 'openOnTestStart', 1, false]
+  ])('honors Apex %s with VS Code %s and %i failures', async (apex, autoOpen, failing, shouldReveal) => {
+    settingsValues.openTestResults = apex;
     const configuration = vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
       ...vscode.workspace.getConfiguration(),
       get: vi.fn().mockReturnValue(autoOpen)
     });
     try {
+      const result = makeTestResult({ failing });
       const revealed = await runEff(
-        ApexTestExecutionService.use(service => service.publishCompletedResult(makeTestResult({ failing })))
+        Effect.gen(function* () {
+          const service = yield* ApexTestExecutionService;
+          const opened = yield* service.publishCompletedResult(result);
+          const latest = yield* SubscriptionRef.get(service.latestResults);
+          expect(HashMap.getUnsafe(latest, result.summary.orgId.slice(0, 15)).result).toBe(result);
+          return opened;
+        })
       );
       expect(revealed).toBe(shouldReveal);
       expect(vscode.commands.executeCommand).toHaveBeenCalledTimes(shouldReveal ? 1 : 0);
@@ -330,6 +343,7 @@ describe('ApexTestExecutionService', () => {
         });
       }
     } finally {
+      delete settingsValues.openTestResults;
       configuration.mockRestore();
     }
   });
@@ -427,13 +441,14 @@ describe('ApexTestExecutionService', () => {
       expect(run.appendOutput).toHaveBeenCalledWith('Formatted test report\r\n');
     });
 
-    it.each(['openOnTestStart', 'neverOpen'])(
-      'honors the %s results setting in Web Console without writing native terminal output',
-      async autoOpen => {
+    it.each(['always', 'never'])(
+      'honors Apex %s in Web Console with the built-in results panel disabled',
+      async apex => {
+        settingsValues.openTestResults = apex;
         const originalAppName = vscode.env.appName;
         const configuration = vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
           ...vscode.workspace.getConfiguration(),
-          get: vi.fn().mockReturnValue(autoOpen)
+          get: vi.fn().mockReturnValue('neverOpen')
         });
         Object.assign(vscode.env, { appName: 'Web Console' });
         const { run } = fakeRun();
@@ -449,12 +464,13 @@ describe('ApexTestExecutionService', () => {
             })
           );
         } finally {
+          delete settingsValues.openTestResults;
           Object.assign(vscode.env, { appName: originalAppName });
           configuration.mockRestore();
         }
         expect(activeTestService.formatHumanReport).not.toHaveBeenCalled();
         expect(run.appendOutput).not.toHaveBeenCalled();
-        if (autoOpen === 'openOnTestStart') {
+        if (apex === 'always') {
           expect(vscode.commands.executeCommand).toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
             preserveFocus: true
           });
