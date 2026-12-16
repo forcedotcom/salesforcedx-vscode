@@ -8,7 +8,7 @@ import { testStep } from '../utils/testStep';
 
 import { runTest } from '../../runTest';
 import * as Effect from 'effect/Effect';
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import {
   clearAllNotifications,
   closeWelcomeTabs,
@@ -30,11 +30,27 @@ import {
 
 import { isContainer, test } from '../fixtures';
 import { waitForAuraLspReady } from '../utils/auraLspUtils';
-import { QA_COMPONENT, qaDesktopTest } from './auraQaFixtures';
+import { QA_COMPONENT, qaTest } from './auraQaFixtures';
 
 // force-app/main/default/aura/aura1 on desktop (fixtures/desktopFixtures.ts seeds it there); the
 // container's bind-mounted fixture project uses the same layout, so the path is shared.
 const AURA1_DIR = ['force-app', 'main', 'default', 'aura', 'aura1'];
+
+const prepareWorkbench = Effect.fn('test.prepareWorkbench')(function* (page: Page) {
+  if (isContainer) {
+    test.setTimeout(3 * 60 * 1000);
+  }
+  // No-op once ready (container's fixture already awaited it); the real wait on desktop.
+  yield* Effect.promise(() => waitForVSCodeWorkbench(page));
+  yield* Effect.promise(() => closeWelcomeTabs(page));
+  yield* Effect.promise(() => ensureSecondarySideBarHidden(page));
+  if (isContainer) {
+    // First container boot stacks telemetry/what's-new toasts that can cover the editor.
+    yield* Effect.promise(() => clearAllNotifications(page));
+  } else {
+    yield* Effect.promise(() => waitForWorkspaceReady(page));
+  }
+});
 
 // The aura1 bundle is pre-seeded onto disk before launch (fixtures/desktopFixtures.ts); the Aura LS
 // indexes it on its startup scan. Go to Definition here is WITHIN-file: ref site L8
@@ -50,27 +66,10 @@ const AURA1_DIR = ['force-app', 'main', 'default', 'aura', 'aura1'];
 test('Aura LSP: go to definition', ({ page }, testInfo) =>
   runTest(
     Effect.gen(function* () {
-      if (isContainer) {
-        test.setTimeout(3 * 60 * 1000);
-      }
       const consoleErrors = setupConsoleMonitoring(page);
       const networkErrors = setupNetworkMonitoring(page);
 
-      yield* testStep(
-        'setup',
-        Effect.gen(function* () {
-          // No-op once ready (container's fixture already awaited it); the real wait on desktop.
-          yield* Effect.promise(() => waitForVSCodeWorkbench(page));
-          yield* Effect.promise(() => closeWelcomeTabs(page));
-          yield* Effect.promise(() => ensureSecondarySideBarHidden(page));
-          if (isContainer) {
-            // First container boot stacks telemetry/what's-new toasts that can cover the editor.
-            yield* Effect.promise(() => clearAllNotifications(page));
-          } else {
-            yield* Effect.promise(() => waitForWorkspaceReady(page));
-          }
-        })
-      );
+      yield* testStep('setup', prepareWorkbench(page));
 
       yield* testStep(
         'open aura1.cmp and wait for indexing complete',
@@ -141,14 +140,17 @@ test('Aura LSP: go to definition', ({ page }, testInfo) =>
     })
   ));
 
-qaDesktopTest('Aura component tags and implemented interfaces open their source files', ({ page }, testInfo) =>
+qaTest('Aura component tags and implemented interfaces open their source files', ({ page }, testInfo) =>
   runTest(
     Effect.gen(function* () {
-      yield* Effect.promise(() => waitForVSCodeWorkbench(page));
-      yield* Effect.promise(() => closeWelcomeTabs(page));
-      yield* Effect.promise(() => ensureSecondarySideBarHidden(page));
-      yield* Effect.promise(() => waitForWorkspaceReady(page));
-      yield* Effect.promise(() => openFileByName(page, 'QaUi.cmp'));
+      yield* prepareWorkbench(page);
+      if (isContainer) {
+        yield* Effect.promise(() =>
+          openFileFromExplorerTree(page, 'QaUi.cmp', ['force-app', 'main', 'default', 'aura', 'QaUi'])
+        );
+      } else {
+        yield* Effect.promise(() => openFileByName(page, 'QaUi.cmp'));
+      }
       yield* waitForAuraLspReady(page);
       yield* Effect.acquireUseRelease(
         Effect.promise(() => startVideoRecording(page, testInfo)),
