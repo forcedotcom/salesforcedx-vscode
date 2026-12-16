@@ -10,6 +10,7 @@
   "version": "68.23.0",
   "publisher": "salesforce",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },

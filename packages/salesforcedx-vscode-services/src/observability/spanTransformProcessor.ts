@@ -6,11 +6,10 @@
  */
 import { type Context, type Span as ApiSpan } from '@opentelemetry/api';
 import {
-  type Span,
   BatchSpanProcessor,
-  type SpanExporter,
   type BatchSpanProcessorOptions,
-  type ReadableSpan
+  type ReadableSpan,
+  type Span
 } from '@opentelemetry/sdk-trace';
 import { TargetOrgRef, type DefaultOrgInfo } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
@@ -18,7 +17,6 @@ import { isNotUndefined, isString } from 'effect/Predicate';
 // aliased to Rec so the global `Record<K, V>` utility type stays usable in this file
 import * as Rec from 'effect/Record';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import * as os from 'node:os';
 import { env, UIKind, version, workspace } from 'vscode';
 import { SFDX_CORE_SECTION } from '../constants';
 import { classifyOrgForTelemetry, type TelemetryClassification } from './classifyOrgForTelemetry';
@@ -70,19 +68,20 @@ export const spanIdentitySnapshot = TargetOrgRef.pipe(
 /** Custom span processor that transforms spans before they're exported */
 export class SpanTransformProcessor extends BatchSpanProcessor {
   constructor({
-    exporter,
-    options,
-    getIdentitySnapshot
-  }: {
-    exporter: SpanExporter;
-    options?: Omit<BatchSpanProcessorOptions, 'exporter'>;
+    getIdentitySnapshot,
+    getPlatformSpanAttributes,
+    ...options
+  }: BatchSpanProcessorOptions & {
     getIdentitySnapshot: () => SpanCreationIdentity;
+    getPlatformSpanAttributes?: () => TelemetryAttributes;
   }) {
-    super({ ...options, exporter });
+    super(options);
     this.getIdentitySnapshot = getIdentitySnapshot;
+    this.getPlatformSpanAttributes = getPlatformSpanAttributes;
   }
 
   private readonly getIdentitySnapshot: () => SpanCreationIdentity;
+  private readonly getPlatformSpanAttributes?: () => TelemetryAttributes;
 
   public onStart(span: Span, parentContext: Context): void {
     if (!creationIdentities.has(span)) {
@@ -96,7 +95,7 @@ export class SpanTransformProcessor extends BatchSpanProcessor {
       const [dynamic, permanent] = Effect.runSync(
         Effect.all([getAdditionalAttributes(getSpanCreationIdentity(span), extensionName, extensionVersion), memoized])
       );
-      const attributes = { ...permanent, ...dynamic };
+      const attributes = { ...permanent, ...this.getPlatformSpanAttributes?.(), ...dynamic };
       Rec.keys(attributes).forEach(key => {
         const value = attributes[key];
         if (isString(value)) span.setAttribute(key, value);
@@ -147,11 +146,6 @@ const getAdditionalAttributes = (
     telemetryTag: workspace.getConfiguration(SFDX_CORE_SECTION)?.get('telemetry-tag')
   });
 
-export const isInternalUser = (uiKindString: string | undefined): string | undefined => {
-  if (uiKindString !== 'Desktop') return undefined;
-  return (os?.hostname?.() ?? '').endsWith('internal.salesforce.com') ? 'true' : 'false';
-};
-
 const getPermanentAttributes = () => {
   const { machineId, sessionId, uiKind } = env ?? {};
   const uiKindString = uiKind ? UIKind[uiKind] : undefined;
@@ -159,25 +153,11 @@ const getPermanentAttributes = () => {
     'common.vscodemachineid': machineId,
     'common.vscodesessionid': sessionId,
     'common.vscodeuikind': uiKindString,
-    'common.vscodeversion': version,
-    'common.isInternal': isInternalUser(uiKindString),
-    // things that only make sense on desktop
-    ...(uiKindString === 'Desktop'
-      ? {
-          'common.platformversion': (os?.release?.() ?? '').replace(/^(\d+)(\.\d+)?(\.\d+)?(.*)/, '$1$2$3'),
-          'common.systemmemory': `${((os?.totalmem?.() ?? 0) / (1024 * 1024 * 1024)).toFixed(2)} GB`,
-          'common.cpus': getCPUs()
-        }
-      : {})
+    'common.vscodeversion': version
   });
 };
 
 const memoized = Effect.sync(getPermanentAttributes).pipe(Effect.flatten, Effect.cached, Effect.runSync);
-
-const getCPUs = (): string => {
-  const cpus = os?.cpus() ?? [];
-  return cpus[0] ? `${cpus[0].model}(${cpus.length} x ${cpus[0].speed})` : 'unknown';
-};
 
 const optionalBooleanToString = (value: boolean | undefined): string | undefined =>
   isNotUndefined(value) ? (value ? 'true' : 'false') : undefined;

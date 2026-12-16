@@ -4,6 +4,7 @@
   "private": true,
   "description": "Effect V3 compatibility adapters for the V4-owned Salesforce services runtime",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "type": "module",
   "main": "out/index.js",
   "types": "out/index.d.ts",
