@@ -11,20 +11,6 @@ import { FAIL_RESULT, PASS_RESULT, SKIP_RESULT } from '../constants';
 import { nls } from '../messages';
 import { getTestName, isClass, isMethod, isSuite } from './testItemUtils';
 
-type Totals = { passed: number; failed: number; skipped: number; duration: number };
-type ClassResult = Totals & { messages: vscode.TestMessage[] };
-
-const sumResults = (results: readonly Totals[]) =>
-  results.reduce(
-    (total, result) => ({
-      passed: total.passed + result.passed,
-      failed: total.failed + result.failed,
-      skipped: total.skipped + result.skipped,
-      duration: total.duration + result.duration
-    }),
-    { passed: 0, failed: 0, skipped: 0, duration: 0 }
-  );
-
 /**
  * Parses a stack trace string and returns a Location if the class and line number can be determined
  */
@@ -71,7 +57,7 @@ export const updateTestRunResults = (params: {
   humanOutput?: string;
   provisional?: boolean;
 }): void => {
-  const { run, testsToRun, methodItems, classItems, humanOutput, provisional = false } = params;
+  const { result, run, testsToRun, methodItems, classItems, humanOutput, provisional = false } = params;
   humanOutput?.split(/\r?\n/).forEach(line => run.appendOutput(`${line}\r\n`));
 
   // Recursively collect all method items under suites/classes as [testName, item] pairs
@@ -89,10 +75,13 @@ export const updateTestRunResults = (params: {
   ]);
 
   // Track results per class for proper aggregation
-  const classResults = new Map<string, ClassResult>();
+  const classResults = new Map<
+    string,
+    { passed: number; failed: number; skipped: number; duration: number; messages: vscode.TestMessage[] }
+  >();
 
   // Update results from TestResult
-  params.result.tests.forEach(testResult => {
+  result.tests.forEach(testResult => {
     const { name, namespacePrefix } = testResult.apexClass;
     const apexClassName = namespacePrefix ? `${namespacePrefix}.${name}` : name;
     const fullTestName = testResult.methodName ? `${apexClassName}.${testResult.methodName}` : apexClassName;
@@ -159,39 +148,118 @@ export const updateTestRunResults = (params: {
   // A partial snapshot cannot determine a selected class/suite's aggregate outcome.
   if (provisional) return;
 
-  const applyAggregate = (item: vscode.TestItem, result: Totals, messages?: vscode.TestMessage[]) => {
-    if (result.failed > 0) {
-      run.failed(
-        item,
-        messages?.length
-          ? messages
-          : new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(result.failed))),
-        result.duration
-      );
-    } else if (result.passed > 0) {
-      run.passed(item, result.duration);
-    } else if (result.skipped > 0) {
-      run.skipped(item);
-    }
+  // Aggregate totals across all classes for parent items (suites, classes)
+  const totals = Array.from(classResults.values()).reduce(
+    (acc, classResult) => ({
+      passed: acc.passed + classResult.passed,
+      failed: acc.failed + classResult.failed,
+      skipped: acc.skipped + classResult.skipped,
+      duration: acc.duration + classResult.duration
+    }),
+    { passed: 0, failed: 0, skipped: 0, duration: 0 }
+  );
+
+  // Helper to update all class items under a suite with their aggregate results
+  const updateClassItemsUnderSuite = (suiteItem: vscode.TestItem): void => {
+    [...suiteItem.children]
+      .flatMap(([, classItem]) => {
+        const classResult = classResults.get(classItem.label);
+        return classResult ? [[classItem, classResult] as const] : [];
+      })
+      .forEach(([classItem, classResult]) => {
+        if (classResult.failed > 0) {
+          run.failed(
+            classItem,
+            classResult.messages.length > 0
+              ? classResult.messages
+              : new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(classResult.failed))),
+            classResult.duration
+          );
+        } else if (classResult.passed > 0) {
+          run.passed(classItem, classResult.duration);
+        } else if (classResult.skipped > 0) {
+          run.skipped(classItem);
+        }
+      });
   };
 
-  const totals = sumResults([...classResults.values()]);
+  // Update parent items (suites, classes) that were originally selected
+  // This ensures the checkmark appears on the suite/class, not just the methods
   testsToRun.forEach(test => {
     if (isSuite(test.id)) {
-      const children = [...test.children].map(([, child]) => child);
-      const results = children.flatMap(child => {
-        const result =
-          classResults.get(child.label) ?? [...classResults].find(([name]) => name.endsWith(`.${child.label}`))?.[1];
-        return result ? [result] : [];
-      });
-      applyAggregate(test, sumResults(results));
-      children.forEach(child => {
-        const result = classResults.get(child.label);
-        if (result) applyAggregate(child, result, result.messages);
-      });
+      // For suites, aggregate results only for classes that belong to THIS suite
+      const suiteChildren: vscode.TestItem[] = [];
+      test.children.forEach(child => suiteChildren.push(child));
+
+      const suiteTotals = suiteChildren.reduce(
+        (acc, child) => {
+          // Try matching by label directly (e.g., "Class1"); if not found, try matching with
+          // namespace prefix (className ends with .child.label, e.g. "namespace.Class1" -> "Class1").
+          const childResult =
+            classResults.get(child.label) ??
+            Array.from(classResults).find(
+              ([className]) => className === child.label || className.endsWith(`.${child.label}`)
+            )?.[1];
+
+          return childResult
+            ? {
+                passed: acc.passed + childResult.passed,
+                failed: acc.failed + childResult.failed,
+                skipped: acc.skipped + childResult.skipped,
+                duration: acc.duration + childResult.duration
+              }
+            : acc;
+        },
+        { passed: 0, failed: 0, skipped: 0, duration: 0 }
+      );
+
+      // Mark the suite based on its own aggregate results
+      if (suiteTotals.failed > 0) {
+        run.failed(
+          test,
+          new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(suiteTotals.failed))),
+          suiteTotals.duration
+        );
+      } else if (suiteTotals.passed > 0) {
+        run.passed(test, suiteTotals.duration);
+      } else if (suiteTotals.skipped > 0) {
+        run.skipped(test);
+      }
+      // Recursively update class items under the suite
+      updateClassItemsUnderSuite(test);
     } else if (isClass(test.id)) {
-      const result = classResults.get(getTestName(test));
-      applyAggregate(test, result ?? totals, result?.messages);
+      // For classes, update based on aggregate results for that class
+      const className = getTestName(test);
+      const classResult = classResults.get(className);
+
+      if (classResult) {
+        if (classResult.failed > 0) {
+          run.failed(
+            test,
+            classResult.messages.length > 0
+              ? classResult.messages
+              : new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(classResult.failed))),
+            classResult.duration
+          );
+        } else if (classResult.passed > 0) {
+          run.passed(test, classResult.duration);
+        } else if (classResult.skipped > 0) {
+          run.skipped(test);
+        }
+      } else {
+        // Fallback to total results if class-specific results aren't available
+        if (totals.failed > 0) {
+          run.failed(
+            test,
+            new vscode.TestMessage(nls.localize('apex_test_aggregate_failed_message', String(totals.failed))),
+            totals.duration
+          );
+        } else if (totals.passed > 0) {
+          run.passed(test, totals.duration);
+        } else if (totals.skipped > 0) {
+          run.skipped(test);
+        }
+      }
     }
   });
 };

@@ -93,7 +93,16 @@ describe('languageServer client span', () => {
         ? {
             isActive: true,
             exports: {
-              v2: { services: { SettingsService } }
+              v2: {
+                services: {
+                  SettingsService,
+                  ConnectionService: { use: () => Effect.succeed({ getAuthInfoFields: () => ({}) }) },
+                  ProjectService: {
+                    use: () =>
+                      Effect.succeed({ getSfProjectJson: () => ({ getContents: () => ({ namespace: 'ns' }) }) })
+                  }
+                }
+              }
             }
           }
         : undefined
@@ -167,6 +176,56 @@ describe('languageServer client span', () => {
     expect(withoutSource.source).toBe(nls.localize('client_name'));
     expect(withSource.source).toBe('Custom');
     expect(next).toHaveBeenCalledWith(uri, [withoutSource, withSource]);
+  });
+
+  it.each(['', '.delegate'])('updates Apex Run CodeLens titles as coverage changes (suffix "%s")', async suffix => {
+    await runCreateLanguageServer(mockContext);
+    const { middleware } = vi.mocked(ApexLanguageClient).mock.calls[0][3];
+    const provide = middleware?.provideCodeLenses;
+    if (!provide) throw new Error('Missing CodeLens middleware');
+
+    const range = new vscode.Range(0, 0, 0, 1);
+    const next = () => [
+      new vscode.CodeLens(range, {
+        command: `sf.apex.test.class.run${suffix}`,
+        title: 'Run All Tests',
+        arguments: ['ns.Demo']
+      }),
+      new vscode.CodeLens(range, {
+        command: `sf.apex.test.method.run${suffix}`,
+        title: 'Run Test',
+        arguments: ['ns.Demo.check']
+      }),
+      new vscode.CodeLens(range, {
+        command: 'sf.apex.test.method.debug',
+        title: 'Debug Test',
+        arguments: ['ns.Demo.check']
+      })
+    ];
+    for (const enabled of [false, true, false]) {
+      vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
+        ...vscode.workspace.getConfiguration(),
+        get: vi.fn().mockReturnValue(enabled)
+      });
+      const lenses = await provide({} as vscode.TextDocument, {} as vscode.CancellationToken, next);
+      expect(vscode.workspace.getConfiguration().get).toHaveBeenCalledWith(
+        'salesforcedx-vscode-apex-testing.retrieve-test-code-coverage',
+        false
+      );
+      expect(lenses?.map(lens => lens.command)).toEqual([
+        {
+          command: `sf.apex.test.class.run${suffix}`,
+          title: enabled ? 'Run All Tests with Coverage' : 'Run All Tests',
+          arguments: ['Demo']
+        },
+        {
+          command: `sf.apex.test.method.run${suffix}`,
+          title: enabled ? 'Run with Coverage' : 'Run Test',
+          arguments: ['Demo.check']
+        },
+        { command: 'sf.apex.test.method.debug', title: 'Debug Test', arguments: ['Demo.check'] }
+      ]);
+    }
   });
 
   it('suppresses document symbols when its setting is disabled', async () => {

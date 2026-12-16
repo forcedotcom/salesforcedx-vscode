@@ -1,1 +1,0 @@
-The unmodified `copy.svg` and `edit.svg` are the [Salesforce Lightning Design System](https://www.lightningdesignsystem.com/) Utility Copy and Utility Edit icons by Salesforce. They are licensed under [Creative Commons Attribution-NoDerivatives 4.0 International](https://creativecommons.org/licenses/by-nd/4.0/).

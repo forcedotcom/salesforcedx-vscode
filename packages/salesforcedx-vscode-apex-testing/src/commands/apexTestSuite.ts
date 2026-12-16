@@ -13,13 +13,13 @@ import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
 import { isUndefined, not } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
 import { messages, type MessageKey } from '../messages/i18n';
 import { discoverTests } from '../testDiscovery/testDiscovery';
 import { type ApexTestQuickPickItem } from '../utils/fileHelpers';
 import { selectApexClasses } from '../utils/selectApexClasses';
-import { toolingRecords } from '../utils/toolingRecords';
 import { getFullClassName, isFlowTest } from '../utils/toolingTestClassHelpers';
 import { clearAllSuiteChildren, getTestController } from '../views/testController';
 import { runSelectedTests } from './apexTestRun';
@@ -33,6 +33,15 @@ const ClassIdRow = Schema.Struct({
   Name: Schema.String,
   NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
 });
+
+const toolingRecords = <A, I>(soql: string, schema: Schema.Codec<A, I>) =>
+  Effect.gen(function* () {
+    const api = yield* (yield* ExtensionProviderService).getServicesApi;
+    const query = yield* api.v2.services.QueryService.use(service =>
+      service.query({ soql, tooling: true }, Schema.Unknown)
+    );
+    return yield* query.records.pipe(Stream.filterMap(Schema.decodeUnknownResult(schema)), Stream.runCollect);
+  });
 
 class SuiteMembershipDeleteError extends Schema.TaggedError<SuiteMembershipDeleteError>()(
   'SuiteMembershipDeleteError',
@@ -68,7 +77,7 @@ const listApexClassItems = Effect.fn('apexTestSuite.listApexClassItems')(() =>
 const listApexTestSuiteItems = Effect.fn('apexTestSuite.listApexTestSuiteItems')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   // Query directly to get the correctly-cased Id field (retrieveAllSuites types it as lowercase `id`)
-  const result = yield* toolingRecords(SuiteRow)('SELECT Id, TestSuiteName FROM ApexTestSuite');
+  const result = yield* toolingRecords('SELECT Id, TestSuiteName FROM ApexTestSuite', SuiteRow);
 
   if (result.length === 0) {
     void vscode.window.showInformationMessage(nls.localize('apex_test_suite_no_suites_message'));
@@ -143,8 +152,9 @@ const gatherEditOptions = Effect.fn('apexTestSuite.gatherEditOptions')(function*
   // Membership map is ApexClassId -> membership Id. Class map is qualified name -> ApexClass Id.
   const editableItems: EditableSuiteClassItem[] = yield* Effect.all(
     {
-      membershipByClassId: toolingRecords(MembershipRow)(
-        `SELECT Id, ApexClassId FROM TestSuiteMembership WHERE ApexTestSuiteId = '${(testSuite.description ?? '').replaceAll("'", "''")}'`
+      membershipByClassId: toolingRecords(
+        `SELECT Id, ApexClassId FROM TestSuiteMembership WHERE ApexTestSuiteId = '${(testSuite.description ?? '').replaceAll("'", "''")}'`,
+        MembershipRow
       ).pipe(Effect.map(rows => new Map(rows.map(row => [row.ApexClassId, row.Id])))),
       classes: api.v2.services.NotificationModeService.use(service =>
         service
@@ -162,10 +172,11 @@ const gatherEditOptions = Effect.fn('apexTestSuite.gatherEditOptions')(function*
   ).pipe(
     Effect.flatMap(({ membershipByClassId, classes }) =>
       Effect.map(
-        toolingRecords(ClassIdRow)(
+        toolingRecords(
           `SELECT Id, Name, NamespacePrefix FROM ApexClass WHERE Name IN (${classes
             .map(cls => `'${cls.label.replaceAll("'", "''")}'`)
-            .join(',')})`
+            .join(',')})`,
+          ClassIdRow
         ),
         classRows => {
           const classIdByQualifiedName = new Map(
