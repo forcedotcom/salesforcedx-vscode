@@ -45,7 +45,6 @@
     "@opentelemetry/sdk-logs": "3.1.2",
     "@opentelemetry/sdk-metrics": "3.1.2",
     "@opentelemetry/sdk-trace": "3.1.2",
-
     "@salesforce/apex-node": "workspace:*",
     "@salesforce/core": "^9.6.0",
     "@salesforce/o11y-reporter": "^1.8.5",
