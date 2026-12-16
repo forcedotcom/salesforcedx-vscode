@@ -9,25 +9,24 @@ import {
   clearAllNotifications,
   clickCodeLens,
   continueDebugSession,
+  continuePausedDebugSession,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
-  focusMonacoInput,
   NOTIFICATION_LIST_ITEM,
   openFileByName,
+  openFileFromExplorerTree,
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   recordTestSteps,
   stopDebugSession,
   validateNoCriticalErrors,
   verifyNoTestRunInProgress,
-  waitForOutputChannelText,
-  WORKBENCH
+  waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
 
 import apexTestingNls from 'salesforcedx-vscode-apex-testing/package.nls.json';
@@ -124,7 +123,9 @@ const FAILURE_NOTIFICATION_PATTERN = /Debug Test\(s\) completed with 1 failing t
 
 /** Open `fileName` and toggle a breakpoint (F9) on the first line containing `lineText`. */
 const setBreakpoint = async (page: Page, fileName: string, lineText: string): Promise<void> => {
-  await openFileByName(page, fileName);
+  // These files are created before VS Code starts, but Quick Open's file index can lag behind the
+  // Explorer. Navigate the workspace tree so the batch setup doesn't depend on that index.
+  await openFileFromExplorerTree(page, fileName, ['force-app', 'main', 'default', 'classes']);
   const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${fileName}"]`);
   await editor.waitFor({ state: 'visible', timeout: 15_000 });
   const line = editor.locator('.view-line').filter({ hasText: lineText }).first();
@@ -132,12 +133,6 @@ const setBreakpoint = async (page: Page, fileName: string, lineText: string): Pr
   await line.click();
   await page.keyboard.press('F9');
   await expect(editor.locator('div.codicon-debug-breakpoint').first()).toBeVisible({ timeout: 15_000 });
-};
-
-/** Continue (F5) from a breakpoint once, focusing the editor first as continueDebugSession does. */
-const continueFromBreakpoint = async (page: Page): Promise<void> => {
-  await focusMonacoInput(page.locator(`${WORKBENCH} .editor-instance .monaco-editor`).first());
-  await page.keyboard.press('F5');
 };
 
 /**
@@ -174,7 +169,7 @@ const debugAllClassesViaPackageRow = async (page: Page, testClasses: readonly st
     ).toBeVisible({ timeout: 10_000 });
     // Leave the center as is: opening the command palette closes it, so "Hide Notifications" isn't offered,
     // and an open center doesn't block F5
-    await (index < testClasses.length - 1 ? continueFromBreakpoint(page) : continueDebugSession(page));
+    await (index < testClasses.length - 1 ? continuePausedDebugSession(page) : continueDebugSession(page, []));
   }
 };
 
@@ -201,10 +196,10 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
   // Unique per-run names so the container's shared, persistent workbench never collides with a class
   // left by a prior run (harmless on desktop's fresh workspace).
   const uid = Date.now().toString(36);
-  const class1 = `ExampleApexClass1_${uid}`;
-  const class1Test = `ExampleApexClass1_${uid}Test`;
-  const class2 = `ExampleApexClass2_${uid}`;
-  const class2Test = `ExampleApexClass2_${uid}Test`;
+  const class1 = isContainer ? `ExampleApexClass1_${uid}` : 'ReplayApexClass1';
+  const class1Test = isContainer ? `ExampleApexClass1_${uid}Test` : 'ReplayApexClass1Test';
+  const class2 = isContainer ? `ExampleApexClass2_${uid}` : 'ReplayApexClass2';
+  const class2Test = isContainer ? `ExampleApexClass2_${uid}Test` : 'ReplayApexClass2Test';
 
   const class1Content = [
     `public with sharing class ${class1} {`,
@@ -250,7 +245,7 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
 
   // Fails on purpose: debugging a failing test still launches the replay debugger, but ends with the
   // failure notification instead of success.
-  const failingTest = `ExampleFailingApexTest_${uid}`;
+  const failingTest = isContainer ? `ExampleFailingApexTest_${uid}` : 'ReplayFailingApexTest';
   const failingTestContent = [
     `@IsTest public class ${failingTest} {`,
     '  @IsTest static void validateFails() {',
@@ -261,28 +256,27 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
   ].join('\n');
 
   await test.step('setup with two Apex classes, their tests, and a failing test', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
-    await createApexClass(page, class1, class1Content);
-    await createApexClass(page, class1Test, class1TestContent);
-    await createApexClass(page, class2, class2Content);
-    await createApexClass(page, class2Test, class2TestContent);
-    await createApexClass(page, failingTest, failingTestContent);
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await executeCommandWithCommandPalette(page, metadataNls.project_deploy_start_ignore_conflicts_default_org_text);
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    if (isContainer) {
+      await createApexClass(page, class1, class1Content);
+      await createApexClass(page, class1Test, class1TestContent);
+      await createApexClass(page, class2, class2Content);
+      await createApexClass(page, class2Test, class2TestContent);
+      await createApexClass(page, failingTest, failingTestContent);
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await executeCommandWithCommandPalette(page, metadataNls.project_deploy_start_ignore_conflicts_default_org_text);
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    }
   });
 
   await test.step('wait for CodeLens in test class', async () => {
     await openFileByName(page, `${class1Test}.cls`);
-    // Apex LS must finish indexing before CodeLens appear; CI is slower. The language-status button
-    // renders only while an Apex editor is active, so wait after opening the test class.
-    const indexingComplete = page.getByRole('button', { name: /Indexing complete/ });
-    await expect(indexingComplete).toBeVisible({ timeout: 120_000 });
+    // Apex LS must be ready before CodeLens appear; CI is slower. Its language-status button renders
+    // only while an Apex editor is active, so wait after opening the test class.
+    const apexLanguageServerReady = page.getByRole('button', { name: /Apex-LS-TS Server Ready/ });
+    await expect(apexLanguageServerReady).toBeVisible({ timeout: 120_000 });
     const codelens = page.locator('.codelens-decoration a').filter({ hasText: /Run Test|Debug Test/ });
     await expect(codelens.first()).toBeVisible({ timeout: 120_000 });
   });
@@ -292,7 +286,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await openFileByName(page, `${class1Test}.cls`);
       await clickCodeLens(page, 'Debug All Tests', { timeout: 180_000 });
       await waitForSuccessNotification(page);
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
@@ -300,7 +293,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await openFileByName(page, `${class2Test}.cls`);
       await clickCodeLens(page, 'Debug Test', { timeout: 180_000 });
       await waitForSuccessNotification(page);
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
@@ -311,7 +303,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await expandNamespaceAndPackage(page);
       await debugTestFromTreeItem(page, new RegExp(class1Test, 'i'));
       await waitForSuccessNotification(page);
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
@@ -324,7 +315,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await methodItem.waitFor({ state: 'visible', timeout: 30_000 });
       await debugTestFromTreeItem(page, /validateSayHelloTwo/i);
       await waitForSuccessNotification(page);
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
@@ -339,7 +329,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await expect(page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: SUCCESS_NOTIFICATION_SUFFIX })).toHaveCount(
         0
       );
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 

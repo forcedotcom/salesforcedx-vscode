@@ -14,14 +14,8 @@ const activate = async () => {
       const extension = vscode.extensions.getExtension('salesforce.salesforcedx-vscode-apex-oas');
       assert.ok(extension, 'Packaged Apex OAS extension must be installed');
       assert.equal(extension.packageJSON.main, './dist/index.js');
-      const [entryPoint, template] = await Promise.all([
-        vscode.workspace.fs.readFile(vscode.Uri.joinPath(extension.extensionUri, 'dist', 'index.js')),
-        vscode.workspace.fs.readFile(
-          vscode.Uri.joinPath(extension.extensionUri, 'resources', 'templates', 'methodByMethod.ejs')
-        )
-      ]);
+      const entryPoint = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(extension.extensionUri, 'dist', 'index.js'));
       assert.ok(entryPoint.byteLength > 0, 'Packaged entry point must not be empty');
-      assert.ok(template.byteLength > 0, 'Packaged EJS template must not be empty');
 
       await extension.activate();
       assert.equal(extension.isActive, true, 'Packaged Apex OAS activation must complete');

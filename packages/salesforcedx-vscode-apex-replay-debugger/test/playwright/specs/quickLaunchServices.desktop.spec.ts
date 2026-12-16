@@ -88,7 +88,7 @@ test('Packaged quick launch preserves selected results, log file, and debugger i
           logFileContents: body
         });
       }).toPass({ timeout: 90_000 });
-      await continueDebugSession(page);
+      await continueDebugSession(page, []);
       await verifyNoTestRunInProgress(page);
     });
   }

@@ -6,8 +6,8 @@
  */
 import { expect } from '@playwright/test';
 import {
-  createApexClass,
   EDITOR_WITH_URI,
+  createApexClass,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
@@ -22,7 +22,6 @@ import {
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   showRunAndDebugView,
   recordTestSteps,
@@ -77,37 +76,40 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
   const className = isContainer ? `NestedRelExample_${Date.now().toString(36)}` : 'NestedRelExample';
 
   await test.step('setup with NestedRelExample', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
-    await createApexClass(page, className, nestedClassContent(className));
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await executeCommandWithCommandPalette(
-      page,
-      metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
-    );
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    if (isContainer) {
+      await createApexClass(page, className, nestedClassContent(className));
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await executeCommandWithCommandPalette(
+        page,
+        metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
+      );
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    }
   });
 
   // "Launch Apex Replay Debugger with Selected File" on a `.apex` script execs the anon apex with an
   // explicit Apex_code=Finest debugging header (full VARIABLE_ASSIGNMENT detail), writes the log, and
   // launches replay in one command — no trace flag or debug-level setup in the org needed.
   await test.step('create an anon script that invokes the class .build()', async () => {
-    await openAnonymousApexScript(page, `${className}.build();`);
+    if (isContainer) {
+      await openAnonymousApexScript(page, `${className}.build();`);
+    } else {
+      await openFileByName(page, 'nestedRel.apex');
+    }
   });
 
   await test.step('set breakpoint on the System.debug line in the class', async () => {
     await openFileByName(page, `${className}.cls`);
     const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
-    // The breakpoint only BINDS (and replay pauses on it) once the Apex LS has indexed the class and
-    // can supply its line-breakpoint typeRefs. Gate on the Apex language-status "Indexing complete"
-    // button — it renders only while an Apex editor is active (the .cls above is), which is why it
-    // must be waited on here, not after a deploy.
-    await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
+    // The breakpoint only BINDS (and replay pauses on it) once the Apex LS can supply its
+    // line-breakpoint typeRefs. Gate on the new Apex LS's ready language-status button; it renders
+    // only while an Apex editor is active (the .cls above is), which is why it must be waited on
+    // here, not after a deploy.
+    await expect(page.getByRole('button', { name: /Apex-LS-TS Server Ready/ })).toBeVisible({ timeout: 120_000 });
     const debugLine = editor.locator('.view-line').filter({ hasText: 'System.debug(c);' }).first();
     await expect(debugLine).toBeVisible({ timeout: 15_000 });
     await debugLine.click();
@@ -119,7 +121,7 @@ test('Apex Replay Debugger Variables: nested related-object VARIABLES expand (no
 
   await recordTestSteps(page, testInfo, 'nested-variables', async () => {
     await test.step('launch replay via the anon script and pause at the breakpoint', async () => {
-      await openFileByName(page, 'anonymous.apex');
+      await openFileByName(page, isContainer ? 'anonymous.apex' : 'nestedRel.apex');
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
       // Replay pauses on entry first (debug toolbar appears)
       await expect(page.locator('.debug-toolbar')).toBeVisible({ timeout: 60_000 });

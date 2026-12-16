@@ -27,11 +27,13 @@ import { URI } from 'vscode-uri';
 import { DebugConfigurationProvider } from '../../../src/adapter/debugConfigurationProvider';
 import { LAST_OPENED_LOG_FOLDER_KEY, LAST_OPENED_LOG_KEY } from '../../../src/debuggerConstants';
 import { type buildAllServicesLayer, setAllServicesLayer } from '../../../src/services/extensionProvider';
+import { LineBreakpointMetadataService } from '../../../src/services/lineBreakpointMetadataService';
 import { disposeRuntime } from '../../../src/services/runtime';
 
 describe('DebugConfigurationProvider log-file prompt', () => {
   const readFile = vi.fn();
   const getEntries = vi.fn();
+  const ensure = vi.fn();
   const workspaceStateUpdate = vi.fn();
   const promptService = {
     considerEmptySelectionAsCancellation: <T>(selection: readonly T[] | undefined) =>
@@ -50,9 +52,9 @@ describe('DebugConfigurationProvider log-file prompt', () => {
     readFile.mockReturnValue(Effect.succeed('64.0 APEX_CODE,FINEST\n12:00:00.0|USER_INFO|[EXTERNAL]|005'));
     workspaceStateUpdate.mockResolvedValue(undefined);
     getEntries.mockReturnValue(Effect.succeed([]));
+    ensure.mockReturnValue(Effect.succeed([]));
     (vscode.window as unknown as { showOpenDialog: VitestMock }).showOpenDialog = vi.fn();
     (vscode.window.showErrorMessage as VitestMock).mockResolvedValue(undefined);
-    (vscode.extensions.getExtension as VitestMock).mockReturnValue(undefined);
     setAllServicesLayer(
       Layer.mergeAll(
         Layer.succeed(ExtensionProviderService, {
@@ -73,7 +75,11 @@ describe('DebugConfigurationProvider log-file prompt', () => {
         Layer.succeed(WorkspaceService, {
           getWorkspaceInfo: () => Effect.succeed({ isEmpty: true })
         } as unknown as WorkspaceService['Service']),
-        Layer.succeed(PromptService, promptService as unknown as PromptService['Service'])
+        Layer.succeed(PromptService, promptService as unknown as PromptService['Service']),
+        Layer.succeed(LineBreakpointMetadataService, {
+          ensure,
+          refresh: () => Effect.succeed([])
+        })
       ) as ReturnType<typeof buildAllServicesLayer>
     );
   });
@@ -144,26 +150,10 @@ describe('DebugConfigurationProvider log-file prompt', () => {
 
     expect(getEntries).toHaveBeenCalledExactlyOnceWith([{ type: 'ApexClass', fullName: 'Remote' }]);
     expect(resolved?.sourceUriMapping).toEqual({ Remote: entry.documentUri.toString() });
-    expect(resolved?.lineBreakpointInfo).toBeUndefined();
+    expect(resolved?.lineBreakpointInfo).toEqual([]);
   });
 
-  it('continues replay launch when disabled debug breakpoints return no information', async () => {
-    const getLineBreakpointInfo = vi.fn().mockResolvedValue([]);
-    (vscode.extensions.getExtension as VitestMock).mockReturnValue({
-      isActive: true,
-      exports: {
-        getLineBreakpointInfo,
-        languageClientManager: {
-          getClientInstance: () => undefined,
-          getStatus: () => ({
-            isReady: () => true,
-            failedToInitialize: () => false,
-            getStatusMessage: () => ''
-          })
-        }
-      }
-    });
-
+  it('continues replay launch when no Apex source breakpoints require metadata', async () => {
     const resolved = await new DebugConfigurationProvider(extensionContext).resolveDebugConfiguration(undefined, {
       name: 'Replay without breakpoint information',
       type: 'apex-replay',
@@ -171,7 +161,8 @@ describe('DebugConfigurationProvider log-file prompt', () => {
       logFile: '/logs/selected.log'
     });
 
-    expect(getLineBreakpointInfo).toHaveBeenCalledOnce();
+    expect(ensure).toHaveBeenCalledOnce();
+    expect(ensure).toHaveBeenCalledWith([]);
     expect(resolved).toMatchObject({ lineBreakpointInfo: [] });
     expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
   });

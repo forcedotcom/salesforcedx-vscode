@@ -44,8 +44,10 @@ export const getRunCommandContext = Effect.fn('getRunCommandContext')(function* 
 
 /**
  * Shared prelude for the quick-pick + code-action run commands: read the codeCoverage/concise settings,
- * then resolve the payload through ApexTestService and outputDir
- * concurrently. `buildPayload`/`outputDir` are the only bits that differ between the two callers.
+ * then resolve the default connection before resolving the payload and output directory concurrently.
+ * Resolving the connection populates the default-org identity used by the org-scoped output directory.
+ * The payload is built through ApexTestService; `buildPayload`/`outputDir` are the only bits that differ between
+ * the two callers.
  */
 export const resolveRunInputs = <E, R>(
   buildPayload: (codeCoverage: boolean) => BuildAsyncPayloadOptions,
@@ -56,6 +58,7 @@ export const resolveRunInputs = <E, R>(
     const settings = yield* api.v2.services.SettingsService;
     const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false);
     const concise = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false);
+    yield* api.v2.services.ConnectionService.use(service => service.getConnection());
     const resolved = yield* Effect.all(
       {
         payload: api.v2.services.ApexTestService.use(service => service.buildAsyncPayload(buildPayload(codeCoverage))),

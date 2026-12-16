@@ -546,6 +546,8 @@
   },
   "activationEvents": [
     "workspaceContains:sfdx-project.json",
+    "onLanguage:apex",
+    "onLanguage:apex-anon",
     "onFileSystem:memfs",
     "onFileSystem:apex-testing"
   ],
@@ -591,7 +593,15 @@
           "when": "false"
         },
         {
+          "command": "sf.apex.test.class.run.delegate",
+          "when": "false"
+        },
+        {
           "command": "sf.apex.test.method.run",
+          "when": "false"
+        },
+        {
+          "command": "sf.apex.test.method.run.delegate",
           "when": "false"
         },
         {
@@ -662,7 +672,15 @@
         "title": "%apex_test_class_run_text%"
       },
       {
+        "command": "sf.apex.test.class.run.delegate",
+        "title": "%apex_test_class_run_text%"
+      },
+      {
         "command": "sf.apex.test.method.run",
+        "title": "%apex_test_method_run_text%"
+      },
+      {
+        "command": "sf.apex.test.method.run.delegate",
         "title": "%apex_test_method_run_text%"
       },
       {

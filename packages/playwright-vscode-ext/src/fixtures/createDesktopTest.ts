@@ -7,7 +7,7 @@
 
 // This is Node.js test infrastructure, not extension code
 import type { WorkerFixtures, TestFixtures } from './desktopFixtureTypes';
-import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { test as base, _electron as electron, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { downloadAndUnzipVSCode, resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
 import * as Console from 'effect/Console';
@@ -20,6 +20,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { DEBUG_CONTINUE_COMMAND, DEBUG_CONTINUE_KEYBINDING } from '../utils/debugKeybindings';
 import { getEnvironmentVariable } from '../utils/environment';
 import { filterErrors, isWindowsDesktop } from '../utils/helpers';
 import { resolveRepoRoot } from '../utils/repoRoot';
@@ -146,6 +147,8 @@ type CreateDesktopTestOptions = {
   userSettings?: Record<string, unknown>;
   /** Optional setup that must complete before the configured workspace is created and VS Code launches. */
   beforeLaunch?: () => Promise<unknown>;
+  /** Optional setup that runs after the temporary workspace is created and before VS Code launches. */
+  prepareWorkspace?: (workspaceDir: string, testInfo: TestInfo) => Promise<void>;
   /** Electron-only environment overrides. Use undefined to remove an inherited variable. */
   electronEnv?: (workspaceDir: string) => NodeJS.ProcessEnv;
   /**
@@ -198,6 +201,7 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
     disableOtherExtensions = true,
     userSettings,
     beforeLaunch,
+    prepareWorkspace,
     recordVideo = true
   } = options;
 
@@ -242,9 +246,10 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
     ],
 
     // Create workspace directory (shared with electronApp so tests can access path)
-    workspaceDir: async ({}, use): Promise<void> => {
+    workspaceDir: async ({}, use, testInfo): Promise<void> => {
       await beforeLaunch?.();
       const dir = emptyWorkspace ? await createEmptyTestWorkspace() : await createTestWorkspace(orgAlias);
+      await prepareWorkspace?.(dir, testInfo);
       await use(dir);
     },
 
@@ -284,6 +289,12 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
         const userSettingsDir = path.join(userDataDir, 'User');
         await fs.mkdir(userSettingsDir, { recursive: true });
         await fs.writeFile(path.join(userSettingsDir, 'settings.json'), JSON.stringify(effectiveUserSettings, null, 2));
+        // Bind Continue before VS Code starts. This temporary profile is unique to this test instance,
+        // so it cannot alter a developer's real keybindings.
+        await fs.writeFile(
+          path.join(userSettingsDir, 'keybindings.json'),
+          JSON.stringify([{ key: DEBUG_CONTINUE_KEYBINDING, command: DEBUG_CONTINUE_COMMAND }], null, 2)
+        );
       }
 
       const packageRoot = path.resolve(fixturesDir, '..', '..', '..');

@@ -17,7 +17,6 @@ import {
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   recordTestSteps,
   validateNoCriticalErrors,
@@ -47,9 +46,6 @@ test('Launch Apex Replay Debugger with Selected File: shows error for unsupporte
   const networkErrors = setupNetworkMonitoring(page);
 
   await test.step('open a non-Apex file already on disk (sfdx-project.json — no host fs write needed)', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
 
     // sfdx-project.json ships at the root of both the desktop scratch workspace and the container's
@@ -83,9 +79,6 @@ test('Update Checkpoints in Org: shows warning when no checkpoints are enabled',
   const networkErrors = setupNetworkMonitoring(page);
 
   await test.step('setup (no checkpoints toggled)', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
     await ensureOutputPanelOpen(page);
   });
@@ -128,23 +121,22 @@ test('Update Checkpoints in Org: shows error when more than 5 checkpoints are en
     : Array.from({ length: classCount }, (_, i) => `AccountService${i + 1}`);
 
   await test.step('setup and deploy 6 Apex classes', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
 
-    for (const className of classNames) {
-      await createApexClass(page, className, accountServiceContent(className));
-    }
+    if (isContainer) {
+      for (const className of classNames) {
+        await createApexClass(page, className, accountServiceContent(className));
+      }
 
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await executeCommandWithCommandPalette(
-      page,
-      metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
-    );
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await executeCommandWithCommandPalette(
+        page,
+        metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
+      );
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    }
   });
 
   await recordTestSteps(page, testInfo, 'checkpoint-limit', async () => {
