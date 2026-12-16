@@ -61,9 +61,12 @@ const resolveReference = Effect.fn('ApexTestResults.resolveReference')(
     )
 );
 
+export type MissingApexSourceAction = 'preview' | 'retrieve';
+
 export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(function* (
   source: ResultSource,
-  resultOrgId: string
+  resultOrgId: string,
+  missingSource: MissingApexSourceAction
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const targetOrg = yield* api.v2.services.TargetOrgRef;
@@ -88,16 +91,18 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
       ? { ...reference, fullName: reference.fullName.slice(namespace.length + 2) }
       : reference;
   yield* assertActiveOrg;
-  const resolveWorkspaceSource = () =>
-    catalog.resolveComponents([workspaceReference]).pipe(Effect.map(([match]) => match));
-  const resolution = yield* resolveWorkspaceSource();
-  if (!resolution?.workspacePresenceAvailable) {
-    return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_workspace_unavailable') });
-  }
+  const [workspace, org] = yield* catalog.resolveComponents(
+    missingSource === 'preview' && workspaceReference !== reference
+      ? [workspaceReference, reference]
+      : [workspaceReference]
+  );
 
-  const uri =
-    resolution.workspaceUri ??
-    (yield* api.v2.services.MetadataRetrieveService.use(service =>
+  const resolveMissingSource = Effect.gen(function* () {
+    if (missingSource === 'preview') return (workspaceReference === reference ? workspace : org)?.orgUri;
+    if (!workspace?.workspacePresenceAvailable) {
+      return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_workspace_unavailable') });
+    }
+    return yield* api.v2.services.MetadataRetrieveService.use(service =>
       service.retrieve([workspaceReference], { expectedOrgId: orgId, progressLocation: ProgressLocation.Notification })
     ).pipe(
       Effect.catchTag(
@@ -105,9 +110,11 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
         () => new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_conflict') })
       ),
       Effect.andThen(assertActiveOrg),
-      Effect.andThen(resolveWorkspaceSource),
-      Effect.map(retrieved => retrieved?.workspaceUri)
-    ));
+      Effect.andThen(() => catalog.resolveComponents([workspaceReference])),
+      Effect.map(([retrieved]) => retrieved?.workspaceUri)
+    );
+  });
+  const uri = workspace?.workspaceUri ?? (yield* resolveMissingSource);
   if (!uri) {
     return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_missing') });
   }

@@ -177,8 +177,8 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
   const runtime = getApexTestingRuntime();
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  const panelHost =
-    vscode.env.appName === 'Web Console' ? 'webConsole' : vscode.env.uiKind === vscode.UIKind.Web ? 'web' : 'desktop';
+  const isWeb = vscode.env.uiKind === vscode.UIKind.Web;
+  const panelHost = vscode.env.appName === 'Web Console' ? 'webConsole' : isWeb ? 'web' : 'desktop';
   const recordAction = (panelAction: string) => annotateRootSpan({ panelAction, panelHost });
   const failureDecoration = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
@@ -375,7 +375,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         Effect.gen(function* () {
           yield* recordAction(sourceAction(source));
           clearFailure();
-          const editor = yield* openApexTestResultSource(source, orgId);
+          const editor = yield* openApexTestResultSource(source, orgId, isWeb ? 'retrieve' : 'preview');
           if (source.kind !== 'failure' || renderId !== display.id) return;
           const range = editor.document.lineAt(editor.selection.active.line).range;
           const details = source.message ?? nls.localize('apex_test_failed_no_details_message');

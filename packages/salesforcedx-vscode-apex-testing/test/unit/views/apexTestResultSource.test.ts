@@ -24,7 +24,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { URI } from 'vscode-uri';
-import { openApexTestResultSource } from '../../../src/views/apexTestResultSource';
+import { openApexTestResultSource, type MissingApexSourceAction } from '../../../src/views/apexTestResultSource';
 import type { ResultSource } from '../../../src/views/apexTestResultsModel';
 
 const orgId = Schema.decodeUnknownSync(OrgId)('00D3t000001vIruEAE');
@@ -34,6 +34,7 @@ const source = { kind: 'test', reference } as const;
 const resolveComponents = vi.fn();
 const find = vi.fn();
 const query = vi.fn();
+const getProjectNamespace = vi.fn(() => Effect.succeed<string | null>(null));
 const retrieve = vi.fn<() => Effect.Effect<void, SourceTrackingConflictError>>(() => Effect.void);
 const showTextDocument = vi.fn(() => Effect.void);
 const api = {
@@ -48,15 +49,13 @@ const layer = Layer.mergeAll(
   Layer.effect(TargetOrgRef, SubscriptionRef.make<DefaultOrgInfo>({ orgId })),
   Layer.succeed(OrgMetadataCatalog, { resolveComponents, find } as unknown as OrgMetadataCatalog['Service']),
   Layer.succeed(QueryService, { query } as unknown as QueryService['Service']),
-  Layer.succeed(ProjectService, {
-    getProjectNamespace: () => Effect.succeed(null)
-  } as unknown as ProjectService['Service']),
+  Layer.succeed(ProjectService, { getProjectNamespace } as unknown as ProjectService['Service']),
   Layer.succeed(MetadataRetrieveService, { retrieve } as unknown as MetadataRetrieveService['Service']),
   Layer.succeed(FsService, { showTextDocument } as unknown as FsService['Service'])
 );
 
-const open = (target: ResultSource, targetOrg = orgId) =>
-  openApexTestResultSource(target, targetOrg).pipe(Effect.provide(layer), Effect.runPromise);
+const open = (target: ResultSource, missingSource: MissingApexSourceAction) =>
+  openApexTestResultSource(target, orgId, missingSource).pipe(Effect.provide(layer), Effect.runPromise);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -64,17 +63,42 @@ beforeEach(() => {
 });
 
 describe('Apex test result source navigation', () => {
-  it('opens workspace source without retrieving it', async () => {
-    await open(source);
+  it.each(['preview', 'retrieve'] as const)(
+    'opens workspace source directly when missing-source action is %s',
+    async missingSource => {
+      await open(source, missingSource);
+      expect(retrieve).not.toHaveBeenCalled();
+      expect(showTextDocument).toHaveBeenCalledWith(file, expect.objectContaining({ preview: false }));
+    }
+  );
+
+  it('opens missing source as a read-only org document without retrieving into the workspace', async () => {
+    const namespacedReference = { ...reference, fullName: 'demo__BrokerRouter' };
+    const orgUri = URI.parse(`sf-org-metadata:/orgs/${orgId}/ApexClass/demo__BrokerRouter.cls`);
+    getProjectNamespace.mockReturnValueOnce(Effect.succeed('demo'));
+    find.mockReturnValue(Effect.succeed([{ _tag: 'component', reference: namespacedReference }]));
+    resolveComponents.mockReturnValueOnce(
+      Effect.succeed([{ workspacePresenceAvailable: true }, { orgUri, workspacePresenceAvailable: true }])
+    );
+
+    await open({ kind: 'failure', references: [namespacedReference], position: { line: 15, column: 2 } }, 'preview');
+
+    expect(resolveComponents).toHaveBeenCalledExactlyOnceWith([reference, namespacedReference]);
     expect(retrieve).not.toHaveBeenCalled();
-    expect(showTextDocument).toHaveBeenCalledWith(file, expect.objectContaining({ preview: false }));
+    expect(showTextDocument).toHaveBeenCalledExactlyOnceWith(
+      orgUri,
+      expect.objectContaining({ selection: expect.objectContaining({ start: { line: 15, character: 2 } }) })
+    );
   });
 
   it('retrieves missing source by coverage ID and opens the first uncovered line in the workspace copy', async () => {
     query.mockReturnValue(Effect.succeed({ records: Stream.make({ Name: 'BrokerRouter', NamespacePrefix: 'demo' }) }));
     resolveComponents.mockReturnValueOnce(Effect.succeed([{ workspacePresenceAvailable: true }]));
 
-    await open({ kind: 'coverage', type: 'ApexClass', id: '01p000000000002', position: { line: 8, column: 0 } });
+    await open(
+      { kind: 'coverage', type: 'ApexClass', id: '01p000000000002', position: { line: 8, column: 0 } },
+      'retrieve'
+    );
 
     expect(query).toHaveBeenCalledWith(
       expect.objectContaining({ soql: expect.stringContaining("WHERE Id = '01p000000000002'"), tooling: true, orgId }),
@@ -92,7 +116,7 @@ describe('Apex test result source navigation', () => {
 
   it('selects the failure line in the resolved source', async () => {
     find.mockReturnValue(Effect.succeed([{ _tag: 'component', reference }]));
-    await open({ kind: 'failure', references: [reference], position: { line: 15, column: 2 } });
+    await open({ kind: 'failure', references: [reference], position: { line: 15, column: 2 } }, 'preview');
     expect(showTextDocument).toHaveBeenCalledWith(
       file,
       expect.objectContaining({ selection: expect.objectContaining({ start: { line: 15, character: 2 } }) })
@@ -101,7 +125,7 @@ describe('Apex test result source navigation', () => {
 
   it('does not retrieve if workspace presence could not be checked', async () => {
     resolveComponents.mockReturnValueOnce(Effect.succeed([{ workspacePresenceAvailable: false }]));
-    await expect(open(source)).rejects.toThrow(/check the workspace/u);
+    await expect(open(source, 'retrieve')).rejects.toThrow(/check the workspace/u);
     expect(retrieve).not.toHaveBeenCalled();
   });
 
@@ -110,7 +134,7 @@ describe('Apex test result source navigation', () => {
     retrieve.mockReturnValueOnce(
       Effect.fail(new SourceTrackingConflictError({ conflicts: ['ApexClass:BrokerRouter'] }))
     );
-    await expect(open(source)).rejects.toThrow(/Resolve the source conflict/u);
+    await expect(open(source, 'retrieve')).rejects.toThrow(/Resolve the source conflict/u);
     expect(showTextDocument).not.toHaveBeenCalled();
   });
 });
