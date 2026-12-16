@@ -27,6 +27,12 @@
   "categories": [
     "Other"
   ],
+  "imports": {
+    "#services-observability-sdk": {
+      "browser": "./out/src/observability/spansWeb.js",
+      "default": "./out/src/observability/spansNode.js"
+    }
+  },
   "dependencies": {
     "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.43",
     "@effect/opentelemetry": "^4.1.4",
@@ -529,6 +535,5 @@
         }
       }
     }
-  },
-  "sideEffects": false
+  }
 }

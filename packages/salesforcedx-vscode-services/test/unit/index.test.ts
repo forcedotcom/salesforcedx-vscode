@@ -118,7 +118,7 @@ g.IDBOpenDBRequest = vi.fn() as unknown as typeof IDBOpenDBRequest;
 vi.mock('../../src/observability/spansNode', () => {
   const E = require('effect');
   return {
-    NodeSdkLayerFor: () => E.Layer.empty
+    makeSdkLayer: () => E.Layer.empty
   };
 });
 

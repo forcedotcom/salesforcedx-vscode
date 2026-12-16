@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { sdkConfigurationFor } from '#services-observability-sdk';
 import { TemplateType } from '@salesforce/templates';
 import {
   ApexLogService,
@@ -36,8 +37,6 @@ import { getLegacyTelemetrySender } from './observability/legacyTelemetrySender.
 import { getLocalLogsEndpoint, getLocalTracesEnabled, getLogLevel } from './observability/localTracing.js';
 import { getSdkLayerConfigFromContext } from './observability/sdkLayerConfig.js';
 import { SdkLayerFor } from './observability/spans.js';
-import { nodeSdkConfigurationFor } from './observability/spansNode.js';
-import { webSdkConfigurationFor } from './observability/spansWeb.js';
 import { clearServicesRuntime } from './servicesRuntime.js';
 import { makeChannelServiceLayer } from './vscode/channelService.js';
 import {
@@ -71,11 +70,7 @@ export const createCatalogRuntime = async <R, E = never>(
     getSdkConfiguration: config => {
       const minimumLogLevel = getLogLevel();
       return {
-        // Build-time constant; esbuild removes the other platform's SDK/exporters.
-        // @effect-diagnostics-next-line processEnv:off
-        ...(process.env.ESBUILD_PLATFORM === 'web'
-          ? owner.runtime.runSync(webSdkConfigurationFor(config))
-          : owner.runtime.runSync(nodeSdkConfigurationFor(config)).config),
+        ...owner.runtime.runSync(sdkConfigurationFor(config)),
         minimumLogLevel: minimumLogLevel === 'Warn' ? 'Warning' : minimumLogLevel,
         localLogsEndpoint: getLocalTracesEnabled() ? getLocalLogsEndpoint() : undefined
       };

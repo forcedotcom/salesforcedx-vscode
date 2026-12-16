@@ -461,9 +461,16 @@ try {
       const bundledModules = Object.values(catalogBundle.metafile.outputs).flatMap(output =>
         Object.keys(output.inputs)
       );
+      const nodeObservability =
+        /salesforcedx-vscode-services\/out\/src\/observability\/(?:spans|spanAttributes|otlpFile(?:Span|Log)Exporter)Node\.js$/;
       if (platform === 'browser') {
-        // esbuild resolves the Node SDK before tree-shaking it out. Follow only bundled modules,
-        // including helpers outside observability. The Set visits new dependencies once, even in cycles.
+        // Inputs include modules esbuild resolved before tree-shaking, even if the output drops them.
+        assert.deepEqual(
+          Object.keys(catalogBundle.metafile.inputs).filter(file => nodeObservability.test(file)),
+          [],
+          'browser must not resolve Node observability modules'
+        );
+        // Follow bundled dependencies, including helpers outside observability. The Set visits each once.
         const bundled = new Set(bundledModules);
         const observabilityDependencies = new Set(
           bundledModules.filter(file => file.includes('salesforcedx-vscode-services/out/src/observability/'))
@@ -546,11 +553,7 @@ try {
         'browser bundle must exclude native process code'
       );
       assert.equal(
-        bundledModules.some(file =>
-          /salesforcedx-vscode-services\/out\/src\/observability\/(?:spans|spanAttributes|otlpFile(?:Span|Log)Exporter)Node\.js$/.test(
-            file
-          )
-        ),
+        bundledModules.some(file => nodeObservability.test(file)),
         platform === 'node',
         'browser bundle must exclude the Node observability transports and OS attributes'
       );

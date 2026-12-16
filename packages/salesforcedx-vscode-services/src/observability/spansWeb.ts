@@ -14,7 +14,7 @@ import { OtlpFileSpanExporterWeb } from './otlpFileSpanExporterWeb';
 import { buildSdkConfiguration } from './spanSdkConfiguration';
 
 /** Plain OpenTelemetry configuration shared by the native V3 and V4 SDK layers. */
-export const webSdkConfigurationFor = Effect.fn('webSdkConfigurationFor')((input: SdkLayerConfig) =>
+export const sdkConfigurationFor = Effect.fn('webSdkConfigurationFor')((input: SdkLayerConfig) =>
   buildSdkConfiguration({
     //manually bump this to cause rebuilds/bust cache
     serviceVersion: '2026-03-10T10:38.004Z',
@@ -24,16 +24,16 @@ export const webSdkConfigurationFor = Effect.fn('webSdkConfigurationFor')((input
     },
     appInsights: { make: () => new ApplicationInsightsWebExporter() },
     makeFileSpanExporter: () => new OtlpFileSpanExporterWeb(),
-    // Esbuild embeds this development-only telemetry switch.
-    // @effect-diagnostics-next-line effect/processEnv:off
+    // Esbuild replaces this development-only switch with a literal, not runtime configuration.
+    // @effect-diagnostics-next-line processEnv:off
     bypassGovernance: process.env.ESBUILD_WEB_LOCAL === '1'
   })(input)
 );
 
-export const WebSdkLayerFor = (input: SdkLayerConfig) =>
+export const makeSdkLayer = (input: SdkLayerConfig) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const config = yield* webSdkConfigurationFor(input);
+      const config = yield* sdkConfigurationFor(input);
       const flusher = yield* OtlpExporter.Flusher;
       return WebSdk.layer(() => config).pipe(
         Layer.provideMerge(

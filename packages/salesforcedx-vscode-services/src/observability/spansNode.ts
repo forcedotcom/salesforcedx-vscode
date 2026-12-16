@@ -50,7 +50,7 @@ export class FilteredAzureMonitorTraceExporter extends AzureMonitorTraceExporter
 }
 
 /** Plain OpenTelemetry configuration shared by the native V3 and V4 SDK layers. */
-export const nodeSdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')((input: SdkLayerConfig) => {
+export const sdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')((input: SdkLayerConfig) => {
   const { enableCustomEventsFromSpans, connectionString, localIngestionEndpoint } = input;
   // connectionString is normalized (otelConnectionString preferred over aiKey, bare UUIDs wrapped)
   // and defaulted by sdkLayerConfig.ts. This `?? DEFAULT` is a safety net for SdkLayerConfig
@@ -91,14 +91,14 @@ export const nodeSdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')((inp
     makeFileLogRecordProcessor: () => new SimpleLogRecordProcessor(new OtlpFileLogExporterNode()),
     bypassGovernance: Boolean(localIngestionEndpoint),
     localIngestionEndpoint
-  })(input).pipe(Effect.map(config => ({ config })));
+  })(input);
 });
 
-export const NodeSdkLayerFor = (input: SdkLayerConfig) => {
+export const makeSdkLayer = (input: SdkLayerConfig) => {
   const { extensionName, extensionVersion } = input;
   return Layer.unwrap(
     Effect.gen(function* () {
-      const { config } = yield* nodeSdkConfigurationFor(input);
+      const config = yield* sdkConfigurationFor(input);
       const flusher = yield* OtlpExporter.Flusher;
       return NodeSdk.layer(() => config).pipe(
         Layer.provideMerge(
