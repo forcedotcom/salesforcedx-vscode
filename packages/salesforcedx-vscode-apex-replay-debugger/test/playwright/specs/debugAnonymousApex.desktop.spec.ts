@@ -20,7 +20,6 @@ import {
   openVariablesView,
   resetContainerWorkbench,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   recordTestSteps,
   stopDebugSession,
@@ -58,14 +57,15 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
   const scriptName = 'anonymous.apex';
 
   await test.step('create and open a shared anonymous apex script', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
     if (!isContainer) {
       await ensureOutputPanelOpen(page);
     }
-    await openAnonymousApexScript(page, ANON_APEX_CONTENT);
+    if (isContainer) {
+      await openAnonymousApexScript(page, ANON_APEX_CONTENT);
+    } else {
+      await openFileByName(page, scriptName);
+    }
   });
 
   await recordTestSteps(page, testInfo, 'debug-anonymous-apex', async () => {
@@ -75,7 +75,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
       // The Apex LS renders "Execute | Debug" above .apex files; click the "Debug" link
       // Long timeout covers Apex LS cold-start indexing before code lenses appear
       await clickCodeLens(page, 'Debug', { timeout: 120_000 });
-      await continueDebugSession(page);
+      await continueDebugSession(page, []);
     });
 
     // ── Case 2: "Launch Apex Replay Debugger with Selected File" on .apex ─────
@@ -93,7 +93,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
       };
       const assertDebugViewRenderedDesktop = async (): Promise<void> => {};
       await (isContainer ? assertDebugViewRenderedContainer : assertDebugViewRenderedDesktop)();
-      await continueDebugSession(page);
+      await continueDebugSession(page, []);
     });
 
     // ── Case 3: "Debug Anonymous Apex with Editor's Selected Text" ─────────────
@@ -109,7 +109,7 @@ test('Debug Anonymous Apex: Debug code lens, Launch with Selected File, and Debu
         preserveSelection: true
       });
 
-      await continueDebugSession(page);
+      await continueDebugSession(page, []);
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);

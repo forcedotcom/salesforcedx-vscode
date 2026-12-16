@@ -67,6 +67,17 @@ import * as vscode from 'vscode';
 import { isServicesRuntimeReady } from '../../src/servicesRuntime';
 import { ConnectionService, publicServiceKeys } from '@salesforce/vscode-services/v2';
 
+const { mockSeedTelemetryIdentities } = vi.hoisted(() => ({
+  mockSeedTelemetryIdentities: vi.fn()
+}));
+
+vi.mock('../../src/observability/seedTelemetryIdentities', () => ({
+  seedTelemetryIdentities: () => {
+    mockSeedTelemetryIdentities();
+    return Effect.void;
+  }
+}));
+
 // Mock indexedDB API for Node.js environment
 const mockIndexedDB: Partial<IDBFactory> = {
   open: vi.fn().mockReturnValue({
@@ -245,6 +256,7 @@ const mockExtensionUri = URI.file('/mock/extension');
 
 describe('Extension', () => {
   beforeEach(() => {
+    mockSeedTelemetryIdentities.mockClear();
     // Mock workspace.workspaceFolders to have at least one folder
     Object.assign(vscode.extensions, {
       getExtension: vi.fn().mockReturnValue({ extensionUri: mockExtensionUri }),
@@ -329,11 +341,8 @@ describe('Extension', () => {
     } as unknown as ExtensionContext;
 
     const api = await activate(context);
+    expect(mockSeedTelemetryIdentities).toHaveBeenCalledOnce();
     expect(api).toBeDefined();
-    expect(context.globalState.update).toHaveBeenCalledWith(
-      'telemetryUserId',
-      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    );
     expect(api.services).toBeDefined();
     expect(api.services.ConnectionService).toBeDefined();
     expect(api.v2.services.ProjectService).toBeDefined();

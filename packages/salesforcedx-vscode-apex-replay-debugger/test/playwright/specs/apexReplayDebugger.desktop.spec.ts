@@ -10,6 +10,7 @@ import {
   clearOutputChannel,
   closeAllEditors,
   continueDebugSession,
+  continuePausedDebugSession,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
@@ -18,6 +19,7 @@ import {
   hidePanel,
   NOTIFICATION_LIST_ITEM,
   openAnonymousApexScript,
+  openFileFromExplorerTree,
   openFileByName,
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
@@ -26,7 +28,6 @@ import {
   selectOutputChannel,
   selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   showRunAndDebugView,
   recordTestSteps,
@@ -75,6 +76,15 @@ const clearApexLogChannel = async (page: Page): Promise<void> => {
   await clearOutputChannel(page);
 };
 
+const removeContainerWorkspaceClass = async (page: Page, workspaceDir: string, className: string): Promise<void> => {
+  await closeAllEditors(page);
+  await removeWorkspaceClass(workspaceDir, className);
+  await expect(
+    page.getByRole('treeitem', { name: `${className}.cls`, exact: true }),
+    'org-only source must not remain in the workspace'
+  ).toHaveCount(0);
+};
+
 const waitForExecAnonLog = async (page: Page): Promise<void> => {
   const successNotification = page
     .locator(NOTIFICATION_LIST_ITEM)
@@ -107,12 +117,12 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
-  // Unique per-run names so the container's shared, persistent workbench never collides with a class
-  // or script left by a prior run.
+  // The desktop fixture creates and deploys these classes before VS Code starts. The container's shared,
+  // persistent workbench still needs unique classes created through its UI setup.
   const uid = Date.now().toString(36);
-  const exampleClass = `ExampleApexClass_${uid}`;
-  const exampleTestClass = `ExampleApexClass_${uid}Test`;
-  const orgOnlyClass = `OrgOnlyReplayClass_${uid}`;
+  const exampleClass = isContainer ? `ExampleApexClass_${uid}` : 'ReplayExample';
+  const exampleTestClass = isContainer ? `ExampleApexClass_${uid}Test` : 'ReplayExampleTest';
+  const orgOnlyClass = isContainer ? `OrgOnlyReplayClass_${uid}` : 'ReplayOrgOnly';
 
   const exampleClassContent = [
     `public with sharing class ${exampleClass} {`,
@@ -139,50 +149,46 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
   const sayHelloLine = 4;
 
   await test.step('setup with the example class and its test', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
-    await createApexClass(page, exampleClass, exampleClassContent);
-    await createApexClass(
-      page,
-      orgOnlyClass,
-      [
-        `public class ${orgOnlyClass} {`,
-        '  public static void run() {',
-        "    System.debug('org-only replay source');",
-        '  }',
-        '}'
-      ].join('\n')
-    );
-    await createApexClass(page, exampleTestClass, exampleTestContent);
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await executeCommandWithCommandPalette(
-      page,
-      metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
-    );
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    if (isContainer) {
+      await createApexClass(page, exampleClass, exampleClassContent);
+      await createApexClass(
+        page,
+        orgOnlyClass,
+        [
+          `public class ${orgOnlyClass} {`,
+          '  public static void run() {',
+          "    System.debug('org-only replay source');",
+          '  }',
+          '}'
+        ].join('\n')
+      );
+      await createApexClass(page, exampleTestClass, exampleTestContent);
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await executeCommandWithCommandPalette(
+        page,
+        metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
+      );
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    }
   });
 
   await test.step('wait for CodeLens in test class', async () => {
     await openFileByName(page, `${exampleTestClass}.cls`);
-    // Apex LS must finish indexing before CodeLens appear; CI is slower. The Apex language-status
-    // "Indexing complete" button renders only while an Apex editor is active (the test class above is).
-    await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
+    // Apex LS must be ready before CodeLens appear; CI is slower. The new Apex LS exposes this
+    // through its language-status button while an Apex editor is active (the test class above is).
+    await expect(page.getByRole('button', { name: /Apex-LS-TS Server Ready/ })).toBeVisible({ timeout: 120_000 });
     const codelens = page.locator('.codelens-decoration a').filter({ hasText: /Run Test|Debug Test/ });
     await expect(codelens.first()).toBeVisible({ timeout: 120_000 });
   });
 
-  await test.step('remove the deployed org-only class from the workspace', async () => {
-    await closeAllEditors(page);
-    await removeWorkspaceClass(workspaceDir, orgOnlyClass);
-    await expect(
-      page.getByRole('treeitem', { name: `${orgOnlyClass}.cls`, exact: true }),
-      'org-only source must not remain in the workspace'
-    ).toHaveCount(0);
-  });
+  if (isContainer) {
+    await test.step('remove the deployed org-only class from the workspace', async () => {
+      await removeContainerWorkspaceClass(page, workspaceDir, orgOnlyClass);
+    });
+  }
 
   await recordTestSteps(page, testInfo, 'replay-debugger', async () => {
     await test.step('remove all debug levels so ReplayDebuggerLevels is auto-created', async () => {
@@ -201,7 +207,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
     // This step's log (it runs SayHello, which calls the org-only class) is the one the replay steps below use.
     await test.step('exec anon with selected text', async () => {
       await clearApexLogChannel(page);
-      await openFileByName(page, `${exampleTestClass}.cls`);
+      await openFileFromExplorerTree(page, `${exampleTestClass}.cls`, ['force-app', 'main', 'default', 'classes']);
 
       // Use Control+G shortcut (no workbench.click) so editor retains focus throughout
       await page.keyboard.press('Control+g');
@@ -223,7 +229,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
     });
 
     await test.step('set a workspace breakpoint before the org-only call', async () => {
-      await openFileByName(page, `${exampleClass}.cls`);
+      await openFileFromExplorerTree(page, `${exampleClass}.cls`, ['force-app', 'main', 'default', 'classes']);
       const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${exampleClass}.cls"]`);
       await editor
         .locator('.view-line')
@@ -252,7 +258,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
       await hidePanel(page);
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
       await expect(page.locator('.debug-toolbar'), 'replay should pause on entry').toBeVisible({ timeout: 30_000 });
-      await page.keyboard.press('F5');
+      await continuePausedDebugSession(page);
       await showRunAndDebugView(page);
       const localFrame = page
         .locator('.debug-call-stack .monaco-list-row')
@@ -273,23 +279,45 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
       await expect(orgEditor, 'catalog source should contain the deployed class body').toContainText(
         "System.debug('org-only replay source');"
       );
-      await continueDebugSession(page);
+      await continueDebugSession(page, []);
     });
 
     await test.step('launch replay debugger with last log file', async () => {
       await executeCommandWithCommandPalette(page, packageNls.launch_from_last_log_file as string);
-      await continueDebugSession(page);
+      await continueDebugSession(page, [
+        async () => {
+          await showRunAndDebugView(page);
+          await expect(
+            page
+              .locator('.debug-call-stack .monaco-list-row')
+              .filter({ hasText: `${exampleClass}.SayHello` })
+              .first()
+          ).toBeVisible({ timeout: 30_000 });
+        }
+      ]);
     });
 
     await test.step('launch replay debugger with test class', async () => {
-      await openFileByName(page, `${exampleTestClass}.cls`);
+      await openFileFromExplorerTree(page, `${exampleTestClass}.cls`, ['force-app', 'main', 'default', 'classes']);
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
-      await continueDebugSession(page);
+      // Test-class replay uses stopOnEntry: false, so its first stop is the persisted SayHello breakpoint.
+      await showRunAndDebugView(page);
+      await expect(
+        page
+          .locator('.debug-call-stack .monaco-list-row')
+          .filter({ hasText: `${exampleClass}.SayHello` })
+          .first()
+      ).toBeVisible({ timeout: 30_000 });
+      await continueDebugSession(page, []);
     });
 
     await test.step('exec anon with editor contents', async () => {
       await clearApexLogChannel(page);
-      await openAnonymousApexScript(page, "System.debug('hello, world');");
+      if (isContainer) {
+        await openAnonymousApexScript(page, "System.debug('hello, world');");
+      } else {
+        await openFileByName(page, 'replayHello.apex');
+      }
       await executeCommandWithCommandPalette(page, apexLogNls['apexLog.command.executeDocument'] as string);
       await waitForExecAnonLog(page);
     });

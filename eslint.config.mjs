@@ -64,6 +64,7 @@ export default [
       '**/jest.integration.config.js',
       '**/.wireit/**',
       '.opencode/**',
+      'packages/salesforcedx-vscode-lightning/tern/**',
       'packages/salesforcedx-vscode-lightning/src/resources/**',
       'packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/**',
       'test-assets/**',

@@ -7,6 +7,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import * as DateTime from 'effect/DateTime';
+import { DEBUG_CONTINUE_SHORTCUT } from '../utils/debugKeybindings';
 import { escapeRegExp } from '../utils/helpers';
 import { EDITOR_WITH_URI, WORKBENCH } from '../utils/locators';
 import { executeCommandWithCommandPalette } from './commands';
@@ -132,24 +133,32 @@ export const expandNestedVariable = async (
   return childRow;
 };
 
-/** Continue debug session (dismiss hover, Escape, then F5). Repeats until session ends. */
-export const continueDebugSession = async (page: Page, maxContinues = 2): Promise<void> => {
+type ExpectedDebugStop = () => Promise<void>;
+
+/** Continue one paused debug session through the fixture-provided test-owned shortcut. */
+export const continuePausedDebugSession = async (page: Page, timeout = 15_000): Promise<void> => {
   const toolbar = page.locator(DEBUG_TOOLBAR);
-  for (let i = 0; i < maxContinues; i++) {
-    await toolbar.waitFor({ state: 'visible', timeout: 15_000 });
-    // Click editor area to dismiss search-bar hover that can cover debug toolbar and block F5.
-    // eslint-disable-next-line playwright/no-force-option -- clicking through the covering hover is the point
-    await page.locator(`${WORKBENCH} .editor-instance .view-lines`).first().click({ force: true });
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('F5');
-    // waitFor (not expect) because this is a probe, not an assertion: not ending here just means
-    // another F5 is needed, not a test failure.
-    const sessionEnded = await toolbar
-      .waitFor({ state: 'hidden', timeout: 30_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (sessionEnded) break;
+  await toolbar.waitFor({ state: 'visible', timeout });
+  // Do not click or focus this control: Continue is dispatched through the test-owned keybinding.
+  // Its enabled state is the observable that the debug service has reached a continuable pause.
+  await expect(page.getByRole('button', { name: /^Continue/ })).toBeEnabled({ timeout });
+  await page.keyboard.press(DEBUG_CONTINUE_SHORTCUT);
+};
+
+/**
+ * Continue through expected replay stops, then assert that the final continue ends the session.
+ *
+ * A live toolbar cannot distinguish a running session from one paused at another breakpoint. Each
+ * expected stop therefore needs a scenario-specific assertion (normally its call-stack frame), which
+ * avoids waiting for a fixed timeout before issuing the next continue.
+ */
+export const continueDebugSession = async (page: Page, expectedStops: readonly ExpectedDebugStop[]): Promise<void> => {
+  const toolbar = page.locator(DEBUG_TOOLBAR);
+  for (const expectedStop of expectedStops) {
+    await continuePausedDebugSession(page);
+    await expectedStop();
   }
+  await continuePausedDebugSession(page);
   await expect(toolbar).not.toBeVisible({ timeout: 45_000 });
 };
 
