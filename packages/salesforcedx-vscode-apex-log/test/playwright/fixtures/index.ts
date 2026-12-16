@@ -5,15 +5,14 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { test as webTest } from '@playwright/test';
+import { flowTest as webTest } from '@salesforce/playwright-vscode-ext';
 
 import { containerTest } from './containerFixtures';
 import {
   desktopTest,
   emptyWorkspaceDesktopTest,
   multiPackageNoOrgDesktopTest,
-  noOrgDesktopTest,
-  traceFlagsCrudDesktopTest
+  noOrgDesktopTest
 } from './desktopFixtures';
 
 const isDesktop = process.env.VSCODE_DESKTOP === '1';
@@ -32,7 +31,6 @@ webTest.afterEach(async ({ page }, testInfo) => {
 });
 
 export const test = isDesktop ? desktopTest : isContainer ? containerTest : webTest;
-export const traceFlagsCrudTest = isDesktop ? traceFlagsCrudDesktopTest : test;
 export const emptyWorkspaceTest = isDesktop ? emptyWorkspaceDesktopTest : webTest;
 export const noOrgTest = isDesktop ? noOrgDesktopTest : webTest;
 export const multiPackageNoOrgTest = isDesktop ? multiPackageNoOrgDesktopTest : webTest;

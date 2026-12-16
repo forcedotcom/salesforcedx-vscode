@@ -91,11 +91,13 @@ const makeService = async (
     return page([]);
   });
   const update = vi.fn().mockResolvedValue([{ success: true }]);
+  const request = vi.fn().mockResolvedValue(testRunId);
   const connection = {
-    tooling: { request: vi.fn().mockResolvedValue(testRunId), _baseUrl: () => '/tooling', query, update },
+    tooling: { request, _baseUrl: () => '/tooling', query, update },
     instanceUrl: 'https://example.my.salesforce.com',
     getAuthInfoFields: () => ({ orgId: '00D3t000001vIruEAE' }),
     getUsername: () => 'user@example.com',
+    getConnectionOptions: () => ({}),
     getApiVersion: () => '68.0',
     retrieveMaxApiVersion: () => Promise.resolve('68.0')
   } as unknown as Connection;
@@ -111,10 +113,88 @@ const makeService = async (
       Effect.provide(NodeFileOutputLayer)
     )
   );
-  return { service, update, query };
+  return { service, update, query, request };
 };
 
 describe('ApexTestService', () => {
+  it.each([false, true])(
+    'runs selected synchronous methods and writes results with coverage %s',
+    async codeCoverage => {
+      const { service, request, query } = await makeService();
+      const logId = '07L3t0000000001';
+      const coveredClass = { Id: '01p3t0000000002', Name: 'Example' };
+      const coverage = { coveredLines: [1, 2], uncoveredLines: [3] };
+      query.mockImplementation(async soql => {
+        if (soql.includes('FROM ApexCodeCoverageAggregate'))
+          return page([
+            { ApexClassOrTrigger: coveredClass, NumLinesCovered: 2, NumLinesUncovered: 1, Coverage: coverage }
+          ]);
+        if (soql.includes('FROM ApexCodeCoverage'))
+          return page([
+            {
+              ApexTestClassId: classId,
+              ApexClassOrTrigger: coveredClass,
+              TestMethodName: 'fails',
+              NumLinesCovered: 2,
+              NumLinesUncovered: 1,
+              Coverage: coverage
+            }
+          ]);
+        if (soql.includes('FROM ApexOrgWideCoverage')) return page([{ PercentCovered: 67 }]);
+        return page([]);
+      });
+      request.mockResolvedValue({
+        apexLogId: logId,
+        numFailures: 1,
+        numTestsRun: 1,
+        totalTime: 10,
+        successes: [],
+        failures: [
+          {
+            id: classId,
+            name: 'ExampleTest',
+            methodName: 'fails',
+            namespace: null,
+            seeAllData: false,
+            time: 10,
+            type: 'Exception',
+            message: 'expected failure'
+          }
+        ]
+      });
+      const payload = await Effect.runPromise(
+        service.buildSyncPayload({
+          testLevel: 'RunSpecifiedTests',
+          tests: 'ExampleTest.fails',
+          skipCodeCoverage: !codeCoverage
+        })
+      );
+      const result = await Effect.runPromise(service.runTestSynchronous(payload, codeCoverage));
+      expect(JSON.parse(request.mock.calls[0][0].body)).toEqual({
+        tests: [{ className: 'ExampleTest', testMethods: ['fails'] }],
+        testLevel: 'RunSpecifiedTests',
+        skipCodeCoverage: !codeCoverage
+      });
+      expect(result.summary).toMatchObject({ testsRan: 1, failing: 1, outcome: 'Failed' });
+      expect(result.tests).toMatchObject([{ fullName: 'ExampleTest.fails', apexLogId: logId, outcome: 'Fail' }]);
+      expect(result.summary.orgWideCoverage).toBe(codeCoverage ? '67%' : undefined);
+      expect(result.tests[0].perClassCoverage?.[0].coverage).toEqual(codeCoverage ? coverage : undefined);
+      const directory = await mkdtemp(join(tmpdir(), 'apex-sync-service-'));
+      try {
+        await Effect.runPromise(
+          service.writeResultFiles(result, URI.file(directory), { resultFormats: ['json'] }, { codeCoverage })
+        );
+        const written = JSON.parse(
+          await readFile(join(directory, 'test-result-default.json'), 'utf8')
+        ) as typeof result;
+        expect(written.tests).toMatchObject([{ fullName: 'ExampleTest.fails', apexLogId: logId, outcome: 'Fail' }]);
+        expect(written.summary.orgWideCoverage).toBe(codeCoverage ? '67%' : undefined);
+      } finally {
+        await rm(directory, { recursive: true });
+      }
+    }
+  );
+
   it.each([null, ''])('normalizes namespace %j and setup time in streamed results', async namespacePrefix => {
     const { service, update } = await makeService(namespacePrefix);
     const events = await Effect.runPromise(

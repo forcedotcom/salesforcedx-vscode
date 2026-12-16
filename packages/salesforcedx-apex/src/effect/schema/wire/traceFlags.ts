@@ -90,6 +90,7 @@ const DebugLevelCategoriesSchema = Schema.Struct({
 
 export const CreateDebugLevelSchema = Schema.Struct({
   ...DebugLevelCategoriesSchema.fields,
+  DataAccess: Schema.optional(LogCategoryLevel),
   DeveloperName: Schema.String,
   MasterLabel: Schema.String
 }).annotate({ identifier: 'CreateDebugLevel' });

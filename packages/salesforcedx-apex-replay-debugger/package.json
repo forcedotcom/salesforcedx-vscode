@@ -89,8 +89,7 @@
       "files": [
         "test/integration/**",
         "vitest.integration.config.mts",
-        "package.json",
-        "../../pnpm-lock.yaml"
+        "package.json"
       ],
       "output": []
     },

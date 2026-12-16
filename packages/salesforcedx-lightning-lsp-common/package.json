@@ -11,6 +11,11 @@
   "typings": "out/src/index.d.ts",
   "sideEffects": false,
   "exports": {
+    "./lspCustomRequests": {
+      "types": "./out/src/lspCustomRequests.d.ts",
+      "import": "./out/src/lspCustomRequests.js",
+      "require": "./out/src/lspCustomRequests.js"
+    },
     ".": {
       "types": "./out/src/index.d.ts",
       "import": "./out/src/index.js",
@@ -113,12 +118,18 @@
       "output": []
     },
     "check:effect-diagnostics": {
-      "command": "node ../../scripts/effect-diagnostics.mjs .",
+      "command": "node ../../scripts/effect-diagnostics.mjs . && node ../../scripts/effect-diagnostics.mjs . tsconfig.protocol.json",
       "dependencies": [
         "compile"
       ],
       "files": [
         "package.json",
+        "src/fileSystemErrorCode.ts",
+        "src/lspCustomRequests.ts",
+        "src/workspaceReadFileHandler.ts",
+        "test/workspaceReadFileHandler.test.ts",
+        "test/tsconfig.json",
+        "tsconfig.protocol.json",
         "../../config/effect-diagnostics.json",
         "../../scripts/effect-diagnostics.mjs"
       ],
@@ -130,7 +141,7 @@
     "@salesforce/vscode-i18n": "workspace:*",
     "effect": "^4.1.4",
     "ejs": "^3.1.10",
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.10",
     "tiny-jsonc": "^1.0.2",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-protocol": "^3.17.5",

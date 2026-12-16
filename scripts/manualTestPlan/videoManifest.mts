@@ -8,7 +8,10 @@
 import { Option, Schema } from 'effect';
 
 export const VideoTarget = Schema.Struct({
-  spec: Schema.String.check(Schema.isPattern(/^packages\/[\w-]+\/test\/playwright\/[\w./-]+\.spec\.ts$/)),
+  spec: Schema.String.check(
+    Schema.isPattern(/^packages\/[\w-]+\/test\/playwright\/[\w./-]+\.spec\.ts$/),
+    Schema.makeFilter(spec => !spec.split('/').includes('..') || 'spec must not contain .. path segments')
+  ),
   workflow: Schema.NonEmptyString,
   job: Schema.String.check(Schema.isPattern(/^[\w-]+$/))
 });

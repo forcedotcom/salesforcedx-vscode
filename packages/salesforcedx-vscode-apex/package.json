@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.2",
+  "version": "68.23.0",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -28,7 +29,6 @@
     "Programming Languages"
   ],
   "dependencies": {
-    "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/salesforcedx-utils": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
@@ -75,7 +75,6 @@
       "dependencies": [
         "copy:grammars",
         "copy:jar",
-        "../salesforcedx-apex:compile",
         "../effect-ext-utils:compile",
         "../salesforcedx-utils:compile",
         "../salesforcedx-vscode-i18n:compile"

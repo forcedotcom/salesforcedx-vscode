@@ -7,7 +7,6 @@
 import { type Connection, Logger } from '@salesforce/core';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-import { elapsedTime } from '../../src/utils/elapsedTime';
 import { getCurrentTime } from '../../src/utils/dateUtil';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import * as sinon from 'sinon';
@@ -241,6 +240,24 @@ describe('Run Apex tests asynchronously', () => {
       expect(record.RunTime).toBeNull();
     });
 
+    it.each([
+      ['2023-01-01T10:00:00.000+0000', '2023-01-01T12:00:00.002+0200', 2],
+      ['2023-01-01T10:00:00.000Z', '2023-01-01T10:00:05.000Z', 5000],
+      ['2023-01-01T10:00:00.000+0000', '2023-01-01T10:00:00.000+0000', 0],
+      ['2023-01-01T10:00:00.000+0000', null, 0],
+      ['2023-01-01T10:00:00.000+0000', 'invalid', 0]
+    ])('reports Flow elapsed milliseconds from %s to %s', async (start, end, elapsed) => {
+      $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+        done: true,
+        totalSize: 1,
+        records: [{ ...flowRecord, TestStartDateTime: start, TestEndDateTime: end }]
+      });
+
+      const [result] = await new AsyncTests(mockConnection).getFlowTestResults(['709000000000002']);
+
+      expect(result.records[0].RunTime).toBe(elapsed);
+    });
+
     it('normalizes Flow namespace, runtime, timestamps, and Error outcomes', async () => {
       $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({ done: true, totalSize: 99, records: [flowRecord] });
 
@@ -421,8 +438,8 @@ describe('Run Apex tests asynchronously', () => {
           Id: '2hUxx00000F2Xx6UAF',
           ApexTestQueueItemId: '7092M000000Vt94QAC',
           Result: 'Pass',
-          TestStartDateTime: '3',
-          TestEndDateTime: '5',
+          TestStartDateTime: '2023-01-01T10:00:00.000+0000',
+          TestEndDateTime: '2023-01-01T10:00:00.002+0000',
           FlowTest: {
             DeveloperName: 'FlowName_FlowTestName'
           },
@@ -1868,58 +1885,6 @@ describe('Run Apex tests asynchronously', () => {
       expect(flowResult).toBeDefined();
       expect(flowResult!.records).toHaveLength(1);
     });
-  });
-});
-
-describe('elapsedTime', () => {
-  let sandbox: sinon.SinonSandbox;
-  let loggerStub: sinon.SinonStubbedInstance<Logger>;
-  let loggerChildStub: sinon.SinonStub;
-
-  beforeEach(() => {
-    sandbox = sinon.createSandbox();
-    loggerStub = sandbox.stub(Logger.prototype);
-    loggerChildStub = sandbox.stub(Logger, 'childFromRoot').returns(loggerStub);
-    loggerStub.shouldLog.returns(true);
-  });
-
-  afterEach(() => {
-    sandbox.restore();
-    delete process.env.SF_LOG_LEVEL;
-  });
-
-  it('should log the entry and exit of the method', () => {
-    class DummyClass {
-      @elapsedTime()
-      dummyMethod() {
-        return 'dummyResult';
-      }
-    }
-
-    const dummyInstance = new DummyClass();
-    dummyInstance.dummyMethod();
-
-    // loggerStub is a SinonStubbedInstance; .debug is a stub, not an unbound method
-    // eslint-disable-next-line vitest/unbound-method
-    const debugStub = loggerStub.debug as sinon.SinonStub;
-    sinon.assert.calledOnce(loggerChildStub);
-    sinon.assert.calledWith(loggerChildStub, 'elapsedTime');
-    sinon.assert.callOrder(debugStub, debugStub);
-    sinon.assert.calledWith(debugStub, sinon.match.has('msg', 'DummyClass.dummyMethod - enter'));
-    sinon.assert.calledWith(debugStub, sinon.match.has('msg', 'DummyClass.dummyMethod - exit'));
-  });
-
-  it('should throw the error if the method throws an error', () => {
-    class DummyClass {
-      @elapsedTime()
-      dummyMethod() {
-        throw new Error('dummyError');
-      }
-    }
-
-    const dummyInstance = new DummyClass();
-
-    expect(() => dummyInstance.dummyMethod()).toThrow('dummyError');
   });
 });
 

@@ -34,6 +34,7 @@ import { noStandalonePipeableValue } from './noStandalonePipeableValue';
 import { noSuccessiveAnnotateCurrentSpan } from './noSuccessiveAnnotateCurrentSpan';
 import { notificationSlotMatchesPackageJson } from './notificationSlotMatchesPackageJson';
 import { noUnusedI18nMessages } from './noUnusedI18nMessages';
+import { noUriFsPath } from './noUriFsPath';
 import { noVscodeMessageLiterals } from './noVscodeMessageLiterals';
 import { noVscodeProgressTitleLiterals } from './noVscodeProgressTitleLiterals';
 import { noVscodeQuickpickDescriptionLiterals } from './noVscodeQuickpickDescriptionLiterals';
@@ -50,6 +51,7 @@ import { packageJsonNoServicesDependency } from './packageJsonNoServicesDependen
 import { packageJsonRequireRootInstall } from './packageJsonRequireRootInstall';
 import { packageJsonSalesforceDepVersions } from './packageJsonSalesforceDepVersions';
 import { packageJsonViewRefs } from './packageJsonViewRefs';
+import { packageJsonWireitNoRedundantLockfile } from './packageJsonWireitNoRedundantLockfile';
 import { preferEffectArrayEnsure } from './preferEffectArrayEnsure';
 import { preferEffectStringTrim } from './preferEffectStringTrim';
 import { queryBuilderHtmlI18nKeys } from './queryBuilderHtmlI18nKeys';
@@ -100,6 +102,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'no-vscode-quickpick-description-literals': noVscodeQuickpickDescriptionLiterals,
     'no-vscode-show-text-document': noVscodeShowTextDocument,
     'no-vscode-uri': noVscodeUri,
+    'no-uri-fs-path': noUriFsPath,
     'no-vscode-validateinput-literals': noVscodeValidateInputLiterals,
     'no-vscode-with-progress': noVscodeWithProgress,
     'package-json-i18n-descriptions': packageJsonI18nDescriptions,
@@ -111,6 +114,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'package-json-require-root-install': packageJsonRequireRootInstall,
     'package-json-salesforce-dep-versions': packageJsonSalesforceDepVersions,
     'package-json-view-refs': packageJsonViewRefs,
+    'package-json-wireit-no-redundant-lockfile': packageJsonWireitNoRedundantLockfile,
     'vscodeignore-contributes-conflict': vscodeignoreContributesConflict,
     'vscodeignore-required-patterns': vscodeignoreRequiredPatterns
   }

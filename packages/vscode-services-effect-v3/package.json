@@ -1,8 +1,10 @@
 {
   "name": "@salesforce/vscode-services-effect-v3",
-  "version": "68.19.1",
+  "version": "68.21.0",
+  "private": true,
   "description": "Native Effect 3 telemetry and type dependency boundary for the Salesforce VS Code services API",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "repository": {
     "type": "git",
     "url": "https://github.com/forcedotcom/salesforcedx-vscode",
@@ -21,9 +23,6 @@
   "files": [
     "out/**"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "dependencies": {
     "@effect/opentelemetry": "0.64.0",
     "@effect/platform": "0.97.3",
@@ -42,8 +41,7 @@
         "src/**/*.ts",
         "tsconfig.json",
         "package.json",
-        "../../tsconfig.common.json",
-        "../../pnpm-lock.yaml"
+        "../../tsconfig.common.json"
       ],
       "output": [
         "out/**"

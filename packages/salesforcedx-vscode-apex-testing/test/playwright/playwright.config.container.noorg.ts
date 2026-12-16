@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { defineConfig } from '@playwright/test';
 import { createContainerConfig } from '@salesforce/playwright-vscode-ext';
 
 // Separate testDir from the standard container suite: this spec requires the NO-ORG boot shape (the
@@ -12,7 +13,9 @@ import { createContainerConfig } from '@salesforce/playwright-vscode-ext';
 // final phase (re-boot the container org-less + re-swap + restart). Restricting testMatch to just
 // noOrgVisibility.headless.spec.ts means it never runs against the org-authed phase (where its
 // "org-gated commands hidden" assertions would fail because the org IS connected).
-export default createContainerConfig({
+const config = createContainerConfig({
   testDir: './specs',
   testMatch: ['noOrgVisibility.headless.spec.ts']
 });
+
+export default defineConfig(config, { use: { video: 'off' } });

@@ -44,10 +44,9 @@ export const startLanguageClient = Effect.fn('startLanguageClient')(function* (e
     );
   } else {
     const module = extensionContext.asAbsolutePath('dist/server.js');
-    const debugOptions = { execArgv: ['--nolazy', '--inspect=6009'] };
     const serverOptions: ServerOptions = {
       run: { module, transport: TransportKind.ipc },
-      debug: { module, transport: TransportKind.ipc, options: debugOptions }
+      debug: { module, transport: TransportKind.ipc }
     };
     client = new LanguageClient('soql-language-server', 'SOQL Language Server', serverOptions, buildClientOptions());
   }

@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { AuthInfo, Connection, Global, StateAggregator } from '@salesforce/core';
+import { AuthInfo, ConfigAggregator, Connection, Global, StateAggregator } from '@salesforce/core';
 import coreFs from '@salesforce/core/fs';
 import {
   AuthFields,
@@ -33,6 +33,9 @@ import * as Tracer from 'effect/Tracer';
 import * as TestClock from 'effect/testing/TestClock';
 import * as vscode from 'vscode';
 import type * as NodeFs from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { URI, Utils } from 'vscode-uri';
 import { expectTypeOf } from 'vitest';
@@ -41,12 +44,15 @@ import { ApexLogServiceLayer } from '../../../src/core/apexLogService.js';
 import { ConnectionServiceLayer } from '../../../src/core/connectionService.js';
 import { createConnectionRuntime } from '../../../src/core/connectionRuntime.js';
 import { ConnectionWatcherLayer } from '../../../src/core/connectionWatchers.js';
+import { UNAUTHENTICATED_USER } from '../../../src/core/connectionTelemetry.js';
 import { HostFileSystem } from '../../../src/core/hostFileSystem.js';
 import { NativeConnectionOperations } from '../../../src/core/nativeConnectionOperations.js';
 import { foundationalLayers } from '../../../src/foundationalLayers.js';
 import { QueryServiceLayer } from '../../../src/core/queryService.js';
 import { OrgChanges } from '../../../src/core/defaultOrgRef.js';
 import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
+import { nativeHomedir, snapshotSfHome } from '../support/fixtureHome.mjs';
+import { assertSdkHome, isolateSdkHome } from '../support/isolateSdkHome.js';
 
 // eslint-disable-next-line vitest/unbound-method -- Instantiate the inherited SDK factory's generics, then immediately bind its required constructor receiver.
 const sdkCreateAuth = (AuthInfo.create<AuthInfo.Options, AuthInfo>).bind(AuthInfo);
@@ -54,6 +60,7 @@ const sdkCreateConnection = Connection.create.bind(Connection);
 const originalFs = coreFs.fs;
 const usernameA = 'v4-connection-a@example.com';
 const usernameB = 'v4-connection-b@example.com';
+let home: string;
 const auths = new Map<string, AuthInfo>();
 const webSettings: Record<string, unknown> = {};
 const globalState = {
@@ -80,6 +87,7 @@ const graph = Layer.merge(
   Layer.mock(ChannelService, { appendToChannel: () => Effect.void })
 );
 const writeJson = async (directory: string, file: string, value: object) => {
+  assertSdkHome(home);
   await coreFs.fs.promises.mkdir(directory, { recursive: true });
   await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(directory), file).fsPath, JSON.stringify(value));
 };
@@ -155,14 +163,20 @@ const installQueryResponses = (blockNext = false) => {
   return { requests, nextStarted, nextRelease };
 };
 
-beforeEach(async () => {
+beforeEach(async ({ onTestFinished }) => {
+  onTestFinished(await snapshotSfHome(nativeHomedir(), [usernameA, usernameB]));
+  home = await mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'v4-connection-home-'));
+  onTestFinished(() => rm(home, { recursive: true, force: true }));
+  isolateSdkHome(home);
+  assertSdkHome(home);
   vi.stubEnv('FORCE_MEMFS', 'true');
   vi.stubEnv('SF_USE_GENERIC_UNIX_KEYCHAIN', 'true');
   vi.stubEnv('ESBUILD_PLATFORM', 'node');
   coreFs.setFs(coreFs.getVirtualFs());
   vi.mocked(vscode.window.showErrorMessage).mockResolvedValue(undefined);
   globalState.update.mockResolvedValue(undefined);
-  await StateAggregator.clearInstanceAsync();
+  // The SDK caches ConfigAggregator by project, but its global ConfigFile retains the previous home.
+  await Promise.all([StateAggregator.clearInstanceAsync(), ConfigAggregator.clearInstance()]);
   Object.keys(webSettings).forEach(key => {
     delete webSettings[key];
   });
@@ -198,6 +212,7 @@ beforeEach(async () => {
     [usernameA, '00D000000000001'],
     [usernameB, '00D000000000002']
   ]) {
+    assertSdkHome(home);
     const auth = await sdkCreateAuth({
       accessTokenOptions: {
         instanceUrl: 'https://fixture.example',
@@ -264,6 +279,29 @@ it('shares native SDK connections and real foundational aliases/config across ca
   }
 });
 
+it.each(['node', 'web'])('hashes and publishes telemetry identity through the %s connection layer', async platform => {
+  vi.stubEnv('ESBUILD_PLATFORM', platform);
+  auths.forEach(auth => {
+    vi.spyOn(auth, 'save').mockResolvedValue(auth);
+  });
+  const runtime = await start();
+  try {
+    await runtime.runPromise(
+      OrgChanges.use(changes =>
+        changes.update(current => Effect.succeed({ ...current, webUserId: UNAUTHENTICATED_USER }))
+      )
+    );
+    await runtime.runPromise(getConnection());
+    await runtime.runPromise(enriched);
+
+    const expected = 'fd084eb9b58a105ff8616fa3ed44e065984421fefb599d8c8ab7e5eb4ddbc683';
+    expect(await runtime.runPromise(readOrg)).toMatchObject({ webUserId: expected });
+    expect(globalState.update).toHaveBeenCalledWith('telemetryWebUserId', expected);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it.each([
   ['cold', 'connection'],
   ['cold', 'auth-fields'],
@@ -322,6 +360,7 @@ it.each([
 });
 
 it('retains the precise native functions and full authorization records behind the public V2 shape', async () => {
+  assertSdkHome(home);
   await Promise.all([...auths.values()].map(auth => auth.save()));
   const runtime = await start();
   try {

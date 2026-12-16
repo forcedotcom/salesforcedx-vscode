@@ -3,7 +3,7 @@
  * Pure: no GitHub I/O. Workflow supplies facts; this decides skip, hold, or approve.
  */
 
-import { allGitHubChecksSuccessful, findApprovedReviewOnHead } from '@salesforce/effect-octokit';
+import { allGitHubChecksSuccessful, findApprovedReviewOnHead } from '@salesforce/octokit-effect';
 import { isSnykStatusContext } from './shared/categoryGates.cjs';
 
 const APPROVE_TOKEN = '/ai-auto approve';

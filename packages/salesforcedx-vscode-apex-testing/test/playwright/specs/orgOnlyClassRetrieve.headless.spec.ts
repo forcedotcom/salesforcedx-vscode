@@ -18,8 +18,8 @@ import {
   execAsync,
   isDesktop,
   ORG_METADATA_EDITOR,
+  recordTestSteps,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   setupNonTrackingOrgAndAuth,
@@ -72,7 +72,7 @@ test.beforeEach(async ({ page }) => {
 
 (isDesktop() || isContainer ? test : test.skip.bind(test))(
   'Org-only Apex class: retrieve via code lens opens the on-disk .cls',
-  async ({ page, workspaceDir }) => {
+  async ({ page, workspaceDir }, testInfo) => {
     test.setTimeout(TEST_RUN_TIMEOUT);
     const consoleErrors = setupConsoleMonitoring(page);
     const networkErrors = setupNetworkMonitoring(page);
@@ -94,57 +94,55 @@ test.beforeEach(async ({ page }) => {
 
         await ensureSecondarySideBarHidden(page);
         await deployApexTestClassesFromHost([className], methodName);
-        await saveScreenshot(page, 'setup.class-deployed.png');
         return getDiscoveredMethodPosition(className, methodName);
       });
 
-    await test.step('discover and open the org-only class virtual doc', async () => {
-      const panel = await openTestExplorerAndDiscover(page);
-      const classItem = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: new RegExp(className, 'i') });
-      await classItem.first().waitFor({ state: 'visible', timeout: 60_000 });
-      // A single click only selects a row; it never opens the editor. Expand the class to reveal its
-      // leaf method, then double-click the method row — only a leaf with a range triggers VS Code's
-      // "go to test" navigation, which opens the method's catalog document (the one place
-      // the retrieve code lens renders).
-      const twistie = classItem.first().locator('.monaco-tl-twistie');
-      await expect(twistie).toBeVisible({ timeout: 10_000 });
-      // On the container's browser-served workbench the twistie glyph is a zero-size pseudo-element and
-      // the row intercepts pointer events at its coordinates.
-      await twistie.click({ force: isContainer });
-      const methodItem = findTestExplorerItem(page, methodName);
-      await methodItem.waitFor({ state: 'visible', timeout: 60_000 });
-      await methodItem.dblclick();
-      // Assert the virtual doc actually opened before clicking the code lens, so a broken
-      // open-on-click wiring surfaces here instead of as an opaque codelens-not-found timeout.
-      await expect(page.locator(ORG_METADATA_EDITOR).first()).toBeVisible({
-        timeout: 60_000
+    await recordTestSteps(page, testInfo, 'retrieve-org-only-class', async () => {
+      await test.step('discover and open the org-only class virtual doc', async () => {
+        const panel = await openTestExplorerAndDiscover(page);
+        const classItem = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: new RegExp(className, 'i') });
+        await classItem.first().waitFor({ state: 'visible', timeout: 60_000 });
+        // A single click only selects a row; it never opens the editor. Expand the class to reveal its
+        // leaf method, then double-click the method row — only a leaf with a range triggers VS Code's
+        // "go to test" navigation, which opens the method's catalog document (the one place
+        // the retrieve code lens renders).
+        const twistie = classItem.first().locator('.monaco-tl-twistie');
+        await expect(twistie).toBeVisible({ timeout: 10_000 });
+        // On the container's browser-served workbench the twistie glyph is a zero-size pseudo-element and
+        // the row intercepts pointer events at its coordinates.
+        await twistie.click({ force: isContainer });
+        const methodItem = findTestExplorerItem(page, methodName);
+        await methodItem.waitFor({ state: 'visible', timeout: 60_000 });
+        await methodItem.dblclick();
+        // Assert the virtual doc actually opened before clicking the code lens, so a broken
+        // open-on-click wiring surfaces here instead of as an opaque codelens-not-found timeout.
+        await expect(page.locator(ORG_METADATA_EDITOR).first()).toBeVisible({
+          timeout: 60_000
+        });
+        await expect(page.locator(WORKBENCH).getByRole('button', { name: /Ln \d+, Col \d+/ })).toContainText(
+          new RegExp(`Ln ${discoveredMethodPosition.line}, Col ${discoveredMethodPosition.column}`),
+          { timeout: 10_000 }
+        );
       });
-      await expect(page.locator(WORKBENCH).getByRole('button', { name: /Ln \d+, Col \d+/ })).toContainText(
-        new RegExp(`Ln ${discoveredMethodPosition.line}, Col ${discoveredMethodPosition.column}`),
-        { timeout: 10_000 }
-      );
-      await saveScreenshot(page, 'step.virtual-doc-opened.png');
-    });
 
-    await test.step('click the retrieve code lens and verify the .cls lands on disk', async () => {
-      await clickCodeLens(page, RETRIEVE_CODELENS, { timeout: 180_000 });
-      await saveScreenshot(page, 'step.retrieve-codelens-clicked.png');
+      await test.step('click the retrieve code lens and verify the .cls lands on disk', async () => {
+        await clickCodeLens(page, RETRIEVE_CODELENS, { timeout: 180_000 });
 
-      // SDR writes the retrieved class back to local source independent of `getRetrievedFileUri`,
-      // so this only confirms the retrieve ran. The editor-open assertion below is what validates
-      // `getRetrievedFileUri` returned a real URI end-to-end.
-      await expect(async () => {
-        await fs.access(localClsPath);
-      }).toPass({ timeout: TEST_RUN_TIMEOUT });
-      await saveScreenshot(page, 'step.retrieved-cls-on-disk.png');
+        // SDR writes the retrieved class back to local source independent of `getRetrievedFileUri`,
+        // so this only confirms the retrieve ran. The editor-open assertion below is what validates
+        // `getRetrievedFileUri` returned a real URI end-to-end.
+        await expect(async () => {
+          await fs.access(localClsPath);
+        }).toPass({ timeout: TEST_RUN_TIMEOUT });
 
-      // The retrieved on-disk class opens in the editor (showTextDocument with the URI from
-      // getRetrievedFileUri) — passes only if getRetrievedFileUri returned a valid URI.
-      await expect(page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`).first()).toBeVisible({
-        timeout: 60_000
+        // The retrieved on-disk class opens in the editor (showTextDocument with the URI from
+        // getRetrievedFileUri) — passes only if getRetrievedFileUri returned a valid URI.
+        await expect(page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`).first()).toBeVisible({
+          timeout: 60_000
+        });
       });
-    });
 
-    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+      await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    });
   }
 );

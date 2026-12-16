@@ -29,6 +29,8 @@ export class ApexTestService extends Context.Service<
     readonly buildAsyncPayload: (
       options: Parameters<typeof Apex.buildAsyncPayload>[1]
     ) => Effect.Effect<Apex.AsyncTestOptions, ConnectionError | Schema.SchemaError>;
+    readonly buildSyncPayload: Connected<typeof Apex.buildSyncPayload>;
+    readonly runTestSynchronous: Connected<typeof Apex.runTestSynchronous>;
     readonly retrieveAllSuites: Connected<typeof Apex.retrieveAllSuites>;
     readonly getTestsInSuite: (
       suiteName: string

@@ -44,6 +44,14 @@ You can find more information about using the Salesforce Extensions for VS Code 
 
 For information about using the extensions, consult the README.md file for each package.
 
+### Services extension API declarations
+
+Extension authors can type their integration with the Salesforce Services extension using
+[`@salesforce/vscode-services`](packages/salesforcedx-vscode-services-types/README.md). Stable
+declarations install with `npm install --save-dev @salesforce/vscode-services`. To compile against
+the currently published Services Marketplace prerelease, use
+`npm install --save-dev @salesforce/vscode-services@prerelease`; this does not affect npm `latest`.
+
 ### TypeScript Support for Lightning Web Components
 
 Salesforce Extensions now fully support creating and developing Lightning Web Components using TypeScript. For details, see the [TypeScript LWC Support Guide](docs/TYPESCRIPT_LWC_SUPPORT.md).

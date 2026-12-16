@@ -14,6 +14,7 @@ import {
   type OrgId
 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Scope from 'effect/Scope';
@@ -39,7 +40,11 @@ export const makePreventOrgChanges =
           });
           const expectedUsername = (
             connection.getUsername() ??
-            Option.getOrUndefined(Option.flatMap(authFieldsFromConnection(connection), fields => fields.username))
+            pipe(
+              authFieldsFromConnection(connection),
+              Option.flatMap(fields => fields.username),
+              Option.getOrUndefined
+            )
           )?.toLowerCase();
           const changed = changes.pipe(
             // Connection setup publishes orgId before enriching username. Absence is not a different user.

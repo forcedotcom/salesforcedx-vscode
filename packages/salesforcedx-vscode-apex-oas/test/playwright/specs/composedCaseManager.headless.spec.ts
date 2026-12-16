@@ -29,7 +29,8 @@ test.setTimeout(360_000);
 
 test('OAS: composed mode initial generation opens ESR XML and shows success notification', async ({
   page,
-  workspaceDir
+  workspaceDir,
+  recordFlow
 }) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -47,20 +48,22 @@ test('OAS: composed mode initial generation opens ESR XML and shows success noti
     await pushSource(page);
   });
 
-  await test.step('generate OAS doc via command palette (composed mode)', async () => {
-    await openFileByName(page, 'CaseManager.cls');
-    await executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class');
-    await confirmEsrFolderPrompt(page);
+  await recordFlow('generate-composed', async () => {
+    await test.step('generate OAS doc via command palette (composed mode)', async () => {
+      await openFileByName(page, 'CaseManager.cls');
+      await executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class');
+      await confirmEsrFolderPrompt(page);
 
-    // Info toasts auto-dismiss in seconds; the ESR file is the durable success signal.
-    // A monthly A4V quota outage surfaces a rate-limit notification instead — skip, don't fail.
-    await assertGenerationOrSkipOnRateLimit(test, page, waitForEsrFile(workspaceDir, 'CaseManager'));
+      // Info toasts auto-dismiss in seconds; the ESR file is the durable success signal.
+      // A monthly A4V quota outage surfaces a rate-limit notification instead — skip, don't fail.
+      await assertGenerationOrSkipOnRateLimit(test, page, waitForEsrFile(workspaceDir, 'CaseManager'));
+    });
+
+    await test.step('verify generated ESR XML tab is open', async () => {
+      const esrTab = page.getByRole('tab', { name: 'CaseManager.externalServiceRegistration-meta.xml' }).first();
+      await expect(esrTab).toBeVisible({ timeout: 30_000 });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('verify generated ESR XML tab is open', async () => {
-    const esrTab = page.getByRole('tab', { name: 'CaseManager.externalServiceRegistration-meta.xml' }).first();
-    await expect(esrTab).toBeVisible({ timeout: 30_000 });
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

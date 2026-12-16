@@ -21,7 +21,6 @@ import {
   hidePanel,
   NOTIFICATION_LIST_ITEM,
   resetContainerWorkbench,
-  saveScreenshot,
   selectAll,
   selectOutputChannel,
   setupConsoleMonitoring,
@@ -63,7 +62,10 @@ const clearExecutionSignals = async (page: Page): Promise<void> => {
   await clearOutputChannel(page);
 };
 
-test('Execute Anonymous Apex: document, selection, script creation, runtime and compile errors', async ({ page }) => {
+test('Execute Anonymous Apex: document, selection, script creation, runtime and compile errors', async ({
+  page,
+  recordFlow
+}) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -82,140 +84,137 @@ test('Execute Anonymous Apex: document, selection, script creation, runtime and 
     await ensureSecondarySideBarHidden(page);
   });
 
-  await test.step('open anonymous Apex script via command palette', async () => {
-    await verifyCommandExists(page, packageNls['apexLog.command.createAnonymousApexScript'], 120_000);
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.createAnonymousApexScript']);
-    await editor.waitFor({ state: 'visible', timeout: 30_000 });
-    await saveScreenshot(page, 'create-script.apex-opened.png');
-  });
-
-  await test.step('execute the whole script from the command palette', async () => {
-    await clearExecutionSignals(page);
-    await hidePanel(page);
-    await editor.click();
-    await editor.locator('.view-line').first().waitFor({ state: 'visible', timeout: 5000 });
-    await selectAll(page);
-    await page.keyboard.press('Delete');
-    await page.keyboard.type("System.debug('hello');\nSystem.debug('selection');");
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.executeDocument']);
-    await expect(successNotification).toBeVisible({ timeout: 120_000 });
-    const logTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
-    await expect(logTab).toBeVisible({ timeout: 30_000 });
-    await expect(outputPanel).toBeHidden();
-    await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
-    await saveScreenshot(page, 'exec-document.success.png');
-    // Close debug.log so the .apex file is active for the next step
-    await closeEditor(page);
-    await expect(logTab).not.toBeVisible({ timeout: 5000 });
-  });
-
-  await test.step('execute the selected line from the editor context menu', async () => {
-    await clearExecutionSignals(page);
-    await hidePanel(page);
-    await editor.click();
-    const firstLine = editor.locator('.view-line').first();
-    await firstLine.waitFor({ state: 'visible', timeout: 5000 });
-    // editorHasSelection must be true for the selection command. Triple-click is a native
-    // Monaco gesture that both focuses the editor and selects the whole line — more reliable
-    // than `click + Ctrl/Cmd+A` (which on web can produce a browser-level DOM selection
-    // instead of a Monaco selection) and avoids opening the palette to invoke "Expand Line
-    // Selection" (which itself clears the active selection).
-    await firstLine.click({ clickCount: 3 });
-    // Sanity check: VS Code's status bar shows "(N selected)" only when the active editor has
-    // a real, non-empty Monaco selection, which enables the selection command.
-    await expect(
-      page
-        .locator('.statusbar-item')
-        .filter({ hasText: /\(\d+ selected\)/ })
-        .first()
-    ).toBeVisible({
-      timeout: 5000
+  await recordFlow('execute-anonymous', async () => {
+    await test.step('open anonymous Apex script via command palette', async () => {
+      await verifyCommandExists(page, packageNls['apexLog.command.createAnonymousApexScript'], 120_000);
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.createAnonymousApexScript']);
+      await editor.waitFor({ state: 'visible', timeout: 30_000 });
     });
-    await firstLine.click({ button: 'right', position: { x: 12, y: 6 } });
-    await page
-      .locator(CONTEXT_MENU)
-      .getByRole('menuitem', { name: packageNls['apexLog.command.executeSelection'] })
-      .hover();
-    await page.keyboard.press('Enter');
 
-    const logTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
-    await expect(logTab).toBeVisible({ timeout: 30_000 });
-    await expect(successNotification).toBeVisible({ timeout: 120_000 });
-    await expect(outputPanel).toBeHidden();
-    await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
-    await saveScreenshot(page, 'exec-selection.success.png');
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, APEX_LOG_CHANNEL);
-    await waitForOutputChannelText(page, {
-      expectedText: '|DEBUG|hello',
-      failIfChannelIncludes: ['|DEBUG|selection']
+    await test.step('execute the whole script from the command palette', async () => {
+      await clearExecutionSignals(page);
+      await hidePanel(page);
+      await editor.click();
+      await editor.locator('.view-line').first().waitFor({ state: 'visible', timeout: 5000 });
+      await selectAll(page);
+      await page.keyboard.press('Delete');
+      await page.keyboard.type("System.debug('hello');\nSystem.debug('selection');");
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.executeDocument']);
+      await expect(successNotification).toBeVisible({ timeout: 120_000 });
+      const logTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
+      await expect(logTab).toBeVisible({ timeout: 30_000 });
+      await expect(outputPanel).toBeHidden();
+      await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
+      // Close debug.log so the .apex file is active for the next step
+      await closeEditor(page);
+      await expect(logTab).not.toBeVisible({ timeout: 5000 });
     });
-    // Close debug.log so the .apex file is active for the next step
-    await closeEditor(page);
-    await expect(logTab).not.toBeVisible({ timeout: 5000 });
-  });
 
-  await test.step('execute with runtime error and verify error notification', async () => {
-    await hidePanel(page);
-    await editor.click();
-    await selectAll(page);
-    await page.keyboard.press('Delete');
-    await page.keyboard.type("Integer.valueOf('not-an-integer');");
-    await clickCodeLens(page, 'Execute and Open Log', { timeout: 15_000 });
-    const errorNotification = page
-      .locator(NOTIFICATION_LIST_ITEM)
-      .filter({ hasText: /Invalid integer: not-an-integer/i })
-      .first();
-    await expect(errorNotification).toBeVisible({ timeout: 15_000 });
-    await expect(errorNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
-    const logTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
-    await expect(logTab).toBeVisible({ timeout: 10_000 });
-    await expect(outputPanel).toBeHidden();
-    await closeEditor(page);
-    await expectProblemsCountAtLeast(page, 1, { timeout: 15_000 });
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Apex Log');
-    await waitForOutputChannelText(page, { expectedText: 'FATAL_ERROR', timeout: 10_000 });
-  });
+    await test.step('execute the selected line from the editor context menu', async () => {
+      await clearExecutionSignals(page);
+      await hidePanel(page);
+      await editor.click();
+      const firstLine = editor.locator('.view-line').first();
+      await firstLine.waitFor({ state: 'visible', timeout: 5000 });
+      // editorHasSelection must be true for the selection command. Triple-click is a native
+      // Monaco gesture that both focuses the editor and selects the whole line — more reliable
+      // than `click + Ctrl/Cmd+A` (which on web can produce a browser-level DOM selection
+      // instead of a Monaco selection) and avoids opening the palette to invoke "Expand Line
+      // Selection" (which itself clears the active selection).
+      await firstLine.click({ clickCount: 3 });
+      // Sanity check: VS Code's status bar shows "(N selected)" only when the active editor has
+      // a real, non-empty Monaco selection, which enables the selection command.
+      await expect(
+        page
+          .locator('.statusbar-item')
+          .filter({ hasText: /\(\d+ selected\)/ })
+          .first()
+      ).toBeVisible({
+        timeout: 5000
+      });
+      await firstLine.click({ button: 'right', position: { x: 12, y: 6 } });
+      await page
+        .locator(CONTEXT_MENU)
+        .getByRole('menuitem', { name: packageNls['apexLog.command.executeSelection'] })
+        .hover();
+      await page.keyboard.press('Enter');
 
-  await test.step('execute with compile error and verify error notification', async () => {
-    await clearExecutionSignals(page);
-    await hidePanel(page);
-    await editor.click();
-    await selectAll(page);
-    await page.keyboard.press('Delete');
-    await page.keyboard.type("Integer x = 'bad';");
-    await clickCodeLens(page, 'Execute and Open Log', { timeout: 30_000 });
-    const errorNotification = page
-      .locator(NOTIFICATION_LIST_ITEM)
-      .filter({ hasText: /Line \d+.*Column \d+/ })
-      .first();
-    await expect(errorNotification).toBeVisible({ timeout: 60_000 });
-    await expect(outputPanel).toBeVisible();
-    await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toHaveCount(0);
-    await saveScreenshot(page, 'compile-error.notification.png');
-  });
+      const logTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
+      await expect(logTab).toBeVisible({ timeout: 30_000 });
+      await expect(successNotification).toBeVisible({ timeout: 120_000 });
+      await expect(outputPanel).toBeHidden();
+      await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, APEX_LOG_CHANNEL);
+      await waitForOutputChannelText(page, {
+        expectedText: '|DEBUG|hello',
+        failIfChannelIncludes: ['|DEBUG|selection']
+      });
+      // Close debug.log so the .apex file is active for the next step
+      await closeEditor(page);
+      await expect(logTab).not.toBeVisible({ timeout: 5000 });
+    });
 
-  await test.step('fix code, re-execute, and open the log automatically', async () => {
-    await expectProblemsCountAtLeast(page, 1, { timeout: 30_000 });
-    await clearExecutionSignals(page);
-    await hidePanel(page);
-    await editor.click();
-    await selectAll(page);
-    await page.keyboard.press('Delete');
-    await page.keyboard.type("System.debug('fixed');");
-    await expect(editor.locator('.codelens-decoration .codicon-run')).toBeVisible({ timeout: 30_000 });
-    await clickCodeLens(page, 'Execute and Open Log', { timeout: 30_000 });
-    await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(TAB).filter({ hasText: /anonymous\.apex/ })).toBeVisible();
-    await expect(successNotification).toBeVisible({ timeout: 120_000 });
-    await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
-    await expect(outputPanel).toBeHidden();
-    await saveScreenshot(page, 'fix-re-execute.success.png');
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, APEX_LOG_CHANNEL);
-    await waitForOutputChannelText(page, { expectedText: 'Execute anonymous succeeded', timeout: 60_000 });
-    await waitForOutputChannelText(page, { expectedText: 'fixed', timeout: 10_000 });
+    await test.step('execute with runtime error and verify error notification', async () => {
+      await hidePanel(page);
+      await editor.click();
+      await selectAll(page);
+      await page.keyboard.press('Delete');
+      await page.keyboard.type("Integer.valueOf('not-an-integer');");
+      await clickCodeLens(page, 'Execute and Open Log', { timeout: 15_000 });
+      const errorNotification = page
+        .locator(NOTIFICATION_LIST_ITEM)
+        .filter({ hasText: /Invalid integer: not-an-integer/i })
+        .first();
+      await expect(errorNotification).toBeVisible({ timeout: 15_000 });
+      await expect(errorNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
+      const logTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
+      await expect(logTab).toBeVisible({ timeout: 10_000 });
+      await expect(outputPanel).toBeHidden();
+      await closeEditor(page);
+      await expectProblemsCountAtLeast(page, 1, { timeout: 15_000 });
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Apex Log');
+      await waitForOutputChannelText(page, { expectedText: 'FATAL_ERROR', timeout: 10_000 });
+    });
+
+    await test.step('execute with compile error and verify error notification', async () => {
+      await clearExecutionSignals(page);
+      await hidePanel(page);
+      await editor.click();
+      await selectAll(page);
+      await page.keyboard.press('Delete');
+      await page.keyboard.type("Integer x = 'bad';");
+      await clickCodeLens(page, 'Execute and Open Log', { timeout: 30_000 });
+      const errorNotification = page
+        .locator(NOTIFICATION_LIST_ITEM)
+        .filter({ hasText: /Line \d+.*Column \d+/ })
+        .first();
+      await expect(errorNotification).toBeVisible({ timeout: 60_000 });
+      await expect(outputPanel).toBeVisible();
+      await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toHaveCount(0);
+    });
+
+    await test.step('fix code, re-execute, and open the log automatically', async () => {
+      await expectProblemsCountAtLeast(page, 1, { timeout: 30_000 });
+      await clearExecutionSignals(page);
+      await hidePanel(page);
+      await editor.click();
+      await selectAll(page);
+      await page.keyboard.press('Delete');
+      await page.keyboard.type("System.debug('fixed');");
+      await expect(editor.locator('.codelens-decoration .codicon-run')).toBeVisible({ timeout: 30_000 });
+      await clickCodeLens(page, 'Execute and Open Log', { timeout: 30_000 });
+      await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator(TAB).filter({ hasText: /anonymous\.apex/ })).toBeVisible();
+      await expect(successNotification).toBeVisible({ timeout: 120_000 });
+      await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
+      await expect(outputPanel).toBeHidden();
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, APEX_LOG_CHANNEL);
+      await waitForOutputChannelText(page, { expectedText: 'Execute anonymous succeeded', timeout: 60_000 });
+      await waitForOutputChannelText(page, { expectedText: 'fixed', timeout: 10_000 });
+    });
   });
 
   await validateNoCriticalErrors(test, consoleErrors, networkErrors);

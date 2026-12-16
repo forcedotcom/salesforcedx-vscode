@@ -6,16 +6,21 @@
  */
 
 import * as NodeServices from '@effect/platform-node/NodeServices';
+import { GitHub } from '@salesforce/octokit-effect';
 import { Array as Arr, Effect, Exit, HashMap, HashSet, Layer, Logger, Option, Schema } from 'effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
+import { posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { commandOutput } from '../commandOutput.mts';
+import { GitHubCliLive } from '../githubCli.mts';
 import { gitLocalEnv } from '../shared/gitLocalEnv.mts';
 import { openCodePrompt } from '../shared/openCode.mts';
 
-const repo = 'forcedotcom/salesforcedx-vscode';
+const owner = 'forcedotcom';
+const repoName = 'salesforcedx-vscode';
+const repo = `${owner}/${repoName}`;
 const keptTypes = ['feat', 'fix', 'perf'] as const;
 const sectionNames = ['Added', 'Fixed', 'Changed', 'Under the Hood'] as const;
 
@@ -27,7 +32,7 @@ const Fact = Schema.Struct({
   title: Schema.String,
   body: Schema.optional(Schema.String),
   labels: Schema.Array(Schema.String),
-  packages: Schema.Array(Schema.String),
+  packages: Schema.HashSet(Schema.String),
   paths: Schema.Array(Schema.String),
   issues: Schema.Array(Schema.Number),
   discussions: Schema.Array(Schema.Number)
@@ -41,12 +46,6 @@ const Entry = Schema.Struct({
 });
 type Entry = typeof Entry.Type;
 
-const PullRequest = Schema.Struct({
-  title: Schema.String,
-  body: Schema.NullOr(Schema.String),
-  labels: Schema.Array(Schema.Struct({ name: Schema.String }))
-});
-
 class IdenticalChangelogRefs extends Schema.TaggedError<IdenticalChangelogRefs>()('IdenticalChangelogRefs', {
   from: Schema.String,
   to: Schema.String,
@@ -59,61 +58,97 @@ class MissingChangelogFact extends Schema.TaggedError<MissingChangelogFact>()('M
   message: Schema.String
 }) {}
 
-const runCommand = Effect.fn('changelogBody.runCommand')(function* (
-  cwd: string,
-  command: string,
-  args: readonly string[]
-) {
+const git = Effect.fn('changelogBody.git')(function* (cwd: string, args: readonly string[]) {
   return yield* commandOutput({
-    executable: command,
+    executable: 'git',
     args,
     cwd,
-    ...(command === 'git' ? { env: gitLocalEnv, extendEnv: true } : {})
+    env: gitLocalEnv,
+    extendEnv: true
   }).pipe(Effect.map(({ stdout }) => stdout));
-});
-
-const git = Effect.fn('changelogBody.git')(function* (cwd: string, args: readonly string[]) {
-  return yield* runCommand(cwd, 'git', args);
 });
 
 const revParse = Effect.fn('changelogBody.revParse')(function* (cwd: string, ref: string) {
   return yield* git(cwd, ['rev-parse', '--verify', `${ref}^{commit}`]).pipe(Effect.map(stdout => stdout.trim()));
 });
 
-const segments = (path: Path.Path, file: string): readonly string[] => {
-  const parent = path.dirname(file);
-  const name = path.basename(file);
-  return parent === file || parent === '.' || parent === path.sep
-    ? name === '' || name === '.' || name === path.sep
-      ? []
-      : [name]
-    : [...segments(path, parent), name];
+const excludedPackages = HashSet.fromIterable([
+  'effect-octokit',
+  'playwright-vscode-ext',
+  'drivable-vscode',
+  'opencode-decisions',
+  'salesforcedx-vscode-services-types'
+]);
+
+const nonSourceDirectories = HashSet.fromIterable([
+  '__fixtures__',
+  '__mocks__',
+  '__tests__',
+  'fixtures',
+  'images',
+  'jest',
+  'test',
+  'test-fixtures',
+  'test-workspaces',
+  'testData',
+  'testSetup'
+]);
+
+const nonSourcePaths = [
+  'packages/salesforcedx-lightning-lsp-common/src/testSupport/**',
+  'packages/soql-builder-ui/src/testing/**',
+  '{scripts,.github/scripts}/{test[-A-Z]*,setupVitest.*}',
+  'scripts/{packedServicesFixtures.mjs,vscodeMock.ts}',
+  'scripts/changelogBody/changelogBody.mts',
+  'scripts/concatenateSha256.mts',
+  'scripts/generateSha256.mts',
+  'scripts/listVscodeExtensions.mts',
+  'scripts/parsePackageJson.mts',
+  'scripts/repoRoot.mts',
+  'scripts/{calculate*Version,*Release*,release*,foldStableChangelog,publishVsix}.{mts,sh}'
+];
+
+const shippedAssetPaths = [
+  'packages/*/syntaxes/**/*.tmLanguage.json',
+  'packages/salesforcedx-vscode-visualforce/syntaxes/visualforce.json',
+  'packages/salesforcedx-aura-language-server/src/resources/{aura-standard,transformed-aura-system}.json',
+  'packages/salesforcedx-vscode-metadata/src/sobjects/resources/minSObjects.json',
+  'packages/salesforcedx-vscode-apex-oas/resources/templates/**/*.ejs',
+  'packages/salesforcedx-vscode-services/media/icons-src/**/*.svg'
+];
+
+const isMarketplaceSource = (file: string) => {
+  const directories = file.split('/').slice(0, -1);
+  const [root, name] = directories;
+  // The shipped Apex test execution API lives in src/tests.
+  const inTestsDirectory = directories.includes('tests') && !file.startsWith('packages/salesforcedx-apex/src/tests/');
+  return (
+    !(root === 'packages' && HashSet.has(excludedPackages, name)) &&
+    !inTestsDirectory &&
+    !directories.some(directory => HashSet.has(nonSourceDirectories, directory)) &&
+    !/\.(?:test|spec|config|setup)\.[^/]+$/.test(file) &&
+    !/(?:^|\/)\.eslintrc(?:\.[^/]+)?$/.test(file) &&
+    !nonSourcePaths.some(pattern => posix.matchesGlob(file, pattern)) &&
+    (/\.(?:[cm]?[jt]s|[jt]sx|css|html|sh)$/.test(file) ||
+      shippedAssetPaths.some(pattern => posix.matchesGlob(file, pattern)))
+  );
 };
 
-const isIgnoredPath = (path: Path.Path, file: string) => {
-  const parts = segments(path, file);
-  return parts.includes('images') || parts.includes('test');
-};
-
-const packageName = (path: Path.Path, file: string) => {
-  const parts = segments(path, file);
-  return parts[0] === 'packages'
-    ? Option.fromUndefinedOr(parts[1]).pipe(
-        Option.filter(name => name.startsWith('salesforce') || name.startsWith('docs'))
-      )
+const packageName = (file: string) => {
+  const [root, name] = file.split('/', 2);
+  return root === 'packages'
+    ? Option.fromUndefinedOr(name).pipe(Option.filter(pkg => pkg.startsWith('salesforce') || pkg.startsWith('docs')))
     : Option.none();
 };
 
-const packageSet = (path: Path.Path, files: readonly string[]) => {
-  const names = Arr.fromIterable(
-    HashSet.fromIterable(Arr.getSomes(files.map(file => packageName(path, file))))
-  ).toSorted();
-  const collapsed = names.includes('salesforcedx-vscode-core')
-    ? names.filter(name => name === 'salesforcedx-vscode-core' || name === 'docs')
+const packageSet = (files: readonly string[]) => {
+  const names = HashSet.fromIterable(Arr.getSomes(files.map(packageName)));
+  const collapsed = HashSet.has(names, 'salesforcedx-vscode-core')
+    ? HashSet.filter(names, name => name === 'salesforcedx-vscode-core' || name === 'docs')
     : names;
-  const features = collapsed.filter(name => name !== 'salesforcedx-vscode-services' && name !== 'docs');
-  return collapsed.includes('salesforcedx-vscode-services') && features.length === 1
-    ? collapsed.filter(name => name !== 'salesforcedx-vscode-services')
+  const features = HashSet.filter(collapsed, name => name !== 'salesforcedx-vscode-services' && name !== 'docs');
+  return HashSet.has(collapsed, 'salesforcedx-vscode-services') && HashSet.size(features) === 1
+    ? HashSet.remove(collapsed, 'salesforcedx-vscode-services')
     : collapsed;
 };
 
@@ -144,47 +179,38 @@ const numbersIn = (text: string, kind: 'issues' | 'discussions') =>
 const referenceSection = (body: string) =>
   Option.fromUndefinedOr(/### What issues does this PR fix or reference\?\s*([\s\S]*?)(?=\n### |$)/.exec(body)?.[1]);
 
-const survivingPaths = (path: Path.Path, nameOnly: string) =>
-  nameOnly
-    .split('\n')
-    .filter(Schema.is(Schema.NonEmptyString))
-    .filter(file => !isIgnoredPath(path, file))
-    .toSorted();
-
 const loadKeptCommit = Effect.fn('changelogBody.loadKeptCommit')(function* (
   cwd: string,
   sha: string,
   parsed: { readonly type: (typeof keptTypes)[number]; readonly pr: number; readonly message: string }
 ) {
-  const path = yield* Path.Path;
-  const [paths, pull] = yield* Effect.all(
-    [
-      git(cwd, ['diff-tree', '--no-commit-id', '--name-only', '-r', sha]).pipe(
-        Effect.map(nameOnly => survivingPaths(path, nameOnly))
-      ),
-      runCommand(cwd, 'gh', ['pr', 'view', String(parsed.pr), '--repo', repo, '--json', 'title,body,labels']).pipe(
-        Effect.flatMap(json => Schema.decodeUnknownEffect(Schema.fromJsonString(PullRequest))(json))
-      )
-    ],
-    { concurrency: 'unbounded' }
+  const paths = yield* git(cwd, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', sha]).pipe(
+    Effect.map(nameOnly => nameOnly.split('\0').filter(isMarketplaceSource).toSorted())
   );
-  const references = Option.fromNullOr(pull.body).pipe(Option.flatMap(referenceSection));
+  if (paths.length === 0) return Option.none<Fact>();
+
+  const pull = yield* GitHub.use(github => github.pullRequest(owner, repoName, parsed.pr));
+  if (isUndefined(pull?.title)) {
+    return yield* new MissingChangelogFact({ pr: parsed.pr, message: `PR ${parsed.pr} has no title` });
+  }
+  const body = Option.fromNullishOr(pull.body);
+  const references = body.pipe(Option.flatMap(referenceSection));
   return yield* Schema.decodeUnknownEffect(Fact)({
     sha,
     pr: parsed.pr,
     type: parsed.type,
     subject: parsed.message,
     title: pull.title,
-    body: Option.getOrUndefined(Option.fromNullOr(pull.body)),
-    labels: pull.labels.map(label => label.name),
-    packages: packageSet(path, paths),
+    body: Option.getOrUndefined(body),
+    labels: pull.labels?.nodes.map(label => label.name) ?? [],
+    packages: packageSet(paths),
     paths,
     issues: Option.match(references, { onNone: () => [], onSome: section => numbersIn(section, 'issues') }),
     discussions: Option.match(references, {
       onNone: () => [],
       onSome: section => numbersIn(section, 'discussions')
     })
-  });
+  }).pipe(Effect.map(Option.some));
 });
 
 const loadCommit = Effect.fn('changelogBody.loadCommit')(function* (cwd: string, sha: string) {
@@ -193,7 +219,7 @@ const loadCommit = Effect.fn('changelogBody.loadCommit')(function* (cwd: string,
     Effect.flatMap(parsed =>
       Option.match(parsed, {
         onNone: () => Effect.succeed(Option.none<Fact>()),
-        onSome: commit => loadKeptCommit(cwd, sha, commit).pipe(Effect.map(Option.some))
+        onSome: commit => loadKeptCommit(cwd, sha, commit)
       })
     )
   );
@@ -217,14 +243,14 @@ const sectionsSchema = (facts: readonly Fact[]) =>
         const badPackage = visible.find(entry =>
           Option.match(HashMap.get(byPr, entry.pr), {
             onNone: () => true,
-            onSome: fact => isUndefined(entry.package) || !fact.packages.includes(entry.package)
+            onSome: fact => isUndefined(entry.package) || !HashSet.has(fact.packages, entry.package)
           })
         );
         const badHood = sections['Under the Hood'].find(
           entry => !isUndefined(entry.package) || Option.isNone(HashMap.get(byPr, entry.pr))
         );
         const emptyPackage = HashSet.fromIterable(
-          facts.filter(fact => fact.packages.length === 0).map(fact => fact.pr)
+          facts.filter(fact => HashSet.isEmpty(fact.packages)).map(fact => fact.pr)
         );
         const misplaced = visible.find(entry => HashSet.has(emptyPackage, entry.pr));
         const result =
@@ -341,7 +367,8 @@ export const changelogBody = Effect.fn('changelogBody.program')(function* ({
       fs.readFileString(path.join(cwd, '.opencode', 'skills', 'changelog-judgment', 'SKILL.md'))
     )
   );
-  const text = yield* openCodePrompt({ prompt: `${skill}\n\nChangelog facts:\n${JSON.stringify(facts)}` });
+  const promptFacts = facts.map(fact => ({ ...fact, packages: Arr.fromIterable(fact.packages).toSorted() }));
+  const text = yield* openCodePrompt({ prompt: `${skill}\n\nChangelog facts:\n${JSON.stringify(promptFacts)}` });
   return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(sectionsSchema(facts)))(text).pipe(
     Effect.flatMap(sections => toMarkdown(sections, facts))
   );
@@ -372,7 +399,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
         if (Exit.isFailure(exit)) process.exitCode = 1;
       })
     ),
-    Effect.provide(Layer.mergeAll(NodeServices.layer, Logger.layer([stderrLogger]))),
+    Effect.provide(Layer.mergeAll(GitHubCliLive, NodeServices.layer, Logger.layer([stderrLogger]))),
     Effect.runPromise
   );
 }

@@ -37,6 +37,7 @@ jobs:
   # ─── Web (headless specs only — desktop.spec.ts excluded by playwright.config.web.ts) ───
 
   e2e-web:
+    name: visualforce·web
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -52,6 +53,7 @@ jobs:
           results-name: playwright-test-results-visualforce-web
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop:
+    name: visualforce·${{ matrix.osLabel }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -63,6 +65,11 @@ jobs:
     strategy:
       matrix:
         os: [ macos-latest, windows-latest ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
 
     steps:

@@ -25,8 +25,7 @@ export const categoryQuestions = (
     ...criteria,
     'package-version':
       'A package.json hunk changing only the package version. Allowed only when another hunk in the original diff is covered.',
-    uncovered:
-      'Any change not fully covered by the other choices, including weakened assertions or production behavior changes.'
+    uncovered: 'Any change not fully covered by the other choices, including production behavior changes.'
   };
   const hunks = files.flatMap(({ filename, diff }) => {
     const header = diff.split(/^@@ /m)[0] ?? '';

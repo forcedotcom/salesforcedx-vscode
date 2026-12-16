@@ -12,7 +12,7 @@ import {
   reloadWindow,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForSpanRows,
   type SpanRow
@@ -50,12 +50,7 @@ test('apex LSP activation telemetry is emitted as Effect spans; client is one sp
     await waitForApexLspReady(page, workspaceDir);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'activation-spans', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'activation-spans', async () => {
     await test.step('apex.lsp.settings span emitted on activation with maxHeapSize', async () => {
       await waitForSpanRows(
         readSessionSpans,
@@ -89,9 +84,7 @@ test('apex LSP activation telemetry is emitted as Effect spans; client is one sp
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });
 
 test('apex LSP restart emits a restart span AND still flushes exactly one client span per lifetime', async ({
@@ -109,12 +102,7 @@ test('apex LSP restart emits a restart span AND still flushes exactly one client
     await waitForApexLspReady(page, workspaceDir);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'restart-spans', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'restart-spans', async () => {
     await test.step('restart emits apex.lsp.restart span with restart attrs', async () => {
       // Drive a second `createLanguageServer` (second client lifetime). This closes the prior client's
       // child scope, which ends/flushes the first apex.lsp.client span into the session jsonl.
@@ -149,7 +137,5 @@ test('apex LSP restart emits a restart span AND still flushes exactly one client
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

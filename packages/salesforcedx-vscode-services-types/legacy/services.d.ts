@@ -3825,7 +3825,7 @@ type SdkLayerConfig = {
   connectionString?: string;
   /**
    * Dev/test only: local HTTP endpoint to divert App Insights envelopes to instead of Azure.
-   * When set, NodeSdkLayerFor uses LocalDivertTraceExporter to POST envelopes here over plain HTTP.
+   * When set, the desktop SDK layer uses LocalDivertTraceExporter to POST envelopes here over plain HTTP.
    * The connection string is left pristine (the Azure SDK force-upgrades http→https, so the
    * endpoint cannot be carried inside it). Undefined in production = normal Azure export.
    */

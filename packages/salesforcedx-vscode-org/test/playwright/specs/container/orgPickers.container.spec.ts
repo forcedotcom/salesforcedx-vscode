@@ -65,7 +65,6 @@ import {
   NOTIFICATION_LIST_ITEM,
   QUICK_INPUT_WIDGET,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOrgInPicker,
   selectOutputChannel,
   setupConsoleMonitoring,
@@ -106,7 +105,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('org extension (Code Builder): migrated pickers enumerate BOTH orgs across display/delete/logout (non-destructive)', async ({
-  page
+  page,
+  recordFlow
 }) => {
   // Generous budget for slow container startup + several cold sf shell-outs; no org creation here.
   test.setTimeout(180_000);
@@ -130,7 +130,6 @@ test('org extension (Code Builder): migrated pickers enumerate BOTH orgs across 
     // The containerTest fixture already awaited workbench readiness before handing over `page`.
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'orgPickers.container.01-ready.png');
   });
 
   // Gate on an always-present activation command so we don't false-negative on slow startup.
@@ -138,66 +137,66 @@ test('org extension (Code Builder): migrated pickers enumerate BOTH orgs across 
     await verifyCommandExists(page, packageNls.org_login_web_authorize_org_text, 60_000);
   });
 
-  await test.step('DISPLAY: selectOrgForDisplay lists BOTH orgs; pick the extra org, assert its username in output', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_display_username_text);
-    // Multi-org proof: the single-pick display picker enumerates both authed orgs.
-    await expectOrgPickerListsOrg(page, bootOrgLabel);
-    await expectOrgPickerListsOrg(page, NON_TRACKING_ORG_ALIAS);
-    await saveScreenshot(page, 'orgPickers.container.02-display-both-listed.png');
-    // Pick the NON-default extra org; orgDisplay shells `sf org display --target-org <picked> --json`.
-    await selectOrgInPicker(page, NON_TRACKING_ORG_ALIAS);
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, ORG_OUTPUT_CHANNEL, 30_000);
-    // The picked (extra) org's username in the rendered table proves the picked org — not the default —
-    // drove the display round-trip.
-    await waitForOutputChannelText(page, { expectedText: extraOrgUsernameValue, timeout: 60_000 });
-    await saveScreenshot(page, 'orgPickers.container.03-display-extra-username.png');
-  });
+  await recordFlow('display-delete-logout', async () => {
+    await test.step('DISPLAY: selectOrgForDisplay lists BOTH orgs; pick the extra org, assert its username in output', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_display_username_text);
+      // Multi-org proof: the single-pick display picker enumerates both authed orgs.
+      await expectOrgPickerListsOrg(page, bootOrgLabel);
+      await expectOrgPickerListsOrg(page, NON_TRACKING_ORG_ALIAS);
+      // Pick the NON-default extra org; orgDisplay shells `sf org display --target-org <picked> --json`.
+      await selectOrgInPicker(page, NON_TRACKING_ORG_ALIAS);
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, ORG_OUTPUT_CHANNEL, 30_000);
+      // The picked (extra) org's username in the rendered table proves the picked org — not the default —
+      // drove the display round-trip.
+      await waitForOutputChannelText(page, { expectedText: extraOrgUsernameValue, timeout: 60_000 });
+    });
 
-  await test.step('DISPLAY cancel: Esc on the picker maps to CANCEL (no error toast)', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_display_username_text);
-    await expectOrgPickerListsOrg(page, NON_TRACKING_ORG_ALIAS);
-    await page.keyboard.press('Escape');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-    await expectNoErrorNotification(page);
-  });
+    await test.step('DISPLAY cancel: Esc on the picker maps to CANCEL (no error toast)', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_display_username_text);
+      await expectOrgPickerListsOrg(page, NON_TRACKING_ORG_ALIAS);
+      await page.keyboard.press('Escape');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+      await expectNoErrorNotification(page);
+    });
 
-  await test.step('DELETE: selectDeletableOrg multi-pick opens, then Esc maps to CANCEL', async () => {
-    // selectDeletableOrg filters to scratch orgs + sandboxes (isScratchOrg || isSandbox). Neither
-    // pre-provisioned org qualifies in-container (see the honesty carve-out at the top of this file):
-    // the boot org is access-token-authed so its auth file carries no scratch metadata (isScratchOrg
-    // unset even though it IS a scratch org), and the extra org is non-tracking. So this picker
-    // enumerates NEITHER org here — asserting "lists BOTH orgs" is impossible. Instead assert the
-    // picker opens and Esc maps to CANCEL (non-destructive; the multi-org enumeration proof lives in
-    // DISPLAY and LOGOUT, which apply no such filter).
-    await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeVisible({ timeout: 10_000 });
-    await page.keyboard.press('Escape');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-    await expectNoErrorNotification(page);
-  });
+    await test.step('DELETE: selectDeletableOrg multi-pick opens, then Esc maps to CANCEL', async () => {
+      // selectDeletableOrg filters to scratch orgs + sandboxes (isScratchOrg || isSandbox). Neither
+      // pre-provisioned org qualifies in-container (see the honesty carve-out at the top of this file):
+      // the boot org is access-token-authed so its auth file carries no scratch metadata (isScratchOrg
+      // unset even though it IS a scratch org), and the extra org is non-tracking. So this picker
+      // enumerates NEITHER org here — asserting "lists BOTH orgs" is impossible. Instead assert the
+      // picker opens and Esc maps to CANCEL (non-destructive; the multi-org enumeration proof lives in
+      // DISPLAY and LOGOUT, which apply no such filter).
+      await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeVisible({ timeout: 10_000 });
+      await page.keyboard.press('Escape');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+      await expectNoErrorNotification(page);
+    });
 
-  await test.step('DELETE cancel: multi-pick pick-nothing + Enter ([] empty array) maps to CANCEL', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeVisible({ timeout: 10_000 });
-    // Accept with nothing selected -> [] -> considerEmptySelectionAsCancellation -> CANCEL (no confirm modal).
-    await page.keyboard.press('Enter');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-    await expectNoErrorNotification(page);
-  });
+    await test.step('DELETE cancel: multi-pick pick-nothing + Enter ([] empty array) maps to CANCEL', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeVisible({ timeout: 10_000 });
+      // Accept with nothing selected -> [] -> considerEmptySelectionAsCancellation -> CANCEL (no confirm modal).
+      await page.keyboard.press('Enter');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+      await expectNoErrorNotification(page);
+    });
 
-  await test.step('LOGOUT: orgLogoutAllCommand multi-pick lists BOTH orgs, then Esc maps to CANCEL', async () => {
-    // The logout gatherer (selectOrgsForLogout) applies NO scratch/sandbox filter, so it enumerates
-    // every authed org — the multi-org proof for logout. Esc-cancel the picker so NO org is logged out
-    // (removeAuth must never run against a shared org; Esc before any selection is strictly
-    // non-destructive).
-    await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
-    await expectOrgPickerListsOrg(page, bootOrgLabel);
-    await expectOrgPickerListsOrg(page, NON_TRACKING_ORG_ALIAS);
-    await page.keyboard.press('Escape');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-    await expectNoErrorNotification(page);
-  });
+    await test.step('LOGOUT: orgLogoutAllCommand multi-pick lists BOTH orgs, then Esc maps to CANCEL', async () => {
+      // The logout gatherer (selectOrgsForLogout) applies NO scratch/sandbox filter, so it enumerates
+      // every authed org — the multi-org proof for logout. Esc-cancel the picker so NO org is logged out
+      // (removeAuth must never run against a shared org; Esc before any selection is strictly
+      // non-destructive).
+      await executeCommandWithCommandPalette(page, packageNls.org_logout_all_text);
+      await expectOrgPickerListsOrg(page, bootOrgLabel);
+      await expectOrgPickerListsOrg(page, NON_TRACKING_ORG_ALIAS);
+      await page.keyboard.press('Escape');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+      await expectNoErrorNotification(page);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

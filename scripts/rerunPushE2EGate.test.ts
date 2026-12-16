@@ -16,7 +16,7 @@ import { isSeq, parseDocument } from 'yaml';
 const SCRIPT = join(process.cwd(), 'scripts', 'rerunPushE2EGate.mts');
 const WORKFLOW = join(process.cwd(), '.github', 'workflows', 'rerunPushE2E.yml');
 
-// Exercise the real effect-octokit reads without permitting any network request.
+// Exercise the real octokit-effect reads without permitting any network request.
 const FETCH_WRAPPER = `
   import childProcess from 'node:child_process';
   import { appendFileSync } from 'node:fs';
@@ -192,50 +192,53 @@ const cases: readonly GateCase[] = [
     ghInvoked: true,
     rerunArgs: ['run rerun --job 61 --repo forcedotcom/salesforcedx-vscode']
   },
-  {
-    name: 'LWC run-tests cancel under 90m skips',
+  ...['e2e-desktop-run-tests (ubuntu-latest)', 'lwc·mac·run-tests', 'lwc·win·run-tests', 'lwc·linux·run-tests'].map(
+    name => ({
+      name: `LWC ${name} cancel under 90m skips`,
+      env: { ...baseEnv, CONCLUSION: 'cancelled', WORKFLOW_NAME: 'LWC E2E (Playwright)' },
+      jobs: [
+        job({
+          id: '90',
+          name,
+          conclusion: 'cancelled',
+          started: '2026-01-01T00:00:00Z',
+          completed: '2026-01-01T01:10:00Z'
+        })
+      ],
+      decision: 'skip' as const,
+      ghInvoked: true
+    })
+  ),
+  ...['lwc·linux·lsp', 'lwc·linux·debug-tests'].map(name => ({
+    name: `LWC ${name} cancel at 60m reruns even when run-tests is under 90m`,
     env: { ...baseEnv, CONCLUSION: 'cancelled', WORKFLOW_NAME: 'LWC E2E (Playwright)' },
     jobs: [
       job({
-        id: '90',
-        name: 'e2e-desktop-run-tests (ubuntu-latest)',
+        id: '70',
+        name: 'lwc·linux·run-tests',
         conclusion: 'cancelled',
         started: '2026-01-01T00:00:00Z',
         completed: '2026-01-01T01:10:00Z'
-      })
-    ],
-    decision: 'skip',
-    ghInvoked: true
-  },
-  {
-    name: 'LWC timeout cancel reruns only jobs that reached their timeout',
-    env: { ...baseEnv, CONCLUSION: 'cancelled', WORKFLOW_NAME: 'LWC E2E (Playwright)' },
-    jobs: [
+      }),
       job({
         id: '60',
-        name: 'e2e-desktop-lsp (ubuntu-latest)',
+        name,
         conclusion: 'cancelled',
         started: '2026-01-01T00:00:00Z',
         completed: '2026-01-01T01:00:00Z'
-      }),
-      job({
-        id: '70',
-        name: 'e2e-desktop-run-tests (ubuntu-latest)',
-        conclusion: 'cancelled',
-        started: '2026-01-01T00:00:00Z',
-        completed: '2026-01-01T01:10:00Z'
-      }),
-      job({
-        id: '71',
-        name: 'e2e-web (ubuntu-latest)',
-        conclusion: 'success',
-        started: '2026-01-01T00:00:00Z',
-        completed: '2026-01-01T00:10:00Z'
       })
     ],
-    decision: 'rerun',
+    decision: 'rerun' as const,
     ghInvoked: true,
     rerunArgs: ['run rerun --job 60 --repo forcedotcom/salesforcedx-vscode']
+  })),
+  {
+    name: 'LWC run-tests label has no special timeout in a different workflow',
+    env: { ...baseEnv, CONCLUSION: 'cancelled', WORKFLOW_NAME: 'Core E2E (Playwright)' },
+    jobs: [{ ...timedOutJob, name: 'lwc·linux·run-tests' }],
+    decision: 'rerun',
+    ghInvoked: true,
+    rerunArgs: ['run rerun --job 61 --repo forcedotcom/salesforcedx-vscode']
   },
   {
     name: 'LWC run-tests cancel at 90m reruns one timed-out job',
@@ -243,7 +246,7 @@ const cases: readonly GateCase[] = [
     jobs: [
       job({
         id: '91',
-        name: 'e2e-desktop-run-tests (macos-latest)',
+        name: 'lwc·mac·run-tests',
         conclusion: 'cancelled',
         started: '2026-01-01T00:00:00Z',
         completed: '2026-01-01T01:30:00Z'
@@ -620,7 +623,7 @@ describe('rerunPushE2E workflow', () => {
     expect(text).toContain('uses: ./.github/actions/setup-pnpm');
     expect(text).toContain('node-version: 24');
     expect(text).toContain('uses: ./.github/actions/pnpmInstallWithRetries');
-    expect(text).toContain('run: pnpm --filter @salesforce/effect-octokit compile');
+    expect(text).toContain('run: pnpm --filter @salesforce/octokit-effect compile');
     expect(text).toContain('IDEE_GH_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}');
     expect(text).not.toContain('rerunPushE2EGate.sh');
     expect(text).not.toContain('head_sha');

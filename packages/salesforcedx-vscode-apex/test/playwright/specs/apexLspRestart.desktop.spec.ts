@@ -12,7 +12,7 @@ import {
   resetContainerWorkbench,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
 import { existsSync } from 'node:fs';
@@ -94,12 +94,7 @@ test.describe('Apex LSP restart', () => {
           : 'StandardApexLibrary should exist before restart'
       ).toBe(!cleanDb);
 
-      const videoName = [testInfo.project.name, ...testInfo.titlePath, 'lsp-restart', `retry-${testInfo.retry}`]
-        .join('-')
-        .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-        .replaceAll(/^-+|-+$/g, '');
-      const stopRecording = await startVideoRecording(page, testInfo, videoName);
-      try {
+      await recordTestSteps(page, testInfo, 'lsp-restart', async () => {
         const releaseAfter = await triggerLspRestart(page, workspaceDir, { cleanDb, via, inContainer: isContainer });
 
         const stdLibAfter = path.join(workspaceDir, '.sfdx', 'tools', releaseAfter, 'StandardApexLibrary');
@@ -112,9 +107,7 @@ test.describe('Apex LSP restart', () => {
         ).toBe(true);
 
         await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-      } finally {
-        await stopRecording();
-      }
+      });
     });
   }
 });

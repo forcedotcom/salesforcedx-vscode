@@ -63,22 +63,24 @@ const waitForSeededSpan = (timeout: Duration.Input): Promise<SpanRow> =>
     }).pipe(Effect.retry(Schedule.spaced(Duration.seconds(1))), Effect.timeout(timeout))
   );
 
-test('services seeds cliId + webUserId on activation; spans carry both dimensions', async ({ page }) => {
+test('services seeds cliId + webUserId on activation; spans carry both dimensions', async ({ page, recordFlow }) => {
   test.setTimeout(180_000);
 
   await waitForVSCodeWorkbench(page);
   await closeWelcomeTabs(page);
   await ensureSecondarySideBarHidden(page);
 
-  // `config_set_org_text` ("SFDX: Set a Default Org") maps to `sf.set.default.org`, which opens the org
-  // picker (a modal showQuickPick). Running it activates the org extension and the services extension
-  // (the picker effect yields the services API before rendering), which seeds the telemetry identities.
-  // We only need activation, not a default-org change, so dismiss the picker with Escape so the modal
-  // doesn't hang the spec.
-  await executeCommandWithCommandPalette(page, packageNls.config_set_org_text);
-  await activeQuickInputWidget(page).waitFor({ state: 'visible', timeout: 30_000 });
-  await page.keyboard.press('Escape');
+  await recordFlow('telemetry-identities', async () => {
+    // `config_set_org_text` ("SFDX: Set a Default Org") maps to `sf.set.default.org`, which opens the org
+    // picker (a modal showQuickPick). Running it activates the org extension and the services extension
+    // (the picker effect yields the services API before rendering), which seeds the telemetry identities.
+    // We only need activation, not a default-org change, so dismiss the picker with Escape so the modal
+    // doesn't hang the spec.
+    await executeCommandWithCommandPalette(page, packageNls.config_set_org_text);
+    await activeQuickInputWidget(page).waitFor({ state: 'visible', timeout: 30_000 });
+    await page.keyboard.press('Escape');
 
-  const matching = await waitForSeededSpan(Duration.seconds(60));
-  expect(matching).toBeDefined();
+    const matching = await waitForSeededSpan(Duration.seconds(60));
+    expect(matching).toBeDefined();
+  });
 });

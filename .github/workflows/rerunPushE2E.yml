@@ -58,7 +58,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      # The TypeScript gate uses effect-octokit, so install and compile dependencies
+      # The TypeScript gate uses octokit-effect, so install and compile dependencies
       # from this trusted checkout rather than retaining the old zero-install setup.
       - uses: ./.github/actions/setup-pnpm
         with:
@@ -66,7 +66,7 @@ jobs:
           install: 'false'
       - name: Install gate dependencies
         uses: ./.github/actions/pnpmInstallWithRetries
-      - name: Compile effect-octokit
-        run: pnpm --filter @salesforce/effect-octokit compile
+      - name: Compile octokit-effect
+        run: pnpm --filter @salesforce/octokit-effect compile
       - name: Rerun failed jobs
         run: node scripts/rerunPushE2EGate.mts

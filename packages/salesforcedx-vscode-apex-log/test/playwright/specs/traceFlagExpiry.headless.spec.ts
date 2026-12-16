@@ -14,7 +14,6 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   removeAllDebugLevels,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
@@ -45,7 +44,10 @@ test.afterEach(async ({ page }) => {
   await closeSettingsTab(page).catch(() => {});
 });
 
-test('Trace flag status bar clears automatically at natural expiry (no manual delete)', async ({ page }) => {
+test('Trace flag status bar clears automatically at natural expiry (no manual delete)', async ({
+  page,
+  recordFlow
+}) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -77,21 +79,20 @@ test('Trace flag status bar clears automatically at natural expiry (no manual de
     await upsertSettings(page, { [DURATION_SETTING]: '1' });
     await closeSettingsTab(page);
     await waitForTraceFlagStatusBar(page, /No Tracing/, 60_000);
-    await saveScreenshot(page, 'trace-flag-expiry.duration-set.png');
   });
 
-  await test.step('create trace flag for current user', async () => {
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsCreateForCurrentUser']);
-    await expect(page.locator(APEX_TRACE_FLAG_STATUS_BAR).filter({ hasText: /Tracing until/ })).toBeVisible({
-      timeout: 60_000
+  await recordFlow('trace-flag-expiry', async () => {
+    await test.step('create trace flag for current user', async () => {
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsCreateForCurrentUser']);
+      await expect(page.locator(APEX_TRACE_FLAG_STATUS_BAR).filter({ hasText: /Tracing until/ })).toBeVisible({
+        timeout: 60_000
+      });
     });
-    await saveScreenshot(page, 'trace-flag-expiry.created.png');
-  });
 
-  await test.step('status bar clears within ~1 min of expiry without delete or reload', async () => {
-    // Do NOT delete — rely solely on the Phase 2 status-bar tick re-evaluating live isTraceFlagActive.
-    await waitForTraceFlagStatusBar(page, /No Tracing/, 150_000);
-    await saveScreenshot(page, 'trace-flag-expiry.cleared.png');
+    await test.step('status bar clears within ~1 min of expiry without delete or reload', async () => {
+      // Do NOT delete — rely solely on the Phase 2 status-bar tick re-evaluating live isTraceFlagActive.
+      await waitForTraceFlagStatusBar(page, /No Tracing/, 150_000);
+    });
   });
 
   await validateNoCriticalErrors(test, consoleErrors, networkErrors);

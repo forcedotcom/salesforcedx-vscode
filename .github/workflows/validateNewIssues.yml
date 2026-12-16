@@ -21,8 +21,8 @@ jobs:
           install: 'false'
       - name: Install dependencies
         uses: salesforcecli/github-workflows/.github/actions/pnpmInstallWithRetries@main
-      - name: Compile effect-octokit
-        run: pnpm --filter @salesforce/effect-octokit compile
+      - name: Compile octokit-effect
+        run: pnpm --filter @salesforce/octokit-effect compile
       - name: Route and handle issue
         uses: ./.github/actions/validate-issue
         with:

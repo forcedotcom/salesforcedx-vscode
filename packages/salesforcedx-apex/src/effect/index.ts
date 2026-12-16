@@ -11,9 +11,9 @@ export { ApexDiagnosticSchema, getDiagnostic } from './diagnostics.js';
 export { formatSyncResults, runTestSynchronous } from './syncTests.js';
 export { transformTestResult } from './testResults.js';
 export {
+  ApexTestOutcomeSchema,
   ApexTestResultDataSchema,
   ApexTestResultDataRawSchema,
-  ApexTestResultOutcomeSchema,
   ApexTestSetupDataSchema,
   TestResultRawSchema,
   TestResultSchema

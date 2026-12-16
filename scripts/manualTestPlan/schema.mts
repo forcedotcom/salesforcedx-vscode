@@ -6,12 +6,9 @@
  */
 
 import { Schema } from 'effect';
+import { VideoTarget } from './videoManifest.mts';
 
-const WatchVideo = Schema.TaggedStruct('WatchVideo', {
-  spec: Schema.NonEmptyString,
-  workflow: Schema.NonEmptyString,
-  job: Schema.NonEmptyString
-});
+const WatchVideo = Schema.TaggedStruct('WatchVideo', VideoTarget.fields);
 const ManualItem = Schema.TaggedStruct('ManualItem', { step: Schema.NonEmptyString });
 const Item = Schema.Union([WatchVideo, ManualItem]);
 export type Item = typeof Item.Type;

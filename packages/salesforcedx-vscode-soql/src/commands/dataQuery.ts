@@ -10,6 +10,7 @@ import { type Column, createTable, ExtensionProviderService, type Row } from '@s
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Csv from 'effect/encoding/Csv';
 import { isBoolean, isDate, isNull, isNullish, isNumber, isObject, isUndefined } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import { Utils } from 'vscode-uri';
@@ -514,16 +515,25 @@ export const convertToCSV = (records: QueryResult<JsonObject>['records']): strin
   const subPrefixes = getSubQueryKeyPrefixesFromRecords(recs);
   const parentFields = flattenedFields.filter(f => !subPrefixes.some(p => f.startsWith(p)));
   const rows = recs.flatMap(record => fillParentColumnsForCsvChunk(flattenRecord(record), parentFields));
-  const header = flattenedFields.map(field => escapeCSVField(field)).join(',');
-  const lines = rows.map(row => flattenedFields.map(field => escapeCSVField(formatFieldValue(row[field]))).join(','));
-  return [header, ...lines].join('\n');
+  return Stream.fromIterable([
+    flattenedFields,
+    ...rows.map(row => flattenedFields.map(field => formatFieldValue(row[field])))
+  ]).pipe(
+    Stream.pipeThroughChannel(Csv.encodeString({ newline: '\n' })),
+    // Csv quotes lone empty cells and leading BOMs; preserve legacy output without trimming cells.
+    Stream.map(record =>
+      record === '""\n'
+        ? '\n'
+        : record.replaceAll(/"((?:[^"]|"")*)"/g, (quoted: string, cell: string) =>
+            cell.startsWith('\uFEFF') && !/[",\r\n]/.test(cell) ? cell : quoted
+          )
+    ),
+    Stream.runCollect,
+    // Remove only Csv's final record separator, never meaningful cell whitespace.
+    Effect.map(parts => parts.join('').slice(0, -1)),
+    Effect.runSync
+  );
 };
-
-/** Escapes a field value for CSV format */
-export const escapeCSVField = (field: string): string =>
-  field.includes(',') || field.includes('"') || field.includes('\n') || field.includes('\r')
-    ? `"${field.replaceAll('"', '""')}"`
-    : field;
 
 /** Formats a field value for CSV export */
 export const formatFieldValue = (value: unknown): string => {

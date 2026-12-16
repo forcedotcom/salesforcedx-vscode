@@ -5,7 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-let activeTestService: Partial<TestService> = { retrieveAllSuites: () => Promise.resolve([]) };
+let retrieveAllSuites: ApexTestService['Service']['retrieveAllSuites'];
+let getTestsInSuite: ApexTestService['Service']['getTestsInSuite'];
 
 // discoverTests is a module-level Effect; the dedup tests count body runs via clearTree, so a
 // trivially-succeeding discovery keeps the body cheap. The mock returns an Effect (consumed via yield*).
@@ -42,8 +43,7 @@ let mockOrgInfo: typeof DefaultOrgInfoSchema.Type = {
 let mockClassNameToUri = new Map<string, URI>();
 let resolvedCatalogReferences: readonly { type: string; fullName: string }[] = [];
 import type { Mock as VitestMock } from 'vitest';
-import type { TestService } from '@salesforce/apex-node';
-import { TestResultSchema } from '@salesforce/apex-node/effect';
+import { ApexOperationError, TestResultSchema, TestSuiteMembershipSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
@@ -90,9 +90,7 @@ const mockSettingsService = {
   setValue: vi.fn(() => Effect.void)
 };
 
-// Connection is acquired via ConnectionService.getConnection() (static accessor). Controllable per test:
-// default succeeds; failure/gating tests replace the impl. The returned connection is only fed to
-// `new TestService(conn)`, which the module mock below intercepts.
+// ConnectionService.getConnection() succeeds by default; failure and concurrency tests replace its implementation.
 let getConnectionImpl: () => Effect.Effect<unknown, unknown> = () => Effect.succeed({});
 const mockConnectionService = { getConnection: () => getConnectionImpl() };
 let queryImpl: () => Effect.Effect<unknown, unknown> = () => Effect.succeed({ totalSize: 0, records: [] });
@@ -127,8 +125,8 @@ const defaultFsService = {
 const serviceLayers = (fsService: FsService['Service'] = defaultFsService) =>
   Layer.mergeAll(
     Layer.succeed(ApexTestService, {
-      retrieveAllSuites: () => Effect.tryPromise(() => activeTestService.retrieveAllSuites!()),
-      getTestsInSuite: (name: string) => Effect.tryPromise(() => activeTestService.getTestsInSuite!(name)),
+      retrieveAllSuites: () => retrieveAllSuites(),
+      getTestsInSuite: (name: string) => getTestsInSuite(name),
       readTestResult: (uri: URI) =>
         fsService
           .readFile(uri)
@@ -266,9 +264,7 @@ const toolingClass = (
   testMethods: methods.map((m, i) => ({ name: m, line: i + 1, column: 0 }))
 });
 
-// A controllable DiscoveryContext. Connection/TestService are no longer threaded in — discovery acquires
-// them via the mock ConnectionService + the mocked TestService constructor. clearTree count proves how many
-// times the discovery body actually ran.
+// clearTree count proves how many times the discovery body ran.
 const makeContext = (overrides: Partial<DiscoveryContext> = {}): DiscoveryContext => {
   const controller = {
     items: { add: vi.fn(), replace: vi.fn() },
@@ -295,7 +291,8 @@ describe('ApexTestTreeService', () => {
     restorePreviousResultsValue = false;
     getConnectionImpl = () => Effect.succeed({});
     queryImpl = () => Effect.succeed({ totalSize: 0, records: [] });
-    activeTestService = { retrieveAllSuites: () => Promise.resolve([]) };
+    retrieveAllSuites = () => Effect.succeed([]);
+    getTestsInSuite = () => Effect.succeed([]);
     mockOrgInfo = { orgId: 'org123' as (typeof DefaultOrgInfoSchema.Type)['orgId'], username: 'user@example.com' };
     mockClassNameToUri = new Map<string, URI>();
     resolvedCatalogReferences = [];
@@ -390,16 +387,12 @@ describe('ApexTestTreeService', () => {
           invalidateTestResults: vi.fn()
         } as unknown as vscode.TestController
       });
-      activeTestService = {
-        retrieveAllSuites: () =>
-          Effect.runPromise(
-            Deferred.succeed(suitesStarted, undefined).pipe(
-              Effect.andThen(Deferred.await(discoveryStarted)),
-              Effect.andThen(Deferred.await(releaseSuites)),
-              Effect.as([{ id: '1', TestSuiteName: 'MySuite' }])
-            )
-          )
-      };
+      retrieveAllSuites = () =>
+        Deferred.succeed(suitesStarted, undefined).pipe(
+          Effect.andThen(Deferred.await(discoveryStarted)),
+          Effect.andThen(Deferred.await(releaseSuites)),
+          Effect.as([{ id: '05F000000000001', TestSuiteName: 'MySuite' }])
+        );
       mockDiscoverTests.mockReturnValue(
         Deferred.succeed(discoveryStarted, undefined).pipe(
           Effect.andThen(Deferred.await(suitesStarted)),
@@ -552,8 +545,8 @@ describe('ApexTestTreeService', () => {
 
     it('adds a newly-created class under its namespace/package node', async () => {
       withTooling();
-      const retrieveAllSuites = vi.fn(() => Promise.resolve([]));
-      activeTestService = { retrieveAllSuites };
+      const retrieveAllSuitesMock = vi.fn(() => Effect.succeed([]));
+      retrieveAllSuites = retrieveAllSuitesMock;
       const { ctx, topItems } = makeMutationContext();
       mockDiscoverTests.mockReturnValue(Effect.succeed({ classes: [toolingClass('NewClass', ['t1'])] }));
 
@@ -566,7 +559,7 @@ describe('ApexTestTreeService', () => {
       );
       // A namespace node was created under controller.items for the added class.
       expect(topItems.size).toBeGreaterThan(0);
-      expect(retrieveAllSuites).not.toHaveBeenCalled();
+      expect(retrieveAllSuitesMock).not.toHaveBeenCalled();
     });
 
     it('uses canonical SDR names when resolving namespaced classes through the catalog', async () => {
@@ -753,7 +746,7 @@ describe('ApexTestTreeService', () => {
     });
 
     it('removes the suite parent and clears state when includesSuiteChange is true', async () => {
-      // Default activeTestService returns no suites, so the suite parent is not re-added.
+      // retrieveAllSuites returns no suites, so the suite parent is not re-added.
       const { ctx, topItems } = makeMutationContext();
       const suiteParent = richTestItem('apex-test-suites-parent', 'Apex Test Suites');
       const suiteItem = richTestItem('suite:MySuite', 'MySuite');
@@ -788,16 +781,12 @@ describe('ApexTestTreeService', () => {
         added.push(item.id);
         add(item);
       };
-      activeTestService = {
-        retrieveAllSuites: () =>
-          Effect.runPromise(
-            Deferred.succeed(suitesStarted, undefined).pipe(
-              Effect.andThen(Deferred.await(discoveryStarted)),
-              Effect.andThen(Deferred.await(releaseSuites)),
-              Effect.as([{ id: '1', TestSuiteName: 'MySuite' }])
-            )
-          )
-      };
+      retrieveAllSuites = () =>
+        Deferred.succeed(suitesStarted, undefined).pipe(
+          Effect.andThen(Deferred.await(discoveryStarted)),
+          Effect.andThen(Deferred.await(releaseSuites)),
+          Effect.as([{ id: '05F000000000001', TestSuiteName: 'MySuite' }])
+        );
       mockDiscoverTests.mockReturnValue(
         Deferred.succeed(discoveryStarted, undefined).pipe(
           Effect.andThen(Deferred.await(suitesStarted)),
@@ -832,9 +821,7 @@ describe('ApexTestTreeService', () => {
       const suiteParent = richTestItem('apex-test-suites-parent', 'Apex Test Suites');
       topItems.set('apex-test-suites-parent', suiteParent);
       mockDiscoverTests.mockReturnValue(Effect.fail(new Error('discovery failed')));
-      activeTestService = {
-        retrieveAllSuites: () => Promise.resolve([{ id: '1', TestSuiteName: 'MySuite' }])
-      };
+      retrieveAllSuites = () => Effect.succeed([{ id: '05F000000000001', TestSuiteName: 'MySuite' }]);
 
       await run(
         Effect.gen(function* () {
@@ -848,10 +835,8 @@ describe('ApexTestTreeService', () => {
 
   describe('resolveSuiteChildren + suiteToClasses Ref', () => {
     it('records the suite→classes mapping and adds placeholder child items', async () => {
-      activeTestService = {
-        retrieveAllSuites: () => Promise.resolve([]),
-        getTestsInSuite: () => Promise.resolve([{ ApexClassId: '01pAAA' }])
-      };
+      const member = Schema.decodeUnknownSync(TestSuiteMembershipSchema)({ ApexClassId: '01p000000000001' });
+      getTestsInSuite = () => Effect.succeed([member]);
       queryImpl = () => Effect.succeed({ totalSize: 1, records: [{ Name: 'Member', NamespacePrefix: null }] });
       const { ctx } = makeMutationContext();
       const suiteItem = richTestItem('suite:MySuite', 'MySuite');
@@ -868,10 +853,8 @@ describe('ApexTestTreeService', () => {
     });
 
     it('fails with ResolveSuiteChildrenError when the tooling query throws', async () => {
-      activeTestService = {
-        retrieveAllSuites: () => Promise.resolve([]),
-        getTestsInSuite: () => Promise.reject(new Error('suite query boom'))
-      };
+      getTestsInSuite = () =>
+        Effect.fail(new ApexOperationError({ operation: 'getTestsInSuite', message: 'suite query boom' }));
       const { ctx } = makeMutationContext();
       const suiteItem = richTestItem('suite:MySuite', 'MySuite');
 

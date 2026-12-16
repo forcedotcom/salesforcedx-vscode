@@ -64,7 +64,7 @@ describe('synchronous schema validation', () => {
     expect(result.tests[0]).not.toHaveProperty('stackTrace');
   });
 
-  it.each<SyncTestConfiguration>([
+  const invalidOptions: SyncTestConfiguration[] = [
     {},
     { tests: [] },
     { tests: [{}] },
@@ -75,6 +75,7 @@ describe('synchronous schema validation', () => {
     { tests: [{ className: 'One', testMethods: [''] }] },
     { tests: [{ className: 'Two' }], classNames: 'One' },
     { classNames: 'One,Two' },
+    // @ts-expect-error TS2322: exercise an invalid level supplied by a JavaScript caller.
     { classNames: 'One', testLevel: 'RunLocalTests' },
     { classNames: 'One', maxFailedTests: -1 },
     { classNames: 'One', maxFailedTests: 1.5 },
@@ -82,7 +83,9 @@ describe('synchronous schema validation', () => {
     { classNames: 'One', maxFailedTests: NaN },
     { classNames: 'One', maxFailedTests: Infinity },
     { category: [] }
-  ])('rejects invalid request %# before sending it', async options => {
+  ];
+
+  it.each(invalidOptions)('rejects invalid request %# before sending it', async options => {
     const request = vi.fn();
     const result = await Effect.runPromise(runTestSynchronous(makeConnection(request), options).pipe(Effect.flip));
 
@@ -108,7 +111,7 @@ describe('synchronous schema validation', () => {
         ],
         testLevel: 'RunSpecifiedTests',
         maxFailedTests
-      };
+      } satisfies SyncTestConfiguration;
       const result = await Effect.runPromise(runTestSynchronous(makeConnection(request), options));
 
       expect(JSON.parse(request.mock.calls[0][0].body)).toEqual(options);

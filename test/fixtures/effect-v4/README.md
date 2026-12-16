@@ -20,7 +20,7 @@ IAC/core compile fixture exercises the actual core exports' Channel/Workspace/Co
 
 The unversioned declaration exposes the audited Connection/Alias/Config operations, target-org ref, prebuilt Context/Layer, Apex-log read methods and `FsService.safeWriteFile`. Controls reject internal schema/error exports, unused service members and runtime use of the API type. The runtime root exports only `ICONS`.
 
-This caught two real failures: an unpublished sibling declaration import (`TS2307`) and incompatible V3 declaration identities caused by ranged Effect/platform versions. Legacy declarations are now bundled and validated; the legacy Effect ecosystem versions stay pinned independently of V4. No `--no-check` or other gate bypass.
+The Services tarball installs without the private V3 helper. The root `SdkLayerFor` still composes with V3 Effects and configures telemetry; its public `Layer<never>` type promises no SDK services. The private runtime bridge checks the real resource and span export. `/v2` still uses native V4 OpenTelemetry and ordinary V4 Effect.
 
 When the packed public artifact changes, regenerate its consumer lock intentionally with `node scripts/test-packed-services.mjs --update-lock`; this still installs and typechecks the package. Normal CI uses `npm ci`, never updates the lock. This does not claim support for untested V3 minors.
 
@@ -43,9 +43,9 @@ versions/hashes while npm updates dependencies required by a changed public
 manifest. Normal CI still rejects manifest/lock dependency drift before `npm ci`.
 
 The private compatibility package generates a selected declaration bundle from the
-provenance-recorded full V3 snapshot in its V3 scope. The public build rewrites only
-Effect module specifiers to `effect-v3`, then strictly checks the final artifact.
-The published subset contains no private-package or V3 companion-library imports.
+provenance-recorded full V3 snapshot in its V3 scope. The public build rewrites
+Effect specifiers to `effect-v3`, then strictly checks the final artifact. No emitted
+declaration imports the private compatibility or telemetry packages.
 Full internal V3 ABI probes use the existing private compatibility package. V4 keys
 remain canonical; neither public endpoint constructs a live graph.
 

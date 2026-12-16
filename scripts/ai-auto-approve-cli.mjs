@@ -7,7 +7,7 @@ import {
   readCompletedChecksEvent,
   readIssueCommentEvent,
   readSynchronizeEvent
-} from '@salesforce/effect-octokit';
+} from '@salesforce/octokit-effect';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -133,17 +133,18 @@ const onIssueComment = Effect.fn('aiAutoApprove.issueComment')(function* (env, g
 
 /**
  * Checks completed on a head. Re-reads every check on that SHA, not just the suite that finished.
+ * Resolve PRs through the commit API: completion payloads can have empty PR associations.
  * Old SHA never approves: `pull.headRefOid` must equal the completed SHA.
  */
 const onChecksComplete = Effect.fn('aiAutoApprove.checksComplete')(function* (env, github) {
   const event = yield* readCompletedChecksEvent(env.eventPath);
   const completed = event.check_suite ?? event.workflow_run;
   if (isNullish(completed)) {
-    yield* Effect.log('decision: skip (completed checks have no head sha or pull requests)');
+    yield* Effect.log('decision: skip (completed checks have no head sha)');
     return;
   }
   yield* Effect.forEach(
-    completed.pull_requests,
+    yield* github.pullsForCommit(env.owner, env.repo, completed.head_sha),
     Effect.fn('aiAutoApprove.checksCompletePull')(function* ({ number: pullNumber, base }) {
       if (base.repo.id !== env.repositoryId) {
         yield* Effect.log(`decision: skip (#${pullNumber} base repository is not ${env.owner}/${env.repo})`);
@@ -273,7 +274,7 @@ const isDirectRun = process.argv[1] !== undefined && import.meta.url === pathToF
 
 if (isDirectRun) {
   await aiAutoApproveMain.pipe(
-    Effect.tapErrorCause(cause => Effect.sync(() => process.stderr.write(`${Cause.pretty(cause)}\n`))),
+    Effect.tapCause(cause => Effect.sync(() => process.stderr.write(`${Cause.pretty(cause)}\n`))),
     Effect.exit,
     Effect.tap(exit =>
       Effect.sync(() => {

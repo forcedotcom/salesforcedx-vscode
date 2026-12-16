@@ -20,7 +20,7 @@ import {
   TAB,
   waitForVSCodeWorkbench,
   ensureSecondarySideBarHidden,
-  startVideoRecording
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { upsertRetrieveOnLoadSetting } from '../pages/settingsPage';
 import { SERVICES_CHANNEL_NAME } from '../../../src/constants';
@@ -42,12 +42,7 @@ test('retrieves metadata on load for CustomObject:Activity and Workflow:Case', a
     await upsertScratchOrgAuthFieldsToSettings(page, orgAuth);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'retrieve-metadata', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'retrieve-metadata', async () => {
     await test.step('configure retrieveOnLoad setting', async () => {
       // Set the retrieveOnLoad setting
       await upsertRetrieveOnLoadSetting(page, 'CustomObject:Activity, Workflow:Case');
@@ -82,7 +77,5 @@ test('retrieves metadata on load for CustomObject:Activity and Workflow:Case', a
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

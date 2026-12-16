@@ -15,18 +15,25 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.2",
+  "version": "68.23.0",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
   "categories": [
     "Other"
   ],
+  "imports": {
+    "#services-observability-sdk": {
+      "browser": "./out/src/observability/spansWeb.js",
+      "default": "./out/src/observability/spansNode.js"
+    }
+  },
   "dependencies": {
     "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.43",
     "@effect/opentelemetry": "^4.1.4",
@@ -37,6 +44,7 @@
     "@opentelemetry/resources": "2.11.0",
     "@opentelemetry/sdk-logs": "0.219.0",
     "@opentelemetry/sdk-metrics": "2.12.0",
+    "@opentelemetry/sdk-trace": "2.10.0",
     "@opentelemetry/sdk-trace-base": "2.10.0",
     "@opentelemetry/sdk-trace-node": "2.8.0",
     "@opentelemetry/sdk-trace-web": "2.8.0",
@@ -46,7 +54,7 @@
     "@salesforce/salesforcedx-utils": "workspace:*",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
     "@salesforce/source-tracking": "^8.1.16",
-    "@salesforce/templates": "^66.21.3",
+    "@salesforce/templates": "^67.0.0",
     "@salesforce/vscode-i18n": "workspace:*",
     "@salesforce/vscode-services": "*",
     "@salesforce/vscode-services-v3-compat": "*",
@@ -145,6 +153,8 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "../../scripts/bundling/process-polyfill.js",
         "../../scripts/bundling/fs-polyfill.js",
         "out/**",
         "node_modules/@salesforce/templates/lib/**",
@@ -169,6 +179,8 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "../../scripts/bundling/process-polyfill.js",
         "../../scripts/bundling/fs-polyfill.js",
         "out/**",
         "../../.esbuild-web-extra-settings.json",
@@ -184,7 +196,7 @@
         "test:compile"
       ],
       "files": [
-        "test/**/*.ts",
+        "test/**/*.{ts,mts}",
         "vitest.config.mts",
         "../../config/vitest.base.config.mts",
         "../../config/__mocks__/o11y_schema_sf_pdp.js",
@@ -524,6 +536,5 @@
         }
       }
     }
-  },
-  "sideEffects": true
+  }
 }

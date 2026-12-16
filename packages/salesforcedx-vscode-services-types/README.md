@@ -17,6 +17,18 @@ The package installs ordinary Effect V4 and the `effect-v3` alias. The root does
 npm install --save-dev @salesforce/vscode-services
 ```
 
+### Marketplace prerelease declarations
+
+To compile against the current Salesforce Services Marketplace prerelease, install the matching
+declarations from the `prerelease` dist-tag:
+
+```bash
+npm install --save-dev @salesforce/vscode-services@prerelease
+```
+
+The prerelease dist-tag never advances `latest`. Return to stable declarations by installing the
+package without a dist-tag.
+
 ## Usage
 
 The unversioned package root is only for audited external V3 consumers. First-party repository consumers use `/v2` and `api.v2.services`.

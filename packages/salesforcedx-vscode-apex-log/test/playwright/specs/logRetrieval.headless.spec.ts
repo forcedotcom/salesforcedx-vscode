@@ -13,25 +13,27 @@ import {
   closeWelcomeTabs,
   EDITOR_WITH_URI,
   ensureSecondarySideBarHidden,
+  hasContent,
   executeCommandWithCommandPalette,
   NOTIFICATION_LIST_ITEM,
-  QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
-  saveScreenshot,
   selectAll,
-  selectFirstQuickInputOption,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
   showExplorer,
   TAB,
+  upsertSettings,
   validateNoCriticalErrors,
-  verifyCommandExists
+  verifyCommandExists,
+  webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 
 import packageNls from '../../../package.nls.json';
 import { isContainer, test } from '../fixtures';
 import { waitForTraceFlagStatusBar } from '../helpers';
+
+const LOG_POLL_INTERVAL_SETTING = 'salesforcedx-vscode-apex-log.logPollIntervalSeconds';
 
 // Self-clean the org-global trace flag this spec creates, even if a step above failed. Matters most
 // for container's one shared, persistent workbench, but harmless everywhere else.
@@ -39,9 +41,10 @@ test.afterEach(async ({ page }) => {
   await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']).catch(
     () => {}
   );
+  await upsertSettings(page, { [LOG_POLL_INTERVAL_SETTING]: '30' }).catch(() => {});
 });
 
-test('Log retrieval: get logs, open folder', async ({ page }) => {
+test('Log retrieval: view logs and open the logs folder', async ({ page, recordFlow }) => {
   test.setTimeout(180_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -55,10 +58,11 @@ test('Log retrieval: get logs, open folder', async ({ page }) => {
       await setupMinimalOrgAndAuth(page);
     }
     await ensureSecondarySideBarHidden(page);
+    await upsertSettings(page, { [LOG_POLL_INTERVAL_SETTING]: '0' });
     await removeAllDebugLevels(page);
   });
 
-  await test.step('turn on trace flag (SOAP execAnon no longer creates trace; logGet needs ApexLog records)', async () => {
+  await test.step('start tracing to capture org logs', async () => {
     await verifyCommandExists(page, packageNls['apexLog.command.traceFlagsCreateForCurrentUser'], 30_000);
 
     // Clean up any existing trace flags first (in case previous test failed to clean up)
@@ -98,47 +102,51 @@ test('Log retrieval: get logs, open folder', async ({ page }) => {
     const generatedLogTab = page.locator(TAB).filter({ hasText: /debug\.log/ });
     await expect(generatedLogTab).toBeVisible({ timeout: 10_000 });
     await expect(successNotification.getByRole('button', { name: /Open Log/i })).toHaveCount(0);
-    await saveScreenshot(page, 'log-retrieval.executed.png');
     await closeEditor(page);
     await expect(generatedLogTab).toBeHidden();
   });
 
-  await test.step('get apex debug log and verify quick pick shows entries', async () => {
-    await verifyCommandExists(page, packageNls['apexLog.command.logGet'], 30_000);
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logGet']);
-    const widget = page.locator(QUICK_INPUT_WIDGET);
-    await expect(widget).toBeVisible({ timeout: 30_000 });
-    await selectFirstQuickInputOption(page, {
-      quickInputVisibleTimeout: 30_000,
-      optionVisibleTimeout: 30_000,
-      retryTimeout: 30_000
+  await recordFlow('retrieve-log', async () => {
+    await test.step('filter and open saved and org logs from the panel', async () => {
+      await verifyCommandExists(page, packageNls['apexLog.command.logView'], 30_000);
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.logView']);
+      const panel = await webviewActiveFrame(page, hasContent('#apex-log-panel'), { timeout: 30_000 });
+      await panel.getByRole('checkbox', { name: 'Live updates' }).uncheck();
+      const filter = panel.getByRole('searchbox', { name: 'Filter logs' });
+      await filter.fill('Anonymous Apex');
+      await panel.getByRole('button', { name: 'Anonymous Apex', exact: true }).first().press('Enter');
+      await expect(page.locator(TAB).filter({ hasText: /debug\.log/ })).toBeVisible({ timeout: 15_000 });
+      await closeEditor(page);
+
+      await page.getByRole('button', { name: packageNls['apexLog.command.logRefresh'] }).click();
+      await filter.fill('In org');
+      const orgRow = panel.getByRole('row').filter({ hasText: 'In org' }).first();
+      await expect(orgRow).toBeVisible({ timeout: 30_000 });
+      await orgRow.getByRole('button').click();
     });
-    await saveScreenshot(page, 'log-retrieval.quick-pick.png');
-  });
 
-  await test.step('verify log file opens in editor', async () => {
-    await expect(page.locator(TAB).filter({ hasText: /\.log$/ })).toBeVisible({ timeout: 15_000 });
-    const editor = page.locator(EDITOR_WITH_URI).first();
-    await expect(editor).toContainText(/logtest|USER_DEBUG|DEBUG/, { timeout: 10_000 });
-    await saveScreenshot(page, 'log-retrieval.log-opened.png');
-  });
+    await test.step('verify log file opens in editor', async () => {
+      await expect(page.locator(TAB).filter({ hasText: /\.log$/ })).toBeVisible({ timeout: 15_000 });
+      const editor = page.locator(EDITOR_WITH_URI).first();
+      await expect(editor).toContainText(/logtest|USER_DEBUG|DEBUG/, { timeout: 10_000 });
+    });
 
-  await test.step('open logs folder and verify explorer', async () => {
-    // Ensure Explorer is visible (may already be open)
-    const explorerHeading = page.getByRole('heading', { name: 'Explorer' }).first();
-    const isExplorerVisible = await explorerHeading.isVisible().catch(() => false);
-    if (!isExplorerVisible) {
-      await showExplorer(page);
-    }
-    await expect(explorerHeading).toBeVisible({ timeout: 10_000 });
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.openLogsFolder']);
-    await expect(page.locator('[id="workbench.view.explorer"]')).toBeVisible({ timeout: 10_000 });
-    await saveScreenshot(page, 'log-retrieval.explorer.png');
-  });
+    await test.step('open logs folder and verify explorer', async () => {
+      // Ensure Explorer is visible (may already be open)
+      const explorerHeading = page.getByRole('heading', { name: 'Explorer' }).first();
+      const isExplorerVisible = await explorerHeading.isVisible().catch(() => false);
+      if (!isExplorerVisible) {
+        await showExplorer(page);
+      }
+      await expect(explorerHeading).toBeVisible({ timeout: 10_000 });
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.openLogsFolder']);
+      await expect(page.locator('[id="workbench.view.explorer"]')).toBeVisible({ timeout: 10_000 });
+    });
 
-  await test.step('turn off trace flag', async () => {
-    await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']);
-    await waitForTraceFlagStatusBar(page, /No Tracing/);
+    await test.step('turn off trace flag', async () => {
+      await executeCommandWithCommandPalette(page, packageNls['apexLog.command.traceFlagsDeleteForCurrentUser']);
+      await waitForTraceFlagStatusBar(page, /No Tracing/);
+    });
   });
 
   await validateNoCriticalErrors(test, consoleErrors, networkErrors);

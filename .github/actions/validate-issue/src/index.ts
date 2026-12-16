@@ -8,7 +8,7 @@
 import { getInput, setFailed } from '@actions/core';
 import { context } from '@actions/github';
 import type { Label } from '@octokit/webhooks-types';
-import { githubFromToken } from '@salesforce/effect-octokit';
+import { githubFromToken } from '@salesforce/octokit-effect';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
@@ -231,7 +231,7 @@ const run = () =>
     );
 
     const shouldValidate = yield* Match.value(route).pipe(
-      Match.tags({
+      Match.tagsExhaustive({
         Skip: () => Effect.succeed(false),
         NewIssue: () => {
           const isFeatureRequest =
@@ -242,8 +242,7 @@ const run = () =>
         },
         Validate: () => Effect.succeed(true),
         Notify: ({ message }) => postComment(message).pipe(Effect.as(false))
-      }),
-      Match.exhaustive
+      })
     );
     if (!shouldValidate) return;
 

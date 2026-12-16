@@ -144,6 +144,6 @@ describe('repository configuration', () => {
 
   it.each(filePaths)('enables duplicate-conversion checks for %s', async filePath => {
     const config = await eslint.calculateConfigForFile(filePath);
-    expect(config.rules['local/no-duplicate-error-message-conversion']).toEqual([2]);
+    expect(config?.rules?.['local/no-duplicate-error-message-conversion']).toEqual([2]);
   });
 });

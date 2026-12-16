@@ -13,9 +13,7 @@ export const runWebAuthEffect = Effect.fn('runWebAuthEffect')(function* () {
   // Apply web config from esbuild define if present
   const webConfig = process.env.ESBUILD_WEB_CONFIG;
   if (webConfig && webConfig !== 'undefined' && isString(webConfig)) {
-    const configMap = yield* Schema.decodeUnknownEffect(
-      Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.fromJsonString)
-    )(webConfig);
+    const configMap = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.JsonObject))(webConfig);
     const config = vscode.workspace.getConfiguration();
     yield* Effect.forEach(
       Object.entries(configMap),

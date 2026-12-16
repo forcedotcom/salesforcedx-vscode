@@ -31,7 +31,10 @@ const CLASS_CONTENT = restResourceNoHttpMethodClassText
 // @RestResource without an @Http___ method passes eligibility and the mixed-frameworks check, but no
 // generation strategy qualifies. Asserts the early Step 2.6 guard fails fast with apex_class_not_valid
 // instead of slipping through to generation and failing late.
-test('OAS: @RestResource class without an @Http method shows class-not-valid error notification', async ({ page }) => {
+test('OAS: @RestResource class without an @Http method shows class-not-valid error notification', async ({
+  page,
+  recordFlow
+}) => {
   await test.step('setup workbench + auth', async () => {
     // Container boots with the org already authed by the orchestrator; desktop must create it
     // (idempotently — reuses the shared org if already created) before this spec can hit real APIs.
@@ -52,13 +55,15 @@ test('OAS: @RestResource class without an @Http method shows class-not-valid err
     await pushSource(page);
   });
 
-  await test.step('attempt OAS generation and assert class-not-valid failure notification', async () => {
-    await openFileByName(page, `${CLASS_NAME}.cls`);
-    await executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class');
+  await recordFlow('reject-missing-http-method', async () => {
+    await test.step('attempt OAS generation and assert class-not-valid failure notification', async () => {
+      await openFileByName(page, `${CLASS_NAME}.cls`);
+      await executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class');
 
-    const failureNotification = page.locator(NOTIFICATION_LIST_ITEM).filter({
-      hasText: new RegExp(`The Apex Class ${CLASS_NAME} is not valid for OpenAPI document generation`, 'i')
+      const failureNotification = page.locator(NOTIFICATION_LIST_ITEM).filter({
+        hasText: new RegExp(`The Apex Class ${CLASS_NAME} is not valid for OpenAPI document generation`, 'i')
+      });
+      await expect(failureNotification.first()).toBeVisible({ timeout: 180_000 });
     });
-    await expect(failureNotification.first()).toBeVisible({ timeout: 180_000 });
   });
 });

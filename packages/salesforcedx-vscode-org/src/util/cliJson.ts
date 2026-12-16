@@ -10,7 +10,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 /** Parses sf-CLI stdout JSON into a plain object so a discriminant can be injected before a tagged-union decode. */
-export const CliRawObject = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
+export const CliRawObject = Schema.fromJsonString(Schema.JsonObject);
 
 type CliRawObject = Schema.Schema.Type<typeof CliRawObject>;
 

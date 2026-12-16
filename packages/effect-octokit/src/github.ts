@@ -10,7 +10,7 @@ import type { GraphqlResponseError } from '@octokit/graphql';
 import { paginateRest } from '@octokit/plugin-paginate-rest';
 import type { RequestError } from '@octokit/request-error';
 import { type Endpoints } from '@octokit/types';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Config from 'effect/Config';
 import * as Context from 'effect/Context';
@@ -68,6 +68,13 @@ export const WorkflowArtifact = Schema.Struct({
   workflow_run: Schema.optional(Schema.Struct({ head_sha: Schema.String }))
 });
 export type WorkflowArtifact = typeof WorkflowArtifact.Type;
+
+export const Release = Schema.Struct({
+  tag_name: Schema.String,
+  draft: Schema.Boolean,
+  prerelease: Schema.Boolean
+});
+export type Release = typeof Release.Type;
 
 type Check = {
   readonly state?: string;
@@ -152,6 +159,10 @@ export const PullRequest = Schema.Struct({
   state: PullRequestState,
   title: Schema.optional(Schema.String),
   body: Schema.NullOr(Schema.String).pipe(Schema.optional),
+  labels: Schema.Struct({ nodes: Schema.Array(Schema.Struct({ name: Schema.String })) }).pipe(
+    Schema.NullOr,
+    Schema.optional
+  ),
   baseRefName: Schema.String,
   headRefOid: Schema.String,
   author: Schema.NullOr(Schema.Struct({ login: Schema.String })),
@@ -167,6 +178,7 @@ const pullQuery = `query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){
     pullRequest(number:$number){
       reviewDecision isDraft state title body baseRefName headRefOid
+      labels(first: 100) { nodes { name } }
       author { login }
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
@@ -209,7 +221,9 @@ const retryAfterMillis = (cause: unknown, nowMillis: number) => {
 const toError = (method: string, path: string, cause: unknown, nowMillis: number) => {
   const wait = retryAfterMillis(cause, nowMillis);
   return new GitHubRequestError({
-    message: getErrorMessage(cause),
+    message: Cause.prettyErrors(Cause.fail(cause))
+      .map(error => error.message)
+      .join('\n'),
     status: isRequestError(cause) ? cause.status : isGraphqlResponseError(cause) ? 200 : 0,
     method,
     path,
@@ -249,7 +263,9 @@ const makeGitHub = (token: Redacted.Redacted<string>) => {
 
   const request = Effect.fn('GitHub.request')(function* (route: string, parameters?: Record<string, unknown>) {
     const method = route.slice(0, route.indexOf(' '));
-    return yield* run(method, route, () => octokit.request(route, parameters ?? {}).then(response => response.data));
+    return yield* run(method, route, () =>
+      octokit.request(route, parameters ?? {}).then((response): unknown => response.data)
+    );
   });
 
   const graphql = Effect.fn('GitHub.graphql')(function* (query: string, variables?: Record<string, unknown>) {
@@ -425,6 +441,22 @@ const makeGitHub = (token: Redacted.Redacted<string>) => {
     );
   });
 
+  const listReleases = Effect.fn('GitHub.listReleases')(function* (owner: string, repo: string) {
+    const path = `/repos/${owner}/${repo}/releases`;
+    return yield* run('GET', path, () =>
+      octokit.paginate('GET /repos/{owner}/{repo}/releases', { owner, repo, per_page: 100 })
+    ).pipe(Effect.flatMap(releases => decodeResponse(Schema.Array(Release), releases, 'GET', path)));
+  });
+
+  const createRelease = Effect.fn('GitHub.createRelease')(function* (
+    parameters: Endpoints['POST /repos/{owner}/{repo}/releases']['parameters']
+  ) {
+    const path = `/repos/${parameters.owner}/${parameters.repo}/releases`;
+    return yield* run('POST', path, () =>
+      octokit.request('POST /repos/{owner}/{repo}/releases', parameters).then(response => response.data)
+    ).pipe(Effect.flatMap(release => decodeResponse(Release, release, 'POST', path)));
+  });
+
   const combinedStatus = Effect.fn('GitHub.combinedStatus')(function* (owner: string, repo: string, sha: string) {
     return yield* run('GET', `/repos/${owner}/${repo}/commits/${sha}/status`, () =>
       octokit
@@ -580,6 +612,8 @@ const makeGitHub = (token: Redacted.Redacted<string>) => {
     workflowRuns,
     workflowRun,
     workflowRunArtifacts,
+    listReleases,
+    createRelease,
     combinedStatus,
     headChecks,
     createReview,

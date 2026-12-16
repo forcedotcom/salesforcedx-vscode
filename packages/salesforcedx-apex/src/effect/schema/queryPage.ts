@@ -14,13 +14,16 @@ export const QueryPageSchema = <S extends Schema.ConstraintDecoder<unknown, neve
     totalSize: Schema.Number,
     records: Schema.Array(recordSchema).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([])))
   };
-  return Schema.Union([Schema.Struct({
+  return Schema.Union([
+    Schema.Struct({
       ...fields,
       done: Schema.Literal(true).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(true as const))),
       nextRecordsUrl: Schema.optional(Schema.Never)
-    }), Schema.Struct({
+    }),
+    Schema.Struct({
       ...fields,
       done: Schema.Literal(false),
       nextRecordsUrl: Schema.NonEmptyString
-    })]);
+    })
+  ]);
 };

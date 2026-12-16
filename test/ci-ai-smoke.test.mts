@@ -11,7 +11,15 @@ import { manualTestPlanPrompt } from '../scripts/manualTestPlan/manualTestPlan.m
 import { Judgment } from '../scripts/manualTestPlan/schema.mts';
 import { buildPrompt, parseAgentResult } from '../scripts/shared/categoryDecision.mts';
 import { openCodePrompt } from '../scripts/shared/openCode.mts';
-import { changelogRepo, commands, config, nodeCommand, pull, sections, tempDirectory } from './ciAiFixtures.mts';
+import {
+  changelogGitHub,
+  changelogRepo,
+  commands,
+  config,
+  nodeCommand,
+  sections,
+  tempDirectory
+} from './ciAiFixtures.mts';
 
 // Real, pinned OpenCode CLI with a local mock provider. No live secrets or GitHub writes.
 test(
@@ -85,7 +93,7 @@ test(
                       ? '{"_tag":"Nothing"}'
                       : changelog
                         ? JSON.stringify(sections)
-                        : '{"covered":true,"categories":["tests-only"]}'
+                        : '{"covered":true,"categories":["format-or-comments"]}'
                 };
           if (toolReplies.length === 1) assert.match(JSON.stringify(toolReply?.content), /packages/);
           if (toolReplies.length === 2) assert.match(JSON.stringify(toolReply?.content), /export const feature = true/);
@@ -116,8 +124,6 @@ test(
     const address = server.address();
     assert.ok(address !== null && typeof address !== 'string');
     const layer = commands(command => {
-      if (command.command === 'gh')
-        return nodeCommand(command, `process.stdout.write(${JSON.stringify(JSON.stringify(pull))});`);
       if (command.command !== 'opencode') return command;
       // Substitute a local test provider, retaining the generated permissions and stdin.
       return nodeCommand(
@@ -146,10 +152,10 @@ test(
       const categories = yield* openCodePrompt({
         prompt: buildPrompt(
           readFileSync(new URL('../APPROVAL_POLICY.md', import.meta.url), 'utf8'),
-          '+assert.ok(true);'
+          '+// This value is public.'
         )
       });
-      assert.deepEqual(parseAgentResult(categories), Option.some(['tests-only']));
+      assert.deepEqual(parseAgentResult(categories), Option.some(['format-or-comments']));
       const manual = yield* manualTestPlanPrompt(cwd, {
         skill: readFileSync(new URL('../.opencode/skills/manual-test-plan-judgment/SKILL.md', import.meta.url), 'utf8'),
         diff: '+export const feature = true;'
@@ -158,6 +164,7 @@ test(
     });
     await program
       .pipe(
+        Effect.provide(changelogGitHub(12)),
         Effect.provide(layer),
         Effect.provide(NodeServices.layer),
         Effect.provide(ConfigProvider.layer(config())),

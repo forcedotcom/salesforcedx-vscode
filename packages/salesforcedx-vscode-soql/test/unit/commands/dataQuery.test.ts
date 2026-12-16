@@ -44,7 +44,6 @@ import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import {
   convertToCSV,
-  escapeCSVField,
   formatFieldValue,
   formatFieldValueForDisplay,
   generateTableOutput,
@@ -204,29 +203,6 @@ describe('DataQuery Pure Functions', () => {
     });
   });
 
-  describe('escapeCSVField', () => {
-    it('should not escape simple fields', () => {
-      expect(escapeCSVField('test')).toBe('test');
-      expect(escapeCSVField('123')).toBe('123');
-    });
-
-    it('should escape fields with commas', () => {
-      expect(escapeCSVField('test,value')).toBe('"test,value"');
-    });
-
-    it('should escape fields with quotes', () => {
-      expect(escapeCSVField('test"value')).toBe('"test""value"');
-    });
-
-    it('should escape fields with newlines', () => {
-      expect(escapeCSVField('test\nvalue')).toBe('"test\nvalue"');
-    });
-
-    it('should escape fields with carriage returns', () => {
-      expect(escapeCSVField('test\rvalue')).toBe('"test\rvalue"');
-    });
-  });
-
   describe('convertToCSV', () => {
     it('should return empty string for empty records', () => {
       expect(convertToCSV([])).toBe('');
@@ -251,6 +227,92 @@ describe('DataQuery Pure Functions', () => {
       const records = [{ Id: '001', Name: 'Test,Value', Description: 'Test"Quote' }];
       const expected = 'Id,Name,Description\n001,"Test,Value","Test""Quote"';
       expect(convertToCSV(records)).toBe(expected);
+    });
+
+    it.each([
+      ['comma', 'Acme, Inc.', '"Acme, Inc."'],
+      ['quotes', 'say "hello"', '"say ""hello"""'],
+      ['LF', 'first\nlast\n', '"first\nlast\n"'],
+      ['CR', 'first\rlast\r', '"first\rlast\r"'],
+      ['CRLF', 'first\r\nlast\r\n', '"first\r\nlast\r\n"'],
+      ['Unicode', 'café 中文 🚀', 'café 中文 🚀'],
+      ['leading BOM', '\uFEFFtext', '\uFEFFtext'],
+      ['BOM only', '\uFEFF', '\uFEFF'],
+      ['leading BOM and comma', '\uFEFFone,two', '"\uFEFFone,two"'],
+      ['leading BOM and quote', '\uFEFFsay "hello"', '"\uFEFFsay ""hello"""'],
+      ['leading BOM and LF', '\uFEFFfirst\nlast', '"\uFEFFfirst\nlast"'],
+      ['leading BOM and CR', '\uFEFFfirst\rlast', '"\uFEFFfirst\rlast"'],
+      ['whitespace', ' \t padded \t ', ' \t padded \t '],
+      ['empty string', '', ''],
+      ['null', null, ''],
+      ['zero', 0, '0'],
+      ['false', false, 'false']
+    ])('preserves %s cells without a final record separator', (_description, value, encoded) => {
+      expect(convertToCSV([{ Id: '001', Value: value }])).toBe(`Id,Value\n001,${encoded}`);
+    });
+
+    it('escapes column headers using the same CSV rules as cells', () => {
+      expect(convertToCSV([{ 'Field,one': 'a', 'Field"two': 'b', 'Field\nthree': 'c' }])).toBe(
+        '"Field,one","Field""two","Field\nthree"\na,b,c'
+      );
+    });
+
+    it('preserves one-column empty rows, including the final row', () => {
+      expect(convertToCSV([{ Name: '' }, { Name: null }, { Name: 'last' }, { Name: '' }])).toBe('Name\n\n\nlast\n');
+    });
+
+    it('preserves leading BOMs in one-column rows and headers', () => {
+      expect(convertToCSV([{ '\uFEFFName': '\uFEFFtext' }])).toBe('\uFEFFName\n\uFEFFtext');
+    });
+
+    it('does not unquote BOM-like text inside another quoted cell', () => {
+      expect(convertToCSV([{ First: 'before,"\uFEFFtext",after', Second: '\uFEFFtext' }])).toBe(
+        'First,Second\n"before,""\uFEFFtext"",after",\uFEFFtext'
+      );
+    });
+
+    it('keeps the string-returning API for a full 50,000-record result', () => {
+      const records = Array.from({ length: 50_000 }, (_, index) => ({ Name: `Record ${index}` }));
+      const csv = convertToCSV(records);
+      expect(csv.split('\n')).toHaveLength(50_001);
+      expect(csv.startsWith('Name\nRecord 0\n')).toBe(true);
+      expect(csv.endsWith('\nRecord 49999')).toBe(true);
+    });
+
+    it('preserves SELECT order when early scalar and relationship values are null', () => {
+      expect(
+        convertToCSV([
+          { Name: 'First', AnnualRevenue: null, Owner: null, Id: '001' },
+          { Name: 'Second', AnnualRevenue: 0, Owner: { Name: 'Zoë', Manager: { Name: '李' } }, Id: '002' }
+        ])
+      ).toBe('Name,AnnualRevenue,Owner.Name,Owner.Manager.Name,Id\nFirst,,,,001\nSecond,0,Zoë,李,002');
+    });
+
+    it('repeats parent values only within each parent while stacking independent subqueries', () => {
+      expect(
+        convertToCSV([
+          {
+            Name: 'Acme, "West"',
+            Active: false,
+            Revenue: 0,
+            Contacts: { totalSize: 2, done: true, records: [{ Name: 'A\nB' }, { Name: 'Zoë' }] },
+            Assets: { totalSize: 2, done: true, records: [{ Name: '雪' }, { Name: '🚀' }] }
+          },
+          {
+            Name: '',
+            Active: null,
+            Revenue: null,
+            Contacts: { totalSize: 0, done: true, records: [] },
+            Assets: { totalSize: 1, done: true, records: [{ Name: 'Last' }] }
+          }
+        ])
+      ).toBe(
+        'Name,Active,Revenue,Contacts.Name,Assets.Name\n' +
+          '"Acme, ""West""",false,0,"A\nB",雪\n' +
+          '"Acme, ""West""",false,0,Zoë,\n' +
+          '"Acme, ""West""",false,0,,🚀\n' +
+          ',,,,Last'
+      );
     });
 
     describe('bad data handling', () => {

@@ -26,19 +26,43 @@ const span = {
 } as unknown as ReadableSpan;
 
 describe('OtlpFileSpanExporterWeb', () => {
-  afterEach(() => vi.restoreAllMocks());
+  // FetchHttpClient's Context.Reference captures one fetch function; keep its identity stable across cases.
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  beforeEach(() => vi.stubGlobal('fetch', fetch));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
-  it('posts spans with an absolute native fetch URL', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+  it('posts spans as JSON via HttpClient', async () => {
+    fetch.mockResolvedValue(new Response(null, { status: 200 }));
     const exporter = new OtlpFileSpanExporterWeb();
     const result = await new Promise<ExportResult>(resolve => exporter.export([span], resolve));
 
     expect(result.code).toBe(ExportResultCode.SUCCESS);
     expect(fetch).toHaveBeenCalledWith(
-      'http://localhost:3003/otlp-spans',
-      expect.objectContaining({ method: 'POST', headers: { 'Content-Type': 'application/json' } })
+      new URL('http://localhost:3003/otlp-spans'),
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'content-type': 'application/json' })
+      })
     );
-    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).lines).toHaveLength(1);
+    expect(JSON.parse(await new Response(fetch.mock.calls[0]?.[1]?.body).text()).lines).toHaveLength(1);
+    await exporter.shutdown();
+  });
+
+  it('reports both failed sends but warns only once when fetch rejects', async () => {
+    fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const exporter = new OtlpFileSpanExporterWeb();
+
+    const first = await new Promise<ExportResult>(resolve => exporter.export([span], resolve));
+    const second = await new Promise<ExportResult>(resolve => exporter.export([span], resolve));
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(first.code).toBe(ExportResultCode.FAILED);
+    expect(second.code).toBe(ExportResultCode.FAILED);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Local span export failed at localhost:3003'));
     await exporter.shutdown();
   });
 });

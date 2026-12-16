@@ -1,9 +1,10 @@
 {
   "name": "@salesforce/effect-ext-utils",
-  "version": "68.17.0",
+  "version": "68.23.0",
   "description": "Utility functions and helpers for Effect-based VS Code extensions",
   "author": "Salesforce",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "repository": {
     "type": "git",
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"

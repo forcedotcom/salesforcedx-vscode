@@ -28,7 +28,10 @@ const CLASS_CONTENT = mixedFrameworksClassText
   .replaceAll('MixedFrameworksClass', CLASS_NAME)
   .replace('/v1/mixed/', `/v1/mixed-${CLASS_NAME}/`);
 
-test('OAS: class mixing Apex REST and AuraEnabled frameworks shows error notification', async ({ page }) => {
+test('OAS: class mixing Apex REST and AuraEnabled frameworks shows error notification', async ({
+  page,
+  recordFlow
+}) => {
   await test.step('setup workbench + auth', async () => {
     // Container boots with the org already authed by the orchestrator; desktop must create it
     // (idempotently — reuses the shared org if already created) before this spec can hit real APIs.
@@ -49,16 +52,18 @@ test('OAS: class mixing Apex REST and AuraEnabled frameworks shows error notific
     await pushSource(page);
   });
 
-  await test.step('attempt OAS generation and assert mixed-frameworks failure notification', async () => {
-    await openFileByName(page, `${CLASS_NAME}.cls`);
-    await executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class');
+  await recordFlow('reject-mixed-frameworks', async () => {
+    await test.step('attempt OAS generation and assert mixed-frameworks failure notification', async () => {
+      await openFileByName(page, `${CLASS_NAME}.cls`);
+      await executeCommandWithCommandPalette(page, 'SFDX: Create OpenAPI Document from This Class');
 
-    const failureNotification = page.locator(NOTIFICATION_LIST_ITEM).filter({
-      hasText: new RegExp(
-        `The Apex Class ${CLASS_NAME} mixes Apex Rest and AuraEnabled frameworks, which is not allowed for OpenAPI document generation`,
-        'i'
-      )
+      const failureNotification = page.locator(NOTIFICATION_LIST_ITEM).filter({
+        hasText: new RegExp(
+          `The Apex Class ${CLASS_NAME} mixes Apex Rest and AuraEnabled frameworks, which is not allowed for OpenAPI document generation`,
+          'i'
+        )
+      });
+      await expect(failureNotification.first()).toBeVisible({ timeout: 180_000 });
     });
-    await expect(failureNotification.first()).toBeVisible({ timeout: 180_000 });
   });
 });

@@ -32,10 +32,11 @@ describe('drivable VS Code MCP server', () => {
   const start = vi.fn<
     () => Effect.Effect<{ runId: string; artifactDir: string; workspaceDir: string }, DrivableVscodeLaunchError>
   >(() => Effect.succeed({ runId: 'run-1', artifactDir: '/artifacts/run-1', workspaceDir: '/workspace' }));
-  const observeForMcp = Effect.succeed({
+  const observation = {
     observation: { sequence: 1, title: 'Drivable VS Code' },
     screenshot: Uint8Array.from([1, 2, 3])
-  });
+  };
+  const observeForMcp = Effect.sync(() => observation);
   const act = vi.fn(() => Effect.void);
   const addFinding = vi.fn(() => Effect.void);
   const status = Effect.succeed({
@@ -72,6 +73,7 @@ describe('drivable VS Code MCP server', () => {
     );
     act.mockImplementation(() => Effect.void);
     addFinding.mockImplementation(() => Effect.void);
+    observation.screenshot = Uint8Array.from([1, 2, 3]);
   });
 
   afterAll(async () => Promise.all([client.close(), server.close()]));
@@ -110,6 +112,24 @@ describe('drivable VS Code MCP server', () => {
     expect(result.isError).toBe(true);
     expect(text(result)).toContain('observationSequence');
     expect(act).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    new Uint8Array(),
+    Uint8Array.from([0xff]),
+    Uint8Array.from([0, 0x80]),
+    Uint8Array.from([0, 0xff, 0x80]),
+    Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0xff, 0x80, 0xfe]),
+    Uint8Array.from([0x42, 0, 0xff, 0x80, 0x42]).subarray(1, 4)
+  ])('preserves screenshot bytes as padded Base64: %j', async screenshot => {
+    observation.screenshot = screenshot;
+
+    const observed = await callTool(client, 'observe', {});
+
+    expect(observed.content).toEqual([
+      { type: 'text', text: JSON.stringify(observation.observation, undefined, 2) },
+      { type: 'image', data: Buffer.from(screenshot).toString('base64'), mimeType: 'image/png' }
+    ]);
   });
 
   test('decodes JSON nulls for optional MCP fields consistently with the advertised schema', async () => {

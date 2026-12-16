@@ -1,0 +1,9 @@
+{
+  "extends": "./test/tsconfig.json",
+  "include": [
+    "src/fileSystemErrorCode.ts",
+    "src/lspCustomRequests.ts",
+    "src/workspaceReadFileHandler.ts",
+    "test/workspaceReadFileHandler.test.ts"
+  ]
+}

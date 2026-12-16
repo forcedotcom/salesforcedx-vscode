@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { defineConfig } from '@playwright/test';
 import { createContainerConfig } from '@salesforce/playwright-vscode-ext';
 
 // Separate from the standard container suite: these specs require the NON-project workspace shape (no
@@ -12,7 +13,7 @@ import { createContainerConfig } from '@salesforce/playwright-vscode-ext';
 // container-noproject mount + restart). Keeping them out of playwright.config.container.ts means they
 // never run against the DX-project phase (where noProjectCommandsHidden's "commands hidden" assertions
 // would fail). The specs are shared with desktop; their container branches assume this shape.
-export default createContainerConfig({
+const base = createContainerConfig({
   testDir: './specs',
   testMatch: [
     'createProject.desktop.spec.ts',
@@ -20,3 +21,5 @@ export default createContainerConfig({
     'noProjectCommandsHidden.headless.spec.ts'
   ]
 });
+
+export default defineConfig(base, { use: { video: 'off' } });

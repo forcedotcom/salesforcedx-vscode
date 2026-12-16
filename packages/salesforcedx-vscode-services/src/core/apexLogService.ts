@@ -104,16 +104,19 @@ export const ApexLogServiceLayer = Layer.effect(
                       }).pipe(
                         Stream.map(event =>
                           Match.value(event).pipe(
-                            Match.tag('Log', 'BodyError', value => value),
-                            Match.tag('QueryError', ({ error }) => ({
-                              _tag: 'QueryError' as const,
-                              error: Match.value(error).pipe(
-                                Match.tag('ApexLogQueryError', refineLogQueryError),
-                                Match.tag('SchemaError', value => value),
-                                Match.exhaustive
-                              )
-                            })),
-                            Match.exhaustive
+                            Match.tagsExhaustive({
+                              Log: value => value,
+                              BodyError: value => value,
+                              QueryError: ({ error }) => ({
+                                _tag: 'QueryError' as const,
+                                error: Match.value(error).pipe(
+                                  Match.tagsExhaustive({
+                                    ApexLogQueryError: refineLogQueryError,
+                                    SchemaError: value => value
+                                  })
+                                )
+                              })
+                            })
                           )
                         )
                       )

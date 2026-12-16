@@ -118,7 +118,7 @@ g.IDBOpenDBRequest = vi.fn() as unknown as typeof IDBOpenDBRequest;
 vi.mock('../../src/observability/spansNode', () => {
   const E = require('effect');
   return {
-    NodeSdkLayerFor: () => E.Layer.empty
+    makeSdkLayer: () => E.Layer.empty
   };
 });
 
@@ -330,6 +330,10 @@ describe('Extension', () => {
 
     const api = await activate(context);
     expect(api).toBeDefined();
+    expect(context.globalState.update).toHaveBeenCalledWith(
+      'telemetryUserId',
+      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    );
     expect(api.services).toBeDefined();
     expect(api.services.ConnectionService).toBeDefined();
     expect(api.v2.services.ProjectService).toBeDefined();

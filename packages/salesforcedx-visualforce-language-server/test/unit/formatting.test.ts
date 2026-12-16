@@ -4,11 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 'use strict';
 
+import * as Effect from 'effect/Effect';
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { FormattingOptions, Range, TextDocument, type TextEdit } from 'vscode-languageserver-types';
+import { snapshotDocument } from '../../src/documentSnapshot';
 import { format } from '../../src/modes/formatting';
 import { getLanguageModes } from '../../src/modes/languageModes';
 
@@ -20,9 +22,8 @@ describe('HTML Embedded Formatting', () => {
     formatOptions: FormattingOptions = FormattingOptions.create(2, true),
     message?: string
   ): Promise<void> => {
-    const languageModes = await getLanguageModes({ css: true, javascript: true });
-
-    try {
+    await Effect.gen(function* () {
+      const languageModes = yield* getLanguageModes({ css: true, javascript: true });
       if (options) {
         languageModes
           .getAllModes()
@@ -44,14 +45,14 @@ describe('HTML Embedded Formatting', () => {
       const document = TextDocument.create('test://test/test.html', 'html', 0, value);
       const range = Range.create(document.positionAt(rangeStartOffset), document.positionAt(rangeEndOffset));
 
-      const result = format(languageModes, document, range, formatOptions, void 0, { css: true, javascript: true });
+      const result = yield* format(languageModes, snapshotDocument(document), range, formatOptions, undefined, {
+        css: true,
+        javascript: true
+      });
 
       const actual = applyEdits(document, result);
       assert.equal(actual, expected, message);
-    } finally {
-      // Always dispose language modes to clean up intervals
-      languageModes.dispose();
-    }
+    }).pipe(Effect.scoped, Effect.runPromise);
   };
 
   const assertFormatWithFixture = async (

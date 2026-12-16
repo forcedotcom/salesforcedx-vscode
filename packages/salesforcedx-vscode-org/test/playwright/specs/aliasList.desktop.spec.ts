@@ -15,7 +15,6 @@ import {
   executeCommandWithCommandPalette,
   MINIMAL_ORG_ALIAS,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -34,7 +33,7 @@ const orgDisplayResponseSchema = Schema.fromJsonString(
   Schema.Struct({ result: Schema.Struct({ username: Schema.String }) })
 );
 
-test('org extension: SFDX: List All Aliases writes aliases to the output channel', async ({ page }) => {
+test('org extension: SFDX: List All Aliases writes aliases to the output channel', async ({ page, recordFlow }) => {
   test.setTimeout(120_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -54,31 +53,31 @@ test('org extension: SFDX: List All Aliases writes aliases to the output channel
     }
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'aliasList.01-ready.png');
     return desktopUsername;
   });
 
-  await test.step('verify localized command is present', async () => {
-    await verifyCommandExists(page, packageNls.alias_list_text, 60_000);
-  });
+  await recordFlow('list-aliases', async () => {
+    await test.step('verify localized command is present', async () => {
+      await verifyCommandExists(page, packageNls.alias_list_text, 60_000);
+    });
 
-  await test.step('run List All Aliases', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.alias_list_text);
-  });
+    await test.step('run List All Aliases', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.alias_list_text);
+    });
 
-  await test.step('assert alias table in output channel', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, ORG_CHANNEL, 30_000);
-    await waitForOutputChannelText(page, { expectedText: 'Alias', timeout: 60_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Username', timeout: 60_000 });
-    if (!isContainer) {
-      // The container's token boot login registers no alias, so `sf alias list` renders only the
-      // header row there. Desktop creates a real, aliased scratch org, so the alias row must appear.
-      await waitForOutputChannelText(page, { expectedText: MINIMAL_ORG_ALIAS, timeout: 60_000 });
-      await waitForOutputChannelText(page, { expectedText: username as string, timeout: 60_000 });
-    }
-    await saveScreenshot(page, 'aliasList.02-output-verified.png');
-  });
+    await test.step('assert alias table in output channel', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, ORG_CHANNEL, 30_000);
+      await waitForOutputChannelText(page, { expectedText: 'Alias', timeout: 60_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Username', timeout: 60_000 });
+      if (!isContainer) {
+        // The container's token boot login registers no alias, so `sf alias list` renders only the
+        // header row there. Desktop creates a real, aliased scratch org, so the alias row must appear.
+        await waitForOutputChannelText(page, { expectedText: MINIMAL_ORG_ALIAS, timeout: 60_000 });
+        await waitForOutputChannelText(page, { expectedText: username as string, timeout: 60_000 });
+      }
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

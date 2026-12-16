@@ -7,7 +7,7 @@
 
 import { createDesktopTest, MINIMAL_ORG_ALIAS } from '@salesforce/playwright-vscode-ext';
 
-// Lightning depends on the CORE extension (not just services), so this fixture loads core and
+// Aura creators use Services. This telemetry fixture additionally loads Core and
 // launches with a real minimal org so org-identity telemetry props (orgId, isScratch, orgShape,
 // orgEdition, …) get populated in BOTH pipelines.
 //
@@ -26,6 +26,7 @@ export const telemetryDesktopTest = createDesktopTest({
   additionalExtensionDirs: ['salesforcedx-vscode-core'],
   disableOtherExtensions: false,
   userSettings: {
+    'chat.disableAIFeatures': true,
     'telemetry.telemetryLevel': 'all',
     'salesforcedx-vscode-core.telemetry.enabled': true,
     'salesforcedx-vscode-core.advanced.localTelemetryLogging': 'true',

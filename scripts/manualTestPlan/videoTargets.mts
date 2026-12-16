@@ -6,23 +6,40 @@
  */
 
 import type { VideoTarget } from './videoManifest.mts';
-import type { WorkflowArtifact, WorkflowRun, WorkflowRunJob } from '@salesforce/effect-octokit';
-import { Schema } from 'effect';
+import type { WorkflowArtifact, WorkflowRun, WorkflowRunJob } from '@salesforce/octokit-effect';
+import { Effect, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import { parse } from 'yaml';
 
 const Step = Schema.Struct({
   uses: Schema.optional(Schema.String),
   with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
 });
+const Matrix = Schema.StructWithRest(
+  Schema.Struct({ include: Schema.Record(Schema.String, Schema.String).pipe(Schema.Array, Schema.optional) }),
+  [Schema.Record(Schema.String.check(Schema.makeFilter(key => key !== 'include')), Schema.Array(Schema.String))]
+);
 export const Workflow = Schema.Struct({
   name: Schema.String,
   jobs: Schema.Record(
     Schema.String,
     Schema.Struct({
       name: Schema.optional(Schema.String),
-      strategy: Schema.optional(Schema.Struct({ matrix: Schema.Record(Schema.String, Schema.Array(Schema.String)) })),
-      steps: Schema.optional(Schema.Array(Step))
+      strategy: Schema.optional(Schema.Struct({ matrix: Matrix })),
+      steps: Step.pipe(Schema.Array, Schema.optional)
     })
   )
+});
+
+export const parseWorkflow = (text: string) =>
+  Effect.try((): unknown => parse(text)).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Workflow)));
+
+/** Read workflow data from the caller's checkout. */
+export const readWorkflow = Effect.fn('videoTargets.readWorkflow')(function* (path: string) {
+  return yield* FileSystem.FileSystem.pipe(
+    Effect.flatMap(fs => fs.readFileString(path)),
+    Effect.flatMap(parseWorkflow)
+  );
 });
 
 const expand = (template: string, matrix: Readonly<Record<string, string>>) =>
@@ -30,6 +47,7 @@ const expand = (template: string, matrix: Readonly<Record<string, string>>) =>
 
 /** Resolve artifact names from trusted workflow inputs, including every matrix combination. */
 export const targetLanes = (workflow: typeof Workflow.Type, target: VideoTarget) => {
+  if (workflow.name !== target.workflow) return [];
   const job = workflow.jobs[target.job];
   const steps = job?.steps ?? [];
   const action = steps.find(step => step.uses?.endsWith('/.github/actions/playwright-e2e'))?.with;
@@ -38,14 +56,24 @@ export const targetLanes = (workflow: typeof Workflow.Type, target: VideoTarget)
     action?.['report-name'] ?? uploads.find(step => String(step?.path).endsWith('/playwright-report'))?.name;
   const results = action?.['results-name'] ?? uploads.find(step => String(step?.path).endsWith('/test-results'))?.name;
   const workspace = action?.workspace ?? uploads.find(step => String(step?.path).endsWith('/test-results'))?.path;
-  if (typeof report !== 'string' || typeof results !== 'string' || typeof workspace !== 'string') return [];
-  const matrices = Object.entries(job?.strategy?.matrix ?? {}).reduce<Readonly<Record<string, string>>[]>(
+  if (
+    !Schema.is(Schema.NonEmptyString)(report) ||
+    !Schema.is(Schema.NonEmptyString)(results) ||
+    !Schema.is(Schema.NonEmptyString)(workspace)
+  )
+    return [];
+  const { include = [], ...axes } = job?.strategy?.matrix ?? {};
+  const matrices = Object.entries(axes).reduce<Readonly<Record<string, string>>[]>(
     (rows, [key, values]) => rows.flatMap(row => values.map(value => ({ ...row, [key]: value }))),
     [{}]
   );
-  return matrices.flatMap(matrix => {
+  return matrices.flatMap(baseRow => {
+    const matrix = include.reduce((row, entry) => {
+      const keys = Object.keys(baseRow).filter(key => Object.hasOwn(entry, key));
+      return keys.length > 0 && keys.every(key => baseRow[key] === entry[key]) ? { ...row, ...entry } : row;
+    }, baseRow);
     const expandedWorkspace = expand(workspace, matrix).replace(/\/test-results$/, '');
-    const values = Object.values(matrix);
+    const values = Object.values(baseRow);
     const name =
       job?.name === undefined
         ? `${target.job}${values.length === 0 ? '' : ` (${values.join(', ')})`}`

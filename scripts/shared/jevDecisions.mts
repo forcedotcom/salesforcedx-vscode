@@ -4,9 +4,10 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import { decisions } from '@salesforce/opencode-decisions';
 import { Config, Effect, Option, Redacted, Schema } from 'effect';
+import * as Base64 from 'effect/encoding/Base64';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 
 class JevRequestFailed extends Schema.TaggedError<JevRequestFailed>()('JevRequestFailed', {
   message: Schema.String
@@ -40,7 +41,7 @@ export const jevDecisions = Effect.fn('jev.decisions')(function* (input: {
           headers: Option.match(password, {
             onNone: () => ({}),
             onSome: value => ({
-              authorization: `Basic ${Buffer.from(`opencode:${Redacted.value(value)}`).toString('base64')}`
+              authorization: `Basic ${Base64.encode(`opencode:${Redacted.value(value)}`)}`
             })
           }),
           signal,
