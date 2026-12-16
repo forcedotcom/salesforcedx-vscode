@@ -17,7 +17,7 @@ import * as Layer from 'effect/Layer';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import { workspace } from 'vscode';
-import { type URI, Utils } from 'vscode-uri';
+import { URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
 
 export type LineBreakpointInfo = { readonly uri: string; readonly typeref: string; readonly lines: number[] };
@@ -54,10 +54,10 @@ const getLineBreakpointInfo = Effect.fn('ApexReplayDebugger.getLineBreakpointInf
   // the server's client misses its didOpen notification and never creates the state queried below.
   yield* Effect.promise(() => workspace.openTextDocument(uri));
   return yield* Effect.tryPromise({
-    // The debug adapter maps breakpoint locations using the protocol-normalized URI. Use
-    // the same spelling for the LS request so Windows drive-letter encoding cannot make a
-    // valid line appear absent from the returned mapping.
-    try: () => api.client.getLineBreakpointInfo(code2ProtocolConverter(uri)),
+    // The language server keys documents by the exact URI spelling its client sent in didOpen
+    // (`uri.toString()`, i.e. `c%3A` on Windows). Query with that spelling; the colon form
+    // (`c:`) only matches the debug adapter and misses every document on Windows.
+    try: () => api.client.getLineBreakpointInfo(uri.toString()),
     catch: error => new ApexLanguageServerBreakpointInfoError({ message: getMessageFromError(error) })
   }).pipe(
     Effect.retry({
@@ -66,7 +66,11 @@ const getLineBreakpointInfo = Effect.fn('ApexReplayDebugger.getLineBreakpointInf
       while: error => error.message.includes(NO_DOCUMENT_STATE_ERROR)
     }),
     Effect.mapError(error => formatBreakpointMetadataError(uri, error)),
-    Effect.map(metadata => metadata.map(info => ({ ...info, lines: [...info.lines] })))
+    // The debug adapter keys breakpoints by the protocol-normalized spelling (DebugSession.path2uri,
+    // `c:` on Windows), so translate the LS spelling back before handing the mapping to the adapter.
+    Effect.map(metadata =>
+      metadata.map(info => ({ ...info, uri: code2ProtocolConverter(URI.parse(info.uri)), lines: [...info.lines] }))
+    )
   );
 });
 export class LineBreakpointMetadataService extends Context.Service<
