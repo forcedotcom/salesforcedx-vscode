@@ -42,6 +42,8 @@ export const messages = {
   unable_to_retrieve_active_user_for_sf_project: 'Unable to retrieve active user for SFDX Project',
   unable_to_query_for_existing_checkpoints: 'Unable to query for existing checkpoints',
   line_breakpoint_metadata_refresh_failed: 'Apex breakpoint metadata could not be refreshed.',
+  apex_language_server_breakpoint_metadata_unavailable:
+    'The Apex Language Server is not ready to provide breakpoint metadata for %s. Wait for the file to finish loading, then try again.',
   unable_to_retrieve_org_info: 'Unable to retrieve OrgInfo',
   debug_test_exec_name: 'Debug Test(s)',
   debug_test_success: 'Debug Test(s) successfully ran',

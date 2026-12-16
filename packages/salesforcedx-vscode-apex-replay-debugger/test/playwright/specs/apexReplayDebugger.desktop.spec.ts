@@ -10,6 +10,7 @@ import {
   clearOutputChannel,
   closeAllEditors,
   continueDebugSession,
+  continuePausedDebugSession,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
@@ -18,6 +19,7 @@ import {
   hidePanel,
   NOTIFICATION_LIST_ITEM,
   openAnonymousApexScript,
+  openFileFromExplorerTree,
   openFileByName,
   QUICK_INPUT_WIDGET,
   removeAllDebugLevels,
@@ -205,7 +207,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
     // This step's log (it runs SayHello, which calls the org-only class) is the one the replay steps below use.
     await test.step('exec anon with selected text', async () => {
       await clearApexLogChannel(page);
-      await openFileByName(page, `${exampleTestClass}.cls`);
+      await openFileFromExplorerTree(page, `${exampleTestClass}.cls`, ['force-app', 'main', 'default', 'classes']);
 
       // Use Control+G shortcut (no workbench.click) so editor retains focus throughout
       await page.keyboard.press('Control+g');
@@ -227,7 +229,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
     });
 
     await test.step('set a workspace breakpoint before the org-only call', async () => {
-      await openFileByName(page, `${exampleClass}.cls`);
+      await openFileFromExplorerTree(page, `${exampleClass}.cls`, ['force-app', 'main', 'default', 'classes']);
       const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${exampleClass}.cls"]`);
       await editor
         .locator('.view-line')
@@ -256,7 +258,7 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
       await hidePanel(page);
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
       await expect(page.locator('.debug-toolbar'), 'replay should pause on entry').toBeVisible({ timeout: 30_000 });
-      await page.getByRole('button', { name: /^Continue \(F5\)$/ }).click();
+      await continuePausedDebugSession(page);
       await showRunAndDebugView(page);
       const localFrame = page
         .locator('.debug-call-stack .monaco-list-row')
@@ -277,18 +279,36 @@ test('Apex Replay Debugger: trace flag, exec anon, replay from log file, last lo
       await expect(orgEditor, 'catalog source should contain the deployed class body').toContainText(
         "System.debug('org-only replay source');"
       );
-      await continueDebugSession(page);
+      await continueDebugSession(page, []);
     });
 
     await test.step('launch replay debugger with last log file', async () => {
       await executeCommandWithCommandPalette(page, packageNls.launch_from_last_log_file as string);
-      await continueDebugSession(page);
+      await continueDebugSession(page, [
+        async () => {
+          await showRunAndDebugView(page);
+          await expect(
+            page
+              .locator('.debug-call-stack .monaco-list-row')
+              .filter({ hasText: `${exampleClass}.SayHello` })
+              .first()
+          ).toBeVisible({ timeout: 30_000 });
+        }
+      ]);
     });
 
     await test.step('launch replay debugger with test class', async () => {
-      await openFileByName(page, `${exampleTestClass}.cls`);
+      await openFileFromExplorerTree(page, `${exampleTestClass}.cls`, ['force-app', 'main', 'default', 'classes']);
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
-      await continueDebugSession(page);
+      // Test-class replay uses stopOnEntry: false, so its first stop is the persisted SayHello breakpoint.
+      await showRunAndDebugView(page);
+      await expect(
+        page
+          .locator('.debug-call-stack .monaco-list-row')
+          .filter({ hasText: `${exampleClass}.SayHello` })
+          .first()
+      ).toBeVisible({ timeout: 30_000 });
+      await continueDebugSession(page, []);
     });
 
     await test.step('exec anon with editor contents', async () => {

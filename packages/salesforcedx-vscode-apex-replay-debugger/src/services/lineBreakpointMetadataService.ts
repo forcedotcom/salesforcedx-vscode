@@ -17,7 +17,8 @@ import * as Layer from 'effect/Layer';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import { workspace } from 'vscode';
-import type { URI } from 'vscode-uri';
+import { type URI, Utils } from 'vscode-uri';
+import { nls } from '../messages';
 
 export type LineBreakpointInfo = { readonly uri: string; readonly typeref: string; readonly lines: number[] };
 type ApexLanguageServerApi = {
@@ -27,6 +28,16 @@ class ApexLanguageServerBreakpointInfoError extends Schema.TaggedError<ApexLangu
   'ApexLanguageServerBreakpointInfoError',
   { message: Schema.String }
 ) {}
+
+const NO_DOCUMENT_STATE_ERROR = 'No document state is available';
+
+const formatBreakpointMetadataError = (uri: URI, error: ApexLanguageServerBreakpointInfoError) =>
+  error.message.includes(NO_DOCUMENT_STATE_ERROR)
+    ? new ApexLanguageServerBreakpointInfoError({
+        message: nls.localize('apex_language_server_breakpoint_metadata_unavailable', Utils.basename(uri))
+      })
+    : error;
+
 const ApexLanguageServerApiSchema = Schema.Struct({
   client: Schema.declare<ApexLanguageServerApi['client']>(
     (value): value is ApexLanguageServerApi['client'] =>
@@ -52,8 +63,9 @@ const getLineBreakpointInfo = Effect.fn('ApexReplayDebugger.getLineBreakpointInf
     Effect.retry({
       schedule: Schedule.spaced(Duration.millis(100)),
       times: 30,
-      while: error => error.message.includes('No document state is available')
+      while: error => error.message.includes(NO_DOCUMENT_STATE_ERROR)
     }),
+    Effect.mapError(error => formatBreakpointMetadataError(uri, error)),
     Effect.map(metadata => metadata.map(info => ({ ...info, lines: [...info.lines] })))
   );
 });

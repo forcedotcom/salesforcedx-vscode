@@ -175,6 +175,10 @@ const workspaceSettings = {
   'editor.autoClosingOvertype': 'never',
   'git.terminalAuthentication': false,
   'git.autofetch': false,
+  'apex.loadWorkspace': {
+    batchSize: 100,
+    enabled: true
+  },
   'salesforcedx-vscode-core.useMetadataExtensionCommands': true
 };
 const launchConfiguration = {

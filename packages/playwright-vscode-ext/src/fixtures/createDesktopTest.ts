@@ -20,6 +20,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { DEBUG_CONTINUE_COMMAND, DEBUG_CONTINUE_KEYBINDING } from '../utils/debugKeybindings';
 import { getEnvironmentVariable } from '../utils/environment';
 import { filterErrors, isWindowsDesktop } from '../utils/helpers';
 import { resolveRepoRoot } from '../utils/repoRoot';
@@ -288,6 +289,12 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
         const userSettingsDir = path.join(userDataDir, 'User');
         await fs.mkdir(userSettingsDir, { recursive: true });
         await fs.writeFile(path.join(userSettingsDir, 'settings.json'), JSON.stringify(effectiveUserSettings, null, 2));
+        // Bind Continue before VS Code starts. This temporary profile is unique to this test instance,
+        // so it cannot alter a developer's real keybindings.
+        await fs.writeFile(
+          path.join(userSettingsDir, 'keybindings.json'),
+          JSON.stringify([{ key: DEBUG_CONTINUE_KEYBINDING, command: DEBUG_CONTINUE_COMMAND }], null, 2)
+        );
       }
 
       const packageRoot = path.resolve(fixturesDir, '..', '..', '..');

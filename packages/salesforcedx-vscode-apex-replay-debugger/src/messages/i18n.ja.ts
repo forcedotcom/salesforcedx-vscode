@@ -45,6 +45,8 @@ export const messages: Partial<Record<MessageKey, string>> = {
   unable_to_retrieve_active_user_for_sf_project: 'SFDX プロジェクトの有効なユーザを取得できませんでした。',
   unable_to_query_for_existing_checkpoints: '既存のチェックポイントをクエリできませんでした。',
   line_breakpoint_metadata_refresh_failed: 'Apex ブレークポイントのメタデータを更新できませんでした。',
+  apex_language_server_breakpoint_metadata_unavailable:
+    'Apex 言語サーバーは %s のブレークポイントメタデータをまだ提供できません。ファイルの読み込みが完了するまで待ってから、もう一度試してください。',
   unable_to_retrieve_org_info: 'OrgInfo を取得できませんでした。',
   debug_test_exec_name: 'テストをデバッグ',
   debug_test_success: 'テストが正常に実行されました',

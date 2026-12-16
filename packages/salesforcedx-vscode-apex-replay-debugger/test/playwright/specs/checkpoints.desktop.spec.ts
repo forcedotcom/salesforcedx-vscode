@@ -15,6 +15,7 @@ import {
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
+  getCallStackRows,
   NOTIFICATION_LIST_ITEM,
   openAnonymousApexScript,
   openFileByName,
@@ -199,7 +200,12 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
       // Replay pauses on entry first (debug toolbar appears), then continue through the heap-dump line.
       await expect(page.locator('.debug-toolbar')).toBeVisible({ timeout: isContainer ? 60_000 : 30_000 });
-      await continueDebugSession(page, 3);
+      await continueDebugSession(page, [
+        async () => {
+          await executeCommandWithCommandPalette(page, 'View: Show Run and Debug');
+          await expect(getCallStackRows(page).filter({ hasText: className }).first()).toBeVisible({ timeout: 30_000 });
+        }
+      ]);
 
       // Regression guard: the Apex Replay Debugger output/Debug Console must NOT contain the
       // heap-dump error wrap-up text. Its presence means the host fetch failed or the

@@ -9,14 +9,15 @@ import {
   clearAllNotifications,
   clickCodeLens,
   continueDebugSession,
+  continuePausedDebugSession,
   createApexClass,
   EDITOR_WITH_URI,
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
-  focusMonacoInput,
   NOTIFICATION_LIST_ITEM,
   openFileByName,
+  openFileFromExplorerTree,
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
@@ -25,8 +26,7 @@ import {
   stopDebugSession,
   validateNoCriticalErrors,
   verifyNoTestRunInProgress,
-  waitForOutputChannelText,
-  WORKBENCH
+  waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
 
 import apexTestingNls from 'salesforcedx-vscode-apex-testing/package.nls.json';
@@ -123,7 +123,9 @@ const FAILURE_NOTIFICATION_PATTERN = /Debug Test\(s\) completed with 1 failing t
 
 /** Open `fileName` and toggle a breakpoint (F9) on the first line containing `lineText`. */
 const setBreakpoint = async (page: Page, fileName: string, lineText: string): Promise<void> => {
-  await openFileByName(page, fileName);
+  // These files are created before VS Code starts, but Quick Open's file index can lag behind the
+  // Explorer. Navigate the workspace tree so the batch setup doesn't depend on that index.
+  await openFileFromExplorerTree(page, fileName, ['force-app', 'main', 'default', 'classes']);
   const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${fileName}"]`);
   await editor.waitFor({ state: 'visible', timeout: 15_000 });
   const line = editor.locator('.view-line').filter({ hasText: lineText }).first();
@@ -131,12 +133,6 @@ const setBreakpoint = async (page: Page, fileName: string, lineText: string): Pr
   await line.click();
   await page.keyboard.press('F9');
   await expect(editor.locator('div.codicon-debug-breakpoint').first()).toBeVisible({ timeout: 15_000 });
-};
-
-/** Continue (F5) from a breakpoint once, focusing the editor first as continueDebugSession does. */
-const continueFromBreakpoint = async (page: Page): Promise<void> => {
-  await focusMonacoInput(page.locator(`${WORKBENCH} .editor-instance .monaco-editor`).first());
-  await page.keyboard.press('F5');
 };
 
 /**
@@ -173,7 +169,7 @@ const debugAllClassesViaPackageRow = async (page: Page, testClasses: readonly st
     ).toBeVisible({ timeout: 10_000 });
     // Leave the center as is: opening the command palette closes it, so "Hide Notifications" isn't offered,
     // and an open center doesn't block F5
-    await (index < testClasses.length - 1 ? continueFromBreakpoint(page) : continueDebugSession(page));
+    await (index < testClasses.length - 1 ? continuePausedDebugSession(page) : continueDebugSession(page, []));
   }
 };
 
@@ -290,7 +286,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await openFileByName(page, `${class1Test}.cls`);
       await clickCodeLens(page, 'Debug All Tests', { timeout: 180_000 });
       await waitForSuccessNotification(page);
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
@@ -298,7 +293,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await openFileByName(page, `${class2Test}.cls`);
       await clickCodeLens(page, 'Debug Test', { timeout: 180_000 });
       await waitForSuccessNotification(page);
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
@@ -309,7 +303,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await expandNamespaceAndPackage(page);
       await debugTestFromTreeItem(page, new RegExp(class1Test, 'i'));
       await waitForSuccessNotification(page);
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
@@ -322,7 +315,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await methodItem.waitFor({ state: 'visible', timeout: 30_000 });
       await debugTestFromTreeItem(page, /validateSayHelloTwo/i);
       await waitForSuccessNotification(page);
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
@@ -337,7 +329,6 @@ test('Debug Apex Tests: CodeLens and Test Explorer entry points', async ({ page 
       await expect(page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: SUCCESS_NOTIFICATION_SUFFIX })).toHaveCount(
         0
       );
-      await continueDebugSession(page);
       await verifyNoTestRunInProgress(page);
     });
 
