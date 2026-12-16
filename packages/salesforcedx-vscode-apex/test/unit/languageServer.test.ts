@@ -16,8 +16,7 @@ import type { RecordedSpan } from './testUtils/recordingTracer';
 // each createLanguageServer opens exactly one client span; a restart ends the prior one and opens a
 // new one; onTelemetry writes attrs onto the current live span. Prefixed `mock*` for mock hoisting.
 const mockRecordedSpans: RecordedSpan[] = [];
-let mockHoverCapability = 'enabled';
-let mockCompletionCapability = 'enabled';
+let mockCapabilities: Record<string, 'enabled' | 'disabled'>;
 let mockSoqlExtensionInstalled = false;
 
 const clientSpans = (): RecordedSpan[] => mockRecordedSpans.filter(s => s.name === 'apex.lsp.client');
@@ -28,15 +27,7 @@ vi.mock('../../src/services/runtime', async () => {
   return createRecordingRuntimeMock(() => mockRecordedSpans, {
     provideExtensionProvider: true,
     settingsGetValue: (_section: string, key: string, defaultValue?: unknown) =>
-      succeed(
-        key === 'advanced.capabilities.hover'
-          ? mockHoverCapability
-          : key === 'advanced.capabilities.completions'
-            ? mockCompletionCapability
-            : key === 'advanced.capabilities.documentSymbols'
-              ? 'disabled'
-              : defaultValue
-      )
+      succeed(mockCapabilities[key] ?? defaultValue)
   });
 });
 
@@ -73,8 +64,12 @@ describe('languageServer client span', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRecordedSpans.length = 0;
-    mockHoverCapability = 'enabled';
-    mockCompletionCapability = 'enabled';
+    mockCapabilities = {
+      'advanced.capabilities.hover': 'enabled',
+      'advanced.capabilities.completions': 'enabled',
+      'advanced.capabilities.documentSymbols': 'disabled',
+      'advanced.capabilities.codeLenses': 'enabled'
+    };
     mockSoqlExtensionInstalled = false;
     capturedOnTelemetry = undefined;
     // resetMocks:true wipes module-scope implementations before each test — re-establish them here.
@@ -248,7 +243,7 @@ describe('languageServer client span', () => {
   });
 
   it('suppresses hover when its setting is disabled', async () => {
-    mockHoverCapability = 'disabled';
+    mockCapabilities['advanced.capabilities.hover'] = 'disabled';
 
     await runCreateLanguageServer(mockContext);
     const clientOptions = (ApexLanguageClient as unknown as VitestMock).mock.calls[0][3] as {
@@ -259,6 +254,7 @@ describe('languageServer client span', () => {
   });
 
   it('suppresses code lenses when its setting is disabled', async () => {
+    mockCapabilities['advanced.capabilities.codeLenses'] = 'disabled';
     await runCreateLanguageServer(mockContext);
     const clientOptions = (ApexLanguageClient as unknown as VitestMock).mock.calls[0][3] as {
       middleware: { provideCodeLenses?: () => null };
@@ -268,7 +264,7 @@ describe('languageServer client span', () => {
   });
 
   it('suppresses completions when its setting is disabled and embedded SOQL is installed', async () => {
-    mockCompletionCapability = 'disabled';
+    mockCapabilities['advanced.capabilities.completions'] = 'disabled';
     mockSoqlExtensionInstalled = true;
 
     await runCreateLanguageServer(mockContext);
