@@ -16,6 +16,7 @@
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "icon": "images/VSCodeSoql.png",
   "galleryBanner": {
     "color": "#ECECEC",

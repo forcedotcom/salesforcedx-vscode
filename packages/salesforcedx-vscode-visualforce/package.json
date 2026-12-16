@@ -21,6 +21,7 @@
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },

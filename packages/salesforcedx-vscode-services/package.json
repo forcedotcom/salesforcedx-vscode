@@ -21,12 +21,19 @@
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
   "categories": [
     "Other"
   ],
+  "imports": {
+    "#services-observability-sdk": {
+      "browser": "./out/src/observability/spansWeb.js",
+      "default": "./out/src/observability/spansNode.js"
+    }
+  },
   "dependencies": {
     "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.48",
     "@effect/opentelemetry": "^4.2.1",
@@ -38,6 +45,7 @@
     "@opentelemetry/sdk-logs": "3.1.2",
     "@opentelemetry/sdk-metrics": "3.1.2",
     "@opentelemetry/sdk-trace": "3.1.2",
+
     "@salesforce/apex-node": "workspace:*",
     "@salesforce/core": "^9.6.0",
     "@salesforce/o11y-reporter": "^1.8.5",
@@ -526,6 +534,5 @@
         }
       }
     }
-  },
-  "sideEffects": true
+  }
 }

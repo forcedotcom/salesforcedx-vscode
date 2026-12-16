@@ -330,6 +330,7 @@ value._tag;
     'packages/eslint-local-rules/test/noEffectTag.test.ts'
   ])('excludes test file %s', async path => {
     const config = await eslint.calculateConfigForFile(path);
+    expect(config?.rules).toBeDefined();
     expect(config?.rules?.['local/no-effect-tag']).toBeUndefined();
   });
 });
