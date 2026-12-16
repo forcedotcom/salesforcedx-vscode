@@ -43,6 +43,7 @@
     "@salesforce/core": "^9.6.0",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
+    "@types/jsdom": "^27.0.0",
     "salesforcedx-vscode-services": "workspace:*"
   },
   "extensionDependencies": [
