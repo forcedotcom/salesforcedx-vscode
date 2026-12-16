@@ -5,7 +5,9 @@
     "moduleResolution": "Bundler",
     "isolatedModules": false,
     "rootDir": ".",
-    "outDir": "out"
+    "outDir": "out",
+    "declaration": false,
+    "declarationMap": false
   },
   "include": ["src/**/*.ts", "package.nls.json"]
 }

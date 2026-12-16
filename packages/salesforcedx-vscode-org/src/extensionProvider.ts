@@ -16,8 +16,8 @@ import type { ExtensionContext } from 'vscode';
  * for notification configuration.
  */
 export const buildAllServicesLayer = (context: ExtensionContext) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildSharedServicesLayer(context, 'Salesforce Org Management'),
         api.v2.services.NotificationModeServiceLayer(
@@ -26,7 +26,8 @@ export const buildAllServicesLayer = (context: ExtensionContext) =>
           'Salesforce: Org Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 let AllServicesLayer: ReturnType<typeof buildAllServicesLayer>;
@@ -47,7 +48,7 @@ type OrgRuntime = ManagedRuntime.ManagedRuntime<
   Layer.Error<ReturnType<typeof buildAllServicesLayer>>
 >;
 let _orgRuntime: OrgRuntime | undefined;
-export const getOrgRuntime = () => (_orgRuntime ??= ManagedRuntime.make(AllServicesLayer));
+export const getOrgRuntime = (): OrgRuntime => (_orgRuntime ??= ManagedRuntime.make(AllServicesLayer));
 
 export const disposeOrgRuntime = async (): Promise<void> => {
   if (_orgRuntime) {

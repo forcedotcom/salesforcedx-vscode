@@ -66,6 +66,8 @@ import {
   isServicesRuntimeReady,
   setServicesRuntime
 } from '../../../src/servicesRuntime';
+import { nativeHomedir, snapshotSfHome } from '../support/fixtureHome.mjs';
+import { isolateSdkHome } from '../support/isolateSdkHome.js';
 import { installVscodeFs } from '../support/vscodeFs.js';
 
 const originalFs = coreFs.fs;
@@ -175,7 +177,10 @@ const installApexReader = (connection: Connection) => {
         );
   });
 };
-beforeEach(async () => {
+beforeEach(async ({ onTestFinished }) => {
+  onTestFinished(await snapshotSfHome(nativeHomedir(), ['inventory@example.com']));
+  root = URI.file(await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-inventory-`));
+  onTestFinished(() => rm(root.fsPath, { recursive: true, force: true }));
   vi.mocked(vscode.extensions.onDidChange).mockReturnValue({ dispose: vi.fn() });
   vi.mocked(vscode.languages.createDiagnosticCollection).mockReturnValue({
     name: 'apex-anon-errors',
@@ -201,11 +206,8 @@ beforeEach(async () => {
   installVscodeFs(coreFs.fs.promises as typeof FsPromises);
   SfProject.clearInstances();
   await StateAggregator.clearInstanceAsync();
-  root = URI.file(await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-inventory-`));
-  vi.stubEnv('HOME', root.fsPath);
-  vi.spyOn(Global, 'SF_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sf').fsPath);
-  vi.spyOn(Global, 'SFDX_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
-  vi.spyOn(Global, 'DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
+  const assertHome = isolateSdkHome(Utils.joinPath(root, 'home').fsPath);
+  assertHome();
   const classes = Utils.joinPath(root, 'force-app', 'main', 'default', 'classes');
   await coreFs.fs.promises.mkdir(classes.fsPath, { recursive: true });
   await coreFs.fs.promises.writeFile(
@@ -228,6 +230,7 @@ beforeEach(async () => {
   await coreFs.fs.promises.mkdir(Global.SFDX_DIR, { recursive: true });
   await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(Global.SF_DIR), 'config.json').fsPath, config);
   await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(Global.SFDX_DIR), 'alias.json').fsPath, '{"orgs":{}}');
+  assertHome();
   const auth = await AuthInfo.create({
     accessTokenOptions: {
       instanceUrl: 'https://fixture.example',
@@ -241,6 +244,7 @@ beforeEach(async () => {
     }
   });
   auth.update({ tracksSource: false, refreshToken: 'fixture-refresh-secret' });
+  assertHome();
   await auth.save();
   Object.defineProperty(vscode.workspace, 'workspaceFolders', {
     configurable: true,
@@ -289,7 +293,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
   coreFs.setFs(originalFs);
   vi.unstubAllEnvs();
-  await rm(root.fsPath, { recursive: true, force: true });
 });
 
 it('coalesces real SDK inventory discovery and merges workspace only into its matching namespace', async () => {

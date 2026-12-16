@@ -22,7 +22,6 @@ export class Message implements LocalizationProvider {
     let possibleLabel = this.getLabel(label);
 
     if (!possibleLabel) {
-      console.warn(`Missing label for key: ${label}`);
       possibleLabel = `${MISSING_LABEL_MSG} ${label}`;
       if (args.length > 0) {
         args.forEach(arg => {
@@ -39,8 +38,7 @@ export class Message implements LocalizationProvider {
       const formatSpecifiers = possibleLabel.match(/%[sdifj%]/g);
       const expectedNumArgs = formatSpecifiers ? formatSpecifiers.filter(spec => spec !== '%%').length : 0;
       if (args.length !== expectedNumArgs) {
-        // just log it, we might want to hide some in some languages on purpose
-        console.log(`Arguments do not match for label '${label}', got ${args.length} but want ${expectedNumArgs}`);
+        // Args may legitimately differ per locale; drop extras on purpose.
         // remove the extra args
         if (args.length > expectedNumArgs) {
           labelArgs = args.slice(0, -(args.length - expectedNumArgs));

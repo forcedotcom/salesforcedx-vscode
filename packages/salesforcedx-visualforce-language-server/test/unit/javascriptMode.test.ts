@@ -4,48 +4,44 @@
  *--------------------------------------------------------------------------------------------*/
 'use strict';
 
-import * as assert from 'node:assert';
-import { getLanguageService } from 'vscode-html-languageservice';
-import { TextDocument } from 'vscode-languageserver-types';
-import { getLanguageModelCache } from '../../src/languageModelCache';
-import * as embeddedSupport from '../../src/modes/embeddedSupport';
-import { getJavascriptMode } from '../../src/modes/javascriptMode';
+import * as Effect from 'effect/Effect';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import { snapshotDocument } from '../../src/documentSnapshot';
+import { getLanguageModes } from '../../src/modes/languageModes';
 
 describe('HTML Javascript Support', () => {
-  const htmlLanguageService = getLanguageService();
+  const document = (version: number, script: string) =>
+    TextDocument.create('test://test/test.html', 'html', version, `<html><script>${script}</script></html>`);
 
-  const assertCompletions = (value: string, expectedProposals: string[]): void => {
-    const offset = value.indexOf('|');
-    value = value.substr(0, offset) + value.substr(offset + 1);
+  it('provides completions from the embedded JavaScript', () =>
+    Effect.gen(function* () {
+      const modes = yield* getLanguageModes({ javascript: true });
+      const doc = snapshotDocument(document(0, 'window.'));
+      const position = doc.positionAt(doc.getText().indexOf('</script>'));
+      const mode = yield* modes.getModeAtPosition(doc, position);
+      const list = yield* mode.doComplete(doc, position);
+      expect(list.items.map(item => item.label)).toContain('location');
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-    const document = TextDocument.create('test://test/test.html', 'html', 0, value);
+  it('updates TypeScript symbols after an edit and when the URI reopens with the same version', () =>
+    Effect.gen(function* () {
+      const modes = yield* getLanguageModes({ javascript: true });
+      const mode = modes.getMode('javascript');
+      const liveDocument = document(0, 'const beforeEdit = 1;');
+      expect((yield* mode.findDocumentSymbols(snapshotDocument(liveDocument))).map(symbol => symbol.name)).toEqual([
+        'beforeEdit'
+      ]);
 
-    const documentRegions = getLanguageModelCache<embeddedSupport.HTMLDocumentRegions>(10, 60, doc =>
-      embeddedSupport.getDocumentRegions(htmlLanguageService, doc)
-    );
+      TextDocument.update(liveDocument, [{ text: '<html><script>const afterEdit = 1;</script></html>' }], 1);
+      const edited = snapshotDocument(liveDocument);
+      expect((yield* mode.findDocumentSymbols(edited)).map(symbol => symbol.name)).toEqual(['afterEdit']);
 
-    const mode = getJavascriptMode(documentRegions);
+      const pendingMode = modes.getModeAtPosition(edited, edited.positionAt(edited.getText().indexOf('const')));
+      yield* modes.onDocumentRemoved(liveDocument);
+      const closedMode = yield* pendingMode;
+      expect((yield* closedMode.findDocumentSymbols(edited)).map(symbol => symbol.name)).toEqual(['afterEdit']);
 
-    const position = document.positionAt(offset);
-    const list = mode.doComplete(document, position);
-    assert.ok(list);
-
-    const actualLabels = list.items.map(c => c.label).toSorted();
-    for (const expected of expectedProposals) {
-      assert.ok(actualLabels.includes(expected), `Not found:${expected} is ${actualLabels.join(', ')}`);
-    }
-  };
-
-  beforeAll(() => {
-    vi.useFakeTimers();
-  });
-
-  afterAll(() => {
-    vi.runOnlyPendingTimers();
-    vi.useRealTimers();
-  });
-
-  it('Should display completions', () => {
-    assertCompletions('<html><script>window.|</script></html>', ['location']);
-  });
+      const reopened = snapshotDocument(document(1, 'const afterReopen = 1;'));
+      expect((yield* mode.findDocumentSymbols(reopened)).map(symbol => symbol.name)).toEqual(['afterReopen']);
+    }).pipe(Effect.scoped, Effect.runPromise));
 });

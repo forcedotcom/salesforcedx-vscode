@@ -4,69 +4,71 @@
  *--------------------------------------------------------------------------------------------*/
 'use strict';
 
+import * as Effect from 'effect/Effect';
 import {
   type DocumentContext,
-  type HTMLDocument,
   type HTMLFormatConfiguration,
   type LanguageService as HTMLLanguageService
 } from 'vscode-html-languageservice';
-import { type TextDocument } from 'vscode-languageserver-textdocument';
 import { type Position, type Range, type FormattingOptions } from 'vscode-languageserver-types';
+import { type DocumentSnapshot } from '../documentSnapshot';
 import { getLanguageModelCache } from '../languageModelCache';
 import { type LanguageMode, type Settings } from './languageModes';
 
-export const getHTMLMode = (htmlLanguageService: HTMLLanguageService): LanguageMode => {
+export const getHTMLMode = Effect.fnUntraced(function* (htmlLanguageService: HTMLLanguageService) {
   let globalSettings: Settings = {};
-  const htmlDocuments = getLanguageModelCache<HTMLDocument>(10, 60, document =>
-    htmlLanguageService.parseHTMLDocument(document)
+  const htmlDocuments = yield* getLanguageModelCache(document =>
+    Effect.sync(() => htmlLanguageService.parseHTMLDocument(document))
   );
   return {
     getId: () => 'html',
     configure: (options: any) => {
       globalSettings = options;
     },
-    doComplete: (document: TextDocument, position: Position, settings: Settings = globalSettings) => {
+    doComplete: (document: DocumentSnapshot, position: Position, settings: Settings = globalSettings) => {
       const options = settings?.visualforce?.suggest;
       const doAutoComplete = settings?.visualforce?.autoClosingTags;
       if (doAutoComplete) {
         options.hideAutoCompleteProposals = true;
       }
-      return htmlLanguageService.doComplete(document, position, htmlDocuments.get(document), options);
+      return htmlDocuments
+        .get(document)
+        .pipe(Effect.map(html => htmlLanguageService.doComplete(document, position, html, options)));
     },
-    doHover: (document: TextDocument, position: Position) =>
-      htmlLanguageService.doHover(document, position, htmlDocuments.get(document)),
-    findDocumentHighlight: (document: TextDocument, position: Position) =>
-      htmlLanguageService.findDocumentHighlights(document, position, htmlDocuments.get(document)),
-    findDocumentLinks: (document: TextDocument, documentContext: DocumentContext) =>
-      htmlLanguageService.findDocumentLinks(document, documentContext),
-    findDocumentSymbols: (document: TextDocument) =>
-      htmlLanguageService.findDocumentSymbols(document, htmlDocuments.get(document)),
+    doHover: (document: DocumentSnapshot, position: Position) =>
+      htmlDocuments.get(document).pipe(Effect.map(html => htmlLanguageService.doHover(document, position, html))),
+    findDocumentHighlight: (document: DocumentSnapshot, position: Position) =>
+      htmlDocuments
+        .get(document)
+        .pipe(Effect.map(html => htmlLanguageService.findDocumentHighlights(document, position, html))),
+    findDocumentLinks: (document: DocumentSnapshot, documentContext: DocumentContext) =>
+      Effect.sync(() => htmlLanguageService.findDocumentLinks(document, documentContext)),
+    findDocumentSymbols: (document: DocumentSnapshot) =>
+      htmlDocuments.get(document).pipe(Effect.map(html => htmlLanguageService.findDocumentSymbols(document, html))),
     format: (
-      document: TextDocument,
+      document: DocumentSnapshot,
       range: Range,
       formatParams: FormattingOptions,
       settings: Settings = globalSettings
-    ) => {
-      const formatSettings: HTMLFormatConfiguration = settings?.visualforce?.format ?? {};
+    ) =>
+      Effect.sync(() => {
+        const formatSettings: HTMLFormatConfiguration = settings?.visualforce?.format ?? {};
 
-      formatSettings.contentUnformatted = formatSettings.contentUnformatted
-        ? `${formatSettings.contentUnformatted},script`
-        : 'script';
-      return htmlLanguageService.format(document, range, { ...formatParams, ...formatSettings });
-    },
-    doAutoClose: (document: TextDocument, position: Position) => {
+        formatSettings.contentUnformatted = formatSettings.contentUnformatted
+          ? `${formatSettings.contentUnformatted},script`
+          : 'script';
+        return htmlLanguageService.format(document, range, { ...formatParams, ...formatSettings });
+      }),
+    doAutoClose: (document: DocumentSnapshot, position: Position) => {
       const offset = document.offsetAt(position);
       const text = document.getText();
       if (offset > 0 && text.charAt(offset - 1).match(/[>\/]/g)) {
-        return htmlLanguageService.doTagComplete(document, position, htmlDocuments.get(document));
+        return htmlDocuments
+          .get(document)
+          .pipe(Effect.map(html => htmlLanguageService.doTagComplete(document, position, html)));
       }
-      return null;
+      return Effect.succeed(null);
     },
-    onDocumentRemoved: (document: TextDocument) => {
-      htmlDocuments.onDocumentRemoved(document);
-    },
-    dispose: () => {
-      htmlDocuments.dispose();
-    }
-  };
-};
+    onDocumentRemoved: htmlDocuments.onDocumentRemoved
+  } satisfies LanguageMode;
+});
