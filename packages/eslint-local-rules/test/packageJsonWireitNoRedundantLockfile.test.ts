@@ -181,7 +181,7 @@ describe(RULE_NAME, () => {
     async filename => {
       const eslint = new ESLint({ cwd: path.resolve(__dirname, '../../..') });
       const config = await eslint.calculateConfigForFile(filename);
-      expect(config.rules[`local/${RULE_NAME}`]).toEqual([2]);
+      expect(config?.rules?.[`local/${RULE_NAME}`]).toEqual([2]);
     }
   );
 });
