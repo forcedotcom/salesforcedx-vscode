@@ -5,7 +5,6 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { LogCategoryLevel as LogCategoryLevelSchema } from '../out/src/effect/schema/wire/traceFlags.js';
 import type {
   ApexCodeCoverage,
   ApexCodeCoverageAggregate,
@@ -92,12 +91,13 @@ import {
   ExecuteAnonymousOutcomeSchema,
   type BuildSyncPayloadOptions
 } from '../out/src/effect/index.js';
-import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../out/src/effect/schema/salesforceId.js';
 import {
-  DebugCategorySchema as DebugCategoryCodecSchema,
+  type LogCategoryLevelSchema,
   type LogCategorySchema,
   LogTypeSchema
-} from '../out/src/effect/schema/wire/executeAnonymous.js';
+} from '../out/src/effect/schema/logging.js';
+import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../out/src/effect/schema/salesforceId.js';
+import { DebugCategorySchema as DebugCategoryCodecSchema } from '../out/src/effect/schema/wire/executeAnonymous.js';
 import { ApexTestRunResultStatusSchema, TestCategorySchema, TestLevelSchema } from '../out/src/effect/testTypes.js';
 
 // JSON omits absent fields; V4's optional() JSON codec would instead admit null.

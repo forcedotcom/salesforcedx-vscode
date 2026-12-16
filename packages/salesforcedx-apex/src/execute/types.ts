@@ -4,27 +4,21 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import type * as Logging from '../effect/schema/logging.js' with { 'resolution-mode': 'import' };
 import type { DebugCategorySchema } from '../effect/schema/wire/executeAnonymous.js' with {
   'resolution-mode': 'import'
 };
-import type * as SoapSchemas from '@salesforce/effect-schemas/apex' with { 'resolution-mode': 'import' };
-import {
-  LogCategory as SoapLogCategory,
-  LogCategoryLevel as SoapLogCategoryLevel,
-  LogType as SoapLogType
-} from '@salesforce/effect-schemas/apex';
-import { toUpperCase } from 'effect/String';
+import { LogCategoryLevelSchema, LogCategorySchema, LogTypeSchema } from '../effect/schema/logging.js';
 import { type ApexDiagnostic } from '../utils/types';
 
-export const LOG_TYPES: readonly Uppercase<typeof SoapSchemas.LogType.Type>[] = SoapLogType.literals.map(toUpperCase);
-export type LogType = (typeof LOG_TYPES)[number];
+export const LOG_TYPES: typeof Logging.LogTypeSchema.literals = LogTypeSchema.literals;
+export type LogType = typeof Logging.LogTypeSchema.Type;
 
-export const LOG_CATEGORIES: typeof SoapSchemas.LogCategory.literals = SoapLogCategory.literals;
-export type LogCategory = (typeof LOG_CATEGORIES)[number];
+export const LOG_CATEGORIES: typeof Logging.LogCategorySchema.literals = LogCategorySchema.literals;
+export type LogCategory = typeof Logging.LogCategorySchema.Type;
 
-export const LOG_CATEGORY_LEVELS: readonly Uppercase<typeof SoapSchemas.LogCategoryLevel.Type>[] =
-  SoapLogCategoryLevel.literals.map(toUpperCase);
-export type LogCategoryLevel = (typeof LOG_CATEGORY_LEVELS)[number];
+export const LOG_CATEGORY_LEVELS: typeof Logging.LogCategoryLevelSchema.literals = LogCategoryLevelSchema.literals;
+export type LogCategoryLevel = typeof Logging.LogCategoryLevelSchema.Type;
 
 export type DebugCategory = typeof DebugCategorySchema.Type;
 

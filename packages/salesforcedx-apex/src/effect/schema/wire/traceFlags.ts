@@ -10,7 +10,7 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 import * as Struct from 'effect/Struct';
-import { LOG_CATEGORY_LEVELS } from '../../../execute/types.js';
+import { LogCategoryLevelSchema as LogCategoryLevel } from '../logging.js';
 import { optionalToolingField } from '../toolingFields.js';
 
 /** TraceFlag.LogType values — https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_traceflag.htm */
@@ -34,10 +34,6 @@ export const TraceFlagForEntitySchema = TraceFlagRecordSchema.mapFields(
   Struct.pick(['Id', 'StartDate', 'ExpirationDate', 'DebugLevelId', 'DebugLevel'])
 ).annotate({ identifier: 'TraceFlagForEntity' });
 export type TraceFlagForEntity = typeof TraceFlagForEntitySchema.Type;
-
-/** Cumulative verbosity shared by all DebugLevel categories: FINE includes DEBUG, INFO, WARN, and ERROR. https://developer.salesforce.com/docs/atlas.en-us.apexcode.meta/apexcode/code_setting_debug_log_levels.htm */
-export const LogCategoryLevel = Schema.Literals(LOG_CATEGORY_LEVELS);
-export type LogCategoryLevel = typeof LogCategoryLevel.Type;
 
 /** null or a missing category decodes to NONE. */
 const ToolingLogCategoryLevel = optionalToolingField(LogCategoryLevel).pipe(

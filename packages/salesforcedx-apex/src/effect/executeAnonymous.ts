@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { DebugCategory, LogType } from '../execute/types.js';
 import type { HttpRequest } from '@jsforce/jsforce-node';
 import type { Connection } from '@salesforce/core';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
@@ -16,17 +17,15 @@ import { encodeBody } from '../execute/utils.js';
 import { messages } from '../i18n/i18n.js';
 import { ApexCompileError, ApexRuntimeError } from './errors.js';
 import { ApexOperationError, ApexRequestError, ApexResponseDecodeError, InvalidSessionError } from './schema/errors.js';
+import { LogTypeSchema } from './schema/logging.js';
 import {
   DebugCategorySchema,
-  LogTypeSchema,
   executionResultSchema,
   invalidSessionErrorSchema,
   soapBody,
   soapEnv,
   soapHeader,
-  soapResponseSchema,
-  type DebugCategory,
-  type LogType
+  soapResponseSchema
 } from './schema/wire/executeAnonymous.js';
 
 const operation = 'executeAnonymous';

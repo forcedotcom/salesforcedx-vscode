@@ -7,8 +7,9 @@
 
 export { ExecuteAnonymousOptionsSchema, ExecuteAnonymousOutcomeSchema, executeAnonymous } from './executeAnonymous.js';
 export type { ExecuteAnonymousOptions, ExecuteAnonymousOutcome } from './executeAnonymous.js';
-export { DebugCategorySchema, LogCategorySchema, LogTypeSchema } from './schema/wire/executeAnonymous.js';
-export type { DebugCategory, LogCategory, LogType } from './schema/wire/executeAnonymous.js';
+export { LogCategoryLevelSchema as LogCategoryLevel, LogCategorySchema, LogTypeSchema } from './schema/logging.js';
+export { DebugCategorySchema } from './schema/wire/executeAnonymous.js';
+export type { DebugCategory, LogCategory, LogType } from '../execute/types.js';
 export { ApexDiagnosticSchema, getDiagnostic } from './diagnostics.js';
 export { formatSyncResults, runTestSynchronous } from './syncTests.js';
 export { transformTestResult } from './testResults.js';
@@ -124,7 +125,6 @@ export type { EnsureTraceFlagOptions, UpdateTraceFlagOptions } from './traceFlag
 export {
   CreateDebugLevelSchema,
   DebugLevelRecordSchema,
-  LogCategoryLevel,
   TraceFlagForEntitySchema,
   TraceFlagLogType,
   TraceFlagRecordSchema,

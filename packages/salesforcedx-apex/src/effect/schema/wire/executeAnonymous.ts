@@ -5,23 +5,14 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { LogCategory as WireLogCategory } from '@salesforce/effect-schemas/apex';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import { LOG_TYPES } from '../../../execute/types.js';
-import { LogCategoryLevel } from './traceFlags.js';
-
-export const LogTypeSchema = Schema.Literals(LOG_TYPES);
-export type LogType = typeof LogTypeSchema.Type;
-
-export const LogCategorySchema = WireLogCategory;
-export type LogCategory = typeof LogCategorySchema.Type;
+import { LogCategoryLevelSchema, LogCategorySchema } from '../logging.js';
 
 export const DebugCategorySchema = Schema.Struct({
   category: LogCategorySchema,
-  level: LogCategoryLevel
+  level: LogCategoryLevelSchema
 });
-export type DebugCategory = typeof DebugCategorySchema.Type;
 
 export const soapEnv = 'soapenv:Envelope';
 export const soapBody = 'soapenv:Body';
