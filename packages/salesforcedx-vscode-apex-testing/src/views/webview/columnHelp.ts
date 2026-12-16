@@ -8,7 +8,7 @@
 import { html, LitElement, type TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 
-class ApexTestColumnHelpElement extends LitElement {
+export class ApexTestColumnHelpElement extends LitElement {
   @property({ attribute: false })
   public accessor label!: string;
 
@@ -70,5 +70,3 @@ class ApexTestColumnHelpElement extends LitElement {
     this.dismissed = true;
   };
 }
-
-customElements.define('apex-test-column-help', ApexTestColumnHelpElement);

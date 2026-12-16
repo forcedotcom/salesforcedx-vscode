@@ -9,8 +9,11 @@ import type { CoverageGaps, ResultRow, ResultsLabels, ThresholdSetting } from '.
 import { html } from 'lit';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { repeat } from 'lit/directives/repeat.js';
-import './columnHelp.js';
-import './coverage.js';
+import { ApexTestColumnHelpElement } from './columnHelp.js';
+import { ApexTestCoverageElement } from './coverage.js';
+
+customElements.define('apex-test-column-help', ApexTestColumnHelpElement);
+customElements.define('apex-test-coverage', ApexTestCoverageElement);
 
 const testOutcome = (row: ResultRow, label: string) => {
   const iconAndLabel = html`<span class="result-icon" aria-hidden="true"></span><span>${label}</span>`;

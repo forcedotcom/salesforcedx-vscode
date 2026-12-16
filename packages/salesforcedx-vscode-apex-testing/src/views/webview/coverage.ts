@@ -52,7 +52,7 @@ const coverageList = (
   </ul>
 `;
 
-class ApexTestCoverageElement extends LitElement {
+export class ApexTestCoverageElement extends LitElement {
   @property({ attribute: false })
   public accessor row!: ResultRow;
 
@@ -88,5 +88,3 @@ class ApexTestCoverageElement extends LitElement {
     if (event.currentTarget instanceof HTMLDetailsElement) this.expanded = event.currentTarget.open;
   };
 }
-
-customElements.define('apex-test-coverage', ApexTestCoverageElement);
