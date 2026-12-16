@@ -193,6 +193,7 @@ export class OrgBrowserPage {
       // A mounted row can fit inside the sidebar while still being clipped by the tree viewport.
       return {
         rowBox,
+        viewportBox,
         fullyInside: Boolean(
           rowBox &&
           viewportBox &&
@@ -202,6 +203,17 @@ export class OrgBrowserPage {
           rowBox.y + rowBox.height <= viewportBox.y + viewportBox.height
         )
       };
+    };
+    const attrOrUndefined = async (locator: Locator, name: string) =>
+      locator.getAttribute(name, { timeout: 250 }).catch((error: unknown) => {
+        if (!(error instanceof errors.TimeoutError)) throw error;
+        return undefined;
+      });
+    // VS Code rows carry data-index (their list index) and the tree's aria-activedescendant
+    // is the focused row's id, whose trailing number is that same index.
+    const indexFromId = (id: string | null | undefined): number | undefined => {
+      const match = id?.match(/(\d+)$/);
+      return match ? Number(match[1]) : undefined;
     };
 
     if ((await getBoxes()).fullyInside) {
@@ -218,25 +230,53 @@ export class OrgBrowserPage {
 
     // Page through the virtualized tree: incremental search can retain a previous lookup's prefix.
     await tree.press('Home');
+    // PageDown scrolls by exactly one viewport height, so a row clipped at one edge can jump
+    // past the other without ever being fully inside at a sample point (seen in Code Builder),
+    // and scrolling it in from Playwright does not stick against VS Code's own virtualized
+    // scroller. Instead, once the row is mounted, step keyboard focus onto it: VS Code reveals
+    // the focused row with its own scroll state, which then stays put for the caller's hover.
+    let targetIndex: number | undefined;
     await expect
       .poll(
         async () => {
-          const { rowBox, fullyInside } = await getBoxes();
-          if (fullyInside) return true;
+          const { rowBox, viewportBox, fullyInside } = await getBoxes();
           if (rowBox) {
-            // Row is mounted but clipped at a viewport edge. PageDown scrolls by exactly one
-            // viewport height, so a clipped row can jump from the bottom edge to above the
-            // top edge without ever being fully inside at a sample point (seen in Code
-            // Builder). Scroll the row fully in instead; the next check confirms it.
-            await metadataType.scrollIntoViewIfNeeded({ timeout: 1000 }).catch(() => {});
-            return (await getBoxes()).fullyInside;
+            const [dataIndex, rowClass, activeDescendant] = await Promise.all([
+              attrOrUndefined(metadataType, 'data-index'),
+              attrOrUndefined(metadataType, 'class'),
+              attrOrUndefined(tree, 'aria-activedescendant')
+            ]);
+            const parsedIndex = dataIndex === undefined || dataIndex === null ? undefined : Number(dataIndex);
+            targetIndex = parsedIndex === undefined || Number.isNaN(parsedIndex) ? targetIndex : parsedIndex;
+            const focused = (rowClass ?? '').split(/\s+/).includes('focused');
+            if (fullyInside && focused) return true;
+            const activeIndex = indexFromId(activeDescendant);
+            if (targetIndex !== undefined && activeIndex !== undefined) {
+              // Focused already (indices equal) but clipped: VS Code's reveal is still settling.
+              if (activeIndex === targetIndex) return fullyInside;
+              await tree.press(activeIndex < targetIndex ? 'ArrowDown' : 'ArrowUp');
+              return false;
+            }
+            if (fullyInside) return true;
+            if (viewportBox) {
+              const rowBelow = rowBox.y + rowBox.height > viewportBox.y + viewportBox.height;
+              await tree.press(rowBelow ? 'ArrowDown' : 'ArrowUp');
+            }
+            return false;
+          }
+          if (targetIndex !== undefined) {
+            const activeIndex = indexFromId(await attrOrUndefined(tree, 'aria-activedescendant'));
+            if (activeIndex !== undefined && activeIndex !== targetIndex) {
+              await tree.press(activeIndex < targetIndex ? 'ArrowDown' : 'ArrowUp');
+              return false;
+            }
           }
           await tree.press('PageDown');
           return false;
         },
         {
           message: `${typeName} should be fully inside the Org Browser tree viewport`,
-          timeout: 15_000,
+          timeout: 60_000,
           intervals: [100]
         }
       )
