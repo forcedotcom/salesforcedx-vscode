@@ -25,6 +25,7 @@
   "dependencies": {
     "@effect/opentelemetry": "0.64.0",
     "@effect/platform": "0.97.3",
+    "@opentelemetry/api": "1.9.1",
     "effect": "^3.22.4",
     "@types/vscode": "^1.129.0"
   },

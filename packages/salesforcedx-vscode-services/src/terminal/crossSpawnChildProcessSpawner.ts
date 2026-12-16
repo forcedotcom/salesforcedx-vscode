@@ -14,6 +14,7 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as Redacted from 'effect/Redacted';
 import * as Sink from 'effect/Sink';
 import * as Stream from 'effect/Stream';
+import { constants } from 'node:os';
 import type { Readable } from 'node:stream';
 
 /** Keep PATH and the ambient environment when applying a caller's overlay. */
@@ -76,12 +77,14 @@ const acquireProcess = (command: ChildProcess.StandardCommand) =>
     },
     catch: error => systemError(error, 'spawn')
   });
+const isSupportedSignal = (signal: string): signal is NodeJS.Signals => Object.hasOwn(constants.signals, signal);
 const terminate = Effect.fn('CrossSpawnChildProcessSpawner.terminate')(function* (
   process: Effect.Success<ReturnType<typeof acquireProcess>>,
+  signal: NodeJS.Signals = 'SIGTERM',
   options?: ChildProcess.KillOptions
 ) {
   yield* Effect.sync(() => {
-    if (!process.isClosed()) process.handle.kill(options?.killSignal ?? 'SIGTERM');
+    if (!process.isClosed()) process.handle.kill(signal);
   });
   const closed = Effect.promise(() => process.closed).pipe(Effect.asVoid);
   return yield* options?.forceKillAfter === undefined
@@ -115,17 +118,37 @@ export const CrossSpawnChildProcessSpawnerLayer = Layer.succeed(
       if (failure) return yield* failure;
       const stdout = fromReadable(process.handle.stdout);
       const stderr = fromReadable(process.handle.stderr);
+      const exitStatus = Effect.promise(() => process.closed).pipe(
+        Effect.flatMap(({ code, signal }) => {
+          if (isNotNull(code)) {
+            return Effect.succeed<ChildProcessSpawner.ExitStatus>({
+              _tag: 'Exited',
+              code: ChildProcessSpawner.ExitCode(code)
+            });
+          }
+          if (isNotNull(signal)) return Effect.succeed<ChildProcessSpawner.ExitStatus>({ _tag: 'Signaled', signal });
+          return Effect.fail(systemError(undefined, 'exitStatus'));
+        })
+      );
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(process.handle.pid ?? 0),
-        exitCode: Effect.promise(() => process.closed).pipe(
-          Effect.flatMap(({ code }) =>
-            isNotNull(code)
-              ? Effect.succeed(ChildProcessSpawner.ExitCode(code))
-              : Effect.fail(systemError(undefined, 'exitCode'))
+        exitStatus,
+        exitCode: exitStatus.pipe(
+          Effect.flatMap(status =>
+            status._tag === 'Exited' ? Effect.succeed(status.code) : Effect.fail(systemError(undefined, 'exitCode'))
           )
         ),
         isRunning: Effect.sync(() => !process.isClosed()),
-        kill: options => terminate(process, options),
+        kill: options => {
+          const signal = options?.killSignal ?? 'SIGTERM';
+          return isSupportedSignal(signal)
+            ? terminate(process, signal, options)
+            : PlatformError.badArgument({
+                module: 'ChildProcess',
+                method: 'kill',
+                description: `Unsupported signal ${signal}`
+              });
+        },
         stdin: Sink.drain,
         stdout,
         stderr,

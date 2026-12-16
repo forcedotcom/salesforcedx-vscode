@@ -11,7 +11,7 @@ import {
 } from '../../../src/observability/legacyTelemetrySender';
 import { ExportResultCode } from '@opentelemetry/core';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
-import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 
 const span = {
   name: 'web-span',

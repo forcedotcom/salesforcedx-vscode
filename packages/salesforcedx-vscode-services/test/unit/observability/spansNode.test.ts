@@ -9,7 +9,7 @@ import type { Mock as VitestMock } from 'vitest';
 import { AzureMonitorTraceExporter } from '@azure/monitor-opentelemetry-exporter';
 import { ExportResultCode } from '@opentelemetry/core';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
-import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { DEFAULT_AI_CONNECTION_STRING } from '../../../src/observability/appInsights';
 import type { LocalEnvelopeSender } from '../../../src/observability/localEnvelopeSender';
 import { FilteredAzureMonitorTraceExporter } from '../../../src/observability/spansNode';

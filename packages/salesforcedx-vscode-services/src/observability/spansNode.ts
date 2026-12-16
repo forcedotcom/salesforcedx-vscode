@@ -9,7 +9,7 @@ import * as NodeSdk from '@effect/opentelemetry/NodeSdk';
 import type { ExportResult } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { SimpleLogRecordProcessor } from '@opentelemetry/sdk-logs';
-import { ConsoleSpanExporter, type ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import { ConsoleSpanExporter, type ReadableSpan } from '@opentelemetry/sdk-trace';
 import { Global } from '@salesforce/core/global';
 import type { SdkLayerConfig } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
@@ -159,7 +159,7 @@ export const nodeSdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')(func
     ],
     loggerMergeWithExisting: true,
     logRecordProcessor: [
-      ...(getFileTracesEnabled() ? [new SimpleLogRecordProcessor(new OtlpFileLogExporterNode())] : [])
+      ...(getFileTracesEnabled() ? [new SimpleLogRecordProcessor({ exporter: new OtlpFileLogExporterNode() })] : [])
     ]
   };
   return { config };

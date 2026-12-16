@@ -7,8 +7,8 @@
 
 export { ExecuteAnonymousOptionsSchema, ExecuteAnonymousOutcomeSchema, executeAnonymous } from './executeAnonymous.js';
 export type { ExecuteAnonymousOptions, ExecuteAnonymousOutcome } from './executeAnonymous.js';
-export { LOG_CATEGORIES, LOG_CATEGORY_LEVELS, LOG_TYPES } from '../execute/types.js';
-export type { DebugCategory, LogCategory, LogType } from '../execute/types.js';
+export { DebugCategorySchema, LogCategorySchema, LogTypeSchema } from './schema/wire/executeAnonymous.js';
+export type { DebugCategory, LogCategory, LogType } from './schema/wire/executeAnonymous.js';
 export { ApexDiagnosticSchema, getDiagnostic } from './diagnostics.js';
 export { formatSyncResults, runTestSynchronous } from './syncTests.js';
 export { transformTestResult } from './testResults.js';

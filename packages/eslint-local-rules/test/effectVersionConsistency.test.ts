@@ -38,6 +38,7 @@ const workspaceFiles = [
 ];
 const effectSpec = (pkg: PackageJson): string | undefined => pkg.dependencies?.effect ?? pkg.devDependencies?.effect;
 const caretRange = (version: string): string => `^${version}`;
+// @opencode/client requires an exact Effect peer; the decisions API returns a Promise.
 const expectedEffectSpec = (file: string, version: string): string =>
   file === 'packages/opencode-decisions/package.json' ? version : caretRange(version);
 const requireFrom = (file: string): NodeJS.Require => createRequire(path.join(REPO_ROOT, file));
@@ -57,7 +58,6 @@ describe('effect version consistency', () => {
         expect(semver.valid(version)).not.toBeNull();
         const pkg = readJson(file);
         const spec = pkg.dependencies?.[dependency] ?? pkg.devDependencies?.[dependency];
-        // @opencode/client requires an exact Effect 4.1.0 peer; Jev stays behind a Promise boundary.
         const expectedSpec =
           dependency !== 'effect' ? `npm:effect@${caretRange(version)}` : expectedEffectSpec(file, version);
         expect(spec).toBe(expectedSpec);

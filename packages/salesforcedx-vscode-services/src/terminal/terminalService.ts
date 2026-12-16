@@ -51,6 +51,7 @@ const platformToExecFailure = (error: PlatformError.PlatformError) =>
           AlreadyExists: () => 'AlreadyExists',
           BadResource: () => 'BadResource',
           Busy: () => 'Busy',
+          DirectoryNotEmpty: () => 'DirectoryNotEmpty',
           InvalidData: () => 'InvalidData',
           NotFound: () => 'NotFound',
           PermissionDenied: () => 'PermissionDenied',

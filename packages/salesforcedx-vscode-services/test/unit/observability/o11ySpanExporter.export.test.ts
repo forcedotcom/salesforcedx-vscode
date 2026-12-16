@@ -6,7 +6,7 @@
  */
 
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
-import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import * as Effect from 'effect/Effect';
 import { O11ySpanExporter } from '../../../src/observability/o11ySpanExporter';
 import { disposeServicesRuntime } from '../../../src/servicesRuntime';

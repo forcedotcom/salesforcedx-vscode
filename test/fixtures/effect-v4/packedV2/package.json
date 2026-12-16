@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@effect/opentelemetry": "4.1.4",
+    "@effect/opentelemetry": "4.2.1",
     "@salesforce/vscode-services": "file:./services.tgz",
     "@types/node": "24.19.2",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "typescript": "6.0.3",
     "@salesforce/apex-node": "file:./apex.tgz",
     "@salesforce/salesforcedx-utils": "file:./utils.tgz",

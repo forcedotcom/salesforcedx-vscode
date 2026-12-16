@@ -12,32 +12,30 @@ import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { executeAnonymousAction } from '../execute/constants.js';
-import { LOG_CATEGORIES, LOG_CATEGORY_LEVELS, LOG_TYPES, type DebugCategory, type LogType } from '../execute/types.js';
 import { encodeBody } from '../execute/utils.js';
 import { messages } from '../i18n/i18n.js';
 import { ApexCompileError, ApexRuntimeError } from './errors.js';
 import { ApexOperationError, ApexRequestError, ApexResponseDecodeError, InvalidSessionError } from './schema/errors.js';
 import {
+  DebugCategorySchema,
+  LogTypeSchema,
   executionResultSchema,
   invalidSessionErrorSchema,
   soapBody,
   soapEnv,
   soapHeader,
-  soapResponseSchema
+  soapResponseSchema,
+  type DebugCategory,
+  type LogType
 } from './schema/wire/executeAnonymous.js';
 
 const operation = 'executeAnonymous';
 const optionalLogBody = (logBody: string | undefined) => (isUndefined(logBody) ? {} : { logBody });
 
-const DebugCategorySchema = Schema.Struct({
-  category: Schema.Literals(LOG_CATEGORIES),
-  level: Schema.Literals(LOG_CATEGORY_LEVELS)
-});
-
 /** Apex source selected by the caller; file and terminal input belong to the host. */
 export const ExecuteAnonymousOptionsSchema = Schema.Struct({
   apexCode: Schema.String,
-  debugLevel: Schema.optionalKey(Schema.Literals(LOG_TYPES)),
+  debugLevel: Schema.optionalKey(LogTypeSchema),
   debugCategories: DebugCategorySchema.pipe(Schema.Array, Schema.optionalKey)
 }).annotate({
   identifier: 'ExecuteAnonymousOptions'

@@ -9,9 +9,9 @@ import {
   type Span,
   BatchSpanProcessor,
   type SpanExporter,
-  type BufferConfig,
+  type BatchSpanProcessorOptions,
   type ReadableSpan
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { TargetOrgRef, type DefaultOrgInfo } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined, isString } from 'effect/Predicate';
@@ -75,10 +75,10 @@ export class SpanTransformProcessor extends BatchSpanProcessor {
     getIdentitySnapshot
   }: {
     exporter: SpanExporter;
-    options?: BufferConfig;
+    options?: Omit<BatchSpanProcessorOptions, 'exporter'>;
     getIdentitySnapshot: () => SpanCreationIdentity;
   }) {
-    super(exporter, options);
+    super({ ...options, exporter });
     this.getIdentitySnapshot = getIdentitySnapshot;
   }
 

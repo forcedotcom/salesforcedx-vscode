@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { LogCategoryLevel as LogCategoryLevelSchema } from '../out/src/effect/schema/wire/traceFlags.js';
 import type {
   ApexCodeCoverage,
   ApexCodeCoverageAggregate,
@@ -95,8 +96,12 @@ import {
   ApexTestQueueItemId,
   ApexTestSuiteIdsSchema
 } from '../out/src/effect/schema/salesforceId.js';
+import {
+  DebugCategorySchema as DebugCategoryCodecSchema,
+  type LogCategorySchema,
+  LogTypeSchema
+} from '../out/src/effect/schema/wire/executeAnonymous.js';
 import { ApexTestRunResultStatusSchema, TestCategorySchema, TestLevelSchema } from '../out/src/effect/testTypes.js';
-import { LOG_CATEGORIES, LOG_CATEGORY_LEVELS, LOG_TYPES } from '../out/src/execute/types.js';
 
 // JSON omits absent fields; V4's optional() JSON codec would instead admit null.
 const optional = Schema.optionalKey;
@@ -111,14 +116,7 @@ const CommonOptionsSchema = Schema.Struct({
   loglevel: optional(LogLevelSchema)
 }).annotate({ identifier: 'CommonOptions' });
 
-const LogTypeSchema = Schema.Literals(LOG_TYPES);
-const LogCategorySchema = Schema.Literals(LOG_CATEGORIES);
-const LogCategoryLevelSchema = Schema.Literals(LOG_CATEGORY_LEVELS);
-
-const DebugCategorySchema = Schema.Struct({
-  category: LogCategorySchema,
-  level: LogCategoryLevelSchema
-}).annotate({ identifier: 'DebugCategory' });
+const DebugCategorySchema = DebugCategoryCodecSchema.annotate({ identifier: 'DebugCategory' });
 
 const ApexExecuteOptionsSchema = Schema.Struct({
   apexCode: Schema.String,
