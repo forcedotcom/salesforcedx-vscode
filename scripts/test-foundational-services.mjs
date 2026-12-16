@@ -458,6 +458,36 @@ try {
           file.includes('salesforcedx-vscode-services/out/src/orgCatalog/orgCatalogRemoteRetrieve.js')
         )
       );
+      const bundledModules = Object.values(catalogBundle.metafile.outputs).flatMap(output =>
+        Object.keys(output.inputs)
+      );
+      const nodeObservability =
+        /salesforcedx-vscode-services\/out\/src\/observability\/(?:spans|spanAttributes|otlpFile(?:Span|Log)Exporter)Node\.js$/;
+      if (platform === 'browser') {
+        // Inputs include modules esbuild resolved before tree-shaking, even if the output drops them.
+        assert.deepEqual(
+          Object.keys(catalogBundle.metafile.inputs).filter(file => nodeObservability.test(file)),
+          [],
+          'browser must not resolve Node observability modules'
+        );
+        // Follow bundled dependencies, including helpers outside observability. The Set visits each once.
+        const bundled = new Set(bundledModules);
+        const observabilityDependencies = new Set(
+          bundledModules.filter(file => file.includes('salesforcedx-vscode-services/out/src/observability/'))
+        );
+        const forbiddenImports = [];
+        for (const file of observabilityDependencies) {
+          for (const { original, path: resolvedPath, external } of catalogBundle.metafile.inputs[file].imports) {
+            // Use the original specifier so browser aliases cannot hide Node builtins.
+            const specifier = original ?? resolvedPath;
+            if (/^(?:node:)?(?:fs|os)(?:\/|$)/.test(specifier)) {
+              forbiddenImports.push(`${file} imports ${specifier}`);
+            }
+            if (!external && bundled.has(resolvedPath)) observabilityDependencies.add(resolvedPath);
+          }
+        }
+        assert.deepEqual(forbiddenImports, [], 'browser observability must not import node:fs or node:os');
+      }
       const catalog = await runCatalog(catalogOutfile, platform);
       assert.deepEqual(catalog.callerDecoding, {
         firstPageNames: ['First', 'Second'],
@@ -521,6 +551,11 @@ try {
         nativeProcessInputs.length > 0,
         platform === 'node',
         'browser bundle must exclude native process code'
+      );
+      assert.equal(
+        bundledModules.some(file => nodeObservability.test(file)),
+        platform === 'node',
+        'browser bundle must exclude the Node observability transports and OS attributes'
       );
       assert.deepEqual(catalog.callerProgress, {
         prefix: 'independent-progress',

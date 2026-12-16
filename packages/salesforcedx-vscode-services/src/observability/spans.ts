@@ -4,13 +4,12 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { makeSdkLayer } from '#services-observability-sdk';
 import type { SdkLayerConfig, V2SdkLayerFor } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as vscode from 'vscode';
 import { getSdkLayerConfigFromContext, getSdkLayerConfigFromPackageJSON, isExtensionContext } from './sdkLayerConfig';
-import { NodeSdkLayerFor } from './spansNode';
-import { WebSdkLayerFor } from './spansWeb';
 
 /**
  * Factory for per-extension SDK layers.
@@ -18,9 +17,7 @@ import { WebSdkLayerFor } from './spansWeb';
  */
 export const SdkLayerFor: V2SdkLayerFor = (input: SdkLayerConfig | vscode.ExtensionContext) => {
   const config = isExtensionContext(input) ? getSdkLayerConfigFromContext(input) : input;
-  // Esbuild removes the other platform's SDK and its dependencies.
-  // @effect-diagnostics-next-line processEnv:off
-  return process.env.ESBUILD_PLATFORM === 'web' ? WebSdkLayerFor(config) : NodeSdkLayerFor(config);
+  return makeSdkLayer(config);
 };
 
 const servicesSdkLayer = Layer.unwrap(
