@@ -662,8 +662,8 @@ importers:
         specifier: ^9.4.1
         version: 9.6.0
       '@salesforce/effect-schemas':
-        specifier: ^0.2.0
-        version: 0.2.1(effect@4.2.1)
+        specifier: ^0.3.0
+        version: 0.3.0(effect@4.2.1)
       '@salesforce/kit':
         specifier: ^4.0.0
         version: 4.0.10
@@ -1702,8 +1702,8 @@ importers:
         specifier: workspace:*
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
-        specifier: ^0.2.0
-        version: 0.2.1(effect@4.2.1)
+        specifier: ^0.3.0
+        version: 0.3.0(effect@4.2.1)
       '@salesforce/soql-builder-ui':
         specifier: workspace:*
         version: link:../soql-builder-ui
@@ -4770,8 +4770,8 @@ packages:
   '@salesforce/dev-config@4.3.3':
     resolution: {integrity: sha512-dr2IuZNP759p9iSW72lFmOki9/sqHfMHgEzCt+okVuBsRG5/fPuBNhGVse6abCqCvaqBxzD73IwFyZ979MNd7w==}
 
-  '@salesforce/effect-schemas@0.2.1':
-    resolution: {integrity: sha512-wvw6cxhtnXzE2n8shL2Rn2JcLAJ9VJ9wI2hnUf/6yOUoy0jQdMgfuw5seCKqmkDlYosSnK0d57eMUkieKOuaHw==}
+  '@salesforce/effect-schemas@0.3.0':
+    resolution: {integrity: sha512-AwBMWOYVLOb33c3ZRcgmQBae4gFGQo5fFmr5ULHMSf1JbnirxceCKu0tkarq49wYomvExYn+eVFnhl6UAo7hJA==}
     peerDependencies:
       effect: ^4.2.1
 
@@ -15095,7 +15095,7 @@ snapshots:
 
   '@salesforce/dev-config@4.3.3': {}
 
-  '@salesforce/effect-schemas@0.2.1(effect@4.2.1)':
+  '@salesforce/effect-schemas@0.3.0(effect@4.2.1)':
     dependencies:
       effect: 4.2.1
 
