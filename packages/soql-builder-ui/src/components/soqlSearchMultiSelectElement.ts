@@ -154,7 +154,7 @@ export class SoqlSearchMultiSelectElement extends LitElement {
           ?disabled=${this.disabled}
           role="combobox"
           .value=${this.filter}
-          @focus=${this.open}
+          @focus=${this.openOptions}
           @input=${this.filterOptions}
           @keydown=${this.handleKeydown}
         /><span class="chevron" aria-hidden="true">⌄</span>
@@ -186,7 +186,15 @@ export class SoqlSearchMultiSelectElement extends LitElement {
           </ul>`
         : nothing}`;
   }
-  private readonly open = (): void => {
+  /** Opens the searchable option list and gives its input keyboard focus. */
+  public async open(): Promise<void> {
+    if (this.disabled) return;
+    this.openOptions();
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLInputElement>('input')?.focus();
+  }
+
+  private readonly openOptions = (): void => {
     this.filter = '';
     this.isOpen = true;
     this.activeIndex = -1;
@@ -214,6 +222,7 @@ export class SoqlSearchMultiSelectElement extends LitElement {
     if (event.key === 'Escape') {
       this.isOpen = false;
       this.filter = '';
+      this.dispatchEvent(new Event('soql-search-multi-select-dismissed'));
     }
   };
   private readonly toggle = (option: SoqlSearchSelectOption | undefined): void => {
