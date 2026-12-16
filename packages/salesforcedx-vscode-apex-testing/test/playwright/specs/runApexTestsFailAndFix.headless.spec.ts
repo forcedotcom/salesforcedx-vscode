@@ -121,12 +121,6 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
     );
   });
 
-  await test.step('clear Apex Testing output before failing run', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Apex Testing');
-    await clearOutputChannel(page);
-  });
-
   await recordTestSteps(page, testInfo, 'fail-fix-rerun', async () => {
     await test.step('run AccountServiceTest via Command Palette (expected to fail)', async () => {
       await runAccountServiceTestViaPalette(page, testClassName);
@@ -176,12 +170,6 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
         await selectOutputChannel(page, 'Salesforce Metadata');
         await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: TEST_RUN_TIMEOUT });
       }
-    });
-
-    await test.step('clear Apex Testing output before passing run', async () => {
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
-      await clearOutputChannel(page);
     });
 
     await test.step('rerun AccountServiceTest (expected to pass)', async () => {
