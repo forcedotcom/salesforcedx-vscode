@@ -19,7 +19,7 @@ import { WebSdkLayerFor } from './spansWeb';
 export const SdkLayerFor: V2SdkLayerFor = (input: SdkLayerConfig | vscode.ExtensionContext) => {
   const config = isExtensionContext(input) ? getSdkLayerConfigFromContext(input) : input;
   // Esbuild removes the other platform's SDK and its dependencies.
-  // @effect-diagnostics-next-line effect/processEnv:off
+  // @effect-diagnostics-next-line processEnv:off
   return process.env.ESBUILD_PLATFORM === 'web' ? WebSdkLayerFor(config) : NodeSdkLayerFor(config);
 };
 
@@ -37,4 +37,4 @@ const servicesSdkLayer = Layer.unwrap(
 );
 
 /** Stable layer identity shares one services SDK across bootstrap/domain scopes using the same memo map. */
-export const ServicesSdkLayer = () => servicesSdkLayer;
+export const ServicesSdkLayer = (): ReturnType<V2SdkLayerFor> => servicesSdkLayer;

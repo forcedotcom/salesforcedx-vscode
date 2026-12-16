@@ -15,11 +15,11 @@ import {
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
 } from '@salesforce/playwright-vscode-ext';
-import { randomUUID } from 'node:crypto';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
+import * as Random from 'effect/Random';
 
-export const WORKSPACE_TELEMETRY_TAG = `workspace-handler-${randomUUID()}`;
+export const WORKSPACE_TELEMETRY_TAG = `workspace-handler-${Effect.runSync(Random.nextInt).toString(16)}`;
 
 const baseTest = createDesktopTest({
   fixturesDir: __dirname,

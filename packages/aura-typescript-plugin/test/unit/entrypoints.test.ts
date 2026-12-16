@@ -33,9 +33,8 @@ describe('physical package entrypoints', () => {
       const exported: unknown = yield* Effect.tryPromise(
         () => import(new URL('../../dist/index.mjs', import.meta.url).href)
       );
-      const session = makeSession({
-        factory: Schema.decodeUnknownSync(Schema.Struct({ default: Factory }))(exported).default
-      });
+      const factory = (yield* Schema.decodeUnknownEffect(Schema.Struct({ default: Factory }))(exported)).default;
+      const session = makeSession({ factory });
       expect(completion(session, controllerFile, controllerText, 'alias.')?.entries).toContainEqual(
         expect.objectContaining({ name: 'getGlobalId', kind: 'method' })
       );

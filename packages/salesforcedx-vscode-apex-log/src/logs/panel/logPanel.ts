@@ -9,6 +9,7 @@ import { ExtensionProviderService, getExtensionScope } from '@salesforce/effect-
 import type { ApexLogListItem, DefaultOrgInfo } from '@salesforce/vscode-services/v2';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isTagged } from 'effect/Predicate';
@@ -210,7 +211,11 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
                 )
               );
               const files = Stream.fromQueue(savedRefresh).pipe(Stream.debounce('150 millis'), Stream.as(refreshSaved));
-              return Stream.merge(Stream.merge(manual, files), regularPoll).pipe(Stream.mapEffect(effect => effect));
+              return manual.pipe(
+                Stream.merge(files),
+                Stream.merge(regularPoll),
+                Stream.mapEffect(effect => effect)
+              );
             })
           );
         })
@@ -275,24 +280,27 @@ export const runPanel = Effect.fn('ApexLog.runPanel')(function* (
     view.webview.html = logPanelHtml(view.webview, media, vscode.Uri.joinPath(bundle, 'panel.js'));
   });
 
-  yield* Effect.raceFirst(
-    Deferred.await(disposed),
-    Effect.all(
-      [
-        queries,
-        onInput,
-        onOpen,
-        tracing.run,
-        SubscriptionRef.changes(snapshot).pipe(Stream.runForEach(publish)),
-        Stream.fromQueue(visibility).pipe(
-          Stream.runForEach(visible =>
-            SubscriptionRef.update(controls, current => ({ ...current, visible })).pipe(
-              Effect.andThen(visible ? Queue.offer(fullRefresh, undefined) : Effect.void)
+  yield* pipe(
+    disposed,
+    Deferred.await,
+    Effect.raceFirst(
+      Effect.all(
+        [
+          queries,
+          onInput,
+          onOpen,
+          tracing.run,
+          SubscriptionRef.changes(snapshot).pipe(Stream.runForEach(publish)),
+          Stream.fromQueue(visibility).pipe(
+            Stream.runForEach(visible =>
+              SubscriptionRef.update(controls, current => ({ ...current, visible })).pipe(
+                Effect.andThen(visible ? Queue.offer(fullRefresh, undefined) : Effect.void)
+              )
             )
           )
-        )
-      ],
-      { concurrency: 'unbounded' }
+        ],
+        { concurrency: 'unbounded' }
+      )
     )
   );
 }, Effect.scoped);

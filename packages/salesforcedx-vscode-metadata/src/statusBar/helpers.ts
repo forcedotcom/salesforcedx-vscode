@@ -53,7 +53,7 @@ export const calculateBackground = (counts: SourceTrackingCounts): vscode.ThemeC
     return new vscode.ThemeColor('statusBarItem.errorBackground');
   }
   // Esbuild supplies the target platform, not runtime environment configuration.
-  // @effect-diagnostics-next-line effect/processEnv:off
+  // @effect-diagnostics-next-line processEnv:off
   if (counts.local > 0 && process.env.ESBUILD_PLATFORM === 'web') {
     return new vscode.ThemeColor('statusBarItem.warningBackground');
   }

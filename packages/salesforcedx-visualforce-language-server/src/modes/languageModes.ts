@@ -83,6 +83,8 @@ export const getLanguageModes = Effect.fnUntraced(function* (supportedLanguages:
   // Build-time gate: `process.env.ESBUILD_PLATFORM !== 'web'` is replaced by esbuild's `define`, so the web
   // bundle collapses this branch to dead code and tree-shakes javascriptMode + its static `typescript` import
   // (typescript uses node fs and breaks in the browser). Node build keeps JS mode (literal true).
+  // Keep the literal esbuild replaces to remove the Node mode from web bundles.
+  // @effect-diagnostics-next-line processEnv:off
   if (supportedLanguages['javascript'] && process.env.ESBUILD_PLATFORM !== 'web') {
     const { getJavascriptMode } = yield* Effect.promise(() => import('./javascriptMode.js'));
     modes['javascript'] = yield* getJavascriptMode(documentRegions);

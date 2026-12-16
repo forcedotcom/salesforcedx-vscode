@@ -6,6 +6,7 @@
  */
 
 import * as Schema from 'effect/Schema';
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -15,7 +16,7 @@ import { parse } from 'yaml';
 
 const require = createRequire(import.meta.url);
 
-it('reruns failed Playwright tests instead of restoring a cached single-worker success', () => {
+it('reruns failed Playwright tests without a cache hit or duplicate GitHub annotations', () => {
   const action = Schema.decodeUnknownSync(
     Schema.Struct({
       runs: Schema.Struct({
@@ -30,16 +31,22 @@ it('reruns failed Playwright tests instead of restoring a cached single-worker s
       })
     })
   )(parse(readFileSync('.github/actions/playwright-e2e/action.yml', 'utf8')));
+  const initialRun = action.runs.steps.find(step => step.name === 'Run E2E tests');
   const retry = action.runs.steps.find(step => step.name === 'Retry failed tests (sequential)');
-  expect(retry?.['continue-on-error']).toBeUndefined();
-  expect(retry?.run).toContain('--last-failed');
-  expect(retry?.env).toMatchObject({ PLAYWRIGHT_WORKERS: '1', WIREIT_CACHE: 'none' });
+  assert(initialRun?.env, 'Run E2E tests must define its environment');
+  assert(retry?.env, 'Retry failed tests (sequential) must define its environment');
+  expect(retry['continue-on-error']).toBeUndefined();
+  expect(retry.run).toContain('--last-failed');
+  expect(retry.env).toMatchObject({ PLAYWRIGHT_WORKERS: '1', WIREIT_CACHE: 'none' });
 
   const directory = mkdtempSync(join(tmpdir(), 'playwright-wireit-retry-'));
   // Package-manager metadata takes precedence over cwd in Wireit. Inheriting the
   // outer test:scripts metadata would recursively run this repository's tests.
+  // Take reporter settings from each action step and failure injection from the fixture.
   const fixtureEnv = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !/^(npm_|NODE_RUN_|WIREIT_)/i.test(key))
+    Object.entries(process.env).filter(
+      ([key]) => !/^(npm_|NODE_RUN_|WIREIT_|(?:CI|E2E_NO_GITHUB_REPORTER|FAIL_TEST)$)/i.test(key)
+    )
   );
   const run = (env: NodeJS.ProcessEnv, ...args: string[]) =>
     spawnSync(process.execPath, ['--run', 'test', '--', ...args], {
@@ -47,6 +54,8 @@ it('reruns failed Playwright tests instead of restoring a cached single-worker s
       env: {
         ...fixtureEnv,
         PATH: `${join(process.cwd(), 'node_modules', '.bin')}${delimiter}${fixtureEnv.PATH}`,
+        GITHUB_ACTIONS: 'true',
+        GITHUB_WORKSPACE: directory,
         WIREIT_CACHE: 'local',
         ...env
       },
@@ -68,6 +77,12 @@ it('reruns failed Playwright tests instead of restoring a cached single-worker s
       })
     );
     writeFileSync(
+      join(directory, 'playwright.config.cjs'),
+      `const { createReporter } = require(${JSON.stringify(join(process.cwd(), 'packages/playwright-vscode-ext/out/config/createReporter.js'))});
+module.exports = { reporter: createReporter('test-results/junit.xml') };
+`
+    );
+    writeFileSync(
       join(directory, 'retry.spec.cjs'),
       `const { test, expect } = require(${JSON.stringify(require.resolve('@playwright/test'))});
 const { appendFileSync } = require('node:fs');
@@ -78,17 +93,23 @@ test('fails later', () => {
 });
 `
     );
-    const initial = run({ PLAYWRIGHT_WORKERS: '1' }, '--', '--last-failed');
+    const singleWorkerEnv = { ...initialRun.env, PLAYWRIGHT_WORKERS: '1' };
+    const initial = run(singleWorkerEnv, '--', '--last-failed');
     expect(initial.status, `${initial.error}\n${initial.stdout}\n${initial.stderr}`).toBe(0);
-    expect(run({ PLAYWRIGHT_WORKERS: '2', FAIL_TEST: '1' }).status).toBe(1);
+    const initialFailureEnv = { ...initialRun.env, PLAYWRIGHT_WORKERS: '2', FAIL_TEST: '1' };
+    const firstFailure = run(initialFailureEnv);
+    expect(firstFailure.status).toBe(1);
+    expect(firstFailure.stdout).toMatch(/^::error file=.*retry\.spec\.cjs/m);
     // Reproduce the false green: Wireit restores the earlier single-worker success.
-    expect(run({ PLAYWRIGHT_WORKERS: '1', FAIL_TEST: '1' }, '--', '--last-failed').status).toBe(0);
+    expect(run({ ...singleWorkerEnv, FAIL_TEST: '1' }, '--', '--last-failed').status).toBe(0);
     expect(readFileSync(join(directory, 'attempts.txt'), 'utf8')).toBe('run\nrun\n');
     // Fail again to invalidate freshness, then apply the real action's retry environment.
-    expect(run({ PLAYWRIGHT_WORKERS: '2', FAIL_TEST: '1' }).status).toBe(1);
-    const result = run({ ...retry?.env, FAIL_TEST: '1' }, '--', '--last-failed');
+    expect(run(initialFailureEnv).status).toBe(1);
+    const result = run({ ...retry.env, FAIL_TEST: '1' }, '--', '--last-failed');
     expect(result.status).toBe(1);
     expect(result.stdout.replaceAll(/\u001B\[[0-?]*[ -/]*[@-~]/g, '')).toContain('Running 1 test');
+    expect(result.stdout).not.toContain('::error');
+    expect(readFileSync(join(directory, 'test-results/junit.xml'), 'utf8')).toContain('tests="1"');
     expect(readFileSync(join(directory, 'attempts.txt'), 'utf8')).toBe('run\nrun\nrun\nrun\n');
   } finally {
     rmSync(directory, { recursive: true, force: true });
