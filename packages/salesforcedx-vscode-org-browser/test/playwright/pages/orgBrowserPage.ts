@@ -181,27 +181,30 @@ export class OrgBrowserPage {
     // CustomObjectTranslation. See exactTreeItemName.
     const metadataType = tree.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) }).first();
 
-    const isInTreeViewport = async (): Promise<boolean> => {
-      const boxOrUndefined = async (locator: Locator) =>
-        locator.boundingBox({ timeout: 250 }).catch((error: unknown) => {
-          // The virtualized tree may not have mounted the row (or the tree itself) yet:
-          // openOrgBrowser can return while the view still shows its loading placeholder.
-          if (!(error instanceof errors.TimeoutError)) throw error;
-          return undefined;
-        });
+    const boxOrUndefined = async (locator: Locator) =>
+      locator.boundingBox({ timeout: 250 }).catch((error: unknown) => {
+        // The virtualized tree may not have mounted the row (or the tree itself) yet:
+        // openOrgBrowser can return while the view still shows its loading placeholder.
+        if (!(error instanceof errors.TimeoutError)) throw error;
+        return undefined;
+      });
+    const getBoxes = async () => {
       const [rowBox, viewportBox] = await Promise.all([boxOrUndefined(metadataType), boxOrUndefined(treeViewport)]);
       // A mounted row can fit inside the sidebar while still being clipped by the tree viewport.
-      return Boolean(
-        rowBox &&
-        viewportBox &&
-        rowBox.x >= viewportBox.x &&
-        rowBox.y >= viewportBox.y &&
-        rowBox.x + rowBox.width <= viewportBox.x + viewportBox.width &&
-        rowBox.y + rowBox.height <= viewportBox.y + viewportBox.height
-      );
+      return {
+        rowBox,
+        fullyInside: Boolean(
+          rowBox &&
+          viewportBox &&
+          rowBox.x >= viewportBox.x &&
+          rowBox.y >= viewportBox.y &&
+          rowBox.x + rowBox.width <= viewportBox.x + viewportBox.width &&
+          rowBox.y + rowBox.height <= viewportBox.y + viewportBox.height
+        )
+      };
     };
 
-    if (await isInTreeViewport()) {
+    if ((await getBoxes()).fullyInside) {
       return metadataType;
     }
 
@@ -218,7 +221,16 @@ export class OrgBrowserPage {
     await expect
       .poll(
         async () => {
-          if (await isInTreeViewport()) return true;
+          const { rowBox, fullyInside } = await getBoxes();
+          if (fullyInside) return true;
+          if (rowBox) {
+            // Row is mounted but clipped at a viewport edge. PageDown scrolls by exactly one
+            // viewport height, so a clipped row can jump from the bottom edge to above the
+            // top edge without ever being fully inside at a sample point (seen in Code
+            // Builder). Scroll the row fully in instead; the next check confirms it.
+            await metadataType.scrollIntoViewIfNeeded({ timeout: 1000 }).catch(() => {});
+            return (await getBoxes()).fullyInside;
+          }
           await tree.press('PageDown');
           return false;
         },
