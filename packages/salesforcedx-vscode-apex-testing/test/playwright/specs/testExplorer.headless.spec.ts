@@ -25,8 +25,7 @@ import {
   setupNonTrackingOrgAndAuth,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
-  verifyCommandExists,
-  waitForRunApexTestsProgressNotificationGone
+  verifyCommandExists
 } from '@salesforce/playwright-vscode-ext';
 
 import packageNls from '../../../package.nls.json';
@@ -35,13 +34,13 @@ import { TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT } from '../constants';
 import {
   CMD_RUN_ALL_TESTS,
   CMD_TOGGLE_MAXIMIZED_PANEL,
-  TEST_RESULTS_TAB,
+  openCompletedTestResults,
   TEST_RESULT_MESSAGES_TREE,
   clickTreeItemAction,
   findTestExplorerItem,
   openTestExplorerAndDiscover
 } from '../helpers/testExplorerHelpers';
-import { waitForApexRunOutputLine } from '../helpers/waitForApexRunOutputLine';
+import { openCompletedApexRunOutput, waitForApexRunOutputLine } from '../helpers/waitForApexRunOutputLine';
 
 // Shared persistent workbench: reset editor + notification state before each test.
 test.beforeEach(async ({ page }) => {
@@ -101,9 +100,7 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page },
     });
 
     await test.step('verify test execution output in Test Results', async () => {
-      const testResultsTab = page.locator(TEST_RESULTS_TAB);
-      await testResultsTab.waitFor({ state: 'visible', timeout: 30_000 });
-      await testResultsTab.click();
+      await openCompletedTestResults(page);
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
       await expect(methodResult).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
       await expect(methodResult).toContainText(testClassName);
@@ -136,7 +133,7 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page },
 
       await clickTreeItemAction(classRow, 'Run Test');
 
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+      await openCompletedTestResults(page);
 
       // Test Results panel re-renders Pass Rate after the new run completes.
       await expect(page.getByText(/Pass Rate/i)).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
@@ -168,9 +165,7 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page },
 
       await clickTreeItemAction(methodRow, 'Run Test');
 
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
+      await openCompletedApexRunOutput(page);
       await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
       await expect(findTestExplorerItem(page, 'shouldDiscoverThisTest')).toHaveAttribute('aria-label', /Passed/i, {
         timeout: TEST_RUN_TIMEOUT
@@ -184,9 +179,7 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page },
       // when-clause is gated on it. Confirm it surfaces, then replay it and assert the same method ran.
       await verifyCommandExists(page, packageNls.apex_test_last_method_run_text);
       await executeCommandWithCommandPalette(page, packageNls.apex_test_last_method_run_text);
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
+      await openCompletedApexRunOutput(page);
       // Re-Run Last Method emits the one-test summary without the section-heading line.
       await waitForApexRunOutputLine(page, 'Tests Ran            1');
       await waitForApexRunOutputLine(page, `${testClassName}.shouldDiscoverThisTest`);

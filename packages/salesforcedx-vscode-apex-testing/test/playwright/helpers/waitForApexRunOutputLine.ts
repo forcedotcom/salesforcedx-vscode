@@ -5,9 +5,20 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { waitForOutputChannelText } from '@salesforce/playwright-vscode-ext';
+import {
+  ensureOutputPanelOpen,
+  selectOutputChannel,
+  waitForOutputChannelText
+} from '@salesforce/playwright-vscode-ext';
 import type { Page } from '@playwright/test';
 import { APEX_RUN_CHANNEL_FAILURES } from '../constants';
+import { waitForApexTestRuns } from './testExplorerHelpers';
+
+export const openCompletedApexRunOutput = async (page: Page): Promise<void> => {
+  await waitForApexTestRuns(page);
+  await ensureOutputPanelOpen(page);
+  await selectOutputChannel(page, 'Apex Testing');
+};
 
 /** Check every post-run Apex Testing line for socket-close failures, not just the summary. */
 export const waitForApexRunOutputLine = (page: Page, expectedText: string): Promise<void> =>

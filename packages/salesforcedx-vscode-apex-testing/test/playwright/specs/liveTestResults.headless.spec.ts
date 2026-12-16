@@ -22,7 +22,7 @@ import {
 import { sharedTest as test } from '../fixtures';
 import { TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT } from '../constants';
 import {
-  TEST_RESULTS_TAB,
+  openCompletedTestResults,
   TEST_RESULTS_PANEL,
   TEST_RESULT_MESSAGES_TREE,
   TEST_RESULT_MESSAGE_CONTENT,
@@ -86,7 +86,7 @@ test('Test Explorer streams completed methods before final failure diagnostics',
     });
 
     await test.step('verify the authoritative failure, clickable source location, and run completion', async () => {
-      await page.locator(TEST_RESULTS_TAB).click();
+      await openCompletedTestResults(page);
       const panel = page.locator(TEST_RESULTS_PANEL);
       const results = panel.locator(TEST_RESULT_MESSAGES_TREE);
       const message = results.getByRole('treeitem', { name: /Assertion Failed: authoritative live failure/ });
