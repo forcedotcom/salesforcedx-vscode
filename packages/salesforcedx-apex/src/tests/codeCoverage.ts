@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { CodeCoverageResult, PerClassCoverage } from './apiTypes';
 import type { ApexOperationError, ApexResponseDecodeError } from '../effect/schema/errors';
+import type { CodeCoverageResult, PerClassCoverage } from './apiTypes';
 import type { Connection } from '@salesforce/core';
 import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';

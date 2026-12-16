@@ -7,6 +7,7 @@
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 import * as Effect from 'effect/Effect';
+import { isContainer, test as containerTest } from '../fixtures';
 import { noOrgDesktopTest } from '../fixtures/desktopFixtures';
 import { runTest } from '../../runTest';
 
@@ -42,3 +43,6 @@ export const qaDesktopTest = noOrgDesktopTest.extend<{ workspaceDir: string }>({
       })
     )
 });
+
+/** The container fixture workspace already has the QA bundles for the Aura LS startup scan. */
+export const qaTest = isContainer ? containerTest : qaDesktopTest;

@@ -15,7 +15,7 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.21.6",
+  "version": "68.23.0",
   "publisher": "salesforce",
   "license": "BSD-3-Clause",
   "engines": {
@@ -182,7 +182,8 @@
       ],
       "files": [
         "test/playwright/**",
-        "package*.json"
+        "package*.json",
+        "../salesforcedx-vscode-core/test/playwright/fixtures/container-workspace/force-app/main/default/aura/**"
       ],
       "output": []
     },

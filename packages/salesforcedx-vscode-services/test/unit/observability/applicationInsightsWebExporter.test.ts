@@ -91,7 +91,7 @@ describe('ApplicationInsightsWebExporter', () => {
     );
   });
 
-  it('posts local web events with an absolute native fetch URL', async () => {
+  it('posts local web events as JSON via HttpClient', async () => {
     vi.stubEnv('ESBUILD_WEB_LOCAL', '1');
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
     const makeReporter = vi.fn();
@@ -105,10 +105,13 @@ describe('ApplicationInsightsWebExporter', () => {
     );
 
     expect(fetch).toHaveBeenCalledWith(
-      'http://localhost:3003/v2.1/track',
-      expect.objectContaining({ method: 'POST', headers: { 'Content-Type': 'application/json' } })
+      new URL('http://localhost:3003/v2.1/track'),
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'content-type': 'application/json' })
+      })
     );
-    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({
+    expect(JSON.parse(await new Response(fetch.mock.calls[0]?.[1]?.body).text())).toMatchObject({
       name: 'web-span',
       eventType: 'event'
     });
