@@ -135,7 +135,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     function* (result: TestResult) {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
       const preference = yield* api.v2.services.SettingsService.use(settings =>
-        settings.getValueOrElse<string>(APEX_TESTING_SECTION, 'openTestResults', 'default')
+        settings.getValueOrElse<string>(APEX_TESTING_SECTION, 'openApexTestRuns', 'default')
       );
       const failed = result.summary.failing > 0;
       const shouldOpen = Match.value(preference).pipe(

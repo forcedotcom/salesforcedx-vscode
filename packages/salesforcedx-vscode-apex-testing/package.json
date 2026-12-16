@@ -789,7 +789,7 @@
           "default": false,
           "description": "%apex_test_run_concise%"
         },
-        "salesforcedx-vscode-apex-testing.openTestResults": {
+        "salesforcedx-vscode-apex-testing.openApexTestRuns": {
           "type": "string",
           "enum": [
             "default",

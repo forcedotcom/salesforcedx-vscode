@@ -319,7 +319,7 @@ describe('ApexTestExecutionService', () => {
     ['onFailure', 'neverOpen', 1, true],
     ['never', 'openOnTestStart', 1, false]
   ])('honors Apex %s with VS Code %s and %i failures', async (apex, autoOpen, failing, shouldReveal) => {
-    settingsValues.openTestResults = apex;
+    settingsValues.openApexTestRuns = apex;
     const configuration = vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
       ...vscode.workspace.getConfiguration(),
       get: vi.fn().mockReturnValue(autoOpen)
@@ -343,7 +343,7 @@ describe('ApexTestExecutionService', () => {
         });
       }
     } finally {
-      delete settingsValues.openTestResults;
+      delete settingsValues.openApexTestRuns;
       configuration.mockRestore();
     }
   });
@@ -444,7 +444,7 @@ describe('ApexTestExecutionService', () => {
     it.each(['always', 'never'])(
       'honors Apex %s in Web Console with the built-in results panel disabled',
       async apex => {
-        settingsValues.openTestResults = apex;
+        settingsValues.openApexTestRuns = apex;
         const originalAppName = vscode.env.appName;
         const configuration = vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
           ...vscode.workspace.getConfiguration(),
@@ -464,7 +464,7 @@ describe('ApexTestExecutionService', () => {
             })
           );
         } finally {
-          delete settingsValues.openTestResults;
+          delete settingsValues.openApexTestRuns;
           Object.assign(vscode.env, { appName: originalAppName });
           configuration.mockRestore();
         }
