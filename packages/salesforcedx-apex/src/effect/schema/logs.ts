@@ -5,9 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexLogId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import { ApexLogBodyFetchError, ApexLogQueryError } from './errors.js';
-import { ApexLogId, UserId } from './salesforceId.js';
 import { ApexLogListItem, ApexLogRecordSchema } from './wire/logs.js';
 
 const Timestamp = Schema.String.check(

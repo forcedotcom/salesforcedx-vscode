@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
-import { ApexClassId } from './salesforceId.js';
 
 export const UnqualifiedNameSchema = Schema.TaggedStruct('UnqualifiedName', { name: Schema.String });
 export const QualifiedNameSchema = Schema.TaggedStruct('QualifiedName', {

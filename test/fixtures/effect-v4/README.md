@@ -3,7 +3,7 @@
 Run `pnpm test:effect-v4-compat` from repository root. Also runs in root `test` / pre-push / CI.
 
 - Provider and consumer each install their own locked **3.22.4** (`npm ci`), the patched V3 version used by the bridge. No shared/symlinked node_modules; checks physical resolution.
-- V4 host independently installs `effect`, `@effect/platform-node`, `@effect/opentelemetry` **4.2.1**; verifies each resolves the same major/version. First-party production packages use the same reviewed V4 version.
+- V4 host independently installs `effect`, `@effect/platform-node`, `@effect/opentelemetry` at the reviewed version from `config/effect-version-boundaries.json`; verifies each resolves that exact version.
 - Frozen V3 accessor/Context/Layer/ref/alias/config protocol plus Debug Log Analyzer's `ApexLogService` and `FsService.safeWriteFile` calls compile and run across installations. These contract fixtures do not claim real Salesforce auth; production adapters use the existing V4 service graph.
 - V4 positive `Context.Service`/Layer program typechecks and bundles for Node and browser. V3 bundles retain both independent installations and exclude V4. Bundles execute under Node; real browser/desktop E2E runs in GitHub CI.
 - V4 negative inputs must report `floatingEffect`, `anyUnknownInErrorContext` and `runEffectInsideEffect`; repository diagnostic wrapper must exit 1. Intentional negative files are not application source.
@@ -49,7 +49,7 @@ declaration imports the private compatibility or telemetry packages.
 Full internal V3 ABI probes use the existing private compatibility package. V4 keys
 remain canonical; neither public endpoint constructs a live graph.
 
-Two independent physical Effect 4.2.1 copies are installed in the packed fixture.
+Two independent physical Effect v4 copies are installed in the packed fixture.
 The foundation gate verifies that V4 can decode a schema created by the other copy.
 V2 queries accept context-free record schemas. The provider validates the canonical
 envelope and decodes each page, including with a foreign same-version V4 schema.

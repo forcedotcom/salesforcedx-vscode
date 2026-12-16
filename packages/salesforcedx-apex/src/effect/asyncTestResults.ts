@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { TestRunId } from './schema/salesforceId.js';
 import type { Connection } from '@salesforce/core';
+import type { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
@@ -118,7 +118,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
 /** Reads a live snapshot in the caller's fiber; startTime belongs to the submitted run. */
 export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(function* (
   connection: Connection,
-  testRunId: TestRunId,
+  testRunId: AsyncApexJobId,
   startTime: number,
   codeCoverage = false
 ) {

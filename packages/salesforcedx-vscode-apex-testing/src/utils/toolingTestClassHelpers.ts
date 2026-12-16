@@ -19,7 +19,7 @@ export const getCatalogFullClassName = (cls: ToolingTestClass): string =>
   Option.match(cls.namespacePrefix, { onNone: () => cls.name, onSome: ns => `${ns}__${cls.name}` });
 
 /**
- * Checks if a ToolingTestClass is a Flow test (Flow tests have namespacePrefix starting with 'FlowTesting')
+ * Checks if a ToolingTestClass is a Flow test (live responses return the namespace lowercased: 'flowtesting')
  */
 export const isFlowTest = (cls: ToolingTestClass): boolean =>
-  Option.exists(cls.namespacePrefix, ns => ns.startsWith('FlowTesting'));
+  Option.exists(cls.namespacePrefix, ns => ns.toLowerCase().startsWith('flowtesting'));

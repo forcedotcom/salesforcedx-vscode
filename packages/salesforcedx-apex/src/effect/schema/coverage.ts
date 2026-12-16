@@ -5,10 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexClassId, ApexTriggerId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
-import { ApexClassIdString, ApexTriggerIdString } from './salesforceId.js';
 
-export const ApexClassOrTriggerIdSchema = Schema.Union([ApexClassIdString, ApexTriggerIdString]);
+export const ApexClassOrTriggerIdSchema = Schema.Union([ApexClassId, ApexTriggerId]);
 
 const coverageLineCountMessage = 'Coverage line counts must be non-negative integers';
 const coverageLineNumberMessage = 'Coverage line numbers must be positive integers';

@@ -72,8 +72,6 @@ export const messages = {
     'Synchronous test runs can include test methods from only one Apex class. Omit the --synchronous flag or include tests from only one class',
   resultFormatErr: 'Specified result formats must be one of json, junit, tap, human, markdown, or text',
   resultFileFormatErr: 'Result files can be written in json, junit, tap, markdown, or text format',
-  invalidTestRunIdErr:
-    'The test run id %s isn\'t in the correct format for "id." The ID is a 15- or 18-character string in the format "707xxxxxxxxxxxx"',
   invalidsObjectErr:
     "You don't have permissions to access sObject of type %s. Ask your Salesforce admin to give you permissions to access Apex code and the Streaming API. \nError: %s",
   payloadErr: 'Specify a test class or test methods when running tests synchronously',

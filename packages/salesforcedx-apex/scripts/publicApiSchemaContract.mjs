@@ -67,8 +67,10 @@ export const publicApiSchemaHash = schema =>
     .digest('hex');
 
 // Effect V4 validation tightens Salesforce IDs and coverage counts from the develop contract.
-// Develop's streamed testing contract adds Holding/Preparing, optional method names for
+// Salesforce ID suffixes are uppercase-alphanumeric only, in both wire and public schemas.
+// Develop's streamed testing contract adds Preparing, optional method names for
 // class-level failures, and optional ApexTestRunResult references on queue items.
+// Holding is a queue-item status only; run statuses match the Tooling literals.
 // Progress statuses are Tooling statuses; computed Passed/Skipped outcomes belong only to results.
 // LogUser.attributes retains the develop contract's arbitrary values, not only strings.
 // TestLevel matches the five Tooling literals; TestCategory is now a root type.
@@ -77,6 +79,6 @@ export const publicApiSchemaHash = schema =>
 // DebugCategory categories gain Data_access from @salesforce/effect-schemas apex LogCategory (W-24126996).
 assert.equal(
   publicApiSchemaHash(JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'))),
-  '133cf681e2c11b6ead4d4f9735d0a86ed11188e9b463385ffb136841898e7ae6',
+  '1c275f905c50751acfa2cabe3b748c8b5abeb3b4d93e678aaf82bfe7c7d5ae55',
   'Apex public JSON validation changed from the checked-in contract'
 );
