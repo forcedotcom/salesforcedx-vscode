@@ -677,6 +677,31 @@ describe('ApexTestExecutionService', () => {
     });
   });
 
+  it('writes the complete command report in one call after opening Apex Test Runs', async () => {
+    settingsValues.openApexTestRuns = 'always';
+    mockCreateTestRun.mockReturnValue(fakeRun().run);
+    const report = '=== Test Results\nMyClass.testA Pass\n\n=== Test Summary\nOutcome Passed';
+    activeTestService.formatHumanReport.mockReturnValue(Effect.succeed(report));
+    try {
+      await runEff(
+        runApexTests({
+          payload: { testLevel: 'RunAllTestsInOrg' },
+          outputDir: URI.file('/tmp'),
+          codeCoverage: false,
+          concise: false,
+          telemetryTrigger: 'quickPick'
+        })
+      );
+      expect(vscode.commands.executeCommand).toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
+        preserveFocus: true
+      });
+      expect(appendToChannel).toHaveBeenCalledExactlyOnceWith(report);
+      expect(appendToChannel).toHaveBeenCalledAfter(vi.mocked(vscode.commands.executeCommand));
+    } finally {
+      delete settingsValues.openApexTestRuns;
+    }
+  });
+
   it('cancels a command-created TestRun, closes the submitted run scope, and ends without a completion notification', async () => {
     const { run, end } = fakeRun();
     const listeners = new Set<Parameters<vscode.CancellationToken['onCancellationRequested']>[0]>();
