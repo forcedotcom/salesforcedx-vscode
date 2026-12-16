@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { TestRunId } from './schema/salesforceId.js';
 import type { Connection } from '@salesforce/core';
+import type { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
@@ -22,7 +22,7 @@ export const isTestRunFinished = (status: string): boolean => HashSet.has(finish
 /** Shared status query for the Promise and Effect asynchronous test APIs. */
 export const getTestRunProgress = Effect.fn('Apex.getTestRunProgress')(function* (
   connection: Connection,
-  testRunId: TestRunId
+  testRunId: AsyncApexJobId
 ) {
   return yield* Effect.tryPromise({
     try: () =>

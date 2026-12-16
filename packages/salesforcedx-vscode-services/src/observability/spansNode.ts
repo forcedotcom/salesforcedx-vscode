@@ -88,7 +88,7 @@ export const sdkConfigurationFor = Effect.fn('nodeSdkConfigurationFor')((input: 
         : { exportTimeoutMillis: 15_000, maxQueueSize: 1000 })
     },
     makeFileSpanExporter: () => new OtlpFileSpanExporterNode(),
-    makeFileLogRecordProcessor: () => new SimpleLogRecordProcessor(new OtlpFileLogExporterNode()),
+    makeFileLogRecordProcessor: () => new SimpleLogRecordProcessor({ exporter: new OtlpFileLogExporterNode() }),
     bypassGovernance: Boolean(localIngestionEndpoint),
     localIngestionEndpoint
   })(input);

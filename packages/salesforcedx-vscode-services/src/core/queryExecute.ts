@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { QueryPageSchema } from '@salesforce/apex-node/effect';
+import { makeQueryPageRequest } from '@salesforce/apex-node/effect';
 import type { Connection } from '@salesforce/core';
 import { FieldError, SoqlError, type QueryOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
@@ -61,16 +61,13 @@ export const executeQuery = <
   recordSchema: S,
   runPage: <A, E, R>(page: Effect.Effect<A, E, R>) => Effect.Effect<A, E | GuardError, R | GuardServices> = page => page
 ) => {
-  const api = options.tooling ? connection.tooling : connection;
+  const requestPage = makeQueryPageRequest(connection, { ...options, scanAll: options.scanAll ?? false }, recordSchema);
   const fetchPage = (next?: string) =>
-    Effect.tryPromise(() =>
-      Promise.resolve(next ? api.queryMore(next) : api.query(options.soql, { scanAll: options.scanAll ?? false }))
-    ).pipe(
+    requestPage(next).pipe(
       Effect.catchTag('UnknownError', error => {
         const refined = refineSoqlError(options.soql, error.cause);
         return Effect.fail(Schema.is(SoqlError)(refined) || Schema.is(FieldError)(refined) ? refined : error);
       }),
-      Effect.flatMap(Schema.decodeUnknownEffect(QueryPageSchema(recordSchema))),
       runPage
     );
   return fetchPage().pipe(
@@ -78,16 +75,12 @@ export const executeQuery = <
       totalSize: first.totalSize,
       records: Stream.fromIterable(first.records).pipe(
         Stream.concat(
-          first.done || !first.nextRecordsUrl
+          first.done
             ? Stream.empty
             : Stream.paginate(first.nextRecordsUrl, next =>
                 fetchPage(next).pipe(
                   Effect.map(
-                    page =>
-                      [
-                        page.records,
-                        !page.done && page.nextRecordsUrl ? Option.some(page.nextRecordsUrl) : Option.none()
-                      ] as const
+                    page => [page.records, page.done ? Option.none() : Option.some(page.nextRecordsUrl)] as const
                   )
                 )
               )

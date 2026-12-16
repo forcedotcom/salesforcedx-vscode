@@ -22,10 +22,14 @@ import {
 const summary = { Status: 'Completed', StartTime: '2026-11-28T10:00:00.000Z' };
 
 describe('Tooling API asynchronous test wire contracts', () => {
-  it.each(['Holding', 'Queued', 'Preparing', 'Processing', 'Aborted', 'Completed', 'Failed'])(
+  it.each(['Queued', 'Preparing', 'Processing', 'Aborted', 'Completed', 'Failed'])(
     'accepts documented run status %s',
     status => expect(Schema.is(AsyncTestRunStatusSchema)(status)).toBe(true)
   );
+
+  it('rejects Holding, a queue-item status, as a run status', () => {
+    expect(Schema.is(AsyncTestRunStatusSchema)('Holding')).toBe(false);
+  });
 
   it.each(['Passed', 'Skipped'])('keeps computed outcome %s out of wire statuses', status => {
     expect(Schema.is(AsyncTestRunStatusSchema)(status)).toBe(false);

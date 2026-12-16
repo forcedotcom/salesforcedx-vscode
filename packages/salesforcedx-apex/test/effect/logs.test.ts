@@ -15,7 +15,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { FileOutputError } from '../../src/effect/fileOutput';
 import { apexLogId } from '../schemaHelpers';
-import { UserId } from '../../src/effect/schema/salesforceId';
+import { UserId } from '@salesforce/effect-schemas/ids';
 import { getLogBody, getLogRecords, getLogs, listLogs, streamLogs } from '../../src/effect/logs';
 import type { EffectApexLogGetOptions } from '../../src/effect/schema/logs';
 
@@ -23,7 +23,7 @@ const firstUserId = Schema.decodeUnknownSync(UserId)('0053t000007OxppAAC');
 const secondUserId = Schema.decodeUnknownSync(UserId)('0053t000007OxppAAD');
 const userIds = [firstUserId, secondUserId];
 const log = (id: string) => ({
-  Id: apexLogId(`07L${id.padStart(15, '0')}`),
+  Id: apexLogId(`07L${id.padStart(12, '0')}AAA`),
   LogLength: 10,
   StartTime: '2026-10-23T12:00:00.000Z',
   Status: 'Success'

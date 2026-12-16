@@ -9,17 +9,15 @@ import type { Connection } from '@salesforce/core';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { isNotUndefined } from 'effect/Predicate';
-import type { SchemaError } from 'effect/Schema';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
+import { makeQueryPageRequest } from './queryPageRequest.js';
 import {
   ApexOperationError,
   ApexQueryRequestError,
   ApexResponseDecodeError,
   ApexToolingMutationError
 } from './schema/errors.js';
-import { QueryPageSchema } from './schema/queryPage.js';
 import { RecordSaveResultSchema } from './schema/wire/records.js';
 
 /** Streams decoded records for either REST or Tooling queries, following each continuation URL. */
@@ -35,22 +33,14 @@ const queryRecordPages = <A>({
   soql: string;
   record: Schema.ConstraintDecoder<A, never>;
   tooling?: boolean;
-}): Stream.Stream<A, ApexQueryRequestError | SchemaError> => {
-  const queryConnection = tooling ? connection.tooling : connection;
-  const pageSchema = QueryPageSchema(record);
-  return Stream.paginate<string | undefined, A, ApexQueryRequestError | SchemaError, never>(undefined, nextRecordsUrl =>
-    Effect.tryPromise({
-      try: () =>
-        Promise.resolve(
-          isNotUndefined(nextRecordsUrl) ? queryConnection.queryMore(nextRecordsUrl) : queryConnection.query(soql)
-        ),
-      catch: cause => {
-        const message = getErrorMessage(cause);
-        return new ApexQueryRequestError({ operation, message, cause });
-      }
-    }).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(pageSchema)),
-      Effect.map(page => [page.records, page.done ? Option.none<string>() : Option.some(page.nextRecordsUrl)] as const)
+}) => {
+  const requestPage = makeQueryPageRequest(connection, { soql, tooling }, record);
+  return Stream.paginate(undefined, (nextRecordsUrl: string | undefined) =>
+    requestPage(nextRecordsUrl).pipe(
+      Effect.catchTag('UnknownError', ({ cause }) =>
+        Effect.fail(new ApexQueryRequestError({ operation, message: getErrorMessage(cause), cause }))
+      ),
+      Effect.map(page => [page.records, page.done ? Option.none() : Option.some(page.nextRecordsUrl)] as const)
     )
   );
 };

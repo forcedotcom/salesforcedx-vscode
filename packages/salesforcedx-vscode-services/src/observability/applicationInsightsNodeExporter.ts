@@ -21,7 +21,7 @@
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
 import { LoggerProvider, SimpleLogRecordProcessor } from '@opentelemetry/sdk-logs';
-import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace';
 import { Global } from '@salesforce/core/global';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
@@ -61,15 +61,15 @@ export class ApplicationInsightsNodeExporter implements SpanExporter {
   constructor(connectionString: string, localIngestionEndpoint?: string) {
     this.loggerProvider = new LoggerProvider({
       processors: [
-        new SimpleLogRecordProcessor(
-          new AzureMonitorLogExporterWrapper(
+        new SimpleLogRecordProcessor({
+          exporter: new AzureMonitorLogExporterWrapper(
             {
               connectionString,
               storageDirectory: join(Global.SF_DIR, 'vscode-extensions-telemetry')
             },
             localIngestionEndpoint
           )
-        )
+        })
       ]
     });
     this.otelLogger = this.loggerProvider.getLogger('salesforce-vscode-customevents', '1.0.0');

@@ -6,7 +6,7 @@
  */
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
-import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { OtlpFileSpanExporterWeb } from '../../../src/observability/otlpFileSpanExporterWeb';
 
 const span = {

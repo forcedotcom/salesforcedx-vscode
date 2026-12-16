@@ -144,6 +144,6 @@
     "@octokit/types": "^16.0.0"
   },
   "peerDependencies": {
-    "effect": "^4.1.4"
+    "effect": "^4.2.1"
   }
 }

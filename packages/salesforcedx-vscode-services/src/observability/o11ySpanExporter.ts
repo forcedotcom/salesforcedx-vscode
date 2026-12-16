@@ -6,7 +6,7 @@
  */
 import { SpanStatusCode } from '@opentelemetry/api';
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
-import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace';
 import { O11yService } from '@salesforce/o11y-reporter';
 import { ConnectionService } from '@salesforce/vscode-services/v2';
 import * as Cause from 'effect/Cause';

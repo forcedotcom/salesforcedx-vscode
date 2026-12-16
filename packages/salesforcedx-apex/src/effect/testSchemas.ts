@@ -5,29 +5,29 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { SyncTestResultId } from '@salesforce/effect-schemas/api/apexRest';
+import { ApexLogId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import { ApexClassIdString, ApexLogIdString } from './schema/salesforceId.js';
 
-const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Number).pipe(
-  Schema.decodeTo(Schema.Number, {
+const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Finite).pipe(
+  Schema.decodeTo(Schema.Finite, {
     decode: SchemaGetter.transform(value => (isNull(value) ? 0 : value)),
     encode: SchemaGetter.transform(value => value)
   }),
   Schema.withDecodingDefaultType(Effect.succeed(0))
 );
 
-const SyncTestMethodFields = {
-  id: ApexClassIdString,
+const SyncTestSuccessSchema = Schema.Struct({
+  id: SyncTestResultId,
   methodName: Schema.String,
   name: Schema.String,
   namespace: Schema.NullOr(Schema.String),
   seeAllData: Schema.Boolean,
   time: nullableNumberWithDefaultZero
-};
-const SyncTestSuccessSchema = Schema.Struct(SyncTestMethodFields);
+});
 const OptionalFailureTextSchema = Schema.NullOr(Schema.String).pipe(
   Schema.decodeTo(Schema.UndefinedOr(Schema.String), {
     decode: SchemaGetter.transform(value => (isNull(value) ? undefined : value)),
@@ -35,7 +35,7 @@ const OptionalFailureTextSchema = Schema.NullOr(Schema.String).pipe(
   })
 );
 const SyncTestFailureSchema = Schema.Struct({
-  ...SyncTestMethodFields,
+  ...SyncTestSuccessSchema.fields,
   message: Schema.optional(OptionalFailureTextSchema),
   stackTrace: Schema.optional(OptionalFailureTextSchema),
   type: Schema.String
@@ -43,10 +43,10 @@ const SyncTestFailureSchema = Schema.Struct({
 
 /** Known fields from the Tooling runTestsSynchronous response. */
 export const SyncTestResultSchema = Schema.Struct({
-  apexLogId: Schema.NullOr(ApexLogIdString),
+  apexLogId: Schema.NullOr(ApexLogId),
   failures: Schema.Array(SyncTestFailureSchema),
-  numFailures: Schema.Number,
-  numTestsRun: Schema.Number,
+  numFailures: Schema.Finite,
+  numTestsRun: Schema.Finite,
   successes: Schema.Array(SyncTestSuccessSchema),
   totalTime: nullableNumberWithDefaultZero
 }).annotate({ identifier: 'SyncTestResult' });
