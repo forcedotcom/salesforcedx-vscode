@@ -77,7 +77,7 @@ export class ApexTestResultsElement extends LitElement {
     if (!this.snapshot) return nothing;
     const { runs, selectedRun, hasReport, strings } = this.snapshot;
     return html`
-      <div class="results-toolbar" ?hidden=${runs.length === 0 && !selectedRun}>
+      <div class="results-toolbar" ?hidden=${runs.length === 0}>
         ${recentRuns(runs, selectedRun, strings, this.selectRun)}
         <div class="report-actions" ?hidden=${!hasReport}>
           <span class="report-copy-status" role="status" ?data-error=${this.reportCopied === false}

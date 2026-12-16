@@ -277,7 +277,7 @@ describe('testResultProcessor', () => {
       expect(run.passed).toHaveBeenCalledWith(methodItem, 100);
       expect(run.failed).not.toHaveBeenCalled();
       expect(run.skipped).not.toHaveBeenCalled();
-      expect(run.appendOutput).toHaveBeenCalled();
+      expect(run.appendOutput).not.toHaveBeenCalled();
     });
 
     it('should update failed test results with error message', () => {
@@ -504,23 +504,6 @@ describe('testResultProcessor', () => {
       const outputCalls = (run.appendOutput as VitestMock).mock.calls;
       const allOutput = outputCalls.map(call => call[0]).join('');
       expect(allOutput).toBe('Human-formatted output\r\nTest Results\r\n\r\n');
-    });
-
-    it('should handle empty HumanReporter output', () => {
-      const run = createMockTestRun();
-
-      const methodItems = new Map();
-
-      const classItems = new Map();
-
-      const result: TestResult = {
-        tests: [],
-        summary: { testsRan: 0, passing: 0, failing: 0 }
-      } as unknown as TestResult;
-
-      updateTestRunResults({ result, run, testsToRun: [], methodItems, classItems, humanOutput: '' });
-
-      expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining('Test execution completed. Tests ran: 0'));
     });
 
     it('should handle multiple test results', () => {

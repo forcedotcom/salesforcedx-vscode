@@ -18,8 +18,8 @@ import { isString } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+import { toolingRecords } from '../utils/toolingRecords';
 import {
   ApexClassManageableStateRow,
   type ContainerOption,
@@ -108,19 +108,9 @@ const getOrgKey = Effect.gen(function* () {
   return info.orgId ?? info.username ?? 'unknown';
 });
 
-/**
- * Run a Tooling SOQL query and decode each row against `schema`, dropping rows that don't decode
- * (filterMap) rather than failing the whole query. `INVALID_TYPE` marks Package2 unavailable; any other
- * query or connection failure is a generic query error so the caller can mark the org and/or fall back.
- */
+// INVALID_TYPE marks Package2 unavailable so discovery can fall back.
 const queryDecoded = <A, I>(schema: Schema.Codec<A, I>, soql: string) =>
-  Effect.gen(function* () {
-    const api = yield* (yield* ExtensionProviderService).getServicesApi;
-    const query = yield* api.v2.services.QueryService.use(service =>
-      service.query({ soql, tooling: true }, Schema.Unknown)
-    );
-    return yield* query.records.pipe(Stream.filterMap(Schema.decodeUnknownResult(schema)), Stream.runCollect);
-  }).pipe(
+  toolingRecords(schema)(soql).pipe(
     Effect.mapError(error =>
       Schema.is(InvalidSObjectQueryError)(error)
         ? new Package2UnavailableError({ message: getMessageFromError(error) })

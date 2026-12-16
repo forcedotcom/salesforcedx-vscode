@@ -8,12 +8,12 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { TestResult, OutputFormat, TestSortOrder } from '@salesforce/vscode-services/v2';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import {
   APEX_TESTING_SECTION,
   DEFAULT_TEST_PERFORMANCE_THRESHOLD_MS,
+  TEST_COVERAGE_THRESHOLD_KEY,
   TEST_PERFORMANCE_THRESHOLD_KEY
 } from '../constants';
 import { nls } from '../messages';
@@ -27,17 +27,31 @@ const generateReportUri = (outputDir: URI, testRunId: string | undefined, format
   return Utils.joinPath(outputDir, filename);
 };
 
-export const findSavedTestReport = Effect.fn('ApexTesting.findSavedTestReport')(function* (
+export const savedReportLookup = Effect.fn('ApexTesting.savedReportLookup')(function* (
   outputDir: URI,
-  testRunId: string | undefined
+  filenames: ReadonlySet<string>
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const fs = yield* api.v2.services.FsService;
   const settings = yield* api.v2.services.SettingsService;
   const preferred = yield* settings.getValueOrElse<OutputFormat>(APEX_TESTING_SECTION, 'outputFormat', 'markdown');
   const formats: OutputFormat[] = [preferred, preferred === 'markdown' ? 'text' : 'markdown'];
-  const reports = formats.map(format => ({ format, uri: generateReportUri(outputDir, testRunId, format) }));
-  return yield* Effect.findFirst(reports, report => fs.isFile(report.uri)).pipe(Effect.map(Option.getOrUndefined));
+  return (testRunId?: string) =>
+    formats
+      .map(format => ({ format, uri: generateReportUri(outputDir, testRunId, format) }))
+      .find(({ uri }) => filenames.has(Utils.basename(uri)));
+});
+
+export const getTestThresholds = Effect.fn('ApexTesting.getTestThresholds')(function* () {
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const settings = yield* api.v2.services.SettingsService;
+  return yield* Effect.all({
+    performanceThresholdMs: settings.getValueOrElse(
+      APEX_TESTING_SECTION,
+      TEST_PERFORMANCE_THRESHOLD_KEY,
+      DEFAULT_TEST_PERFORMANCE_THRESHOLD_MS
+    ),
+    coverageThresholdPercent: settings.getValueOrElse(APEX_TESTING_SECTION, TEST_COVERAGE_THRESHOLD_KEY, 75)
+  });
 });
 
 /** Opens the report in the editor using the format it was saved in. */
@@ -69,18 +83,7 @@ export const writeAndOpenTestReport = Effect.fn('writeAndOpenTestReport')(functi
   yield* Effect.annotateCurrentSpan({ outputFormat: format });
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const channelSvc = yield* api.v2.services.ChannelService;
-  const settings = yield* api.v2.services.SettingsService;
-  const performanceThresholdMs = yield* settings.getValueOrElse(
-    APEX_TESTING_SECTION,
-    TEST_PERFORMANCE_THRESHOLD_KEY,
-    DEFAULT_TEST_PERFORMANCE_THRESHOLD_MS
-  );
-  const coverageThresholdPercent = yield* settings.getValueOrElse(
-    APEX_TESTING_SECTION,
-    'testCoverageThresholdPercent',
-    75
-  );
-
+  const { performanceThresholdMs, coverageThresholdPercent } = yield* getTestThresholds();
   const timestamp = yield* DateTime.nowAsDate;
   yield* api.v2.services.ApexTestService.use(service =>
     service.writeResultFiles(

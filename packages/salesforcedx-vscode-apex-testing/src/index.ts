@@ -9,8 +9,9 @@ import { closeExtensionScope, ExtensionProviderService, getExtensionScope } from
 import * as Effect from 'effect/Effect';
 import * as Scope from 'effect/Scope';
 import * as vscode from 'vscode';
-import { URI, Utils } from 'vscode-uri';
+import { URI } from 'vscode-uri';
 import { CodeCoverageHandler, watchCoverageDecorations } from './codecoverage/colorizer';
+import { configureCoverage } from './codecoverage/coveragePreferences';
 import { StatusBarToggle } from './codecoverage/statusBarToggle';
 import { apexTestRun } from './commands/apexTestRun';
 import {
@@ -42,6 +43,8 @@ const activateEffect = Effect.fn('apex-testing.activation')(function* (context: 
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const projectService = yield* api.v2.services.ProjectService;
   const isSalesforceProject = yield* projectService.isSalesforceProject();
+
+  const coverage = isSalesforceProject ? yield* configureCoverage(context.globalStorageUri) : undefined;
 
   // Only set up project-specific features if we're in a Salesforce project
   if (isSalesforceProject) {
@@ -79,21 +82,8 @@ const activateEffect = Effect.fn('apex-testing.activation')(function* (context: 
     registerCommand('sf.apex.test.last.method.run', apexTestLastMethodRunCodeAction)
   ]);
 
-  const preferenceUri =
-    vscode.env.appName === 'Web Console'
-      ? Utils.joinPath(context.globalStorageUri, 'coverage-highlighting')
-      : undefined;
-  const fs = yield* api.v2.services.FsService;
-  const highlightingEnabled = preferenceUri
-    ? yield* fs.readFile(preferenceUri).pipe(
-        Effect.map(value => value !== 'false'),
-        Effect.orElseSucceed(() => true)
-      )
-    : false;
-  const statusBarToggle = new StatusBarToggle(highlightingEnabled);
-  const colorizer = new CodeCoverageHandler(statusBarToggle, enabled =>
-    preferenceUri ? fs.safeWriteFile(preferenceUri, String(enabled)) : Effect.void
-  );
+  const statusBarToggle = new StatusBarToggle(coverage?.highlightingEnabled);
+  const colorizer = new CodeCoverageHandler(statusBarToggle, coverage?.savePreference);
   // apexTestingDiagnostics: single shared diagnostic collection for apex test failures
   context.subscriptions.push(registerCommands(statusBarToggle, colorizer), apexTestingDiagnostics);
 

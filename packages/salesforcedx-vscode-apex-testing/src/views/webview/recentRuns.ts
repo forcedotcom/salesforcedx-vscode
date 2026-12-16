@@ -21,12 +21,11 @@ const runLabel = (run: RunSummary, prefix?: string) =>
 
 export const recentRuns = (
   runs: readonly RunSummary[],
-  selected: RunSummary | undefined,
+  selected: string | undefined,
   labels: ResultsLabels,
   selectRun: (key: string) => void
 ) => {
   const [latest, ...older] = runs;
-  const selectedIsListed = older.some(run => selected?.key === run.key);
   return html`
     <span aria-hidden="true">${labels.recentRuns}</span>
     <vscode-single-select
@@ -48,12 +47,9 @@ export const recentRuns = (
         older,
         run => run.key,
         run => html`
-          <vscode-option .value=${run.key} ?selected=${selected?.key === run.key}>${runLabel(run)}</vscode-option>
+          <vscode-option .value=${run.key} ?selected=${selected === run.key}>${runLabel(run)}</vscode-option>
         `
       )}
-      ${selected && !selectedIsListed
-        ? html`<vscode-option .value=${selected.key} selected disabled>${runLabel(selected)}</vscode-option>`
-        : nothing}
     </vscode-single-select>
   `;
 };

@@ -23,7 +23,12 @@ import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { FileType } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { type ApexTestRun, readRecentTestRuns, testRunKey } from '../../../src/views/apexTestRunHistory';
+import {
+  type ApexTestRun,
+  readRecentTestRuns,
+  refreshSelection,
+  testRunKey
+} from '../../../src/views/apexTestRunHistory';
 
 const directory = URI.parse('memfs:/workspace/.sfdx/tools/testresults/apex/00D3t000001vIruEAE');
 const orgId = Schema.decodeUnknownSync(OrgId)('00D3t000001vIruEAE');
@@ -55,6 +60,9 @@ const reportUri = (id?: string) => Utils.joinPath(directory, `test-result-${id ?
 const saved = Array.from({ length: 12 }, (_, index) => makeRun(index + 1));
 const otherOrg = makeRun(13, '00D3t000001vIrzzzz');
 const files = [
+  { uri: reportUri(runId(11)), type: FileType.File },
+  { uri: Utils.joinPath(directory, `test-result-${runId(11)}.txt`), type: FileType.File },
+  { uri: Utils.joinPath(directory, `test-result-${runId(12)}.txt`), type: FileType.File },
   ...[...saved, otherOrg].map(({ summary }, index) => ({ uri: json(index + 1), type: FileType.File, summary })),
   { uri: json(14), type: FileType.File },
   { uri: Utils.joinPath(directory, `test-result-${runId(14)}-codecoverage.json`), type: FileType.File },
@@ -83,7 +91,6 @@ const layer = Layer.mergeAll(
   Layer.succeed(FsService, {
     createDirectory: () => Effect.void,
     readDirectoryWithTypes,
-    isFile: (uri: URI) => Effect.succeed(uri.path.endsWith('.md')),
     stat: (uri: URI) => Effect.succeed({ mtime: files.findIndex(entry => entry.uri.path === uri.path) })
   } as unknown as FsService['Service'])
 );
@@ -91,6 +98,17 @@ const recentRuns = (latest?: ApexTestRun) =>
   readRecentTestRuns(orgId.slice(0, 15), latest).pipe(Effect.provide(layer), Effect.runPromise);
 
 describe('Recent Apex test runs', () => {
+  it('keeps a selection only while the latest and selected runs remain in history', () => {
+    const selected = { result: makeRun(1) };
+    const latest = { result: makeRun(2) };
+    const previous = [latest, selected];
+    const refreshed = { ...selected };
+    expect(refreshSelection(previous, [latest, refreshed], selected)).toBe(refreshed);
+    expect(refreshSelection(previous, [], selected)).toBeUndefined();
+    expect(refreshSelection(previous, [latest], selected)).toBeUndefined();
+    expect(refreshSelection(previous, [{ result: makeRun(3) }, ...previous], selected)).toBeUndefined();
+  });
+
   it('offers the 10 most recent usable runs for the active org with their matching reports', async () => {
     const runs = await recentRuns();
     expect(runs.map(testRunKey)).toEqual(
@@ -100,6 +118,8 @@ describe('Recent Apex test runs', () => {
         .map(run => run.summary.testRunId)
     );
     expect(runs[1].report?.uri.path).toBe(reportUri(runId(11)).path);
+    expect(runs[0].report?.format).toBe('text');
+    expect(runs[2].report).toBeUndefined();
     expect(readTestResult.mock.calls.map(([uri]) => uri.path)).not.toContain(files.at(-2)?.uri.path);
   });
 

@@ -32,7 +32,7 @@ vi.mock('../../../src/utils/testResultProcessor', async () => {
 });
 vi.mock('../../../src/utils/testReportGenerator', async () => {
   const EffectLib = await vi.importActual<typeof Effect>('effect/Effect');
-  return { writeAndOpenTestReport: () => EffectLib.void, findSavedTestReport: () => EffectLib.succeed(undefined) };
+  return { writeAndOpenTestReport: () => EffectLib.void };
 });
 
 const mockGetTestResultsFolder = vi.fn();
@@ -465,6 +465,22 @@ describe('ApexTestExecutionService', () => {
         }
       }
     );
+
+    it('falls back to the summary when the desktop formatter returns no text', async () => {
+      const { run } = fakeRun();
+      activeTestService.formatHumanReport.mockReturnValueOnce(Effect.succeed(''));
+      await runEff(
+        executionService.executeTests({
+          outputDir: URI.file('/tmp'),
+          codeCoverage: false,
+          token: cancellationToken,
+          run,
+          testsToRun: [fakeItem('method:MyClass.testA', 'testA')],
+          runAllTestsInOrg: false
+        })
+      );
+      expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining('Test execution completed. Tests ran: 1'));
+    });
 
     it('emits the run-path sentinel once when tests ran', async () => {
       const method = fakeItem('method:MyClass.testA', 'testA');

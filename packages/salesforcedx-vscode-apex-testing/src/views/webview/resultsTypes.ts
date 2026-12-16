@@ -82,7 +82,7 @@ export type ResultsSnapshot = {
   readonly rows?: readonly ResultRow[];
   readonly coverageGaps?: Readonly<Record<number, CoverageGaps>>;
   readonly runs: readonly RunSummary[];
-  readonly selectedRun?: RunSummary;
+  readonly selectedRun?: string;
   readonly hasReport: boolean;
   readonly opening: boolean;
   readonly strings: ResultsLabels;

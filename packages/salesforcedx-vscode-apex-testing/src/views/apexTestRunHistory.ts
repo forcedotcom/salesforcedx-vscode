@@ -15,7 +15,7 @@ import { FileType } from 'vscode';
 import { Utils } from 'vscode-uri';
 import { getTestResultsFolder } from '../utils/pathHelpers';
 import { sortByMtimeAscending } from '../utils/sortHelpers';
-import { type ApexTestReport, findSavedTestReport } from '../utils/testReportGenerator';
+import { type ApexTestReport, savedReportLookup } from '../utils/testReportGenerator';
 
 const historyLimit = 10;
 const resultFilename = /^test-result-[a-z\d]+\.json$/i;
@@ -34,16 +34,24 @@ export const testRunTimestamp = ({ result: { summary }, savedAt }: ApexTestRun) 
   return Number.isFinite(start) ? start : savedAt;
 };
 
+export const refreshSelection = (
+  previous: readonly ApexTestRun[],
+  runs: readonly ApexTestRun[],
+  selected?: ApexTestRun
+) =>
+  selected && previous[0] && runs[0] && testRunKey(previous[0]) === testRunKey(runs[0])
+    ? runs.find(run => testRunKey(run) === testRunKey(selected))
+    : undefined;
+
 export const readRecentTestRuns = Effect.fn('ApexTesting.readRecentTestRuns')(
   function* (orgId: string, latest?: ApexTestRun) {
     const directory = yield* getTestResultsFolder();
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const fs = yield* api.v2.services.FsService;
     const apex = yield* api.v2.services.ApexTestService;
-    const files = yield* fs.readDirectoryWithTypes(directory);
-    const candidates = files.filter(
-      ({ uri, type }) => type === FileType.File && resultFilename.test(Utils.basename(uri))
-    );
+    const files = (yield* fs.readDirectoryWithTypes(directory)).filter(file => file.type === FileType.File);
+    const filenames = new Set(files.map(file => Utils.basename(file.uri)));
+    const candidates = files.filter(({ uri }) => resultFilename.test(Utils.basename(uri)));
     const stats = yield* Effect.forEach(
       candidates,
       ({ uri }) =>
@@ -74,17 +82,15 @@ export const readRecentTestRuns = Effect.fn('ApexTesting.readRecentTestRuns')(
     const otherRuns = savedRuns.filter(run => testRunKey(run) !== latestKey);
     const latestOnDisk = savedRuns.find(run => testRunKey(run) === latestKey);
     const runs = latest ? [...otherRuns, { ...latestOnDisk, ...latest }] : otherRuns;
-    return yield* Effect.forEach(
-      runs.toSorted((a, b) => (testRunTimestamp(b) ?? 0) - (testRunTimestamp(a) ?? 0)).slice(0, historyLimit),
-      Effect.fnUntraced(function* (run: ApexTestRun) {
-        if (run.report) return run;
-        const report = yield* findSavedTestReport(directory, run.result.summary.testRunId).pipe(
-          Effect.catch(error => Effect.logWarning('Unable to locate the saved Apex test report', error))
-        );
-        return { ...run, report: report ?? undefined };
-      }),
-      { concurrency: 4 }
+    const findReport = yield* savedReportLookup(directory, filenames).pipe(
+      Effect.catch(error =>
+        Effect.logWarning('Unable to locate saved Apex reports', error).pipe(Effect.as(() => undefined))
+      )
     );
+    return runs
+      .toSorted((a, b) => (testRunTimestamp(b) ?? 0) - (testRunTimestamp(a) ?? 0))
+      .slice(0, historyLimit)
+      .map((run: ApexTestRun) => ({ ...run, report: run.report ?? findReport(run.result.summary.testRunId) }));
   },
   (effect, _orgId, latest) =>
     effect.pipe(

@@ -18,17 +18,23 @@ import { type URI, Utils } from 'vscode-uri';
 import {
   APEX_TESTING_SECTION,
   APEX_TEST_RESULTS_VIEW_ID,
-  DEFAULT_TEST_PERFORMANCE_THRESHOLD_MS,
+  TEST_COVERAGE_THRESHOLD_KEY,
   TEST_PERFORMANCE_THRESHOLD_KEY
 } from '../constants';
 import { nls } from '../messages';
 import { getApexTestingRuntime } from '../services/extensionProvider';
-import { openTestReport } from '../utils/testReportGenerator';
+import { getTestThresholds, openTestReport } from '../utils/testReportGenerator';
 import { ApexTestExecutionService } from './apexTestExecutionService';
 import { buildResultRows, coverageKey, type ResultSource } from './apexTestResultsModel';
 import { openApexTestResultSource } from './apexTestResultSource';
 import { trackApexTestResultsVisibility } from './apexTestResultsVisibility';
-import { type ApexTestRun, readRecentTestRuns, testRunKey, testRunTimestamp } from './apexTestRunHistory';
+import {
+  type ApexTestRun,
+  readRecentTestRuns,
+  refreshSelection,
+  testRunKey,
+  testRunTimestamp
+} from './apexTestRunHistory';
 import {
   type CoverageEntry,
   type CoverageGaps,
@@ -38,7 +44,6 @@ import {
   type ThresholdSetting
 } from './webview/resultsTypes';
 
-const coverageThresholdKey = 'testCoverageThresholdPercent';
 const visibleCoverageCount = 3;
 const thresholdNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
 
@@ -223,13 +228,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     function* (force: boolean) {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
       const { orgId } = yield* api.v2.services.TargetOrgRef.use(SubscriptionRef.get);
-      const settings = yield* api.v2.services.SettingsService;
-      const coverageThreshold = yield* settings.getValueOrElse(APEX_TESTING_SECTION, coverageThresholdKey, 75);
-      const performanceThresholdMs = yield* settings.getValueOrElse(
-        APEX_TESTING_SECTION,
-        TEST_PERFORMANCE_THRESHOLD_KEY,
-        DEFAULT_TEST_PERFORMANCE_THRESHOLD_MS
-      );
+      const { coverageThresholdPercent: coverageThreshold, performanceThresholdMs } = yield* getTestThresholds();
       const activeOrgId = orgId?.slice(0, 15);
       const runs = history.orgId === activeOrgId ? history.runs : [];
       const selected = history.orgId === activeOrgId ? history.selected : undefined;
@@ -259,7 +258,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         rows: table?.rows,
         coverageGaps: table?.coverageGaps,
         runs: runs.map(describeRun),
-        selectedRun: selected && describeRun(selected),
+        selectedRun: selected && testRunKey(selected),
         hasReport: Boolean(shown?.report),
         opening: display.opening,
         strings: strings(coverageThreshold, performanceThresholdMs)
@@ -281,6 +280,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     const runs = key ? yield* readRecentTestRuns(key, Option.getOrUndefined(HashMap.get(results, key))) : [];
     const current = yield* SubscriptionRef.get(target);
     if (current.orgId?.slice(0, 15) !== key) return;
+    history.selected = refreshSelection(history.runs, runs, history.selected);
     history.runs = runs;
     yield* postResults(false);
   });
@@ -331,7 +331,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
   });
 
   const openThresholdSetting = Effect.fn('ApexTestResults.openThresholdSetting')(function* (setting: ThresholdSetting) {
-    const key = setting === 'runtime' ? TEST_PERFORMANCE_THRESHOLD_KEY : coverageThresholdKey;
+    const key = setting === 'runtime' ? TEST_PERFORMANCE_THRESHOLD_KEY : TEST_COVERAGE_THRESHOLD_KEY;
     yield* recordAction(setting === 'runtime' ? 'openRuntimeThreshold' : 'openCoverageThreshold');
     yield* Effect.tryPromise(() =>
       vscode.commands.executeCommand('workbench.action.openSettings', `@id:${APEX_TESTING_SECTION}.${key}`)
@@ -422,31 +422,28 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     const message = decodeMessage(input);
     if (Option.isSome(message)) runtime.runFork(handleMessage(message.value), { signal });
   });
-  const settingsListener = vscode.workspace.onDidChangeConfiguration(event => {
-    if (
-      event.affectsConfiguration(`${APEX_TESTING_SECTION}.${coverageThresholdKey}`) ||
-      event.affectsConfiguration(`${APEX_TESTING_SECTION}.${TEST_PERFORMANCE_THRESHOLD_KEY}`)
-    ) {
-      runtime.runFork(postResults(false), { signal });
-    }
-  });
   webview.html = webviewHtml(webview, resources, scripts);
   runtime.runFork(
     Effect.gen(function* () {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
       const target = yield* api.v2.services.TargetOrgRef;
       const { latestResults } = yield* ApexTestExecutionService;
-      yield* Stream.merge(
-        SubscriptionRef.changes(latestResults).pipe(Stream.map(() => undefined)),
+      const thresholds = Stream.fromPubSub(yield* api.v2.services.SettingsChangePubSub).pipe(
+        Stream.filter(
+          event =>
+            event.affectsConfiguration(`${APEX_TESTING_SECTION}.${TEST_COVERAGE_THRESHOLD_KEY}`) ||
+            event.affectsConfiguration(`${APEX_TESTING_SECTION}.${TEST_PERFORMANCE_THRESHOLD_KEY}`)
+        ),
+        Stream.as(postResults(false))
+      );
+      const historyChanges = Stream.merge(
+        SubscriptionRef.changes(latestResults),
         SubscriptionRef.changes(target).pipe(
           Stream.map(org => org.orgId),
-          Stream.changes,
-          Stream.map(() => undefined)
+          Stream.changes
         )
-      ).pipe(
-        Stream.debounce('50 millis'),
-        Stream.runForEach(() => refreshRuns())
-      );
+      ).pipe(Stream.debounce('50 millis'), Stream.as(refreshRuns()));
+      yield* Stream.merge(historyChanges, thresholds).pipe(Stream.runForEach(update => update));
     }),
     { signal }
   );
@@ -468,7 +465,6 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     onDocumentEdit.dispose();
     failureDecoration.dispose();
     onMessage.dispose();
-    settingsListener.dispose();
     visibilityListener.dispose();
     dispose.dispose();
   });

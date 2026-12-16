@@ -77,21 +77,6 @@ const emptyRanges = (): CoverageRanges => ({ coveredLines: [], uncoveredLines: [
 const noCoverage = (): NoCoverageOnProjectError =>
   new NoCoverageOnProjectError({ message: nls.localize('colorizer_no_code_coverage_on_project') });
 
-/** Use document.uri.path for Web/Desktop compatibility (fsPath may be empty in Web for some schemes). */
-const docPath = (document: TextDocument): string => document.uri.fsPath || document.uri.path;
-
-const isApexMetadata = (pathOrUri: string): boolean => IS_CLS_OR_TRIGGER.test(pathOrUri);
-
-/** Get Apex class/trigger name from document URI (no Node path APIs). */
-const getApexMemberName = (document: TextDocument): string => {
-  const pathStr = docPath(document);
-  if (!isApexMetadata(pathStr)) {
-    return '';
-  }
-  // isApexMetadata guarantees a .cls/.trigger suffix here, so the replace always matches.
-  return Utils.basename(document.uri).replace(IS_CLS_OR_TRIGGER, '');
-};
-
 const getLineRange = Effect.fn('CodeCoverageService.getLineRange')(function* (
   document: TextDocument,
   lineNumber: number
@@ -206,21 +191,22 @@ const makeCodeCoverageService = Effect.gen(function* () {
   });
 
   const computeRanges = Effect.fn('CodeCoverageService.computeRanges')(function* (document: TextDocument) {
+    const { uri } = document;
     if (
-      docPath(document).includes(SFDX_FOLDER) ||
-      !isApexMetadata(docPath(document)) ||
+      uri.path.includes(SFDX_FOLDER) ||
+      !IS_CLS_OR_TRIGGER.test(uri.path) ||
       IS_TEST_REG_EXP.test(document.getText())
     ) {
       return emptyRanges();
     }
 
     const codeCovArray = yield* getCoverageData();
-    const apexMemberName = getApexMemberName(document);
+    const apexMemberName = Utils.basename(uri).replace(IS_CLS_OR_TRIGGER, '');
     const codeCovItem = codeCovArray.find(covItem => covItem.name === apexMemberName);
 
     if (!codeCovItem) {
       return yield* new NoCoverageForFileError({
-        message: nls.localize('colorizer_no_code_coverage_current_file', docPath(document))
+        message: nls.localize('colorizer_no_code_coverage_current_file', uri.path)
       });
     }
 

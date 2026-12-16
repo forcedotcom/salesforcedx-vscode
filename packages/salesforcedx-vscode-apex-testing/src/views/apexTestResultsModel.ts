@@ -9,6 +9,7 @@ import { formatDuration } from '@salesforce/apex-node/reporters/formatDuration';
 import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
 import * as Filter from 'effect/Filter';
+import * as Order from 'effect/Order';
 
 const isFailure = (outcome: TestResult['tests'][number]['outcome']) => outcome === 'Fail' || outcome === 'CompileFail';
 
@@ -64,7 +65,7 @@ const failureSource = (testClassName: string, stackTrace: string, message?: stri
 type LineRange = { start: number; end: number };
 
 const summarizeUncoveredLines = (lines: readonly number[]) => {
-  const sorted = Array.from(new Set(lines)).toSorted((a, b) => a - b);
+  const sorted = Arr.dedupeAdjacent(Arr.sort(lines, Order.Number));
   const ranges = sorted.reduce<LineRange[]>((grouped, line) => {
     const previous = grouped.at(-1);
     if (previous && line === previous.end + 1) {
