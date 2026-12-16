@@ -24,7 +24,7 @@
 
 - We fixed a bug where retrieving decomposed **Metadata** could fail during catalog staging because a parent directory was copied alongside its files. ([PR #8812](https://github.com/forcedotcom/salesforcedx-vscode/pull/8812))
 
-# 68.19.8 - December 16, 2026
+# 68.20.0 - December 16, 2026
 
 ## Added
 
