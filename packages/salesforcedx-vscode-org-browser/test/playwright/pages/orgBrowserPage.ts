@@ -182,14 +182,14 @@ export class OrgBrowserPage {
     const metadataType = tree.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) }).first();
 
     const isInTreeViewport = async (): Promise<boolean> => {
-      const [rowBox, viewportBox] = await Promise.all([
-        metadataType.boundingBox({ timeout: 250 }).catch((error: unknown) => {
-          // The virtualized tree may not have mounted the row yet.
+      const boxOrUndefined = async (locator: Locator) =>
+        locator.boundingBox({ timeout: 250 }).catch((error: unknown) => {
+          // The virtualized tree may not have mounted the row (or the tree itself) yet:
+          // openOrgBrowser can return while the view still shows its loading placeholder.
           if (!(error instanceof errors.TimeoutError)) throw error;
           return undefined;
-        }),
-        treeViewport.boundingBox({ timeout: 250 })
-      ]);
+        });
+      const [rowBox, viewportBox] = await Promise.all([boxOrUndefined(metadataType), boxOrUndefined(treeViewport)]);
       // A mounted row can fit inside the sidebar while still being clipped by the tree viewport.
       return Boolean(
         rowBox &&
