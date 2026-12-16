@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { isNull } from 'effect/Predicate';
-import { type Page, type Locator, errors, expect } from '@playwright/test';
+import { type Page, type Locator, expect } from '@playwright/test';
 import {
   activeQuickInputTextField,
   showExplorer,
@@ -20,6 +20,24 @@ import {
  */
 const exactTreeItemName = (name: string): RegExp =>
   new RegExp(`^${name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:,| \\||$)`);
+
+const focusMetadataType = async (tree: Locator, metadataType: Locator, typeName: string): Promise<void> => {
+  // PageDown can skip a row clipped at a viewport edge. Moving focus one row at a time
+  // lets VS Code reveal it in its own virtual scroll state before the caller interacts.
+  await tree.press('Home');
+  let activeId = await tree.getAttribute('aria-activedescendant');
+  while (activeId) {
+    // A virtualized row may not be mounted yet; sample without waiting for it to appear.
+    const matches = await metadataType.evaluateAll((rows, id) => rows.some(row => row.id === id), activeId);
+    if (matches) return;
+
+    await tree.press('ArrowDown');
+    const nextId = await tree.getAttribute('aria-activedescendant');
+    if (nextId === activeId) break;
+    activeId = nextId;
+  }
+  throw new Error(`Org Browser focus stopped at ${activeId ?? 'no row'} before reaching ${typeName}`);
+};
 
 /** Click the retrieve metadata button for a tree item, returning true after a successful click. */
 export const clickRetrieveButton = async (item: Locator): Promise<boolean> => {
@@ -172,115 +190,15 @@ export class OrgBrowserPage {
     }).toPass({ timeout: 60_000, intervals: [1000, 2000, 3000] });
   }
 
-  /** Page through the virtualized tree until the requested metadata type is fully inside its scroll viewport. */
+  /** Reveal the requested root metadata type in the virtualized tree. */
   public async findMetadataType(typeName: string): Promise<Locator> {
     const tree = this.sidebar.getByRole('tree', { name: 'Salesforce Org Browser', exact: true });
-    const treeViewport = tree.locator(':scope > .monaco-scrollable-element');
-    // Match the exact type at aria-level 1, tolerant of trailing accessible-name
-    // decorations (e.g. ", has actions") but not sibling types like
-    // CustomObjectTranslation. See exactTreeItemName.
-    const metadataType = tree.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) }).first();
+    const metadataType = tree.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) });
 
-    const boxOrUndefined = async (locator: Locator) =>
-      locator.boundingBox({ timeout: 250 }).catch((error: unknown) => {
-        // The virtualized tree may not have mounted the row (or the tree itself) yet:
-        // openOrgBrowser can return while the view still shows its loading placeholder.
-        if (!(error instanceof errors.TimeoutError)) throw error;
-        return undefined;
-      });
-    const getBoxes = async () => {
-      const [rowBox, viewportBox] = await Promise.all([boxOrUndefined(metadataType), boxOrUndefined(treeViewport)]);
-      // A mounted row can fit inside the sidebar while still being clipped by the tree viewport.
-      return {
-        rowBox,
-        viewportBox,
-        fullyInside: Boolean(
-          rowBox &&
-          viewportBox &&
-          rowBox.x >= viewportBox.x &&
-          rowBox.y >= viewportBox.y &&
-          rowBox.x + rowBox.width <= viewportBox.x + viewportBox.width &&
-          rowBox.y + rowBox.height <= viewportBox.y + viewportBox.height
-        )
-      };
-    };
-    const attrOrUndefined = async (locator: Locator, name: string) =>
-      locator.getAttribute(name, { timeout: 250 }).catch((error: unknown) => {
-        if (!(error instanceof errors.TimeoutError)) throw error;
-        return undefined;
-      });
-    // VS Code rows carry data-index (their list index) and the tree's aria-activedescendant
-    // is the focused row's id, whose trailing number is that same index.
-    const indexFromId = (id: string | null | undefined): number | undefined => {
-      const match = id?.match(/(\d+)$/);
-      return match ? Number(match[1]) : undefined;
-    };
-
-    if ((await getBoxes()).fullyInside) {
-      return metadataType;
-    }
-
-    await tree
-      .getByRole('treeitem', {
-        level: 1,
-        includeHidden: true
-      })
-      .nth(1)
-      .click();
-
-    // Page through the virtualized tree: incremental search can retain a previous lookup's prefix.
-    await tree.press('Home');
-    // PageDown scrolls by exactly one viewport height, so a row clipped at one edge can jump
-    // past the other without ever being fully inside at a sample point (seen in Code Builder),
-    // and scrolling it in from Playwright does not stick against VS Code's own virtualized
-    // scroller. Instead, once the row is mounted, step keyboard focus onto it: VS Code reveals
-    // the focused row with its own scroll state, which then stays put for the caller's hover.
-    let targetIndex: number | undefined;
-    await expect
-      .poll(
-        async () => {
-          const { rowBox, viewportBox, fullyInside } = await getBoxes();
-          if (rowBox) {
-            const [dataIndex, rowClass, activeDescendant] = await Promise.all([
-              attrOrUndefined(metadataType, 'data-index'),
-              attrOrUndefined(metadataType, 'class'),
-              attrOrUndefined(tree, 'aria-activedescendant')
-            ]);
-            const parsedIndex = dataIndex === undefined || dataIndex === null ? undefined : Number(dataIndex);
-            targetIndex = parsedIndex === undefined || Number.isNaN(parsedIndex) ? targetIndex : parsedIndex;
-            const focused = (rowClass ?? '').split(/\s+/).includes('focused');
-            if (fullyInside && focused) return true;
-            const activeIndex = indexFromId(activeDescendant);
-            if (targetIndex !== undefined && activeIndex !== undefined) {
-              // Focused already (indices equal) but clipped: VS Code's reveal is still settling.
-              if (activeIndex === targetIndex) return fullyInside;
-              await tree.press(activeIndex < targetIndex ? 'ArrowDown' : 'ArrowUp');
-              return false;
-            }
-            if (fullyInside) return true;
-            if (viewportBox) {
-              const rowBelow = rowBox.y + rowBox.height > viewportBox.y + viewportBox.height;
-              await tree.press(rowBelow ? 'ArrowDown' : 'ArrowUp');
-            }
-            return false;
-          }
-          if (targetIndex !== undefined) {
-            const activeIndex = indexFromId(await attrOrUndefined(tree, 'aria-activedescendant'));
-            if (activeIndex !== undefined && activeIndex !== targetIndex) {
-              await tree.press(activeIndex < targetIndex ? 'ArrowDown' : 'ArrowUp');
-              return false;
-            }
-          }
-          await tree.press('PageDown');
-          return false;
-        },
-        {
-          message: `${typeName} should be fully inside the Org Browser tree viewport`,
-          timeout: 60_000,
-          intervals: [100]
-        }
-      )
-      .toBe(true);
+    await focusMetadataType(tree, metadataType, typeName);
+    await expect(metadataType, `${typeName} should be fully inside the Org Browser viewport`).toBeInViewport({
+      ratio: 1
+    });
     return metadataType;
   }
 
