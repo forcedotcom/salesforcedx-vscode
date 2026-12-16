@@ -66,6 +66,20 @@ export const publicApiSchemaHash = schema =>
     .update(JSON.stringify(normalizeSchema(schema, schema)))
     .digest('hex');
 
+const schema = JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'));
+const { ApexExecuteOptions, ExecuteAnonymousOptions, ExecuteAnonymousOutcome } = schema.$defs;
+assert.deepEqual(normalizeSchema(ApexExecuteOptions, schema), normalizeSchema(ExecuteAnonymousOptions, schema));
+assert.deepEqual(ExecuteAnonymousOutcome, {
+  type: 'object',
+  properties: {
+    compiled: { type: 'boolean', enum: [true] },
+    success: { type: 'boolean', enum: [true] },
+    logBody: { type: 'string' }
+  },
+  required: ['compiled', 'success'],
+  additionalProperties: false
+});
+
 // Effect V4 validation tightens Salesforce IDs and coverage counts from the develop contract.
 // Salesforce ID suffixes are uppercase-alphanumeric only, in both wire and public schemas.
 // Develop's streamed testing contract adds Preparing, optional method names for
@@ -77,8 +91,9 @@ export const publicApiSchemaHash = schema =>
 // Test requests accept three async Tooling levels or only RunSpecifiedTests for sync.
 // ApexExecuteOptions/ExecuteAnonymousOptions gain optional debugLevel/debugCategories (W-24126996).
 // DebugCategory categories gain Data_access from @salesforce/effect-schemas apex LogCategory (W-24126996).
+// ExecuteAnonymousOutcome describes success without SOAP line/column sentinels.
 assert.equal(
-  publicApiSchemaHash(JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'))),
-  '1c275f905c50751acfa2cabe3b748c8b5abeb3b4d93e678aaf82bfe7c7d5ae55',
+  publicApiSchemaHash(schema),
+  '86f267dd08b728ad969ae8fb24600423d9fb34d927cfddd4f2cd84302794034b',
   'Apex public JSON validation changed from the checked-in contract'
 );

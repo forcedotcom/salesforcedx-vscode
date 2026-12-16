@@ -17,9 +17,12 @@ import { encodeBody } from '../execute/utils.js';
 import { messages } from '../i18n/i18n.js';
 import { ApexCompileError, ApexRuntimeError } from './errors.js';
 import { ApexOperationError, ApexRequestError, ApexResponseDecodeError, InvalidSessionError } from './schema/errors.js';
-import { LogTypeSchema } from './schema/logging.js';
 import {
-  DebugCategorySchema,
+  ExecuteAnonymousOptionsSchema,
+  type ExecuteAnonymousOptions,
+  type ExecuteAnonymousOutcome
+} from './schema/executeAnonymous.js';
+import {
   executionResultSchema,
   invalidSessionErrorSchema,
   soapBody,
@@ -30,24 +33,6 @@ import {
 
 const operation = 'executeAnonymous';
 const optionalLogBody = (logBody: string | undefined) => (isUndefined(logBody) ? {} : { logBody });
-
-/** Apex source selected by the caller; file and terminal input belong to the host. */
-export const ExecuteAnonymousOptionsSchema = Schema.Struct({
-  apexCode: Schema.String,
-  debugLevel: Schema.optionalKey(LogTypeSchema),
-  debugCategories: DebugCategorySchema.pipe(Schema.Array, Schema.optionalKey)
-}).annotate({
-  identifier: 'ExecuteAnonymousOptions'
-});
-export type ExecuteAnonymousOptions = typeof ExecuteAnonymousOptionsSchema.Type;
-
-/** Successful anonymous Apex execution returned by the SOAP endpoint. */
-export const ExecuteAnonymousOutcomeSchema = Schema.Struct({
-  compiled: Schema.Literal(true),
-  success: Schema.Literal(true),
-  logBody: Schema.optional(Schema.String)
-}).annotate({ identifier: 'ExecuteAnonymousOutcome' });
-export type ExecuteAnonymousOutcome = typeof ExecuteAnonymousOutcomeSchema.Type;
 
 const operationError = (cause: unknown, message = getErrorMessage(cause)): ApexOperationError =>
   new ApexOperationError({ operation, message, cause: getErrorMessage(cause) });
@@ -111,10 +96,10 @@ const refineExecutionResult = Effect.fn('Apex.refineExecutionResult')(function* 
     });
   }
   return {
-    compiled: true as const,
-    success: true as const,
+    compiled: true,
+    success: true,
     ...optionalLogBody(result.logBody)
-  };
+  } satisfies ExecuteAnonymousOutcome;
 });
 
 const sendRequest = (
