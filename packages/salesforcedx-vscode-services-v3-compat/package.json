@@ -53,6 +53,7 @@
     "@effect/opentelemetry": "0.64.0",
     "@salesforce/vscode-services-effect-v3": "*",
     "@effect/platform": "0.97.3",
+    "@opentelemetry/api": "1.9.1",
     "@jsforce/jsforce-node": "^3.10.24",
     "@salesforce/core": "^9.3.6",
     "@salesforce/source-deploy-retrieve": "^13.11.1",

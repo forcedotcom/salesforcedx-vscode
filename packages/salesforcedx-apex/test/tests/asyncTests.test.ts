@@ -822,7 +822,7 @@ describe('Run Apex tests asynchronously', () => {
       await asyncTestSrv.checkRunStatus(invalidId);
       fail('Test should have thrown an error');
     } catch (e) {
-      expect(e.message).toBe(nls.localize('invalidTestRunIdErr', invalidId));
+      expect(e.message).toBe('Expected a string matching the RegExp ^[a-zA-Z0-9]{15}([A-Z0-9]{3})?$');
       expect(mockToolingQuery.notCalled).toBe(true);
     }
   });
@@ -841,7 +841,7 @@ describe('Run Apex tests asynchronously', () => {
       await asyncTestSrv.checkRunStatus(invalidId);
       fail('Test should have thrown an error');
     } catch (e) {
-      expect(e.message).toBe(nls.localize('invalidTestRunIdErr', invalidId));
+      expect(e.message).toBe('Expected a string matching the RegExp ^707[a-zA-Z0-9]{12}([A-Z0-9]{3})?$');
       expect(mockToolingQuery.notCalled).toBe(true);
     }
   });
@@ -1920,7 +1920,7 @@ describe('Create Result Files', () => {
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
 
-  it('should still create test-run-id.txt if result format is specified with TestRunId result', async () => {
+  it('should still create test-run-id.txt if result format is specified with AsyncApexJobId result', async () => {
     const config: OutputDirConfig = {
       dirPath: 'path/to/directory',
       resultFormats: ['tap']
@@ -1931,7 +1931,7 @@ describe('Create Result Files', () => {
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
 
-  it('should still create test-run-id.txt if code coverage is specified with TestRunId result', async () => {
+  it('should still create test-run-id.txt if code coverage is specified with AsyncApexJobId result', async () => {
     const config = {
       dirPath: 'path/to/directory'
     };

@@ -6,11 +6,11 @@
  */
 
 import type { NamespaceInfo, TestItem } from '../tests/apiTypes.js';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
-import { ApexClassId } from './schema/salesforceId.js';
 import {
   AmbiguousApexSelectionSchema,
   AmbiguousFlowSelectionSchema,
@@ -99,7 +99,7 @@ const parseFlowSelection = (test: string): TestSelection =>
 
 /** Parses selection syntax without guessing whether a two-part name is a namespace or method. */
 export const parseTestSelection = (test: string): TestSelection =>
-  test.startsWith(flowTestingPrefix) ? parseFlowSelection(test) : parseApexSelection(test);
+  test.toLowerCase().startsWith(flowTestingPrefix.toLowerCase()) ? parseFlowSelection(test) : parseApexSelection(test);
 
 /** Resolves namespace-versus-method candidates using the org's namespace records. */
 export const resolveTestSelection =

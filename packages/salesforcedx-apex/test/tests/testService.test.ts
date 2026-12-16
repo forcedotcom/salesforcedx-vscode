@@ -11,7 +11,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { TestService } from '../../src';
-import { ApexTestSuiteId } from '../../src/effect/schema/salesforceId';
+import { ApexTestSuiteId } from '@salesforce/effect-schemas/ids';
 import {
   buildSuite,
   getApexClassIds as getApexClassIdsOperation,

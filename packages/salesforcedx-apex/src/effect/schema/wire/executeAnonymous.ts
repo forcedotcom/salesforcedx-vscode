@@ -42,7 +42,7 @@ const resultFields = {
   exceptionMessage: Schema.NullOr(Schema.String),
   exceptionStackTrace: Schema.NullOr(Schema.String)
 };
-const failureResultFields = { ...resultFields, line: Schema.Number, column: Schema.Number };
+const failureResultFields = { ...resultFields, line: Schema.Finite, column: Schema.Finite };
 export const executionResultSchema = Schema.Union([
   Schema.Struct({ ...failureResultFields, compiled: Schema.Literal(false), success: Schema.Literal(false) }),
   Schema.Struct({ ...failureResultFields, compiled: Schema.Literal(true), success: Schema.Literal(false) }),

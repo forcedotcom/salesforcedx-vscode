@@ -66,6 +66,7 @@ export {
   ListLogsOptionsSchema,
   LogStreamEventSchema
 } from './schema/logs.js';
+export { makeQueryPageRequest } from './queryPageRequest.js';
 export { QueryPageSchema } from './schema/queryPage.js';
 export type {
   ApexLogResult,
@@ -87,15 +88,19 @@ export { createRecord, deleteRecord, updateRecord } from './records.js';
 export {
   ApexClassId,
   ApexLogId,
+  ApexTestQueueItemId,
+  ApexTestResultId,
   ApexTestSuiteId,
   ApexTriggerId,
+  AsyncApexJobId as TestRunId,
   DebugLevelId,
+  FlowTestResultId,
+  OrgId,
   SalesforceId,
-  TestRunId,
-  TraceFlagEntityId,
   TraceFlagId,
   UserId
-} from './schema/salesforceId.js';
+} from '@salesforce/effect-schemas/ids';
+export { TraceFlagEntityId } from './schema/salesforceId.js';
 export {
   changeTraceFlagDebugLevel,
   createDebugLevel,

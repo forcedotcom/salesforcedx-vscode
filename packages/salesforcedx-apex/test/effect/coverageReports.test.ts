@@ -8,7 +8,13 @@
 import * as Effect from 'effect/Effect';
 import * as libReport from 'istanbul-lib-report';
 import * as reports from 'istanbul-reports';
-import { buildCoverageMap, DefaultReportOptions, generateCoverageReports, IstanbulReports } from '../../src/effect';
+import {
+  ApexClassId,
+  buildCoverageMap,
+  DefaultReportOptions,
+  generateCoverageReports,
+  IstanbulReports
+} from '../../src/effect';
 import type { ApexCodeCoverageAggregate } from '../../src/effect/schema/wire/coverage';
 
 const coverage: ApexCodeCoverageAggregate = {
@@ -16,7 +22,7 @@ const coverage: ApexCodeCoverageAggregate = {
   totalSize: 1,
   records: [
     {
-      ApexClassOrTrigger: { Id: '01p000000000001AAA', Name: 'Example' },
+      ApexClassOrTrigger: { Id: ApexClassId.make('01p000000000001AAA'), Name: 'Example' },
       NumLinesCovered: 1,
       NumLinesUncovered: 1,
       Coverage: { coveredLines: [1], uncoveredLines: [2] }

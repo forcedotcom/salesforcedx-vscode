@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { type Attributes, type HrTime } from '@opentelemetry/api';
-import { type ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import { type ReadableSpan } from '@opentelemetry/sdk-trace';
 import { pipe } from 'effect/Function';
 import { isNotNullish, isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Rec from 'effect/Record';

@@ -6,6 +6,7 @@
  */
 
 import type { Connection } from '@salesforce/core';
+import { DebugLevelId, TraceFlagId } from '@salesforce/effect-schemas/ids';
 import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
@@ -15,7 +16,7 @@ import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { createRecord, deleteRecord, queryRecords, updateRecord } from './records.js';
-import { DebugLevelId, TraceFlagId, type TraceFlagEntityId } from './schema/salesforceId.js';
+import { type TraceFlagEntityId } from './schema/salesforceId.js';
 import {
   DebugLevelRecordSchema,
   TraceFlagForEntitySchema,

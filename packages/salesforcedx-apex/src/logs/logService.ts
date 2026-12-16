@@ -7,6 +7,7 @@
 import type { EffectApexLogGetOptions } from '../effect/schema/logs.js';
 import type { JsonObject } from '../json';
 import { type Connection, Logger, type Org, type StatusResult, StreamingClient } from '@salesforce/core';
+import { ApexLogId } from '@salesforce/effect-schemas/ids';
 import { Duration } from '@salesforce/kit';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
@@ -17,7 +18,6 @@ import * as path from 'node:path';
 import { CoreFileOutput } from '../effect/coreFileOutput';
 import { FileOutput } from '../effect/fileOutput';
 import { getLogBody, getLogRecords as getEffectLogRecords, getLogs as getEffectLogs } from '../effect/logs.js';
-import { ApexLogId } from '../effect/schema/salesforceId.js';
 import { nls } from '../i18n';
 import { createFile } from '../utils/fileSystemHandler';
 import { ensureTraceFlags } from '../utils/traceFlags';

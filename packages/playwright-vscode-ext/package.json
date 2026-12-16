@@ -41,7 +41,7 @@
     "@salesforce/core": "^9.4.1",
     "@vscode/test-electron": "3.1.0",
     "@vscode/test-web": "^0.0.81",
-    "effect": "^4.1.4"
+    "effect": "^4.2.1"
   },
   "scripts": {
     "check:circular-deps": "wireit",
