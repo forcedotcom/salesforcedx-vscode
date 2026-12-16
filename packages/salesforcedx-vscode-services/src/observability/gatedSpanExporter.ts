@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
-import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace';
 import { isProductionTelemetryExportEnabled } from './appInsights';
 import { getSpanCreationIdentity } from './spanTransformProcessor';
 import { isSpanValidForProductionTelemetry } from './spanUtils';

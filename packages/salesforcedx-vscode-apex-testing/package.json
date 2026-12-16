@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.6",
+  "version": "68.23.0",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -33,7 +34,7 @@
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
     "@vscode-elements/elements": "^2.5.1",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "lit": "3.3.3",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
@@ -549,7 +550,6 @@
   ],
   "main": "./dist/index.mjs",
   "browser": "./dist/web/index.js",
-  "types": "./out/src/index.d.ts",
   "contributes": {
     "viewsContainers": {
       "panel": [

@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ReportData } from './markdownReportTemplate.js';
 import type { ApexTestResultData, TestResult } from '../tests/apiTypes.js';
+import type { ReportData } from './markdownReportTemplate.js';
 import * as DateTime from 'effect/DateTime';
 import * as Order from 'effect/Order';
 import * as Stream from 'effect/Stream';

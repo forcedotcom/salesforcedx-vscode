@@ -15,7 +15,7 @@ import {
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForOutputChannelText,
@@ -41,12 +41,7 @@ test("Core output channel: single 'Salesforce CLI' channel, wired to services la
     await waitForWorkspaceReady(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'output-channel', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'output-channel', async () => {
     await test.step('metadataXmlSupport wrote to the services-owned channel', async () => {
       await verifyCommandExists(page, packageNls.config_list_text, 30_000);
       await executeCommandWithCommandPalette(page, packageNls.config_list_text);
@@ -63,7 +58,5 @@ test("Core output channel: single 'Salesforce CLI' channel, wired to services la
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

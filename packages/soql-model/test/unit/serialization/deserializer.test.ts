@@ -26,6 +26,7 @@ import {
   REASON_UNMODELED_INSEMIJOINCONDITION
 } from '../../../src/model/unmodeled';
 import { deserialize } from '../../../src/serialization/deserializer';
+import { ModelSerializer } from '../../../src/serialization/serializer';
 
 const testQueryModel = {
   select: {
@@ -823,4 +824,140 @@ describe('deserialize should', () => {
     const model = deserialize(query);
     expect(model.errors?.map(error => error.type)).toEqual(Arr.ensure(expectedTypes));
   };
+});
+
+describe('deserialize with preserveComplexWhereGroups should', () => {
+  const likeA = { kind: 'fieldCompare', field, operator: 'LIKE', compareValue: { ...literalString, value: "'A%'" } };
+  const likeB = { kind: 'fieldCompare', field, operator: 'LIKE', compareValue: { ...literalString, value: "'B%'" } };
+
+  it('keep a NOT condition as a typed tree instead of unmodeled', () => {
+    const actual = deserialize('SELECT field1 FROM object1 WHERE NOT field = 5', {
+      preserveComplexWhereGroups: true
+    });
+    expect(actual.where?.condition).toEqual({ kind: 'not', condition: conditionFieldCompare });
+  });
+
+  it('keep a mixed AND/OR group with parentheses as a typed tree', () => {
+    const actual = deserialize("SELECT field1 FROM object1 WHERE field = 5 AND (field like 'A%' OR field like 'B%')", {
+      preserveComplexWhereGroups: true
+    });
+    expect(actual.where?.condition).toEqual({
+      kind: 'andOr',
+      leftCondition: conditionFieldCompare,
+      andOr: 'AND',
+      rightCondition: {
+        kind: 'nested',
+        condition: { kind: 'andOr', leftCondition: likeA, andOr: 'OR', rightCondition: likeB }
+      }
+    });
+  });
+
+  it('round-trip complex WHERE clauses without loss', () => {
+    const soqlStatements = [
+      'SELECT field1 FROM object1 WHERE NOT field = 5',
+      "SELECT field1 FROM object1 WHERE field = 5 AND (field like 'A%' OR field like 'B%')"
+    ];
+    soqlStatements.forEach(soql => {
+      const first = deserialize(soql, { preserveComplexWhereGroups: true });
+      const serialized = new ModelSerializer(first).serialize();
+      const second = deserialize(serialized, { preserveComplexWhereGroups: true });
+      expect(second.where?.condition).toEqual(first.where?.condition);
+    });
+  });
+
+  it('leave genuinely unsupported leaf conditions as unmodeled', () => {
+    const actual = deserialize('SELECT field1 FROM object1 WHERE field IN (SELECT A FROM B)', {
+      preserveComplexWhereGroups: true
+    });
+    expect(actual.where?.condition).toEqual(conditionSemiJoin);
+  });
+});
+
+describe('deserialize with preserveNestedSelectExpressions should', () => {
+  it('keep a SELECT subquery as a typed nested query', () => {
+    const actual = deserialize("SELECT Id, (SELECT Name FROM Contacts WHERE LastName = 'Hale') FROM Account", {
+      preserveNestedSelectExpressions: true
+    });
+    expect(actual.select).toEqual({
+      kind: 'selectExprs',
+      selectExpressions: [
+        { kind: 'fieldSelection', field: { kind: 'fieldRef', fieldName: 'Id' } },
+        {
+          kind: 'subquery',
+          query: {
+            select: {
+              kind: 'selectExprs',
+              selectExpressions: [{ kind: 'fieldSelection', field: { kind: 'fieldRef', fieldName: 'Name' } }]
+            },
+            from: { sobjectName: 'Contacts' },
+            where: {
+              condition: {
+                kind: 'fieldCompare',
+                field: { kind: 'fieldRef', fieldName: 'LastName' },
+                operator: '=',
+                compareValue: { kind: 'literal', type: 'STRING', value: "'Hale'" }
+              }
+            }
+          }
+        }
+      ]
+    });
+  });
+
+  it('keep a WHERE IN subquery as a typed nested query', () => {
+    const actual = deserialize(
+      "SELECT Id FROM Account WHERE Id IN (SELECT AccountId FROM Contact WHERE Email LIKE '%@example.com')",
+      {
+        preserveNestedSelectExpressions: true
+      }
+    );
+    expect(actual.where?.condition).toEqual({
+      kind: 'inSubquery',
+      field: { kind: 'fieldRef', fieldName: 'Id' },
+      operator: 'IN',
+      query: {
+        select: {
+          kind: 'selectExprs',
+          selectExpressions: [{ kind: 'fieldSelection', field: { kind: 'fieldRef', fieldName: 'AccountId' } }]
+        },
+        from: { sobjectName: 'Contact' },
+        where: {
+          condition: {
+            kind: 'fieldCompare',
+            field: { kind: 'fieldRef', fieldName: 'Email' },
+            operator: 'LIKE',
+            compareValue: { kind: 'literal', type: 'STRING', value: "'%@example.com'" }
+          }
+        }
+      }
+    });
+  });
+
+  it('round-trip nested queries without loss', () => {
+    const soql = 'SELECT Id, (SELECT Name FROM Contacts) FROM Account WHERE Id IN (SELECT AccountId FROM Contact)';
+    const first = deserialize(soql, { preserveNestedSelectExpressions: true });
+    const second = deserialize(new ModelSerializer(first).serialize(), { preserveNestedSelectExpressions: true });
+    expect(second).toEqual(first);
+  });
+
+  it('keep TYPEOF branches as a typed selection and round-trip them without loss', () => {
+    const soql = 'SELECT TYPEOF What WHEN Account THEN Name, Phone WHEN Opportunity THEN Amount ELSE Id END FROM Event';
+    const first = deserialize(soql, { preserveNestedSelectExpressions: true });
+    expect(first.select).toEqual({
+      kind: 'selectExprs',
+      selectExpressions: [
+        {
+          kind: 'typeof',
+          operand: 'What',
+          whens: [
+            { typeName: 'Account', fields: ['Name', 'Phone'] },
+            { typeName: 'Opportunity', fields: ['Amount'] }
+          ],
+          elseFields: ['Id']
+        }
+      ]
+    });
+    const second = deserialize(new ModelSerializer(first).serialize(), { preserveNestedSelectExpressions: true });
+    expect(second).toEqual(first);
+  });
 });

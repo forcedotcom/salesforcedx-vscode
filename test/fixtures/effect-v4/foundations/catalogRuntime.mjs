@@ -26,18 +26,22 @@ import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
-import { tmpdir } from 'node:os';
+import os from 'node:os';
+import { join } from 'node:path';
 import { URI, Utils } from 'vscode-uri';
 import { commands, extensions, languages, window, workspace } from 'vscode';
 import * as caller from '../decoderConsumer/consumer.js';
 
 const web = process.env.ESBUILD_PLATFORM === 'web';
-if (!web) Reflect.set(process.env, 'FORCE_MEMFS', 'false');
-const originalFs = coreFs.fs;
-coreFs.setFs(coreFs.getVirtualFs());
-const fs = coreFs.fs;
-const directory = web ? '/fixture-catalog' : await fs.promises.mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-packed-catalog-`);
+// Each bundle runs in a dedicated child. The launcher owns the on-disk project and home.
+const directory = web ? '/fixture-catalog' : join(import.meta.dirname, 'node-catalog-project');
 const root = web ? URI.parse(`memfs:${directory}`) : URI.file(directory);
+const path = uri => uri.scheme === 'memfs' ? uri.path : uri.fsPath;
+const home = join(directory, 'home');
+if (web) {
+  // The bundled os-browserify homedir normally returns '/' in memfs; it does not read HOME.
+  os.homedir = () => home;
+}
 const extensionUri = web ? URI.parse('https://fixture.example/extension') : Utils.joinPath(root, 'extension');
 extensions.getExtension = id => id === 'salesforce.salesforcedx-vscode-services' ? { extensionUri } : undefined;
 // Minimal real SDK-compatible extension assets; web must fetch and stage them, not read npm's templates directory.
@@ -48,9 +52,16 @@ const templateAssets = new Map([
 const assetReads = [];
 const extensionAssets = new Map([...templateAssets, ['manifest.json', JSON.stringify([...templateAssets.keys()])]].map(([name, content]) =>
   [Utils.joinPath(extensionUri, 'dist', 'templates', name).toString(), new TextEncoder().encode(content)]));
-const path = uri => uri.scheme === 'memfs' ? uri.path : uri.fsPath;
-const globalPaths = new Map(['SF_DIR', 'SFDX_DIR', 'DIR'].map(name => [name, Object.getOwnPropertyDescriptor(Global, name)]));
-for (const name of globalPaths.keys()) Object.defineProperty(Global, name, { configurable: true, get: () => path(Utils.joinPath(root, 'home', name === 'SF_DIR' ? '.sf' : '.sfdx')) });
+const sf = join(home, '.sf');
+const sfdx = join(home, '.sfdx');
+const assertHome = () => {
+  if (os.homedir() !== home || Global.DIR !== sfdx || Global.SFDX_DIR !== sfdx || Global.SF_DIR !== sf) {
+    throw new Error(`Core must use the catalog fixture home ${home}; got homedir=${os.homedir()}, DIR=${Global.DIR}, SFDX_DIR=${Global.SFDX_DIR}, SF_DIR=${Global.SF_DIR}`);
+  }
+};
+assertHome();
+coreFs.setFs(coreFs.getVirtualFs());
+const fs = coreFs.fs;
 await StateAggregator.clearInstanceAsync();
 workspace.workspaceFolders = [{ uri: root, name: 'catalog', index: 0 }];
 workspace.fs = {
@@ -112,23 +123,29 @@ await fs.promises.writeFile(path(Utils.joinPath(root, 'sfdx-project.json')), JSO
 const source = Utils.joinPath(classes, 'Local.cls');
 await fs.promises.writeFile(path(source), 'public class Local { /* unchanged */ }');
 await fs.promises.writeFile(path(Utils.joinPath(classes, 'Local.cls-meta.xml')), '<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata"><apiVersion>67.0</apiVersion><status>Active</status></ApexClass>');
-const config = '{"target-org":"catalog@example.com","org-api-version":"67.0"}';
+const username = 'catalog@example.com';
+const config = JSON.stringify({ 'target-org': username, 'org-api-version': '67.0' });
 for (const folder of [Utils.joinPath(root, '.sf'), URI.file(Global.SF_DIR), URI.file(Global.SFDX_DIR)]) {
   await fs.promises.mkdir(path(folder), { recursive: true });
   await fs.promises.writeFile(path(Utils.joinPath(folder, 'config.json')), config);
 }
-await fs.promises.writeFile(path(Utils.joinPath(URI.file(Global.SFDX_DIR), 'alias.json')), '{"orgs":{}}');
+assertHome();
+const { aliases } = await StateAggregator.getInstance();
+await aliases.setAndSave('catalog', username);
+const aliasFile = await fs.promises.readFile(join(sfdx, 'alias.json'), 'utf8');
+if (JSON.parse(aliasFile).orgs.catalog !== username) throw new Error('Catalog alias must be saved in the fixture home');
 const orgId = Schema.decodeUnknownSync(OrgId)('00D000000000001');
 const settings = workspace.getConfiguration('salesforce-web-console');
 await settings.update('instanceUrl', 'https://fixture.example');
 await settings.update('accessToken', 'fixture-secret');
-await settings.update('sessionContext', { username: 'catalog@example.com', orgId, userId: '005000000000001', namespacePrefix: '', isDevHub: false, isScratch: false, isSandbox: false });
-const auth = await AuthInfo.create({ accessTokenOptions: { username: 'catalog@example.com', orgId, accessToken: 'fixture-secret', instanceUrl: 'https://fixture.example', isDevHub: false, namespacePrefix: '', isScratch: false, isSandbox: false } });
+await settings.update('sessionContext', { username, orgId, userId: '005000000000001', namespacePrefix: '', isDevHub: false, isScratch: false, isSandbox: false });
+assertHome();
+const auth = await AuthInfo.create({ accessTokenOptions: { username, orgId, accessToken: 'fixture-secret', instanceUrl: 'https://fixture.example', isDevHub: false, namespacePrefix: '', isScratch: false, isSandbox: false } });
 auth.update({ refreshToken: 'fixture-refresh-secret', tracksSource: false });
+assertHome();
 await auth.save();
+await fs.promises.stat(join(sfdx, `${username}.json`));
 const originalCreate = Connection.create;
-const request = Object.getOwnPropertyDescriptor(Connection.prototype, 'request');
-const retrieveMaxApiVersion = Object.getOwnPropertyDescriptor(Connection.prototype, 'retrieveMaxApiVersion');
 Connection.create = options => originalCreate.call(Connection, { ...options, connectionOptions: { version: '67.0' } });
 const callerRequests = [];
 let invalidCallerPage = false;
@@ -171,14 +188,14 @@ const operationMessages = Layer.succeed(MetadataOperationMessages, {
   deploying: count => `Deploying ${count} component${count === 1 ? '' : 's'}`,
   deleting: count => `Deleting ${count} component${count === 1 ? '' : 's'}`
 });
+let observed;
 const owner = await createCatalogRuntime(catalogProviderLayers.pipe(Layer.provide(Layer.mergeAll(host, hostFileSystem, messages, operationMessages,
   Layer.succeed(PromptMessages, { overwriteConfirmation: path => `Overwrite ${path}?`, overwriteButton: 'Overwrite', chooseDifferentFolder: 'Other Folder', selectFolder: 'Select Folder' }),
   Layer.succeed(TemplateMessages, { extensionUnavailable: 'Extension context not available', manifestLoadFailed: cause => `Manifest load failed: ${cause}`, manifestParseFailed: 'Manifest parse failed', fileCopyFailed: (path, cause) => `File copy failed: ${path} ${cause}`, missingSourceApiVersion: 'sourceApiVersion is not defined' }),
   Layer.succeed(MediaDescriptions, icon => `Localized ${icon}`), Layer.succeed(WebFileSystemProvider, { get: () => undefined }))), Layer.orDie), text => text.replaceAll('fixture-secret', '<redacted>'), { orgOperationSuperseded: 'Org changed', viewSuggestions: 'View Suggestions' }, orgId => `Org changed: ${orgId}`);
-const run = program => Effect.runPromise(program.pipe(Effect.provide(owner.v2.services.prebuiltServicesLayer)));
-const binaryZip = 'UEsDBBQAAAAIAAAAXl15gOphCAAAAAYAAAAoAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZWP438DAyAQAUEsDBBQAAAAIAAAAXl25MvtsegAAAKcAAAAxAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZS1tZXRhLnhtbFWOwQrCMBBEf0V6txtEPEjMxR+Q6g+s60oLSTYkU9C/N0d7G2beMOPvYCwyabO1iu4+KeZ2GWagnImacRnb23oyiiU6OHcid6Sk4BeDh+CFZdarZVSL4bY+4yKeNqaXLjTj8S0auJRO9EnLZALFvqEqp975ozxtb4UfUEsDBBQAAAAIAAAAXl3+6OwVeQAAAJsAAAAWAAAAdW5wYWNrYWdlZC9wYWNrYWdlLnhtbDWOUQrCQAxEryI9wGYRqSAxH55A6gnSNWqxu1maKHp7i7Sfb5g3DJ45Pfkum08eix2bh3s9AJhyDXbTKUlImmEbYwtxB1mcr+zcEPq3ihFmyb1MRqdRe4SVsHAWujj7kDoxfc1DCP8QYTHfc3HQQu0+RISVEJZH9ANQSwECFAMUAAAACAAAAF5deYDqYQgAAAAGAAAAKAAAAAAAAAAAAAAAgAEAAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZVBLAQIUAxQAAAAIAAAAXl25MvtsegAAAKcAAAAxAAAAAAAAAAAAAACAAU4AAAB1bnBhY2thZ2VkL3N0YXRpY3Jlc291cmNlcy9CbG9iLnJlc291cmNlLW1ldGEueG1sUEsBAhQDFAAAAAgAAABeXf7o7BV5AAAAmwAAABYAAAAAAAAAAAAAAIABFwEAAHVucGFja2FnZWQvcGFja2FnZS54bWxQSwUGAAAAAAMAAwD5AAAAxAEAAAAA';
-let observed;
 try {
+  const run = program => Effect.runPromise(program.pipe(Effect.provide(owner.v2.services.prebuiltServicesLayer)));
+  const binaryZip = 'UEsDBBQAAAAIAAAAXl15gOphCAAAAAYAAAAoAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZWP438DAyAQAUEsDBBQAAAAIAAAAXl25MvtsegAAAKcAAAAxAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZS1tZXRhLnhtbFWOwQrCMBBEf0V6txtEPEjMxR+Q6g+s60oLSTYkU9C/N0d7G2beMOPvYCwyabO1iu4+KeZ2GWagnImacRnb23oyiiU6OHcid6Sk4BeDh+CFZdarZVSL4bY+4yKeNqaXLjTj8S0auJRO9EnLZALFvqEqp975ozxtb4UfUEsDBBQAAAAIAAAAXl3+6OwVeQAAAJsAAAAWAAAAdW5wYWNrYWdlZC9wYWNrYWdlLnhtbDWOUQrCQAxEryI9wGYRqSAxH55A6gnSNWqxu1maKHp7i7Sfb5g3DJ45Pfkum08eix2bh3s9AJhyDXbTKUlImmEbYwtxB1mcr+zcEPq3ihFmyb1MRqdRe4SVsHAWujj7kDoxfc1DCP8QYTHfc3HQQu0+RISVEJZH9ANQSwECFAMUAAAACAAAAF5deYDqYQgAAAAGAAAAKAAAAAAAAAAAAAAAgAEAAAAAdW5wYWNrYWdlZC9zdGF0aWNyZXNvdXJjZXMvQmxvYi5yZXNvdXJjZVBLAQIUAxQAAAAIAAAAXl25MvtsegAAAKcAAAAxAAAAAAAAAAAAAACAAU4AAAB1bnBhY2thZ2VkL3N0YXRpY3Jlc291cmNlcy9CbG9iLnJlc291cmNlLW1ldGEueG1sUEsBAhQDFAAAAAgAAABeXf7o7BV5AAAAmwAAABYAAAAAAAAAAAAAAIABFwEAAHVucGFja2FnZWQvcGFja2FnZS54bWxQSwUGAAAAAAMAAwD5AAAAxAEAAAAA';
   const connection = await run(Effect.gen(function* () {
     const ref = yield* TargetOrgRef;
     const before = yield* SubscriptionRef.get(ref);
@@ -240,7 +257,7 @@ try {
   const firstRows = await run(first.records.pipe(Stream.take(2), Stream.runCollect));
   if (callerRequests.join(',') !== 'first') throw new Error('Early stream termination fetched an unnecessary later page');
   const collections = [];
-  for (const _ of [1, 2]) collections.push(await run(first.records.pipe(Stream.runCollect)));
+  for (let replay = 0; replay < 2; replay++) collections.push(await run(first.records.pipe(Stream.runCollect)));
   if (callerRequests.join(',') !== 'first,next,next') throw new Error('Recollection did not replay the first page and independently fetch subsequent pages');
   const localRows = await run(callerQuery(Schema.Struct({ Id: SalesforceId, Username: Schema.String })).pipe(Effect.flatMap(result => Stream.runCollect(result.records))));
   invalidCallerPage = true;
@@ -382,13 +399,6 @@ try {
   observed.traceFlagsClosed = await Effect.runPromise(PubSub.isShutdown(traceFlags.traceFlagsChanged));
 } finally {
   await owner.dispose();
-  Connection.create = originalCreate;
-  if (request) Object.defineProperty(Connection.prototype, 'request', request); else Reflect.deleteProperty(Connection.prototype, 'request');
-  if (retrieveMaxApiVersion) Object.defineProperty(Connection.prototype, 'retrieveMaxApiVersion', retrieveMaxApiVersion); else Reflect.deleteProperty(Connection.prototype, 'retrieveMaxApiVersion');
-  await StateAggregator.clearInstanceAsync();
-  for (const [name, descriptor] of globalPaths) if (descriptor) Object.defineProperty(Global, name, descriptor); else Reflect.deleteProperty(Global, name);
-  await fs.promises.rm(path(root), { recursive: true, force: true });
-  coreFs.setFs(originalFs);
 }
 Object.assign(observed, { createdChannels, disposedChannels, progressListeners, disposedProgressListeners, createdProviders, disposedProviders, createdEditorListeners, disposedEditorListeners, createdExtensionListeners, disposedExtensionListeners, disposedDiagnostics });
 export { observed };

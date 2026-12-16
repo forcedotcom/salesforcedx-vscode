@@ -204,8 +204,8 @@ export const deployCurrentSourceToOrg = async (
  * expand each segment individually.
  *
  * @param page Playwright page
- * @param fileName File name to open (must be unique within the Explorer — pass `parentFolders` to disambiguate when needed).
- * @param parentFolders Optional parent-folder names in order to expand before locating the file. Safe to pass even when compact folders are enabled; expansion is a no-op if already open or if the folder row isn't present (compact-folder merge).
+ * @param fileName File name to open (must be unique among rendered Explorer rows).
+ * @param parentFolders Optional parent-folder names in order, including segments merged by compact folders.
  */
 export const openFileFromExplorerTree = async (
   page: Page,
@@ -217,28 +217,30 @@ export const openFileFromExplorerTree = async (
   const tree = page.getByRole('tree', { name: /Files Explorer/i }).first();
   await tree.waitFor({ state: 'visible', timeout: 10_000 });
 
-  // Expand each parent folder if it's actually present as its own row. Compact folders merge
-  // multiple levels into one row, so some segments may not exist as separate treeitems — that's
-  // fine: the leaf file will still be reachable once any ancestor compact row is expanded.
-  for (const folderName of parentFolders) {
-    const folderItem = tree.getByRole('treeitem', { name: new RegExp(`^${escapeRegExp(folderName)}\\b`) }).first();
-    if (!(await folderItem.isVisible({ timeout: 5000 }).catch(() => false))) continue;
-    const expanded = (await folderItem.getAttribute('aria-expanded').catch(() => null)) === 'true';
-    if (expanded) continue;
+  const fileItem = tree.getByRole('treeitem', { name: fileName, exact: true }).first();
+  const folders = parentFolders.map(folderName =>
+    tree.getByRole('treeitem', { name: new RegExp(`^${escapeRegExp(folderName)}\\b`) })
+  );
+  for (const [index, folder] of folders.entries()) {
+    // An expanded folder can report aria-expanded before its children arrive. Wait for a row on
+    // the remaining path (or the file) so we only skip a segment when the compact row merged it.
+    const nextItem = folders.slice(index).reduce((items, candidate) => items.or(candidate), fileItem);
+    await nextItem.first().waitFor({ state: 'visible', timeout: 15_000 });
+    const folderItem = folder.first();
+    if (
+      !(await folderItem.isVisible()) ||
+      (await folderItem.getAttribute('aria-expanded', { timeout: 5000 })) === 'true'
+    ) {
+      continue;
+    }
     // Single click expands a folder; double-click expands then immediately collapses (two toggles).
-    await folderItem.click({ timeout: 5000 }).catch(() => {});
+    await folderItem.click({ timeout: 5000 });
     await expect(folderItem).toHaveAttribute('aria-expanded', 'true', { timeout: 5000 });
   }
 
-  const fileItem = tree.getByRole('treeitem', { name: new RegExp(`^${escapeRegExp(fileName)}$`) }).first();
-  // Wait for the item to be in the DOM first (virtual scrolling: item may be attached but off-screen).
-  // Then scroll it into view before waiting for visibility.
-  await fileItem.waitFor({ state: 'attached', timeout: 15_000 });
-  await fileItem.scrollIntoViewIfNeeded().catch(() => {});
-  await fileItem.waitFor({ state: 'visible', timeout: 5000 });
   // Double-click to ensure the file opens as a non-preview tab and gains focus; single click
   // sometimes opens in preview mode that subsequent Explorer clicks replace.
-  await fileItem.dblclick({ timeout: 5000 });
+  await fileItem.dblclick({ timeout: 15_000 });
 
   const editor = page.locator(EDITOR_WITH_URI).first();
   await editor.waitFor({ state: 'visible', timeout: 15_000 });

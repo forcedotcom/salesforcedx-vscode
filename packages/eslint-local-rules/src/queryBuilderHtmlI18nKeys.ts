@@ -11,20 +11,8 @@ import { RuleCreator } from '@typescript-eslint/utils/eslint-utils';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { extractMessagesObject } from './i18nUtils';
-
-const findPackageRoot = (file: string): string | undefined => {
-  let dir = path.dirname(file);
-  const root = path.parse(file).root;
-
-  while (dir !== root) {
-    if (fs.existsSync(path.join(dir, 'package.json'))) {
-      return dir;
-    }
-    dir = path.dirname(dir);
-  }
-  return undefined;
-};
+import { extractMessagesObject, findQueryBuilderI18nKeyRefsInHtml } from './i18nUtils';
+import { findPackageRoot } from './packageJsonUtils';
 
 const getQueryBuilderCatalogKeys = (packageRoot: string): Set<string> | undefined => {
   const catalogPath = path.join(
@@ -51,9 +39,6 @@ const getQueryBuilderCatalogKeys = (packageRoot: string): Set<string> | undefine
   }
 };
 
-/** Same pattern as collectQueryBuilderI18nKeyRefsFromHtml (unknown keys are flagged here). */
-const I18N_MEMBER_RE = /i18n\.([a-zA-Z0-9_]+)/g;
-
 export const queryBuilderHtmlI18nKeys = RuleCreator.withoutDocs({
   meta: {
     type: 'problem',
@@ -73,14 +58,8 @@ export const queryBuilderHtmlI18nKeys = RuleCreator.withoutDocs({
 
     return {
       Program: (): void => {
-        const text = context.sourceCode.text;
-        let m: RegExpExecArray | null;
-        const re = new RegExp(I18N_MEMBER_RE.source, 'g');
-        while ((m = re.exec(text)) !== null) {
-          const key = m[1];
+        for (const { key, start, end } of findQueryBuilderI18nKeyRefsInHtml(context.sourceCode.text)) {
           if (!allowed.has(key)) {
-            const start = m.index;
-            const end = start + m[0].length;
             context.report({
               loc: {
                 start: context.sourceCode.getLocFromIndex(start),

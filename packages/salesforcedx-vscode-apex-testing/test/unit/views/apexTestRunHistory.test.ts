@@ -58,7 +58,7 @@ const makeRun = (index: number, org: string = orgId) =>
 const json = (index: number) => Utils.joinPath(directory, `test-result-${runId(index)}.json`);
 const reportUri = (id?: string) => Utils.joinPath(directory, `test-result-${id ?? 'default'}.md`);
 const saved = Array.from({ length: 12 }, (_, index) => makeRun(index + 1));
-const otherOrg = makeRun(13, '00D3t000001vIrzzzz');
+const otherOrg = makeRun(13, '00D3t000001vIrzEAE');
 const files = [
   { uri: reportUri(runId(11)), type: FileType.File },
   { uri: Utils.joinPath(directory, `test-result-${runId(11)}.txt`), type: FileType.File },

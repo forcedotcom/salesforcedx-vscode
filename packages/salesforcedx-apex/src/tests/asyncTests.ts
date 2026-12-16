@@ -6,6 +6,8 @@
  */
 
 import { AuthInfo, Connection, Logger, LoggerLevel } from '@salesforce/core';
+import { AsyncTestRunSubmitResponse } from '@salesforce/effect-schemas/api/apexRest';
+import { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import { Duration } from '@salesforce/kit';
 import * as DateTime from 'effect/DateTime';
 import * as EffectDuration from 'effect/Duration';
@@ -25,7 +27,7 @@ import { causeMessage } from '../effect/errors';
 import { FileOutput } from '../effect/fileOutput';
 import { queryRecords } from '../effect/records';
 import { ApexOperationError } from '../effect/schema/errors';
-import { ApexClassIdsSchema, ApexTestSuiteIdsSchema, TestRunId } from '../effect/schema/salesforceId';
+import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../effect/schema/salesforceId';
 import { ApexTestQueueItemRecordSchema } from '../effect/schema/wire/asyncTests';
 import { calculatePercentage, transformTestResult } from '../effect/testResults';
 import { getTestRunProgress, isTestRunFinished } from '../effect/testRunProgress';
@@ -36,7 +38,7 @@ import {
 } from '../effect/testTypes';
 import { nls } from '../i18n';
 import { stringifyTestResultChunks } from '../streaming/testResultStringify';
-import { formatStartTime, getCurrentTime } from '../utils/dateUtil';
+import { elapsedMilliseconds, formatStartTime, getCurrentTime } from '../utils/dateUtil';
 import {
   type ApexTestProgressReporter,
   type ApexTestQueueItem,
@@ -183,7 +185,7 @@ export class AsyncTests {
 
             // Query for test run summary first to check overall status
             const summary = await Effect.runPromise(
-              getTestRunProgress(this.connection, Schema.decodeUnknownSync(TestRunId)(testRunId))
+              getTestRunProgress(this.connection, Schema.decodeUnknownSync(AsyncApexJobId)(testRunId))
             );
             const isCompleted = isTestRunFinished(summary.status);
 
@@ -355,7 +357,7 @@ export class AsyncTests {
     testsComplete: boolean;
     testRunSummary: ApexTestRunResult;
   }> {
-    Schema.decodeUnknownSync(TestRunId)(testRunId);
+    Schema.decodeUnknownSync(AsyncApexJobId)(testRunId);
     const hasTestSetupTimeField = await this.supportsTestSetupFeature();
 
     const fields = [
@@ -514,11 +516,7 @@ export class AsyncTests {
           ? `${record.FlowDefinition.NamespacePrefix}.${record.FlowDefinition.DeveloperName}`
           : record.FlowDefinition.DeveloperName
       },
-      RunTime: Number.isNaN(Number(record.TestEndDateTime))
-        ? 0
-        : Number(record.TestEndDateTime) - Number(record.TestStartDateTime)
-          ? 0
-          : Number(record.TestStartDateTime), // Default value, replace with actual runtime if available
+      RunTime: elapsedMilliseconds(record.TestStartDateTime, record.TestEndDateTime),
       TestTimestamp: record.TestStartDateTime
     }));
 
@@ -664,12 +662,13 @@ export class AsyncTests {
       });
       const url = `${this.connection.tooling._baseUrl()}/runTestsAsynchronous`;
 
-      return this.connection.tooling.request<string>({
+      const response = await this.connection.tooling.request({
         method: 'POST',
         url,
         body: JSON.stringify(options),
         headers: { 'content-type': 'application/json' }
       });
+      return Schema.decodeUnknownSync(AsyncTestRunSubmitResponse)(response);
     };
   }
 

@@ -11,6 +11,8 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Schema from 'effect/Schema';
 import {
+  ApexClassId,
+  ApexTriggerId,
   getAggregateCodeCoverage,
   getOrgWideCoverage,
   getPerClassCodeCoverage,
@@ -20,9 +22,9 @@ import { CodeCoverageResultSchema, PerClassCoverageSchema } from '../../src/effe
 import { ApexCodeCoverageRecordSchema } from '../../src/effect/schema/wire/coverage';
 import { CodeCoverage } from '../../src/tests/codeCoverage';
 
-const classId = '01p000000000001AAA';
-const testClassId = '01p000000000002AAA';
-const triggerId = '01q000000000001AAA';
+const classId = ApexClassId.make('01p000000000001AAA');
+const testClassId = ApexClassId.make('01p000000000002AAA');
+const triggerId = ApexTriggerId.make('01q000000000001AAA');
 const record: ApexCodeCoverageRecord = {
   ApexClassOrTrigger: { Id: classId, Name: 'CoveredClass' },
   ApexTestClassId: testClassId,
@@ -278,7 +280,7 @@ describe('coverage Effect API', () => {
       const queryMore = vi.fn().mockResolvedValue(page([record]));
 
       const connection = makeConnection(query, queryMore);
-      const idSet = new Set(ids);
+      const idSet = new Set(ids.map(id => ApexClassId.make(id)));
       await (
         kind === 'perClass'
           ? getPerClassCodeCoverage(connection, idSet).pipe(Effect.asVoid)
@@ -362,7 +364,7 @@ describe('coverage Effect API', () => {
     );
     const fiber = Effect.runFork(getAggregateCodeCoverage(makeConnection(query, queryMore), new Set()));
     await started.promise;
-    await Effect.runPromise(Fiber.interrupt(fiber));
+    await fiber.pipe(Fiber.interrupt, Effect.runPromise);
     finishQuery?.({ done: false, totalSize: 2, records: [record], nextRecordsUrl: '/coverage/page/2' });
     await Promise.resolve();
     expect(queryMore).not.toHaveBeenCalled();

@@ -86,7 +86,10 @@ export const ToolingDebugLevelStruct = Schema.Struct({
   Wave: ToolingLogCategoryLevel,
   Workflow: ToolingLogCategoryLevel
 });
-export const CreateDebugLevelStruct = ToolingDebugLevelStruct.mapFields(Struct.omit(['Id', 'Language']));
+export const CreateDebugLevelStruct = ToolingDebugLevelStruct.mapFields(recordFields => ({
+  ...Struct.omit(recordFields, ['Id', 'Language']),
+  DataAccess: Schema.optional(LogCategoryLevel)
+}));
 export type CreateDebugLevelPayload = typeof CreateDebugLevelStruct.Type;
 const fields = ToolingDebugLevelStruct.fields;
 export const DebugLevelItemSchema = Schema.Struct({

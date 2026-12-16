@@ -4,21 +4,21 @@ import * as Option from 'effect/Option';
 import * as Redacted from 'effect/Redacted';
 import * as ChildProcess from 'effect/process/ChildProcess';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { changelogBody } from '../scripts/changelogBody/changelogBody.mts';
 import { buildPrompt, parseAgentResult } from '../scripts/shared/categoryDecision.mts';
 import { openCodePrompt } from '../scripts/shared/openCode.mts';
 import {
+  changelogGitHub,
   changelogRepo,
   commands,
   config,
   events,
   git,
   nodeCommand,
-  pull,
   sections,
   tempDirectory
 } from './ciAiFixtures.mts';
@@ -326,10 +326,9 @@ test('changelog migration keeps rendered links and rejects missing PRs, duplicat
   const cwd = changelogRepo(t);
   const run = (reply: unknown, from = 'from', to = 'HEAD') =>
     changelogBody({ cwd, from, to }).pipe(
+      Effect.provide(changelogGitHub(12)),
       Effect.provide(
         commands(command => {
-          if (command.command === 'gh')
-            return nodeCommand(command, `process.stdout.write(${JSON.stringify(JSON.stringify(pull))});`);
           if (command.command !== 'opencode') return command;
           return nodeCommand(
             command,
@@ -338,6 +337,8 @@ test('changelog migration keeps rendered links and rejects missing PRs, duplicat
         process.stdin.on('data', chunk => prompt += chunk);
         process.stdin.on('end', () => {
           require('node:assert/strict').match(prompt, /Changelog judgment/);
+          const facts = JSON.parse(prompt.split('Changelog facts:\\n').at(-1));
+          require('node:assert/strict').deepEqual(facts[0].labels, ['bug']);
           process.stdout.write(${JSON.stringify(events(JSON.stringify(reply)))});
         });
       `
@@ -370,6 +371,154 @@ test('changelog migration keeps rendered links and rejects missing PRs, duplicat
   const empty = await run(sections, 'HEAD~1', 'HEAD');
   assert.equal(empty._tag, 'Success');
   if (Result.isSuccess(empty)) assert.equal(empty.success, '');
+});
+
+test('Marketplace changelog filters and attributes PRs by eligible paths', async t => {
+  const cwd = changelogRepo(t);
+  const from = git(cwd, 'rev-parse', 'HEAD');
+  const commit = (pr: number, files: readonly string[]) => {
+    for (const file of files) {
+      const target = join(cwd, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, `changed in PR ${pr}\n`);
+    }
+    git(cwd, 'add', '.');
+    git(cwd, 'commit', '-m', `fix: changelog fixture (#${pr})`);
+  };
+
+  for (const [pr, description, files] of [
+    [
+      13,
+      'excluded source and a lockfile update',
+      [
+        'packages/effect-octokit/src/release.ts',
+        'packages/playwright-vscode-ext/src/launch.ts',
+        'packages/drivable-vscode/src/session.ts',
+        'packages/opencode-decisions/src/decision.ts',
+        'packages/salesforcedx-vscode-services-types/v2/api.ts',
+        'pnpm-lock.yaml'
+      ]
+    ],
+    [
+      14,
+      'excluded source alongside tests and fixtures elsewhere',
+      [
+        'packages/effect-octokit/src/pullRequests.ts',
+        'packages/salesforcedx-vscode-core/test/run.ts',
+        'packages/salesforcedx-vscode-core/tests/helper.ts',
+        'packages/salesforcedx-vscode-core/src/run.test.ts',
+        'packages/salesforcedx-vscode-core/src/fixtures/project.ts',
+        'packages/salesforcedx-lightning-lsp-common/src/testSupport/mockWorkspaceFindFiles.ts',
+        'packages/salesforcedx-lightning-lsp-common/src/testSupport/testUtils.ts',
+        'packages/soql-builder-ui/src/testing/fakeSoqlBuilderService.ts',
+        'scripts/packedServicesFixtures.mjs',
+        'scripts/test-foundational-services.mjs',
+        'scripts/vscodeMock.ts',
+        'test-workspaces/sfdx-workspace/javascript/example.js'
+      ]
+    ],
+    [
+      15,
+      'non-source changes only',
+      [
+        'packages/salesforcedx-vscode-core/package.json',
+        'packages/salesforcedx-vscode-core/src/README.md',
+        'packages/salesforcedx-vscode-core/src/tsconfig.json',
+        'packages/salesforcedx-vscode-core/esbuild.config.mjs',
+        'packages/salesforcedx-lightning-lsp-common/.eslintrc.js',
+        'packages/salesforcedx-vscode-soql/src/soql-builder-ui/.eslintrc.js',
+        '.github/workflows/build.yml'
+      ]
+    ],
+    [16, 'release tooling only', ['scripts/calculateReleaseVersion.mts']],
+    [27, 'changelog generator changes only', ['scripts/changelogBody/changelogBody.mts']],
+    [28, 'release checksum script changes only', ['scripts/concatenateSha256.mts']],
+    [29, 'release extension selection changes only', ['scripts/listVscodeExtensions.mts']],
+    [30, 'release package manifest parsing changes only', ['scripts/parsePackageJson.mts']],
+    [31, 'release checksum generator changes only', ['scripts/generateSha256.mts']],
+    [32, 'release changelog repo-root helper changes only', ['scripts/repoRoot.mts']]
+  ] as const) {
+    await t.test(`omits a PR with ${description}`, async () => {
+      commit(pr, files);
+      const body = await changelogBody({ cwd, from: 'HEAD~1', to: 'HEAD' }).pipe(
+        Effect.provide(changelogGitHub(0)),
+        Effect.provide(
+          commands(command => {
+            assert.equal(command.command, 'git');
+            return command;
+          })
+        ),
+        Effect.runPromise
+      );
+      assert.equal(body, '');
+    });
+  }
+
+  const assertFixedEntry = async (fromRef: string, pr: number, expectedPackage: string, paths: readonly string[]) => {
+    const reply = {
+      ...sections,
+      Added: [],
+      Fixed: [{ pr, sentence: 'We fixed a bug.', package: expectedPackage }]
+    };
+    const body = await changelogBody({ cwd, from: fromRef, to: 'HEAD' }).pipe(
+      Effect.provide(changelogGitHub(pr)),
+      Effect.provide(
+        commands(command => {
+          if (command.command !== 'opencode') return command;
+          return nodeCommand(
+            command,
+            `
+        let prompt = '';
+        process.stdin.on('data', chunk => prompt += chunk);
+        process.stdin.on('end', () => {
+          const facts = JSON.parse(prompt.split('Changelog facts:\\n').at(-1));
+          require('node:assert/strict').deepEqual(facts.map(({ pr, packages, paths }) => ({ pr, packages, paths })),
+            ${JSON.stringify([{ pr, packages: [expectedPackage], paths }])});
+          process.stdout.write(${JSON.stringify(events(JSON.stringify(reply)))});
+        });
+      `
+          );
+        })
+      ),
+      Effect.provide(ConfigProvider.layer(config())),
+      Effect.runPromise
+    );
+    assert.equal(
+      body,
+      `## Fixed\n\n#### ${expectedPackage}\n\n- We fixed a bug. ([PR #${pr}](https://github.com/forcedotcom/salesforcedx-vscode/pull/${pr}), [ISSUE #42](https://github.com/forcedotcom/salesforcedx-vscode/issues/42))`
+    );
+  };
+
+  await t.test('a mixed PR uses only eligible source for attribution', async () => {
+    const feature = 'packages/salesforcedx-vscode-metadata/src/feature.ts';
+    const service = 'packages/salesforcedx-vscode-services/src/service.ts';
+    commit(17, [
+      feature,
+      service,
+      'packages/salesforcedx-vscode-services-types/v2/feature.ts',
+      'packages/salesforcedx-vscode-core/src/feature.spec.ts',
+      'packages/salesforcedx-vscode-core/package.json'
+    ]);
+    await assertFixedEntry(from, 17, 'salesforcedx-vscode-metadata', [feature, service]);
+  });
+
+  for (const [index, file] of [
+    'packages/salesforcedx-vscode-core/syntaxes/manifestXML.tmLanguage.json',
+    'packages/salesforcedx-vscode-visualforce/syntaxes/visualforce.json',
+    'packages/salesforcedx-vscode-apex-log/syntaxes/apexlog.tmLanguage.json',
+    'packages/salesforcedx-vscode-metadata/src/sobjects/resources/minSObjects.json',
+    'packages/salesforcedx-aura-language-server/src/resources/transformed-aura-system.json',
+    'packages/salesforcedx-vscode-apex-oas/resources/templates/methodByMethod.ejs',
+    'packages/salesforcedx-vscode-services/media/icons-src/leaf.svg',
+    'packages/salesforcedx-vscode-services/media/icons-src/tree.svg',
+    'packages/salesforcedx-vscode-lwc/src/testSupport/testExplorer/lwcTestController.ts'
+  ].entries()) {
+    await t.test(`keeps a PR changing only ${file}`, async () => {
+      const pr = 18 + index;
+      commit(pr, [file]);
+      await assertFixedEntry('HEAD~1', pr, file.split('/')[1], [file]);
+    });
+  }
 });
 
 test('workflows keep trusted approval execution and share the OpenCode key and model list', () => {

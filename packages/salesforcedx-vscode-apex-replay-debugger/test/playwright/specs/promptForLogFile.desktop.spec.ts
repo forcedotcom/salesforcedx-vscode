@@ -10,7 +10,7 @@ import {
   QUICK_INPUT_WIDGET,
   resetContainerWorkbench,
   setupMinimalOrgAndAuth,
-  startVideoRecording
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -57,12 +57,7 @@ test('an apex-replay launch activates the extension and prompts for a log file',
   await fs.mkdir(vscodeDirectory, { recursive: true });
   await fs.writeFile(path.join(vscodeDirectory, 'launch.json'), LAUNCH_JSON);
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'prompt-for-log-file', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'prompt-for-log-file', async () => {
     // A single apex-replay config, so F5 runs it without a config picker; its
     // ${command:AskForLogFileName} opens the log-file quick-input.
     await page.keyboard.press('F5');
@@ -74,7 +69,5 @@ test('an apex-replay launch activates the extension and prompts for a log file',
     // Dismiss without selecting, so no debug session starts.
     await page.keyboard.press('Escape');
     await expect(filePicker).not.toBeVisible({ timeout: 15_000 });
-  } finally {
-    await stopRecording();
-  }
+  });
 });

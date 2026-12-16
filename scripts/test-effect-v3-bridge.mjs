@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
+import {
+  nativeHomedir,
+  snapshotSfHome
+} from '../packages/salesforcedx-vscode-services/test/unit/support/fixtureHome.mts';
 import { commonConfigBrowser } from './bundling/web.mjs';
 import {
   createPackedFixturesDirectory,
@@ -13,10 +18,21 @@ import {
 } from './packedServicesFixtures.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const checkOriginalHome = await snapshotSfHome(nativeHomedir(), ['fixture-a@example.com', 'fixture-b@example.com']);
 const temp = createPackedFixturesDirectory('salesforce-effect-bridge-');
 const host = path.join(temp, 'bridgeHost');
 const consumer = path.join(temp, 'bridgeConsumer');
 const abi = path.join(temp, 'legacyAbi');
+const sdkEnv = home => {
+  fs.mkdirSync(home);
+  return {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    SF_USE_GENERIC_UNIX_KEYCHAIN: 'true',
+    SF_DISABLE_LOG_FILE: 'true'
+  };
+};
 
 try {
   const artifacts = [
@@ -24,6 +40,7 @@ try {
     packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), host, 'utils.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), host, 'i18n.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-types'), host, 'legacy.tgz'),
+    // The private compat package also needs the helper's runtime; legacy.tgz is self-contained.
     packServicesPackage(path.join(root, 'packages/vscode-services-effect-v3'), host, 'effect-v3-types.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-v3-compat'), host, 'v3.tgz'),
     packServicesExtension(path.join(root, 'packages/salesforcedx-vscode-services'), host, 'services.tgz')
@@ -67,13 +84,11 @@ try {
     assert.ok(result.stdout.includes(expected), result.stdout);
     assert.doesNotMatch(result.stdout, /Cannot find module/);
   }
-  const abiHome = path.join(abi, 'home');
-  fs.mkdirSync(abiHome);
   execFileSync(process.execPath, ['--import', 'tsx', path.join(abi, 'index.ts')], {
     cwd: root,
     stdio: 'inherit',
     timeout: 180000,
-    env: { ...process.env, HOME: abiHome, USERPROFILE: abiHome, SF_USE_GENERIC_UNIX_KEYCHAIN: 'true' }
+    env: sdkEnv(path.join(abi, 'home'))
   });
   for (const platform of ['node', 'browser']) {
     const bundle = await esbuild.build({
@@ -100,7 +115,8 @@ try {
   execFileSync(process.execPath, ['--import', 'tsx', path.join(consumer, 'index.ts')], {
     cwd: root,
     stdio: 'inherit',
-    timeout: 180000
+    timeout: 180000,
+    env: sdkEnv(path.join(consumer, 'home'))
   });
   execFileSync(process.execPath, ['--import', 'tsx', path.join(consumer, 'invalidHost.mjs')], {
     cwd: root,
@@ -115,7 +131,13 @@ try {
   });
   const sdkHelperPath = path.join(host, 'nodeConnection.mjs');
   fs.writeFileSync(sdkHelperPath, sdkHelper.code);
-  const { createOfflineConnection } = await import(pathToFileURL(sdkHelperPath).href);
+  const requireHost = createRequire(path.join(host, 'package.json'));
+  const effectDirectories = [
+    createRequire(path.join(consumer, 'package.json')),
+    createRequire(requireHost.resolve('@salesforce/vscode-services-v3-compat')),
+    requireHost
+  ].map(require => path.dirname(require.resolve('effect/package.json')));
+  assert.equal(new Set(effectDirectories).size, 3, 'consumer, bridge and host must use independent Effect runtimes');
   for (const platform of ['node', 'browser']) {
     const bundle = await esbuild.build({
       entryPoints: [path.join(consumer, 'browser.ts')],
@@ -133,19 +155,13 @@ try {
           : undefined,
       define: { 'process.env.ESBUILD_PLATFORM': JSON.stringify(platform === 'browser' ? 'web' : 'node') }
     });
-    const inputs = Object.keys(bundle.metafile.inputs);
-    assert.ok(
-      inputs.some(file => file.includes('bridgeConsumer/node_modules/effect/')),
-      'independent V3 consumer runtime must be bundled'
-    );
-    assert.ok(
-      inputs.some(file => file.includes('vscode-services-v3-compat/node_modules/effect/')),
-      'actual adapter owns its pinned V3 runtime'
-    );
-    assert.ok(
-      inputs.some(file => file.includes('bridgeHost/node_modules/effect/')),
-      'one V4 host runtime must be bundled'
-    );
+    const inputs = Object.keys(bundle.metafile.inputs).map(file => path.resolve(root, file));
+    for (const directory of effectDirectories) {
+      assert.ok(
+        inputs.some(file => file.startsWith(`${directory}${path.sep}`)),
+        `missing runtime: ${directory}`
+      );
+    }
     const bundled = await import(
       `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`
     );
@@ -166,7 +182,27 @@ try {
       Array.from({ length: 2 }, () => ['00D000000000002', '00D000000000003', '00D000000000004', '00D000000000005'])
     );
     if (platform === 'node') {
-      assert.equal((await bundled.basicConformance(await createOfflineConnection())).sameConnection, true);
+      const basicBundle = path.join(consumer, 'basic-node.mjs');
+      fs.writeFileSync(basicBundle, bundle.outputFiles[0].text);
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+        import assert from 'node:assert/strict';
+        import { basicConformance } from ${JSON.stringify(pathToFileURL(basicBundle).href)};
+        import { createOfflineConnection } from ${JSON.stringify(pathToFileURL(sdkHelperPath).href)};
+        assert.equal((await basicConformance(await createOfflineConnection())).sameConnection, true);
+      `
+        ],
+        {
+          cwd: root,
+          stdio: 'inherit',
+          timeout: 180000,
+          env: sdkEnv(path.join(host, 'basic-connection-home'))
+        }
+      );
     }
   }
   console.log(
@@ -229,17 +265,25 @@ try {
       console.log('PASS packed real ${platform}-target connection graph, genuine V3/V4 Connection identity, acknowledged org state and scoped teardown');
     `
     );
+    const home = path.join(host, `${platform}-connection-home`);
     execFileSync(process.execPath, [runner], {
-      cwd: root,
+      cwd: host,
       stdio: 'inherit',
       timeout: 180000,
-      env: { ...process.env, FORCE_MEMFS: 'true', SF_USE_GENERIC_UNIX_KEYCHAIN: 'true' }
+      env: { ...sdkEnv(home), FORCE_MEMFS: 'true' }
     });
+    assert.deepEqual(fs.readdirSync(home), [], `Packed ${platform} bridge must keep SDK state in memfs`);
   }
 } catch (error) {
   console.error('V3 bridge check failed:', error);
   process.exitCode = 1;
 } finally {
+  try {
+    await checkOriginalHome();
+  } catch (error) {
+    console.error('V3 bridge CLI home check failed:', error);
+    process.exitCode = 1;
+  }
   try {
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   } catch (error) {

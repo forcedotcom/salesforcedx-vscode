@@ -14,7 +14,7 @@ import {
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForOutputChannelText,
@@ -46,12 +46,7 @@ test('Config List: lists config variables in output channel', async ({ page }, t
     }
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'config-list', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'config-list', async () => {
     await test.step('verify command exists and run it', async () => {
       await verifyCommandExists(page, packageNls.config_list_text, 30_000);
       await executeCommandWithCommandPalette(page, packageNls.config_list_text);
@@ -76,7 +71,5 @@ test('Config List: lists config variables in output channel', async ({ page }, t
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

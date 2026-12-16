@@ -5,9 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { runTest } from '../../runTest';
+import * as Effect from 'effect/Effect';
 import { createDesktopTest } from '@salesforce/playwright-vscode-ext';
-import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
 // Aura component markup, verbatim from test-tools `createAura` (lwcUtils.ts:141). Layout is
 // load-bearing for the aura LSP specs:
@@ -44,6 +46,7 @@ const baseTest = createDesktopTest({
   additionalExtensionDirs: ['salesforcedx-vscode-core'],
   disableOtherExtensions: false,
   userSettings: {
+    'chat.disableAIFeatures': true,
     // Prevent Go to Definition from opening a peek widget when the target file is already open
     // (within-file nav for aura) — navigate directly instead.
     'editor.gotoLocation.multipleDefinitions': 'goto',
@@ -59,13 +62,15 @@ const baseTest = createDesktopTest({
 // depends on workspaceDir). The Aura LS scans the project at startup; files written after launch
 // require a window reload.
 export const noOrgDesktopTest = baseTest.extend<{ workspaceDir: string }>({
-  workspaceDir: async ({ workspaceDir }, use) => {
+  workspaceDir: ({ workspaceDir }, use) => runTest(Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const bundleDir = path.join(workspaceDir, 'force-app', 'main', 'default', 'aura', 'aura1');
-    await fs.mkdir(bundleDir, { recursive: true });
-    await Promise.all([
-      fs.writeFile(path.join(bundleDir, 'aura1.cmp'), AURA_CMP),
-      fs.writeFile(path.join(bundleDir, 'aura1.cmp-meta.xml'), AURA_CMP_META)
+    yield* fs.makeDirectory(bundleDir, { recursive: true });
+    yield* Effect.all([
+      fs.writeFileString(path.join(bundleDir, 'aura1.cmp'), AURA_CMP),
+      fs.writeFileString(path.join(bundleDir, 'aura1.cmp-meta.xml'), AURA_CMP_META)
     ]);
-    await use(workspaceDir);
-  }
+    (yield* Effect.promise(() => use(workspaceDir)));
+   }))
 });

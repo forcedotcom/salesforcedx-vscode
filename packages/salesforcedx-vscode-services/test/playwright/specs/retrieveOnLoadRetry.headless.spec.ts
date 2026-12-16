@@ -20,7 +20,7 @@ import {
   validateNoCriticalErrors,
   waitForVSCodeWorkbench,
   ensureSecondarySideBarHidden,
-  startVideoRecording
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { upsertRetrieveOnLoadSetting } from '../pages/settingsPage';
 import { SERVICES_CHANNEL_NAME } from '../../../src/constants';
@@ -42,12 +42,7 @@ test('handles project resolution with retry logic', async ({ page }, testInfo) =
     await upsertScratchOrgAuthFieldsToSettings(page, orgAuth);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'project-resolution', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'project-resolution', async () => {
     await test.step('configure retrieveOnLoad setting', async () => {
       await upsertRetrieveOnLoadSetting(page, 'CustomObject:Account');
     });
@@ -69,7 +64,5 @@ test('handles project resolution with retry logic', async ({ page }, testInfo) =
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

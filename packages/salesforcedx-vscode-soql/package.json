@@ -10,12 +10,13 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.19.6",
+  "version": "68.23.0",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "icon": "images/VSCodeSoql.png",
   "galleryBanner": {
     "color": "#ECECEC",
@@ -37,18 +38,19 @@
   "dependencies": {
     "@jsforce/jsforce-node": "^3.13.1",
     "@salesforce/effect-ext-utils": "workspace:*",
+    "@salesforce/effect-schemas": "^0.3.0",
     "@salesforce/soql-builder-ui": "workspace:*",
     "@salesforce/soql-common": "workspace:*",
     "@salesforce/soql-language-server": "workspace:*",
     "@salesforce/soql-model": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
+    "@salesforce/vscode-services": "*",
     "antlr4ts": "^0.5.0-alpha.3",
     "debounce": "^2.2.0",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "papaparse": "^5.3.0",
     "vscode-languageclient": "^9.0.1",
-    "vscode-uri": "^3.1.0",
-    "@salesforce/vscode-services": "*"
+    "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
     "@babel/plugin-syntax-decorators": "7.29.7",
@@ -793,6 +795,7 @@
     ]
   },
   "activationEvents": [
-    "onLanguage:soql"
+    "onLanguage:soql",
+    "onCommand:soql.builder.toggle"
   ]
 }

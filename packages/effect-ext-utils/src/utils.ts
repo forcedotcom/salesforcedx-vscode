@@ -104,6 +104,10 @@ export const extractJson = <T = unknown>(str: string): T => {
 
 export const stripAnsi = (str: string): string => (str ? str.replaceAll(ansiRegex(), '') : str);
 
+/** Encode ASCII punctuation and whitespace as text so Markdown cannot interpret it as links, HTML, or block syntax. */
+export const escapeMarkdownText = (text: string): string =>
+  text.replaceAll(/[\t\r\n !-/:-@[-`{-~]/g, char => `&#${char.charCodeAt(0)};`);
+
 export const getMessageFromError = (err: unknown): string => {
   if (isError(err)) {
     return err.message;

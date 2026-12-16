@@ -189,7 +189,7 @@ describe('orgCreateCommand', () => {
     );
   });
 
-  it('appends the failure message and does NOT refresh aggregators on non-zero status (proves Match.tag dispatch)', async () => {
+  it('appends the failure message and does not refresh aggregators on non-zero status', async () => {
     simpleExec = vi.fn(() => Effect.succeed(JSON.stringify({ status: 1, message: 'create failed' })));
 
     const exit = await run({ devHub: 'devhub@org', simpleExec, appendToChannel, show });

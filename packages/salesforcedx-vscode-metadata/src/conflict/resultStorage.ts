@@ -11,6 +11,7 @@ import type { HashableUri } from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashSet from 'effect/HashSet';
 import * as Option from 'effect/Option';
 import * as Order from 'effect/Order';
@@ -184,7 +185,13 @@ export const buildTimestampIndexFromDir = Effect.fn('resultStorage.buildTimestam
     // Group by component key; first entry wins because rows are sorted newest-first.
     Effect.map(sortedArray => Arr.groupBy(sortedArray, (x: TimestampRow) => x.key)),
     // Delete stale files in the background — best-effort, must not block the caller.
-    Effect.tap(bk => Effect.forkChild(Effect.forEach(getStaleUris(bk, allJsonUris), uri => fs.safeDelete(uri.uri))))
+    Effect.tap(bk =>
+      pipe(
+        getStaleUris(bk, allJsonUris),
+        Effect.forEach(uri => fs.safeDelete(uri.uri)),
+        Effect.forkChild
+      )
+    )
   );
 
   return new Map(Object.entries(byKey).map(([key, rows]) => [key, rows[0].lastModifiedDate]));

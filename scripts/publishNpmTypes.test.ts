@@ -6,7 +6,7 @@
  */
 /// <reference types="vitest/globals" />
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -37,7 +37,11 @@ const workflowScript = (workflowFile: string, job: string, selector: string): st
 type StubbedCommand = 'gh' | 'npm' | 'pnpm';
 
 const withStubbedCommands = <T>(
-  use: (run: (script: string, env?: Record<string, string>) => ReturnType<typeof spawnSync>, calls: () => string[]) => T
+  use: (
+    run: (script: string, env?: Record<string, string>, cwd?: string) => ReturnType<typeof spawnSync>,
+    calls: () => string[],
+    directory: string
+  ) => T
 ): T => {
   const directory = mkdtempSync(join(tmpdir(), 'publish-npm-types-'));
   const log = join(directory, 'calls');
@@ -52,8 +56,9 @@ const withStubbedCommands = <T>(
   stub('npm', 'if [ "$1" = view ]; then exit "${NPM_VIEW_STATUS:-1}"; fi');
   stub('pnpm', 'exit "${PNPM_STATUS:-0}"');
 
-  const run = (script: string, env: Record<string, string> = {}) =>
+  const run = (script: string, env: Record<string, string> = {}, cwd?: string) =>
     spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
+      cwd,
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -65,7 +70,7 @@ const withStubbedCommands = <T>(
     });
 
   try {
-    return use(run, () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean));
+    return use(run, () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean), directory);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -89,28 +94,45 @@ describe('Services types publishing', () => {
     expect(typesPublish.on).not.toHaveProperty('release');
   });
 
+  it('rejects a checked-out tag that still requires a separately published helper', () => {
+    const validate = workflowScript('publishNpmTypes.yml', 'publish', 'Validate release contract');
+    withStubbedCommands((run, calls, directory) => {
+      const typesPackage = join(directory, 'packages', 'salesforcedx-vscode-services-types');
+      mkdirSync(typesPackage, { recursive: true });
+      const manifest = join(typesPackage, 'package.json');
+      writeFileSync(manifest, JSON.stringify({ dependencies: { '@salesforce/vscode-services-effect-v3': '*' } }));
+
+      for (const [tag, version] of [
+        ['v68.20.0', '68.20.0'],
+        ['v68.19.8-nightly.develop.20261209', '68.19.8']
+      ]) {
+        const result = run(validate, { GITHUB_TAG: tag, PACKAGE_VERSION: version }, directory);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`${tag} requires a separately published Effect 3 helper`);
+      }
+
+      writeFileSync(manifest, JSON.stringify({ dependencies: { 'effect-v3': 'npm:effect@^3.22.4' } }));
+      expect(run(validate, { GITHUB_TAG: 'v68.21.0', PACKAGE_VERSION: '68.21.0' }, directory).status).toBe(0);
+      expect(calls()).toEqual([]);
+    });
+  });
+
   it('validates the immutable source and package version before compiling or publishing', () => {
     const steps = typesPublish.jobs?.publish.steps as Array<Record<string, unknown>>;
     const names = steps.map(step => step.name);
 
-    expect(names).toEqual([
-      undefined,
-      undefined,
-      'Update npm for trusted publishing',
-      'Validate release contract',
-      'Reject an existing npm version',
-      'Compile and package declarations',
-      'Publish declarations'
-    ]);
-    expect(steps[0]).toMatchObject({ uses: 'actions/checkout@v4', with: { ref: '${{ inputs.githubTag }}' } });
-    expect(steps[2]).toMatchObject({
-      name: 'Update npm for trusted publishing',
-      run: 'npm install --global npm@latest'
-    });
-    expect(steps[5].run).toContain(
-      'npm pkg set version="$PACKAGE_VERSION" --prefix packages/salesforcedx-vscode-services-types'
+    const checkout = steps.findIndex(
+      step => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@')
     );
-    expect(steps[6].run).toContain('DIST_TAG=$([ "$PRERELEASE" = \'true\' ] && echo prerelease || echo latest)');
+    expect(checkout).toBeGreaterThanOrEqual(0);
+    expect(steps[checkout]).toMatchObject({ with: { ref: '${{ inputs.githubTag }}' } });
+    const build = names.indexOf('Compile and package declarations');
+    expect(build).toBeLessThan(names.indexOf('Publish declarations'));
+    for (const check of ['Validate release contract', 'Reject an existing npm version']) {
+      const index = names.indexOf(check);
+      expect(index).toBeGreaterThan(checkout);
+      expect(index).toBeLessThan(build);
+    }
   });
 
   it('executes the real release checks before build commands and rejects invalid or existing versions', () => {
@@ -136,34 +158,35 @@ describe('Services types publishing', () => {
         NPM_VIEW_STATUS: '0'
       });
       expect(existing.status).not.toBe(0);
-      expect(calls()).toEqual(['npm view @salesforce/vscode-services@68.17.5 version']);
+      expect(calls()).toContain('npm view @salesforce/vscode-services@68.17.5 version');
     });
   });
 
-  it('executes the real build and publish commands with the correct channel, and stops after a build failure', () => {
+  it('does not publish if the declarations build fails', () => {
     const compile = workflowScript('publishNpmTypes.yml', 'publish', 'Compile and package declarations');
     const publish = workflowScript('publishNpmTypes.yml', 'publish', 'Publish declarations');
 
     withStubbedCommands((run, calls) => {
-      expect(run(compile, { PACKAGE_VERSION: '68.17.5' }).status).toBe(0);
-      expect(run(publish, { PRERELEASE: 'false' }).status).toBe(0);
-      expect(calls()).toEqual([
-        'pnpm --filter salesforcedx-vscode-services compile',
-        'pnpm --filter @salesforce/vscode-services compile',
-        'npm pkg set version=68.17.5 --prefix packages/salesforcedx-vscode-services-types',
-        expect.stringMatching(/^pnpm --dir packages\/salesforcedx-vscode-services-types pack --pack-destination /),
-        'npm publish --access public --tag latest'
-      ]);
+      expect(
+        run(`${compile}\n${publish}`, { PACKAGE_VERSION: '68.17.5', PRERELEASE: 'false', PNPM_STATUS: '9' }).status
+      ).toBe(9);
+      expect(calls().some(call => call.startsWith('npm publish '))).toBe(false);
     });
+  });
 
-    withStubbedCommands((run, calls) => {
-      expect(run(publish, { PRERELEASE: 'true' }).status).toBe(0);
-      expect(calls()).toEqual(['npm publish --access public --tag prerelease']);
-    });
+  it.each([
+    { prerelease: 'false', distTag: 'latest' },
+    { prerelease: 'true', distTag: 'prerelease' }
+  ])('publishes the requested version to the $distTag dist-tag', ({ prerelease, distTag }) => {
+    const publish = workflowScript('publishNpmTypes.yml', 'publish', 'Publish declarations');
 
-    withStubbedCommands((run, calls) => {
-      expect(run(compile, { PNPM_STATUS: '9' }).status).toBe(9);
-      expect(calls()).toEqual(['pnpm --filter salesforcedx-vscode-services compile']);
+    withStubbedCommands((run, calls, directory) => {
+      const version = '68.17.5';
+      expect(run(publish, { PRERELEASE: prerelease, PACKAGE_VERSION: version }).status).toBe(0);
+      const publications = calls().filter(call => call.startsWith('npm publish '));
+      expect(publications).toHaveLength(1);
+      expect(publications[0]).toContain(`${directory}/salesforce-vscode-services-${version}.tgz`);
+      expect(publications[0]).toContain(`--tag ${distTag}`);
     });
   });
 

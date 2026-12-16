@@ -24,14 +24,14 @@ import {
   focusOnFilesExplorer,
   openFileFromExplorerTree,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   upsertScratchOrgAuthFieldsToSettings,
   validateNoCriticalErrors,
   verifyCommandDoesNotExist,
   verifyCommandExists,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
@@ -60,7 +60,7 @@ if (isContainer) {
   });
 }
 
-test('EditorWatcher: deploy commands show/hide based on active editor location', async ({ page }) => {
+test('EditorWatcher: deploy commands show/hide based on active editor location', async ({ page }, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -81,45 +81,45 @@ test('EditorWatcher: deploy commands show/hide based on active editor location',
     await statusBarPage.waitForVisible(120_000);
   });
 
-  await test.step('open in-package editor', async () => {
-    const className = `EditorWatcherTest${Date.now()}`;
-    createdFiles.push(
-      `force-app/main/default/classes/${className}.cls`,
-      `force-app/main/default/classes/${className}.cls-meta.xml`
-    );
-    await createApexClass(page, className);
+  await recordTestSteps(page, testInfo, 'toggle-editor-commands', async () => {
+    await test.step('open in-package editor', async () => {
+      const className = `EditorWatcherTest${Date.now()}`;
+      createdFiles.push(
+        `force-app/main/default/classes/${className}.cls`,
+        `force-app/main/default/classes/${className}.cls-meta.xml`
+      );
+      await createApexClass(page, className);
 
-    const editor = page.locator(EDITOR_WITH_URI).first();
-    await expect(editor).toBeVisible();
-    await expect(editor).toHaveAttribute('data-uri', new RegExp(`${className}\\.cls`));
+      const editor = page.locator(EDITOR_WITH_URI).first();
+      await expect(editor).toBeVisible();
+      await expect(editor).toHaveAttribute('data-uri', new RegExp(`${className}\\.cls`));
+    });
+
+    await test.step('verify deploy/retrieve commands are in command palette', async () => {
+      // Use retry pattern to allow VS Code rendering and context updates
+      for (const commandText of COMMANDS_TO_TEST) {
+        await verifyCommandExists(page, commandText);
+      }
+    });
+
+    await test.step('open sfdx-project.json (not in package directory)', async () => {
+      // The expanded metadata tree pushes root files outside the virtualized DOM.
+      await focusOnFilesExplorer(page);
+      await page.keyboard.press('End');
+      await openFileFromExplorerTree(page, 'sfdx-project.json');
+
+      // Verify it's the active editor
+      const editor = page.locator(EDITOR_WITH_URI).first();
+      await expect(editor).toHaveAttribute('data-uri', /sfdx-project\.json/);
+    });
+
+    await test.step('assert deploy/retrieve commands not in command palette', async () => {
+      // Use retry pattern to allow VS Code rendering and context updates
+      for (const commandText of COMMANDS_TO_TEST) {
+        await verifyCommandDoesNotExist(page, commandText);
+      }
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
-
-  await test.step('verify deploy/retrieve commands are in command palette', async () => {
-    // Use retry pattern to allow VS Code rendering and context updates
-    for (const commandText of COMMANDS_TO_TEST) {
-      await verifyCommandExists(page, commandText);
-    }
-    await saveScreenshot(page, 'step3.command-palette-has-commands.png');
-  });
-
-  await test.step('open sfdx-project.json (not in package directory)', async () => {
-    // The expanded metadata tree pushes root files outside the virtualized DOM.
-    await focusOnFilesExplorer(page);
-    await page.keyboard.press('End');
-    await openFileFromExplorerTree(page, 'sfdx-project.json');
-
-    // Verify it's the active editor
-    const editor = page.locator(EDITOR_WITH_URI).first();
-    await expect(editor).toHaveAttribute('data-uri', /sfdx-project\.json/);
-  });
-
-  await test.step('assert deploy/retrieve commands not in command palette', async () => {
-    // Use retry pattern to allow VS Code rendering and context updates
-    for (const commandText of COMMANDS_TO_TEST) {
-      await verifyCommandDoesNotExist(page, commandText);
-    }
-    await saveScreenshot(page, 'step6.command-palette-no-commands.png');
-  });
-
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
 });

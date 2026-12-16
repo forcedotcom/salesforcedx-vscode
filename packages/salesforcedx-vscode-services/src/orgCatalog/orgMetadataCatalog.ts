@@ -7,6 +7,7 @@
 
 import {
   type OrgId,
+  type OrgSObjectDescription,
   OrgMetadataCatalog,
   NoTargetOrgConfiguredError,
   ConnectionService,
@@ -412,7 +413,7 @@ const makeOrgMetadataCatalog = Effect.gen(function* () {
                 return [...component, { _tag: 'not-found' as const, reference, resultKind: 'sobject' as const }];
               }
               const transformed = yield* transmogrifier.toMinimalSObject(rawSObject);
-              const sobjectDescription = {
+              const sobjectDescription: OrgSObjectDescription = {
                 ...transformed,
                 orgId,
                 observedAt,

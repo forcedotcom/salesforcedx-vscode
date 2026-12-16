@@ -296,7 +296,7 @@ describe('orgDisplayDefaultCommand', () => {
     expect(appendToChannel).not.toHaveBeenCalled();
   });
 
-  it('appends the failure message when sf returns a non-zero status (proves Match.tag dispatch)', async () => {
+  it('appends the failure message when sf returns a non-zero status', async () => {
     simpleExec = vi.fn(() => Effect.succeed(JSON.stringify({ status: 68, message: 'No default environment found' })));
 
     const exit = await run(orgDisplayDefaultCommand, { simpleExec, appendToChannel, show });

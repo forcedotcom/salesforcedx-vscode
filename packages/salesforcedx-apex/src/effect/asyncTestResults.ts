@@ -5,15 +5,15 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { TestRunId } from './schema/salesforceId.js';
 import type { Connection } from '@salesforce/core';
+import type { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
 import { isNotNull, isNull, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
-import { formatStartTime } from '../utils/dateUtil.js';
+import { elapsedMilliseconds, formatStartTime } from '../utils/dateUtil.js';
 import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { causeMessage } from './errors.js';
@@ -106,7 +106,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
           ...(record.FlowDefinition.NamespacePrefix ? { namespacePrefix: record.FlowDefinition.NamespacePrefix } : {}),
           fullName: fullClassName
         },
-        runTime: 0,
+        runTime: elapsedMilliseconds(record.TestStartDateTime, record.TestEndDateTime),
         testTimestamp: record.TestStartDateTime,
         fullName: `${fullClassName}.${record.FlowTest.DeveloperName}`,
         category: 'Flow' as const
@@ -118,7 +118,7 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
 /** Reads a live snapshot in the caller's fiber; startTime belongs to the submitted run. */
 export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(function* (
   connection: Connection,
-  testRunId: TestRunId,
+  testRunId: AsyncApexJobId,
   startTime: number,
   codeCoverage = false
 ) {

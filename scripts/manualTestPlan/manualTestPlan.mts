@@ -52,32 +52,29 @@ const isLeafE2E = (name: string) => name.endsWith('E2E.yml') && !excludedWorkflo
 
 const itemLine = (item: Item) =>
   Match.value(item).pipe(
-    Match.tag(
-      'WatchVideo',
-      video => `- [ ] Watch video: \`${video.spec}\` in \`${video.workflow}\` (\`${video.job}\`)`
-    ),
-    Match.tag('ManualItem', manual => `- [ ] ${manual.step}`),
-    Match.exhaustive
+    Match.tagsExhaustive({
+      WatchVideo: video => `- [ ] Watch video: \`${video.spec}\` in \`${video.workflow}\` (\`${video.job}\`)`,
+      ManualItem: manual => `- [ ] ${manual.step}`
+    })
   );
 
 export const renderManualTestPlan = (judgment: typeof Judgment.Type, sha: string) => {
   const [body, targets] = Match.value(judgment).pipe(
-    Match.tag('Nothing', () => ['Nothing worth manually testing.', []] as const),
-    Match.tag(
-      'Checklist',
-      ({ items }) =>
+    Match.tagsExhaustive({
+      Nothing: () => ['Nothing worth manually testing.', []] as const,
+      Checklist: ({ items }) =>
         [
           items.map(itemLine).join('\n'),
           items.flatMap(item =>
             Match.value(item).pipe(
-              Match.tag('WatchVideo', ({ spec, workflow, job }) => [{ spec, workflow, job }]),
-              Match.tag('ManualItem', () => []),
-              Match.exhaustive
+              Match.tagsExhaustive({
+                WatchVideo: ({ spec, workflow, job }) => [{ spec, workflow, job }],
+                ManualItem: () => []
+              })
             )
           )
         ] as const
-    ),
-    Match.exhaustive
+    })
   );
   return `${startMarker}\n## Manual test plan\n\n${body}\n${renderVideoManifest({ sha, targets })}\n${endMarker}`;
 };
@@ -132,9 +129,10 @@ export const judgmentError = Effect.fn('manualTestPlan.judgmentError')(function*
   judgment: typeof Judgment.Type
 ) {
   return yield* Match.value(judgment).pipe(
-    Match.tag('Nothing', () => Effect.void),
-    Match.tag('Checklist', ({ items }) => checklistError(cwd, items)),
-    Match.exhaustive
+    Match.tagsExhaustive({
+      Nothing: () => Effect.void,
+      Checklist: ({ items }) => checklistError(cwd, items)
+    })
   );
 });
 
@@ -147,13 +145,13 @@ const checklistError = Effect.fn('manualTestPlan.checklistError')(function* (
   const workflows = yield* workflowCatalog(cwd);
   const problems = yield* Effect.forEach(items, item =>
     Match.value(item).pipe(
-      Match.tag('ManualItem', () => Effect.succeed(Option.none<string>())),
-      Match.tag('WatchVideo', video =>
-        fs
-          .exists(path.join(cwd, video.spec))
-          .pipe(Effect.map(exists => Option.fromUndefinedOr(watchVideoProblem(exists, workflows, video))))
-      ),
-      Match.exhaustive
+      Match.tagsExhaustive({
+        ManualItem: () => Effect.succeed(Option.none<string>()),
+        WatchVideo: video =>
+          fs
+            .exists(path.join(cwd, video.spec))
+            .pipe(Effect.map(exists => Option.fromUndefinedOr(watchVideoProblem(exists, workflows, video))))
+      })
     )
   );
   const messages = problems.flatMap(problem => (Option.isNone(problem) ? [] : [problem.value]));
@@ -250,12 +248,11 @@ export const manualTestPlanProgram = Effect.fn('manualTestPlan.program')(functio
     )
   );
   return yield* Match.value(judged).pipe(
-    Match.tag('opencode', ({ message }) => skip('opencode', message)),
-    Match.tag('retry', ({ error }) => skip('schema', error)),
-    Match.tag('ok', ({ judgment }) =>
-      writeManualTestPlan({ owner: env.owner, repo: env.repo, pr, sha, judgment, deps })
-    ),
-    Match.exhaustive
+    Match.tagsExhaustive({
+      opencode: ({ message }) => skip('opencode', message),
+      retry: ({ error }) => skip('schema', error),
+      ok: ({ judgment }) => writeManualTestPlan({ owner: env.owner, repo: env.repo, pr, sha, judgment, deps })
+    })
   );
 });
 

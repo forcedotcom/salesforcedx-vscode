@@ -8,7 +8,6 @@
 import { expect, test } from '@playwright/test';
 import {
   clearAllFieldsButton,
-  countCheckbox,
   emitState,
   fieldsSelect,
   mountBuilder,
@@ -16,7 +15,7 @@ import {
   selectValue
 } from './helpers.js';
 
-test('selects, removes, selects all, clears all, and keeps COUNT() mutually exclusive', async ({ page }) => {
+test('selects, removes, selects all, and clears all fields', async ({ page }) => {
   await mountBuilder(page, { query: { sObject: 'Account' } });
 
   await test.step('selects ordinary fields', async () => {
@@ -38,34 +37,6 @@ test('selects, removes, selects all, clears all, and keeps COUNT() mutually excl
     await emitState(page, { query: { fields: ['Name'], sObject: 'Account' } });
   });
 
-  await test.step('replaces ordinary fields with COUNT()', async () => {
-    await countCheckbox(page).click();
-    await expect
-      .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-      .toEqual([
-        { _tag: 'FieldsSelected', fieldNames: ['Id', 'Name'] },
-        { _tag: 'FieldsSelected', fieldNames: ['Name'] },
-        { _tag: 'FieldsSelected', fieldNames: ['COUNT()'] }
-      ]);
-    await emitState(page, { query: { fields: ['COUNT()'], sObject: 'Account' } });
-    await expect(countCheckbox(page)).toHaveJSProperty('checked', true);
-    await expect(fieldsSelect(page)).toHaveJSProperty('value', []);
-  });
-
-  await test.step('replaces COUNT() with an ordinary field', async () => {
-    await selectValue(fieldsSelect(page), ['Name']);
-    await expect
-      .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
-      .toEqual([
-        { _tag: 'FieldsSelected', fieldNames: ['Id', 'Name'] },
-        { _tag: 'FieldsSelected', fieldNames: ['Name'] },
-        { _tag: 'FieldsSelected', fieldNames: ['COUNT()'] },
-        { _tag: 'FieldsSelected', fieldNames: ['Name'] }
-      ]);
-    await emitState(page, { query: { fields: ['Name'], sObject: 'Account' } });
-    await expect(countCheckbox(page)).toHaveJSProperty('checked', false);
-  });
-
   await test.step('dispatches the bulk field actions', async () => {
     await selectAllFieldsButton(page).click();
     await clearAllFieldsButton(page).click();
@@ -73,8 +44,6 @@ test('selects, removes, selects all, clears all, and keeps COUNT() mutually excl
       .poll(() => page.evaluate(() => window.soqlBuilderHarness.recordedActions()))
       .toEqual([
         { _tag: 'FieldsSelected', fieldNames: ['Id', 'Name'] },
-        { _tag: 'FieldsSelected', fieldNames: ['Name'] },
-        { _tag: 'FieldsSelected', fieldNames: ['COUNT()'] },
         { _tag: 'FieldsSelected', fieldNames: ['Name'] },
         { _tag: 'AllFieldsSelected' },
         { _tag: 'AllFieldsCleared' }

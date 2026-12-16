@@ -6,6 +6,8 @@
  */
 
 import type { Connection } from '@salesforce/core';
+import { AsyncTestRunSubmitResponse } from '@salesforce/effect-schemas/api/apexRest';
+import { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -17,7 +19,6 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { AsyncTestResultSchema, type AsyncTestRunEvent } from './schema/asyncTests.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
-import { TestRunId } from './schema/salesforceId.js';
 import {
   AsyncTestOptionsSchema,
   queueSchema,
@@ -37,7 +38,7 @@ const DEFAULT_POLL_INTERVAL = Duration.seconds(2);
 
 /** The accepted Salesforce run ID and its lazy progress/result stream. */
 export type AsyncTestRun = {
-  readonly id: typeof TestRunId.Type;
+  readonly id: typeof AsyncApexJobId.Type;
   readonly stream: Stream.Stream<AsyncTestRunEvent, ApexOperationError | ApexResponseDecodeError>;
   readonly cancel: () => Effect.Effect<void, ApexOperationError | ApexResponseDecodeError>;
 };
@@ -63,7 +64,7 @@ const decode = <S extends Schema.ConstraintDecoder<unknown, never>>(schema: S, r
 
 const abortTestRun = Effect.fn('Apex.abortTestRun')(function* (
   connection: Connection,
-  testRunId: typeof TestRunId.Type
+  testRunId: typeof AsyncApexJobId.Type
 ) {
   // Fetch all pages before marking queue items Aborted; those updates can change later query results.
   type QueueItem = Schema.Schema.Type<typeof queueSchema>['records'][number];
@@ -108,7 +109,7 @@ const abortTestRun = Effect.fn('Apex.abortTestRun')(function* (
 
 const cancelTestRun = Effect.fn('Apex.cancelTestRun')(function* (
   connection: Connection,
-  testRunId: typeof TestRunId.Type,
+  testRunId: typeof AsyncApexJobId.Type,
   pending: Ref.Ref<boolean>
 ) {
   const shouldAbort = yield* Ref.getAndSet(pending, false);
@@ -119,7 +120,7 @@ const cancelTestRun = Effect.fn('Apex.cancelTestRun')(function* (
 
 const pollTestRun = (
   connection: Connection,
-  testRunId: typeof TestRunId.Type,
+  testRunId: typeof AsyncApexJobId.Type,
   polling: AsyncTestPollingOptions,
   pending: Ref.Ref<boolean>
 ): AsyncTestRun['stream'] =>
@@ -131,19 +132,19 @@ const pollTestRun = (
     Stream.flatMap(
       (event): Stream.Stream<AsyncTestRunEvent, ApexOperationError | ApexResponseDecodeError> =>
         isTestRunFinished(event.status)
-          ? Stream.fromEffect(
-              Ref.set(pending, false).pipe(
-                Effect.as(
-                  AsyncTestResultSchema.make({
-                    testRunId,
-                    result: {
-                      status: event.status,
-                      classesCompleted: event.classesCompleted,
-                      classesEnqueued: event.classesEnqueued
-                    }
-                  })
-                )
-              )
+          ? pending.pipe(
+              Ref.set(false),
+              Effect.as(
+                AsyncTestResultSchema.make({
+                  testRunId,
+                  result: {
+                    status: event.status,
+                    classesCompleted: event.classesCompleted,
+                    classesEnqueued: event.classesEnqueued
+                  }
+                })
+              ),
+              Stream.fromEffect
             )
           : Stream.succeed(event)
     ),
@@ -176,7 +177,10 @@ export const runTestAsynchronous = Effect.fn('Apex.runTestAsynchronous')(functio
           body: JSON.stringify(encodedOptions),
           headers: { 'content-type': 'application/json' }
         })
-      ).pipe(Effect.flatMap(response => decode(TestRunId, response)))
+      ).pipe(
+        Effect.flatMap(response => decode(AsyncTestRunSubmitResponse, response)),
+        Effect.map(id => AsyncApexJobId.make(id))
+      )
     ),
     testRunId => cancelTestRun(connection, testRunId, pending).pipe(Effect.orDie)
   );

@@ -12,7 +12,6 @@ import * as Result from 'effect/Result';
 import { formatSyncResults, requestSyncTests } from '../effect/syncTests';
 import { nls } from '../i18n';
 import { getCurrentTime } from '../utils/dateUtil';
-import { elapsedTime } from '../utils/elapsedTime';
 import { type SyncTestConfiguration, type TestResult } from './apiTypes';
 import { type CancellationToken } from './cancellation';
 import { CodeCoverage } from './codeCoverage';
@@ -34,7 +33,6 @@ export class SyncTests {
    * @param codeCoverage should report code coverage
    * @param token cancellation token
    */
-  @elapsedTime()
   public async runTests(
     options: SyncTestConfiguration,
     codeCoverage = false,
@@ -55,7 +53,6 @@ export class SyncTests {
     }
   }
 
-  @elapsedTime()
   public async formatSyncResults(apiTestResult: unknown, startTime: number, codeCoverage = false): Promise<TestResult> {
     const formatted = await formatSyncResults(this.connection, apiTestResult, startTime).pipe(
       Effect.result,

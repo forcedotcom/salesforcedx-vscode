@@ -113,6 +113,7 @@ export type { OpenCommandPaletteOptions } from './pages/commands';
 
 export {
   focusOnFilesExplorer,
+  revealActiveFileInExplorer,
   newUntitledTextFile,
   saveFile,
   clearAllNotifications,
@@ -208,7 +209,7 @@ export { resetContainerWorkbench } from './pages/containerWorkbench';
 // Shared
 export { recordTestSteps } from './shared/recordTestSteps';
 export { saveScreenshot } from './shared/screenshotUtils';
-export { startVideoRecording } from './shared/videoUtils';
+export { getVideoName, startVideoRecording } from './shared/videoUtils';
 
 // Fixtures
 export { createEmptyTestWorkspace, createTestWorkspace } from './fixtures/desktopWorkspace';

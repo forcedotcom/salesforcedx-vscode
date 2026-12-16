@@ -23,13 +23,13 @@ import { FileOutput } from '../effect/fileOutput';
 import { buildAsyncPayload, buildSyncPayload } from '../effect/testPayloads';
 import { retrieveAllSuites } from '../effect/testSuites';
 import { writeResultFiles as writeResultFilesEffect } from '../effect/writeResultFiles';
-import { elapsedTime } from '../utils/elapsedTime';
 import { AsyncTests } from './asyncTests';
 import { type CancellationToken } from './cancellation';
 import { formatTestErrors } from './diagnosticUtil';
 import { SyncTests } from './syncTests';
 
 type WriteTestResultOptions = {
+  detailedCoverage?: boolean;
   format?: 'markdown' | 'text';
   sortOrder?: 'runtime' | 'coverage' | 'severity';
   performanceThresholdMs?: number;
@@ -71,7 +71,6 @@ export class TestService {
    * @param codeCoverage should report code coverage
    * @param token cancellation token
    */
-  @elapsedTime()
   public async runTestSynchronous(
     options: SyncTestConfiguration,
     codeCoverage = false,
@@ -89,7 +88,6 @@ export class TestService {
    * @param token cancellation token
    * @param timeout
    */
-  @elapsedTime()
   public async runTestAsynchronous(
     options: AsyncTestConfiguration | AsyncTestArrayConfiguration,
     codeCoverage = false,
@@ -108,7 +106,6 @@ export class TestService {
    * @param codeCoverage should report code coverages
    * @param token cancellation token
    */
-  @elapsedTime()
   public async reportAsyncResults(
     testRunId: string,
     codeCoverage = false,
@@ -124,12 +121,11 @@ export class TestService {
    * @param codeCoverage should report code coverage
    * @returns list of result files created
    */
-  @elapsedTime()
   public async writeResultFiles(
     result: TestResult | TestRunIdResult,
     outputDirConfig: OutputDirConfig,
     codeCoverage = false,
-    reportOptions: Omit<WriteTestResultOptions, 'codeCoverage'> = {}
+    reportOptions: WriteTestResultOptions = {}
   ): Promise<string[]> {
     return runTestServiceOperation(
       writeResultFilesEffect(result, outputDirConfig, { ...reportOptions, codeCoverage }).pipe(

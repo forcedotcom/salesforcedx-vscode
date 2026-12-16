@@ -45,6 +45,7 @@ const testingTarget = {
   workflow: 'Apex Testing E2E (Playwright)',
   job: 'e2e-web'
 };
+const testingLanes = ['org-wide', 'class-scoped', 'ride-along'];
 const checklist = 'Human summary\n\n- [x] Keep manual checklist\n';
 const plan = renderManualTestPlan(
   {
@@ -95,15 +96,14 @@ const fixture = () => ({
   artifacts: [
     artifact(1, 'playwright-report-apex-log-web'),
     artifact(2, 'playwright-test-results-apex-log-web'),
-    ...['org-wide', 'class-scoped', 'ride-along'].flatMap((lane, i) => [
+    ...testingLanes.flatMap((lane, i) => [
       artifact(i * 2 + 3, `playwright-report-apex-testing-web-${lane}`),
       artifact(i * 2 + 4, `playwright-test-results-apex-testing-web-${lane}`)
     ])
   ],
-  jobs: [
-    job(1, 'e2e-web'),
-    ...['org-wide', 'class-scoped', 'ride-along'].map((lane, i) => job(i + 2, `e2e-web (${lane})`))
-  ],
+  jobs: [job(1, 'apexLog·web'), ...testingLanes.map((lane, i) => job(i + 2, `apexTesting·web·${lane}`))],
+  jobsByRun: new Map<number, ReturnType<typeof job>[]>(),
+  workflowSources: new Map<string, string>(),
   commitShas: ['head'],
   collectedShas: new Array<string>(),
   changedFiles: new Array<string>(),
@@ -170,11 +170,27 @@ const withGitHub = async <A, E>(
         };
       if (path.endsWith('/actions/runs')) {
         const sha = url.searchParams.get('head_sha');
-        const workflowRuns = state.runs.filter(workflowRun => workflowRun.head_sha === sha);
+        const workflowRuns = state.runs
+          .filter(workflowRun => workflowRun.head_sha === sha)
+          .map(workflowRun => ({ ...workflowRun, event: 'push', head_repository: { full_name: repository } }));
         return { total_count: workflowRuns.length, workflow_runs: workflowRuns };
       }
+      if (path.startsWith(`/repos/${repository}/contents/`)) {
+        const workflowPath = path.replace(`/repos/${repository}/contents/`, '');
+        const ref = url.searchParams.get('ref');
+        assert.ok(state.runs.some(candidate => candidate.path === workflowPath && candidate.head_sha === ref));
+        const source = state.workflowSources.get(`${ref}:${workflowPath}`) ?? readFileSync(workflowPath, 'utf8');
+        return {
+          type: 'file',
+          encoding: 'base64',
+          content: Buffer.from(source).toString('base64').replaceAll(/.{60}/g, '$&\n')
+        };
+      }
       if (path.endsWith('/artifacts')) return { total_count: state.artifacts.length, artifacts: state.artifacts };
-      if (path.endsWith('/jobs')) return { total_count: state.jobs.length, jobs: state.jobs };
+      if (path.endsWith('/jobs')) {
+        const jobs = state.jobsByRun.get(Number(path.split('/').at(-2))) ?? state.jobs;
+        return { total_count: jobs.length, jobs };
+      }
       assert.fail(`Unexpected request: ${url.href}`);
     })();
     const response = new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
@@ -320,7 +336,7 @@ test('one all-green batch contains both #8497 targets and successful matrix lane
   assert.ok(state.body.startsWith(initialBody));
   assert.match(state.body, /executeAnonymous\.headless\.spec\.ts/);
   assert.match(state.body, /runApexTestsCommandPalette\.headless\.spec\.ts/);
-  for (const lane of ['org-wide', 'class-scoped', 'ride-along']) assert.ok(state.body.includes(`e2e-web (${lane})`));
+  for (const lane of testingLanes) assert.ok(state.body.includes(`apexTesting·web·${lane}`));
   assert.ok(state.body.endsWith(videosEnd));
 });
 
@@ -345,7 +361,7 @@ test('ignoring Snyk commit statuses does not ignore other failing checks', async
   assert.equal(state.publishes.length, 0);
 });
 
-test('falls back to the newest earlier PR commit that has the target video', async () => {
+test('falls back to an earlier PR run and matches its pre-rename job label', async () => {
   const state = fixture();
   withSingleTarget(state);
   state.commitShas = ['oldest', 'older', 'newer', 'head'];
@@ -353,6 +369,11 @@ test('falls back to the newest earlier PR commit that has the target video', asy
     run(5, target.workflow, 'apexLogE2E.yml', 'older'),
     run(6, target.workflow, 'apexLogE2E.yml', 'newer')
   );
+  const workflowPath = '.github/workflows/apexLogE2E.yml';
+  const checkedOutWorkflow = readFileSync(workflowPath, 'utf8');
+  assert.match(checkedOutWorkflow, /name: apexLog·web/);
+  state.workflowSources.set(`older:${workflowPath}`, checkedOutWorkflow.replace('    name: apexLog·web\n', ''));
+  state.jobsByRun.set(5, [job(5, 'e2e-web')]);
   state.artifacts.push(
     artifact(30, 'playwright-report-apex-log-web', 'older'),
     artifact(31, 'playwright-test-results-apex-log-web', 'older'),
@@ -363,8 +384,9 @@ test('falls back to the newest earlier PR commit that has the target video', asy
   await update(state, false, undefined, sha => sha === 'older');
 
   assert.deepEqual(state.collectedShas, ['head', 'newer', 'older']);
+  assert.deepEqual(state.downloads, [2, 33, 31]);
   assert.equal(state.publishes.length, 1);
-  assert.match(state.body, /commit older/);
+  assert.match(videoSection(state.body) ?? '', /\/ e2e-web \/ .*commit older/);
 });
 
 test('does not use an earlier video when the PR changes the target spec', async () => {
@@ -472,7 +494,11 @@ test('updater excludes itself, but rereads CI and latest body after collecting v
 test('job reruns pass every correctly paired artifact attempt to metadata resolution', async () => {
   const state = fixture();
   state.jobs[0] = { ...state.jobs[0], conclusion: 'failure' };
-  state.jobs.push({ ...job(10, 'e2e-web'), started_at: '2026-11-01T02:00:00Z', completed_at: '2026-11-01T03:00:00Z' });
+  state.jobs.push({
+    ...job(10, 'apexLog·web'),
+    started_at: '2026-11-01T02:00:00Z',
+    completed_at: '2026-11-01T03:00:00Z'
+  });
   state.artifacts.push(
     { ...artifact(30, 'playwright-report-apex-log-web'), created_at: '2026-11-01T02:59:00Z' },
     { ...artifact(31, 'playwright-test-results-apex-log-web'), created_at: '2026-11-01T02:59:00Z' }
@@ -490,9 +516,9 @@ test('only matching successful matrix lanes are attached; a missing lane preserv
   assert.equal(state.publishes.length, 1);
   assert.equal(removeVideoSection(state.body), initialBody);
   const section = videoSection(state.body) ?? '';
-  assert.ok(section.includes('e2e-web (org-wide)'));
-  assert.equal(section.includes('e2e-web (class-scoped)'), false);
-  assert.equal(section.includes('e2e-web (ride-along)'), false);
+  assert.ok(section.includes('apexTesting·web·org-wide'));
+  assert.equal(section.includes('apexTesting·web·class-scoped'), false);
+  assert.equal(section.includes('apexTesting·web·ride-along'), false);
 });
 
 test('closed, stale heads and heads changing during downloads never write', async () => {
@@ -546,7 +572,28 @@ test('publication uses the checked-out workflow, not a matching run name alone',
   const state = fixture();
   withSingleTarget(state, { ...testingTarget, workflow: target.workflow });
   state.runs = [run(10, target.workflow, 'apexTestingE2E.yml')];
+  const workflowPath = state.runs[0].path;
+  state.workflowSources.set(
+    `head:${workflowPath}`,
+    readFileSync(workflowPath, 'utf8').replace(testingTarget.workflow, target.workflow)
+  );
   await update(state);
+  assert.deepEqual(state.downloads, []);
+  assert.deepEqual(state.publishes, []);
+});
+
+test('a run revision cannot select artifacts outside the checked-out workflow', async () => {
+  const state = fixture();
+  withSingleTarget(state);
+  const workflowPath = state.runs[0].path;
+  state.workflowSources.set(
+    `head:${workflowPath}`,
+    readFileSync(workflowPath, 'utf8').replace('playwright-test-results-apex-log-web', 'run-defined-results')
+  );
+  state.artifacts = [artifact(1, 'playwright-report-apex-log-web'), artifact(30, 'run-defined-results')];
+
+  await update(state);
+
   assert.deepEqual(state.downloads, []);
   assert.deepEqual(state.publishes, []);
 });
@@ -654,13 +701,41 @@ test('artifact and workflow selection use exact SHA and successful job upload ti
   );
 });
 
-test('trusted workflow matrix resolves exact artifact names', () => {
+test('Apex Log resolves the web and desktop labels with unchanged artifact names', () => {
+  const workflow = Schema.decodeUnknownSync(Workflow)(parse(readFileSync('.github/workflows/apexLogE2E.yml', 'utf8')));
+  assert.deepEqual(targetLanes(workflow, target), [
+    { name: 'apexLog·web', report: 'playwright-report-apex-log-web', results: 'playwright-test-results-apex-log-web' }
+  ]);
+  assert.deepEqual(
+    targetLanes(workflow, { ...target, job: 'e2e-desktop' }),
+    [
+      ['macos-latest', 'mac'],
+      ['windows-latest', 'win']
+    ].map(([runner, osLabel]) => ({
+      name: `apexLog·${osLabel}`,
+      report: `playwright-report-apex-log-desktop-${runner}`,
+      results: `playwright-test-results-apex-log-desktop-${runner}`
+    }))
+  );
+});
+
+test('Apex Testing resolves the OS alias for every desktop lane and preserves artifact names', () => {
   const workflow = Schema.decodeUnknownSync(Workflow)(
     parse(readFileSync('.github/workflows/apexTestingE2E.yml', 'utf8'))
   );
   assert.deepEqual(
-    targetLanes(workflow, testingTarget).map(lane => lane.results),
-    ['org-wide', 'class-scoped', 'ride-along'].map(lane => `playwright-test-results-apex-testing-web-${lane}`)
+    targetLanes(workflow, { ...testingTarget, job: 'e2e-desktop' }),
+    [
+      ['macos-latest', 'mac'],
+      ['ubuntu-latest', 'linux'],
+      ['windows-latest', 'win']
+    ].flatMap(([runner, osLabel]) =>
+      testingLanes.map(lane => ({
+        name: `apexTesting·${osLabel}·${lane}`,
+        report: `playwright-report-apex-testing-desktop-${runner}-${lane}`,
+        results: `playwright-test-results-apex-testing-desktop-${runner}-${lane}`
+      }))
+    )
   );
   assert.equal(targetLanes(workflow, { ...testingTarget, spec: target.spec }).length, 0);
 });

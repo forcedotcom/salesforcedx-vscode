@@ -6,7 +6,7 @@
  */
 
 import { type Attributes } from '@opentelemetry/api';
-import { type ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import { type ReadableSpan } from '@opentelemetry/sdk-trace';
 import { workspace } from 'vscode';
 import { isProductionTelemetryExportEnabled } from '../../../src/observability/appInsights';
 import {

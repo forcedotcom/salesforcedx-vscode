@@ -163,7 +163,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   const publishResult = (result: TestResult, report?: ApexTestReport) =>
     SubscriptionRef.update(latestResults, current => {
       const key = result.summary.orgId.slice(0, 15);
-      const previous = Option.getOrUndefined(HashMap.get(current, key));
+      const previous = current.pipe(HashMap.get(key), Option.getOrUndefined);
       return previous && Date.parse(previous.result.summary.testStartTime) > Date.parse(result.summary.testStartTime)
         ? current
         : HashMap.set(current, key, { result, report });

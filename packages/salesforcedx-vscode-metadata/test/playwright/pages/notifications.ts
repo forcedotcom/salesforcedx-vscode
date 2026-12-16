@@ -6,7 +6,7 @@
  */
 
 import { expect, type Page, type Locator } from '@playwright/test';
-import { saveScreenshot, NOTIFICATION_LIST_ITEM } from '@salesforce/playwright-vscode-ext';
+import { NOTIFICATION_LIST_ITEM } from '@salesforce/playwright-vscode-ext';
 
 /** Wait for deploy progress notification to appear */
 export const waitForDeployProgressNotificationToAppear = async (page: Page, timeout = 30_000): Promise<Locator> => {
@@ -16,7 +16,6 @@ export const waitForDeployProgressNotificationToAppear = async (page: Page, time
     .first();
 
   await expect(deploying, 'Deploying progress notification should be visible').toBeVisible({ timeout });
-  await saveScreenshot(page, 'waitForDeployProgressNotificationToAppear.png', true);
   return deploying;
 };
 
@@ -28,6 +27,5 @@ export const waitForRetrieveProgressNotificationToAppear = async (page: Page, ti
     .first();
 
   await expect(retrieving, 'Retrieve progress notification should be visible').toBeVisible({ timeout });
-  await saveScreenshot(page, 'waitForRetrieveProgressNotificationToAppear.png', true);
   return retrieving;
 };

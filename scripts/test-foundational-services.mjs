@@ -5,7 +5,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { deserialize } from 'node:v8';
 import { build } from 'esbuild';
+import {
+  nativeHomedir,
+  snapshotSfHome
+} from '../packages/salesforcedx-vscode-services/test/unit/support/fixtureHome.mts';
 import { commonConfigBrowser } from './bundling/web.mjs';
 import {
   createPackedFixturesDirectory,
@@ -13,6 +18,56 @@ import {
   packServicesExtension,
   packServicesPackage
 } from './packedServicesFixtures.mjs';
+
+// Core's file logger is process-wide and can open a stream before a fixture redirects HOME.
+process.env.SF_DISABLE_LOG_FILE = 'true';
+
+const runCatalog = async (outfile, platform) => {
+  const directory = path.dirname(outfile);
+  const project = path.join(directory, `${platform}-catalog-project`);
+  const home = path.join(project, 'home');
+  const runner = path.join(directory, `run-${platform}-catalog.mjs`);
+  const observations = path.join(directory, `${platform}-catalog-observed.bin`);
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(
+    runner,
+    `
+    import { writeFileSync } from 'node:fs';
+    import { serialize } from 'node:v8';
+    ${
+      platform === 'browser'
+        ? `
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html>', { url: 'https://fixture.example/' });
+      globalThis.window = dom.window;
+      globalThis.document = dom.window.document;
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+    `
+        : ''
+    }
+    try {
+      const { observed } = await import(${JSON.stringify(pathToFileURL(outfile).href)});
+      writeFileSync(${JSON.stringify(observations)}, serialize(observed));
+    } finally {
+      ${platform === 'browser' ? 'dom.window.close();' : ''}
+    }
+  `
+  );
+  const checkOriginalHome = await snapshotSfHome(nativeHomedir(), ['catalog@example.com']);
+  try {
+    const child = spawnSync(process.execPath, [runner], {
+      cwd: directory,
+      stdio: 'inherit',
+      timeout: 180000,
+      env: { ...process.env, HOME: home, USERPROFILE: home, FORCE_MEMFS: 'false', SF_USE_GENERIC_UNIX_KEYCHAIN: 'true' }
+    });
+    if (child.error) throw child.error;
+    assert.equal(child.status, 0, `Packed ${platform} catalog child failed (${child.signal ?? child.status})`);
+    return deserialize(fs.readFileSync(observations));
+  } finally {
+    await checkOriginalHome();
+  }
+};
 
 // Use the shipping browser aliases, including core's actual memfs backend, not a filesystem mock.
 const { outputFiles } = await build({
@@ -89,7 +144,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = createPackedFixturesDirectory('salesforce-v4-foundations-');
 const directory = path.join(temp, 'foundations');
 const decoderDirectory = path.join(temp, 'decoderConsumer');
-const cli = path.join(root, 'node_modules/@effect/language-service/cli.js');
+const rootRequire = createRequire(import.meta.url);
+const cliPackage = rootRequire.resolve('@effect/tsgo/package.json');
+const cli = path.resolve(path.dirname(cliPackage), rootRequire(cliPackage).bin['effect-tsgo']);
 
 try {
   const packedPackages = [
@@ -97,6 +154,7 @@ try {
     packServicesPackage(path.join(root, 'packages/salesforcedx-utils'), directory, 'utils.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-i18n'), directory, 'i18n.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-types'), directory, 'legacy.tgz'),
+    // This copy is for the private compat runtime, not for installing the public types.
     packServicesPackage(path.join(root, 'packages/vscode-services-effect-v3'), directory, 'effect-v3-types.tgz'),
     packServicesPackage(path.join(root, 'packages/salesforcedx-vscode-services-v3-compat'), directory, 'compat.tgz'),
     packServicesExtension(path.join(root, 'packages/salesforcedx-vscode-services'), directory, 'services.tgz')
@@ -109,9 +167,12 @@ try {
   const require = createRequire(path.join(directory, 'package.json'));
   const decoderRequire = createRequire(path.join(decoderDirectory, 'package.json'));
   const servicesRequire = createRequire(path.join(directory, 'node_modules/salesforcedx-vscode-services/package.json'));
-  assert.equal(require('effect/package.json').version, '4.1.4');
+  const reviewedV4 = JSON.parse(fs.readFileSync(path.join(root, 'config/effect-version-boundaries.json'), 'utf8'))[
+    'packages/salesforcedx-vscode-services/package.json'
+  ].effect;
+  assert.equal(require('effect/package.json').version, reviewedV4);
   assert.equal(require.resolve('effect/Effect'), servicesRequire.resolve('effect/Effect'));
-  assert.equal(decoderRequire('effect/package.json').version, '4.1.4');
+  assert.equal(decoderRequire('effect/package.json').version, reviewedV4);
   assert.notEqual(
     fs.realpathSync(require.resolve('effect/Schema')),
     fs.realpathSync(decoderRequire.resolve('effect/Schema'))
@@ -400,7 +461,37 @@ try {
           file.includes('salesforcedx-vscode-services/out/src/orgCatalog/orgCatalogRemoteRetrieve.js')
         )
       );
-      const { observed: catalog } = await import(pathToFileURL(catalogOutfile).href);
+      const bundledModules = Object.values(catalogBundle.metafile.outputs).flatMap(output =>
+        Object.keys(output.inputs)
+      );
+      const nodeObservability =
+        /salesforcedx-vscode-services\/out\/src\/observability\/(?:spans|spanAttributes|otlpFile(?:Span|Log)Exporter)Node\.js$/;
+      if (platform === 'browser') {
+        // Inputs include modules esbuild resolved before tree-shaking, even if the output drops them.
+        assert.deepEqual(
+          Object.keys(catalogBundle.metafile.inputs).filter(file => nodeObservability.test(file)),
+          [],
+          'browser must not resolve Node observability modules'
+        );
+        // Follow bundled dependencies, including helpers outside observability. The Set visits each once.
+        const bundled = new Set(bundledModules);
+        const observabilityDependencies = new Set(
+          bundledModules.filter(file => file.includes('salesforcedx-vscode-services/out/src/observability/'))
+        );
+        const forbiddenImports = [];
+        for (const file of observabilityDependencies) {
+          for (const { original, path: resolvedPath, external } of catalogBundle.metafile.inputs[file].imports) {
+            // Use the original specifier so browser aliases cannot hide Node builtins.
+            const specifier = original ?? resolvedPath;
+            if (/^(?:node:)?(?:fs|os)(?:\/|$)/.test(specifier)) {
+              forbiddenImports.push(`${file} imports ${specifier}`);
+            }
+            if (!external && bundled.has(resolvedPath)) observabilityDependencies.add(resolvedPath);
+          }
+        }
+        assert.deepEqual(forbiddenImports, [], 'browser observability must not import node:fs or node:os');
+      }
+      const catalog = await runCatalog(catalogOutfile, platform);
       assert.deepEqual(catalog.callerDecoding, {
         firstPageNames: ['First', 'Second'],
         subsequentNames: ['Third', 'Third'],
@@ -463,6 +554,11 @@ try {
         nativeProcessInputs.length > 0,
         platform === 'node',
         'browser bundle must exclude native process code'
+      );
+      assert.equal(
+        bundledModules.some(file => nodeObservability.test(file)),
+        platform === 'node',
+        'browser bundle must exclude the Node observability transports and OS attributes'
       );
       assert.deepEqual(catalog.callerProgress, {
         prefix: 'independent-progress',

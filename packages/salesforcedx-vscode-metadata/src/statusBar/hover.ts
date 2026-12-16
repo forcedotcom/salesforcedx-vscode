@@ -6,9 +6,16 @@
  */
 
 import type { SourceTrackingCounts, SourceTrackingDetails } from './helpers';
+import { escapeMarkdownText } from '@salesforce/effect-ext-utils';
+import type { StatusOutputRow } from '@salesforce/source-tracking';
 import * as Match from 'effect/Match';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
+
+const VIEW_ALL_CHANGES_COMMAND = 'sf.metadata.view.all.changes';
+
+const formatRow = (row: StatusOutputRow): string =>
+  `- ${escapeMarkdownText(`${String(row.type)}: ${String(row.fullName)}`)}`;
 
 /** Build combined hover text with up to 3 sections (only showing non-zero counts) */
 export const buildCombinedHoverText = (
@@ -16,11 +23,11 @@ export const buildCombinedHoverText = (
   counts: SourceTrackingCounts
 ): vscode.MarkdownString => {
   const md = new vscode.MarkdownString();
-  md.isTrusted = true;
+  md.isTrusted = { enabledCommands: [VIEW_ALL_CHANGES_COMMAND] };
 
   // Conflicts section - only if > 0
   if (counts.conflicts > 0) {
-    const items = details.conflicts.slice(0, 10).map(row => `- ${String(row.type)}: ${String(row.fullName)}`);
+    const items = details.conflicts.slice(0, 10).map(formatRow);
     const moreText = details.conflicts.length > 10 ? `\n- _(${String(details.conflicts.length - 10)} more...)_` : '';
     md.appendMarkdown(
       `**${nls.localize('source_tracking_status_bar_conflicts')} (${String(counts.conflicts)}):**\n\n${items.join('\n')}${moreText}`
@@ -30,7 +37,7 @@ export const buildCombinedHoverText = (
 
   // Remote Changes section - only if > 0
   if (counts.remote > 0) {
-    const items = details.remoteChanges.slice(0, 10).map(row => `- ${String(row.type)}: ${String(row.fullName)}`);
+    const items = details.remoteChanges.slice(0, 10).map(formatRow);
     const moreText =
       details.remoteChanges.length > 10 ? `\n- _(${String(details.remoteChanges.length - 10)} more...)_` : '';
     md.appendMarkdown(
@@ -41,7 +48,7 @@ export const buildCombinedHoverText = (
 
   // Local Changes section - only if > 0
   if (counts.local > 0) {
-    const items = details.localChanges.slice(0, 10).map(row => `- ${String(row.type)}: ${String(row.fullName)}`);
+    const items = details.localChanges.slice(0, 10).map(formatRow);
     const moreText =
       details.localChanges.length > 10 ? `\n- _(${String(details.localChanges.length - 10)} more...)_` : '';
     md.appendMarkdown(
@@ -52,7 +59,7 @@ export const buildCombinedHoverText = (
 
   if (counts.remote > 0 && counts.local > 0 && counts.conflicts === 0) {
     md.appendMarkdown(
-      `[${nls.localize('source_tracking_status_bar_view_changes')}](command:sf.metadata.view.all.changes)\n\n`
+      `[${nls.localize('source_tracking_status_bar_view_changes')}](command:${VIEW_ALL_CHANGES_COMMAND})\n\n`
     );
   }
 

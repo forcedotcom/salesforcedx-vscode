@@ -277,7 +277,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       Object.assign(history, { orgId: key, runs: [], selected: undefined });
       yield* postResults(false);
     }
-    const runs = key ? yield* readRecentTestRuns(key, Option.getOrUndefined(HashMap.get(results, key))) : [];
+    const runs = key ? yield* readRecentTestRuns(key, results.pipe(HashMap.get(key), Option.getOrUndefined)) : [];
     const current = yield* SubscriptionRef.get(target);
     if (current.orgId?.slice(0, 15) !== key) return;
     history.selected = refreshSelection(history.runs, runs, history.selected);
@@ -436,13 +436,16 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         ),
         Stream.as(postResults(false))
       );
-      const historyChanges = Stream.merge(
-        SubscriptionRef.changes(latestResults),
-        SubscriptionRef.changes(target).pipe(
-          Stream.map(org => org.orgId),
-          Stream.changes
-        )
-      ).pipe(Stream.debounce('50 millis'), Stream.as(refreshRuns()));
+      const orgChanges = SubscriptionRef.changes(target).pipe(
+        Stream.map(org => org.orgId),
+        Stream.changes
+      );
+      const historyChanges = latestResults.pipe(
+        SubscriptionRef.changes,
+        Stream.merge(orgChanges),
+        Stream.debounce('50 millis'),
+        Stream.as(refreshRuns())
+      );
       yield* Stream.merge(historyChanges, thresholds).pipe(Stream.runForEach(update => update));
     }),
     { signal }
