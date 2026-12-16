@@ -548,7 +548,6 @@
   ],
   "main": "./dist/index.mjs",
   "browser": "./dist/web/index.js",
-  "types": "./out/src/index.d.ts",
   "contributes": {
     "viewsContainers": {
       "activitybar": []

@@ -25,7 +25,6 @@
     "onFileSystem:memfs"
   ],
   "main": "./dist/index.mjs",
-  "types": "./out/src/index.d.ts",
   "browser": "./dist/web/index.js",
   "dependencies": {
     "@salesforce/effect-ext-utils": "workspace:*",
@@ -68,7 +67,7 @@
   },
   "wireit": {
     "compile": {
-      "command": "tsc --pretty && tsc -p scripts/tsconfig.json && node scripts/generateTraceFlagsSchema.mts",
+      "command": "tsc --pretty && node out/scripts/generateTraceFlagsSchema.mjs",
       "clean": "if-file-deleted",
       "dependencies": [
         "../effect-ext-utils:compile",
@@ -78,9 +77,7 @@
       "files": [
         "src/**/*.ts",
         "scripts/**/*.mts",
-        "scripts/tsconfig.json",
         "tsconfig.json",
-        "../../scripts/tsconfig.native.json",
         "../../tsconfig.common.json",
         "package.json",
         "package.nls*.json"

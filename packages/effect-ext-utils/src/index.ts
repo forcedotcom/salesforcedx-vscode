@@ -7,7 +7,7 @@
 
 export { ExtensionProviderService, getServicesApi } from './extensionProvider';
 
-export { buildAllServicesLayer } from './allServicesLayer';
+export { buildAllServicesLayer, type AllServicesLayer } from './allServicesLayer';
 export { getExtensionExports, ExtensionNotFoundError, ExtensionActivationError } from './extensionExports';
 export { CallableSchema } from './callableSchema';
 export { ExtensionPackageJsonSchema, type ExtensionPackageJson } from './extensionPackageJson';

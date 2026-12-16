@@ -23,11 +23,10 @@ const makeSoqlBuilderController = Effect.gen(function* () {
   const initialState = yield* service.initialState;
   const state = yield* SubscriptionRef.make(initialState);
 
-  yield* Effect.forkScoped(
-    Effect.catch(
-      Stream.runForEach(service.stateChanges, nextState => SubscriptionRef.set(state, nextState)),
-      error => SubscriptionRef.update(state, current => stateWithServiceError(current, error))
-    )
+  yield* service.stateChanges.pipe(
+    Stream.runForEach(nextState => SubscriptionRef.set(state, nextState)),
+    Effect.catch(error => SubscriptionRef.update(state, current => stateWithServiceError(current, error))),
+    Effect.forkScoped
   );
   yield* Effect.yieldNow;
 

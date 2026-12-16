@@ -23,7 +23,7 @@ const newRandomCliId = () =>
 
 const resolveCliIdFromCli = () =>
   // Esbuild removes the Node-only CLI path from the web bundle.
-  // @effect-diagnostics-next-line effect/processEnv:off
+  // @effect-diagnostics-next-line processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? newRandomCliId()
     : getCliId().pipe(Effect.flatMap(Option.match({ onSome: Effect.succeed, onNone: newRandomCliId })));

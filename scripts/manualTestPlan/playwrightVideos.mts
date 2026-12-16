@@ -24,11 +24,11 @@ const TestResult = Schema.Struct({
   status: Schema.String,
   retry: Schema.Number,
   startTime: Schema.String,
-  attachments: Schema.optional(
-    Schema.Array(
-      Schema.Struct({ name: Schema.String, contentType: Schema.String, path: Schema.optional(Schema.String) })
-    )
-  )
+  attachments: Schema.Struct({
+    name: Schema.String,
+    contentType: Schema.String,
+    path: Schema.optional(Schema.String)
+  }).pipe(Schema.Array, Schema.optional)
 });
 const PlaywrightTest = Schema.Struct({
   testId: Schema.String,
@@ -95,7 +95,10 @@ export const readZipEntries = (
           yield* Stream.runDrain(body);
         })
       ),
-      Effect.catchTag('ZipError', cause => Effect.fail(invalidArchive(cause)))
+      Effect.catchTag('ZipError', cause => {
+        const error = invalidArchive(cause);
+        return Effect.fail(error);
+      })
     );
   });
 

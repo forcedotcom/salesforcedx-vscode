@@ -28,7 +28,7 @@ const lwcDocumentSelector: DocumentSelector = [
  */
 const languageStatusSelector: DocumentSelector =
   // Esbuild supplies the target platform, not runtime environment configuration.
-  // @effect-diagnostics-next-line effect/processEnv:off
+  // @effect-diagnostics-next-line processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? [...lwcDocumentSelector, { language: 'html' }, { language: 'javascript' }, { language: 'typescript' }]
     : lwcDocumentSelector;
