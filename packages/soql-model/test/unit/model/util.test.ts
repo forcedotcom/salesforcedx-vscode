@@ -156,6 +156,16 @@ describe('SoqlModelUtils should', () => {
     expect(conditions).toHaveLength(3);
     expect(andOr).toEqual(AndOr.And);
   });
+  it('returns undefined from tryToSimpleGroup for non-simple group instead of throwing', () => {
+    const nonSimpleGroup = new AndOrConditionImpl(conditionFieldCompare, AndOr.Or, conditionAndOr);
+    expect(SoqlModelUtils.tryToSimpleGroup(nonSimpleGroup)).toBeUndefined();
+  });
+  it('returns array and operator from tryToSimpleGroup for simple group', () => {
+    const simpleGroup = new AndOrConditionImpl(conditionFieldCompare, AndOr.And, conditionAndOr);
+    const result = SoqlModelUtils.tryToSimpleGroup(simpleGroup);
+    expect(result?.conditions).toHaveLength(3);
+    expect(result?.andOr).toEqual(AndOr.And);
+  });
   it('throws from arrayToSimpleGroup if conditions array empty', () => {
     const conditions: Condition[] = [];
     expect(() => SoqlModelUtils.arrayToSimpleGroup(conditions)).toThrow();
