@@ -6,7 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 
-import { annotateRootSpan, ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { annotateRootSpan, code2ProtocolConverter, ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import {
   type MetricError,
   type MetricGeneral,
@@ -179,7 +179,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-rep
               session =>
                 Effect.promise(() =>
                   session.customRequest(UPDATE_LINE_BREAKPOINT_INFO_REQUEST, {
-                    uri: uri.toString(),
+                    uri: code2ProtocolConverter(uri),
                     lineBreakpointInfo
                   })
                 ),

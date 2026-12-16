@@ -36,15 +36,19 @@ describe('LineBreakpointMetadataService', () => {
 
   afterEach(() => setPlatform(originalPlatform));
 
-  it('requests Windows metadata with the protocol-normalized URI', async () => {
+  it('requests Windows metadata with the LS document URI and returns adapter-spelled URIs', async () => {
     setPlatform('win32');
-    getLineBreakpointInfo.mockResolvedValue([]);
     const uri = URI.file('c:\\workspace\\force-app\\main\\default\\classes\\Example.cls');
+    getLineBreakpointInfo.mockResolvedValue([{ uri: uri.toString(), typeref: 'Example', lines: [3] }]);
     const runtime = ManagedRuntime.make(LineBreakpointMetadataService.layer);
     try {
-      await runtime.runPromise(Effect.flatMap(LineBreakpointMetadataService, service => service.ensure([uri])));
+      const result = await runtime.runPromise(
+        Effect.flatMap(LineBreakpointMetadataService, service => service.ensure([uri]))
+      );
 
-      expect(getLineBreakpointInfo).toHaveBeenCalledWith(uri.toString().replace('%3A', ':'));
+      expect(uri.toString()).toContain('c%3A');
+      expect(getLineBreakpointInfo).toHaveBeenCalledWith(uri.toString());
+      expect(result).toEqual([{ uri: uri.toString().replace('%3A', ':'), typeref: 'Example', lines: [3] }]);
       expect(callOrder).toEqual(['activateLanguageServer', 'openTextDocument']);
     } finally {
       await runtime.dispose();
