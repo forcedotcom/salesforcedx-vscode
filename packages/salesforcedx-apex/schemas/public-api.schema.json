@@ -118,7 +118,7 @@
             "All"
           ]
         },
-        "level": { "type": "string", "enum": ["NONE", "ERROR", "WARN", "INFO", "DEBUG", "FINE", "FINER", "FINEST"] }
+        "level": { "type": "string", "enum": ["NONE", "FINEST", "FINER", "FINE", "DEBUG", "INFO", "WARN", "ERROR"] }
       },
       "required": ["category", "level"],
       "additionalProperties": false
@@ -692,7 +692,7 @@
               },
               "level": {
                 "type": "string",
-                "enum": ["NONE", "ERROR", "WARN", "INFO", "DEBUG", "FINE", "FINER", "FINEST"]
+                "enum": ["NONE", "FINEST", "FINER", "FINE", "DEBUG", "INFO", "WARN", "ERROR"]
               }
             },
             "required": ["category", "level"],

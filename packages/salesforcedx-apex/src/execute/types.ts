@@ -7,28 +7,23 @@
 import type { DebugCategorySchema } from '../effect/schema/wire/executeAnonymous.js' with {
   'resolution-mode': 'import'
 };
+import type * as SoapSchemas from '@salesforce/effect-schemas/apex' with { 'resolution-mode': 'import' };
+import {
+  LogCategory as SoapLogCategory,
+  LogCategoryLevel as SoapLogCategoryLevel,
+  LogType as SoapLogType
+} from '@salesforce/effect-schemas/apex';
+import { toUpperCase } from 'effect/String';
 import { type ApexDiagnostic } from '../utils/types';
 
-export const LOG_TYPES = ['NONE', 'DEBUGONLY', 'DB', 'PROFILING', 'CALLOUT', 'DETAIL'] as const;
+export const LOG_TYPES: readonly Uppercase<typeof SoapSchemas.LogType.Type>[] = SoapLogType.literals.map(toUpperCase);
 export type LogType = (typeof LOG_TYPES)[number];
 
-export const LOG_CATEGORIES = [
-  'Db',
-  'Workflow',
-  'Validation',
-  'Callout',
-  'Apex_code',
-  'Apex_profiling',
-  'Visualforce',
-  'System',
-  'Wave',
-  'Nba',
-  'Data_access',
-  'All'
-] as const;
+export const LOG_CATEGORIES: typeof SoapSchemas.LogCategory.literals = SoapLogCategory.literals;
 export type LogCategory = (typeof LOG_CATEGORIES)[number];
 
-export const LOG_CATEGORY_LEVELS = ['NONE', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'FINE', 'FINER', 'FINEST'] as const;
+export const LOG_CATEGORY_LEVELS: readonly Uppercase<typeof SoapSchemas.LogCategoryLevel.Type>[] =
+  SoapLogCategoryLevel.literals.map(toUpperCase);
 export type LogCategoryLevel = (typeof LOG_CATEGORY_LEVELS)[number];
 
 export type DebugCategory = typeof DebugCategorySchema.Type;
