@@ -136,6 +136,22 @@ describe('Apex test result source navigation', () => {
     );
   });
 
+  it('reuses the workspace reference after retrieving a missing failure source', async () => {
+    const namespacedReference = { ...reference, fullName: 'demo__BrokerRouter' };
+    getProjectNamespace.mockReturnValueOnce(Effect.succeed('demo'));
+    find.mockReturnValue(Effect.succeed([{ _tag: 'component', reference: namespacedReference }]));
+    resolveComponents.mockReturnValueOnce(Effect.succeed([{ reference, workspacePresenceAvailable: true }]));
+
+    await open({ kind: 'failure', references: [namespacedReference], position: { line: 15, column: 2 } }, 'retrieve');
+
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(getProjectNamespace).toHaveBeenCalledTimes(1);
+    expect(resolveComponents).toHaveBeenCalledTimes(2);
+    expect(resolveComponents).toHaveBeenLastCalledWith([reference]);
+    expect(retrieve).toHaveBeenCalledExactlyOnceWith([reference], expect.objectContaining({ expectedOrgId: orgId }));
+    expect(showTextDocument).toHaveBeenCalledWith(file, expect.anything());
+  });
+
   it('selects the failure line in the resolved source', async () => {
     find.mockReturnValue(Effect.succeed([{ _tag: 'component', reference }]));
     await open({ kind: 'failure', references: [reference], position: { line: 15, column: 2 } }, 'preview');

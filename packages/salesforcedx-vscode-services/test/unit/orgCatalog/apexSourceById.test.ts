@@ -131,9 +131,12 @@ describe('OrgMetadataCatalog Apex source by ID', () => {
     );
   });
 
-  it('does not open a same-named local file owned by a different namespace', async () => {
+  it.each([
+    { state: 'missing', file: undefined },
+    { state: 'present', file: URI.file('/project/classes/BrokerRouter.cls') }
+  ])('blocks retrieval and local opens of an unnamespaced class in a namespaced project ($state)', async ({ file }) => {
     query.mockImplementationOnce(() => toolingResult(''));
-    findWorkspaceComponents.mockReturnValue(workspaceResult(URI.file('/project/classes/BrokerRouter.cls')));
+    findWorkspaceComponents.mockReturnValue(workspaceResult(file));
 
     const resolution = await run(resolve => resolve(component, orgId));
 

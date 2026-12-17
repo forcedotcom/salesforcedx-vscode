@@ -84,23 +84,25 @@ export const makeApexSourceById = Effect.gen(function* () {
     if (!identity) return undefined;
 
     const { name } = identity;
-    const namespace = identity.namespace ?? '';
+    const namespace = identity.namespace === '' ? null : (identity.namespace ?? null);
     const { orgId, type } = key;
     const fullName = namespace ? `${namespace}__${name}` : name;
     const workspaceNamespace = yield* project.getProjectNamespace();
-    const sameNamespace = artifactNamespacesEqual(namespace === '' ? null : namespace, workspaceNamespace);
+    const sameNamespace = artifactNamespacesEqual(namespace, workspaceNamespace);
     const workspaceName = sameNamespace ? name : fullName;
-    const [local] = yield* workspace.findWorkspaceComponents([{ xmlName: type, fullName: workspaceName }]);
+    // A bare org name can collide with project-owned source even before retrieval.
+    const [local] =
+      !namespace && !sameNamespace
+        ? []
+        : yield* workspace.findWorkspaceComponents([{ xmlName: type, fullName: workspaceName }]);
     const orgUri = yield* documentUri({ orgId, xmlName: type, fullName }).pipe(
       Effect.provideService(MetadataRegistryService, registry)
     );
-    // A bare org name can collide with a project-owned component.
-    const namespaceCollision = !namespace && !sameNamespace && Boolean(local?.workspaceUri);
-    const workspaceUri = namespaceCollision ? undefined : local?.workspaceUri;
+    const workspaceUri = local?.workspaceUri;
     return {
       reference: { type, fullName: workspaceName },
       presence: workspaceUri ? 'both' : 'org',
-      workspacePresenceAvailable: !namespaceCollision && (local?.workspacePresenceAvailable ?? false),
+      workspacePresenceAvailable: local?.workspacePresenceAvailable ?? false,
       preferredUri: workspaceUri ?? orgUri,
       orgUri,
       ...(workspaceUri ? { workspaceUri } : {})

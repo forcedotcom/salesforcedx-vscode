@@ -33,12 +33,11 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
     }
     return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_org_changed') });
   });
-  const orgId = yield* assertActiveOrg;
   const catalog = yield* api.v2.services.OrgMetadataCatalog;
-  const resolveDestination = Effect.fnUntraced(function* () {
-    yield* assertActiveOrg;
+  const orgId = yield* assertActiveOrg;
+  const prepareLookup = Effect.gen(function* () {
     if (source.kind === 'coverage') {
-      return yield* catalog.resolveApexComponentById({ type: source.type, id: source.id }, orgId);
+      return () => catalog.resolveApexComponentById({ type: source.type, id: source.id }, orgId);
     }
     const reference =
       source.kind === 'test'
@@ -46,7 +45,7 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
         : (yield* catalog.find({ evidence: source.references, resultKinds: ['component'] })).find(
             candidate => candidate._tag === 'component'
           )?.reference;
-    if (!reference) return undefined;
+    if (!reference) return () => Effect.succeed(undefined);
 
     const project = yield* api.v2.services.ProjectService;
     const namespace = yield* project.getProjectNamespace();
@@ -55,14 +54,17 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
         ? { ...reference, fullName: reference.fullName.slice(namespace.length + 2) }
         : reference;
     yield* assertActiveOrg;
-    const [workspace, org] = yield* catalog.resolveComponents(
+    const references =
       missingSource === 'preview' && workspaceReference !== reference
         ? [workspaceReference, reference]
-        : [workspaceReference]
-    );
-    return workspace && { ...workspace, orgUri: org?.orgUri ?? workspace.orgUri };
+        : [workspaceReference];
+    return () =>
+      catalog
+        .resolveComponents(references)
+        .pipe(Effect.map(([workspace, org]) => workspace && { ...workspace, orgUri: org?.orgUri ?? workspace.orgUri }));
   });
 
+  const resolveDestination = yield* prepareLookup;
   const destination = yield* resolveDestination();
   if (!destination) {
     return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_missing') });
@@ -84,11 +86,7 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
         () => new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_conflict') })
       ),
       Effect.andThen(assertActiveOrg),
-      Effect.andThen(
-        source.kind === 'coverage'
-          ? catalog.resolveApexComponentById({ type: source.type, id: source.id }, orgId)
-          : catalog.resolveComponents([destination.reference]).pipe(Effect.map(([retrieved]) => retrieved))
-      ),
+      Effect.andThen(resolveDestination),
       Effect.map(retrieved => retrieved?.workspaceUri)
     );
   });
