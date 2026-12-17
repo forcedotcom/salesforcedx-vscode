@@ -68,6 +68,7 @@ import * as Effect from 'effect/Effect';
 import * as Deferred from 'effect/Deferred';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
+import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -307,6 +308,46 @@ describe('ApexTestExecutionService', () => {
     readFile.mockImplementation(() => Effect.succeed(JSON.stringify(makeTestResult())));
   });
 
+  it.each([
+    ['default', 'openOnTestStart', 0, true],
+    ['default', 'openOnTestFailure', 0, false],
+    ['default', 'openOnTestFailure', 1, true],
+    ['default', 'openExplorerOnTestStart', 1, false],
+    ['default', 'neverOpen', 1, false],
+    ['always', 'neverOpen', 0, true],
+    ['onFailure', 'openOnTestStart', 0, false],
+    ['onFailure', 'neverOpen', 1, true],
+    ['never', 'openOnTestStart', 1, false]
+  ])('honors Apex %s with VS Code %s and %i failures', async (apex, autoOpen, failing, shouldReveal) => {
+    settingsValues.openApexTestRuns = apex;
+    const configuration = vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+      ...vscode.workspace.getConfiguration(),
+      get: vi.fn().mockReturnValue(autoOpen)
+    });
+    try {
+      const result = makeTestResult({ failing });
+      const revealed = await runEff(
+        Effect.gen(function* () {
+          const service = yield* ApexTestExecutionService;
+          const opened = yield* service.publishCompletedResult(result);
+          const latest = yield* SubscriptionRef.get(service.latestResults);
+          expect(HashMap.getUnsafe(latest, result.summary.orgId.slice(0, 15)).result).toBe(result);
+          return opened;
+        })
+      );
+      expect(revealed).toBe(shouldReveal);
+      expect(vscode.commands.executeCommand).toHaveBeenCalledTimes(shouldReveal ? 1 : 0);
+      if (shouldReveal) {
+        expect(vscode.commands.executeCommand).toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
+          preserveFocus: true
+        });
+      }
+    } finally {
+      delete settingsValues.openApexTestRuns;
+      configuration.mockRestore();
+    }
+  });
+
   describe('executeTests', () => {
     it('keeps provisional failures running, then publishes one authoritative failure and source location', async () => {
       const method = fakeItem('method:MyClass.testA', 'testA');
@@ -398,6 +439,63 @@ describe('ApexTestExecutionService', () => {
         concise: false
       });
       expect(run.appendOutput).toHaveBeenCalledWith('Formatted test report\r\n');
+    });
+
+    it.each(['always', 'never'])(
+      'honors Apex %s in Web Console with the built-in results panel disabled',
+      async apex => {
+        settingsValues.openApexTestRuns = apex;
+        const originalAppName = vscode.env.appName;
+        const configuration = vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+          ...vscode.workspace.getConfiguration(),
+          get: vi.fn().mockReturnValue('neverOpen')
+        });
+        Object.assign(vscode.env, { appName: 'Web Console' });
+        const { run } = fakeRun();
+        try {
+          await runEff(
+            executionService.executeTests({
+              outputDir: URI.file('/tmp'),
+              codeCoverage: true,
+              token: cancellationToken,
+              run,
+              testsToRun: [fakeItem('method:MyClass.testA', 'testA')],
+              runAllTestsInOrg: false
+            })
+          );
+        } finally {
+          delete settingsValues.openApexTestRuns;
+          Object.assign(vscode.env, { appName: originalAppName });
+          configuration.mockRestore();
+        }
+        expect(activeTestService.formatHumanReport).not.toHaveBeenCalled();
+        expect(run.appendOutput).not.toHaveBeenCalled();
+        if (apex === 'always') {
+          expect(vscode.commands.executeCommand).toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
+            preserveFocus: true
+          });
+        } else {
+          expect(vscode.commands.executeCommand).not.toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
+            preserveFocus: true
+          });
+        }
+      }
+    );
+
+    it('falls back to the summary when the desktop formatter returns no text', async () => {
+      const { run } = fakeRun();
+      activeTestService.formatHumanReport.mockReturnValueOnce(Effect.succeed(''));
+      await runEff(
+        executionService.executeTests({
+          outputDir: URI.file('/tmp'),
+          codeCoverage: false,
+          token: cancellationToken,
+          run,
+          testsToRun: [fakeItem('method:MyClass.testA', 'testA')],
+          runAllTestsInOrg: false
+        })
+      );
+      expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining('Test execution completed. Tests ran: 1'));
     });
 
     it('emits the run-path sentinel once when tests ran', async () => {
@@ -577,6 +675,31 @@ describe('ApexTestExecutionService', () => {
         expect(JSON.stringify(exit.cause)).toContain('PayloadBuildError');
       }
     });
+  });
+
+  it('writes the complete command report in one call after opening Apex Test Runs', async () => {
+    settingsValues.openApexTestRuns = 'always';
+    mockCreateTestRun.mockReturnValue(fakeRun().run);
+    const report = '=== Test Results\nMyClass.testA Pass\n\n=== Test Summary\nOutcome Passed';
+    activeTestService.formatHumanReport.mockReturnValue(Effect.succeed(report));
+    try {
+      await runEff(
+        runApexTests({
+          payload: { testLevel: 'RunAllTestsInOrg' },
+          outputDir: URI.file('/tmp'),
+          codeCoverage: false,
+          concise: false,
+          telemetryTrigger: 'quickPick'
+        })
+      );
+      expect(vscode.commands.executeCommand).toHaveBeenCalledWith('sf.apex.test.runResults.focus', {
+        preserveFocus: true
+      });
+      expect(appendToChannel).toHaveBeenCalledExactlyOnceWith(report);
+      expect(appendToChannel).toHaveBeenCalledAfter(vi.mocked(vscode.commands.executeCommand));
+    } finally {
+      delete settingsValues.openApexTestRuns;
+    }
   });
 
   it('cancels a command-created TestRun, closes the submitted run scope, and ends without a completion notification', async () => {

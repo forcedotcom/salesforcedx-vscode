@@ -58,17 +58,7 @@ export const updateTestRunResults = (params: {
   provisional?: boolean;
 }): void => {
   const { result, run, testsToRun, methodItems, classItems, humanOutput, provisional = false } = params;
-  if (humanOutput) {
-    // Split by lines and add each line separately with \r\n to ensure newlines are preserved
-    // This is important for table formatting in VS Code's Test Results panel
-    const lines = humanOutput.split('\n');
-    lines.forEach(line => run.appendOutput(`${line}\r\n`));
-  } else if (!provisional) {
-    // Fall back to the summary if formatting produced no output.
-    run.appendOutput(
-      `Test execution completed. Tests ran: ${result.summary.testsRan ?? 0}, Passed: ${result.summary.passing ?? 0}, Failed: ${result.summary.failing ?? 0}\r\n`
-    );
-  }
+  humanOutput?.split(/\r?\n/).forEach(line => run.appendOutput(`${line}\r\n`));
 
   // Recursively collect all method items under suites/classes as [testName, item] pairs
   const collectMethods = (item: vscode.TestItem): (readonly [string, vscode.TestItem])[] =>

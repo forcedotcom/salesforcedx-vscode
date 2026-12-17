@@ -13,7 +13,9 @@ import {
 } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
+import { CodeLensRequest } from 'vscode-languageclient/node';
 import ApexLSPStatusBarItem from './apexLspStatusBarItem';
+import { APEX_TEST_COVERAGE_SETTING } from './constants';
 import { checkAndResolveOrphanedLanguageServers } from './languageServerOrphanHandler';
 import {
   getExceptionBreakpointInfo,
@@ -63,13 +65,20 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex')(f
   yield* createLanguageClient(context, languageServerStatusBarItem);
 
   yield* Effect.sync(() => {
-    // Rebuild the client when capability settings change so its policy snapshot is refreshed.
-    const capabilitySettingsWatcher = vscode.workspace.onDidChangeConfiguration(event => {
+    const configurationWatcher = vscode.workspace.onDidChangeConfiguration(event => {
+      // The client reads its capability policy at startup.
       if (capabilitySettingsChanged(event)) {
         void vscode.commands.executeCommand('sf.apex.languageServer.restart', 'commandPalette');
       }
+      if (event.affectsConfiguration(APEX_TEST_COVERAGE_SETTING)) {
+        const feature = languageClientManager.getClientInstance()?.getFeature(CodeLensRequest.method);
+        const emitters = new Set(
+          vscode.workspace.textDocuments.map(document => feature?.getProvider(document)?.onDidChangeCodeLensEmitter)
+        );
+        emitters.forEach(emitter => emitter?.fire());
+      }
     });
-    context.subscriptions.push(capabilitySettingsWatcher);
+    context.subscriptions.push(configurationWatcher);
 
     // Javadoc support
     configureApexLanguage();

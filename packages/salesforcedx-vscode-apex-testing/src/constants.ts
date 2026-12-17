@@ -9,6 +9,11 @@ import * as Duration from 'effect/Duration';
 
 /** VS Code settings section for this extension (SettingsService section arg). */
 export const APEX_TESTING_SECTION = 'salesforcedx-vscode-apex-testing';
+export const RETRIEVE_TEST_CODE_COVERAGE = 'retrieve-test-code-coverage';
+export const APEX_TEST_RESULTS_VIEW_ID = 'sf.apex.test.runResults';
+export const TEST_COVERAGE_THRESHOLD_KEY = 'testCoverageThresholdPercent';
+export const TEST_PERFORMANCE_THRESHOLD_KEY = 'testPerformanceThresholdMs';
+export const DEFAULT_TEST_PERFORMANCE_THRESHOLD_MS = 5000;
 
 export const PASS_RESULT = 'Pass';
 export const FAIL_RESULT = 'Fail';

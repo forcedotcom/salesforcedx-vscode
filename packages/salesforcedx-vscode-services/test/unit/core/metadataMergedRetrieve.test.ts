@@ -8,7 +8,8 @@ import {
   MetadataChangeNotificationService,
   MetadataRetrieveService,
   OrgMetadataCatalog,
-  OrgId
+  OrgId,
+  SourceTrackingService
 } from '@salesforce/vscode-services/v2';
 import coreFs from '@salesforce/core/fs';
 import { SourceTracking } from '@salesforce/source-tracking';
@@ -16,6 +17,7 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as PubSub from 'effect/PubSub';
 import * as Schema from 'effect/Schema';
+import { Utils } from 'vscode-uri';
 import { createMetadataOperationTest } from '../support/metadataOperation.js';
 
 // These tests run the real Salesforce SDK retrieve/conflict workflow against disk-backed fixtures.
@@ -159,6 +161,57 @@ it.each([false, true])(
       expect(nativeUpdate).toHaveBeenCalledTimes(ignoreConflicts ? 1 : 0);
       expect(String(await coreFs.fs.promises.readFile(fixture.source.fsPath))).toBe(
         ignoreConflicts ? 'public class Remote {}' : 'public class Remote { /* local */ }'
+      );
+    } finally {
+      await fixture.dispose();
+    }
+  },
+  METADATA_OPERATION_TIMEOUT
+);
+
+it(
+  'retrieves missing Apex source while preserving an unrelated local conflict',
+  async () => {
+    const fixture = await createMetadataOperationTest({
+      tracksSource: true,
+      withApexClass: false,
+      sourceMembers: [
+        {
+          MemberIdOrName: 'Unrelated',
+          MemberType: 'ApexClass',
+          MemberName: 'Unrelated',
+          IsNameObsolete: false,
+          IsNewMember: true,
+          RevisionCounter: 1,
+          ChangedBy: '005000000000001',
+          LastModifiedDate: '2026-10-30T00:00:00.000Z'
+        }
+      ]
+    });
+    try {
+      const fs = coreFs.fs.promises;
+      const unrelated = Utils.joinPath(fixture.classes, 'Unrelated.cls');
+      const unrelatedBody = 'public class Unrelated { /* local */ }';
+      await fs.mkdir(fixture.classes.fsPath, { recursive: true });
+      await fs.writeFile(unrelated.fsPath, unrelatedBody);
+      await fs.writeFile(
+        Utils.joinPath(fixture.classes, 'Unrelated.cls-meta.xml').fsPath,
+        '<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata"><apiVersion>67.0</apiVersion><status>Active</status></ApexClass>'
+      );
+
+      const transport = installRetrieveTransport(fixture);
+      const getConflicts = SourceTrackingService.use(service => service.getConflicts(fixture.orgId));
+      expect(await fixture.runtime.runPromise(getConflicts)).toContainEqual(
+        expect.objectContaining({ name: 'Unrelated', type: 'ApexClass' })
+      );
+      await fixture.runtime.runPromise(
+        MetadataRetrieveService.use(service => service.retrieve([{ type: 'ApexClass', fullName: 'Remote' }]))
+      );
+      expect(transport.start).toHaveBeenCalledOnce();
+      expect(String(await fs.readFile(fixture.source.fsPath))).toBe('public class Remote {}');
+      expect(String(await fs.readFile(unrelated.fsPath))).toBe(unrelatedBody);
+      expect(await fixture.runtime.runPromise(getConflicts)).toContainEqual(
+        expect.objectContaining({ name: 'Unrelated', type: 'ApexClass' })
       );
     } finally {
       await fixture.dispose();

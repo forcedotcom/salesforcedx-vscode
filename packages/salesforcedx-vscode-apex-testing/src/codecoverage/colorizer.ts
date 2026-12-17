@@ -6,7 +6,9 @@
  */
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import type { FsServiceError } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import { type TextEditor, window } from 'vscode';
 import { getApexTestingRuntime } from '../services/extensionProvider';
@@ -19,50 +21,66 @@ const setCoverageDecorators = (editor: TextEditor, ranges: CoverageRanges): void
   editor.setDecorations(uncoveredLinesDecorationType, ranges.uncoveredLines);
 };
 
-/** Compute+store coverage for the editor's document and paint the returned ranges. */
-const applyForEditor = Effect.fn('colorizer.applyForEditor')(function* (editor: TextEditor) {
-  const ranges = yield* CodeCoverageService.use(service => service.applyForEditorHandled(editor.document));
-  yield* Effect.sync(() => setCoverageDecorators(editor, ranges));
+const applyForEditor = Effect.fn('colorizer.applyForEditor')(function* (
+  editor: TextEditor,
+  statusBar: StatusBarToggle,
+  showWarnings: boolean
+) {
+  const ranges = yield* CodeCoverageService.use(service =>
+    service.applyForEditorHandled(editor.document, showWarnings)
+  );
+  if (statusBar.isHighlightingEnabled) {
+    yield* Effect.sync(() => setCoverageDecorators(editor, ranges));
+  }
 });
 
-/**
- * Subscribe to active-editor changes via EditorService (instead of a raw window.onDidChangeActiveTextEditor
- * disposable) and repaint coverage when highlighting is enabled. Seed the current editor because the PubSub
- * only delivers changes that occur after this subscription, so the already-active editor would otherwise be
- * skipped. Fork this into the extension scope so it's torn down on deactivation.
- */
-export const watchActiveEditorForCoverage = Effect.fn('colorizer.watchActiveEditorForCoverage')(function* (
+export const watchCoverageDecorations = Effect.fn('colorizer.watchCoverageDecorations')(function* (
   statusBar: StatusBarToggle
 ) {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const editorService = yield* api.v2.services.EditorService;
-  yield* Effect.sync(() => window.activeTextEditor).pipe(
-    Stream.fromEffect,
-    Stream.merge(Stream.fromPubSub(editorService.pubsub)),
-    Stream.runForEach(editor => (editor && statusBar.isHighlightingEnabled ? applyForEditor(editor) : Effect.void))
+  const coverage = yield* CodeCoverageService;
+  yield* Stream.fromPubSub(editorService.pubsub).pipe(
+    Stream.merge(Stream.fromPubSub(coverage.resultsWritten)),
+    Stream.merge(Stream.succeed(undefined)),
+    Stream.runForEach(() => {
+      const editor = window.activeTextEditor;
+      return editor && statusBar.isHighlightingEnabled
+        ? applyForEditor(editor, statusBar, false).pipe(Effect.tapError(Effect.logWarning), Effect.ignore)
+        : Effect.void;
+    })
   );
 });
 
-/**
- * Owns the colorizer toggle command. Editor-change repainting is handled by watchActiveEditorForCoverage;
- * this only flips the status bar and (re)paints/clears the active editor on toggle.
- */
 export class CodeCoverageHandler {
-  constructor(private statusBar: StatusBarToggle) {}
+  private readonly togglePermit = Semaphore.makeUnsafe(1);
 
-  public async toggleCoverage(): Promise<void> {
-    const editor = window.activeTextEditor;
-    if (this.statusBar.isHighlightingEnabled) {
-      this.statusBar.toggle(false);
-      const ranges = await getApexTestingRuntime().runPromise(CodeCoverageService.use(service => service.clear()));
-      if (editor) {
-        setCoverageDecorators(editor, ranges);
-      }
-    } else {
-      if (editor) {
-        await getApexTestingRuntime().runPromise(applyForEditor(editor));
-      }
-      this.statusBar.toggle(true);
-    }
+  constructor(
+    private readonly statusBar: StatusBarToggle,
+    private readonly savePreference: (enabled: boolean) => Effect.Effect<void, FsServiceError> = () => Effect.void
+  ) {}
+
+  public toggleCoverage(): Promise<void> {
+    const { statusBar, savePreference } = this;
+    return getApexTestingRuntime().runPromise(
+      this.togglePermit.withPermit(
+        Effect.gen(function* () {
+          const active = !statusBar.isHighlightingEnabled;
+          yield* savePreference(active);
+          yield* Effect.sync(() => statusBar.toggle(active));
+          if (active) {
+            const editor = window.activeTextEditor;
+            if (editor) {
+              yield* applyForEditor(editor, statusBar, true);
+            }
+          } else {
+            const ranges = yield* CodeCoverageService.use(service => service.clear());
+            yield* Effect.sync(() => {
+              window.visibleTextEditors.forEach(editor => setCoverageDecorators(editor, ranges));
+            });
+          }
+        })
+      )
+    );
   }
 }

@@ -17,6 +17,8 @@
  */
 
 export const messages = {
+  apex_code_lens_run_all_with_coverage: 'Run All Tests with Coverage',
+  apex_code_lens_run_with_coverage: 'Run with Coverage',
   apex_language_server_already_restarting: 'Apex Language Server is already restarting. Please wait.',
   apex_language_server_failed_activate: 'Unable to activate the Apex Language Server',
   apex_language_server_loaded: 'Indexing complete $(check)',

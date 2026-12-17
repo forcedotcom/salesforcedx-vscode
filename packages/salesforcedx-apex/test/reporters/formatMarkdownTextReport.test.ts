@@ -222,6 +222,36 @@ describe('formatMarkdownTextReport', () => {
   });
 
   describe('threshold warnings', () => {
+    it('highlights slow runtime independently of coverage', async () => {
+      const [test] = successResult.tests;
+      const result = await formatMarkdownTextReport(
+        {
+          ...successResult,
+          tests: [
+            {
+              ...test,
+              runTime: 6000,
+              perClassCoverage: [
+                {
+                  apexClassOrTriggerName: 'TestClass',
+                  apexClassOrTriggerId: apexClassId('01p000000000001AAA'),
+                  apexTestClassId: apexClassId('01p000000000002AAA'),
+                  apexTestMethodName: 'SlowTest',
+                  numLinesCovered: 90,
+                  numLinesUncovered: 10,
+                  percentage: '90%'
+                }
+              ]
+            }
+          ]
+        },
+        { codeCoverage: true, performanceThresholdMs: 5000 }
+      ).pipe(Effect.runPromise);
+
+      expect(result).toContain('<td style="padding: 8px;">90%</td>');
+      expect(result).toContain('<td style="padding: 8px; font-weight: bold; color: #d32f2f;">6s</td>');
+    });
+
     it('should flag tests exceeding performance threshold with correct values', async () => {
       const testDataWithSlowTest = {
         ...successResult,

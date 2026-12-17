@@ -14,6 +14,7 @@ import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { messages } from '../../../src/messages/i18n';
 import { showRunOutcomeNotification } from '../../../src/utils/notificationHelpers';
+import { trackApexTestResultsVisibility } from '../../../src/views/apexTestResultsVisibility';
 
 const showSuccessNotification = vi.fn((..._a: unknown[]) => Effect.void);
 const showErrorWithActions = vi.fn((..._a: unknown[]) => Effect.void);
@@ -37,7 +38,11 @@ const resultWith = (outcome: string, failing = 0) =>
 // the Effect context, so erase their requirements at the boundary.
 const notify = (
   result: TestResult | undefined,
-  { uri = reportUri, format = 'markdown' }: { uri?: URI | null; format?: 'markdown' | 'text' } = {}
+  {
+    uri = reportUri,
+    format = 'markdown',
+    resultsRevealed = false
+  }: { uri?: URI | null; format?: 'markdown' | 'text'; resultsRevealed?: boolean } = {}
 ) =>
   Effect.runPromise(
     Effect.provide(
@@ -46,7 +51,8 @@ const notify = (
         'SFDX: Run Apex Tests',
         result,
         uri ?? undefined,
-        format
+        format,
+        resultsRevealed
       ) as Effect.Effect<void, unknown, ExtensionProviderService>,
       ExtProviderLayer
     )
@@ -110,5 +116,48 @@ describe('showRunOutcomeNotification', () => {
     expect(showSuccessNotification).not.toHaveBeenCalled();
     expect(showErrorWithActions).not.toHaveBeenCalled();
     expect(showErrorMessage).toHaveBeenCalledWith('SFDX: Run Apex Tests failed to run');
+  });
+
+  it('uses a visible desktop results panel and falls back to the toast when it hides', async () => {
+    const view = { visible: true };
+    const dispose = trackApexTestResultsVisibility(view);
+    try {
+      await notify(resultWith('Passed'));
+      await notify(resultWith('Failed', 1));
+      await notify(undefined);
+      expect(showSuccessNotification).not.toHaveBeenCalled();
+      expect(showErrorWithActions).not.toHaveBeenCalled();
+      expect(showErrorMessage).toHaveBeenCalledExactlyOnceWith('SFDX: Run Apex Tests failed to run');
+
+      view.visible = false;
+      await notify(resultWith('Failed', 1));
+      expect(errorActions()).toEqual([{ label: 'Open Report', run: expect.any(Function) }]);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('uses the desktop results panel while its webview is being initialized', async () => {
+    await notify(resultWith('Failed', 2), { resultsRevealed: true });
+    expect(showErrorWithActions).not.toHaveBeenCalled();
+  });
+
+  it('falls back to notifications in Web Console when Apex Test Runs stays hidden', async () => {
+    const original = vscode.env.appName;
+    Object.assign(vscode.env, { appName: 'Web Console' });
+    try {
+      await notify(resultWith('Passed'), { resultsRevealed: true });
+      await notify(resultWith('Failed', 1), { resultsRevealed: true });
+      expect(showSuccessNotification).not.toHaveBeenCalled();
+      expect(showErrorWithActions).not.toHaveBeenCalled();
+      await notify(resultWith('Passed'));
+      await notify(resultWith('Failed', 1));
+      await notify(undefined);
+    } finally {
+      Object.assign(vscode.env, { appName: original });
+    }
+    expect(showSuccessNotification).toHaveBeenCalledTimes(1);
+    expect(showErrorWithActions).toHaveBeenCalledTimes(1);
+    expect(showErrorMessage).toHaveBeenCalledExactlyOnceWith('SFDX: Run Apex Tests failed to run');
   });
 });

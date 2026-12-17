@@ -8,7 +8,9 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as PubSub from 'effect/PubSub';
 import { type URI, Utils } from 'vscode-uri';
+import { CodeCoverageService } from '../codecoverage/codeCoverageService';
 
 /** Reads test-run-id.txt using FsService (works in both desktop and web) */
 export const readTestRunIdFile = Effect.fn('testUtils.readTestRunIdFile')(
@@ -34,4 +36,7 @@ export const writeTestResultJsonFile = Effect.fn('testUtils.writeTestResultJsonF
     { resultFormats: ['json'] },
     { codeCoverage, includeSetup: true }
   );
+  if (codeCoverage) {
+    yield* CodeCoverageService.use(service => PubSub.publish(service.resultsWritten, undefined));
+  }
 });
