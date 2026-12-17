@@ -66,7 +66,7 @@ import { OrgBrowserPage } from '../pages/orgBrowserPage';
         await page
           .getByRole('toolbar')
           .filter({ has: page.getByRole('button', { name: 'Collapse All', exact: true }) })
-          .getByRole('button', { name: 'Refresh Type', exact: true })
+          .getByRole('button', { name: 'Refresh Org Browser', exact: true })
           .click();
 
         const notification = page

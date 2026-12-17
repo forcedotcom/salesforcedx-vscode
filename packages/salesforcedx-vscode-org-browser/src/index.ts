@@ -116,6 +116,7 @@ export const activateEffect = Effect.fn(`activation:${EXTENSION_NAME}`)(function
           )
         )
       ),
+      registerCommand(`${TREE_VIEW_ID}.refresh`, () => Effect.promise(() => treeProvider.refreshType())),
       registerCommand(`${TREE_VIEW_ID}.refreshType`, (node?: OrgBrowserTreeItem) =>
         // The toolbar can pass the focused component; only inline refresh actions target branches.
         Effect.promise(() => treeProvider.refreshType(node?.kind === 'component' ? undefined : node))

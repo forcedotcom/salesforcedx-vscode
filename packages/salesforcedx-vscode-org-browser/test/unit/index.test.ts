@@ -83,6 +83,7 @@ describe('Extension activation ordering', () => {
   it('registers the Org Browser UI without waiting for an org ID or opening a connection', async () => {
     const expectedCommands = [
       'sf.org-browser.walkthrough.open',
+      'sfdxOrgBrowser.refresh',
       'sfdxOrgBrowser.refreshType',
       'sfdxOrgBrowser.collapseAll',
       'sfdxOrgBrowser.retrieveMetadata',
