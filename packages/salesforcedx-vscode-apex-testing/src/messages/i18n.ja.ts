@@ -41,7 +41,6 @@ export const messages: Partial<Record<MessageKey, string>> = {
   apex_test_results_component: '1 件',
   apex_test_results_components: '%d 件',
   apex_test_results_below: 'しきい値未満 %d 件',
-  apex_test_results_show_more_coverage: 'ほか %d 件を表示',
   apex_test_results_recent_runs: '最近の実行',
   apex_test_results_latest_run: '最新の実行',
   apex_test_results_run_outcome: '成功 %d 件・失敗 %d 件',

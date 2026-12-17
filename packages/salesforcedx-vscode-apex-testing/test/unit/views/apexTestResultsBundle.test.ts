@@ -60,7 +60,6 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
       message: action === 0 ? 'Unexpected token' : '',
       lowCoverageCount: action % 3,
       coverageSummary: '4 components',
-      moreCoverageLabel: 'Show 1 more',
       coverage: Array.from({ length: 4 }, (_entry, index) => ({
         name: `Component${action}_${index}`,
         low: index >= 4 - (action % 3),
@@ -82,7 +81,12 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
         renderId: count,
         runs: [{ key: String(count) }],
         rows: rows.slice(0, count),
-        strings: { outcomes: { Pass: 'Pass', CompileFail: 'Compile fail' }, noMatches: 'No matches' }
+        strings: {
+          outcomes: { Pass: 'Pass', CompileFail: 'Compile fail' },
+          noMatches: 'No matches',
+          expandAll: 'Expand all',
+          collapseAll: 'Collapse all'
+        }
       });
       await updated();
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(count);
@@ -102,12 +106,24 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
     };
     const sources = () => panel.querySelectorAll('.coverage-source').length;
     const first = () => panel.querySelector('.test-source')?.textContent?.trim();
+    const bulkCoverageLabel = () => panel.querySelector('.bulk-coverage')?.getAttribute('aria-label');
     await render(15);
-    expect(sources()).toBe(45);
+    expect(sources()).toBe(60);
+    expect(bulkCoverageLabel()).toBe('Collapse all');
+    await click('.bulk-coverage');
+    expect(sources()).toBe(0);
+    expect(bulkCoverageLabel()).toBe('Expand all');
+    await click('.bulk-coverage');
+    expect(sources()).toBe(60);
     await click('.coverage-toggle');
-    expect(sources()).toBe(46);
+    expect(sources()).toBe(56);
+    expect(bulkCoverageLabel()).toBe('Expand all');
+    await click('.coverage-toggle');
+    expect(sources()).toBe(60);
+    expect(bulkCoverageLabel()).toBe('Collapse all');
     await render(16);
     expect(sources()).toBe(0);
+    expect(bulkCoverageLabel()).toBe('Expand all');
     await search('component0_3');
     expect(first()).toBe('Zeta');
     expect(sources()).toBe(0);

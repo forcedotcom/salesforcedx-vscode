@@ -7,7 +7,6 @@
 
 import type { ResultRow, ResultSort } from './resultsTypes.js';
 
-export const visibleCoverageCount = 3;
 export const compactRunThreshold = 15;
 const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 export const visibleRows = (

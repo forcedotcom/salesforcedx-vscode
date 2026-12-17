@@ -35,7 +35,6 @@ import {
   testRunKey,
   testRunTimestamp
 } from './apexTestRunHistory';
-import { visibleCoverageCount } from './webview/resultsDisplay';
 import {
   type CoverageEntry,
   type CoverageGaps,
@@ -176,11 +175,7 @@ const buildTable = (run: ApexTestRun | undefined, coverageThreshold: number, per
           failure: row.failure ? addAction(row.failure) : undefined,
           coverage,
           lowCoverageCount: lowCount,
-          coverageSummary: lowCount ? `${count} · ${nls.localize('apex_test_results_below', lowCount)}` : count,
-          moreCoverageLabel: nls.localize(
-            'apex_test_results_show_more_coverage',
-            Math.max(0, coverage.length - visibleCoverageCount)
-          )
+          coverageSummary: lowCount ? `${count} · ${nls.localize('apex_test_results_below', lowCount)}` : count
         };
       })
     : [];

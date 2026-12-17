@@ -18,7 +18,7 @@ import type {
 import { html, LitElement, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { recentRuns } from './recentRuns.js';
-import { compactRunThreshold, visibleCoverageCount, visibleRows } from './resultsDisplay.js';
+import { compactRunThreshold, visibleRows } from './resultsDisplay.js';
 import { resultsTable } from './resultsTable.js';
 
 const defaultSort: ResultSort = { column: 'outcome', ascending: true };
@@ -98,7 +98,7 @@ export class ApexTestResultsElement extends LitElement {
   }
 
   private readonly mode = (row: ResultRow): CoverageMode =>
-    this.modes[row.action] ?? (this.rows.length > compactRunThreshold ? 'collapsed' : 'preview');
+    this.modes[row.action] ?? (this.rows.length > compactRunThreshold ? 'collapsed' : 'expanded');
 
   private readonly toggle = (row: ResultRow): void => {
     const mode = this.mode(row) === 'expanded' ? 'collapsed' : 'expanded';
@@ -114,10 +114,7 @@ export class ApexTestResultsElement extends LitElement {
     const { runs, selectedRun, hasReport, strings } = this.snapshot;
     const rows = visibleRows(this.rows, this.filterText, this.failedOnly, this.sort);
     const covered = rows.filter(row => row.coverage.length);
-    const allExpanded = covered.every(
-      row =>
-        this.mode(row) === 'expanded' || (this.mode(row) === 'preview' && row.coverage.length <= visibleCoverageCount)
-    );
+    const allExpanded = covered.every(row => this.mode(row) === 'expanded');
     const toggleAll = () => {
       const mode: CoverageMode = allExpanded ? 'collapsed' : 'expanded';
       this.modes = { ...this.modes, ...Object.fromEntries(covered.map(row => [row.action, mode])) };

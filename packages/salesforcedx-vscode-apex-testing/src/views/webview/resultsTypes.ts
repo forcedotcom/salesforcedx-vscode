@@ -8,7 +8,7 @@
 import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Schema from 'effect/Schema';
 
-export type CoverageMode = 'preview' | 'collapsed' | 'expanded';
+export type CoverageMode = 'collapsed' | 'expanded';
 export type ResultSort = { column: 'name' | 'outcome' | 'coverage'; ascending: boolean };
 
 type TestOutcome = TestResult['tests'][number]['outcome'];
@@ -40,7 +40,6 @@ export type ResultRow = {
   readonly lowCoverageCount: number;
   readonly coverageSummary: string;
   readonly failed: boolean;
-  readonly moreCoverageLabel: string;
 };
 
 export type RunSummary = {

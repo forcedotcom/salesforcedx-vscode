@@ -50,7 +50,6 @@ export const messages = {
   apex_test_results_component: '1 component',
   apex_test_results_components: '%d components',
   apex_test_results_below: '%d below threshold',
-  apex_test_results_show_more_coverage: 'Show %d more',
   apex_test_results_recent_runs: 'Recent Runs',
   apex_test_results_latest_run: 'Latest Run',
   apex_test_results_run_outcome: '%d passed · %d failed',

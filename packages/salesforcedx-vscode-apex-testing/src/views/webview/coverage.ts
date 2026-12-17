@@ -10,7 +10,6 @@ import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { uncoveredLines } from './coverageGaps.js';
-import { visibleCoverageCount } from './resultsDisplay.js';
 
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
 
@@ -74,26 +73,21 @@ export class ApexTestCoverageElement extends LitElement {
   }
 
   protected override render() {
-    const { coverage, coverageSummary, moreCoverageLabel } = this.row;
+    const { coverage, coverageSummary } = this.row;
     const expanded = this.mode === 'expanded';
-    const preview = this.mode === 'preview';
-    const entries = preview ? coverage.slice(0, visibleCoverageCount) : coverage;
-    const label = expanded ? this.labels.collapse : preview ? moreCoverageLabel : coverageSummary;
+    const label = expanded ? this.labels.collapse : coverageSummary;
     return html`
-      ${preview ? coverageList(entries, this.row, this.gaps, this.labels) : nothing}
-      ${!preview || coverage.length > visibleCoverageCount
-        ? html` <button
-            class="coverage-toggle"
-            type="button"
-            aria-label=${`${label} · ${this.row.name}`}
-            title=${label}
-            aria-expanded=${expanded}
-            @click=${this.toggleCoverage}
-          >
-            <span aria-hidden="true" class="row-chevron"></span>${expanded ? nothing : label}
-          </button>`
-        : nothing}
-      ${expanded ? coverageList(entries, this.row, this.gaps, this.labels) : nothing}
+      <button
+        class="coverage-toggle"
+        type="button"
+        aria-label=${`${label} · ${this.row.name}`}
+        title=${label}
+        aria-expanded=${expanded}
+        @click=${this.toggleCoverage}
+      >
+        <span aria-hidden="true" class="row-chevron"></span>${expanded ? nothing : label}
+      </button>
+      ${expanded ? coverageList(coverage, this.row, this.gaps, this.labels) : nothing}
     `;
   }
 }
