@@ -13,11 +13,24 @@ import {
   QUICK_INPUT_LIST_ROW,
   TEST_EXPLORER_PANEL,
   TEST_EXPLORER_TREE_ITEM,
-  verifyNoTestRunInProgress
+  verifyNoTestRunInProgress,
+  waitForRunApexTestsProgressNotificationGone
 } from '@salesforce/playwright-vscode-ext';
 import { messages } from '../../../src/messages/i18n';
 
-export const TEST_RESULTS_TAB = 'a.action-label[aria-label="Test Results"]';
+import { TEST_RUN_TIMEOUT } from '../constants';
+
+// The progress notification can be absent before the run starts. Apex Test Runs opens on completion.
+export const waitForApexTestRuns = async (page: Page): Promise<void> => {
+  await page.getByRole('tab', { name: 'Apex Test Runs', selected: true }).waitFor({ timeout: TEST_RUN_TIMEOUT });
+  await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+};
+
+export const openCompletedTestResults = async (page: Page): Promise<void> => {
+  await waitForApexTestRuns(page);
+  await page.getByRole('tab', { name: 'Test Results', exact: true }).click();
+};
+
 export const TEST_RESULTS_PANEL = '[id="workbench.panel.testResults"]';
 export const TEST_RESULT_MESSAGES_TREE = '[role="tree"][aria-label="Test Result Messages"]';
 export const TEST_RESULT_MESSAGE_CONTENT = '.test-output-peek-message-container';
@@ -109,8 +122,7 @@ export const openTestExplorerAndDiscover = async (page: Page): Promise<Locator> 
  */
 export const runAllTestsAndWaitForCompletion = async (page: Page, timeout: number): Promise<void> => {
   await executeCommandWithCommandPalette(page, CMD_RUN_ALL_TESTS);
-  const testResultsTab = page.locator(TEST_RESULTS_TAB);
-  await testResultsTab.waitFor({ state: 'visible', timeout: 30_000 });
+  await openCompletedTestResults(page);
   await expect(page.getByText(/Pass Rate/i)).toBeVisible({ timeout });
   try {
     await verifyNoTestRunInProgress(page);

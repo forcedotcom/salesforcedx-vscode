@@ -12,6 +12,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
 import * as Record from 'effect/Record';
 import * as Ref from 'effect/Ref';
 import * as Result from 'effect/Result';
@@ -76,21 +77,6 @@ const emptyRanges = (): CoverageRanges => ({ coveredLines: [], uncoveredLines: [
 const noCoverage = (): NoCoverageOnProjectError =>
   new NoCoverageOnProjectError({ message: nls.localize('colorizer_no_code_coverage_on_project') });
 
-/** Use document.uri.path for Web/Desktop compatibility (fsPath may be empty in Web for some schemes). */
-const docPath = (document: TextDocument): string => document.uri.fsPath || document.uri.path;
-
-const isApexMetadata = (pathOrUri: string): boolean => IS_CLS_OR_TRIGGER.test(pathOrUri);
-
-/** Get Apex class/trigger name from document URI (no Node path APIs). */
-const getApexMemberName = (document: TextDocument): string => {
-  const pathStr = docPath(document);
-  if (!isApexMetadata(pathStr)) {
-    return '';
-  }
-  // isApexMetadata guarantees a .cls/.trigger suffix here, so the replace always matches.
-  return Utils.basename(document.uri).replace(IS_CLS_OR_TRIGGER, '');
-};
-
 const getLineRange = Effect.fn('CodeCoverageService.getLineRange')(function* (
   document: TextDocument,
   lineNumber: number
@@ -140,6 +126,7 @@ const readResult = Effect.fn('CodeCoverageService.readResult')(function* (apexTe
 const makeCodeCoverageService = Effect.gen(function* () {
   const coveredLines = yield* Ref.make<Range[]>([]);
   const uncoveredLines = yield* Ref.make<Range[]>([]);
+  const resultsWritten = yield* Effect.acquireRelease(PubSub.sliding<void>(1), PubSub.shutdown);
 
   const getCoverageData = Effect.fn('CodeCoverageService.getCoverageData')(function* () {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
@@ -204,21 +191,22 @@ const makeCodeCoverageService = Effect.gen(function* () {
   });
 
   const computeRanges = Effect.fn('CodeCoverageService.computeRanges')(function* (document: TextDocument) {
+    const { uri } = document;
     if (
-      docPath(document).includes(SFDX_FOLDER) ||
-      !isApexMetadata(docPath(document)) ||
+      uri.path.includes(SFDX_FOLDER) ||
+      !IS_CLS_OR_TRIGGER.test(uri.path) ||
       IS_TEST_REG_EXP.test(document.getText())
     ) {
       return emptyRanges();
     }
 
     const codeCovArray = yield* getCoverageData();
-    const apexMemberName = getApexMemberName(document);
+    const apexMemberName = Utils.basename(uri).replace(IS_CLS_OR_TRIGGER, '');
     const codeCovItem = codeCovArray.find(covItem => covItem.name === apexMemberName);
 
     if (!codeCovItem) {
       return yield* new NoCoverageForFileError({
-        message: nls.localize('colorizer_no_code_coverage_current_file', docPath(document))
+        message: nls.localize('colorizer_no_code_coverage_current_file', uri.path)
       });
     }
 
@@ -286,20 +274,22 @@ const makeCodeCoverageService = Effect.gen(function* () {
    * the previous file's ranges.
    */
   const applyForEditorHandled = Effect.fn('CodeCoverageService.applyForEditorHandled')(function* (
-    document: TextDocument
+    document: TextDocument,
+    showWarnings: boolean
   ) {
+    const clearOnFailure = (error: Parameters<typeof handleCoverageException>[0]) =>
+      (showWarnings ? handleCoverageException(error) : Effect.void).pipe(Effect.andThen(clear()));
     return yield* applyForEditor(document).pipe(
-      // Enumerate tags (not catchAll) so a new failure type forces a compile decision.
       Effect.catchTags({
-        NoCoverageOnProjectError: e => handleCoverageException(e).pipe(Effect.andThen(clear())),
-        StaleResultsError: e => handleCoverageException(e).pipe(Effect.andThen(clear())),
-        NoCoverageForFileError: e => handleCoverageException(e).pipe(Effect.andThen(clear())),
-        OutOfSyncCoverageError: e => handleCoverageException(e).pipe(Effect.andThen(clear()))
+        NoCoverageOnProjectError: clearOnFailure,
+        StaleResultsError: clearOnFailure,
+        NoCoverageForFileError: clearOnFailure,
+        OutOfSyncCoverageError: clearOnFailure
       })
     );
   });
 
-  return { applyForEditor, applyForEditorHandled, clear, getRanges, handleCoverageException };
+  return { applyForEditor, applyForEditorHandled, clear, getRanges, handleCoverageException, resultsWritten };
 });
 
 export class CodeCoverageService extends Context.Service<

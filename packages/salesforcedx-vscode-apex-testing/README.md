@@ -31,6 +31,8 @@ This extension provides Apex test execution and management features for VS Code.
 
 ## Extension Settings
 
+Use `salesforcedx-vscode-apex-testing.openApexTestRuns` to choose when **Apex Test Runs** opens after a run. Web Console defaults to `always` and keeps the built-in **Test Results** panel closed. Desktop defaults to `default`, which follows `testing.automaticallyOpenTestResults` at completion. Choose `onFailure` to open only for failures or `never` to open the panel manually. Results update in all four modes.
+
 - `salesforcedx-vscode-apex-testing.test-run-concise`: Display only failed test results
 - `salesforcedx-vscode-apex-testing.outputFormat`: Output format (markdown | text)
 - `salesforcedx-vscode-apex-testing.testSortOrder`: Sort order (runtime | coverage | severity)

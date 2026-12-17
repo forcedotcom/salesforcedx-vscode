@@ -44,6 +44,12 @@ describe('StatusBarToggle', () => {
     expect(statusBarToggle.isHighlightingEnabled).toBe(false);
   });
 
+  it('uses the initial highlighting state', () => {
+    const webToggle = new StatusBarToggle(true);
+    expect(webToggle.isHighlightingEnabled).toBe(true);
+    expect(mockStatusBarItem.text).toBe('$(tasklist)');
+  });
+
   it('should update state and icon when toggled on', () => {
     statusBarToggle.toggle(true);
     expect(statusBarToggle.isHighlightingEnabled).toBe(true);

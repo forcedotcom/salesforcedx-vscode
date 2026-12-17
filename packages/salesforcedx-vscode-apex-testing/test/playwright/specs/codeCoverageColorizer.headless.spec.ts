@@ -14,6 +14,7 @@ import {
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
+  hasTitle,
   isDesktop,
   openFileByName,
   recordTestSteps,
@@ -27,12 +28,13 @@ import {
   validateNoCriticalErrors,
   verifyNoTestRunInProgress,
   waitForOutputChannelText,
-  waitForRunApexTestsProgressNotificationGone
+  webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { COVERED_BG_RGBA, PINNED_THEME, TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT, UNCOVERED_BG_RGBA } from '../constants';
+import { waitForApexTestRuns } from '../helpers/testExplorerHelpers';
 import { waitForApexRunOutputLine } from '../helpers/waitForApexRunOutputLine';
 
 // Runs desktop + web (apexTestingE2E.yml) + container. UI-only (no Node fs / VS Code API) so
@@ -137,7 +139,29 @@ test('Code coverage colorizer: green covered + red uncovered lines, cleared on t
   await test.step('run the test class via command palette (coverage enabled)', async () => {
     await executeCommandWithCommandPalette(page, packageNls.apex_test_run_text);
     await selectQuickInputOptionByTyping(page, testClassName);
-    await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+  });
+
+  await test.step('measure first and repeat opens of covered workspace source', async () => {
+    await waitForApexTestRuns(page);
+    const view = await webviewActiveFrame(page, hasTitle('Apex Test Runs'));
+    const row = view.getByRole('row').filter({ hasText: `${testClassName}.coversTruePath` });
+    const link = row.getByRole('button', { name: `${className} · ${testClassName}.coversTruePath`, exact: true });
+    const measureOpen = async () => {
+      await openFileByName(page, `${testClassName}.cls`);
+      await expect(editor).toBeHidden();
+      await expect(link).toBeVisible();
+      const start = performance.now();
+      await link.click();
+      await expect(editor).toBeVisible({ timeout: 15_000 });
+      return Math.round(performance.now() - start);
+    };
+    await testInfo.attach('coverage-source-open-ms', {
+      body: JSON.stringify({ firstOpen: await measureOpen(), repeatOpen: await measureOpen() }),
+      contentType: 'application/json'
+    });
+  });
+
+  await test.step('verify the completed Apex run output', async () => {
     await ensureOutputPanelOpen(page);
     await selectOutputChannel(page, 'Apex Testing');
     await waitForApexRunOutputLine(page, '=== Test Summary');

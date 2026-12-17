@@ -5,14 +5,21 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { BuildAsyncPayloadOptions, AsyncTestOptions } from '@salesforce/vscode-services/v2';
+import {
+  type BuildAsyncPayloadOptions,
+  type AsyncTestOptions,
+  SettingsChangePubSub
+} from '@salesforce/vscode-services/v2';
 import type * as PackageResolutionModule from '../../../src/testDiscovery/packageResolution';
+
+const testSettings = vi.hoisted(() => ({ coverage: false }));
 
 vi.mock('../../../src/services/extensionProvider', async () => {
   const EffectLib = await vi.importActual<typeof Effect>('effect/Effect');
   const SubscriptionRef = await vi.importActual<typeof SubscriptionRefModule>('effect/SubscriptionRef');
   const Layer = await vi.importActual<typeof LayerModule>('effect/Layer');
   const ManagedRuntime = await vi.importActual<typeof ManagedRuntimeModule>('effect/ManagedRuntime');
+  const PubSubLib = await import('effect/PubSub');
   const { ExtensionProviderService } = await vi.importActual<typeof EffectExtUtils>('@salesforce/effect-ext-utils');
   const { ApexTestRunCacheService } = await vi.importActual<typeof ApexTestRunCache>(
     '../../../src/testRunCache/apexTestRunCacheService'
@@ -28,7 +35,7 @@ vi.mock('../../../src/services/extensionProvider', async () => {
   );
   const V2 = await import('@salesforce/vscode-services/v2');
   const { URI: UriClass } = await vi.importActual<typeof VscodeUri>('vscode-uri');
-  const { HashableUri } = await vi.importActual<typeof HashableUriModule>('@salesforce/vscode-services/v2');
+  const { HashableUri } = V2;
   const vscodeMock = await import('vscode');
   type DefaultOrgInfo = typeof V2.DefaultOrgInfoSchema.Type;
 
@@ -64,6 +71,7 @@ vi.mock('../../../src/services/extensionProvider', async () => {
   };
   const mockFsService = {
     readFile: mockReadFile,
+    isFile: () => EffectLib.succeed(false),
     createDirectory: () => EffectLib.void,
     safeDelete: () => EffectLib.void,
     safeWriteFile: () => EffectLib.void,
@@ -71,11 +79,18 @@ vi.mock('../../../src/services/extensionProvider', async () => {
     toUri: (filePath: string) => EffectLib.succeed(UriClass.parse(`memfs:${filePath}`)),
     // accessor form: `yield* api.v2.services.FsService.HashableUri` resolves the value namespace.
     HashableUri,
-    showTextDocument: (uri: unknown, options?: unknown) =>
+    showTextDocument: (uri: URI, options?: vscode.TextDocumentShowOptions) =>
       EffectLib.tryPromise({
-        try: () =>
-          vscodeMock.window.showTextDocument(uri as URI, options as vscode.TextDocumentShowOptions | undefined),
-        catch: (e: unknown) => (e instanceof Error ? e : new Error(String(e)))
+        try: () => vscodeMock.window.showTextDocument(uri, options),
+        catch: error => {
+          const cause = error instanceof Error ? error : new Error(String(error));
+          return new V2.FsServiceError({
+            cause,
+            message: cause.message,
+            function: 'showTextDocument',
+            filePath: uri.toString()
+          });
+        }
       })
   };
   const MockWorkspaceService = {
@@ -101,6 +116,7 @@ vi.mock('../../../src/services/extensionProvider', async () => {
         ORG_METADATA_SCHEME: V2.ORG_METADATA_SCHEME,
         OrgMetadataCatalog: V2.OrgMetadataCatalog,
         SettingsService: V2.SettingsService,
+        SettingsChangePubSub: V2.SettingsChangePubSub,
         TargetOrgRef: V2.TargetOrgRef,
         QueryService: V2.QueryService
       }
@@ -148,11 +164,18 @@ vi.mock('../../../src/services/extensionProvider', async () => {
     Layer.succeed(V2.WorkspaceService, MockWorkspaceService as never),
     Layer.succeed(V2.MetadataRetrieveService, { retrieve: mockMetadataRetrieve } as never),
     Layer.succeed(V2.OrgMetadataCatalog, mockOrgMetadataCatalog as never),
+    Layer.effect(V2.SettingsChangePubSub, PubSubLib.unbounded<vscode.ConfigurationChangeEvent>()),
     Layer.succeed(V2.SettingsService, {
       getValue: (_section: string, key: string, defaultValue: unknown) =>
         EffectLib.succeed(key === 'restore-previous-results' ? false : defaultValue),
       getValueOrElse: (_section: string, key: string, defaultValue: unknown) =>
-        EffectLib.succeed(key === 'restore-previous-results' ? false : defaultValue)
+        EffectLib.succeed(
+          key === 'retrieve-test-code-coverage'
+            ? testSettings.coverage
+            : key === 'restore-previous-results'
+              ? false
+              : defaultValue
+        )
     } as never),
     Layer.succeed(V2.QueryService, { query: () => EffectLib.succeed({ totalSize: 0, records: [] }) } as never),
     Layer.effect(
@@ -239,7 +262,7 @@ vi.mock('../../../src/utils/testUtils', async () => {
   const EffectLib = await vi.importActual<typeof Effect>('effect/Effect');
   return {
     ...actual,
-    readTestRunIdFile: vi.fn(() => EffectLib.succeed(undefined))
+    readTestRunIdFile: vi.fn(() => EffectLib.void)
   };
 });
 
@@ -275,7 +298,6 @@ import type * as SubscriptionRefModule from 'effect/SubscriptionRef';
 import type * as LayerModule from 'effect/Layer';
 import type * as ManagedRuntimeModule from 'effect/ManagedRuntime';
 import type * as VscodeUri from 'vscode-uri';
-import type * as HashableUriModule from '@salesforce/vscode-services/v2';
 import type * as ApexTestRunCache from '../../../src/testRunCache/apexTestRunCacheService';
 import type * as ApexTestTree from '../../../src/views/apexTestTreeService';
 import type * as ApexTestExecution from '../../../src/views/apexTestExecutionService';
@@ -290,6 +312,8 @@ import * as pathHelpers from '../../../src/utils/pathHelpers';
 import { notificationService } from '../../../src/utils/notificationHelpers';
 import * as extensionProvider from '../../../src/services/extensionProvider';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as PubSub from 'effect/PubSub';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { ApexTestTreeService } from '../../../src/views/apexTestTreeService';
@@ -343,7 +367,19 @@ const mockTestController = {
   } as unknown as vscode.TestItemCollection,
   createTestItem: vi.fn(),
   createTestRun: vi.fn(),
-  createRunProfile: vi.fn(),
+  createRunProfile: vi.fn(
+    (
+      label: string,
+      kind: vscode.TestRunProfileKind,
+      runHandler: vscode.TestRunProfile['runHandler'],
+      isDefault = false
+    ) => ({
+      label,
+      kind,
+      runHandler,
+      isDefault
+    })
+  ),
   refreshHandler: undefined as (() => Promise<void>) | undefined,
   resolveHandler: undefined as ((test: vscode.TestItem | undefined) => Promise<void>) | undefined,
   dispose: vi.fn()
@@ -484,12 +520,50 @@ describe('ApexTestController', () => {
       expect(calls[1][1]).toBe(vscode.TestRunProfileKind.Run);
       expect(calls[1][3]).toBe(false);
       expect(calls[1][4]).toBeUndefined();
-      expect(calls[2][1]).toBe(vscode.TestRunProfileKind.Debug);
+      expect(calls.filter(call => call[1] === vscode.TestRunProfileKind.Debug)).toHaveLength(1);
     });
 
     it('should set up refresh handler', () => {
       expect(mockTestController.refreshHandler).toBeDefined();
     });
+  });
+
+  it('updates all four existing Run profile labels when the retrieval setting changes', async () => {
+    const runtime = extensionProvider.getApexTestingRuntime();
+    const profiles = (mockTestController.createRunProfile as VitestMock).mock.results.map(
+      ({ value }) => value as vscode.TestRunProfile
+    );
+    const standardLabels = profiles.map(({ label }) => label);
+    const coverageLabels = standardLabels.map((label, index) =>
+      profiles[index].kind === vscode.TestRunProfileKind.Run ? `${label} with Coverage` : label
+    );
+    const selectedDefault = profiles[1];
+    profiles[0].isDefault = false;
+    selectedDefault.isDefault = true;
+    testSettings.coverage = true;
+    const watcher = runtime.runFork(controller.watchRunProfileCoverage());
+    try {
+      await vi.waitFor(() => expect(profiles.map(({ label }) => label)).toEqual(coverageLabels));
+
+      testSettings.coverage = false;
+      await runtime.runPromise(
+        SettingsChangePubSub.pipe(
+          Effect.flatMap(changes =>
+            PubSub.publish(changes, {
+              affectsConfiguration: section =>
+                section === 'salesforcedx-vscode-apex-testing.retrieve-test-code-coverage'
+            })
+          )
+        )
+      );
+
+      await vi.waitFor(() => expect(profiles.map(({ label }) => label)).toEqual(standardLabels));
+      expect(mockTestController.createRunProfile).toHaveBeenCalledTimes(5);
+      expect(profiles.filter(({ isDefault }) => isDefault)).toEqual([selectedDefault]);
+    } finally {
+      testSettings.coverage = false;
+      await watcher.pipe(Fiber.interrupt, Effect.runPromise);
+    }
   });
 
   describe('root test resolution', () => {

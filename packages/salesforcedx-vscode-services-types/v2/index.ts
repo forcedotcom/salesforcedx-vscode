@@ -157,7 +157,8 @@ export {
   OrgMetadataCatalog,
   type OrgMetadataCatalogService,
   type OrgMetadataCatalogReadError,
-  type OrgMetadataCatalogComponentResolution
+  type OrgMetadataCatalogComponentResolution,
+  type OrgMetadataCatalogApexComponentId
 } from './orgMetadataCatalog.js';
 export {
   MetadataChangeNotificationService,
