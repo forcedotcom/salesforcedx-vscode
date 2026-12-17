@@ -7,6 +7,7 @@
 import {
   closeWelcomeTabs,
   ensureSecondarySideBarHidden,
+  recordTestSteps,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
@@ -24,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   await ensureSecondarySideBarHidden(page);
 });
 
-test('LWC LSP finishes indexing and shows status in status bar', async ({ page }) => {
+test('LWC LSP finishes indexing and shows status in status bar', async ({ page }, testInfo) => {
   test.setTimeout(3 * 60 * 1000);
 
   const consoleErrors = setupConsoleMonitoring(page);
@@ -38,14 +39,16 @@ test('LWC LSP finishes indexing and shows status in status bar', async ({ page }
     await createLwc(page, componentName);
   });
 
-  await test.step('open LWC HTML file to activate language status item', async () => {
-    // The language status item (lwcLanguageServerStatus) only appears for LWC html/js/ts files
-    await openLwcFile(page, htmlFile);
-  });
+  await recordTestSteps(page, testInfo, 'show-indexing-status', async () => {
+    await test.step('open LWC HTML file to activate language status item', async () => {
+      // The language status item (lwcLanguageServerStatus) only appears for LWC html/js/ts files
+      await openLwcFile(page, htmlFile);
+    });
 
-  await test.step('wait for LWC LSP to finish indexing', async () => {
-    await waitForLwcLspReady(page);
-  });
+    await test.step('wait for LWC LSP to finish indexing', async () => {
+      await waitForLwcLspReady(page);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

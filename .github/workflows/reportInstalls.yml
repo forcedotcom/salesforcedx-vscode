@@ -7,9 +7,6 @@ on:
 jobs:
   report-installs:
     runs-on: ubuntu-latest
-    env:
-      VSCE_PERSONAL_ACCESS_TOKEN: ${{ secrets.VSCE_PERSONAL_ACCESS_TOKEN }}
-      OVSX_PAT: ${{ secrets.IDEE_OVSX_PAT }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-pnpm

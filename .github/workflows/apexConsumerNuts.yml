@@ -62,7 +62,7 @@ jobs:
         uses: salesforcecli/github-workflows/.github/actions/retry@main
         with:
           max_attempts: 3
-          command: npm install -g @salesforce/cli@${{ vars.SF_CLI_VERSION || 'nightly' }}
+          command: pnpm add -g @salesforce/cli@${{ vars.SF_CLI_VERSION || 'nightly' }}
           retry_wait_seconds: 30
 
       - name: Checkout consumer plugin

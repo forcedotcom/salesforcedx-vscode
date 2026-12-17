@@ -14,7 +14,6 @@ import {
   NOTIFICATION_LIST_ITEM,
   QUICK_INPUT_WIDGET,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
@@ -30,7 +29,10 @@ import { isContainer, sharedMinimalDefaultTest as test } from '../fixtures';
 // input box, and Esc maps UserCancellationError -> silent cancel (no error toast). The success path (CLI exec
 // with the token on SF_ACCESS_TOKEN env, never on argv) is covered by Vitest (orgLoginAccessToken.test.ts).
 // Note: this command requires sf:project_opened (project gate); the spec depends on an sfdx-project being open.
-test('org extension: Authorize an Org using Session ID prompts then cancels cleanly on Esc', async ({ page }) => {
+test('org extension: Authorize an Org using Session ID prompts then cancels cleanly on Esc', async ({
+  page,
+  recordFlow
+}) => {
   test.setTimeout(120_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -45,7 +47,6 @@ test('org extension: Authorize an Org using Session ID prompts then cancels clea
     }
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'orgLoginAccessToken.01-ready.png');
   });
 
   // Gate on an always-present activation command so we don't false-negative on slow startup.
@@ -53,21 +54,22 @@ test('org extension: Authorize an Org using Session ID prompts then cancels clea
     await verifyCommandExists(page, packageNls.org_login_web_authorize_org_text, 60_000);
   });
 
-  await test.step('run the command; the gatherer surfaces the instance URL input box', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_login_access_token_text);
-    // first prompt of gatherAccessTokenParams is the instance URL input box
-    await expect(activeQuickInputWidget(page)).toBeVisible({ timeout: 30_000 });
-    await saveScreenshot(page, 'orgLoginAccessToken.02-prompt.png');
-  });
+  await recordFlow('cancel-session-id-auth', async () => {
+    await test.step('run the command; the gatherer surfaces the instance URL input box', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_login_access_token_text);
+      // first prompt of gatherAccessTokenParams is the instance URL input box
+      await expect(activeQuickInputWidget(page)).toBeVisible({ timeout: 30_000 });
+    });
 
-  await test.step('Esc cancels the prompt (UserCancellationError -> silent cancel, no error toast)', async () => {
-    await page.keyboard.press('Escape');
-    await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
-    await expect(
-      page.locator(NOTIFICATION_LIST_ITEM).filter({ has: page.locator('.codicon-error') }),
-      'a cancelled session-ID auth must not surface an error notification'
-    ).toHaveCount(0);
-  });
+    await test.step('Esc cancels the prompt (UserCancellationError -> silent cancel, no error toast)', async () => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator(QUICK_INPUT_WIDGET)).toBeHidden({ timeout: 10_000 });
+      await expect(
+        page.locator(NOTIFICATION_LIST_ITEM).filter({ has: page.locator('.codicon-error') }),
+        'a cancelled session-ID auth must not surface an error notification'
+      ).toHaveCount(0);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

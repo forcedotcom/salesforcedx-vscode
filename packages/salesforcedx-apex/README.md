@@ -12,8 +12,34 @@ Note: Please report any issues via the [Issues tab](https://github.com/forcedotc
 
 ## API entry points
 
-- `@salesforce/apex-node` is the backward-compatible Promise and class API.
+- `@salesforce/apex-node` is the Promise and class API.
 - `@salesforce/apex-node/effect` is the primary API for new Effect operations, schemas, and errors.
+- `@salesforce/apex-node/effect/node` provides `NodeFileOutputLayer` for Effect consumers on Node.
+
+## Migrating from the published 9.x API to the monorepo major
+
+The root remains the Promise/class entry point for CLI and Node tools. Keep importing `ExecuteService`, `TestService`, `LogService`, `CancellationTokenSource`, and `CoverageReporter` from `@salesforce/apex-node`. Do not convert a working class call to Effect just to change the package version. The new package has an explicit exports map: import from the root or the documented Effect entry points, not from `lib/src`, `out/src`, or another internal path.
+
+### Imports and values
+
+- Move `ApexTestRunResultStatus` and `TestRunIdResult` imports from `@salesforce/apex-node/lib/src/tests/types.js` to the root. They are types, not runtime objects.
+- Use `ApexTestOutcome` instead of `ApexTestResultOutcome` for individual tests, and use string values such as `'Pass'` and `'Fail'`. A run summary uses `ApexTestRunResultStatus` instead (for example, `'Passed'` or `'Failed'`). Check each old enum member's **value**, not its key, when replacing it. `TestLevel` and `ResultFormat` are also types: use values such as `'RunLocalTests'` and `'junit'` instead of `TestLevel.RunLocalTests` and `ResultFormat.junit`.
+- Use `ApexTestProgressReporter` for a test progress callback object. The asynchronous test facade still calls `progress.report(value)`; you do not need to change the argument order.
+- Align the consumer's `@salesforce/core` version with the library's before passing a `Connection` to a service. Handle optional or nullable result fields explicitly; for example, a log record may not have `LogUser` or a non-null `LogUser.Name`.
+
+### Class calls, reporters, and files
+
+| Published API | Monorepo API |
+| --- | --- |
+| `ExecuteService.executeAnonymous({ apexCode, ... })` | Read files or stdin in the caller and pass `{ apexCode }`. Both APIs accept `debugLevel` and `debugCategories`; a nonempty category list wins. Omitting both sends `DEBUGONLY`. |
+| `HumanReporter`, `TapReporter`, `JUnitReporter` and the TAP/JUnit transformers | Use the root formatters `formatHuman(result, detailedCoverage, concise?, showCategory?)`, `formatTap(result, epilog?)`, and `formatJUnit(result, detailedCoverage?)`. Consume the returned text directly and keep terminal printing and CLI exit codes in the caller. |
+| `MarkdownTextFormatTransformer` | Use `formatMarkdownTextReport(result, options)` from `/effect`, then run the Effect at the caller's boundary. Its options include `format`, `sortOrder`, and `codeCoverage`. |
+| `TestService.buildSuite` and `TestService.getTestsInSuite` | Use `/effect` `buildSuite(connection, suiteName, testClasses)` and `getTestsInSuite(connection, suiteId)`. The membership type is `TestSuiteMembership`. To look up a suite by name, call `retrieveSuiteId` and handle the missing ID before fetching members. |
+| Standalone `writeResultFiles` / `writeAsyncResultsToFile` root functions | Use `TestService.writeResultFiles(result, outputDirConfig, codeCoverage?, reportOptions?)`. Put report formats in `resultFormats` and extra files in `fileInfos` on `outputDirConfig`. Report options go in the fourth argument, not the coverage position. |
+
+`TestService.buildSyncPayload` and `TestService.buildAsyncPayload` still accept positional arguments on the class. Narrow the synchronous payload's level to `'RunSpecifiedTests'` before calling; do not cast a general `TestLevel` to it. If deliberately moving payload calls to `/effect`, pass the selected connection and a named options object. For example, `service.buildAsyncPayload(level, tests, classes, suites, category, skipCoverage)` becomes `buildAsyncPayload(connection, { testLevel: level, tests, classNames: classes, suiteNames: suites, category, skipCodeCoverage: skipCoverage })` and returns an Effect, not a Promise.
+
+Install the actual candidate tarball in the consumer checkout and run the consumer's compile/typecheck before changing its release dependency. Check existing behavior as well as compilation, especially where argument types did not change but flags, defaults, or output may have changed. Step-by-step instructions are in the [migration guide](docs/migration-guide.md). See the [consumer compatibility record](https://github.com/forcedotcom/salesforcedx-vscode/blob/develop/packages/salesforcedx-apex/docs/consumer-compatibility.md) for the release gate.
 
 ## Using the Effect API
 
@@ -155,7 +181,7 @@ The Promise test API uses the same status query and terminal-status rules, retai
 
 ### Effect report formatting
 
-`formatHumanReport`, `formatTapReport`, `formatJUnitReport`, and `formatMarkdownTextReport` return report strings through Effects with `ApexReportError`. They preserve the existing report content and options. `MarkdownTextReporterOptions`, `OutputFormat`, and `TestSortOrder` are supported public types exported by the Effect entry point. Markdown/text defaults remain Markdown, runtime sorting, 5000 ms performance threshold, 75% coverage threshold, and coverage disabled. The default timestamp uses the Effect clock. Human formatting preserves LF within tables and host-native separators between sections; an explicit `lineEnding` normalizes the complete Effect report to LF or CRLF. TAP formatting and coverage source parsing default to LF; callers can select CRLF.
+`formatHumanReport`, `formatTapReport`, `formatJUnitReport`, and `formatMarkdownTextReport` return report strings through Effects with `ApexReportError`. They preserve the existing report content and options. `MarkdownTextReporterOptions`, `OutputFormat`, and `TestSortOrder` are exported from both the root and `/effect`. Markdown/text defaults remain Markdown, runtime sorting, 5000 ms performance threshold, 75% coverage threshold, and coverage disabled. The default timestamp uses the Effect clock. Human formatting preserves LF within tables and host-native separators between sections; an explicit `lineEnding` normalizes the complete Effect report to LF or CRLF. TAP formatting and coverage source parsing default to LF; callers can select CRLF.
 
 ```ts
 import { formatMarkdownTextReport } from '@salesforce/apex-node/effect';
@@ -188,9 +214,9 @@ The Effect entry point has no Node file/stream dependencies. Existing class and 
 
 ### Result-file output
 
-`writeResultFiles(result, outputDirConfig, options?)` uses the caller's `FileOutput`. The existing `TestService.writeResultFiles` Promise adapter defaults to the Node implementation. As specified by [ADR 0003](docs/adr/0003-node-filesystem-with-web-polyfill.md), that implementation uses Node filesystem APIs; consuming web bundles substitute the `@salesforce/core/fs` memfs facade, not a second writer implementation.
+`writeResultFiles(result, outputDirConfig, options?)` uses the caller's `FileOutput` for report files only. `TestService` defaults to the Node implementation for both reports and asynchronous debug writes of `rawResults.json`. To supply a host writer for both, use `createTestServiceWithFileOutput` from `@salesforce/apex-node/effect/testServiceWithFileOutput`. As specified by [ADR 0003](docs/adr/0003-node-filesystem-with-web-polyfill.md), the default uses Node filesystem APIs; consuming web bundles substitute the `@salesforce/core/fs` memfs facade.
 
-Each result file streams through Effect Platform `FileSystem.sink` into a scoped temporary file on the destination's filesystem. Only a completed stream is renamed into place; a started rename finishes before interruption is reported. Failures or interruption before commit preserve the previous destination and clean up staged output. Cleanup failures remain in the error's cause text or interruption cause. The platform scopes the temporary file and file handle. `FileOutputLayer` requires caller-provided `FileSystem` and `Path` services; `NodeFileOutputLayer` supplies the Node defaults and can be replaced with platform layers by Effect consumers. The existing Promise/class API continues to default to Node filesystem behavior. Filenames, contents, and output order are unchanged.
+Each result file streams through Effect Platform `FileSystem.sink` into a scoped temporary file on the destination's filesystem. Only a completed stream is renamed into place; a started rename finishes before interruption is reported. Failures or interruption before commit preserve the previous destination and clean up staged output. Cleanup failures remain in the error's cause text or interruption cause. The platform scopes the temporary file and file handle. `FileOutputLayer` requires caller-provided `FileSystem` and `Path` services; `NodeFileOutputLayer` supplies the Node defaults and can be replaced with platform layers by Effect consumers. The existing Promise/class API continues to default to Node filesystem behavior. Filenames and output order are unchanged. Plain-text reports preserve literal test names and coverage labels.
 
 Filesystem and serialization failures use `FileOutputError` with operation, destination path, message, and optional cause text. Failures after earlier files succeeded use `PartialResultFilesError`, carrying the nonempty `writtenFiles` list and the typed `FileOutputError` or `ApexReportError` cause. Earlier files remain committed; no later files start. Run-ID sidecar failures are no longer logged and ignored. Custom `FileOutput` implementations own their filesystem's commit and cleanup behavior. Node Effect consumers can import `NodeFileOutputLayer` from `@salesforce/apex-node/effect/node`; `@salesforce/apex-node/effect` remains host-neutral.
 

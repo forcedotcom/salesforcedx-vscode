@@ -17,9 +17,8 @@ import {
   resetContainerWorkbench,
   selectOutputChannel,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   waitForNotification,
   waitForOutputChannelText
@@ -47,9 +46,6 @@ test('Launch Apex Replay Debugger with Selected File: shows error for unsupporte
   const networkErrors = setupNetworkMonitoring(page);
 
   await test.step('open a non-Apex file already on disk (sfdx-project.json — no host fs write needed)', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
 
     // sfdx-project.json ships at the root of both the desktop scratch workspace and the container's
@@ -60,12 +56,7 @@ test('Launch Apex Replay Debugger with Selected File: shows error for unsupporte
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'unsupported-file', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'unsupported-file', async () => {
     await test.step('run "Launch Apex Replay Debugger with Selected File" — must show unsupported-file error', async () => {
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
 
@@ -77,9 +68,7 @@ test('Launch Apex Replay Debugger with Selected File: shows error for unsupporte
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });
 
 // ── Spec 2: No enabled checkpoints ───────────────────────────────────────────
@@ -90,28 +79,18 @@ test('Update Checkpoints in Org: shows warning when no checkpoints are enabled',
   const networkErrors = setupNetworkMonitoring(page);
 
   await test.step('setup (no checkpoints toggled)', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
     await ensureOutputPanelOpen(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'no-checkpoints', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'no-checkpoints', async () => {
     await test.step('run "Update Checkpoints in Org" with no checkpoints — must show warning notification', async () => {
       await executeCommandWithCommandPalette(page, packageNls.sf_update_checkpoints_in_org as string);
       await waitForNotification(page, /You don't have any checkpoints enabled/, { timeout: 30_000 });
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });
 
 // ── Spec 3: Checkpoint limit exceeded ────────────────────────────────────────
@@ -142,31 +121,25 @@ test('Update Checkpoints in Org: shows error when more than 5 checkpoints are en
     : Array.from({ length: classCount }, (_, i) => `AccountService${i + 1}`);
 
   await test.step('setup and deploy 6 Apex classes', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
 
-    for (const className of classNames) {
-      await createApexClass(page, className, accountServiceContent(className));
-    }
+    if (isContainer) {
+      for (const className of classNames) {
+        await createApexClass(page, className, accountServiceContent(className));
+      }
 
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await executeCommandWithCommandPalette(
-      page,
-      metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
-    );
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await executeCommandWithCommandPalette(
+        page,
+        metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
+      );
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    }
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'checkpoint-limit', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'checkpoint-limit', async () => {
     await test.step('toggle one checkpoint in each of the 6 classes', async () => {
       for (const className of classNames) {
         await openFileByName(page, `${className}.cls`);
@@ -202,7 +175,5 @@ test('Update Checkpoints in Org: shows error when more than 5 checkpoints are en
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

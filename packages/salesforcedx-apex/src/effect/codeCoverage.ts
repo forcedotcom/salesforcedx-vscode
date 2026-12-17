@@ -7,15 +7,18 @@
 
 import type { TestResultRaw } from '../tests/apiTypes.js';
 import type { Connection } from '@salesforce/core';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
+import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
 import { type AggregateCodeCoverageResult, type PerClassCoverage } from './coverageSchemas.js';
+import { causeMessage } from './errors.js';
+import { type ApexClassOrTriggerIdSchema } from './schema/coverage.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import { QueryPageSchema } from './schema/queryPage.js';
 import {
@@ -24,7 +27,7 @@ import {
   ApexOrgWideCoverageQueryRecordSchema,
   type ApexCodeCoverageRecord
 } from './schema/wire/coverage.js';
-import { calculatePercentage } from './testResults.js';
+import { calculatePercentage, isFlowOnlyRun } from './testResults.js';
 
 const perClassQuery =
   'SELECT ApexTestClassId, ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, TestMethodName, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverage WHERE ApexTestClassId IN (%s)';
@@ -32,7 +35,7 @@ const aggregateQuery =
   'SELECT ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverageAggregate';
 
 const createQueries = <Id extends string>(query: string, ids: ReadonlySet<Id>): string[] =>
-  Arr.chunksOf(Array.from(ids), QUERY_RECORD_LIMIT).map(chunk =>
+  Array.from(Iterable.chunksOf(ids, QUERY_RECORD_LIMIT), chunk =>
     query.replace('%s', () => chunk.map(id => `'${id.replaceAll("'", "\\'")}'`).join(','))
   );
 
@@ -52,8 +55,7 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
           Promise.resolve(
             isUndefined(nextRecordsUrl) ? connection.tooling.query(query) : connection.tooling.queryMore(nextRecordsUrl)
           ),
-        catch: cause =>
-          new ApexOperationError({ operation, message: getErrorMessage(cause), cause: getErrorMessage(cause) })
+        catch: cause => new ApexOperationError({ operation, message: causeMessage(cause), cause: causeMessage(cause) })
       }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(pageSchema)),
         Effect.map(page => [page.records, page.done ? Option.none() : Option.some(page.nextRecordsUrl)] as const),
@@ -62,7 +64,7 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
             new ApexResponseDecodeError({
               operation,
               message: cause.message,
-              cause: getErrorMessage(cause)
+              cause: causeMessage(cause)
             })
           )
         )
@@ -98,7 +100,7 @@ export const getOrgWideCoverage = Effect.fn('Apex.getOrgWideCoverage')(function*
 /** Groups coverage by test class ID and method name; one test can cover several classes or triggers. */
 export const getPerClassCodeCoverage = Effect.fn('Apex.getPerClassCodeCoverage')(function* (
   connection: Connection,
-  apexTestClassIds: ReadonlySet<string>
+  apexTestClassIds: ReadonlySet<ApexClassId>
 ) {
   return yield* Effect.forEach(
     createQueries(perClassQuery, apexTestClassIds),
@@ -122,7 +124,7 @@ export const getPerClassCodeCoverage = Effect.fn('Apex.getPerClassCodeCoverage')
 /** Retrieves aggregate coverage; an empty ID set queries all classes and triggers for aggregate-only orgs. */
 export const getAggregateCodeCoverage = Effect.fn('Apex.getAggregateCodeCoverage')(function* (
   connection: Connection,
-  apexClassIds: ReadonlySet<string>
+  apexClassIds: ReadonlySet<typeof ApexClassOrTriggerIdSchema.Type>
 ) {
   // Preserve "Store Only Aggregate Code Coverage": no per-test records means query the entire aggregate table.
   return yield* Effect.forEach(
@@ -157,18 +159,27 @@ export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
   connection: Connection,
   result: TestResultRaw
 ) {
+  if (isFlowOnlyRun(result.tests)) return result;
   const perClass = yield* getPerClassCodeCoverage(
     connection,
-    new Set(result.tests.flatMap(test => (test.apexClass.id ? [test.apexClass.id] : [])))
+    new Set(
+      result.tests.flatMap(test =>
+        test.category !== 'Flow' && test.apexClass.id && Schema.is(ApexClassId)(test.apexClass.id)
+          ? [test.apexClass.id]
+          : []
+      )
+    )
   );
   const tests = result.tests.map(test => {
     const coverage =
-      test.methodName === undefined ? undefined : perClass.get(`${test.apexClass.id}-${test.methodName}`);
+      test.category === 'Flow' || test.methodName === undefined
+        ? undefined
+        : perClass.get(`${test.apexClass.id}-${test.methodName}`);
     return coverage ? { ...test, perClassCoverage: coverage } : test;
   });
   const aggregate = yield* getAggregateCodeCoverage(
     connection,
-    new Set(tests.flatMap(test => test.perClassCoverage?.map(item => item.apexClassOrTriggerId) ?? []))
+    new Set([...perClass.values()].flatMap(items => items.map(item => item.apexClassOrTriggerId)))
   );
   return {
     ...result,

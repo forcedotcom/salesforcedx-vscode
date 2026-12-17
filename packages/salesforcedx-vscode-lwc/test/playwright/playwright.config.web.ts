@@ -7,4 +7,7 @@
 import { defineConfig } from '@playwright/test';
 import { createWebConfig } from '@salesforce/playwright-vscode-ext';
 
-export default defineConfig({ ...createWebConfig({ testDir: './specs' }), testIgnore: ['**/*.desktop.spec.ts'] });
+export default defineConfig(createWebConfig({ testDir: './specs' }), {
+  testIgnore: ['**/*.desktop.spec.ts'],
+  use: { video: 'off' }
+});

@@ -25,14 +25,14 @@ import {
   upsertScratchOrgAuthFieldsToSettings,
   createApexClass,
   executeCommandWithCommandPalette,
-  saveScreenshot,
   validateNoCriticalErrors,
   ensureOutputPanelOpen,
   selectOutputChannel,
   clearOutputChannel,
   waitForOutputChannelText,
   ensureSecondarySideBarHidden,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
@@ -54,7 +54,7 @@ if (isContainer) {
 }
 
 test.setTimeout(DEPLOY_TIMEOUT);
-test('Project Deploy Start: deploys source to org', async ({ page }) => {
+test('Project Deploy Start: deploys source to org', async ({ page }, testInfo) => {
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
 
@@ -77,37 +77,32 @@ test('Project Deploy Start: deploys source to org', async ({ page }) => {
     // the org's tracking state has been resolved.
     const statusBarPage = new SourceTrackingStatusBarPage(page);
     await statusBarPage.waitForVisible(120_000);
-    await saveScreenshot(page, 'projectDeployStart.01-ready.png');
-  });
 
-  await test.step('create local change and deploy to org', async () => {
     await createApexClass(page, className);
-    await saveScreenshot(page, 'projectDeployStart.02-after-create-class.png');
-
-    // Prepare output channel before triggering command
     await ensureOutputPanelOpen(page);
     await selectOutputChannel(page, 'Salesforce Metadata', 60_000);
     await clearOutputChannel(page);
-
-    // The container uses the ignore-conflicts variant (see file header): the shared boot org can already
-    // differ remotely from other specs' local changes, which would stall the plain push on the
-    // conflict-resolution prompt.
-    await executeCommandWithCommandPalette(
-      page,
-      isContainer
-        ? packageNls.project_deploy_start_ignore_conflicts_default_org_text
-        : packageNls.project_deploy_start_default_org_text
-    );
-    await saveScreenshot(page, 'projectDeployStart.03-after-command.png');
-
-    // Verify deploy starts and completes via output channel
-    // Source tracking counts may not update reliably in web mode, so use output verification
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 30_000 });
-    await saveScreenshot(page, 'projectDeployStart.04-deploy-started.png');
-
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
-    await saveScreenshot(page, 'projectDeployStart.05-deployed.png');
   });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  await recordTestSteps(page, testInfo, 'deploy-project', async () => {
+    await test.step('deploy to org', async () => {
+      // The container uses the ignore-conflicts variant (see file header): the shared boot org can already
+      // differ remotely from other specs' local changes, which would stall the plain push on the
+      // conflict-resolution prompt.
+      await executeCommandWithCommandPalette(
+        page,
+        isContainer
+          ? packageNls.project_deploy_start_ignore_conflicts_default_org_text
+          : packageNls.project_deploy_start_default_org_text
+      );
+
+      // Verify deploy starts and completes via output channel
+      // Source tracking counts may not update reliably in web mode, so use output verification
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 30_000 });
+
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

@@ -10,7 +10,6 @@ import {
   createMinimalOrg,
   ensureSecondarySideBarHidden,
   resetContainerWorkbench,
-  saveScreenshot,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   upsertScratchOrgAuthFieldsToSettings,
@@ -25,7 +24,10 @@ import { isContainer, sharedMinimalDefaultTest as test } from '../fixtures';
 // and SFDX: Delete Default Org must appear in the palette.
 // The negative (hidden) case requires a production / non-scratch-non-sandbox default org, for
 // which there is no e2e helper; it is covered by the updateContext jest test and manual verification.
-test('org extension: SFDX: Delete Default Org is visible when the default org is a scratch org', async ({ page }) => {
+test('org extension: SFDX: Delete Default Org is visible when the default org is a scratch org', async ({
+  page,
+  recordFlow
+}) => {
   test.setTimeout(120_000);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -43,7 +45,6 @@ test('org extension: SFDX: Delete Default Org is visible when the default org is
     }
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'orgDeleteCommandVisibility.01-ready.png');
   });
 
   // Gate on an always-present activation command so we don't get a false negative on slow startup.
@@ -51,10 +52,12 @@ test('org extension: SFDX: Delete Default Org is visible when the default org is
     await verifyCommandExists(page, packageNls.org_login_web_authorize_org_text, 60_000);
   });
 
-  await test.step('verify Delete Default Org is visible (do not run it)', async () => {
-    // Visibility assertion only — the shared boot org must survive for other specs.
-    await verifyCommandExists(page, packageNls.org_delete_default_text, 30_000);
-  });
+  await recordFlow('delete-command-visibility', async () => {
+    await test.step('verify Delete Default Org is visible (do not run it)', async () => {
+      // Visibility assertion only — the shared boot org must survive for other specs.
+      await verifyCommandExists(page, packageNls.org_delete_default_text, 30_000);
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

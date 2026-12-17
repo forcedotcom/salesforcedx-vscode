@@ -15,6 +15,7 @@ import {
   ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
+  getCallStackRows,
   NOTIFICATION_LIST_ITEM,
   openAnonymousApexScript,
   openFileByName,
@@ -23,9 +24,8 @@ import {
   selectOutputChannel,
   selectQuickInputOptionByTyping,
   setupConsoleMonitoring,
-  setupMinimalOrgAndAuth,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   stopDebugSession,
   validateNoCriticalErrors,
   waitForOutputChannelText,
@@ -81,19 +81,18 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
   ].join('\n');
 
   await test.step('setup and deploy the class', async () => {
-    if (!isContainer) {
-      await setupMinimalOrgAndAuth(page);
-    }
     await ensureSecondarySideBarHidden(page);
-    await createApexClass(page, className, accountServiceContent);
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await executeCommandWithCommandPalette(
-      page,
-      metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
-    );
-    await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
-    await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    if (isContainer) {
+      await createApexClass(page, className, accountServiceContent);
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await executeCommandWithCommandPalette(
+        page,
+        metadataNls.project_deploy_start_ignore_conflicts_default_org_text as string
+      );
+      await waitForOutputChannelText(page, { expectedText: 'Starting metadata deployment', timeout: 90_000 });
+      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
+    }
   });
 
   const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
@@ -101,17 +100,12 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
     await openFileByName(page, `${className}.cls`);
     await editor.waitFor({ state: 'visible', timeout: 15_000 });
     // Update Checkpoints in Org's step 2 ("Retrieving source and line information") asks the Apex LS for
-    // line info and only waits ~3s for it, so gate on the Apex language-status "Indexing complete"
-    // button first — it renders only while an Apex editor is active (the .cls above is).
-    await expect(page.getByRole('button', { name: /Indexing complete/ })).toBeVisible({ timeout: 120_000 });
+    // line info and only waits ~3s for it, so gate on the new Apex LS's ready language-status button
+    // first — it renders only while an Apex editor is active (the .cls above is).
+    await expect(page.getByRole('button', { name: /Apex-LS-TS Server Ready/ })).toBeVisible({ timeout: 120_000 });
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'checkpoint-replay', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'checkpoint-replay', async () => {
     await test.step('toggle a checkpoint at the `return newAcct;` line', async () => {
       // Click directly on the `return newAcct;` line text — `sfToggleCheckpointCommand` reads
       // `vscode.window.activeTextEditor.selection.start.line`, so the caret must sit on a valid
@@ -172,7 +166,11 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
       await selectOutputChannel(page, 'Salesforce Apex Log');
       await clearOutputChannel(page);
 
-      await openAnonymousApexScript(page, `new ${className}().createAccount('Acme', '123', 'ACME');`);
+      if (isContainer) {
+        await openAnonymousApexScript(page, `new ${className}().createAccount('Acme', '123', 'ACME');`);
+      } else {
+        await openFileByName(page, 'accountCheckpoint.apex');
+      }
 
       await page.keyboard.press('F1');
       await selectQuickInputOptionByTyping(page, apexLogNls['apexLog.command.executeDocument'] as string);
@@ -202,7 +200,12 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
       await executeCommandWithCommandPalette(page, packageNls.launch_apex_replay_debugger_with_selected_file as string);
       // Replay pauses on entry first (debug toolbar appears), then continue through the heap-dump line.
       await expect(page.locator('.debug-toolbar')).toBeVisible({ timeout: isContainer ? 60_000 : 30_000 });
-      await continueDebugSession(page, 3);
+      await continueDebugSession(page, [
+        async () => {
+          await executeCommandWithCommandPalette(page, 'View: Show Run and Debug');
+          await expect(getCallStackRows(page).filter({ hasText: className }).first()).toBeVisible({ timeout: 30_000 });
+        }
+      ]);
 
       // Regression guard: the Apex Replay Debugger output/Debug Console must NOT contain the
       // heap-dump error wrap-up text. Its presence means the host fetch failed or the
@@ -222,7 +225,5 @@ test('Checkpoints: Toggle Checkpoint, Update Checkpoints in Org, and heap-dump r
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

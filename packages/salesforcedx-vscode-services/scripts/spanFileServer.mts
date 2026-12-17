@@ -72,7 +72,8 @@ const getTrackFilePath = (platform: 'node' | 'web'): string => {
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
+  'Access-Control-Allow-Headers':
+    'Content-Type, traceparent, tracestate, b3, x-b3-traceid, x-b3-spanid, x-b3-parentspanid, x-b3-sampled'
 };
 
 const send = (res: http.ServerResponse, status: number, body: string): void => {
@@ -152,7 +153,8 @@ const handleOtlpSpans = (body: string, res: http.ServerResponse): void => {
 /**
  * Receives O11y events diverted in dev/test (POST /o11y from O11ySpanExporter's local divert). Each
  * event is the payload O11ySpanExporter would upload through the org connection:
- * { name, success, properties, measurements }. Writes one event per line to ~/.sf/vscode-o11y/.
+ * { name, success, properties, measurements }, plus PFT events tagged { schema: 'pdp', eventName, componentId, ... }
+ * for command spans when the extension sets productFeatureId. Writes one event per line to ~/.sf/vscode-o11y/.
  */
 const handleO11y = (body: string, res: http.ServerResponse): void => {
   const parsed = JSON.parse(body) as { extensionName?: string; events?: unknown[] };

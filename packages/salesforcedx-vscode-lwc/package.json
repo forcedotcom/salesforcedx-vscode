@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.4",
+  "version": "68.23.1",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -31,7 +32,7 @@
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "jest-editor-support": "31.1.2",
     "jest-regex-util": "^24.9.0",
     "vscode-languageclient": "^9.0.1",
@@ -56,7 +57,6 @@
     "run:web": "wireit",
     "vscode:package": "wireit",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "compile": "wireit",
     "lint": "wireit",
     "check:circular-deps": "wireit",
@@ -121,6 +121,8 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "../../scripts/bundling/process-polyfill.js",
         "../../scripts/bundling/fs-polyfill.js",
         "src/**"
       ],
@@ -130,6 +132,7 @@
     },
     "test:web": {
       "command": "playwright test --config=test/playwright/playwright.config.web.ts",
+      "clean": false,
       "env": {
         "PLAYWRIGHT_WORKERS": {
           "external": true
@@ -148,7 +151,10 @@
         "package*.json",
         "../../.github/**"
       ],
-      "output": []
+      "output": [
+        "test-results/**",
+        "playwright-report/**"
+      ]
     },
     "test:web:debug": {
       "command": "playwright test --config=playwright.config.web.ts --debug",
@@ -180,6 +186,9 @@
         "CB_GREP": {
           "external": true
         },
+        "CB_PHASE": {
+          "external": true
+        },
         "CB_UNDER_TEST": {
           "external": true
         }
@@ -191,13 +200,20 @@
         "test/playwright/**",
         "package*.json"
       ],
-      "output": []
+      "output": [
+        "test-results/**",
+        "playwright-report/**"
+      ]
     },
     "test:desktop": {
       "command": "playwright test --config=test/playwright/playwright.config.desktop.ts",
+      "clean": false,
       "env": {
         "VSCODE_DESKTOP": "1",
         "E2E_FROM_VSIX": {
+          "external": true
+        },
+        "PLAYWRIGHT_VSCODE_VERSION": {
           "external": true
         },
         "PLAYWRIGHT_WORKERS": {
@@ -216,7 +232,10 @@
         "package*.json",
         "../../.github/**"
       ],
-      "output": []
+      "output": [
+        "test-results/**",
+        "playwright-report/**"
+      ]
     },
     "test:desktop:debug": {
       "command": "playwright test --config=playwright.config.desktop.ts --debug",
@@ -254,6 +273,8 @@
         "esbuild.config.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/web.mjs",
+        "../../scripts/bundling/process-global.js",
+        "../../scripts/bundling/process-polyfill.js",
         "../../scripts/bundling/fs-polyfill.js",
         "src/**"
       ],
@@ -370,6 +391,7 @@
     }
   },
   "activationEvents": [
+    "onLanguage:aura",
     "workspaceContains:sfdx-project.json"
   ],
   "main": "./dist/index.mjs",

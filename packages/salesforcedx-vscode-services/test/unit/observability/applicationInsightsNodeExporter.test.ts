@@ -5,8 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { ExportResultCode, type ExportResult } from '@opentelemetry/core';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
-import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import { TracerProvider, type ReadableSpan } from '@opentelemetry/sdk-trace';
 import { DEFAULT_AI_CONNECTION_STRING } from '../../../src/observability/appInsights';
 import { ApplicationInsightsNodeExporter } from '../../../src/observability/applicationInsightsNodeExporter';
 import type { LocalEnvelopeSender } from '../../../src/observability/localEnvelopeSender';
@@ -24,7 +23,7 @@ it('exports a custom event with the span creation identity through the native lo
     return Promise.resolve({ code: ExportResultCode.SUCCESS });
   });
   const exporter = new ApplicationInsightsNodeExporter(DEFAULT_AI_CONNECTION_STRING, 'http://localhost:3003');
-  const provider = new NodeTracerProvider();
+  const provider = new TracerProvider();
   const span = provider.getTracer('custom-events').startSpan('custom-event');
   setSpanCreationIdentity(span, { webUserId: 'creation-user', telemetryClassification: 'unknown' });
   span.end();

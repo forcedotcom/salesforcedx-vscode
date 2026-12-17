@@ -72,13 +72,9 @@ export const messages = {
     'Synchronous test runs can include test methods from only one Apex class. Omit the --synchronous flag or include tests from only one class',
   resultFormatErr: 'Specified result formats must be one of json, junit, tap, human, markdown, or text',
   resultFileFormatErr: 'Result files can be written in json, junit, tap, markdown, or text format',
-  invalidTestRunIdErr:
-    'The test run id %s isn\'t in the correct format for "id." The ID is a 15- or 18-character string in the format "707xxxxxxxxxxxx"',
   invalidsObjectErr:
     "You don't have permissions to access sObject of type %s. Ask your Salesforce admin to give you permissions to access Apex code and the Streaming API. \nError: %s",
   payloadErr: 'Specify a test class or test methods when running tests synchronously',
-  suitenameErr: 'Must provide a suite name or suite id to retrieve test classes in suite',
-  missingSuiteErr: 'Suite does not exist',
   missingTestClassErr: 'Apex class %s does not exist in the org',
   testSuiteMsg: 'Apex test class %s already exists in Apex test suite %s',
   classSuiteMsg: 'Added Apex class %s to your Apex test suite %s',
@@ -87,9 +83,7 @@ export const messages = {
   trace_flags_unknown_user: 'Unknown user',
   trace_flags_failed_to_create_debug_level: 'Failed to create a debug level',
   trace_flags_failed_to_find_debug_level: 'Debug Level not found for %s',
-  startHandshake: 'Attempting StreamingClient handshake',
-  finishHandshake: 'Finished StreamingClient handshake',
-  subscribeStarted: 'Subscribing to ApexLog events',
+  tailTimeout: 'Timed out while listening for Apex logs.',
   authForAnonymousApexFailed: 'The authentication for execute anonymous failed',
   runTestReportCommand: 'Run "sf apex get test -i %s -o %s" to retrieve test results.'
 };

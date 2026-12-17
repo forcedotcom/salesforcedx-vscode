@@ -12,7 +12,6 @@ import {
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
@@ -33,7 +32,8 @@ const ORG_CHANNEL = 'Salesforce Org Management';
 // proves the CLI round-trip + JSON decode + table render end-to-end; jest only covers the
 // dispatch/guards with mocks.
 test('org extension: SFDX: Display Org Details for Default Org logs the org table to the output channel', async ({
-  page
+  page,
+  recordFlow
 }) => {
   test.setTimeout(120_000);
   const consoleErrors = setupConsoleMonitoring(page);
@@ -51,7 +51,6 @@ test('org extension: SFDX: Display Org Details for Default Org logs the org tabl
     }
     await closeWelcomeTabs(page);
     await ensureSecondarySideBarHidden(page);
-    await saveScreenshot(page, 'orgDisplay.01-ready.png');
   });
 
   // Gate on an always-present activation command so we don't get a false negative on slow startup.
@@ -59,38 +58,39 @@ test('org extension: SFDX: Display Org Details for Default Org logs the org tabl
     await verifyCommandExists(page, packageNls.org_login_web_authorize_org_text, 60_000);
   });
 
-  await test.step('run Display Org Details for Default Org', async () => {
-    await executeCommandWithCommandPalette(page, packageNls.org_display_default_text);
-  });
+  await recordFlow('display-default-org', async () => {
+    await test.step('run Display Org Details for Default Org', async () => {
+      await executeCommandWithCommandPalette(page, packageNls.org_display_default_text);
+    });
 
-  await test.step('assert org table in output channel', async () => {
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, ORG_CHANNEL, 30_000);
-    // 'Connected Status' is an unconditional row of formatOrgInfoAsTable; its presence proves the
-    // `sf org display --json` round-trip + table render completed against the live default org.
-    await waitForOutputChannelText(page, { expectedText: 'Connected Status', timeout: 60_000 });
-    for (const width of [1920, 700]) {
-      await test.step(`verify Access Token at ${width}px viewport width`, async () => {
-        await page.setViewportSize({ width, height: 1080 });
-        await waitForOutputChannelPredicate(page, {
-          predicate: lines => {
-            // A table row can span visual lines. Alias bounds the token value so an empty
-            // cell cannot consume the next row. Keep credentials inside the browser.
-            const text = lines
-              .map(line => line.textContent ?? '')
-              .join(' ')
-              .replaceAll('\u00A0', ' ');
-            const token = /Access Token\s+(.*?)Alias/s.exec(text)?.[1]?.trim();
-            // The access token is explicitly fetched, not copied from Org Display's redacted JSON.
-            return Boolean(token) && !text.includes('[REDACTED]');
-          },
-          message: 'Access Token row should contain a non-empty, non-redacted value',
-          timeout: 10_000
+    await test.step('assert org table in output channel', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, ORG_CHANNEL, 30_000);
+      // 'Connected Status' is an unconditional row of formatOrgInfoAsTable; its presence proves the
+      // `sf org display --json` round-trip + table render completed against the live default org.
+      await waitForOutputChannelText(page, { expectedText: 'Connected Status', timeout: 60_000 });
+      for (const width of [1920, 700]) {
+        await test.step(`verify Access Token at ${width}px viewport width`, async () => {
+          await page.setViewportSize({ width, height: 1080 });
+          await waitForOutputChannelPredicate(page, {
+            predicate: lines => {
+              // A table row can span visual lines. Alias bounds the token value so an empty
+              // cell cannot consume the next row. Keep credentials inside the browser.
+              const text = lines
+                .map(line => line.textContent ?? '')
+                .join(' ')
+                .replaceAll('\u00A0', ' ');
+              const token = /Access Token\s+(.*?)Alias/s.exec(text)?.[1]?.trim();
+              // The access token is explicitly fetched, not copied from Org Display's redacted JSON.
+              return Boolean(token) && !text.includes('[REDACTED]');
+            },
+            message: 'Access Token row should contain a non-empty, non-redacted value',
+            timeout: 10_000
+          });
         });
-      });
-    }
-    await saveScreenshot(page, 'orgDisplay.02-output-verified.png');
-  });
+      }
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

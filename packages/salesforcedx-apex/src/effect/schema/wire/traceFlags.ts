@@ -5,11 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { DebugLevelId, SalesforceId, TraceFlagId } from '@salesforce/effect-schemas/ids';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 import * as Struct from 'effect/Struct';
-import { DebugLevelId, SalesforceId, TraceFlagId } from '../salesforceId.js';
+import { LogCategoryLevelSchema as LogCategoryLevel } from '../logging.js';
 import { optionalToolingField } from '../toolingFields.js';
 
 /** TraceFlag.LogType values — https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_traceflag.htm */
@@ -33,9 +34,6 @@ export const TraceFlagForEntitySchema = TraceFlagRecordSchema.mapFields(
   Struct.pick(['Id', 'StartDate', 'ExpirationDate', 'DebugLevelId', 'DebugLevel'])
 ).annotate({ identifier: 'TraceFlagForEntity' });
 export type TraceFlagForEntity = typeof TraceFlagForEntitySchema.Type;
-
-/** Cumulative verbosity shared by all DebugLevel categories: FINE includes DEBUG, INFO, WARN, and ERROR. https://developer.salesforce.com/docs/atlas.en-us.apexcode.meta/apexcode/code_setting_debug_log_levels.htm */
-export const LogCategoryLevel = Schema.Literals(['NONE', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'FINE', 'FINER', 'FINEST']);
 
 /** null or a missing category decodes to NONE. */
 const ToolingLogCategoryLevel = optionalToolingField(LogCategoryLevel).pipe(
@@ -90,6 +88,7 @@ const DebugLevelCategoriesSchema = Schema.Struct({
 
 export const CreateDebugLevelSchema = Schema.Struct({
   ...DebugLevelCategoriesSchema.fields,
+  DataAccess: Schema.optional(LogCategoryLevel),
   DeveloperName: Schema.String,
   MasterLabel: Schema.String
 }).annotate({ identifier: 'CreateDebugLevel' });

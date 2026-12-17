@@ -6,6 +6,7 @@
  */
 
 import { CliId, ExtensionContextService } from '@salesforce/vscode-services/v2';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -14,16 +15,15 @@ import { getCliId } from './cliTelemetry';
 import { readGlobalStateKey } from './readGlobalStateKey';
 import { TELEMETRY_GLOBAL_USER_ID, TELEMETRY_GLOBAL_WEB_USER_ID, UNAUTHENTICATED_USER } from './webUserId';
 
-// crypto.randomUUID() returns a valid UUIDv4 — decode lifts it to the CliId brand.
 const newRandomCliId = () =>
-  Effect.sync(() => globalThis.crypto.randomUUID()).pipe(
+  SecureRandom.SecureRandom.use(random => random.uuidV4()).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(CliId)),
     Effect.orDie
   );
 
 const resolveCliIdFromCli = () =>
   // Esbuild removes the Node-only CLI path from the web bundle.
-  // @effect-diagnostics-next-line effect/processEnv:off
+  // @effect-diagnostics-next-line processEnv:off
   process.env.ESBUILD_PLATFORM === 'web'
     ? newRandomCliId()
     : getCliId().pipe(Effect.flatMap(Option.match({ onSome: Effect.succeed, onNone: newRandomCliId })));

@@ -31,6 +31,8 @@ export const createNls = <const T extends MessageBundle>({
   locale
 }: CreateNlsOptions<T>): Nls<T> => {
   // Node (desktop host + spawned LSP) reads VSCODE_NLS_CONFIG; web collapses this branch and tree-shakes the env read.
+  // esbuild folds out this VS Code host locale lookup in web builds.
+  // @effect-diagnostics-next-line processEnv:off
   const fromEnv = process.env.ESBUILD_PLATFORM !== 'web' ? parseNlsLocale(process.env.VSCODE_NLS_CONFIG) : undefined;
   const config = LocalizationConfig.getInstance();
   const validatedLocale = config.isLocaleSupported(locale) ? locale : undefined;

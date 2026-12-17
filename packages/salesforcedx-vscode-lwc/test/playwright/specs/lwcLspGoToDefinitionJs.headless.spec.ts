@@ -25,6 +25,7 @@ import {
   closeWelcomeTabs,
   ensureSecondarySideBarHidden,
   isDesktop,
+  recordTestSteps,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
   validateNoCriticalErrors,
@@ -42,7 +43,9 @@ test.beforeEach(async ({ page }) => {
   await ensureSecondarySideBarHidden(page);
 });
 
-test('LWC LSP Go to Definition navigates from JS import to engine.d.ts LWC module declaration', async ({ page }) => {
+test('LWC LSP Go to Definition navigates from JS import to engine.d.ts LWC module declaration', async ({
+  page
+}, testInfo) => {
   test.skip(
     !isContainer && !isDesktop(),
     'Desktop only — see file comment: web TS/navigation to typings is not stable for this E2E (container is exempt: it runs the desktop LWC language server)'
@@ -69,50 +72,52 @@ test('LWC LSP Go to Definition navigates from JS import to engine.d.ts LWC modul
     await openLwcFile(page, jsFile);
   });
 
-  await test.step('cmd+click LightningElement in the import binding to navigate to its declaration', async () => {
-    // Default SFDX template line 1: `import { LightningElement } from 'lwc';`
-    // Hover first so TypeScript computes the token's type info before cmd+clicking (mirrors manual test workflow).
-    // Use `.first()` to select the import binding, not the extends clause occurrence.
-    const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${jsFile}"]`);
-    await editor.waitFor({ state: 'visible', timeout: 10_000 });
-    const lightningToken = editor
-      .locator('.view-lines span')
-      .filter({ hasText: /^LightningElement$/ })
-      .first();
-    await lightningToken.waitFor({ state: 'visible', timeout: 10_000 });
-    // Hover to trigger TypeScript type resolution; wait for the hover card to show `LightningElement`
-    // before cmd+clicking — ensures TS has computed the declaration before Go to Definition fires.
-    // In parallel test runs the TS language service can be slow; the hover wait is the synchronisation point.
-    await lightningToken.hover();
-    await expect(
-      page.locator('.monaco-hover').filter({ hasText: /LightningElement/ }),
-      'hover tooltip should show LightningElement type info before cmd+click'
-    ).toBeVisible({ timeout: 20_000 });
-    await lightningToken.click({ modifiers: ['ControlOrMeta'] });
-  });
-
-  await test.step('verify navigation opened the engine.d.ts LWC module declaration', async () => {
-    // Resolution target is the LWC LSP-generated engine.d.ts under .sfdx/typings/lwc/.
-    // URIs vary by host (file:, vscode-file:, virtual); TS may use Peek instead of a new tab.
-    const byUri = page
-      .locator(`${EDITOR_WITH_URI}[data-uri*="engine.d.ts"]`)
-      .or(page.locator(`${EDITOR_WITH_URI}[data-uri*="types.d.ts"]`))
-      .or(page.locator(`${EDITOR_WITH_URI}[data-uri*="typings"]`))
-      .or(page.locator(TAB).filter({ hasText: /engine\.d\.ts|types\.d\.ts/i }));
-    const byDeclaration = page
-      .locator(EDITOR_WITH_URI)
-      .filter({ hasText: /export class LightningElement\b|declare module ['"]lwc['"]/ });
-    const peekDeclaration = page
-      .locator('.peekview-widget')
-      .locator(EDITOR)
-      .filter({ hasText: /export class LightningElement\b|declare module ['"]lwc['"]/ });
-    await expect(
-      byUri.or(byDeclaration).or(peekDeclaration).first(),
-      'Go to Definition should open engine.d.ts LWC module declaration'
-    ).toBeVisible({
-      timeout: 30_000
+  await recordTestSteps(page, testInfo, 'go-to-js-import-definition', async () => {
+    await test.step('cmd+click LightningElement in the import binding to navigate to its declaration', async () => {
+      // Default SFDX template line 1: `import { LightningElement } from 'lwc';`
+      // Hover first so TypeScript computes the token's type info before cmd+clicking (mirrors manual test workflow).
+      // Use `.first()` to select the import binding, not the extends clause occurrence.
+      const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${jsFile}"]`);
+      await editor.waitFor({ state: 'visible', timeout: 10_000 });
+      const lightningToken = editor
+        .locator('.view-lines span')
+        .filter({ hasText: /^LightningElement$/ })
+        .first();
+      await lightningToken.waitFor({ state: 'visible', timeout: 10_000 });
+      // Hover to trigger TypeScript type resolution; wait for the hover card to show `LightningElement`
+      // before cmd+clicking — ensures TS has computed the declaration before Go to Definition fires.
+      // In parallel test runs the TS language service can be slow; the hover wait is the synchronisation point.
+      await lightningToken.hover();
+      await expect(
+        page.locator('.monaco-hover').filter({ hasText: /LightningElement/ }),
+        'hover tooltip should show LightningElement type info before cmd+click'
+      ).toBeVisible({ timeout: 20_000 });
+      await lightningToken.click({ modifiers: ['ControlOrMeta'] });
     });
-  });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await test.step('verify navigation opened the engine.d.ts LWC module declaration', async () => {
+      // Resolution target is the LWC LSP-generated engine.d.ts under .sfdx/typings/lwc/.
+      // URIs vary by host (file:, vscode-file:, virtual); TS may use Peek instead of a new tab.
+      const byUri = page
+        .locator(`${EDITOR_WITH_URI}[data-uri*="engine.d.ts"]`)
+        .or(page.locator(`${EDITOR_WITH_URI}[data-uri*="types.d.ts"]`))
+        .or(page.locator(`${EDITOR_WITH_URI}[data-uri*="typings"]`))
+        .or(page.locator(TAB).filter({ hasText: /engine\.d\.ts|types\.d\.ts/i }));
+      const byDeclaration = page
+        .locator(EDITOR_WITH_URI)
+        .filter({ hasText: /export class LightningElement\b|declare module ['"]lwc['"]/ });
+      const peekDeclaration = page
+        .locator('.peekview-widget')
+        .locator(EDITOR)
+        .filter({ hasText: /export class LightningElement\b|declare module ['"]lwc['"]/ });
+      await expect(
+        byUri.or(byDeclaration).or(peekDeclaration).first(),
+        'Go to Definition should open engine.d.ts LWC module declaration'
+      ).toBeVisible({
+        timeout: 30_000
+      });
+    });
+
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

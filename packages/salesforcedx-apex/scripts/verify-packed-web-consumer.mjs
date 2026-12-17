@@ -28,10 +28,7 @@ try {
     {
       fixture: 'apexV4',
       directory: v4,
-      packedPackages: [
-        packServicesPackage(packageRoot, v4, 'apex.tgz'),
-        packServicesPackage(join(root, 'packages/salesforcedx-utils'), v4, 'utils.tgz')
-      ]
+      packedPackages: [packServicesPackage(packageRoot, v4, 'apex.tgz')]
     }
   ];
   copyFileSync(join(root, 'test/fixtures/effect-v4/apexV4/root.ts'), join(v4, 'root.cts'));
@@ -56,6 +53,7 @@ try {
     ],
     { cwd: v4, stdio: 'inherit', timeout: 180000 }
   );
+  execFileSync(process.execPath, [join(v4, 'runtime.mjs')], { cwd: v4, stdio: 'inherit', timeout: 180000 });
   execFileSync(
     join(v4, 'node_modules/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
     [join(v4, 'node22.mjs')],

@@ -6,7 +6,9 @@
     "isolatedModules": false,
     "rootDir": ".",
     "outDir": "out",
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "declaration": false,
+    "declarationMap": false
   },
   "include": ["src/**/*.ts", "package.nls.json"]
 }

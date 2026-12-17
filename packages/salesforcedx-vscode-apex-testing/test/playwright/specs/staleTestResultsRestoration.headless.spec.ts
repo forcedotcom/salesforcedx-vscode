@@ -20,8 +20,8 @@ import {
   ensureSecondarySideBarHidden,
   isDesktop,
   openFileByName,
+  recordTestSteps,
   resetContainerWorkbench,
-  saveScreenshot,
   selectOutputChannel,
   setupConsoleMonitoring,
   setupNonTrackingOrgAndAuth,
@@ -47,7 +47,7 @@ test.beforeEach(async ({ page }) => {
   }
 });
 
-test('Stale tag is applied on class redeploy and removed by running tests', async ({ page }) => {
+test('Stale tag is applied on class redeploy and removed by running tests', async ({ page }, testInfo) => {
   test.setTimeout(TEST_RUN_TIMEOUT);
   const consoleErrors = setupConsoleMonitoring(page);
   const networkErrors = setupNetworkMonitoring(page);
@@ -81,69 +81,66 @@ test('Stale tag is applied on class redeploy and removed by running tests', asyn
 
   await test.step('discover and run tests to generate result files', async () => {
     await openTestExplorerAndDiscover(page);
-    await saveScreenshot(page, 'stale.step.before-run.png');
     await runAllTestsAndWaitForCompletion(page, TEST_RUN_TIMEOUT);
-    await saveScreenshot(page, 'stale.step.after-run.png');
   });
 
-  await test.step('redeploy class with trivial change to mark methods stale', async () => {
-    // Redeploying an existing ApexClass produces SDR `Changed` (sdrGuards.ts:38-48 →
-    // metadataDeployService.ts publishes; apexMetadataChangeWatcher consumes), which
-    // routes through ApexTestTreeService.incrementalUpdate → applyIncrementalDiff
-    // (apexTestTreeService.ts:1043+) and tags every method on that class with @stale.
-    // No window reload required.
-    await openFileByName(page, `${testClassName}.cls`);
-    await ensureSecondarySideBarHidden(page);
-    await editOpenFile(page, 'touched');
-    // Web: saving a source file in the workspace auto-deploys via push-or-deploy-on-save.
-    // Desktop and the container (desktop build): no auto-deploy on save, so we explicitly invoke
-    // "SFDX: Deploy This Source to Org".
-    if (isDesktop() || isContainer) {
-      // "SFDX: Deploy This Source to Org"'s palette visibility is gated on an active-editor-dependent
-      // `when` clause; a focus-state diagnostic in CI showed the container's editor genuinely unfocused
-      // right before this redeploy, so re-focus it first.
-      await page.locator(`[data-uri*="${testClassName}.cls"]`).first().click();
-      await deployCurrentSourceToOrg(page, { waitViaOutputChannel: true });
-    }
-    await ensureOutputPanelOpen(page);
-    await selectOutputChannel(page, 'Salesforce Metadata');
-    await waitForOutputChannelText(page, { expectedText: testClassName, timeout: 60_000 });
-    await saveScreenshot(page, 'stale.step.after-redeploy.png');
-  });
+  await recordTestSteps(page, testInfo, 'stale-results', async () => {
+    await test.step('redeploy class with trivial change to mark methods stale', async () => {
+      // Redeploying an existing ApexClass produces SDR `Changed` (sdrGuards.ts:38-48 →
+      // metadataDeployService.ts publishes; apexMetadataChangeWatcher consumes), which
+      // routes through ApexTestTreeService.incrementalUpdate → applyIncrementalDiff
+      // (apexTestTreeService.ts:1043+) and tags every method on that class with @stale.
+      // No window reload required.
+      await openFileByName(page, `${testClassName}.cls`);
+      await ensureSecondarySideBarHidden(page);
+      await editOpenFile(page, 'touched');
+      // Web: saving a source file in the workspace auto-deploys via push-or-deploy-on-save.
+      // Desktop and the container (desktop build): no auto-deploy on save, so we explicitly invoke
+      // "SFDX: Deploy This Source to Org".
+      if (isDesktop() || isContainer) {
+        // "SFDX: Deploy This Source to Org"'s palette visibility is gated on an active-editor-dependent
+        // `when` clause; a focus-state diagnostic in CI showed the container's editor genuinely unfocused
+        // right before this redeploy, so re-focus it first.
+        await page.locator(`[data-uri*="${testClassName}.cls"]`).first().click();
+        await deployCurrentSourceToOrg(page, { waitViaOutputChannel: true });
+      }
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Salesforce Metadata');
+      await waitForOutputChannelText(page, { expectedText: testClassName, timeout: 60_000 });
+    });
 
-  await test.step('verify filtering by @stale shows the redeployed class', async () => {
-    // Don't call Test: Refresh Tests — that wipes the tree (testController.refresh
-    // → clearTestItems) and the staleTag set by applyIncrementalDiff is lost.
-    // applyIncrementalDiff sets staleTag on methods (apexTestTreeService.ts:1066+);
-    // the class is rendered as an ancestor of those tagged methods. Polled because
-    // the metadata watcher debounces ~1s before applying the diff.
-    const panel = page.locator(TEST_EXPLORER_PANEL);
-    const testClassItem = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: new RegExp(testClassName, 'i') });
-    await expect(async () => {
+    await test.step('verify filtering by @stale shows the redeployed class', async () => {
+      // Don't call Test: Refresh Tests — that wipes the tree (testController.refresh
+      // → clearTestItems) and the staleTag set by applyIncrementalDiff is lost.
+      // applyIncrementalDiff sets staleTag on methods (apexTestTreeService.ts:1066+);
+      // the class is rendered as an ancestor of those tagged methods. Polled because
+      // the metadata watcher debounces ~1s before applying the diff.
+      const panel = page.locator(TEST_EXPLORER_PANEL);
+      const testClassItem = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: new RegExp(testClassName, 'i') });
+      await expect(async () => {
+        await clearFilter(page);
+        await focusAndTypeInFilter(page, STALE_FILTER_TAG);
+        await expect(testClassItem.first()).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 60_000 });
       await clearFilter(page);
-      await focusAndTypeInFilter(page, STALE_FILTER_TAG);
-      await expect(testClassItem.first()).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 60_000 });
-    await saveScreenshot(page, 'stale.step.filtered-by-stale.png');
-    await clearFilter(page);
-  });
+    });
 
-  await test.step('run all tests and verify stale tag is removed', async () => {
-    // ApexTestTreeService.clearStaleTags removes the staleTag for methods that ran (invoked from
-    // ApexTestExecutionService.executeTests).
-    // Running all tests clears every stale method; once no items carry @stale, filtering by the
-    // tag yields zero matches, so no test rows are visible.
-    await runAllTestsAndWaitForCompletion(page, TEST_RUN_TIMEOUT);
-    const panel = page.locator(TEST_EXPLORER_PANEL);
-    const treeItems = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: new RegExp(testClassName, 'i') });
-    await expect(async () => {
+    await test.step('run all tests and verify stale tag is removed', async () => {
+      // ApexTestTreeService.clearStaleTags removes the staleTag for methods that ran (invoked from
+      // ApexTestExecutionService.executeTests).
+      // Running all tests clears every stale method; once no items carry @stale, filtering by the
+      // tag yields zero matches, so no test rows are visible.
+      await runAllTestsAndWaitForCompletion(page, TEST_RUN_TIMEOUT);
+      const panel = page.locator(TEST_EXPLORER_PANEL);
+      const treeItems = panel.locator(TEST_EXPLORER_TREE_ITEM).filter({ hasText: new RegExp(testClassName, 'i') });
+      await expect(async () => {
+        await clearFilter(page);
+        await focusAndTypeInFilter(page, STALE_FILTER_TAG);
+        await expect(treeItems.first()).toBeHidden({ timeout: 2000 });
+      }).toPass({ timeout: 30_000 });
       await clearFilter(page);
-      await focusAndTypeInFilter(page, STALE_FILTER_TAG);
-      await expect(treeItems.first()).toBeHidden({ timeout: 2000 });
-    }).toPass({ timeout: 30_000 });
-    await clearFilter(page);
-    await saveScreenshot(page, 'stale.step.after-rerun.png');
-  });
+    });
 
-  await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+    await validateNoCriticalErrors(test, consoleErrors, networkErrors);
+  });
 });

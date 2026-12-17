@@ -23,6 +23,7 @@ import { pathSuffixWithin } from '@salesforce/vscode-services/v2/uriComparison';
 import * as Arr from 'effect/Array';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -137,19 +138,28 @@ const makeOrgCatalogRemoteRetrieve = Effect.gen(function* () {
                   const responsePaths = responses.flatMap(response =>
                     sameMember(response, reference) && response.filePath ? [response.filePath] : []
                   );
-                  const reportedUris = yield* Effect.forEach(
+                  const basenames = yield* sourceBasenames(orgId, reference);
+                  // SDR may report a decomposed component's directory alongside
+                  // its files. Copying the directory after its contents creates
+                  // the same destination twice, so only stage regular files.
+                  const fileUris = yield* Effect.forEach(
                     Arr.dedupe([...result.components.getComponentFilenamesByNameAndType(member), ...responsePaths]),
                     path => fsService.toUri(path),
                     { concurrency: 'unbounded' }
+                  ).pipe(
+                    Effect.zipWith(
+                      Effect.forEach(sourceComponentFilePaths(sourceComponent), path => fsService.toUri(path), {
+                        concurrency: 'unbounded'
+                      }),
+                      (reportedUris, sourceComponentUris) =>
+                        uniqueHashableUris([
+                          ...reportedUris,
+                          ...stagedFiles.filter(uri => basenames.has(Utils.basename(uri))),
+                          ...sourceComponentUris
+                        ])
+                    ),
+                    Effect.flatMap(Effect.filter(uri => fsService.isFile(uri.uri), { concurrency: 'unbounded' }))
                   );
-                  const basenames = yield* sourceBasenames(orgId, reference);
-                  const discoveredUris = stagedFiles.filter(uri => basenames.has(Utils.basename(uri)));
-                  const sourceComponentUris = yield* Effect.forEach(
-                    sourceComponentFilePaths(sourceComponent),
-                    path => fsService.toUri(path),
-                    { concurrency: 'unbounded' }
-                  );
-                  const fileUris = uniqueHashableUris([...reportedUris, ...discoveredUris, ...sourceComponentUris]);
                   const sourceContentUri = sourceComponent?.content
                     ? yield* fsService.toUri(sourceComponent.content)
                     : undefined;
@@ -195,9 +205,10 @@ const makeOrgCatalogRemoteRetrieve = Effect.gen(function* () {
                       },
                       { concurrency: 10 }
                     );
-                    const copiedPrimaryUri = yield* Option.match(
-                      HashMap.get(HashMap.fromIterable(copiedUris), primaryUri),
-                      {
+                    const copiedPrimaryUri = yield* pipe(
+                      HashMap.fromIterable(copiedUris),
+                      HashMap.get(primaryUri),
+                      Option.match({
                         onNone: () =>
                           new OrgMetadataCatalogError({
                             cause: new Error(`Failed to stage ${reference.xmlName} '${reference.fullName}'`),
@@ -205,7 +216,7 @@ const makeOrgCatalogRemoteRetrieve = Effect.gen(function* () {
                             reference
                           }),
                         onSome: Effect.succeed
-                      }
+                      })
                     );
                     const artifact = yield* shadowStore.publish({
                       orgId,

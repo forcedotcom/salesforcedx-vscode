@@ -60,6 +60,7 @@ const fixture = (
   const commands: ChildProcess.Command[] = [];
   const stdout = options.stdout ?? bytes();
   const stderr = options.stderr ?? bytes();
+  const exitCode = options.exit ?? Effect.succeed(ChildProcessSpawner.ExitCode(0));
   const spawn: ChildProcessSpawner.ChildProcessSpawner['Service']['spawn'] = command => {
     commands.push(command);
     return options.spawnError
@@ -69,7 +70,8 @@ const fixture = (
             acquired.resolve();
             return ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
-              exitCode: options.exit ?? Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitCode,
+              exitStatus: exitCode.pipe(Effect.map(code => ({ _tag: 'Exited' as const, code }))),
               isRunning: Effect.succeed(true),
               kill: () => Effect.void,
               stdin: Sink.drain,

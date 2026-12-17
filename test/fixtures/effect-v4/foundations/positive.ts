@@ -31,7 +31,8 @@ export const dispose = () => runtime.dispose();
 
 export const callerDecodingTypes = (fs: FsService['Service'], query: QueryService['Service']) => {
   const json: Effect.Effect<Effect.Success<ReturnType<typeof decodeJSON>>, FsServiceError, DecoderSettings> = fs.readJSON('/caller.json', decodeJSON);
-  const acquisition = query.query({ soql: 'SELECT Id FROM User' }, RecordSchema);
+  const recordDecoder: Schema.ConstraintDecoder<Schema.Schema.Type<typeof RecordSchema>, never> = RecordSchema;
+  const acquisition = query.query({ soql: 'SELECT Id FROM User' }, recordDecoder);
   const records = acquisition.pipe(Effect.map(result => {
     const stream: Stream.Stream<Schema.Schema.Type<typeof RecordSchema>, QueryPageError> = result.records;
     return stream;

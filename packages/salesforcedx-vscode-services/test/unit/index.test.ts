@@ -76,6 +76,17 @@ import {
   TargetOrgRef
 } from '@salesforce/vscode-services/v2';
 
+const { mockSeedTelemetryIdentities } = vi.hoisted(() => ({
+  mockSeedTelemetryIdentities: vi.fn()
+}));
+
+vi.mock('../../src/observability/seedTelemetryIdentities', () => ({
+  seedTelemetryIdentities: () => {
+    mockSeedTelemetryIdentities();
+    return Effect.void;
+  }
+}));
+
 // Mock indexedDB API for Node.js environment
 const mockIndexedDB: Partial<IDBFactory> = {
   open: vi.fn().mockReturnValue({
@@ -127,7 +138,7 @@ g.IDBOpenDBRequest = vi.fn() as unknown as typeof IDBOpenDBRequest;
 vi.mock('../../src/observability/spansNode', () => {
   const E = require('effect');
   return {
-    NodeSdkLayerFor: () => E.Layer.empty
+    makeSdkLayer: () => E.Layer.empty
   };
 });
 
@@ -254,6 +265,7 @@ const mockExtensionUri = URI.file('/mock/extension');
 
 describe('Extension', () => {
   beforeEach(() => {
+    mockSeedTelemetryIdentities.mockClear();
     // Mock workspace.workspaceFolders to have at least one folder
     Object.assign(vscode.extensions, {
       getExtension: vi.fn().mockReturnValue({ extensionUri: mockExtensionUri }),
@@ -334,6 +346,7 @@ describe('Extension', () => {
     } as unknown as ExtensionContext;
 
     const api = await activate(context);
+    expect(mockSeedTelemetryIdentities).toHaveBeenCalledOnce();
     expect(api).toBeDefined();
     expect(api.services).toBeDefined();
     expect(api.services.ConnectionService).toBeDefined();

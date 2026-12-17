@@ -11,10 +11,15 @@ import { isNotNull, isNotUndefined } from 'effect/Predicate';
 export const calculatePercentage = (dividend: number, divisor: number): string =>
   dividend > 0 ? `${((dividend / divisor) * 100).toFixed()}%` : '0%';
 
-const isFlowTest = (test: string | null): boolean => test?.startsWith('FlowTesting.') ?? false;
+// Live sync responses return the bare namespace lowercased ('flowtesting'); docs show 'FlowTesting[.ns]'.
+const isFlowTest = (test: string | null): boolean => test?.toLowerCase().startsWith('flowtesting') ?? false;
 
 export const computeTestCategory = (testNamespace: string | null): TestCategory =>
   isFlowTest(testNamespace) ? 'Flow' : 'Apex';
+
+// The empty aggregate ID set means org-wide aggregate records, not zero Apex coverage.
+export const isFlowOnlyRun = (tests: TestResultRaw['tests']): boolean =>
+  tests.length > 0 && tests.every(test => test.category === 'Flow');
 
 /** Separates setup methods from tests and includes setup time in the total. */
 export const transformTestResult = (rawResult: TestResultRaw): TestResult => {

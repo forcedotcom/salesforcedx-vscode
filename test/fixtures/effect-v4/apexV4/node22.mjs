@@ -6,9 +6,11 @@
  */
 import assert from 'node:assert/strict';
 import { executeAnonymous } from '@salesforce/apex-node/effect';
+import { createTestServiceWithFileOutput } from '@salesforce/apex-node/effect/testServiceWithFileOutput';
 import * as Effect from 'effect/Effect';
 
 assert.equal(process.version, 'v22.19.0');
+assert.equal(typeof createTestServiceWithFileOutput, 'function');
 const connection = {
   accessToken: '00D000000000001!token',
   instanceUrl: 'https://example.my.salesforce.com',

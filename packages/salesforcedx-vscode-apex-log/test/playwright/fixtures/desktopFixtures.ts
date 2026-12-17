@@ -37,6 +37,12 @@ export const noOrgDesktopTest = mergeTests(
       'git.terminalAuthentication': false,
       'git.autofetch': false
     }
+  }).extend({
+    workspaceDir: async ({ workspaceDir }, use) => {
+      // A local null target masks the Salesforce CLI global default for this test workspace.
+      await fs.writeFile(path.join(workspaceDir, '.sf', 'config.json'), JSON.stringify({ 'target-org': null }));
+      await use(workspaceDir);
+    }
   }),
   flowTest
 );

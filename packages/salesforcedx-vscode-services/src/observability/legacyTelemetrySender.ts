@@ -80,7 +80,7 @@ export const buildLegacySpanAttributes = (
     ...measurements,
     [LEGACY_TELEMETRY_SOURCE_ATTR]: LEGACY_TELEMETRY_SOURCE_VALUE
   };
-  // PFT: O11ySpanExporter emits vscodeExtension.executed when command is string
+  // PFT: O11ySpanExporter emits vscodeExtension.executed (or pftEventName override) when command is string
   if (
     payload.kind !== 'exception' &&
     payload.name === 'commandExecution' &&

@@ -38,6 +38,12 @@ export default defineConfig({
         find: /^salesforcedx-vscode-services\/out\/src\/(.+?)(?:\.js)?$/,
         replacement: repositoryFile('packages/salesforcedx-vscode-services/src/$1.ts')
       },
+      {
+        find: /^#services-observability-sdk$/,
+        replacement: repositoryFile(
+          'packages/salesforcedx-vscode-services/test/unit/support/servicesObservabilitySdk.ts'
+        )
+      },
       { find: /^o11y_schema\/sf_pdp$/, replacement: repositoryFile('config/__mocks__/o11y_schema_sf_pdp.js') }
     ]
   },

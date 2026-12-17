@@ -5,14 +5,15 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { defineConfig } from '@playwright/test';
 import { createContainerConfig } from '@salesforce/playwright-vscode-ext';
 
-export default createContainerConfig({
+const config = createContainerConfig({
   testDir: './specs',
   // orgPicker and orgPickers stay separate twins: each exercises a genuinely different
   // scenario in container mode (multi-org-surfacing feasibility spike; reduced picker
   // coverage that omits the desktop twin's destructive real-logout steps), not just a
-  // setup/screenshot difference. The rest are unified with desktop — they branch on
+  // setup difference. The rest are unified with desktop — they branch on
   // `isContainer` from ../fixtures instead of duplicating a *.container.spec.ts file.
   testMatch: [
     'container/orgPicker.container.spec.ts',
@@ -25,3 +26,5 @@ export default createContainerConfig({
     'orgOpen.desktop.spec.ts'
   ]
 });
+
+export default defineConfig({ ...config, use: { ...config.use, video: 'off' } });

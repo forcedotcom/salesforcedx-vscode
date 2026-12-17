@@ -35,7 +35,8 @@ import { orgDeleteUsernameTest as test } from '../fixtures/orgDeleteUsernameFixt
 const DELETE_CONFIRM_LABEL = 'Delete';
 
 test('org delete username: deletes a dedicated scratch org and refreshes the picker list', async ({
-  page
+  page,
+  recordFlow
 }, testInfo) => {
   // Scratch org creation + delete are multi-minute CLI operations. Worst case: create -w 10 (~600s) +
   // waitForOrgGone (120s) + workbench startup + two picker opens + modal. 15 min leaves headroom on slow CI.
@@ -59,33 +60,35 @@ test('org delete username: deletes a dedicated scratch org and refreshes the pic
       await verifyCommandExists(page, packageNls.org_login_web_authorize_org_text, 60_000);
     });
 
-    await test.step('delete the dedicated org via the picker + confirm', async () => {
-      await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
-      // The picker (selectDeletableOrg) lists all deletable orgs from getFreshAuthorizations(); the
-      // freshly created scratch org appears without a reload.
-      await expectOrgPickerListsOrg(page, alias);
-      await toggleMultiPickRow(page, alias);
-      await page.keyboard.press('Enter');
-      // ACCEPT the confirm modal (this spec asserts a real delete, unlike orgPickers which cancels).
-      await clickModalDialogButton(page, DELETE_CONFIRM_LABEL);
-    });
+    await recordFlow('delete-org', async () => {
+      await test.step('delete the dedicated org via the picker + confirm', async () => {
+        await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
+        // The picker (selectDeletableOrg) lists all deletable orgs from getFreshAuthorizations(); the
+        // freshly created scratch org appears without a reload.
+        await expectOrgPickerListsOrg(page, alias);
+        await toggleMultiPickRow(page, alias);
+        await page.keyboard.press('Enter');
+        // ACCEPT the confirm modal (this spec asserts a real delete, unlike orgPickers which cancels).
+        await clickModalDialogButton(page, DELETE_CONFIRM_LABEL);
+      });
 
-    await test.step('delete completes: org auth is gone (CLI check)', async () => {
-      // CLI delete completes in seconds on success; 2 min is ample and keeps the worst-case step budget
-      // (org create -w 10 = 600s + this) under test.setTimeout.
-      await waitForOrgGone(alias, 120_000);
-    });
+      await test.step('delete completes: org auth is gone (CLI check)', async () => {
+        // CLI delete completes in seconds on success; 2 min is ample and keeps the worst-case step budget
+        // (org create -w 10 = 600s + this) under test.setTimeout.
+        await waitForOrgGone(alias, 120_000);
+      });
 
-    await test.step('picker list refreshed: reopening the delete picker no longer lists the org', async () => {
-      await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
-      await page.locator(QUICK_INPUT_WIDGET).waitFor({ state: 'visible', timeout: 30_000 });
-      // updateConfigAndStateAggregators flushed the cache + refreshed the list without a window reload,
-      // so the deleted org must NOT appear.
-      await expect(
-        activeQuickInputWidget(page).locator(QUICK_INPUT_LIST_ROW).filter({ hasText: alias }),
-        `deleted org "${alias}" must not appear in the refreshed picker`
-      ).toHaveCount(0, { timeout: 15_000 });
-      await page.keyboard.press('Escape');
+      await test.step('picker list refreshed: reopening the delete picker no longer lists the org', async () => {
+        await executeCommandWithCommandPalette(page, packageNls.org_delete_username_text);
+        await page.locator(QUICK_INPUT_WIDGET).waitFor({ state: 'visible', timeout: 30_000 });
+        // updateConfigAndStateAggregators flushed the cache + refreshed the list without a window reload,
+        // so the deleted org must NOT appear.
+        await expect(
+          activeQuickInputWidget(page).locator(QUICK_INPUT_LIST_ROW).filter({ hasText: alias }),
+          `deleted org "${alias}" must not appear in the refreshed picker`
+        ).toHaveCount(0, { timeout: 15_000 });
+        await page.keyboard.press('Escape');
+      });
     });
   } finally {
     // Best-effort cleanup in case the UI delete did not complete, so a failed run doesn't leak an org.

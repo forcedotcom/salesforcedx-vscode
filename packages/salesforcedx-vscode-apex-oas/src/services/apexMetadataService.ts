@@ -5,118 +5,102 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { CallableSchema, getExtensionExports } from '@salesforce/effect-ext-utils';
+import { getApexLanguageServerExports } from '@salesforce/effect-ext-utils';
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { isNotUndefined, isTagged } from 'effect/Predicate';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
-import type { ApexOASEligiblePayload, ApexVSCodeApi } from 'salesforcedx-vscode-apex';
-import type { URI } from 'vscode-uri';
-import { ApexExtensionUnavailable, ApexLspNotReady, ApexLspRequestFailed } from '../errors';
-import { nls } from '../messages/nls';
+import * as vscode from 'vscode';
+import type { DocumentSymbol, SymbolInformation } from 'vscode-languageserver-protocol';
+import { URI } from 'vscode-uri';
+import { ApexExtensionUnavailable, ApexLspRequestFailed } from '../errors';
+import { analyzeApexSource, type OasSourceToken } from '../oas/apexSourceMetadata';
+import { resolveSourceText } from '../oas/sourceTextResolver';
 
-const APEX_EXTENSION_ID = 'salesforce.salesforcedx-vscode-apex';
+type ApexLanguageServerClient = {
+  readonly semanticTokens: (params: {
+    readonly textDocument: { readonly uri: string };
+  }) => Promise<readonly OasSourceToken[] | undefined>;
+  readonly documentSymbol: (params: {
+    readonly textDocument: { readonly uri: string };
+  }) => Promise<readonly DocumentSymbol[] | readonly SymbolInformation[] | undefined>;
+};
 
-// The Apex LS reports Indexing until it finishes; poll every 500ms for up to 2 minutes.
-const LSP_READY_SCHEDULE = Schedule.fixed(Duration.millis(500));
+const ApexLanguageServerApiSchema = Schema.Struct({
+  client: Schema.declare<ApexLanguageServerClient>(
+    (value): value is ApexLanguageServerClient =>
+      typeof value === 'object' &&
+      value !== null &&
+      'semanticTokens' in value &&
+      typeof value.semanticTokens === 'function' &&
+      'documentSymbol' in value &&
+      typeof value.documentSymbol === 'function',
+    { identifier: 'ApexLanguageServerOasClient' }
+  )
+});
 
-const languageClientManagerSchema = Schema.Struct({
-  getClientInstance: CallableSchema<ApexVSCodeApi['languageClientManager']['getClientInstance']>(),
-  getStatus: CallableSchema<ApexVSCodeApi['languageClientManager']['getStatus']>()
-}).pipe(Schema.is, Schema.declare<Pick<ApexVSCodeApi['languageClientManager'], 'getClientInstance' | 'getStatus'>>);
-
-const getApexExtension = Effect.fn('ApexOas.Lsp.getApexExtension')(() =>
-  getExtensionExports({
-    extId: APEX_EXTENSION_ID,
-    schema: Schema.Struct({
-      gatherOpenAPIContext: CallableSchema<ApexVSCodeApi['gatherOpenAPIContext']>(),
-      isOpenAPIEligible: CallableSchema<ApexVSCodeApi['isOpenAPIEligible']>(),
-      languageClientManager: languageClientManagerSchema
-    })
-  }).pipe(
+const getApexClient = Effect.fn('ApexOas.Lsp.getApexClient')(function* () {
+  const api = yield* getApexLanguageServerExports(ApexLanguageServerApiSchema).pipe(
     Effect.catchTags({
       ExtensionNotFoundError: () =>
-        Effect.fail(new ApexExtensionUnavailable({ message: 'Apex extension is not installed' })),
-      ExtensionActivationError: ({ cause }) =>
+        Effect.fail(new ApexExtensionUnavailable({ message: 'Apex Language Server extension is not installed' })),
+      ExtensionActivationError: error =>
         Effect.fail(
           new ApexExtensionUnavailable({
-            message: `Failed to activate Apex extension: ${String(cause)}`
+            message: `Failed to activate Apex Language Server extension: ${error.message}`
           })
         )
     })
-  )
-);
+  );
+  return api.client;
+});
 
-// One readiness probe: ready → succeed; init failed → fail fast (non-retryable); still indexing → retryable.
-export const probeReady = Effect.fn('ApexOas.Lsp.probeReady')(function* (
-  manager: Pick<ApexVSCodeApi['languageClientManager'], 'getClientInstance' | 'getStatus'>
+const isDocumentSymbol = (symbol: DocumentSymbol | SymbolInformation): symbol is DocumentSymbol =>
+  'selectionRange' in symbol;
+
+const analyze = Effect.fn('ApexOas.Lsp.analyze')(function* (resourceUri: URI) {
+  const client = yield* getApexClient();
+  yield* Effect.tryPromise({
+    try: () => vscode.workspace.openTextDocument(URI.parse(resourceUri.toString())),
+    catch: cause => new ApexLspRequestFailed({ message: `Failed to open Apex document: ${String(cause)}`, cause })
+  });
+  const text = yield* resolveSourceText(resourceUri, vscode.workspace.textDocuments, path =>
+    Effect.tryPromise({
+      try: () => vscode.workspace.fs.readFile(URI.parse(path)).then(bytes => new TextDecoder().decode(bytes)),
+      catch: cause => new ApexLspRequestFailed({ message: `Failed to read Apex document: ${String(cause)}`, cause })
+    })
+  );
+  const params = { textDocument: { uri: resourceUri.toString() } };
+  const [tokens, symbols] = yield* Effect.all([
+    Effect.tryPromise({
+      try: () => client.semanticTokens(params),
+      catch: cause => new ApexLspRequestFailed({ message: `semantic tokens request failed: ${String(cause)}`, cause })
+    }),
+    Effect.tryPromise({
+      try: () => client.documentSymbol(params),
+      catch: cause => new ApexLspRequestFailed({ message: `document symbol request failed: ${String(cause)}`, cause })
+    })
+  ]).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced(Duration.millis(100)),
+      times: 30,
+      while: error => error.message.includes('No document state is available')
+    })
+  );
+  if (!tokens)
+    return yield* new ApexLspRequestFailed({ message: 'Apex Language Server did not provide semantic tokens' });
+  if (!symbols?.every(isDocumentSymbol))
+    return yield* new ApexLspRequestFailed({
+      message: 'Apex Language Server did not provide hierarchical document symbols'
+    });
+  const source = analyzeApexSource(resourceUri, text, tokens, symbols);
+  return source ?? (yield* new ApexLspRequestFailed({ message: 'No Apex class declaration found in document' }));
+});
+
+export class ApexMetadataService extends Context.Service<ApexMetadataService, { readonly analyze: typeof analyze }>()(
+  'ApexOas/ApexMetadataService'
 ) {
-  const apexClient = manager.getClientInstance();
-  const languageClientStatus = manager.getStatus();
-  yield* Effect.succeed(languageClientStatus).pipe(
-    Effect.filterOrFail(
-      status => !status.failedToInitialize(),
-      status =>
-        new ApexLspRequestFailed({
-          message: `Apex Language Server failed to initialize: ${status.getStatusMessage()}`
-        })
-    )
-  );
-  return yield* Effect.succeed(apexClient).pipe(
-    Effect.filterOrFail(
-      (client): client is NonNullable<typeof apexClient> => isNotUndefined(client) && languageClientStatus.isReady(),
-      () => new ApexLspNotReady({ message: nls.localize('apex_lsp_not_ready') })
-    )
-  );
-});
-
-const getApexApi = Effect.fn('ApexOas.Lsp.getApexApi')(function* () {
-  const apexApi = yield* getApexExtension();
-  // The OAS commands can fire before indexing completes (activation is deferred), so wait for Ready.
-  yield* probeReady(apexApi.languageClientManager).pipe(
-    Effect.retry({ schedule: LSP_READY_SCHEDULE, times: 240, while: isTagged('ApexLspNotReady') })
-  );
-  return apexApi;
-});
-
-const makeApexMetadataService = Effect.gen(function* () {
-  const isOpenAPIEligible = Effect.fn('ApexOas.Lsp.isOpenAPIEligible')(function* (requests: ApexOASEligiblePayload) {
-    const apexApi = yield* getApexApi();
-    return yield* Effect.tryPromise({
-      try: () => apexApi.isOpenAPIEligible(requests),
-      catch: cause =>
-        new ApexLspRequestFailed({ message: `apexoas/isEligible request failed: ${String(cause)}`, cause })
-    }).pipe(
-      Effect.filterOrFail(
-        isNotUndefined,
-        () => new ApexLspRequestFailed({ message: 'apexoas/isEligible returned no response' })
-      )
-    );
-  });
-
-  const gatherOpenAPIContext = Effect.fn('ApexOas.Lsp.gatherOpenAPIContext')(function* (sourceUri: URI) {
-    const apexApi = yield* getApexApi();
-    return yield* Effect.tryPromise({
-      try: () => apexApi.gatherOpenAPIContext(sourceUri),
-      catch: cause =>
-        new ApexLspRequestFailed({ message: `apexoas/gatherContext request failed: ${String(cause)}`, cause })
-    }).pipe(
-      Effect.filterOrFail(
-        isNotUndefined,
-        () => new ApexLspRequestFailed({ message: 'apexoas/gatherContext returned no response' })
-      )
-    );
-  });
-
-  return { isOpenAPIEligible, gatherOpenAPIContext };
-});
-
-export class ApexMetadataService extends Context.Service<
-  ApexMetadataService,
-  Effect.Success<typeof makeApexMetadataService>
->()('ApexMetadataService') {
-  public static readonly layer = Layer.effect(ApexMetadataService, makeApexMetadataService);
+  public static readonly layer = Layer.succeed(ApexMetadataService, { analyze });
 }

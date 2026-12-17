@@ -26,7 +26,7 @@ import assert from 'node:assert/strict';
 import type * as FsPromises from 'node:fs/promises';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { catalogReaderLayers } from '../../../src/catalogLayers.js';
@@ -34,6 +34,8 @@ import { ConnectionHost } from '../../../src/core/connectionHost.js';
 import { OrgCatalogState } from '../../../src/orgCatalog/orgCatalogState.js';
 import { OrgCatalogRemoteRetrieve } from '../../../src/orgCatalog/orgCatalogRemoteRetrieve.js';
 import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
+import { nativeHomedir, snapshotSfHome } from '../support/fixtureHome.mjs';
+import { isolateSdkHome } from '../support/isolateSdkHome.js';
 import { installVscodeFs } from '../support/vscodeFs.js';
 
 const originalFs = coreFs.fs;
@@ -77,10 +79,8 @@ const start = async () => {
   const directory = await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-retrieve-`);
   directories.push(directory);
   const root = URI.file(directory);
-  vi.stubEnv('HOME', directory);
-  vi.spyOn(Global, 'SF_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sf').fsPath);
-  vi.spyOn(Global, 'SFDX_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
-  vi.spyOn(Global, 'DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
+  const assertHome = isolateSdkHome(join(root.fsPath, 'home'));
+  assertHome();
   const classes = Utils.joinPath(root, 'force-app', 'main', 'default', 'classes');
   await coreFs.fs.promises.mkdir(classes.fsPath, { recursive: true });
   await coreFs.fs.promises.writeFile(
@@ -115,6 +115,7 @@ const start = async () => {
     '{"target-org":"retrieve@example.com","org-api-version":"67.0"}'
   );
   await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(Global.SFDX_DIR), 'alias.json').fsPath, '{"orgs":{}}');
+  assertHome();
   const auth = await AuthInfo.create({
     accessTokenOptions: {
       instanceUrl: 'https://fixture.example',
@@ -128,6 +129,7 @@ const start = async () => {
     }
   });
   auth.update({ refreshToken: 'fixture-refresh-secret', tracksSource: false });
+  assertHome();
   await auth.save();
   const runtime = ManagedRuntime.make(graph);
   const connection = await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
@@ -169,7 +171,8 @@ const start = async () => {
   vi.spyOn(connection.metadata, 'checkRetrieveStatus').mockResolvedValue(response);
   return { runtime, connection, service, components, output, source, response, root };
 };
-beforeEach(async () => {
+beforeEach(async ({ onTestFinished }) => {
+  onTestFinished(await snapshotSfHome(nativeHomedir(), ['retrieve@example.com']));
   vi.stubEnv('FORCE_MEMFS', 'false');
   vi.stubEnv('ESBUILD_PLATFORM', 'node');
   vi.stubEnv('SF_USE_GENERIC_UNIX_KEYCHAIN', 'true');
@@ -306,6 +309,54 @@ it('materializes native binary metadata into an org/revision shadow without text
         name.endsWith('.__staging__')
       )
     ).toBe(false);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('excludes an SDR-reported parent directory from a staged artifact', async () => {
+  const { runtime, connection } = await start();
+  let injectedDirectory: string | undefined;
+  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the ComponentSet receiver.
+  const original = ComponentSet.prototype.getComponentFilenamesByNameAndType;
+  vi.spyOn(ComponentSet.prototype, 'getComponentFilenamesByNameAndType').mockImplementation(function (
+    this: ComponentSet,
+    member
+  ) {
+    const paths = original.call(this, member);
+    expect(paths).not.toHaveLength(0);
+    injectedDirectory = dirname(paths[0]!);
+    return [...paths, injectedDirectory];
+  });
+  try {
+    vi.mocked(connection.metadata.checkRetrieveStatus).mockResolvedValue({
+      id: '09S000000000001',
+      done: true,
+      success: true,
+      status: 'Succeeded',
+      zipFile: binaryMetadataZip,
+      fileProperties: [
+        {
+          fullName: 'Blob',
+          type: 'StaticResource',
+          fileName: 'unpackaged/staticresources/Blob.resource',
+          lastModifiedDate: '2026-10-30T00:00:00.000Z'
+        }
+      ]
+    } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>);
+    const remote = await runtime.runPromise(OrgCatalogRemoteRetrieve);
+
+    const artifacts = await runtime.runPromise(
+      remote.materializeRetrievedComponents(orgId, [{ reference: { xmlName: 'StaticResource', fullName: 'Blob' } }])
+    );
+    expect(artifacts).toHaveLength(1);
+    expect(injectedDirectory).toBeDefined();
+    expect(artifacts[0]!.artifact.fileUris).toHaveLength(2);
+    expect(artifacts[0]!.artifact.fileUris.map(uri => uri.path)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Blob\.bin$/), expect.stringMatching(/Blob\.resource-meta\.xml$/)])
+    );
+    const staged = await Promise.all(artifacts[0]!.artifact.fileUris.map(uri => coreFs.fs.promises.stat(uri.fsPath)));
+    expect(staged.every(stat => stat.isFile())).toBe(true);
   } finally {
     await runtime.dispose();
   }

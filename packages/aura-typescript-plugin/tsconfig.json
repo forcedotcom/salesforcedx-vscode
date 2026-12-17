@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.common.json",
+  "compilerOptions": { "outDir": "out", "rootDir": "src", "lib": ["ES2024", "ESNext.Disposable"] },
+  "include": ["src/**/*.ts"]
+}

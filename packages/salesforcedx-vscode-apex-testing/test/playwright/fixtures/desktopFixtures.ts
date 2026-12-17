@@ -32,6 +32,7 @@ const sharedUserSettings = {
 // on rerun when remote tracking state diverges from local.
 export const desktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: NON_TRACKING_ORG_ALIAS,
   additionalExtensionDirs: sharedExtensionDirs,
   disableOtherExtensions: false,
@@ -42,6 +43,7 @@ export const desktopTest = createDesktopTest({
 // this org before any retry, so tracking-state conflicts are not a concern there.
 export const trackingDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
   additionalExtensionDirs: sharedExtensionDirs,
   disableOtherExtensions: false,
@@ -53,6 +55,7 @@ export const trackingDesktopTest = createDesktopTest({
 // keeps it from destroying the shared NON_TRACKING_ORG_ALIAS other specs reuse.
 export const logoutDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   orgAlias: LOGOUT_TEST_ORG_ALIAS,
   additionalExtensionDirs: [
     'salesforcedx-vscode-org',
@@ -70,20 +73,25 @@ export const logoutDesktopTest = createDesktopTest({
 
 export const noOrgDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
-  additionalExtensionDirs: [
-    'salesforcedx-vscode-metadata',
-    'salesforcedx-vscode-apex-log',
-    'salesforcedx-vscode-apex'
-  ],
+  recordVideo: false,
+  additionalExtensionDirs: sharedExtensionDirs,
   disableOtherExtensions: false,
   userSettings: {
     'git.terminalAuthentication': false,
     'git.autofetch': false
-  }
+  },
+  // An empty project config otherwise inherits the host's global CLI default in Electron.
+  electronEnv: workspaceDir => ({
+    HOME: workspaceDir,
+    USERPROFILE: workspaceDir,
+    SF_TARGET_ORG: undefined,
+    SFDX_DEFAULTUSERNAME: undefined
+  })
 });
 
 export const emptyWorkspaceDesktopTest = createDesktopTest({
   fixturesDir: __dirname,
+  recordVideo: false,
   emptyWorkspace: true,
   additionalExtensionDirs: [
     'salesforcedx-vscode-metadata',

@@ -8,6 +8,7 @@
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import * as TestClock from 'effect/testing/TestClock';
+import { parseStringPromise } from 'xml2js';
 import { formatHuman } from '../../src/reporters/humanFormatting';
 import { formatJUnit } from '../../src/reporters/junitFormatting';
 import { formatTap } from '../../src/reporters/tapFormatting';
@@ -102,6 +103,70 @@ describe('Effect reporters', () => {
     await expect(Effect.runPromise(formatJUnitReport(data.successResult))).resolves.toBe(
       formatJUnit(data.successResult)
     );
+  });
+
+  it('produces parseable JUnit XML with special characters in properties and failures', async () => {
+    const username = 'apex&ci@example.com';
+    const message = 'CustomException: "Double quotes" in Class.Example.<init>';
+    const stackTrace = 'Class.Example.<init>: line 158, column 1';
+    const result = {
+      ...testResults,
+      summary: { ...testResults.summary, username },
+      tests: [{ ...testResults.tests[0], outcome: 'Fail' as const, message, stackTrace }]
+    };
+    const expected = {
+      testsuites: {
+        testsuite: [
+          {
+            properties: [{ property: expect.arrayContaining([{ $: { name: 'username', value: username } }]) }],
+            testcase: [{ failure: [{ $: { message }, _: stackTrace }] }]
+          }
+        ]
+      }
+    };
+
+    await expect(parseStringPromise(formatJUnit(result))).resolves.toMatchObject(expected);
+    await expect(parseStringPromise(await Effect.runPromise(formatJUnitReport(result)))).resolves.toMatchObject(
+      expected
+    );
+  });
+
+  it.each(['legacy', 'Effect'])('%s emits suite coverage only when requested and available', async reporter => {
+    const { codecoverage: _coverage, ...withoutCoverage } = testResults;
+    const name = 'pkg.Example&"';
+    const result = {
+      ...withoutCoverage,
+      codecoverage: [
+        {
+          apexId: '01p000000000001AAA',
+          name,
+          type: 'ApexClass' as const,
+          percentage: '75%',
+          numLinesCovered: 3,
+          numLinesUncovered: 1,
+          coveredLines: [1, 2, 3],
+          uncoveredLines: [4]
+        }
+      ]
+    };
+    const format = (input: typeof testResults, detailedCoverage: boolean) =>
+      reporter === 'legacy'
+        ? Promise.resolve(formatJUnit(input, detailedCoverage))
+        : Effect.runPromise(formatJUnitReport(input, { detailedCoverage }));
+    await expect(parseStringPromise(await format(result, true))).resolves.toMatchObject({
+      testsuites: {
+        testsuite: [
+          {
+            properties: [
+              { property: expect.arrayContaining([{ $: { name: `coverage.${name}`, value: '75% (3/4 lines)' } }]) }
+            ]
+          }
+        ]
+      }
+    });
+    const summaryOnly = await format(withoutCoverage, false);
+    expect(await format(result, false)).toBe(summaryOnly);
+    expect(await format(withoutCoverage, true)).toBe(summaryOnly);
   });
 
   it.each(['markdown', 'text'] as const)('preserves %s output, thresholds, coverage, and sorting', async format => {

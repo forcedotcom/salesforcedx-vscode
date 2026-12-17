@@ -110,12 +110,12 @@ vi.mock('../../../src/services/extensionProvider', async () => {
 
 import type { Mock as VitestMock } from 'vitest';
 import type * as EffectExtUtils from '@salesforce/effect-ext-utils';
-import type * as EffectModule from 'effect/Effect';
 import type * as LayerModule from 'effect/Layer';
 import type * as ManagedRuntimeModule from 'effect/ManagedRuntime';
-import { MarkdownTextFormatTransformer } from '@salesforce/apex-node';
+import { formatMarkdownTextReport } from '@salesforce/apex-node/effect';
 import type { TestResult } from '@salesforce/vscode-services/v2';
 import { Global } from '@salesforce/core';
+import * as EffectModule from 'effect/Effect';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
@@ -168,56 +168,35 @@ describe('testReportGenerator', () => {
     vi.restoreAllMocks();
   });
 
-  // Helper function to collect stream output into a string
-  const streamToString = async (stream: NodeJS.ReadableStream): Promise<string> => {
-    const chunks: Buffer[] = [];
-    return new Promise((resolve, reject) => {
-      stream.on('data', (chunk: Buffer) => chunks.push(chunk));
-      stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
-      stream.on('error', reject);
-    });
-  };
-
-  // Helper function to generate markdown report using the library's transformer
+  // Mirror the SettingsService defaults the extension reads.
   const generateMarkdownReport = async (
     result: TestResult,
     timestamp: Date,
     codeCoverage: boolean = false,
     sortOrder: 'runtime' | 'coverage' | 'severity' = 'runtime'
-  ): Promise<string> => {
-    // Mirror the SettingsService defaults the source reads (testPerformanceThresholdMs=5000, %=75).
-    const performanceThresholdMs = 5000;
-    const coverageThresholdPercent = 75;
-    const transformer = new MarkdownTextFormatTransformer(result, {
+  ): Promise<string> =>
+    formatMarkdownTextReport(result, {
       format: 'markdown',
       sortOrder,
-      performanceThresholdMs,
-      coverageThresholdPercent,
+      performanceThresholdMs: 5000,
+      coverageThresholdPercent: 75,
       codeCoverage,
       timestamp
-    });
-    return streamToString(transformer);
-  };
+    }).pipe(EffectModule.runPromise);
 
-  // Helper function to generate text report using the library's transformer
   const generateTextReport = async (
     result: TestResult,
     timestamp: Date,
     codeCoverage: boolean = false
-  ): Promise<string> => {
-    // Mirror the SettingsService defaults the source reads (testPerformanceThresholdMs=5000, %=75).
-    const performanceThresholdMs = 5000;
-    const coverageThresholdPercent = 75;
-    const transformer = new MarkdownTextFormatTransformer(result, {
+  ): Promise<string> =>
+    formatMarkdownTextReport(result, {
       format: 'text',
       sortOrder: 'runtime',
-      performanceThresholdMs,
-      coverageThresholdPercent,
+      performanceThresholdMs: 5000,
+      coverageThresholdPercent: 75,
       codeCoverage,
       timestamp
-    });
-    return streamToString(transformer);
-  };
+    }).pipe(EffectModule.runPromise);
 
   const createMockTestResult = (): TestResult =>
     ({

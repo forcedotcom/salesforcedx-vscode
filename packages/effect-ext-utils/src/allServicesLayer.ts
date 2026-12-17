@@ -14,7 +14,7 @@ import { ExtensionPackageJsonSchema, type ExtensionPackageJson } from './extensi
 import { ExtensionProviderService, getServicesApi } from './extensionProvider';
 
 type Services = SalesforceVSCodeServicesApiV2['v2']['services'];
-type AllServicesLayer = Layer.Layer<
+export type AllServicesLayer = Layer.Layer<
   | Layer.Success<Services['prebuiltServicesLayer']>
   | Layer.Success<ReturnType<Services['ExtensionContextServiceLayer']>>
   | Layer.Success<ReturnType<Services['SdkLayerFor']>>
