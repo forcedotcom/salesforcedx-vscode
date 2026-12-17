@@ -11,10 +11,8 @@ import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { saveScreenshot } from '../shared/screenshotUtils';
 import { isDesktop } from '../utils/helpers';
-import { EDITOR, CONTEXT_MENU, EDITOR_WITH_URI, TAB, QUICK_INPUT_LIST_ROW } from '../utils/locators';
-import { activeQuickInputTextField, activeQuickInputWidget } from '../utils/quickInput';
-import { openCommandPalette } from './commands';
-import { clearOutput } from './nativeCommands';
+import { EDITOR, CONTEXT_MENU, EDITOR_WITH_URI, TAB } from '../utils/locators';
+import { clearOutput, focusOutput } from './nativeCommands';
 
 const OUTPUT_PANEL_ID = '[id="workbench.panel.output"]';
 const outputPanel = (page: Page) => page.locator(OUTPUT_PANEL_ID);
@@ -226,14 +224,8 @@ export const ensureOutputPanelOpen = async (page: Page): Promise<void> => {
     return;
   }
 
-  // Use F1 command palette - most reliable across all platforms per coding rules
-  await openCommandPalette(page);
-  const widget = activeQuickInputWidget(page);
-  const input = activeQuickInputTextField(page);
-  await input.click({ timeout: 5000 });
-  await input.fill('>Output: Focus on Output View');
-  await expect(widget.locator(QUICK_INPUT_LIST_ROW).first()).toBeAttached({ timeout: 5000 });
-  await page.keyboard.press('Enter');
+  // An async command may focus an editor and dismiss the palette. Retry opening and executing together.
+  await focusOutput(page);
 
   await expect(panel).toBeVisible({ timeout: 10_000 });
 };

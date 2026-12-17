@@ -89,6 +89,10 @@ export const find = (page: Page, options?: OpenCommandPaletteOptions): Promise<v
 export const hidePanel = (page: Page, options?: OpenCommandPaletteOptions): Promise<void> =>
   executeCommandWithCommandPalette(page, 'View: Hide Panel', undefined, options);
 
+/** `Output: Focus on Output View` */
+export const focusOutput = (page: Page): Promise<void> =>
+  executeCommandWithCommandPalette(page, 'Output: Focus on Output View');
+
 /** `View: Clear Output` */
 export const clearOutput = (page: Page, options?: OpenCommandPaletteOptions): Promise<void> =>
   executeCommandWithCommandPalette(page, 'View: Clear Output', undefined, options);
