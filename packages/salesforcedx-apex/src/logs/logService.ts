@@ -9,13 +9,13 @@ import type { JsonObject } from '../json';
 import { type Connection, Logger, type Org, type StatusResult, StreamingClient } from '@salesforce/core';
 import { ApexLogId } from '@salesforce/effect-schemas/ids';
 import { Duration } from '@salesforce/kit';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as path from 'node:path';
 import { CoreFileOutput } from '../effect/coreFileOutput';
+import { causeMessage } from '../effect/errors';
 import { FileOutput } from '../effect/fileOutput';
 import { getLogBody, getLogRecords as getEffectLogRecords, getLogs as getEffectLogs } from '../effect/logs.js';
 import { nls } from '../i18n';
@@ -28,7 +28,7 @@ const runLogOperation = async <A, E>(operation: Effect.Effect<A, E>): Promise<A>
   const result = await operation.pipe(Effect.result, Effect.runPromise);
   return Result.match(result, {
     onFailure: error => {
-      throw new Error(getErrorMessage(error));
+      throw new Error(causeMessage(error));
     },
     onSuccess: value => value
   });

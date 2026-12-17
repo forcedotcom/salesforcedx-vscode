@@ -8,7 +8,6 @@
 import type { TestResultRaw } from '../tests/apiTypes.js';
 import type { Connection } from '@salesforce/core';
 import { ApexClassId } from '@salesforce/effect-schemas/ids';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
@@ -18,6 +17,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
 import { type AggregateCodeCoverageResult, type PerClassCoverage } from './coverageSchemas.js';
+import { causeMessage } from './errors.js';
 import { type ApexClassOrTriggerIdSchema } from './schema/coverage.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import { QueryPageSchema } from './schema/queryPage.js';
@@ -55,8 +55,7 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
           Promise.resolve(
             isUndefined(nextRecordsUrl) ? connection.tooling.query(query) : connection.tooling.queryMore(nextRecordsUrl)
           ),
-        catch: cause =>
-          new ApexOperationError({ operation, message: getErrorMessage(cause), cause: getErrorMessage(cause) })
+        catch: cause => new ApexOperationError({ operation, message: causeMessage(cause), cause: causeMessage(cause) })
       }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(pageSchema)),
         Effect.map(page => [page.records, page.done ? Option.none() : Option.some(page.nextRecordsUrl)] as const),
@@ -65,7 +64,7 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
             new ApexResponseDecodeError({
               operation,
               message: cause.message,
-              cause: getErrorMessage(cause)
+              cause: causeMessage(cause)
             })
           )
         )

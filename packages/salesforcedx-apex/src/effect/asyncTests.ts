@@ -8,7 +8,6 @@
 import type { Connection } from '@salesforce/core';
 import { AsyncTestRunSubmitResponse } from '@salesforce/effect-schemas/api/apexRest';
 import { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
@@ -17,6 +16,7 @@ import * as Ref from 'effect/Ref';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
+import { causeMessage } from './errors.js';
 import { AsyncTestResultSchema, type AsyncTestRunEvent } from './schema/asyncTests.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import {
@@ -46,8 +46,7 @@ export type AsyncTestRun = {
 const request = <A>(action: () => PromiseLike<A>) =>
   Effect.tryPromise({
     try: action,
-    catch: cause =>
-      new ApexOperationError({ operation, message: getErrorMessage(cause), cause: getErrorMessage(cause) })
+    catch: cause => new ApexOperationError({ operation, message: causeMessage(cause), cause: causeMessage(cause) })
   });
 
 const decode = <S extends Schema.ConstraintDecoder<unknown, never>>(schema: S, response: unknown) =>
@@ -57,7 +56,7 @@ const decode = <S extends Schema.ConstraintDecoder<unknown, never>>(schema: S, r
         new ApexResponseDecodeError({
           operation,
           message: 'Invalid asynchronous test response',
-          cause: getErrorMessage(cause)
+          cause: causeMessage(cause)
         })
     )
   );
