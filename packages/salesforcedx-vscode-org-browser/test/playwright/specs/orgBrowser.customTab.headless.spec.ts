@@ -12,6 +12,7 @@ import {
   closeWelcomeTabs,
   createDreamhouseOrg,
   DREAMHOUSE_ORG_ALIAS,
+  ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   TAB,
   upsertScratchOrgAuthFieldsToSettings,
@@ -54,15 +55,7 @@ test('Org Browser - CustomTab retrieval: custom-tab headless: retrieve Broker__c
   await recordFlow('retrieve-tab', async () => {
     await test.step('open Output before retrieving', async () => {
       // Retrieving one item can focus its editor and dismiss a command palette in flight.
-      if (!(await outputPanel(page).isVisible())) {
-        if (process.platform === 'linux') {
-          await page.keyboard.press('Control+k');
-          await page.keyboard.press('Control+h');
-        } else {
-          await page.keyboard.press('ControlOrMeta+Shift+u');
-        }
-      }
-      await expect(outputPanel(page)).toBeVisible();
+      await ensureOutputPanelOpen(page);
     });
 
     await test.step('open Org Browser', async () => {
