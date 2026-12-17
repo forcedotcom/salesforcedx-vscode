@@ -178,7 +178,7 @@ export class OrgBrowserPage {
     }).toPass({ timeout: 30_000, intervals: [250, 500, 1000] });
   }
 
-  public async expandFolder(folderName: string, level?: number): Promise<void> {
+  public async expandFolder(folderName: string, level?: number, expectedChild?: Locator): Promise<void> {
     const folderItem = (
       level
         ? this.sidebar.getByRole('treeitem', { name: exactTreeItemName(folderName), level })
@@ -200,6 +200,10 @@ export class OrgBrowserPage {
         'codicon-tree-item-loading',
         { timeout: 10_000 }
       );
+      if (expectedChild) {
+        // The loading decoration can be absent before discovery starts. Wait for a real child.
+        await expectedChild.waitFor({ state: 'visible', timeout: 5000 });
+      }
     }).toPass({ timeout: 60_000, intervals: [1000, 2000, 3000] });
   }
 

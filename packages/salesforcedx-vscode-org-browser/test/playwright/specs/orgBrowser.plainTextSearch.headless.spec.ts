@@ -35,23 +35,24 @@ test('Org Browser retains an expanded custom object when a plain search matches 
   await recordFlow('search-fields', async () => {
     await orgBrowserPage.openOrgBrowser();
 
-    await orgBrowserPage.applyTextFilter('CustomObject:');
+    // Keep Broker and its qualified field names in view without virtualized-tree type-ahead.
+    await orgBrowserPage.applyTextFilter('/^CustomObject$/:/^Broker__c(\\.|$)/');
     await acceptNotification(page, /Search all \d+ metadata types in the org\?/, 'Use Loaded Results');
     const customObjects = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^CustomObject(,|$)/, level: 1 });
-    await expect(customObjects).toBeVisible();
-    await customObjects.locator('.monaco-tl-twistie').click();
-    await orgBrowserPage.getMetadataItem('CustomObject', 'Broker__c');
-    const email = await orgBrowserPage.getMetadataItem('Broker__c', 'Email__c', 3);
+    const broker = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^Broker__c(,|$)/, level: 2 });
     const fields = orgBrowserPage.sidebar.getByRole('treeitem', { level: 3 });
+    const email = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^Email__c( \||,|$)/, level: 3 });
+    await orgBrowserPage.expandFolder('CustomObject', 1, broker);
+    await orgBrowserPage.expandFolder('Broker__c', 2, email);
     // The virtualized viewport may omit siblings; aria-setsize covers the full field list.
     await expect(email).toHaveAttribute('aria-setsize', '7');
     await orgBrowserPage.applyTextFilter('Email');
 
     // Wait for filtered children to commit, rather than matching the pre-existing ancestors.
-    await expect(fields.filter({ hasText: 'Email__c' })).toHaveAttribute('aria-setsize', '1');
+    await expect(email).toHaveAttribute('aria-setsize', '1');
     await expect(fields.filter({ hasText: /Mobile_Phone__c|Phone__c|Picture__c/ })).toHaveCount(0);
-    await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /CustomObject/i, level: 1 })).toBeVisible();
-    await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /Broker__c/i, level: 2 })).toBeVisible();
-    await expect(orgBrowserPage.sidebar.getByRole('treeitem', { name: /Email/i, level: 3 })).toBeVisible();
+    await expect(customObjects).toHaveAttribute('aria-expanded', 'true');
+    await expect(broker).toHaveAttribute('aria-expanded', 'true');
+    await expect(email).toBeVisible();
   });
 });
