@@ -76,18 +76,22 @@ test('Org Browser - CustomTab retrieval: custom-tab headless: retrieve Broker__c
       return item;
     });
 
-    await test.step('retrieve Broker__c and verify retrieve status', async () => {
+    await test.step('retrieve Broker__c', async () => {
       await clickRetrieveButton(brokerItem);
-      await waitForSuccessfulRetrieve(page, RETRIEVE_TIMEOUT_MS);
     });
 
+    // A single-item retrieve focuses the editor after logging completion, which can dismiss the Output command palette.
     await test.step('verify the retrieved file opened in the editor', async () => {
-      const brokerTab = page.getByRole('tab', { name: `${BROKER_TAB_FULL_NAME}.tab-meta.xml` }).first();
+      const brokerTab = page.getByRole('tab', { name: `${BROKER_TAB_FULL_NAME}.tab-meta.xml`, exact: true }).first();
       await expect(brokerTab).toBeVisible({ timeout: RETRIEVE_TIMEOUT_MS });
       // Expected structure: tab element that is selected, with accessible name containing "Broker__c.tab-meta.xml"
       await expect(brokerTab).toHaveRole('tab');
       await expect(brokerTab).toHaveAttribute('aria-selected', 'true');
       await expect(brokerTab).toHaveAccessibleName(/Broker__c\.tab-meta\.xml/);
+    });
+
+    await test.step('verify retrieve status', async () => {
+      await waitForSuccessfulRetrieve(page, RETRIEVE_TIMEOUT_MS);
     });
 
     await test.step('verify tree refresh: Broker__c is marked present locally', async () => {
