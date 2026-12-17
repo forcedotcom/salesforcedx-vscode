@@ -766,6 +766,70 @@ it('finds workspace Apex evidence and reports absent Tooling evidence without lo
   }
 });
 
+it('resolves decomposed metadata definitions and children to their XML artifacts', async () => {
+  const { runtime } = await start();
+  const objectDirectory = Utils.joinPath(root, 'force-app', 'main', 'default', 'objects', 'Broker__c');
+  const objectDefinition = Utils.joinPath(objectDirectory, 'Broker__c.object-meta.xml');
+  const fieldDefinition = Utils.joinPath(objectDirectory, 'fields', 'Email__c.field-meta.xml');
+  const compactLayoutDefinition = Utils.joinPath(objectDirectory, 'compactLayouts', 'Compact.compactLayout-meta.xml');
+  const listViewDefinition = Utils.joinPath(objectDirectory, 'listViews', 'All.listView-meta.xml');
+  await Promise.all([
+    coreFs.fs.promises.mkdir(Utils.dirname(fieldDefinition).fsPath, { recursive: true }),
+    coreFs.fs.promises.mkdir(Utils.dirname(compactLayoutDefinition).fsPath, { recursive: true }),
+    coreFs.fs.promises.mkdir(Utils.dirname(listViewDefinition).fsPath, { recursive: true })
+  ]);
+  await Promise.all([
+    coreFs.fs.promises.writeFile(
+      objectDefinition.fsPath,
+      '<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata"><label>Broker</label><pluralLabel>Brokers</pluralLabel><nameField><label>Broker Name</label><type>Text</type></nameField><deploymentStatus>Deployed</deploymentStatus><sharingModel>ReadWrite</sharingModel></CustomObject>'
+    ),
+    coreFs.fs.promises.writeFile(
+      fieldDefinition.fsPath,
+      '<CustomField xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>Email__c</fullName><label>Email</label><type>Email</type></CustomField>'
+    ),
+    coreFs.fs.promises.writeFile(
+      compactLayoutDefinition.fsPath,
+      '<CompactLayout xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>Compact</fullName><label>Compact</label></CompactLayout>'
+    ),
+    coreFs.fs.promises.writeFile(
+      listViewDefinition.fsPath,
+      '<ListView xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>All</fullName></ListView>'
+    )
+  ]);
+  try {
+    const catalog = await runtime.runPromise(OrgMetadataCatalog);
+    const results = await runtime.runPromise(
+      catalog.find({
+        evidence: [
+          { type: 'CustomObject', fullName: 'Broker__c' },
+          { type: 'CustomField', fullName: 'Broker__c.Email__c' },
+          { type: 'CompactLayout', fullName: 'Broker__c.Compact' },
+          { type: 'ListView', fullName: 'Broker__c.All' }
+        ],
+        resultKinds: ['component']
+      })
+    );
+    const components = results.filter(
+      (result): result is Extract<(typeof results)[number], { readonly _tag: 'component' }> =>
+        result._tag === 'component'
+    );
+    expect(components.map(result => result.entry.workspaceUri?.toString())).toEqual([
+      objectDefinition.toString(),
+      fieldDefinition.toString(),
+      compactLayoutDefinition.toString(),
+      listViewDefinition.toString()
+    ]);
+    expect(components.map(result => result.entry.documentUri.toString())).toEqual([
+      objectDefinition.toString(),
+      fieldDefinition.toString(),
+      compactLayoutDefinition.toString(),
+      listViewDefinition.toString()
+    ]);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('registers one real text provider, reads native Tooling source, notifies requested documents, and disposes the registration', async () => {
   const { runtime, connection } = await start(true);
   installApexReader(connection);

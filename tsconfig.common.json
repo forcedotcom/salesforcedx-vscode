@@ -37,7 +37,8 @@
           "missedPipeableOpportunity": "error",
           "nestedEffectGenYield": "error",
           "effectFnOpportunity": "warning"
-        }
+        },
+        "allowedDuplicatedPackages": ["effect", "@effect/opentelemetry"]
       },
       { "name": "@salesforce/vscode-i18n/tsPlugin" }
     ]
