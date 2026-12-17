@@ -6,11 +6,11 @@
  */
 
 import type { Connection } from '@salesforce/core';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
+import { causeMessage } from './errors.js';
 import { makeQueryPageRequest } from './queryPageRequest.js';
 import {
   ApexOperationError,
@@ -38,7 +38,7 @@ const queryRecordPages = <A>({
   return Stream.paginate(undefined, (nextRecordsUrl: string | undefined) =>
     requestPage(nextRecordsUrl).pipe(
       Effect.catchTag('UnknownError', ({ cause }) =>
-        Effect.fail(new ApexQueryRequestError({ operation, message: getErrorMessage(cause), cause }))
+        Effect.fail(new ApexQueryRequestError({ operation, message: causeMessage(cause), cause }))
       ),
       Effect.map(page => [page.records, page.done ? Option.none() : Option.some(page.nextRecordsUrl)] as const)
     )
@@ -53,8 +53,7 @@ const requestSaveResult = <A, R>(
 ) =>
   Effect.tryPromise({
     try: () => Promise.resolve(request()),
-    catch: cause =>
-      new ApexOperationError({ operation, message: getErrorMessage(cause), cause: getErrorMessage(cause) })
+    catch: cause => new ApexOperationError({ operation, message: causeMessage(cause), cause: causeMessage(cause) })
   }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(RecordSaveResultSchema(idSchema))),
     Effect.catchTag('SchemaError', cause =>
@@ -68,7 +67,7 @@ const requestSaveResult = <A, R>(
         : Effect.fail(
             new ApexToolingMutationError({
               operation,
-              message: `Tooling ${operation} returned errors: ${result.errors.map(getErrorMessage).join('; ')}`
+              message: `Tooling ${operation} returned errors: ${result.errors.map(causeMessage).join('; ')}`
             })
           )
     )
@@ -96,7 +95,7 @@ export const queryRecords = Effect.fn('Apex.queryRecords')(function* <A>({
   }).pipe(
     Stream.catchTags({
       ApexQueryRequestError: error =>
-        Stream.fail(new ApexOperationError({ operation, message: error.message, cause: getErrorMessage(error.cause) })),
+        Stream.fail(new ApexOperationError({ operation, message: error.message, cause: causeMessage(error.cause) })),
       SchemaError: error =>
         Stream.fail(new ApexResponseDecodeError({ operation, message: 'Invalid query response', cause: error.message }))
     }),

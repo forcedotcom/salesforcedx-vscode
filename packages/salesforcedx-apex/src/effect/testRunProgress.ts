@@ -7,10 +7,10 @@
 
 import type { Connection } from '@salesforce/core';
 import type { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
 import * as Schema from 'effect/Schema';
+import { causeMessage } from './errors.js';
 import { AsyncTestProgressSchema } from './schema/asyncTests.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import { summariesSchema } from './schema/wire/asyncTests.js';
@@ -32,8 +32,8 @@ export const getTestRunProgress = Effect.fn('Apex.getTestRunProgress')(function*
     catch: cause =>
       new ApexOperationError({
         operation: 'runTestAsynchronous',
-        message: getErrorMessage(cause),
-        cause: getErrorMessage(cause)
+        message: causeMessage(cause),
+        cause: causeMessage(cause)
       })
   }).pipe(
     Effect.flatMap(response =>

@@ -668,9 +668,6 @@ importers:
       '@salesforce/kit':
         specifier: ^4.0.0
         version: 4.0.10
-      '@salesforce/salesforcedx-utils':
-        specifier: '*'
-        version: link:../salesforcedx-utils
       '@salesforce/types':
         specifier: ^1.9.0
         version: 1.9.0

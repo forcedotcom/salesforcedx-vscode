@@ -7,7 +7,6 @@
 
 import type { Connection } from '@salesforce/core';
 import { OrgId, UserId } from '@salesforce/effect-schemas/ids';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -16,6 +15,7 @@ import * as Schema from 'effect/Schema';
 import { type ApexTestResultData, type SyncTestConfiguration, type TestResultRaw } from '../tests/apiTypes.js';
 import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
+import { causeMessage } from './errors.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import { SyncTestConfigurationSchema } from './schema/testPayloads.js';
 import { calculatePercentage, computeTestCategory, transformTestResult } from './testResults.js';
@@ -63,7 +63,7 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
         new ApexResponseDecodeError({
           operation,
           message: cause.message,
-          cause: getErrorMessage(cause)
+          cause: causeMessage(cause)
         })
       )
     )
@@ -78,7 +78,7 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
         new ApexResponseDecodeError({
           operation,
           message: cause.message,
-          cause: getErrorMessage(cause)
+          cause: causeMessage(cause)
         })
     )
   );
@@ -90,7 +90,7 @@ export const formatSyncResults = Effect.fn('Apex.formatSyncResults')(function* (
             new ApexResponseDecodeError({
               operation,
               message: cause.message,
-              cause: getErrorMessage(cause)
+              cause: causeMessage(cause)
             })
         )
       );
@@ -128,7 +128,7 @@ export const requestSyncTests = Effect.fn('Apex.requestSyncTests')(function* (
 ) {
   yield* Schema.decodeUnknownEffect(SyncTestConfigurationSchema)(options).pipe(
     Effect.catchTag('SchemaError', cause =>
-      Effect.fail(new ApexOperationError({ operation, message: getErrorMessage(cause), cause: getErrorMessage(cause) }))
+      Effect.fail(new ApexOperationError({ operation, message: causeMessage(cause), cause: causeMessage(cause) }))
     )
   );
   return yield* Effect.tryPromise({
@@ -139,8 +139,7 @@ export const requestSyncTests = Effect.fn('Apex.requestSyncTests')(function* (
         body: JSON.stringify(options),
         headers: { 'content-type': 'application/json' }
       }),
-    catch: cause =>
-      new ApexOperationError({ operation, message: getErrorMessage(cause), cause: getErrorMessage(cause) })
+    catch: cause => new ApexOperationError({ operation, message: causeMessage(cause), cause: causeMessage(cause) })
   });
 });
 
