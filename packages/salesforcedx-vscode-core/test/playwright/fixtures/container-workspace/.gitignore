@@ -18,6 +18,12 @@ force-app/main/default/**
 !force-app/main/default/aura/aura1/
 !force-app/main/default/aura/aura1/aura1.cmp
 !force-app/main/default/aura/aura1/aura1.cmp-meta.xml
+!force-app/main/default/aura/QaContract/
+!force-app/main/default/aura/QaContract/QaContract.intf
+!force-app/main/default/aura/QaUi/
+!force-app/main/default/aura/QaUi/QaUi.cmp
+!force-app/main/default/aura/QaUi/QaUiController.js
+!force-app/main/default/aura/QaUi/QaUiHelper.js
 
 scripts/**
 !scripts/apex/

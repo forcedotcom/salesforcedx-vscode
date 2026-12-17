@@ -48,7 +48,7 @@ export const elapsedMilliseconds = (start: string | undefined, end: string | und
     Option.fromNullishOr(start).pipe(Option.flatMap(DateTime.make)),
     Option.fromNullishOr(end).pipe(Option.flatMap(DateTime.make))
   ]).pipe(
-    Option.map(([startTime, endTime]) => Duration.toMillis(DateTime.distance(startTime, endTime))),
+    Option.map(([startTime, endTime]) => startTime.pipe(DateTime.distance(endTime), Duration.toMillis)),
     Option.getOrElse(() => 0)
   );
 

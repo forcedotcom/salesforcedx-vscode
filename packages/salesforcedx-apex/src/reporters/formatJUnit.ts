@@ -11,6 +11,7 @@ import * as Stream from 'effect/Stream';
 import * as String from 'effect/String';
 import { formatStartTime, msToSecond } from '../utils/dateUtil.js';
 import { escapeXml, xmlCdata } from './escaping.js';
+import { junitCoverageProperties } from './junitCoverageProperties.js';
 
 // CLI currently has spaces in multiples of four for junit format.
 const tab = '    ';
@@ -18,7 +19,7 @@ const timeProperties = new Set(['testExecutionTimeInMs', 'testTotalTimeInMs', 'c
 // Properties not in CLI junit spec.
 const skippedProperties = new Set(['skipRate', 'totalLines', 'linesCovered']);
 
-function* formatJUnitPropertyChunkIterable(testResult: TestResult): Generator<string, void> {
+function* formatJUnitPropertyChunkIterable(testResult: TestResult, detailedCoverage: boolean): Generator<string, void> {
   yield `${tab}${tab}<properties>\n`;
   for (const [key, value] of Object.entries(testResult.summary)) {
     if (
@@ -36,8 +37,9 @@ function* formatJUnitPropertyChunkIterable(testResult: TestResult): Generator<st
         : key === 'testStartTime'
           ? formatStartTime(value)
           : value;
-    yield `${tab}${tab}${tab}<property name="${propertyName}" value="${propertyValue}"/>\n`;
+    yield `${tab}${tab}${tab}<property name="${escapeXml(propertyName)}" value="${escapeXml(`${propertyValue}`)}"/>\n`;
   }
+  if (detailedCoverage) yield* junitCoverageProperties(testResult.codecoverage, tab.repeat(3));
   yield `${tab}${tab}</properties>\n`;
 }
 
@@ -53,14 +55,14 @@ function* formatJUnitTestCaseChunkIterable(tests: ApexTestResultData[]): Generat
   }
 }
 
-function* formatJUnitChunkIterable(testResult: TestResult): Generator<string, void> {
+function* formatJUnitChunkIterable(testResult: TestResult, detailedCoverage: boolean): Generator<string, void> {
   const { summary } = testResult;
   yield '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>\n';
   yield `${tab}<testsuite name="force.apex" timestamp="${escapeXml(summary.testStartTime)}" hostname="${escapeXml(summary.hostname)}" tests="${summary.testsRan}" failures="${summary.failing}"  errors="0"  time="${msToSecond(summary.testExecutionTimeInMs)}">\n`;
-  yield* formatJUnitPropertyChunkIterable(testResult);
+  yield* formatJUnitPropertyChunkIterable(testResult, detailedCoverage);
   yield* formatJUnitTestCaseChunkIterable(testResult.tests);
   yield `${tab}</testsuite>\n</testsuites>\n`;
 }
 
-export const formatJUnitChunks = (testResult: TestResult): Stream.Stream<string> =>
-  Stream.fromIterable(formatJUnitChunkIterable(testResult));
+export const formatJUnitChunks = (testResult: TestResult, detailedCoverage = false): Stream.Stream<string> =>
+  Stream.fromIterable(formatJUnitChunkIterable(testResult, detailedCoverage));

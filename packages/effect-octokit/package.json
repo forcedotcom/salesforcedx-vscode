@@ -3,7 +3,7 @@
   "engines": {
     "node": ">=24.18.0"
   },
-  "version": "68.21.1",
+  "version": "68.23.0",
   "type": "module",
   "description": "Effect service over Octokit for GitHub REST and GraphQL",
   "author": "Salesforce",
@@ -144,6 +144,6 @@
     "@octokit/types": "^16.0.0"
   },
   "peerDependencies": {
-    "effect": "^4.1.4"
+    "effect": "^4.2.1"
   }
 }

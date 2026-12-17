@@ -27,25 +27,23 @@ describe('Query Namespaces', () => {
   });
 
   it('should query for installed packages and namespaced orgs', async () => {
-    const queryStub = $$.SANDBOX.stub(mockConnection, 'query')
-      //@ts-ignore
-      .resolves({ done: true, totalSize: 1, records: [{ NamespacePrefix: 'myNamespace' }] });
+    const queryStub = $$.SANDBOX.stub($$, 'fakeConnectionRequest').resolves({
+      done: true,
+      totalSize: 1,
+      records: [{ NamespacePrefix: 'myNamespace' }]
+    });
     await utils.queryNamespaces(mockConnection);
     expect(queryStub.calledTwice).toBe(true);
   });
 
   it('should output set of namespaces from both queries', async () => {
-    const queryStub = $$.SANDBOX.stub(mockConnection, 'query');
-    queryStub
-      .onFirstCall()
-      //@ts-ignore
-      .resolves({
-        done: true,
-        totalSize: 2,
-        records: [{ NamespacePrefix: 'myNamespace' }, { NamespacePrefix: 'otherNamespace' }]
-      });
-    //@ts-ignore
-    queryStub.onSecondCall().resolves({
+    const queryStub = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
+    queryStub.withArgs(`/query?q=${encodeURIComponent('SELECT NamespacePrefix FROM PackageLicense')}`).resolves({
+      done: true,
+      totalSize: 2,
+      records: [{ NamespacePrefix: 'myNamespace' }, { NamespacePrefix: 'otherNamespace' }]
+    });
+    queryStub.withArgs(`/query?q=${encodeURIComponent('SELECT NamespacePrefix FROM Organization')}`).resolves({
       done: true,
       totalSize: 1,
       records: [{ NamespacePrefix: 'otherNamespace' }]

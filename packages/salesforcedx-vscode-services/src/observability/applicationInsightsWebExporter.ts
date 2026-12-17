@@ -14,12 +14,14 @@
 import type { AppInsightsWebFilePayload } from './appInsightsWebFilePayload';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
-import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace';
 import { TelemetryReporter } from '@vscode/extension-telemetry';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import * as Match from 'effect/Match';
-import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { workspace } from 'vscode';
 import { unknownToErrorCause } from '../core/shared';
@@ -45,6 +47,8 @@ const getSpanKindName = (kind: SpanKind): string =>
 
 const telemetryTag = workspace.getConfiguration()?.get<string>('salesforcedx-vscode-core.telemetry-tag');
 
+type SendSpan<R> = (payload: typeof AppInsightsWebFilePayload.Type) => Effect.Effect<void, never, R>;
+
 /**
  * Custom OpenTelemetry span exporter that sends telemetry to Application Insights
  * using the web SDK since @azure/monitor-opentelemetry-exporter doesn't work in browsers.
@@ -62,20 +66,25 @@ export class ApplicationInsightsWebExporter implements SpanExporter {
   }
 
   public export(spans: ReadableSpan[], resultCallback: (result: ExportResult) => void): void {
-    void Effect.runPromise(
+    const exportBatch = <R>(send: SendSpan<R>, concurrency: 1 | 'unbounded') =>
       Stream.fromIterable(spans).pipe(
         Stream.filter(isSpanValidForProductionTelemetry),
-        Stream.mapEffect(span => exportSpan(span, () => this.getReporter()), {
-          // Esbuild embeds this development-only telemetry switch.
-          // @effect-diagnostics-next-line effect/processEnv:off
-          concurrency: process.env.ESBUILD_WEB_LOCAL === '1' ? 'unbounded' : 1
-        }),
+        Stream.mapEffect(exportSpan(send), { concurrency }),
         Stream.runDrain,
         Effect.map(() => {
           resultCallback({ code: ExportResultCode.SUCCESS });
         })
-      )
-    );
+      );
+
+    // Esbuild embeds this development-only telemetry switch.
+    // @effect-diagnostics-next-line processEnv:off
+    if (process.env.ESBUILD_WEB_LOCAL === '1') {
+      Effect.runFork(exportBatch(sendToLocalAppInsightsFile, 'unbounded').pipe(Effect.provide(FetchHttpClient.layer)));
+      return;
+    }
+
+    const sendToReporter = sendToApplicationInsights(() => this.getReporter());
+    Effect.runFork(exportBatch(sendToReporter, 1));
   }
 
   public shutdown(): Promise<void> {
@@ -83,82 +92,61 @@ export class ApplicationInsightsWebExporter implements SpanExporter {
   }
 }
 
-const exportSpan = Effect.fn('exportSpan')(function* (span: ReadableSpan, getReporter: () => TelemetryReporter) {
-  const success = span.status?.code !== SpanStatusCode.ERROR;
+const exportSpan = <R>(send: SendSpan<R>) =>
+  Effect.fn('exportSpan')(function* (span: ReadableSpan) {
+    const success = span.status?.code !== SpanStatusCode.ERROR;
 
-  // Create distributed trace context from OpenTelemetry span context
-  const telemetryTrace = {
-    traceID: span.spanContext().traceId,
-    spanID: span.spanContext().spanId,
-    parentID: span.parentSpanContext?.spanId
-  };
+    // Create distributed trace context from OpenTelemetry span context
+    const telemetryTrace = {
+      traceID: span.spanContext().traceId,
+      spanID: span.spanContext().spanId,
+      parentID: span.parentSpanContext?.spanId
+    };
 
-  const { userId, webUserId } = getSpanCreationIdentity(span);
+    const { userId, webUserId } = getSpanCreationIdentity(span);
 
-  const props = {
-    ...convertAttributes(span.resource.attributes),
-    ...getExtensionNameAndVersionAttributes(span.resource.attributes),
-    ...convertAttributes(span.attributes),
-    ...telemetryTrace,
-    spanKind: getSpanKindName(span.kind),
-    telemetryTag,
-    startTime: String(span.startTime[0] * 1000 + span.startTime[1] / 1_000_000),
-    endTime: String(span.endTime[0] * 1000 + span.endTime[1] / 1_000_000),
-    ...(userId ? { userId } : {}),
-    ...(webUserId ? { webUserId } : {})
-  };
+    const props = {
+      ...convertAttributes(span.resource.attributes),
+      ...getExtensionNameAndVersionAttributes(span.resource.attributes),
+      ...convertAttributes(span.attributes),
+      ...telemetryTrace,
+      spanKind: getSpanKindName(span.kind),
+      telemetryTag,
+      startTime: String(span.startTime[0] * 1000 + span.startTime[1] / 1_000_000),
+      endTime: String(span.endTime[0] * 1000 + span.endTime[1] / 1_000_000),
+      ...(userId ? { userId } : {}),
+      ...(webUserId ? { webUserId } : {})
+    };
 
-  const measurements = {
-    ...legacyNumericMeasurements(span.attributes),
-    duration: telemetrySpanDuration(span)
-  };
+    const measurements = {
+      ...legacyNumericMeasurements(span.attributes),
+      duration: telemetrySpanDuration(span)
+    };
 
-  const send =
-    process.env.ESBUILD_WEB_LOCAL === '1'
-      ? sendToLocalAppInsightsFile(span.name, success, props, measurements)
-      : Effect.try({
-          try: () =>
-            success
-              ? getReporter().sendDangerousTelemetryEvent(span.name, props, measurements)
-              : getReporter().sendDangerousTelemetryErrorEvent(span.name, props, measurements),
-          catch: error => new AppInsightsWebFileExportError(unknownToErrorCause(error))
-        });
-  yield* send.pipe(
-    Effect.catchTag('AppInsightsWebFileExportError', error =>
-      Console.error('❌ Failed to send dangerous telemetry:', JSON.stringify(error.cause))
-    )
-  );
-});
+    yield* send({ name: span.name, eventType: success ? 'event' : 'errorEvent', properties: props, measurements });
+  });
+
+const sendToApplicationInsights =
+  (getReporter: () => TelemetryReporter): SendSpan<never> =>
+  ({ name, eventType, properties, measurements }) =>
+    Effect.try(() =>
+      eventType === 'event'
+        ? getReporter().sendDangerousTelemetryEvent(name, properties, measurements)
+        : getReporter().sendDangerousTelemetryErrorEvent(name, properties, measurements)
+    ).pipe(
+      Effect.catchTag('UnknownError', error =>
+        Console.error('❌ Failed to send dangerous telemetry:', JSON.stringify(unknownToErrorCause(error.cause).cause))
+      )
+    );
 
 // Local-dev sink: POST the App Insights payload to the span file server instead of Azure (ESBUILD_WEB_LOCAL).
 // Shares the Node divert /v2.1/track endpoint; the server sorts web events from Breeze envelopes by shape.
 const APP_INSIGHTS_WEB_FILE_SERVER_URL = 'http://localhost:3003/v2.1/track';
 
-class AppInsightsWebFileExportError extends Schema.TaggedError<AppInsightsWebFileExportError>()(
-  'AppInsightsWebFileExportError',
-  { message: Schema.String, cause: Schema.Unknown }
-) {}
-
-// Use the browser fetch implementation with an absolute URL; Effect HttpClient fails from blob workers.
-const postLocalAppInsightsFile = (payload: typeof AppInsightsWebFilePayload.Type) =>
-  // @effect-diagnostics-next-line effect/globalFetch:off
-  globalThis.fetch(APP_INSIGHTS_WEB_FILE_SERVER_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-
-const sendToLocalAppInsightsFile = (
-  name: string,
-  success: boolean,
-  properties: Record<string, string | undefined>,
-  measurements: Record<string, number>
-) =>
-  Effect.tryPromise({
-    try: () =>
-      postLocalAppInsightsFile({ name, eventType: success ? 'event' : 'errorEvent', properties, measurements }),
-    catch: error => new AppInsightsWebFileExportError(unknownToErrorCause(error))
-  }).pipe(
+const sendToLocalAppInsightsFile: SendSpan<HttpClient.HttpClient> = payload =>
+  HttpClientRequest.post(APP_INSIGHTS_WEB_FILE_SERVER_URL).pipe(
+    HttpClientRequest.bodyJson(payload),
+    Effect.flatMap(HttpClient.execute),
     Effect.ignore, // server optional in local dev
     Effect.withTracerEnabled(false)
   );

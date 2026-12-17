@@ -5,9 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { type CodeCoverageResult } from '../effect/coverageSchemas.js';
 import { nls } from '../i18n/index.js';
-import { type ApexTestResultData, type TestResult } from '../tests/apiTypes.js';
+import { type ApexTestResultData, type CodeCoverageResult, type TestResult } from '../tests/apiTypes.js';
 import { createTable, type Row } from '../utils/table.js';
 import { formatTestTable } from './testTable.js';
 

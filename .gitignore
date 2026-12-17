@@ -69,6 +69,7 @@ jspm_packages/
 /.vscode/selected-extensions/
 /.vscode/selected-extensions-*/
 /.vscode/soql-lit-migration-extensions/
+/.vscode/soql-lit-migration-extension/
 
 # Optional npm cache directory
 .npm
@@ -147,9 +148,6 @@ jscpd-report/
 
 # Generated from Effect Schema (compile for apex-log)
 packages/salesforcedx-vscode-apex-log/resources/traceFlags.schema.json
-
-# Generated tern defs (copied during build from aura-language-server)
-packages/salesforcedx-vscode-lightning/tern/
 
 # ESBuild web settings
 .org-display-output.json

@@ -10,6 +10,9 @@ import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import * as Effect from 'effect/Effect';
 import { buildAsyncPayload, buildSyncPayload } from '../../src/effect';
 
+const organizationQuery = `/query?q=${encodeURIComponent('SELECT NamespacePrefix FROM Organization')}`;
+const packageLicenseQuery = `/query?q=${encodeURIComponent('SELECT NamespacePrefix FROM PackageLicense')}`;
+
 describe('Effect payload namespace resolution', () => {
   const $$ = new TestContext();
   const testData = new MockTestOrgData();
@@ -22,7 +25,7 @@ describe('Effect payload namespace resolution', () => {
   });
 
   it('builds items for all unambiguous selections without querying namespaces', async () => {
-    const query = $$.SANDBOX.stub(connection, 'query');
+    const request = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
     const toolingQuery = $$.SANDBOX.stub(connection.tooling, 'query');
     const classId = '01p000000000001AAA';
 
@@ -44,16 +47,16 @@ describe('Effect payload namespace resolution', () => {
       testLevel: 'RunSpecifiedTests',
       skipCodeCoverage: false
     });
-    expect(query.callCount).toBe(0);
+    expect(request.callCount).toBe(0);
     expect(toolingQuery.callCount).toBe(0);
   });
 
   it.each(['sync', 'async'] as const)(
     'uses InstalledSubscriberPackage when PackageLicense is inaccessible (%#)',
     async mode => {
-      const query = $$.SANDBOX.stub(connection, 'query');
-      query.withArgs('SELECT NamespacePrefix FROM Organization').resolves({ done: true, totalSize: 0, records: [] });
-      query.withArgs('SELECT NamespacePrefix FROM PackageLicense').rejects(new Error('No PackageLicense access'));
+      const request = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
+      request.withArgs(organizationQuery).resolves({ totalSize: 0 });
+      request.withArgs(packageLicenseQuery).rejects(new Error('No PackageLicense access'));
       const toolingQuery = $$.SANDBOX.stub(connection.tooling, 'query').resolves({
         done: true,
         totalSize: 1,
@@ -75,15 +78,15 @@ describe('Effect payload namespace resolution', () => {
         testLevel: 'RunSpecifiedTests',
         skipCodeCoverage: true
       });
-      expect(query.callCount).toBe(2);
+      expect(request.callCount).toBe(2);
       expect(toolingQuery.args).toEqual([['SELECT SubscriberPackage.NamespacePrefix FROM InstalledSubscriberPackage']]);
     }
   );
 
   it('classifies Apex and Flow selections with installed namespaces even when Organization is inaccessible', async () => {
-    const query = $$.SANDBOX.stub(connection, 'query');
-    query.withArgs('SELECT NamespacePrefix FROM Organization').rejects(new Error('No Organization access'));
-    query.withArgs('SELECT NamespacePrefix FROM PackageLicense').resolves({
+    const request = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
+    request.withArgs(organizationQuery).rejects(new Error('No Organization access'));
+    request.withArgs(packageLicenseQuery).resolves({
       done: true,
       totalSize: 1,
       records: [{ NamespacePrefix: 'installedPkg' }]
@@ -102,13 +105,13 @@ describe('Effect payload namespace resolution', () => {
   });
 
   it('keeps the org Flow namespace when installed namespace lookups both fail', async () => {
-    const query = $$.SANDBOX.stub(connection, 'query');
-    query.withArgs('SELECT NamespacePrefix FROM Organization').resolves({
+    const request = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
+    request.withArgs(organizationQuery).resolves({
       done: true,
       totalSize: 1,
       records: [{ NamespacePrefix: 'orgNs' }]
     });
-    query.withArgs('SELECT NamespacePrefix FROM PackageLicense').rejects(new Error('No PackageLicense access'));
+    request.withArgs(packageLicenseQuery).rejects(new Error('No PackageLicense access'));
     $$.SANDBOX.stub(connection.tooling, 'query').rejects(new Error('No InstalledSubscriberPackage access'));
 
     const payload = await Effect.runPromise(
@@ -121,7 +124,7 @@ describe('Effect payload namespace resolution', () => {
   });
 
   it('groups Apex and Flow methods when all namespace lookups fail', async () => {
-    $$.SANDBOX.stub(connection, 'query').rejects(new Error('No namespace query access'));
+    $$.SANDBOX.stub($$, 'fakeConnectionRequest').rejects(new Error('No namespace query access'));
     $$.SANDBOX.stub(connection.tooling, 'query').rejects(new Error('No installed package access'));
 
     const payload = await Effect.runPromise(

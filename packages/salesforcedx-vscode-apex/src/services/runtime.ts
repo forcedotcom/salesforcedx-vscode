@@ -5,13 +5,17 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import { AllServicesLayer } from './extensionProvider';
 
-const createApexRuntime = () => ManagedRuntime.make(AllServicesLayer);
+const createApexRuntime = (): ManagedRuntime.ManagedRuntime<
+  Layer.Success<typeof AllServicesLayer>,
+  Layer.Error<typeof AllServicesLayer>
+> => ManagedRuntime.make(AllServicesLayer);
 // eslint-disable-next-line functional/no-let -- Lazy singleton runtime
 let _apexRuntime: ReturnType<typeof createApexRuntime> | undefined;
-export const getRuntime = () => {
+export const getRuntime = (): ReturnType<typeof createApexRuntime> => {
   _apexRuntime ??= createApexRuntime();
   return _apexRuntime;
 };

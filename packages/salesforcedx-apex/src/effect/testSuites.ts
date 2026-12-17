@@ -6,6 +6,12 @@
  */
 
 import type { Connection } from '@salesforce/core';
+import {
+  ApexTestSuiteId,
+  SalesforceId,
+  type ApexTestSuiteId as ApexTestSuiteIdType,
+  type ApexClassId
+} from '@salesforce/effect-schemas/ids';
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
@@ -16,12 +22,6 @@ import * as Schema from 'effect/Schema';
 import { messages } from '../i18n/i18n.js';
 import { createRecord, queryRecords } from './records.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
-import {
-  ApexTestSuiteId,
-  SalesforceId,
-  type ApexTestSuiteId as ApexTestSuiteIdType,
-  type ApexClassId
-} from './schema/salesforceId.js';
 import { TestSuiteMembershipSchema } from './schema/testSuites.js';
 import {
   ApexClassIdQueryResponseSchema,

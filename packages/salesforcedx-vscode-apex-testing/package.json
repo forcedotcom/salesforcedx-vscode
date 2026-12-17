@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.21.2",
+  "version": "68.23.1",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -31,7 +32,7 @@
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
   },
@@ -541,12 +542,13 @@
   },
   "activationEvents": [
     "workspaceContains:sfdx-project.json",
+    "onLanguage:apex",
+    "onLanguage:apex-anon",
     "onFileSystem:memfs",
     "onFileSystem:apex-testing"
   ],
   "main": "./dist/index.mjs",
   "browser": "./dist/web/index.js",
-  "types": "./out/src/index.d.ts",
   "contributes": {
     "viewsContainers": {
       "activitybar": []
@@ -569,7 +571,15 @@
           "when": "false"
         },
         {
+          "command": "sf.apex.test.class.run.delegate",
+          "when": "false"
+        },
+        {
           "command": "sf.apex.test.method.run",
+          "when": "false"
+        },
+        {
+          "command": "sf.apex.test.method.run.delegate",
           "when": "false"
         },
         {
@@ -640,7 +650,15 @@
         "title": "%apex_test_class_run_text%"
       },
       {
+        "command": "sf.apex.test.class.run.delegate",
+        "title": "%apex_test_class_run_text%"
+      },
+      {
         "command": "sf.apex.test.method.run",
+        "title": "%apex_test_method_run_text%"
+      },
+      {
+        "command": "sf.apex.test.method.run.delegate",
         "title": "%apex_test_method_run_text%"
       },
       {

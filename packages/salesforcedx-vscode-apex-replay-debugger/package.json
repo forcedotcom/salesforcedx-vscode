@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.21.2",
+  "version": "68.23.1",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -32,7 +33,7 @@
     "@salesforce/salesforcedx-apex-replay-debugger": "workspace:*",
     "@salesforce/salesforcedx-utils": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "salesforcedx-vscode-apex-log": "workspace:*",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
@@ -42,13 +43,12 @@
     "@playwright/test": "^1.64.1",
     "@salesforce/core": "^9.4.1",
     "@salesforce/playwright-vscode-ext": "workspace:*",
-    "salesforcedx-vscode-apex": "workspace:*",
     "salesforcedx-vscode-apex-testing": "workspace:*",
     "salesforcedx-vscode-metadata": "workspace:*",
     "salesforcedx-vscode-services": "workspace:*"
   },
   "extensionDependencies": [
-    "salesforce.salesforcedx-vscode-apex",
+    "salesforce.apex-language-server-extension",
     "salesforce.salesforcedx-vscode-apex-log",
     "salesforce.salesforcedx-vscode-services"
   ],
@@ -77,7 +77,6 @@
         "../salesforcedx-utils:compile",
         "../salesforcedx-vscode-apex-log:compile",
         "../salesforcedx-vscode-i18n:compile",
-        "../salesforcedx-vscode-apex:compile",
         "../salesforcedx-vscode-services:compile",
         "../effect-ext-utils:compile",
         "../salesforcedx-vscode-metadata:compile"
@@ -227,7 +226,6 @@
         "vscode:package",
         "../salesforcedx-vscode-services:vscode:package",
         "../salesforcedx-vscode-core:vscode:package",
-        "../salesforcedx-vscode-apex:vscode:package",
         "../salesforcedx-vscode-apex-log:vscode:package",
         "../salesforcedx-vscode-apex-testing:vscode:package",
         "../salesforcedx-vscode-metadata:vscode:package",
@@ -272,6 +270,8 @@
     }
   },
   "activationEvents": [
+    "onLanguage:apex",
+    "onLanguage:apex-anon",
     "onDebugResolve:apex",
     "onDebugResolve:apex-replay",
     "onCommand:sf.launch.replay.debugger.logfile",

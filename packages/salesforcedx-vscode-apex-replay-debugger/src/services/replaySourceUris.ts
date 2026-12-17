@@ -65,7 +65,7 @@ const resolveCatalogSourceUris = Effect.fn('ApexReplayDebugger.resolveCatalogSou
 
 export const resolveReplaySourceUris = Effect.fn('ApexReplayDebugger.resolveReplaySourceUris')(function* (
   contents: string,
-  lineBreakpointInfo: LineBreakpointInfo[]
+  lineBreakpointInfo: readonly LineBreakpointInfo[]
 ) {
   const workspaceMapping = lineBreakpointInfo.map(info => [info.typeref, info.uri] as const);
   const unresolvedTypes = extractSourceTypesFromLog(contents).filter(type => !getSourceUri(type, workspaceMapping));

@@ -15,7 +15,7 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.21.2",
+  "version": "68.23.1",
   "publisher": "salesforce",
   "license": "BSD-3-Clause",
   "engines": {
@@ -42,7 +42,7 @@
     "@salesforce/salesforcedx-aura-language-server": "workspace:*",
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "vscode-languageclient": "^9.0.1",
     "vscode-languageserver-protocol": "^3.17.5",
     "vscode-uri": "^3.1.0"
@@ -181,7 +181,8 @@
       ],
       "files": [
         "test/playwright/**",
-        "package*.json"
+        "package*.json",
+        "../salesforcedx-vscode-core/test/playwright/fixtures/container-workspace/force-app/main/default/aura/**"
       ],
       "output": []
     },

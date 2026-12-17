@@ -68,8 +68,9 @@ export const formatTapReport = Effect.fn('Apex.formatTapReport')(
     formatStream('tap', () => formatTapChunks(testResult, epilog, lineEnding))
 );
 
-export const formatJUnitReport = Effect.fn('Apex.formatJUnitReport')((testResult: TestResult) =>
-  formatStream('junit', () => formatJUnitChunks(testResult))
+export const formatJUnitReport = Effect.fn('Apex.formatJUnitReport')(
+  (testResult: TestResult, options: Pick<HumanReporterOptions, 'detailedCoverage'> = {}) =>
+    formatStream('junit', () => formatJUnitChunks(testResult, options.detailedCoverage))
 );
 
 /** Returns a chunked Markdown/text report stream; the default timestamp comes from the Effect clock. */

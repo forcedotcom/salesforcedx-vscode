@@ -62,6 +62,38 @@ describe('executeAnonymous', () => {
     );
   });
 
+  it('threads debugLevel into the SOAP DebuggingHeader', async () => {
+    const request = vi.fn().mockResolvedValue(response);
+    const connection = makeConnection(request);
+
+    await Effect.runPromise(executeAnonymous(connection, { apexCode: 'System.debug(1);', debugLevel: 'DETAIL' }));
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining(
+          '<apex:DebuggingHeader><apex:debugLevel>DETAIL</apex:debugLevel></apex:DebuggingHeader>'
+        )
+      })
+    );
+  });
+
+  it('threads debugCategories into the SOAP DebuggingHeader, ahead of debugLevel', async () => {
+    const request = vi.fn().mockResolvedValue(response);
+    const connection = makeConnection(request);
+
+    await Effect.runPromise(
+      executeAnonymous(connection, {
+        apexCode: 'System.debug(1);',
+        debugLevel: 'DETAIL',
+        debugCategories: [{ category: 'Apex_code', level: 'FINEST' }]
+      })
+    );
+    const body = request.mock.calls[0][0].body as string;
+    expect(body).toContain(
+      '<apex:categories><apex:category>Apex_code</apex:category><apex:level>FINEST</apex:level></apex:categories>'
+    );
+    expect(body).not.toContain('<apex:debugLevel>');
+  });
+
   it('reports request failures through the typed error channel', async () => {
     const connection = makeConnection(vi.fn().mockRejectedValue(new Error('request failed')));
 
@@ -337,7 +369,7 @@ describe('executeAnonymous', () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it('escapes source and session content and requests the existing debugging categories', async () => {
+  it('escapes source and session content and defaults to the DEBUGONLY debugging header', async () => {
     const request = vi.fn().mockResolvedValue(response);
     const connection = makeConnection(request);
     connection.accessToken = '00D-org!token&<';
@@ -347,8 +379,6 @@ describe('executeAnonymous', () => {
     const body = request.mock.calls[0][0].body;
     expect(body).toContain('<cmd:sessionId>00D-org!token&amp;&lt;</cmd:sessionId>');
     expect(body).toContain('System.debug(&apos;&lt;&amp;&gt;&quot;&apos;);');
-    expect(body).toContain('<apex:category>Apex_code</apex:category><apex:level>Finest</apex:level>');
-    expect(body).toContain('<apex:category>Visualforce</apex:category><apex:level>Finer</apex:level>');
-    expect(body).toContain('<apex:category>Apex_profiling</apex:category><apex:level>Info</apex:level>');
+    expect(body).toContain('<apex:DebuggingHeader><apex:debugLevel>DEBUGONLY</apex:debugLevel></apex:DebuggingHeader>');
   });
 });

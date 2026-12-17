@@ -304,7 +304,10 @@ describe('converted automation', () => {
       'packages/salesforcedx-vscode-soql/src/soql-builder-ui/index.ts',
       '.github/actions/example/src/index.ts'
     ];
-    [...removed, ...preserved].forEach(name => write(name, name));
+    [...removed, ...preserved.filter(name => name !== 'packages/standard/package.json')].forEach(name =>
+      write(name, name)
+    );
+    write('packages/standard/package.json', '{}');
     const result = spawnSync(process.execPath, [file('scripts/cleanBuildArtifacts.mts')], {
       cwd: file('packages/standard'),
       encoding: 'utf8',
@@ -313,7 +316,10 @@ describe('converted automation', () => {
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     removed.forEach(name => expect(fs.existsSync(file(name)), name).toBe(false));
-    preserved.forEach(name => expect(fs.readFileSync(file(name), 'utf8'), name).toBe(name));
+    preserved
+      .filter(name => name !== 'packages/standard/package.json')
+      .forEach(name => expect(fs.readFileSync(file(name), 'utf8'), name).toBe(name));
+    expect(JSON.parse(fs.readFileSync(file('packages/standard/package.json'), 'utf8'))).toEqual({});
   });
 
   it('discovers publishable VS Code extensions with the main bundle first, then alphabetical', () => {

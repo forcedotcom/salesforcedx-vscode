@@ -66,6 +66,8 @@ import {
   isServicesRuntimeReady,
   setServicesRuntime
 } from '../../../src/servicesRuntime';
+import { nativeHomedir, snapshotSfHome } from '../support/fixtureHome.mjs';
+import { isolateSdkHome } from '../support/isolateSdkHome.js';
 import { installVscodeFs } from '../support/vscodeFs.js';
 
 const originalFs = coreFs.fs;
@@ -175,7 +177,10 @@ const installApexReader = (connection: Connection) => {
         );
   });
 };
-beforeEach(async () => {
+beforeEach(async ({ onTestFinished }) => {
+  onTestFinished(await snapshotSfHome(nativeHomedir(), ['inventory@example.com']));
+  root = URI.file(await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-inventory-`));
+  onTestFinished(() => rm(root.fsPath, { recursive: true, force: true }));
   vi.mocked(vscode.extensions.onDidChange).mockReturnValue({ dispose: vi.fn() });
   vi.mocked(vscode.languages.createDiagnosticCollection).mockReturnValue({
     name: 'apex-anon-errors',
@@ -201,11 +206,8 @@ beforeEach(async () => {
   installVscodeFs(coreFs.fs.promises as typeof FsPromises);
   SfProject.clearInstances();
   await StateAggregator.clearInstanceAsync();
-  root = URI.file(await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-inventory-`));
-  vi.stubEnv('HOME', root.fsPath);
-  vi.spyOn(Global, 'SF_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sf').fsPath);
-  vi.spyOn(Global, 'SFDX_DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
-  vi.spyOn(Global, 'DIR', 'get').mockReturnValue(Utils.joinPath(root, 'home', '.sfdx').fsPath);
+  const assertHome = isolateSdkHome(Utils.joinPath(root, 'home').fsPath);
+  assertHome();
   const classes = Utils.joinPath(root, 'force-app', 'main', 'default', 'classes');
   await coreFs.fs.promises.mkdir(classes.fsPath, { recursive: true });
   await coreFs.fs.promises.writeFile(
@@ -228,6 +230,7 @@ beforeEach(async () => {
   await coreFs.fs.promises.mkdir(Global.SFDX_DIR, { recursive: true });
   await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(Global.SF_DIR), 'config.json').fsPath, config);
   await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(Global.SFDX_DIR), 'alias.json').fsPath, '{"orgs":{}}');
+  assertHome();
   const auth = await AuthInfo.create({
     accessTokenOptions: {
       instanceUrl: 'https://fixture.example',
@@ -241,6 +244,7 @@ beforeEach(async () => {
     }
   });
   auth.update({ tracksSource: false, refreshToken: 'fixture-refresh-secret' });
+  assertHome();
   await auth.save();
   Object.defineProperty(vscode.workspace, 'workspaceFolders', {
     configurable: true,
@@ -289,7 +293,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
   coreFs.setFs(originalFs);
   vi.unstubAllEnvs();
-  await rm(root.fsPath, { recursive: true, force: true });
 });
 
 it('coalesces real SDK inventory discovery and merges workspace only into its matching namespace', async () => {
@@ -758,6 +761,70 @@ it('finds workspace Apex evidence and reports absent Tooling evidence without lo
     expect(query).toHaveBeenCalledTimes(2);
     expect(String(query.mock.calls[0]?.[0])).toContain('NamespacePrefix = null');
     expect(String(query.mock.calls[1]?.[0])).toContain('NamespacePrefix = null');
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('resolves decomposed metadata definitions and children to their XML artifacts', async () => {
+  const { runtime } = await start();
+  const objectDirectory = Utils.joinPath(root, 'force-app', 'main', 'default', 'objects', 'Broker__c');
+  const objectDefinition = Utils.joinPath(objectDirectory, 'Broker__c.object-meta.xml');
+  const fieldDefinition = Utils.joinPath(objectDirectory, 'fields', 'Email__c.field-meta.xml');
+  const compactLayoutDefinition = Utils.joinPath(objectDirectory, 'compactLayouts', 'Compact.compactLayout-meta.xml');
+  const listViewDefinition = Utils.joinPath(objectDirectory, 'listViews', 'All.listView-meta.xml');
+  await Promise.all([
+    coreFs.fs.promises.mkdir(Utils.dirname(fieldDefinition).fsPath, { recursive: true }),
+    coreFs.fs.promises.mkdir(Utils.dirname(compactLayoutDefinition).fsPath, { recursive: true }),
+    coreFs.fs.promises.mkdir(Utils.dirname(listViewDefinition).fsPath, { recursive: true })
+  ]);
+  await Promise.all([
+    coreFs.fs.promises.writeFile(
+      objectDefinition.fsPath,
+      '<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata"><label>Broker</label><pluralLabel>Brokers</pluralLabel><nameField><label>Broker Name</label><type>Text</type></nameField><deploymentStatus>Deployed</deploymentStatus><sharingModel>ReadWrite</sharingModel></CustomObject>'
+    ),
+    coreFs.fs.promises.writeFile(
+      fieldDefinition.fsPath,
+      '<CustomField xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>Email__c</fullName><label>Email</label><type>Email</type></CustomField>'
+    ),
+    coreFs.fs.promises.writeFile(
+      compactLayoutDefinition.fsPath,
+      '<CompactLayout xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>Compact</fullName><label>Compact</label></CompactLayout>'
+    ),
+    coreFs.fs.promises.writeFile(
+      listViewDefinition.fsPath,
+      '<ListView xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>All</fullName></ListView>'
+    )
+  ]);
+  try {
+    const catalog = await runtime.runPromise(OrgMetadataCatalog);
+    const results = await runtime.runPromise(
+      catalog.find({
+        evidence: [
+          { type: 'CustomObject', fullName: 'Broker__c' },
+          { type: 'CustomField', fullName: 'Broker__c.Email__c' },
+          { type: 'CompactLayout', fullName: 'Broker__c.Compact' },
+          { type: 'ListView', fullName: 'Broker__c.All' }
+        ],
+        resultKinds: ['component']
+      })
+    );
+    const components = results.filter(
+      (result): result is Extract<(typeof results)[number], { readonly _tag: 'component' }> =>
+        result._tag === 'component'
+    );
+    expect(components.map(result => result.entry.workspaceUri?.toString())).toEqual([
+      objectDefinition.toString(),
+      fieldDefinition.toString(),
+      compactLayoutDefinition.toString(),
+      listViewDefinition.toString()
+    ]);
+    expect(components.map(result => result.entry.documentUri.toString())).toEqual([
+      objectDefinition.toString(),
+      fieldDefinition.toString(),
+      compactLayoutDefinition.toString(),
+      listViewDefinition.toString()
+    ]);
   } finally {
     await runtime.dispose();
   }

@@ -6,7 +6,7 @@
  */
 
 import type { ProcessorInputOutput } from './documentProcessorPipeline/processorStep';
-import type { ApexOASInfo, ExternalServiceOperation, RegistrationProviderType } from './schemas';
+import type { ApexOASInfo, ExternalServiceOperation } from './schemas';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
@@ -19,12 +19,8 @@ import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { stringify } from 'yaml';
 import { nls } from '../messages/nls';
-import {
-  createProblemTabEntriesForOasDocument,
-  getCurrentTimestamp,
-  hasValidRestAnnotations,
-  hasAuraFrameworkCapability
-} from '../oasUtils';
+import { createProblemTabEntriesForOasDocument, getCurrentTimestamp } from '../oasUtils';
+import { OasUiService } from '../services/oasUiService';
 
 /** @ExportTaggedError */
 export class EsrPathResolutionFailed extends Data.TaggedError('EsrPathResolutionFailed')<{
@@ -39,7 +35,7 @@ export type EsrContext = {
   overwrite: boolean;
   originalPath: string;
   newPath: string;
-  providerType: RegistrationProviderType | undefined;
+  providerType: 'AuraEnabled';
 };
 
 /** Type guard to check if an object is an OpenAPI OperationObject */
@@ -54,23 +50,6 @@ export const buildESRYaml = Effect.fn('ApexOas.Esr.buildESRYaml')(function* (esr
   const esrYamlPath = replaceXmlToYaml(esrXmlPath);
   yield* api.v2.services.FsService.use(service => service.writeFile(esrYamlPath, safeOasSpec));
 });
-
-/**
- * Determines the provider type based on the annotations in the context.
- * @param context - The context containing class and method details with annotations
- * @returns
- * "ApexRest" if class has RestResource annotation and methods have Http* annotations,
- * "AuraEnabled" if no class annotation and methods have AuraEnabled annotations,
- * or undefined if neither pattern matches
- */
-const determineProviderType = (context?: ProcessorInputOutput['context']): RegistrationProviderType | undefined => {
-  if (!context) return undefined;
-  // ApexRest: has class RestResource annotation AND at least one Http* method annotation
-  if (hasValidRestAnnotations(context)) return 'ApexRest';
-  // AuraEnabled: no class annotation AND at least one AuraEnabled method annotation
-  if (hasAuraFrameworkCapability(context)) return 'AuraEnabled';
-  return undefined;
-};
 
 /**
  * Cleans a description string by normalizing newlines and whitespace.
@@ -180,7 +159,7 @@ export const pathExists = Effect.fn('ApexOas.Esr.pathExists')(function* (filenam
   const fullPath = path.join(folder, filename);
   const exists = yield* fsService.fileOrFolderExists(fullPath);
   if (exists) {
-    const whatToDo = yield* Effect.promise(() => handleExistingESR());
+    const whatToDo = (yield* OasUiService.use(service => service.chooseExistingEsrAction())) ?? 'cancel';
     if (whatToDo === 'cancel') {
       return yield* new EsrPathResolutionFailed({ message: nls.localize('operation_cancelled') });
     }
@@ -340,7 +319,7 @@ export const generateEsrMD = Effect.fn('ApexOas.Esr.generateEsrMD')(function* (
     overwrite: fullPath[0] === fullPath[1],
     originalPath: fullPath[0],
     newPath: fullPath[1],
-    providerType: determineProviderType(processedOasResult.context)
+    providerType: 'AuraEnabled'
   };
 
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
@@ -355,7 +334,7 @@ export const generateEsrMD = Effect.fn('ApexOas.Esr.generateEsrMD')(function* (
   yield* displayFileDifferences(ctx);
 
   // Step: 4 Create entries in problems tab for generated file
-  createProblemTabEntriesForOasDocument(
+  yield* createProblemTabEntriesForOasDocument(
     ctx.isESRDecomposed ? replaceXmlToYaml(ctx.newPath) : ctx.newPath,
     processedOasResult,
     ctx.isESRDecomposed
@@ -370,9 +349,5 @@ const openDiffFile = Effect.fn('ApexOas.Esr.openDiffFile')(function* (
   filepath2: string,
   diffWindowName: string
 ) {
-  yield* Effect.promise(() =>
-    Promise.resolve(
-      vscode.commands.executeCommand('vscode.diff', URI.file(filepath1), URI.file(filepath2), diffWindowName)
-    )
-  );
+  yield* OasUiService.use(service => service.openDiff(URI.file(filepath1), URI.file(filepath2), diffWindowName));
 });

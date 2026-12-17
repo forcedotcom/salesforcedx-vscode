@@ -25,6 +25,7 @@ export type VscodeMessageService = IMessageService & {
 export const makeVscodeMessageService = (): VscodeMessageService => {
   const vscode = getVscode();
   const listeners: ((event: HostToUiSoqlEditorEvent) => void)[] = [];
+  let activated = false;
 
   const handleWindowMessage = (e: MessageEvent): void => {
     const data: unknown = e.data;
@@ -34,10 +35,12 @@ export const makeVscodeMessageService = (): VscodeMessageService => {
   };
   window.addEventListener('message', handleWindowMessage);
 
-  vscode.postMessage({ type: MessageType.UI_ACTIVATED });
-
   const onMessage = (listener: (event: HostToUiSoqlEditorEvent) => void): (() => void) => {
     listeners.push(listener);
+    if (!activated) {
+      activated = true;
+      vscode.postMessage({ type: MessageType.UI_ACTIVATED });
+    }
     return () => {
       const index = listeners.indexOf(listener);
       if (index >= 0) listeners.splice(index, 1);

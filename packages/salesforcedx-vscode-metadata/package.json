@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.21.2",
+  "version": "68.23.1",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -29,8 +30,8 @@
   ],
   "dependencies": {
     "@salesforce/effect-ext-utils": "workspace:*",
-    "@salesforce/templates": "^66.21.3",
-    "effect": "^4.1.4",
+    "@salesforce/templates": "^67.0.0",
+    "effect": "^4.2.1",
     "@salesforce/vscode-i18n": "workspace:*",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"

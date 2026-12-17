@@ -29,6 +29,7 @@ import { formatTestErrors } from './diagnosticUtil';
 import { SyncTests } from './syncTests';
 
 type WriteTestResultOptions = {
+  detailedCoverage?: boolean;
   format?: 'markdown' | 'text';
   sortOrder?: 'runtime' | 'coverage' | 'severity';
   performanceThresholdMs?: number;
@@ -124,7 +125,7 @@ export class TestService {
     result: TestResult | TestRunIdResult,
     outputDirConfig: OutputDirConfig,
     codeCoverage = false,
-    reportOptions: Omit<WriteTestResultOptions, 'codeCoverage'> = {}
+    reportOptions: WriteTestResultOptions = {}
   ): Promise<string[]> {
     return runTestServiceOperation(
       writeResultFilesEffect(result, outputDirConfig, { ...reportOptions, codeCoverage }).pipe(
