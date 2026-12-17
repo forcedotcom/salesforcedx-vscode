@@ -360,7 +360,7 @@
     },
     "ApexTestRunResultStatus": {
       "type": "string",
-      "enum": ["Queued", "Processing", "Aborted", "Passed", "Failed", "Completed", "Skipped"]
+      "enum": ["Queued", "Preparing", "Processing", "Aborted", "Completed", "Failed", "Passed", "Skipped"]
     },
     "ApexTestSetupData": {
       "type": "object",
@@ -869,7 +869,7 @@
     "OrgId": { "type": "string", "pattern": "^00D[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "ApexTestRunResultStatus_1": {
       "type": "string",
-      "enum": ["Queued", "Processing", "Aborted", "Passed", "Failed", "Completed", "Skipped"]
+      "enum": ["Queued", "Preparing", "Processing", "Aborted", "Completed", "Failed", "Passed", "Skipped"]
     },
     "UserId": { "type": "string", "pattern": "^005[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "TestResult": {

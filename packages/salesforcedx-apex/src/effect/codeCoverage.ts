@@ -18,7 +18,7 @@ import * as Stream from 'effect/Stream';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
 import { type AggregateCodeCoverageResult, type PerClassCoverage } from './coverageSchemas.js';
 import { causeMessage } from './errors.js';
-import { type ApexClassOrTriggerIdSchema } from './schema/coverage.js';
+import { coverageLineCountMessage, type ApexClassOrTriggerIdSchema } from './schema/coverage.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import { QueryPageSchema } from './schema/queryPage.js';
 import {
@@ -63,7 +63,7 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
           Effect.fail(
             new ApexResponseDecodeError({
               operation,
-              message: cause.message,
+              message: cause.message.includes('CoverageLineCount') ? coverageLineCountMessage : cause.message,
               cause: causeMessage(cause)
             })
           )
@@ -157,7 +157,8 @@ export const getAggregateCodeCoverage = Effect.fn('Apex.getAggregateCodeCoverage
 /** Adds per-test, aggregate, and org-wide coverage to a test result. */
 export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
   connection: Connection,
-  result: TestResultRaw
+  result: TestResultRaw,
+  beforeAggregate: Effect.Effect<void> = Effect.void
 ) {
   if (isFlowOnlyRun(result.tests)) return result;
   const perClass = yield* getPerClassCodeCoverage(
@@ -170,17 +171,18 @@ export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
       )
     )
   );
-  const tests = result.tests.map(test => {
-    const coverage =
-      test.category === 'Flow' || test.methodName === undefined
-        ? undefined
-        : perClass.get(`${test.apexClass.id}-${test.methodName}`);
+  const coverageByTest = result.tests.map(test =>
+    test.category === 'Flow' || test.methodName === undefined
+      ? undefined
+      : perClass.get(`${test.apexClass.id}-${test.methodName}`)
+  );
+  const tests = result.tests.map((test, index) => {
+    const coverage = coverageByTest[index];
     return coverage ? { ...test, perClassCoverage: coverage } : test;
   });
-  const aggregate = yield* getAggregateCodeCoverage(
-    connection,
-    new Set([...perClass.values()].flatMap(items => items.map(item => item.apexClassOrTriggerId)))
-  );
+  const coveredIds = coverageByTest.flatMap(items => items?.map(item => item.apexClassOrTriggerId) ?? []);
+  yield* beforeAggregate;
+  const aggregate = yield* getAggregateCodeCoverage(connection, new Set(coveredIds));
   return {
     ...result,
     tests,

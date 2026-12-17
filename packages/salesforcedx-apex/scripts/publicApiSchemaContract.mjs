@@ -91,6 +91,7 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // class-level failures, and optional ApexTestRunResult references on queue items.
 // Holding is a queue-item status only; run statuses match the Tooling literals.
 // Progress statuses are Tooling statuses; computed Passed/Skipped outcomes belong only to results.
+// Formatted results preserve Preparing when the snapshot already has passing tests.
 // LogUser.attributes retains the develop contract's arbitrary values, not only strings.
 // LogRecord.attributes exposes the top-level Tooling metadata with the same value contract.
 // TestLevel matches the five Tooling literals; TestCategory is now a root type.
@@ -100,7 +101,7 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // ExecuteAnonymousOutcome describes success without SOAP line/column sentinels.
 assert.equal(
   publicApiSchemaHash(schema),
-  '8a8de6eeaeac362c759394372ab369f14835a2ba583b132ae1478641b372b9c6',
+  '68f9c6906db43145208a8d45ba46400c61b3418437f32d4d0c96fbe167b4b683',
   'Apex public JSON validation changed from the checked-in contract'
 );
 

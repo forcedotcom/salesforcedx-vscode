@@ -7,18 +7,11 @@
 
 import { SyncTestResultId } from '@salesforce/effect-schemas/api/apexRest';
 import { ApexLogId } from '@salesforce/effect-schemas/ids';
-import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 
-const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Finite).pipe(
-  Schema.decodeTo(Schema.Finite, {
-    decode: SchemaGetter.transform(value => (isNull(value) ? 0 : value)),
-    encode: SchemaGetter.transform(value => value)
-  }),
-  Schema.withDecodingDefaultType(Effect.succeed(0))
-);
+import { NullableNumberWithDefaultZero } from './schema/toolingFields.js';
 
 const SyncTestSuccessSchema = Schema.Struct({
   id: SyncTestResultId,
@@ -26,7 +19,7 @@ const SyncTestSuccessSchema = Schema.Struct({
   name: Schema.String,
   namespace: Schema.NullOr(Schema.String),
   seeAllData: Schema.Boolean,
-  time: nullableNumberWithDefaultZero
+  time: NullableNumberWithDefaultZero
 });
 const OptionalFailureTextSchema = Schema.NullOr(Schema.String).pipe(
   Schema.decodeTo(Schema.UndefinedOr(Schema.String), {
@@ -48,5 +41,5 @@ export const SyncTestResultSchema = Schema.Struct({
   numFailures: Schema.Finite,
   numTestsRun: Schema.Finite,
   successes: Schema.Array(SyncTestSuccessSchema),
-  totalTime: nullableNumberWithDefaultZero
+  totalTime: NullableNumberWithDefaultZero
 }).annotate({ identifier: 'SyncTestResult' });

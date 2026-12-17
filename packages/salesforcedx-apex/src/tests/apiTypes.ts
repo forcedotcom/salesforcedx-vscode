@@ -8,6 +8,7 @@
 import type { SyncTestConfigurationSchema } from '../effect/schema/testPayloads.js' with {
   'resolution-mode': 'import'
 };
+import type { ApexTestRunResultStatusSchema } from '../effect/testTypes.js' with { 'resolution-mode': 'import' };
 import type { ApexDiagnostic } from '../utils/types';
 import type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
 
@@ -232,14 +233,7 @@ export type ApexTestResult = {
   records: ApexTestResultRecord[];
 };
 
-export type ApexTestRunResultStatus =
-  | 'Queued'
-  | 'Processing'
-  | 'Aborted'
-  | 'Passed'
-  | 'Failed'
-  | 'Completed'
-  | 'Skipped';
+export type ApexTestRunResultStatus = typeof ApexTestRunResultStatusSchema.Type;
 
 export type ApexTestRunResult = {
   /**
