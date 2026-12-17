@@ -25,7 +25,6 @@
     "preinstall": "node ../../scripts/require-root-install.js",
     "vscode:package": "wireit",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "vscode:package:prerelease": "wireit"
   },
   "wireit": {
