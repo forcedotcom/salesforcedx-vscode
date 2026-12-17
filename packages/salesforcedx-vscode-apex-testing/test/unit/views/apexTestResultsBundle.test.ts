@@ -34,8 +34,21 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
   const dom = new JSDOM('', { runScripts: 'outside-only' });
   try {
     const { document, Event } = dom.window;
-    // The VS Code run picker uses form validation that JSDOM doesn't implement.
+    // The VS Code run picker relies on browser layout and form APIs missing in JSDOM.
+    Object.defineProperty(dom.window, 'ResizeObserver', {
+      value: class {
+        public observe = vi.fn();
+        public unobserve = vi.fn();
+        public disconnect = vi.fn();
+      }
+    });
+    Object.defineProperty(dom.window.HTMLElement.prototype, 'innerText', {
+      get(this: HTMLElement) {
+        return this.textContent;
+      }
+    });
     Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setFormValue', { value: vi.fn() });
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
     const panel = document.createElement('apex-test-results');
     document.body.append(panel);
@@ -45,10 +58,13 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
       failed: action === 0,
       outcome: action === 0 ? 'CompileFail' : 'Pass',
       message: action === 0 ? 'Unexpected token' : '',
+      lowCoverageCount: action % 3,
       coverageSummary: '4 components',
       moreCoverageLabel: 'Show 1 more',
       coverage: Array.from({ length: 4 }, (_entry, index) => ({
         name: `Component${action}_${index}`,
+        low: index >= 4 - (action % 3),
+        percentage: index < 4 - (action % 3) ? 90 : action % 3 === 1 ? 10 : 70,
         action: 100 + action * 4 + index
       }))
     }));
@@ -101,6 +117,18 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
     await search('unexpected TOKEN');
     expect(sources()).toBe(4);
     await search('');
+    const coverageSort = 'th:nth-child(3) .sort';
+    await click(coverageSort);
+    expect(panel.querySelector('th[aria-sort="descending"] .sort')).toBe(panel.querySelector(coverageSort));
+    expect(first()).toBe('Alpha2');
+    expect(sources()).toBe(4);
+    await search('alpha');
+    expect(first()).toBe('Alpha2');
+    await click(coverageSort);
+    expect(panel.querySelector('th[aria-sort="ascending"] .sort')).toBe(panel.querySelector(coverageSort));
+    expect(first()).toBe('Alpha3');
+    await search('');
+    expect(first()).toBe('Zeta');
     await click('th:first-child .sort');
     expect(first()).toBe('Alpha1');
     await click('th:first-child .sort');

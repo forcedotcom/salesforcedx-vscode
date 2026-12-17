@@ -141,6 +141,7 @@ test('Test Explorer streams completed methods before final failure diagnostics',
       const coverageHelp = view.getByRole('button', { name: 'About class coverage' });
       await coverageHelp.focus();
       await expect(view.getByRole('tooltip')).toContainText('Green at 75% or higher');
+      await expect(view.getByRole('tooltip')).toContainText('number of classes and triggers below the threshold');
       await coverageHelp.press('Tab');
       await expect(editCoverage).toBeFocused();
       await editCoverage.press('Escape');

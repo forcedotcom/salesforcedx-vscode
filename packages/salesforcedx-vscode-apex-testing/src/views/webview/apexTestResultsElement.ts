@@ -106,7 +106,7 @@ export class ApexTestResultsElement extends LitElement {
   };
 
   private readonly sortBy = (column: ResultSort['column']): void => {
-    this.sort = { column, ascending: this.sort.column !== column || !this.sort.ascending };
+    this.sort = { column, ascending: this.sort.column === column ? !this.sort.ascending : column !== 'coverage' };
   };
 
   protected override render() {

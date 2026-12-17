@@ -24,7 +24,7 @@ export const messages: Partial<Record<MessageKey, string>> = {
   apex_test_results_coverage_warning_legend: '%d%% 未満は黄色',
   apex_test_results_coverage_good_legend: '%d%% 以上は緑色',
   apex_test_results_coverage_explanation:
-    '選択したテスト実行に保存された、クラスまたはトリガーごとの全テストのカバレッジです。件数を選択すると、カバーされていない行が表示されます。',
+    '各テストが実行したクラスとトリガーのうち、カバレッジがしきい値未満の件数で並べ替えます。1 回クリックすると多い順、もう一度クリックすると少ない順になります。割合はテスト実行全体の値です。行数を選択すると未カバーの行が表示されます。',
   apex_test_results_uncovered_lines: 'カバーされていない行',
   apex_test_results_show_uncovered: 'カバーされていない %d 行を表示 (%s)',
   apex_test_results_copy_uncovered: 'カバーされていない行をコピー',

@@ -9,7 +9,7 @@ import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Schema from 'effect/Schema';
 
 export type CoverageMode = 'preview' | 'collapsed' | 'expanded';
-export type ResultSort = { column: 'name' | 'outcome'; ascending: boolean };
+export type ResultSort = { column: 'name' | 'outcome' | 'coverage'; ascending: boolean };
 
 type TestOutcome = TestResult['tests'][number]['outcome'];
 const ThresholdSetting = Schema.Literals(['coverage', 'runtime']);
@@ -37,6 +37,7 @@ export type ResultRow = {
   readonly action: number;
   readonly failure?: number;
   readonly coverage: readonly CoverageEntry[];
+  readonly lowCoverageCount: number;
   readonly coverageSummary: string;
   readonly failed: boolean;
   readonly moreCoverageLabel: string;

@@ -25,7 +25,10 @@ export const visibleRows = (
   );
   const { column, ascending } = sort;
   if (column === 'outcome' && ascending) return rows;
-  return rows.toSorted((a, b) =>
-    column === 'name' ? nameOrder.compare(a.name, b.name) * (ascending ? 1 : -1) : Number(a.failed) - Number(b.failed)
-  );
+  const direction = ascending ? 1 : -1;
+  return rows.toSorted((a, b) => {
+    if (column === 'coverage') return (a.lowCoverageCount - b.lowCoverageCount) * direction;
+    if (column === 'name') return nameOrder.compare(a.name, b.name) * direction;
+    return Number(a.failed) - Number(b.failed);
+  });
 };

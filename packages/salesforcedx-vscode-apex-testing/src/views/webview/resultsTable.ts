@@ -13,7 +13,7 @@ import type {
   ResultsLabels,
   ThresholdSetting
 } from './resultsTypes.js';
-import { html, nothing } from 'lit';
+import { html, nothing, type TemplateResult } from 'lit';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { ApexTestColumnHelpElement } from './columnHelp.js';
@@ -51,7 +51,12 @@ type TableControls = {
   hasCoverage: boolean;
 };
 
-const sortHeader = (column: ResultSort['column'], label: string, { sort, sortBy }: TableControls) => {
+const sortHeader = (
+  column: ResultSort['column'],
+  label: string,
+  { sort, sortBy }: TableControls,
+  actions?: TemplateResult
+) => {
   const active = sort.column === column;
   return html`<th
     scope="col"
@@ -61,6 +66,7 @@ const sortHeader = (column: ResultSort['column'], label: string, { sort, sortBy 
       ${label}
       <span aria-hidden="true">${active ? (sort.ascending ? '↑' : '↓') : '↕'}</span>
     </button>
+    ${actions}
   </th>`;
 };
 
@@ -120,20 +126,23 @@ export const resultsTable = (
           <thead>
             <tr>
               ${sortHeader('name', labels.test, controls)} ${sortHeader('outcome', labels.outcome, controls)}
-              <th scope="col">
-                ${labels.coverage}<apex-test-column-help
-                  .label=${labels.coverageHelp}
-                  .tooltipId=${'coverage-help-text'}
-                  .editLabel=${labels.editCoverageThreshold}
-                  .edit=${() => openThresholdSetting('coverage')}
-                  .content=${html`
-                    <span class="low">${labels.warningCoverage}</span>
-                    <span class="meets-threshold">${labels.goodCoverage}</span>
-                    <span>${labels.coverageExplanation}</span>
-                  `}
-                ></apex-test-column-help>
-                ${controls.hasCoverage ? coverageToggle(controls, labels) : nothing}
-              </th>
+              ${sortHeader(
+                'coverage',
+                labels.coverage,
+                controls,
+                html`<apex-test-column-help
+                    .label=${labels.coverageHelp}
+                    .tooltipId=${'coverage-help-text'}
+                    .editLabel=${labels.editCoverageThreshold}
+                    .edit=${() => openThresholdSetting('coverage')}
+                    .content=${html`
+                      <span class="low">${labels.warningCoverage}</span>
+                      <span class="meets-threshold">${labels.goodCoverage}</span>
+                      <span>${labels.coverageExplanation}</span>
+                    `}
+                  ></apex-test-column-help>
+                  ${controls.hasCoverage ? coverageToggle(controls, labels) : nothing} `
+              )}
               <th scope="col" class="runtime">
                 ${labels.runtime}<apex-test-column-help
                   .label=${labels.runtimeHelp}

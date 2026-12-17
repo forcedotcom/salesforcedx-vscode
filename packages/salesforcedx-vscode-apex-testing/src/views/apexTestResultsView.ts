@@ -173,6 +173,7 @@ const buildTable = (run: ApexTestRun | undefined, coverageThreshold: number, per
           action: addAction(row.source),
           failure: row.failure ? addAction(row.failure) : undefined,
           coverage,
+          lowCoverageCount: lowCount,
           coverageSummary: lowCount ? `${count} · ${nls.localize('apex_test_results_below', lowCount)}` : count,
           moreCoverageLabel: nls.localize(
             'apex_test_results_show_more_coverage',

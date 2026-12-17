@@ -33,7 +33,7 @@ export const messages = {
   apex_test_results_coverage_warning_legend: 'Yellow below %d%%',
   apex_test_results_coverage_good_legend: 'Green at %d%% or higher',
   apex_test_results_coverage_explanation:
-    'Coverage across tests for each class or trigger, as saved with the selected run. Select the count to see uncovered lines.',
+    'Sort tests by the number of classes and triggers below the threshold, most first. Click again for fewest first. Coverage percentages are for the full run. Select a count to see uncovered lines.',
   apex_test_results_uncovered_lines: 'Uncovered lines',
   apex_test_results_show_uncovered: 'Show %d uncovered lines in %s',
   apex_test_results_copy_uncovered: 'Copy uncovered lines',
