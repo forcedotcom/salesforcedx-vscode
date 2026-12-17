@@ -127,12 +127,14 @@ const ApexLogGetOptionsSchema = Schema.Struct({
   outputDir: optional(Schema.String)
 }).annotate({ identifier: 'ApexLogGetOptions' });
 
+const ToolingAttributes = optional(Schema.Record(Schema.String, Schema.Unknown));
 const LogUserSchema = Schema.Struct({
-  attributes: optional(Schema.Record(Schema.String, Schema.Unknown)),
+  attributes: ToolingAttributes,
   Name: optional(Schema.NullOr(Schema.String))
 });
 const LogRecordSchema = Schema.Struct({
   Id: ApexLogId,
+  attributes: ToolingAttributes,
   Application: optional(Schema.NullOr(Schema.String)),
   DurationMilliseconds: optional(Schema.NullOr(Schema.Number)),
   Location: optional(Schema.NullOr(Schema.String)),

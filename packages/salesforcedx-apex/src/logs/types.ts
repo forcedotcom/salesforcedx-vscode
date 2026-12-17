@@ -14,6 +14,7 @@ export type ApexLogGetOptions = CommonOptions & {
 
 export type LogRecord = {
   readonly Id: string;
+  readonly attributes?: Readonly<Record<string, unknown>>;
   readonly Application?: string | null;
   readonly DurationMilliseconds?: number | null;
   readonly Location?: string | null;

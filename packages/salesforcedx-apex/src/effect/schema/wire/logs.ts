@@ -10,14 +10,17 @@ import * as Schema from 'effect/Schema';
 import { QueryPageSchema } from '../queryPage.js';
 import { optionalToolingField } from '../toolingFields.js';
 
+const ToolingAttributes = Schema.optional(Schema.Record(Schema.String, Schema.Unknown));
+
 const LogUserSchema = Schema.Struct({
   Name: optionalToolingField(Schema.String),
-  attributes: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
+  attributes: ToolingAttributes
 });
 
 /** ApexLog record from Tooling API query (Id, LogLength, StartTime, Status required per API reference). */
 export const ApexLogRecordSchema = Schema.Struct({
   Id: ApexLogId,
+  attributes: ToolingAttributes,
   Application: optionalToolingField(Schema.String),
   DurationMilliseconds: optionalToolingField(Schema.Finite),
   Location: optionalToolingField(Schema.String),

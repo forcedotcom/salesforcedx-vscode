@@ -698,6 +698,7 @@
       "type": "object",
       "properties": {
         "Id": { "$ref": "#/$defs/ApexLogId" },
+        "attributes": { "type": "object" },
         "Application": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "DurationMilliseconds": {
           "anyOf": [

@@ -16,10 +16,30 @@ Note: Please report any issues via the [Issues tab](https://github.com/forcedotc
 - `@salesforce/apex-node/effect` is the primary API for new Effect operations, schemas, and errors.
 - `@salesforce/apex-node/effect/node` provides `NodeFileOutputLayer` for Effect consumers on Node.
 
-### Migrating removed exports
+## Migrating from the published 9.x API to the monorepo major
 
-- Replace `MarkdownTextFormatTransformer` with `formatMarkdownTextReport` for a string or `formatMarkdownTextReportStream` for chunks.
-- Replace `TestService.buildSuite` and `TestService.getTestsInSuite` with the `/effect` operations. To fetch membership by suite name, resolve the ID with `retrieveSuiteId` first. The Effect membership type is `TestSuiteMembership`.
+The root remains the Promise/class entry point for CLI and Node tools. Keep importing `ExecuteService`, `TestService`, `LogService`, `CancellationTokenSource`, and `CoverageReporter` from `@salesforce/apex-node`. Do not convert a working class call to Effect just to change the package version. The new package has an explicit exports map: import from the root or the documented Effect entry points, not from `lib/src`, `out/src`, or another internal path.
+
+### Imports and values
+
+- Move `ApexTestRunResultStatus` and `TestRunIdResult` imports from `@salesforce/apex-node/lib/src/tests/types.js` to the root. They are types, not runtime objects.
+- Use `ApexTestOutcome` instead of `ApexTestResultOutcome` for individual tests, and use string values such as `'Pass'` and `'Fail'`. A run summary uses `ApexTestRunResultStatus` instead (for example, `'Passed'` or `'Failed'`). Check each old enum member's **value**, not its key, when replacing it. `TestLevel` and `ResultFormat` are also types: use values such as `'RunLocalTests'` and `'junit'` instead of `TestLevel.RunLocalTests` and `ResultFormat.junit`.
+- Use `ApexTestProgressReporter` for a test progress callback object. The asynchronous test facade still calls `progress.report(value)`; you do not need to change the argument order.
+- Align the consumer's `@salesforce/core` version with the library's before passing a `Connection` to a service. Handle optional or nullable result fields explicitly; for example, a log record may not have `LogUser` or a non-null `LogUser.Name`.
+
+### Class calls, reporters, and files
+
+| Published API | Monorepo API |
+| --- | --- |
+| `ExecuteService.executeAnonymous({ apexCode, ... })` | Read files or stdin in the caller and pass `{ apexCode }`. Both APIs accept `debugLevel` and `debugCategories`; a nonempty category list wins. Omitting both sends `DEBUGONLY`. |
+| `HumanReporter`, `TapReporter`, `JUnitReporter` and the TAP/JUnit transformers | Use the root formatters `formatHuman(result, detailedCoverage, concise?, showCategory?)`, `formatTap(result, epilog?)`, and `formatJUnit(result, detailedCoverage?)`. Consume the returned text directly and keep terminal printing and CLI exit codes in the caller. |
+| `MarkdownTextFormatTransformer` | Use `formatMarkdownTextReport(result, options)` from `/effect`, then run the Effect at the caller's boundary. Its options include `format`, `sortOrder`, and `codeCoverage`. |
+| `TestService.buildSuite` and `TestService.getTestsInSuite` | Use `/effect` `buildSuite(connection, suiteName, testClasses)` and `getTestsInSuite(connection, suiteId)`. The membership type is `TestSuiteMembership`. To look up a suite by name, call `retrieveSuiteId` and handle the missing ID before fetching members. |
+| Standalone `writeResultFiles` / `writeAsyncResultsToFile` root functions | Use `TestService.writeResultFiles(result, outputDirConfig, codeCoverage?, reportOptions?)`. Put report formats in `resultFormats` and extra files in `fileInfos` on `outputDirConfig`. Report options go in the fourth argument, not the coverage position. |
+
+`TestService.buildSyncPayload` and `TestService.buildAsyncPayload` still accept positional arguments on the class. Narrow the synchronous payload's level to `'RunSpecifiedTests'` before calling; do not cast a general `TestLevel` to it. If deliberately moving payload calls to `/effect`, pass the selected connection and a named options object. For example, `service.buildAsyncPayload(level, tests, classes, suites, category, skipCoverage)` becomes `buildAsyncPayload(connection, { testLevel: level, tests, classNames: classes, suiteNames: suites, category, skipCodeCoverage: skipCoverage })` and returns an Effect, not a Promise.
+
+Install the actual candidate tarball in the consumer checkout and run the consumer's compile/typecheck before changing its release dependency. Check existing behavior as well as compilation, especially where argument types did not change but flags, defaults, or output may have changed. Step-by-step instructions are in the [migration guide](docs/migration-guide.md). See the [consumer compatibility record](https://github.com/forcedotcom/salesforcedx-vscode/blob/develop/packages/salesforcedx-apex/docs/consumer-compatibility.md) for the release gate.
 
 ## Using the Effect API
 

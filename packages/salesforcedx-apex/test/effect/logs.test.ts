@@ -232,6 +232,7 @@ describe('Effect Apex logs', () => {
     expect(query).toHaveBeenCalledWith(expect.stringContaining('LIMIT 25'));
     expect(records[0]).toMatchObject({
       Location: 'SystemLog',
+      LogUserId: firstUserId,
       Request: 'API',
       LogUser: { Name: 'Test User', attributes: { type: 'User' } }
     });

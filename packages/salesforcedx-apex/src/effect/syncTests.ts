@@ -31,6 +31,7 @@ const processTestResult = (
   outcome: 'Pass' | 'Fail'
 ): ApexTestResultData => {
   const failure = 'type' in item ? item : undefined;
+  const category = computeTestCategory(item.namespace);
   const namespace = item.namespace ? (outcome === 'Fail' ? `${item.namespace}__` : `${item.namespace}.`) : '';
   return {
     ...(failure?.stackTrace ? { stackTrace: failure.stackTrace } : {}),
@@ -39,14 +40,14 @@ const processTestResult = (
     outcome,
     apexLogId,
     apexClass: {
-      id: item.id,
+      ...(category !== 'Flow' ? { id: item.id } : {}),
       name: item.name,
       ...(item.namespace ? { namespacePrefix: item.namespace } : {}),
       fullName: `${namespace}${item.name}`
     },
     runTime: item.time,
     fullName: `${namespace}${item.name}.${item.methodName}`,
-    category: computeTestCategory(item.namespace),
+    category,
     ...(failure && (failure.message || failure.stackTrace) ? { diagnostic: getDiagnostic(failure) } : {})
   };
 };
