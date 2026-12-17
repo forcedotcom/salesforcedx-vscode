@@ -6,11 +6,15 @@
  */
 
 import { FIXTURE_MOUNT_PATH, makeManifest, type ContainerHandle } from '@salesforce/playwright-vscode-ext';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCodeBuilderPhases } from './codeBuilderLocalE2E.mts';
+
+vi.mock('node:child_process', { spy: true });
+vi.mock('node:fs', { spy: true });
 
 const CORE = 'salesforcedx-vscode-core';
 const METADATA = 'salesforcedx-vscode-metadata';
@@ -23,7 +27,7 @@ const vsixPaths = ['core.vsix', 'metadata.vsix', 'apex-log.vsix', 'apex-testing.
 const listMatch = { output: 'Listing tests:\nTotal: 1 test in 1 file' };
 const listNoMatch = { output: 'Listing tests:\nTotal: 0 tests in 0 files' };
 
-type PhaseIo = NonNullable<Parameters<typeof runCodeBuilderPhases>[1]['io']>;
+type PhaseIo = Required<NonNullable<Parameters<typeof runCodeBuilderPhases>[1]['io']>>;
 const manifestFor = (packages: string[]) =>
   makeManifest(
     packages.map(pkg => ({ id: `salesforce.${pkg}`, version: '1.0.0', pkgJsonDigest: 'test', bundleDigest: 'test' }))
@@ -52,6 +56,7 @@ describe('Code Builder phase execution', () => {
     listSuite: vi.fn<PhaseIo['listSuite']>(),
     runSuite: vi.fn(runSuite),
     removeStaleContainer: vi.fn(),
+    resetDxFixture: vi.fn(),
     boot: vi.fn(boot),
     makeMountsWritable: vi.fn(),
     seed: vi.fn<PhaseIo['seed']>((_handle, fixturePath) => {
@@ -65,16 +70,25 @@ describe('Code Builder phase execution', () => {
       events.push('restart and verify');
       return Promise.resolve();
     }),
+    clearDxOrgState: vi.fn<PhaseIo['clearDxOrgState']>(() => {
+      events.push('clear DX org state');
+      for (const dir of ['.sf', '.sfdx']) {
+        rmSync(join(fixtureHostDir, dir), { recursive: true, force: true });
+      }
+    }),
     teardown: vi.fn<PhaseIo['teardown']>(() => {
       events.push('teardown');
     }),
     recentLogs: vi.fn()
   } satisfies PhaseIo;
 
-  const execute = (opts: Pick<Parameters<typeof runCodeBuilderPhases>[0], 'only' | 'grep'> & { teardown?: boolean }) =>
+  const execute = (
+    opts: Pick<Parameters<typeof runCodeBuilderPhases>[0], 'only' | 'grep'> & { teardown?: boolean },
+    phaseIo: Partial<PhaseIo> = io
+  ) =>
     runCodeBuilderPhases(
       { teardown: true, debug: false, ...opts },
-      { image: 'codebuilder:test', prepare, prepareBootAuth, fixtureHostDir, io }
+      { image: 'codebuilder:test', prepare, prepareBootAuth, fixtureHostDir, io: phaseIo }
     );
 
   beforeEach(() => {
@@ -137,6 +151,7 @@ describe('Code Builder phase execution', () => {
       'swap',
       `specs ${METADATA} [dx-project]`,
       `seed ${NOPROJECT_MOUNT}`,
+      'clear DX org state',
       'teardown'
     ]);
   });
@@ -162,6 +177,7 @@ describe('Code Builder phase execution', () => {
       'seed no-folder',
       'restart and verify',
       `specs ${METADATA} [no-folder]`,
+      'clear DX org state',
       'teardown'
     ]);
     expect(io.seed).toHaveBeenLastCalledWith(handles[0], undefined);
@@ -171,14 +187,18 @@ describe('Code Builder phase execution', () => {
     );
   });
 
-  it('reports an earlier suite failure when verification of the next phase fails', async () => {
+  it('preserves the verification failure and reports the earlier suite failure when cleanup also fails', async () => {
+    const verificationError = new Error('installed bytes did not match');
+    const cleanupError = new Error('rm: Directory not empty');
     io.runSuite.mockReturnValueOnce(false);
-    io.restartAndVerify
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('installed bytes did not match'));
+    io.restartAndVerify.mockResolvedValueOnce(undefined).mockRejectedValueOnce(verificationError);
+    io.clearDxOrgState.mockImplementationOnce(() => {
+      throw cleanupError;
+    });
 
-    await expect(execute({ only: [METADATA] })).rejects.toThrow('installed bytes did not match');
+    await expect(execute({ only: [METADATA] })).rejects.toBe(verificationError);
 
+    expect(console.error).toHaveBeenCalledWith(`Could not clean up ${handles[0].name}:`, cleanupError);
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining(`failed in 1 suite(s): ${METADATA} [dx-project]`));
     expect(console.log).toHaveBeenCalledWith(
       `    HTML report [dx-project]: packages/${METADATA}/playwright-report/dx-project/index.html`
@@ -212,6 +232,7 @@ describe('Code Builder phase execution', () => {
       `seed ${MULTIPACKAGE_MOUNT}`,
       'restart and verify',
       `specs ${APEX_LOG} [multi-package]`,
+      'clear DX org state',
       'teardown',
       'boot without org',
       `seed ${FIXTURE_MOUNT_PATH}`,
@@ -227,6 +248,7 @@ describe('Code Builder phase execution', () => {
     const [orgHandle, noOrgHandle] = handles;
     expect(io.seed.mock.calls[1][0]).toBe(orgHandle);
     expect(io.seed.mock.calls[2][0]).toBe(noOrgHandle);
+    expect(io.clearDxOrgState).toHaveBeenCalledExactlyOnceWith(orgHandle, fixtureHostDir);
     expect(io.teardown).toHaveBeenCalledTimes(1);
     expect(io.teardown.mock.calls[0][0]).toBe(orgHandle);
     expect(io.swap.mock.calls[1][0]).toBe(noOrgHandle);
@@ -234,6 +256,143 @@ describe('Code Builder phase execution', () => {
     expect(io.restartAndVerify.mock.calls[2][0]).toBe(noOrgHandle);
     expect(io.restartAndVerify.mock.calls[2][1]).toBe(io.swap.mock.results[1].value);
     expect(authExtraOrgs).toHaveBeenCalledExactlyOnceWith(orgHandle.name);
+  });
+
+  it('attempts deletion once in the workbench before teardown and blocks the no-org group if deletion fails', async () => {
+    const error = Object.assign(new Error('rm failed'), { stderr: 'rm: Directory not empty\n' });
+    vi.mocked(execFileSync)
+      .mockImplementationOnce(() => {
+        throw error;
+      })
+      .mockReturnValueOnce('');
+    const { clearDxOrgState: _clearDxOrgState, teardown: _teardown, ...phaseIo } = io;
+
+    await expect(execute({ only: [APEX_TESTING] }, phaseIo)).rejects.toBe(error);
+
+    expect(execFileSync).toHaveBeenCalledTimes(2);
+    expect(execFileSync).toHaveBeenNthCalledWith(
+      1,
+      'docker',
+      [
+        'exec',
+        '-u',
+        'root',
+        handles[0].name,
+        'bash',
+        '-c',
+        expect.any(String),
+        'rm',
+        '-rf',
+        '--',
+        `${FIXTURE_MOUNT_PATH}/.sf`,
+        `${FIXTURE_MOUNT_PATH}/.sfdx`
+      ],
+      expect.anything()
+    );
+    expect(execFileSync).toHaveBeenNthCalledWith(2, 'docker', ['rm', '-f', handles[0].name], expect.anything());
+    expect(io.boot).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['No such container: workbench', 'container abcd0123 is not running'])(
+    'clears bind-mounted state before attempting teardown when Docker reports %s',
+    async daemonError => {
+      const teardownError = new Error('Docker could not remove the workbench');
+      vi.mocked(execFileSync)
+        .mockImplementationOnce(() => {
+          throw Object.assign(new Error('docker exec failed'), {
+            stderr: `Error response from daemon: ${daemonError}\n`
+          });
+        })
+        .mockReturnValueOnce('')
+        .mockImplementationOnce(() => {
+          throw teardownError;
+        });
+      const { clearDxOrgState: _clearDxOrgState, teardown: _teardown, ...phaseIo } = io;
+
+      await expect(execute({ only: [APEX_TESTING] }, phaseIo)).rejects.toBe(teardownError);
+
+      expect(execFileSync).toHaveBeenCalledTimes(3);
+      expect(execFileSync).toHaveBeenNthCalledWith(
+        2,
+        'docker',
+        [
+          'run',
+          '--rm',
+          '--platform',
+          'linux/amd64',
+          '--user',
+          'root',
+          '--mount',
+          `type=bind,source=${fixtureHostDir},target=${FIXTURE_MOUNT_PATH}`,
+          '--entrypoint',
+          'rm',
+          'codebuilder:test',
+          '-rf',
+          '--',
+          `${FIXTURE_MOUNT_PATH}/.sf`,
+          `${FIXTURE_MOUNT_PATH}/.sfdx`
+        ],
+        expect.anything()
+      );
+      expect(execFileSync).toHaveBeenNthCalledWith(3, 'docker', ['rm', '-f', handles[0].name], expect.anything());
+      expect(io.boot).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('does not reset the fixture or boot if Docker cannot remove the stale container', async () => {
+    const error = new Error('Error response from daemon: removal of container is already in progress');
+    vi.mocked(spawnSync).mockReturnValueOnce({ pid: 0, output: [], stdout: '', stderr: '', status: 1, signal: null });
+    vi.mocked(execFileSync).mockImplementationOnce(() => {
+      throw error;
+    });
+    const { removeStaleContainer: _removeStaleContainer, ...phaseIo } = io;
+
+    await expect(execute({ only: [CORE] }, phaseIo)).rejects.toBe(error);
+
+    expect(io.resetDxFixture).not.toHaveBeenCalled();
+    expect(io.boot).not.toHaveBeenCalled();
+  });
+
+  it('removes the stale container before using a throwaway container for EACCES during pre-boot reset', async () => {
+    vi.mocked(rmSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    });
+    vi.mocked(execFileSync).mockReturnValue('');
+    const { resetDxFixture: _resetDxFixture, ...phaseIo } = io;
+
+    await expect(execute({ only: [CORE] }, phaseIo)).resolves.toBe(0);
+
+    expect(io.removeStaleContainer).toHaveBeenCalledBefore(vi.mocked(execFileSync));
+    expect(execFileSync).toHaveBeenNthCalledWith(
+      1,
+      'docker',
+      expect.arrayContaining([
+        'run',
+        '--rm',
+        'root',
+        `type=bind,source=${fixtureHostDir},target=${FIXTURE_MOUNT_PATH}`,
+        'rm',
+        'codebuilder:test',
+        `${FIXTURE_MOUNT_PATH}/.sf`,
+        `${FIXTURE_MOUNT_PATH}/.sfdx`
+      ]),
+      expect.anything()
+    );
+    expect(execFileSync).toHaveBeenCalledBefore(io.boot);
+  });
+
+  it('propagates unrelated pre-boot deletion failures without starting Docker cleanup', async () => {
+    const error = Object.assign(new Error('input/output error'), { code: 'EIO' });
+    vi.mocked(execFileSync).mockReturnValue('');
+    vi.mocked(rmSync).mockImplementationOnce(() => {
+      throw error;
+    });
+    const { resetDxFixture: _resetDxFixture, ...phaseIo } = io;
+
+    await expect(execute({ only: [CORE] }, phaseIo)).rejects.toBe(error);
+
+    expect(execFileSync).not.toHaveBeenCalled();
+    expect(io.boot).not.toHaveBeenCalled();
   });
 
   it('runs a no-org-only selection without scratch-org setup and without reusing cached passes', async () => {
