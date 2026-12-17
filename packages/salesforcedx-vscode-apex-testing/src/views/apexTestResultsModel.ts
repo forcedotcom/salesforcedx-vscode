@@ -38,7 +38,7 @@ export type ResultSource =
 
 const stackFramePattern = /^(Class|Trigger)\.([\w.]+): line (\d+), column (\d+)\s*$/m;
 
-export const toMetadataName = (name: string, namespace?: string | null) => (namespace ? `${namespace}__${name}` : name);
+const toMetadataName = (name: string, namespace?: string | null) => (namespace ? `${namespace}__${name}` : name);
 
 const failureSource = (testClassName: string, stackTrace: string, message?: string): ResultSource | undefined => {
   const frame = stackTrace.match(stackFramePattern);
