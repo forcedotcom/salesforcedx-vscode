@@ -138,6 +138,12 @@ test('Test Explorer streams completed methods before final failure diagnostics',
       await expect(editCoverage).toBeHidden();
       await expect(editRuntime).toBeHidden();
       await expect(view.getByRole('tooltip')).toBeHidden();
+      const filterHelp = view.getByRole('button', { name: 'About filtering results' });
+      await view.getByPlaceholder('Filter results').press('Tab');
+      await expect(filterHelp).toBeFocused();
+      await expect(view.getByRole('tooltip')).toHaveText('Filter test names, covered components, or failure messages');
+      await filterHelp.press('Escape');
+      await expect(view.getByRole('tooltip')).toBeHidden();
       const coverageHelp = view.getByRole('button', { name: 'About class coverage' });
       await coverageHelp.focus();
       await expect(view.getByRole('tooltip')).toContainText('Green at 75% or higher');

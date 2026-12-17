@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { html, LitElement, type TemplateResult } from 'lit';
+import { html, LitElement, nothing, type TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 
 export class ApexTestColumnHelpElement extends LitElement {
@@ -19,10 +19,10 @@ export class ApexTestColumnHelpElement extends LitElement {
   public accessor content!: string | TemplateResult;
 
   @property({ attribute: false })
-  public accessor editLabel!: string;
+  public accessor editLabel: string | undefined;
 
   @property({ attribute: false })
-  public accessor edit!: () => void;
+  public accessor edit: (() => void) | undefined;
 
   @state()
   private accessor dismissed = false;
@@ -43,13 +43,15 @@ export class ApexTestColumnHelpElement extends LitElement {
         ></button>
         <span class="column-tooltip" ?hidden=${this.dismissed}>
           <span class="threshold-description" id=${this.tooltipId} role="tooltip">${this.content}</span>
-          <button
-            type="button"
-            class="column-help-edit"
-            aria-label=${this.editLabel}
-            title=${this.editLabel}
-            @click=${this.edit}
-          ></button>
+          ${this.edit
+            ? html`<button
+                type="button"
+                class="column-help-edit"
+                aria-label=${this.editLabel}
+                title=${this.editLabel}
+                @click=${this.edit}
+              ></button>`
+            : nothing}
         </span>
       </span>
     `;

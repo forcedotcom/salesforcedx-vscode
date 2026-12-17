@@ -399,11 +399,14 @@ apex-test-column-help {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border, transparent);
   padding: 3px 6px;
-  width: clamp(10rem, 22vw, 18rem);
+  width: clamp(10rem, 20vw, 15rem);
   min-width: 0;
   height: 26px;
   border-radius: 3px;
   font: inherit;
+}
+.result-filters apex-test-column-help {
+  margin-inline-start: -0.35em;
 }
 .result-filters input:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);

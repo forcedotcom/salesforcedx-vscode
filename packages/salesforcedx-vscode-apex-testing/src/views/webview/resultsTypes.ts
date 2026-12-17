@@ -51,6 +51,8 @@ export type RunSummary = {
 };
 
 export type ResultsLabels = {
+  readonly filterHelp: string;
+  readonly filterPlaceholder: string;
   readonly filter: string;
   readonly failedOnly: string;
   readonly noMatches: string;

@@ -94,6 +94,8 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   coverageExplanation: nls.localize('apex_test_results_coverage_explanation'),
   uncoveredLines: nls.localize('apex_test_results_uncovered_lines'),
   copyUncovered: nls.localize('apex_test_results_copy_uncovered'),
+  filterHelp: nls.localize('apex_test_results_filter_help'),
+  filterPlaceholder: nls.localize('apex_test_results_filter_placeholder'),
   filter: nls.localize('apex_test_results_filter'),
   failedOnly: nls.localize('apex_test_results_failed_only'),
   noMatches: nls.localize('apex_test_results_no_matches'),

@@ -158,13 +158,18 @@ export class ApexTestResultsElement extends LitElement {
           >
           <input
             type="search"
-            placeholder=${strings.filter}
+            placeholder=${strings.filterPlaceholder}
             aria-label=${strings.filter}
             .value=${this.filterText}
             @input=${(event: Event) => {
               if (event.target instanceof HTMLInputElement) this.filterText = event.target.value;
             }}
           />
+          <apex-test-column-help
+            .label=${strings.filterHelp}
+            .tooltipId=${'filter-help-text'}
+            .content=${strings.filter}
+          ></apex-test-column-help>
           <label
             ><input
               type="checkbox"
