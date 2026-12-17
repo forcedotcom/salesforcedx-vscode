@@ -7,6 +7,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import * as Effect from 'effect/Effect';
+import * as Schedule from 'effect/Schedule';
+import * as Stream from 'effect/Stream';
+import { getLogRecords, listLogs, streamLogs } from '../out/src/effect/index.js';
+import { LogService } from '../out/src/index.js';
 
 const compare = (left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right));
 const sortedEntries = object => Object.entries(object).sort(([left], [right]) => left.localeCompare(right));
@@ -87,6 +92,7 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // Holding is a queue-item status only; run statuses match the Tooling literals.
 // Progress statuses are Tooling statuses; computed Passed/Skipped outcomes belong only to results.
 // LogUser.attributes retains the develop contract's arbitrary values, not only strings.
+// LogRecord.attributes exposes the top-level Tooling metadata with the same value contract.
 // TestLevel matches the five Tooling literals; TestCategory is now a root type.
 // Test requests accept three async Tooling levels or only RunSpecifiedTests for sync.
 // ApexExecuteOptions/ExecuteAnonymousOptions gain optional debugLevel/debugCategories (W-24126996).
@@ -94,6 +100,27 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // ExecuteAnonymousOutcome describes success without SOAP line/column sentinels.
 assert.equal(
   publicApiSchemaHash(schema),
-  '86f267dd08b728ad969ae8fb24600423d9fb34d927cfddd4f2cd84302794034b',
+  '8a8de6eeaeac362c759394372ab369f14835a2ba583b132ae1478641b372b9c6',
   'Apex public JSON validation changed from the checked-in contract'
+);
+
+const toolingLog = {
+  Id: '07L000000000001AAA',
+  LogUserId: '0053t000007OxppAAC',
+  attributes: { type: 'ApexLog', extra: { archived: false } },
+  LogLength: 10,
+  LogUser: { Name: 'Test User', attributes: { type: 'User' } },
+  StartTime: '2026-10-23T12:00:00.000Z',
+  Status: 'Success'
+};
+const connection = {
+  tooling: { query: async () => ({ done: true, totalSize: 1, records: [toolingLog] }) },
+  request: async () => 'body'
+};
+assert.deepEqual(await Effect.runPromise(getLogRecords(connection)), [toolingLog]);
+assert.deepEqual(await new LogService(connection).getLogRecords(), [toolingLog]);
+assert.deepEqual(await Effect.runPromise(listLogs(connection)), [toolingLog]);
+assert.deepEqual(
+  await streamLogs(connection, { schedule: Schedule.recurs(0) }).pipe(Stream.runCollect, Effect.runPromise),
+  [{ _tag: 'Log', log: toolingLog, body: 'body' }]
 );

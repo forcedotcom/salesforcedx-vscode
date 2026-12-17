@@ -31,7 +31,7 @@ The root remains the Promise/class entry point for CLI and Node tools. Keep impo
 
 | Published API | Monorepo API |
 | --- | --- |
-| `ExecuteService.executeAnonymous({ apexCode, ... })` | If you do not supply debug options, pass `{ apexCode }`. Read files or stdin in the caller. If you expose debug flags, stay on the published dependency until your migration PR verifies equivalent level, category, and default behavior. The candidate does not support the published `debugLevel` or `debugCategories` options or their `LOG_*` constants. |
+| `ExecuteService.executeAnonymous({ apexCode, ... })` | Read files or stdin in the caller and pass `{ apexCode }`. Both APIs accept `debugLevel` and `debugCategories`; a nonempty category list wins. Omitting both sends `DEBUGONLY`. |
 | `HumanReporter`, `TapReporter`, `JUnitReporter` and the TAP/JUnit transformers | Use the root formatters `formatHuman(result, detailedCoverage, concise?, showCategory?)`, `formatTap(result, epilog?)`, and `formatJUnit(result, detailedCoverage?)`. Consume the returned text directly and keep terminal printing and CLI exit codes in the caller. |
 | `MarkdownTextFormatTransformer` | Use `formatMarkdownTextReport(result, options)` from `/effect`, then run the Effect at the caller's boundary. Its options include `format`, `sortOrder`, and `codeCoverage`. |
 | `TestService.buildSuite` and `TestService.getTestsInSuite` | Use `/effect` `buildSuite(connection, suiteName, testClasses)` and `getTestsInSuite(connection, suiteId)`. The membership type is `TestSuiteMembership`. To look up a suite by name, call `retrieveSuiteId` and handle the missing ID before fetching members. |

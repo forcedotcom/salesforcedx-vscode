@@ -84,6 +84,15 @@ const getUserIdOrThrow = async (connection: Connection, username: string): Promi
   return user.Id;
 };
 
+export const getLogUserId = async (connection: Connection): Promise<UserId> => {
+  const userId = Schema.decodeUnknownOption(UserId)(connection.getAuthInfoFields().userId);
+  if (Option.isSome(userId)) return userId.value;
+
+  const username = connection.getUsername();
+  if (!username) throw new Error(nls.localize('error_no_default_username'));
+  return getUserIdOrThrow(connection, username);
+};
+
 /** CLI policy adapter; Tooling operations and expiration mechanics live in the Effect API. */
 export const ensureTraceFlags = async (connection: Connection, debugLevelName?: string): Promise<boolean> => {
   const username = connection.getUsername();

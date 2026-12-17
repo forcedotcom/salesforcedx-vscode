@@ -56,8 +56,13 @@ describe('synchronous schema validation', () => {
     };
     expect(Schema.decodeUnknownSync(SyncTestResultSchema)(flowResponse).successes[0].id).toBe(flowId);
     const result = await Effect.runPromise(formatSyncResults(makeConnection(), flowResponse, 1000));
-    expect(result.tests[0].apexClass.id).toBe(flowId);
+    expect(result.tests[0].apexClass.id).toBeUndefined();
     expect(result.tests[0].category).toBe('Flow');
+
+    const connection = makeConnection(vi.fn().mockResolvedValue(flowResponse));
+    const withCoverage = await Effect.runPromise(runTestSynchronous(connection, { tests: [{ classId }] }, true));
+    expect(withCoverage.tests).toEqual(result.tests);
+    expect(withCoverage.codecoverage).toBeUndefined();
   });
 
   it.each([null, undefined])('omits nullish failure text %#', async value => {

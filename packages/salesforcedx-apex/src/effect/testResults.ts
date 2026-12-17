@@ -17,6 +17,10 @@ const isFlowTest = (test: string | null): boolean => test?.toLowerCase().startsW
 export const computeTestCategory = (testNamespace: string | null): TestCategory =>
   isFlowTest(testNamespace) ? 'Flow' : 'Apex';
 
+// The empty aggregate ID set means org-wide aggregate records, not zero Apex coverage.
+export const isFlowOnlyRun = (tests: TestResultRaw['tests']): boolean =>
+  tests.length > 0 && tests.every(test => test.category === 'Flow');
+
 /** Separates setup methods from tests and includes setup time in the total. */
 export const transformTestResult = (rawResult: TestResultRaw): TestResult => {
   const regularTests = rawResult.tests.filter(test => test.isTestSetup !== true);

@@ -83,9 +83,7 @@ export const messages = {
   trace_flags_unknown_user: 'Unknown user',
   trace_flags_failed_to_create_debug_level: 'Failed to create a debug level',
   trace_flags_failed_to_find_debug_level: 'Debug Level not found for %s',
-  startHandshake: 'Attempting StreamingClient handshake',
-  finishHandshake: 'Finished StreamingClient handshake',
-  subscribeStarted: 'Subscribing to ApexLog events',
+  tailTimeout: 'Timed out while listening for Apex logs.',
   authForAnonymousApexFailed: 'The authentication for execute anonymous failed',
   runTestReportCommand: 'Run "sf apex get test -i %s -o %s" to retrieve test results.'
 };

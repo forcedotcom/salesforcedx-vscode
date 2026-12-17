@@ -27,7 +27,7 @@ import {
   ApexOrgWideCoverageQueryRecordSchema,
   type ApexCodeCoverageRecord
 } from './schema/wire/coverage.js';
-import { calculatePercentage } from './testResults.js';
+import { calculatePercentage, isFlowOnlyRun } from './testResults.js';
 
 const perClassQuery =
   'SELECT ApexTestClassId, ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, TestMethodName, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverage WHERE ApexTestClassId IN (%s)';
@@ -159,17 +159,22 @@ export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
   connection: Connection,
   result: TestResultRaw
 ) {
+  if (isFlowOnlyRun(result.tests)) return result;
   const perClass = yield* getPerClassCodeCoverage(
     connection,
     new Set(
       result.tests.flatMap(test =>
-        test.apexClass.id && Schema.is(ApexClassId)(test.apexClass.id) ? [test.apexClass.id] : []
+        test.category !== 'Flow' && test.apexClass.id && Schema.is(ApexClassId)(test.apexClass.id)
+          ? [test.apexClass.id]
+          : []
       )
     )
   );
   const tests = result.tests.map(test => {
     const coverage =
-      test.methodName === undefined ? undefined : perClass.get(`${test.apexClass.id}-${test.methodName}`);
+      test.category === 'Flow' || test.methodName === undefined
+        ? undefined
+        : perClass.get(`${test.apexClass.id}-${test.methodName}`);
     return coverage ? { ...test, perClassCoverage: coverage } : test;
   });
   const aggregate = yield* getAggregateCodeCoverage(

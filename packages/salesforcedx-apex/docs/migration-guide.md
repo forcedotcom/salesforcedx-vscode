@@ -31,8 +31,8 @@ below flag.
 
 Do the migration on a branch in a disposable checkout. Replace the direct
 `@salesforce/apex-node` dependency with the candidate tarball given in the
-release notes (and the companion `@salesforce/salesforcedx-utils` tarball,
-if the release notes include one), starting from your existing lockfile.
+release notes, starting from your existing lockfile. The current candidate
+does not need a companion `@salesforce/salesforcedx-utils` tarball.
 
 Before trusting any compile result, verify the install actually resolved
 the candidate:
@@ -135,10 +135,10 @@ argument order does not change.
 
 ## Class calls whose shape changed
 
-### Anonymous Apex execution: `{ apexCode }` only
+### Anonymous Apex execution: pass source text
 
-`ExecuteService.executeAnonymous` accepts `{ apexCode: string }` and
-nothing else. The caller reads files or stdin and passes the source text;
+`ExecuteService.executeAnonymous` takes source text as `apexCode`.
+The caller reads files or stdin and passes the source text;
 `apexFilePath`, `userInput`, and `Buffer` source values are no longer
 accepted. An empty string is still submitted to Salesforce for validation.
 
@@ -150,13 +150,11 @@ const apexCode = await readFile(file, 'utf8');
 const result = await new ExecuteService(connection).executeAnonymous({ apexCode });
 ```
 
-**Blocking limitation:** the published package's `debugLevel` /
-`debugCategories` options (and their `LOG_*` constants) do not exist in
-the monorepo major. If your command exposes `--debug-level` or
-`--category-level` style flags, do not silently drop them to make the
-compile pass. Stay on the published dependency until a migration PR
-verifies equivalent level, category, and default behavior against the
-candidate (see the acceptance check below).
+Both APIs accept `debugLevel` and `debugCategories` alongside `apexCode`.
+A nonempty category list takes precedence; omitting both uses `DEBUGONLY`.
+The `LOG_*` constants are available from the root and `/effect`. Verify
+the command's supplied and omitted flags against the candidate (see the
+acceptance check below).
 
 ### Test suites moved to `/effect`
 
@@ -243,9 +241,8 @@ changing the release dependency.
 
 ## If the migration blocks
 
-Keep your release dependency on the published package. The known blockers
-are the missing anonymous-Apex debug options above and any consumer whose
-release source/lockfile cannot be verified against the candidate tarball.
+Keep your release dependency on the published package until the migration
+passes its compile and behavior checks against the candidate tarball.
 File the blocking compile/behavior evidence on the migration work item
 instead of casting around type errors — casts hide exactly the behavior
 changes this major introduces.
