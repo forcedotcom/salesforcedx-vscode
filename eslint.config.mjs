@@ -64,6 +64,7 @@ export default [
       '**/jest.integration.config.js',
       '**/.wireit/**',
       '.opencode/**',
+      'packages/salesforcedx-vscode-lightning/tern/**',
       'packages/salesforcedx-vscode-lightning/src/resources/**',
       'packages/salesforcedx-vscode-lightning/test/productionAuraHost/generated/**',
       'test-assets/**',
@@ -693,7 +694,11 @@ export default [
       'packages/playwright-vscode-ext/**/*.ts',
       'scripts/**/*.test.{ts,mts}'
     ],
-    ignores: ['**/locators.ts'],
+    ignores: [
+      '**/locators.ts',
+      // The Aura QA scripts are workspace data, not type-aware tests.
+      'packages/salesforcedx-vscode-core/test/playwright/fixtures/container-workspace/force-app/main/default/aura/QaUi/QaUi{Controller,Helper}.js'
+    ],
     plugins: {
       '@typescript-eslint': typescriptEslint,
       vitest,

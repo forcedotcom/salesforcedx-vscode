@@ -7,9 +7,13 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.21.6",
+  "version": "68.23.1",
   "publisher": "salesforce",
+  "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
+  "enableO11y": "true",
+  "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -29,7 +33,7 @@
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
   },
@@ -54,7 +58,6 @@
     "test:desktop:debug": "pnpm --dir ../.. --filter ./packages/salesforcedx-vscode-apex-log test:desktop --debug",
     "test:e2e": "wireit",
     "vscode:package": "wireit",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "copy:grammars": "wireit",
     "compile": "wireit",
     "lint": "wireit",
@@ -144,6 +147,8 @@
         "test:compile"
       ],
       "files": [
+        "package.json",
+        "../salesforcedx-vscode-apex-testing/package.json",
         "test/**/*.ts",
         "vitest.config.mts",
         "../../config/vitest.base.config.mts",

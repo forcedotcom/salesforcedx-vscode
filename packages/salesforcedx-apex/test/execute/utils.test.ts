@@ -39,15 +39,7 @@ describe('encodeBody for execute request', () => {
             },
             'apex:DebuggingHeader': {
               $ns: { uri: apexNamespace, local: 'DebuggingHeader' },
-              'apex:categories': [
-                ['Apex_code', 'Finest'],
-                ['Visualforce', 'Finer'],
-                ['Apex_profiling', 'Info']
-              ].map(([category, level]) => ({
-                $ns: { uri: apexNamespace, local: 'categories' },
-                'apex:category': { $ns: { uri: apexNamespace, local: 'category' }, _: category },
-                'apex:level': { $ns: { uri: apexNamespace, local: 'level' }, _: level }
-              }))
+              'apex:debugLevel': { $ns: { uri: apexNamespace, local: 'debugLevel' }, _: 'DEBUGONLY' }
             }
           },
           'env:Body': {
@@ -66,5 +58,34 @@ describe('encodeBody for execute request', () => {
     const actionBody = 'System.assert(true);\n// > & < & \'"\' "\'"';
     const encodedBody = encodeBody(accessToken, actionBody);
     expect(encodedBody).toMatchSnapshot();
+  });
+
+  it('should use a custom debugLevel when provided', () => {
+    const encodedBody = encodeBody(accessToken, 'System.assert(true);', 'DETAIL');
+    expect(encodedBody).toContain(
+      '<apex:DebuggingHeader><apex:debugLevel>DETAIL</apex:debugLevel></apex:DebuggingHeader>'
+    );
+  });
+
+  it('should use categories when debugCategories are provided', () => {
+    const encodedBody = encodeBody(accessToken, 'System.assert(true);', undefined, [
+      { category: 'Apex_code', level: 'FINEST' },
+      { category: 'Db', level: 'FINE' }
+    ]);
+    expect(encodedBody).toContain(
+      '<apex:DebuggingHeader>' +
+        '<apex:categories><apex:category>Apex_code</apex:category><apex:level>FINEST</apex:level></apex:categories>' +
+        '<apex:categories><apex:category>Db</apex:category><apex:level>FINE</apex:level></apex:categories>' +
+        '</apex:DebuggingHeader>'
+    );
+    expect(encodedBody).not.toContain('<apex:debugLevel>');
+  });
+
+  it('should prefer categories over debugLevel when both are provided', () => {
+    const encodedBody = encodeBody(accessToken, 'System.assert(true);', 'DETAIL', [
+      { category: 'Apex_code', level: 'FINEST' }
+    ]);
+    expect(encodedBody).toContain('<apex:category>Apex_code</apex:category>');
+    expect(encodedBody).not.toContain('<apex:debugLevel>');
   });
 });

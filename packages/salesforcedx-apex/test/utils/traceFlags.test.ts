@@ -36,7 +36,7 @@ describe('Trace Flags', () => {
 
   it('should validate an existing trace flag', async () => {
     const currDate = Date.now();
-    queryStub = $$.SANDBOX.stub(mockConnection, 'query');
+    queryStub = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
     toolingCreateStub = $$.SANDBOX.stub(mockConnection.tooling, 'create');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
     toolingUpdateStub = $$.SANDBOX.stub(mockConnection.tooling, 'update');
@@ -89,7 +89,7 @@ describe('Trace Flags', () => {
   });
 
   it('should return false if updating the debug level fails', async () => {
-    queryStub = $$.SANDBOX.stub(mockConnection, 'query');
+    queryStub = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
     toolingUpdateStub = $$.SANDBOX.stub(mockConnection.tooling, 'update');
 
@@ -117,7 +117,7 @@ describe('Trace Flags', () => {
 
   it('should create a new trace flag', async () => {
     const currDate = Date.now();
-    queryStub = $$.SANDBOX.stub(mockConnection, 'query');
+    queryStub = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
     toolingCreateStub = $$.SANDBOX.stub(mockConnection.tooling, 'create');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
     toolingUpdateStub = $$.SANDBOX.stub(mockConnection.tooling, 'update');
@@ -159,7 +159,7 @@ describe('Trace Flags', () => {
   });
 
   it('should return false if creating trace flag fails', async () => {
-    queryStub = $$.SANDBOX.stub(mockConnection, 'query');
+    queryStub = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
     toolingCreateStub = $$.SANDBOX.stub(mockConnection.tooling, 'create');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
 
@@ -193,7 +193,7 @@ describe('Trace Flags', () => {
   });
 
   it('should raise error for unknown user', async () => {
-    $$.SANDBOX.stub(mockConnection, 'query').onFirstCall().resolves({ done: true, totalSize: 0, records: [] });
+    $$.SANDBOX.stub($$, 'fakeConnectionRequest').onFirstCall().resolves({ totalSize: 0 });
 
     try {
       await ensureTraceFlags(mockConnection);
@@ -204,7 +204,7 @@ describe('Trace Flags', () => {
   });
 
   it('should raise error on failure to create debug level', async () => {
-    queryStub = $$.SANDBOX.stub(mockConnection, 'query');
+    queryStub = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
     toolingCreateStub = $$.SANDBOX.stub(mockConnection.tooling, 'create');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
 
@@ -225,7 +225,7 @@ describe('Trace Flags', () => {
   });
 
   it('should raise error on failure to find debug level', async () => {
-    queryStub = $$.SANDBOX.stub(mockConnection, 'query');
+    queryStub = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
     toolingQueryStub = $$.SANDBOX.stub(mockConnection.tooling, 'query');
     const debugLevelName = "'" + 'SFDC_Test';
 
@@ -250,7 +250,7 @@ describe('Trace Flags', () => {
       const now = Date.now();
       const expirationDate =
         expiration === 'missing' ? undefined : new Date(now + (expiration === 'later' ? 3_600_000 : -1)).toISOString();
-      $$.SANDBOX.stub(mockConnection, 'query').resolves({
+      $$.SANDBOX.stub($$, 'fakeConnectionRequest').resolves({
         done: true,
         totalSize: 1,
         records: [{ Id: USER_ID }]
@@ -287,7 +287,7 @@ describe('Trace Flags', () => {
   );
 
   it('uses an explicitly named debug level for a new flag without changing its categories', async () => {
-    $$.SANDBOX.stub(mockConnection, 'query').resolves({ done: true, totalSize: 1, records: [{ Id: USER_ID }] });
+    $$.SANDBOX.stub($$, 'fakeConnectionRequest').resolves({ done: true, totalSize: 1, records: [{ Id: USER_ID }] });
     const query = $$.SANDBOX.stub(mockConnection.tooling, 'query')
       .onFirstCall()
       .resolves({ done: true, totalSize: 0, records: [] })
@@ -308,7 +308,7 @@ describe('Trace Flags', () => {
   });
 
   it('rejects query errors as normal Promise errors, without FiberFailure prefixes', async () => {
-    $$.SANDBOX.stub(mockConnection, 'query').rejects(new Error('query unavailable'));
+    $$.SANDBOX.stub($$, 'fakeConnectionRequest').rejects(new Error('query unavailable'));
     await expect(ensureTraceFlags(mockConnection)).rejects.toEqual(new Error('query unavailable'));
   });
 });

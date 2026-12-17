@@ -110,8 +110,12 @@ const makeOrgCatalogWorkspace = Effect.gen(function* () {
         );
         const components = [...componentSet.getSourceComponents()].reduce((workspaceUris, component) => {
           if (component.type.name !== xmlName) return workspaceUris;
-          // Decomposed children (e.g. CustomField): xml is the workspace artifact when content is absent.
-          const sourcePath = component.content ?? component.xml;
+          // A decomposed parent has its bundle directory as content and its definition as xml.
+          // Children have only xml, so this retains their individual artifact URI.
+          const sourcePath =
+            component.type.strategies?.adapter === 'decomposed'
+              ? (component.xml ?? component.content)
+              : (component.content ?? component.xml);
           if (!sourcePath) return workspaceUris;
           const candidate = toUri(sourcePath);
           const existing = pipe(workspaceUris, HashMap.get(component.fullName), Option.getOrUndefined);

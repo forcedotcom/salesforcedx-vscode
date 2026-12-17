@@ -6,30 +6,309 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { expectFormAssociation, fieldsSelect, fromSelect, limitTextfield, mountBuilder } from './helpers.js';
+import { builder, emitState, mountBuilder } from './helpers.js';
 
-test('mounts with accessible roles, labels, keyboard focus, and form association', async ({ page }) => {
-  await mountBuilder(page, { query: { sObject: 'Account' } });
-
-  await test.step('exposes accessible roles, labels, and form association', async () => {
-    await expect(page.getByRole('form', { name: 'Query inputs' })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'From' })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'Fields' })).toBeVisible();
-    await expect(page.getByRole('spinbutton', { name: 'Limit' })).toBeVisible();
-    await expect(page.getByRole('checkbox', { name: 'Include deleted/archived records' })).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Query preview');
-    await expectFormAssociation(page);
+test('renders no structured editor until the user selects a scope', async ({ page }) => {
+  await mountBuilder(page, {
+    query: { sObject: 'Account', scopeNavigation: { scopes: [{ address: [], kind: 'query' }] } }
   });
 
-  await test.step('moves keyboard focus across the query inputs', async () => {
-    await page.getByRole('combobox', { name: 'From' }).focus();
-    await expect.poll(() => fromSelect(page).evaluate(node => node.matches(':focus-within'))).toBe(true);
-    await page.keyboard.press('Tab');
-    await expect.poll(() => fieldsSelect(page).evaluate(node => node.matches(':focus-within'))).toBe(true);
+  await expect(page.getByRole('form', { name: 'Query inputs' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Run Query' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Get Query Plan' })).toBeVisible();
+});
 
-    await page.getByRole('spinbutton', { name: 'Limit' }).focus();
-    await expect.poll(() => limitTextfield(page).evaluate(node => node.matches(':focus-within'))).toBe(true);
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('checkbox', { name: 'Include deleted/archived records' })).toBeFocused();
+test('does not mount the legacy Fields editor for a focused field list', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      sObject: 'Account',
+      scopeNavigation: {
+        editableScope: { address: [{ clause: 'select' }], fields: ['Id'], kind: 'fieldList', queryAddress: [] },
+        focusedAddress: [{ clause: 'select' }],
+        scopes: [
+          { address: [], kind: 'query' },
+          { address: [{ clause: 'select' }], kind: 'fieldList' }
+        ]
+      }
+    }
   });
+
+  await expect(builder(page).locator('soql-builder-fields')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'From' })).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: 'Limit' })).toHaveCount(0);
+  await expect(builder(page).getByRole('button', { name: 'Run Query' })).toBeVisible();
+});
+
+test('does not render the legacy Order By editor for a focused query workspace', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        focusedAddress: [],
+        queryWorkspace: {
+          canAddSubquery: false,
+          canRemoveSubquery: false,
+          canRemoveWhere: false,
+          fields: ['Id'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Empty' },
+          queryAddress: [],
+          sObject: 'Account',
+          where: { conditions: [] }
+        },
+        scopes: [{ address: [], kind: 'query' }]
+      }
+    }
+  });
+
+  await expect(builder(page).locator('soql-builder-order-by')).toHaveCount(0);
+  await expect(builder(page).locator('soql-builder-limit')).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: 'Limit' })).toHaveCount(0);
+});
+
+test('does not mount the legacy Fields editor while switching query scopes', async ({ page }) => {
+  const nestedAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true as const }];
+  const rootWorkspace = {
+    canAddSubquery: false,
+    canRemoveSubquery: false,
+    canRemoveWhere: false,
+    fields: ['Id', 'Name'],
+    hasChildSubqueries: false,
+    limit: { _tag: 'Empty' as const },
+    queryAddress: [],
+    sObject: 'Account',
+    where: { conditions: [] }
+  };
+  const nestedWorkspace = {
+    ...rootWorkspace,
+    canRemoveSubquery: true,
+    fields: ['Subject'],
+    queryAddress: nestedAddress,
+    sObject: 'Cases'
+  };
+  await mountBuilder(page, {
+    query: {
+      fields: ['Id', 'Name'],
+      scopeNavigation: { focusedAddress: [], queryWorkspace: rootWorkspace, scopes: [{ address: [], kind: 'query' }] }
+    }
+  });
+  await expect(builder(page).locator('soql-builder-fields')).toHaveCount(0);
+
+  await emitState(page, {
+    query: {
+      fields: ['Id', 'Name'],
+      scopeNavigation: {
+        focusedAddress: nestedAddress,
+        queryWorkspace: nestedWorkspace,
+        scopes: [{ address: nestedAddress, kind: 'query' }]
+      }
+    }
+  });
+  await expect(builder(page).locator('soql-builder-fields')).toHaveCount(0);
+
+  await emitState(page, {
+    query: {
+      fields: ['Id', 'Name'],
+      scopeNavigation: { focusedAddress: [], queryWorkspace: rootWorkspace, scopes: [{ address: [], kind: 'query' }] }
+    }
+  });
+  await expect(builder(page).locator('soql-builder-fields')).toHaveCount(0);
+});
+
+test('does not mount the legacy Filter editor for a selected WHERE condition', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        editableScope: {
+          address: [{ clause: 'where' }],
+          kind: 'condition',
+          queryAddress: []
+        },
+        focusedAddress: [{ clause: 'where' }],
+        queryWorkspace: {
+          canAddSubquery: true,
+          canRemoveSubquery: false,
+          canRemoveWhere: true,
+          fields: ['Id'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Empty' },
+          queryAddress: [],
+          sObject: 'Account',
+          where: {
+            conditions: [
+              {
+                condition: {
+                  compareValue: { type: 'STRING', value: "'Acme'" },
+                  field: { fieldName: 'Name' },
+                  operator: '='
+                },
+                index: 0
+              }
+            ]
+          }
+        },
+        scopes: [{ address: [{ clause: 'where' }], kind: 'condition' }]
+      }
+    }
+  });
+
+  await expect(builder(page).locator('soql-builder-where')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'From' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Fields' })).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: 'Limit' })).toHaveCount(0);
+});
+
+test('does not mount a legacy Filter editor for a selected nested WHERE condition', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      where: {
+        root: {
+          kind: 'fieldCompare',
+          field: { fieldName: 'Name' },
+          operator: '=',
+          compareValue: { type: 'STRING', value: "'Acme'" }
+        },
+        conditions: []
+      },
+      scopeNavigation: {
+        editableScope: {
+          address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'where' }],
+          kind: 'condition',
+          queryAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }]
+        },
+        focusedAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'where' }],
+        queryWorkspace: {
+          canAddSubquery: false,
+          canRemoveSubquery: false,
+          canRemoveWhere: true,
+          fields: ['Subject'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Empty' },
+          queryAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+          sObject: 'Cases',
+          where: {
+            conditions: [
+              {
+                condition: {
+                  compareValue: { type: 'BOOLEAN', value: 'false' },
+                  field: { fieldName: 'IsClosed' },
+                  operator: '='
+                },
+                index: 0
+              }
+            ]
+          }
+        },
+        scopes: [
+          {
+            address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }, { clause: 'where' }],
+            kind: 'condition'
+          }
+        ]
+      }
+    }
+  });
+
+  await expect(builder(page).locator('soql-builder-where')).toHaveCount(0);
+});
+
+test('renders only the Limit editor for a selected LIMIT clause', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        editableScope: {
+          address: [{ clause: 'limit' }],
+          kind: 'limit',
+          queryAddress: []
+        },
+        focusedAddress: [{ clause: 'limit' }],
+        queryWorkspace: {
+          canAddSubquery: true,
+          canRemoveSubquery: false,
+          canRemoveWhere: false,
+          fields: ['Id'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Valid', value: 10 },
+          queryAddress: [],
+          sObject: 'Account',
+          where: { conditions: [] }
+        },
+        scopes: [{ address: [{ clause: 'limit' }], kind: 'limit' }]
+      }
+    }
+  });
+
+  await expect(page.getByRole('spinbutton', { name: 'Limit' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'From' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Fields' })).toHaveCount(0);
+  await expect(builder(page).locator('soql-builder-where')).toHaveCount(0);
+});
+
+test('uses the owning nested query limit for a directly selected LIMIT clause', async ({ page }) => {
+  const queryAddress = [{ clause: 'select' as const }, { selectItem: 1 }, { subquery: true as const }];
+  await mountBuilder(page, {
+    query: {
+      limit: { _tag: 'Valid', value: 100 },
+      scopeNavigation: {
+        editableScope: {
+          address: [...queryAddress, { clause: 'limit' as const }],
+          kind: 'limit',
+          queryAddress
+        },
+        focusedAddress: [...queryAddress, { clause: 'limit' as const }],
+        queryWorkspace: {
+          canAddSubquery: false,
+          canRemoveSubquery: false,
+          canRemoveWhere: false,
+          fields: ['Id'],
+          hasChildSubqueries: false,
+          limit: { _tag: 'Valid', value: 10 },
+          queryAddress,
+          sObject: 'Cases',
+          where: { conditions: [] }
+        },
+        scopes: [{ address: [...queryAddress, { clause: 'limit' as const }], kind: 'limit' }]
+      }
+    }
+  });
+
+  await expect(page.getByRole('spinbutton', { name: 'Limit' })).toHaveJSProperty('value', '10');
+});
+
+test('does not mount a Filter editor for an empty nested query workspace', async ({ page }) => {
+  await mountBuilder(page, {
+    query: {
+      scopeNavigation: {
+        focusedAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+        queryWorkspace: {
+          canAddSubquery: false,
+          canRemoveSubquery: true,
+          canRemoveWhere: false,
+          hasChildSubqueries: false,
+          fields: ['Subject'],
+          limit: { _tag: 'Empty' },
+          queryAddress: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }],
+          sObject: 'Cases',
+          where: { conditions: [] }
+        },
+        scopes: [
+          { address: [], kind: 'query' },
+          { address: [{ clause: 'select' }, { selectItem: 1 }, { subquery: true }], kind: 'subquery' }
+        ]
+      },
+      where: {
+        conditions: [
+          {
+            condition: {
+              compareValue: { type: 'STRING', value: "'Acme'" },
+              field: { fieldName: 'Name' },
+              operator: '='
+            },
+            index: 0
+          }
+        ]
+      }
+    }
+  });
+
+  await expect(builder(page).locator('soql-builder-where')).toHaveCount(0);
 });

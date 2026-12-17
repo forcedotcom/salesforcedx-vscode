@@ -39,6 +39,32 @@ const makeConnection = (request = vi.fn().mockResolvedValue(response)): Connecti
   }) as unknown as Connection;
 
 describe('synchronous schema validation', () => {
+  it('accepts flow test result IDs in synchronous successes', async () => {
+    const flowId = '07M000000000001AAA';
+    const flowResponse = {
+      ...response,
+      successes: [
+        {
+          id: flowId,
+          methodName: 'ExampleFlow_TestOne',
+          name: 'ExampleFlow',
+          namespace: 'FlowTesting.PkgNs1',
+          seeAllData: true,
+          time: 1
+        }
+      ]
+    };
+    expect(Schema.decodeUnknownSync(SyncTestResultSchema)(flowResponse).successes[0].id).toBe(flowId);
+    const result = await Effect.runPromise(formatSyncResults(makeConnection(), flowResponse, 1000));
+    expect(result.tests[0].apexClass.id).toBeUndefined();
+    expect(result.tests[0].category).toBe('Flow');
+
+    const connection = makeConnection(vi.fn().mockResolvedValue(flowResponse));
+    const withCoverage = await Effect.runPromise(runTestSynchronous(connection, { tests: [{ classId }] }, true));
+    expect(withCoverage.tests).toEqual(result.tests);
+    expect(withCoverage.codecoverage).toBeUndefined();
+  });
+
   it.each([null, undefined])('omits nullish failure text %#', async value => {
     const failure = {
       id: classId,
@@ -146,13 +172,13 @@ describe('synchronous schema validation', () => {
 
     expect(result).toMatchObject({
       _tag: 'ApexResponseDecodeError',
-      message: expect.stringContaining('ID must contain 15 or 18 alphanumeric characters')
+      message: expect.stringContaining('Expected a string matching the RegExp')
     });
   });
 
   it('preserves response field errors through the Promise adapter', async () => {
     await expect(
       new SyncTests(makeConnection()).formatSyncResults({ ...response, apexLogId: 'bad' }, Date.now())
-    ).rejects.toThrow('ApexLog ID must contain 15 or 18 alphanumeric characters and start with 07L');
+    ).rejects.toThrow('Expected a string matching the RegExp ^[a-zA-Z0-9]{15}([A-Z0-9]{3})?$');
   });
 });

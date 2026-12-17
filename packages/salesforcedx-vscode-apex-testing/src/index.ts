@@ -12,16 +12,15 @@ import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { CodeCoverageHandler, watchActiveEditorForCoverage } from './codecoverage/colorizer';
 import { StatusBarToggle } from './codecoverage/statusBarToggle';
+import { registerTestRunCodeLensProducer } from './codelens/testRunCodeLensProducer';
 import { apexTestRun } from './commands/apexTestRun';
 import {
   apexDebugClassRunCodeActionDelegate,
   apexDebugMethodRunCodeActionDelegate,
   apexTestClassRunCodeAction,
-  apexTestClassRunCodeActionDelegate,
   apexTestLastClassRunCodeAction,
   apexTestLastMethodRunCodeAction,
-  apexTestMethodRunCodeAction,
-  apexTestMethodRunCodeActionDelegate
+  apexTestMethodRunCodeAction
 } from './commands/apexTestRunCodeAction';
 import { apexTestSuiteCreate, apexTestSuiteEdit, apexTestSuiteRun } from './commands/apexTestSuite';
 import { nls } from './messages';
@@ -39,6 +38,7 @@ const activateEffect = Effect.fn('apex-testing.activation')(function* (context: 
 
   // Check if we're in a Salesforce project (also sets VS Code context as side effect)
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  yield* registerTestRunCodeLensProducer(context);
   const projectService = yield* api.v2.services.ProjectService;
   const isSalesforceProject = yield* projectService.isSalesforceProject();
 
@@ -103,9 +103,12 @@ const registerCommands = (): { commands: vscode.Disposable; statusBarToggle: Sta
   );
 
   // Customer-facing commands
+  // The Apex LS emits these stable delegate IDs. The code-lens producer normally rewrites
+  // them to the Effect command IDs, but retain the delegates for startup orders where an
+  // already-open Apex document receives lenses before that registration completes.
   const apexTestClassRunDelegateCmd = vscode.commands.registerCommand(
     'sf.apex.test.class.run.delegate',
-    apexTestClassRunCodeActionDelegate
+    async (testClass: string) => vscode.commands.executeCommand('sf.apex.test.class.run', testClass)
   );
   const apexDebugClassRunDelegateCmd = vscode.commands.registerCommand(
     'sf.apex.debug.class.run.delegate',
@@ -113,7 +116,7 @@ const registerCommands = (): { commands: vscode.Disposable; statusBarToggle: Sta
   );
   const apexTestMethodRunDelegateCmd = vscode.commands.registerCommand(
     'sf.apex.test.method.run.delegate',
-    apexTestMethodRunCodeActionDelegate
+    async (testMethod: string) => vscode.commands.executeCommand('sf.apex.test.method.run', testMethod)
   );
   const apexDebugMethodRunDelegateCmd = vscode.commands.registerCommand(
     'sf.apex.debug.method.run.delegate',

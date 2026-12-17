@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { type Column, createTable, getServicesApi, type Row } from '@salesforce/effect-ext-utils';
+import { QueryExplainResult } from '@salesforce/effect-schemas/api/smallRest';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
@@ -13,27 +14,7 @@ import { SFDX_CORE_SECTION } from '../constants';
 import { nls } from '../messages';
 import { formatErrorMessage, getDocumentQueryInputsForPlan, getQueryInputsForPlan } from './queryUtils';
 
-const QueryPlanNote = Schema.Struct({
-  description: Schema.String,
-  fields: Schema.Array(Schema.String),
-  tableEnumOrId: Schema.String
-});
-
-const QueryPlanEntry = Schema.Struct({
-  cardinality: Schema.Number,
-  fields: Schema.Array(Schema.String),
-  leadingOperationType: Schema.String,
-  notes: Schema.Array(QueryPlanNote),
-  relativeCost: Schema.Number,
-  sobjectCardinality: Schema.Number,
-  sobjectType: Schema.String
-});
-
-export const QueryPlanResponse = Schema.Struct({
-  plans: Schema.Array(QueryPlanEntry)
-});
-
-export const formatQueryPlanResults = (response: Schema.Schema.Type<typeof QueryPlanResponse>): string => {
+export const formatQueryPlanResults = (response: Schema.Schema.Type<typeof QueryExplainResult>): string => {
   const { plans } = response;
 
   if (!plans?.length) {
@@ -90,7 +71,7 @@ export const executeQueryPlan = Effect.fn('executeQueryPlan')(function* (query: 
     const path = `/query?explain=${encodedQuery}`;
 
     const result = yield* Effect.promise(() => connection.request(path)).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(QueryPlanResponse))
+      Effect.flatMap(Schema.decodeUnknownEffect(QueryExplainResult))
     );
     yield* channelService.appendToChannel(`\n${formatQueryPlanResults(result)}\n`);
     yield* channelService.appendToChannel(nls.localize('query_plan_complete'));

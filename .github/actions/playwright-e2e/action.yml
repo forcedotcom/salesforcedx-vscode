@@ -20,7 +20,7 @@ inputs:
     description: Retry failed specs sequentially (disabled for apex-log's org-wide mutations)
     default: 'true'
   compile-playwright-utils:
-    description: Compile shared Playwright utilities before probing the cache
+    description: Compile shared Playwright utilities before running tests
     default: 'false'
   copy-appinsights:
     description: Include local AppInsights output in test results
@@ -77,53 +77,8 @@ runs:
         pnpm --filter @salesforce/playwright-vscode-ext compile
         pnpm --filter @salesforce/playwright-vscode-ext exec tsc --pretty
 
-    # Wireit cache hits exit zero without requiring CLI, scratch orgs, or Chromium.
-    - name: Try E2E tests
-      id: try-run
-      continue-on-error: true
-      shell: bash
-      env:
-        WORKSPACE: ${{ inputs.workspace }}
-        NPM_SCRIPT: ${{ inputs.npm-script }}
-        SPEC_FILTER: ${{ inputs.spec-filter }}
-        CI: '1'
-        E2E_NO_RETRIES: '1'
-      run: |
-        # Wireit passes Windows paths to tar; prefer native tar over Git Bash's GNU tar.
-        if [[ "$RUNNER_OS" == Windows ]]; then export PATH="$(cygpath -u "$SYSTEMROOT")/System32:$PATH"; fi
-        command=(pnpm --filter "./$WORKSPACE" "$NPM_SCRIPT")
-        if [[ -n "$SPEC_FILTER" ]]; then command+=(-- "$SPEC_FILTER"); fi
-        if [[ "$RUNNER_OS" == Linux && "${VSCODE_DESKTOP:-}" == 1 ]]; then command=(xvfb-run -a "${command[@]}"); fi
-        # Composite action steps cannot set timeout-minutes; bound the cache probe to five minutes.
-        "${command[@]}" &
-        command_pid=$!
-        (sleep 300; kill -TERM "$command_pid" 2>/dev/null || true) &
-        timeout_pid=$!
-        status=0
-        wait "$command_pid" || status=$?
-        kill "$timeout_pid" 2>/dev/null || true
-        wait "$timeout_pid" 2>/dev/null || true
-        exit "$status"
-
-    - name: Kill process on port 3001
-      if: steps.try-run.outcome == 'failure' && env.VSCODE_DESKTOP != '1'
-      shell: bash
-      run: |
-        pids=$(lsof -ti :3001 || true)
-        if [[ -n "$pids" ]]; then kill -9 $pids; fi
-
-    - uses: ./.github/actions/cache-vscode-web
-      if: steps.try-run.outcome == 'failure' && env.VSCODE_DESKTOP != '1'
-      with:
-        vscode-version: ${{ env.PLAYWRIGHT_VSCODE_VERSION }}
-
-    - uses: ./.github/actions/cache-vscode-desktop
-      if: steps.try-run.outcome == 'failure' && env.VSCODE_DESKTOP == '1'
-      with:
-        vscode-version: ${{ env.PLAYWRIGHT_VSCODE_VERSION }}
-
     - name: Install Salesforce CLI
-      if: steps.try-run.outcome == 'failure' && inputs.scratch-orgs != ''
+      if: inputs.scratch-orgs != ''
       uses: salesforcecli/github-workflows/.github/actions/retry@b974ac8caddfccebd27cb28c0f88c1991dcca4c1 # main
       with:
         max_attempts: 3
@@ -131,20 +86,29 @@ runs:
         retry_wait_seconds: 30
 
     - name: Verify Salesforce CLI installation
-      if: steps.try-run.outcome == 'failure' && inputs.scratch-orgs != ''
+      if: inputs.scratch-orgs != ''
       shell: bash
       run: sf --version
 
     - name: Auth to dev hub (global)
-      if: steps.try-run.outcome == 'failure' && inputs.scratch-orgs != ''
+      if: inputs.scratch-orgs != ''
       uses: salesforcecli/github-workflows/.github/actions/retry@b974ac8caddfccebd27cb28c0f88c1991dcca4c1 # main
       with:
         max_attempts: 3
         command: bash -c 'echo "$SFDX_AUTH_URL" | sf org login sfdx-url --set-default-dev-hub --alias hub --sfdx-url-stdin'
         retry_wait_seconds: 30
 
+    - uses: ./.github/actions/cache-vscode-web
+      if: env.VSCODE_DESKTOP != '1'
+      with:
+        vscode-version: ${{ env.PLAYWRIGHT_VSCODE_VERSION }}
+
+    - uses: ./.github/actions/cache-vscode-desktop
+      if: env.VSCODE_DESKTOP == '1'
+      with:
+        vscode-version: ${{ env.PLAYWRIGHT_VSCODE_VERSION }}
+
     - name: Install Playwright browsers
-      if: steps.try-run.outcome == 'failure'
       uses: salesforcecli/github-workflows/.github/actions/retry@b974ac8caddfccebd27cb28c0f88c1991dcca4c1 # main
       with:
         max_attempts: 3
@@ -153,7 +117,7 @@ runs:
 
     # Check Chromium before invoking apt: Ubuntu mirror outages must not block runners that can already launch it.
     - name: Install missing Playwright OS deps
-      if: steps.try-run.outcome == 'failure' && runner.os == 'Linux'
+      if: runner.os == 'Linux'
       uses: salesforcecli/github-workflows/.github/actions/retry@b974ac8caddfccebd27cb28c0f88c1991dcca4c1 # main
       with:
         max_attempts: 3
@@ -163,7 +127,7 @@ runs:
         retry_wait_seconds: 60
 
     - name: Clone dreamhouse
-      if: steps.try-run.outcome == 'failure' && contains(format(' {0} ', inputs.scratch-orgs), ' dreamhouse ')
+      if: contains(format(' {0} ', inputs.scratch-orgs), ' dreamhouse ')
       uses: salesforcecli/github-workflows/.github/actions/retry@b974ac8caddfccebd27cb28c0f88c1991dcca4c1 # main
       with:
         max_attempts: 3
@@ -171,7 +135,7 @@ runs:
         retry_wait_seconds: 60
 
     - name: Create requested scratch orgs
-      if: steps.try-run.outcome == 'failure' && inputs.scratch-orgs != ''
+      if: inputs.scratch-orgs != ''
       shell: bash
       env:
         SCRATCH_ORGS: ${{ inputs.scratch-orgs }}
@@ -202,7 +166,6 @@ runs:
         fi
 
     - name: Run E2E tests
-      if: steps.try-run.outcome == 'failure'
       id: test-run
       continue-on-error: ${{ inputs.retry-failed == 'true' }}
       shell: bash
@@ -212,6 +175,7 @@ runs:
         SPEC_FILTER: ${{ inputs.spec-filter }}
         CI: '1'
       run: |
+        # Wireit passes Windows paths to tar; prefer native tar over Git Bash's GNU tar.
         if [[ "$RUNNER_OS" == Windows ]]; then export PATH="$(cygpath -u "$SYSTEMROOT")/System32:$PATH"; fi
         command=(pnpm --filter "./$WORKSPACE" "$NPM_SCRIPT")
         if [[ -n "$SPEC_FILTER" ]]; then command+=(-- "$SPEC_FILTER"); fi
@@ -219,7 +183,7 @@ runs:
         "${command[@]}"
 
     - name: Recreate scratch org before retry
-      if: steps.try-run.outcome == 'failure' && steps.test-run.outcome == 'failure' && inputs.recreate-org-on-retry == 'true'
+      if: steps.test-run.outcome == 'failure' && inputs.recreate-org-on-retry == 'true'
       continue-on-error: true
       shell: bash
       env:
@@ -258,7 +222,7 @@ runs:
         retention-days: 14
 
     - name: Retry failed tests (sequential)
-      if: ${{ !cancelled() && steps.try-run.outcome == 'failure' && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true' }}
+      if: ${{ !cancelled() && steps.test-run.outcome == 'failure' && inputs.retry-failed == 'true' }}
       shell: bash
       env:
         WORKSPACE: ${{ inputs.workspace }}
@@ -266,6 +230,7 @@ runs:
         SPEC_FILTER: ${{ inputs.spec-filter }}
         CI: '1'
         PLAYWRIGHT_WORKERS: '1'
+        E2E_NO_GITHUB_REPORTER: '1'
         # A previous single-worker success must not replace this --last-failed run.
         WIREIT_CACHE: none
       run: |
@@ -311,7 +276,7 @@ runs:
         retention-days: 14
 
     - name: Cleanup scratch orgs
-      if: always() && steps.try-run.outcome == 'failure' && inputs.scratch-orgs != ''
+      if: always() && inputs.scratch-orgs != ''
       continue-on-error: true
       shell: bash
       env:

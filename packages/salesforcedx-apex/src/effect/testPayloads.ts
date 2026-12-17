@@ -6,6 +6,7 @@
  */
 
 import type { Connection } from '@salesforce/core';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
@@ -14,7 +15,6 @@ import * as Schema from 'effect/Schema';
 import { type AsyncTestArrayConfiguration, type AsyncTestConfiguration, type TestItem } from '../tests/apiTypes.js';
 import { queryNamespaces } from './namespaces.js';
 import { ApexOperationError } from './schema/errors.js';
-import { ApexClassId } from './schema/salesforceId.js';
 import {
   type BuildAsyncPayloadOptions,
   type BuildSyncPayloadOptions,

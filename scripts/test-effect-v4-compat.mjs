@@ -85,11 +85,14 @@ console.log(
 );
 
 const requireV4 = createRequire(path.join(fixtures, 'v4/package.json'));
-assert.equal(requireV4('effect/package.json').version, '4.1.4');
+const reviewedV4 = JSON.parse(fs.readFileSync(path.join(root, 'config/effect-version-boundaries.json'), 'utf8'))[
+  'packages/salesforcedx-vscode-services/package.json'
+].effect;
+assert.equal(requireV4('effect/package.json').version, reviewedV4);
 for (const packageName of ['@effect/platform-node', '@effect/opentelemetry']) {
-  assert.equal(requireV4(`${packageName}/package.json`).version, '4.1.4');
+  assert.equal(requireV4(`${packageName}/package.json`).version, reviewedV4);
   const packageRequire = createRequire(requireV4.resolve(`${packageName}/package.json`));
-  assert.equal(packageRequire('effect/package.json').version, '4.1.4');
+  assert.equal(packageRequire('effect/package.json').version, reviewedV4);
 }
 const invalid = spawnSync(process.execPath, [compiler, '-p', path.join(fixtures, 'v4/invalid')], {
   cwd: root,

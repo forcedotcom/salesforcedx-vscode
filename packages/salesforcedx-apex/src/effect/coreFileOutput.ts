@@ -6,16 +6,16 @@
  */
 
 import { fs } from '@salesforce/core/fs';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import { createWriteStream } from 'node:fs';
 import * as path from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { causeMessage } from './errors.js';
 import { FileOutputError, type FileOutput } from './fileOutput.js';
 
 const toFileOutputError = (operation: string, filePath: string, cause: unknown) =>
-  new FileOutputError({ operation, path: filePath, message: getErrorMessage(cause) });
+  new FileOutputError({ operation, path: filePath, message: causeMessage(cause) });
 
 /** Promise adapter used by the legacy TestService; the host's fs facade selects Node fs or web memfs. */
 export const CoreFileOutput: typeof FileOutput.Service = {

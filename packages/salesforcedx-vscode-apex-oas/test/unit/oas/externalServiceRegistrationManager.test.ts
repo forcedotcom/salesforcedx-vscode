@@ -24,6 +24,8 @@ import {
 import * as vscode from 'vscode';
 import { nls } from '../../../src/messages/nls';
 import type { ProcessorInputOutput } from '../../../src/oas/documentProcessorPipeline/processorStep';
+import { OasDiagnosticsService } from '../../../src/services/oasDiagnosticsService';
+import { OasUiService } from '../../../src/services/oasUiService';
 import {
   buildESRXml,
   buildESRYaml,
@@ -107,7 +109,17 @@ const runGenerateAndGetFailure = (isESRDecomposed: boolean, fsService: Partial<F
     generateEsrMD(isESRDecomposed, processedOasResult, [
       '/path/to/Test.externalServiceRegistration-meta.xml',
       '/path/to/Test.externalServiceRegistration-meta.xml'
-    ]).pipe(Effect.provide(layer), Effect.provideService(FsService, fsService as FsService['Service']), Effect.flip)
+    ]).pipe(
+      Effect.provide(layer),
+      Effect.provideService(FsService, fsService as FsService['Service']),
+      Effect.provideService(OasDiagnosticsService, { replace: () => Effect.void }),
+      Effect.provideService(OasUiService, {
+        chooseExistingEsrAction: () => Effect.succeed('Overwrite'),
+        openDiff: () => Effect.void,
+        withSteppedProgress: () => () => Effect.void
+      } as OasUiService['Service']),
+      Effect.flip
+    )
   );
 };
 
@@ -122,7 +134,7 @@ const buildCtx = (overrides: Partial<EsrContext> = {}): EsrContext => ({
   overwrite: false,
   originalPath: baseFullPath[0],
   newPath: baseFullPath[1],
-  providerType: 'ApexRest',
+  providerType: 'AuraEnabled',
   ...overrides
 });
 
@@ -221,7 +233,7 @@ describe('externalServiceRegistrationManager', () => {
         schema: 'safeSpec',
         schemaType: 'OpenApi3',
         registrationProviderAsset: 'TestClass',
-        registrationProviderType: 'ApexRest'
+        registrationProviderType: 'AuraEnabled'
       });
     });
 
@@ -246,7 +258,7 @@ describe('externalServiceRegistrationManager', () => {
       const parsed = parser.parse(result);
       expect(parsed.ExternalServiceRegistration.label).toBe('test');
       expect(parsed.ExternalServiceRegistration.description).toBe('oas description');
-      expect(parsed.ExternalServiceRegistration.registrationProviderType).toBe('ApexRest');
+      expect(parsed.ExternalServiceRegistration.registrationProviderType).toBe('AuraEnabled');
     });
 
     it('adds operations when merging into existing XML', async () => {

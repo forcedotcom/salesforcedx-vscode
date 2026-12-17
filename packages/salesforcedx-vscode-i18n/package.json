@@ -5,6 +5,7 @@
   "description": "Internationalization (i18n) library for Salesforce VS Code extensions",
   "author": "Salesforce",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "repository": {
     "type": "git",
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"

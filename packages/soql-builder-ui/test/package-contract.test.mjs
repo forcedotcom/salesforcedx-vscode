@@ -16,7 +16,7 @@ test('the UI workspace cannot be published or release-versioned', () => {
   assert.equal(shouldUpdateVersion(packageJson), false);
   assert.equal(shouldUpdateVersion({ private: true, publishConfig: { access: 'public' } }), false);
   assert.equal(shouldUpdateVersion({ publishConfig: { access: 'public' } }), true);
-  assert.equal(shouldUpdateVersion({ scripts: { 'vscode:publish': 'publish' } }), true);
+  assert.equal(shouldUpdateVersion({ scripts: { 'vscode:package': 'package' } }), true);
   assert.equal(shouldUpdateVersion({ publishConfig: { access: 'public' }, versionedIndependently: true }), false);
 });
 

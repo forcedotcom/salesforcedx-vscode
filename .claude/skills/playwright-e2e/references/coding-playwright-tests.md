@@ -210,6 +210,13 @@ await clickCodeLens(page, 'Debug'); // or run debug command
 
 Use `ensureOutputPanelOpen(page)` to prepare output during setup; close before each debug trigger to prevent interference.
 
+### Replay Debugger continuation
+
+- Prepare replay source, workspace settings, and deployments before VS Code opens. Do not wait for a made-up full-workspace Apex LS ingestion state.
+- A replay test must declare every expected intermediate breakpoint stop with a scenario-specific assertion (normally a call-stack frame). Do not probe with repeated Continue calls or treat a timeout as evidence that a session finished.
+- Use `continueDebugSession(page, expectedStops)` from `@salesforce/playwright-vscode-ext`; pass `[]` when the initial pause should continue directly to session termination.
+- Desktop tests use a Continue shortcut seeded in their per-test temporary `--user-data-dir` before VS Code starts. It targets `workbench.action.debug.continue`, is not F5, and never modifies the developer's VS Code profile. The helper may wait for the visible Continue action to be enabled as a debug-service readiness signal, but it must dispatch the shortcut without clicking or focusing that control.
+
 **Commands with active editor context:** Commands gated by active-editor `when` clauses (e.g., `SFDX: Deploy This Source to Org`, `generateManifest` with no explorer selection) silently fail if the editor isn't focused. Output-panel operations (`ensureOutputPanelOpen`, `selectOutputChannel`, `clearOutputChannel`) shift focus away from the editor, so commands that need it must re-focus the editor first:
 
 ```typescript

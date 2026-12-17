@@ -5,31 +5,18 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexTestQueueItem, ApexTestRunResult, ApexTestRunResultStatus } from '@salesforce/effect-schemas/api/apexRest';
+import { ApexClassId, ApexTestQueueItemId, SalesforceId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import {
-  ApexClassId,
-  ApexClassIdsSchema,
-  ApexTestQueueItemId,
-  ApexTestSuiteIdsSchema,
-  SalesforceId,
-  UserId
-} from '../salesforceId.js';
+import { TestCategorySchema } from '../../testTypes.js';
+import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../salesforceId.js';
 import { optionalToolingField } from '../toolingFields.js';
 
 const testLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests']);
-const testCategorySchema = Schema.Literals(['Apex', 'Flow']);
-export const AsyncTestRunStatusSchema = Schema.Literals([
-  'Holding',
-  'Queued',
-  'Preparing',
-  'Processing',
-  'Aborted',
-  'Failed',
-  'Completed'
-]);
+export const AsyncTestRunStatusSchema = ApexTestRunResultStatus;
 
 /** Selected Tooling API ApexTestRunResult fields; nullable wire values decode to absence. */
 export const AsyncTestRunSummarySchema = Schema.Struct({
@@ -53,46 +40,34 @@ export const AsyncTestOptionsSchema = Schema.Struct({
     classId: Schema.optional(ApexClassId),
     testMethods: Schema.String.pipe(Schema.Array, Schema.optional),
     namespace: Schema.optional(Schema.String),
-    category: Schema.optional(testCategorySchema)
+    category: Schema.optional(TestCategorySchema)
   }).pipe(Schema.Array, Schema.optional),
-  maxFailedTests: Schema.optional(Schema.Number),
+  maxFailedTests: Schema.optional(Schema.Finite),
   skipCodeCoverage: Schema.optional(Schema.Boolean),
-  category: testCategorySchema.pipe(Schema.Array, Schema.optional)
+  category: TestCategorySchema.pipe(Schema.Array, Schema.optional)
 }).annotate({ identifier: 'AsyncTestOptions' });
 export type AsyncTestOptions = typeof AsyncTestOptionsSchema.Type;
 
-const nullableNumberWithDefaultZero = Schema.NullOr(Schema.Number).pipe(
-  Schema.decodeTo(Schema.Number, {
-    decode: SchemaGetter.transform(value => (isNull(value) ? 0 : value)),
-    encode: SchemaGetter.transform(value => value)
-  }),
-  Schema.withDecodingDefaultType(Effect.succeed(0))
-);
 const ApexTestRunSummarySchema = Schema.Struct({
   Status: AsyncTestRunStatusSchema,
-  ClassesCompleted: nullableNumberWithDefaultZero,
+  ClassesCompleted: ApexTestRunResult.fields.ClassesCompleted.pipe(
+    Schema.decodeTo(Schema.Finite, {
+      decode: SchemaGetter.transform(value => (isNull(value) ? 0 : value)),
+      encode: SchemaGetter.transform(value => value)
+    }),
+    Schema.withDecodingDefaultType(Effect.succeed(0))
+  ),
   ClassesEnqueued: Schema.Int
 }).annotate({ identifier: 'ApexTestRunSummary' });
 export const summariesSchema = Schema.Struct({ records: Schema.Tuple([ApexTestRunSummarySchema]) });
 
-const ApexTestQueueItemStatusSchema = Schema.Literals([
-  'Holding',
-  'Queued',
-  'Preparing',
-  'Processing',
-  'Aborted',
-  'Completed',
-  'Failed'
-]).annotate({ identifier: 'ApexTestQueueItemStatus' });
-
-const queueRecordFields = {
+const queueRecordSchema = Schema.Struct({
   Id: ApexTestQueueItemId,
-  Status: ApexTestQueueItemStatusSchema
-};
+  Status: ApexTestQueueItem.fields.Status
+});
 
-const queueRecordSchema = Schema.Struct(queueRecordFields);
 export const ApexTestQueueItemRecordSchema = Schema.Struct({
-  ...queueRecordFields,
+  ...queueRecordSchema.fields,
   ApexClassId: Schema.NullOr(ApexClassId),
   // ApexTestRunResult reference, not the AsyncApexJob run ID.
   TestRunResultId: optionalToolingField(SalesforceId)

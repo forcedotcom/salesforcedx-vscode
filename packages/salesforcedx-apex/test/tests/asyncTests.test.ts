@@ -68,6 +68,27 @@ const pollResponse: ApexTestQueueItem = {
   ]
 };
 
+const flowQueryResult = {
+  done: true,
+  totalSize: 1,
+  records: [
+    {
+      Id: '2hUxx00000F2Xx6UAF',
+      ApexTestQueueItemId: '7092M000000Vt95QAC',
+      Result: 'Pass',
+      TestStartDateTime: '2023-01-01T10:00:00.000+0000',
+      TestEndDateTime: '2023-01-01T10:00:00.002+0000',
+      FlowTest: {
+        DeveloperName: 'FlowName_FlowTestName'
+      },
+      FlowDefinition: {
+        DeveloperName: 'FlowName',
+        NamespacePrefix: ''
+      }
+    }
+  ]
+};
+
 describe('Run Apex tests asynchronously', () => {
   const $$ = new TestContext();
 
@@ -429,27 +450,7 @@ describe('Run Apex tests asynchronously', () => {
       ]
     });
 
-    // Second call - flow test results
-    mockToolingQuery.onSecondCall().resolves({
-      done: true,
-      totalSize: 1,
-      records: [
-        {
-          Id: '2hUxx00000F2Xx6UAF',
-          ApexTestQueueItemId: '7092M000000Vt94QAC',
-          Result: 'Pass',
-          TestStartDateTime: '2023-01-01T10:00:00.000+0000',
-          TestEndDateTime: '2023-01-01T10:00:00.002+0000',
-          FlowTest: {
-            DeveloperName: 'FlowName_FlowTestName'
-          },
-          FlowDefinition: {
-            DeveloperName: 'FlowName',
-            NamespacePrefix: ''
-          }
-        }
-      ]
-    });
+    mockToolingQuery.onSecondCall().resolves(flowQueryResult);
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const pollResponseForFlowTest: ApexTestQueueItem = {
@@ -457,7 +458,7 @@ describe('Run Apex tests asynchronously', () => {
       totalSize: 1,
       records: [
         {
-          Id: '7092M000000Vt94QAC',
+          Id: '7092M000000Vt95QAC',
           Status: 'Completed',
           ApexClassId: null,
           TestRunResultId: '05m2M000000TgYuQAK'
@@ -467,7 +468,7 @@ describe('Run Apex tests asynchronously', () => {
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponseForFlowTest, runId: testRunId },
       getCurrentTime(),
-      undefined,
+      true,
       runResult.testRunSummary
     );
 
@@ -481,7 +482,11 @@ describe('Run Apex tests asynchronously', () => {
     testResultQuery += 'FlowDefinition.DeveloperName, FlowDefinition.NamespacePrefix ';
     testResultQuery += `FROM FlowTestResult WHERE ApexTestQueueItemId IN ('${pollResponseForFlowTest.records[0].Id}')`;
     expect(mockToolingQuery.getCall(1).args[0]).toBe(testResultQuery);
-    expect(getTestResultData).toEqual(flowTestResultData);
+    expect(mockToolingQuery.callCount).toBe(2);
+    expect(getTestResultData).toEqual({
+      ...flowTestResultData,
+      tests: [{ ...flowTestResultData.tests[0], queueItemId: pollResponseForFlowTest.records[0].Id }]
+    });
     expect(getTestResultData.tests[0]).not.toHaveProperty('asyncApexJobId');
     expect(getTestResultData.tests[0]).not.toHaveProperty('apexLogId');
     expect(getTestResultData.tests[0].apexClass).not.toHaveProperty('id');
@@ -822,7 +827,7 @@ describe('Run Apex tests asynchronously', () => {
       await asyncTestSrv.checkRunStatus(invalidId);
       fail('Test should have thrown an error');
     } catch (e) {
-      expect(e.message).toBe(nls.localize('invalidTestRunIdErr', invalidId));
+      expect(e.message).toBe('Expected a string matching the RegExp ^[a-zA-Z0-9]{15}([A-Z0-9]{3})?$');
       expect(mockToolingQuery.notCalled).toBe(true);
     }
   });
@@ -841,7 +846,7 @@ describe('Run Apex tests asynchronously', () => {
       await asyncTestSrv.checkRunStatus(invalidId);
       fail('Test should have thrown an error');
     } catch (e) {
-      expect(e.message).toBe(nls.localize('invalidTestRunIdErr', invalidId));
+      expect(e.message).toBe('Expected a string matching the RegExp ^707[a-zA-Z0-9]{12}([A-Z0-9]{3})?$');
       expect(mockToolingQuery.notCalled).toBe(true);
     }
   });
@@ -879,8 +884,10 @@ describe('Run Apex tests asynchronously', () => {
       }))
     });
 
-    // Third call - per-class code coverage
-    mockToolingQuery.onCall(2).resolves({
+    mockToolingQuery.onCall(2).resolves(flowQueryResult);
+
+    // Fourth call - per-class code coverage
+    mockToolingQuery.onCall(3).resolves({
       done: true,
       totalSize: 3,
       records: mixedPerClassCodeCoverage.map(coverage => ({
@@ -892,8 +899,8 @@ describe('Run Apex tests asynchronously', () => {
       }))
     });
 
-    // Fourth call - code coverage aggregate
-    mockToolingQuery.onCall(3).resolves({
+    // Fifth call - code coverage aggregate
+    mockToolingQuery.onCall(4).resolves({
       done: true,
       totalSize: 3,
       records: codeCoverageQueryResult.map(result => ({
@@ -905,8 +912,8 @@ describe('Run Apex tests asynchronously', () => {
       }))
     });
 
-    // Fifth call - org-wide coverage
-    mockToolingQuery.onCall(4).resolves({
+    // Sixth call - org-wide coverage
+    mockToolingQuery.onCall(5).resolves({
       done: true,
       totalSize: 1,
       records: [
@@ -918,23 +925,37 @@ describe('Run Apex tests asynchronously', () => {
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
-      { queueItem: pollResponse, runId: testRunId },
+      {
+        queueItem: {
+          ...pollResponse,
+          totalSize: 2,
+          records: [
+            ...pollResponse.records,
+            { ...pollResponse.records[0], Id: flowQueryResult.records[0].ApexTestQueueItemId, ApexClassId: null }
+          ]
+        },
+        runId: testRunId
+      },
       getCurrentTime(),
       true,
       runResult.testRunSummary
     );
 
     // verify summary data
-    expect(getTestResultData.summary.failRate).toBe('33%');
-    expect(getTestResultData.summary.testsRan).toBe(6);
+    expect(getTestResultData.summary.failRate).toBe('29%');
+    expect(getTestResultData.summary.testsRan).toBe(7);
     expect(getTestResultData.summary.orgId).toBe(mockConnection.getAuthInfoFields().orgId);
     expect(getTestResultData.summary.outcome).toBe('Failed');
-    expect(getTestResultData.summary.passRate).toBe('50%');
-    expect(getTestResultData.summary.skipRate).toBe('17%');
+    expect(getTestResultData.summary.passRate).toBe('57%');
+    expect(getTestResultData.summary.skipRate).toBe('14%');
     expect(getTestResultData.summary.username).toBe(mockConnection.getUsername());
     expect(getTestResultData.summary.orgWideCoverage).toBe('57%');
     expect(getTestResultData.summary.testRunCoverage).toBe('66%');
-    expect(getTestResultData.tests).toHaveLength(6);
+    expect(getTestResultData.tests).toHaveLength(7);
+    expect(getTestResultData.tests.at(-1)).toMatchObject({ category: 'Flow', outcome: 'Pass' });
+    const coverageQuery = mockToolingQuery.getCall(3).args[0];
+    expect(coverageQuery).toContain('FROM ApexCodeCoverage WHERE ApexTestClassId IN');
+    expect(coverageQuery).not.toContain(flowQueryResult.records[0].ApexTestQueueItemId);
     expect(getTestResultData.codecoverage!).toHaveLength(3);
   });
 
@@ -1920,7 +1941,7 @@ describe('Create Result Files', () => {
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
 
-  it('should still create test-run-id.txt if result format is specified with TestRunId result', async () => {
+  it('should still create test-run-id.txt if result format is specified with AsyncApexJobId result', async () => {
     const config: OutputDirConfig = {
       dirPath: 'path/to/directory',
       resultFormats: ['tap']
@@ -1931,7 +1952,7 @@ describe('Create Result Files', () => {
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
 
-  it('should still create test-run-id.txt if code coverage is specified with TestRunId result', async () => {
+  it('should still create test-run-id.txt if code coverage is specified with AsyncApexJobId result', async () => {
     const config = {
       dirPath: 'path/to/directory'
     };
