@@ -8,6 +8,9 @@
 import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Schema from 'effect/Schema';
 
+export type CoverageMode = 'preview' | 'collapsed' | 'expanded';
+export type ResultSort = { column: 'name' | 'outcome'; ascending: boolean };
+
 type TestOutcome = TestResult['tests'][number]['outcome'];
 const ThresholdSetting = Schema.Literals(['coverage', 'runtime']);
 export type ThresholdSetting = typeof ThresholdSetting.Type;
@@ -34,7 +37,8 @@ export type ResultRow = {
   readonly action: number;
   readonly failure?: number;
   readonly coverage: readonly CoverageEntry[];
-  readonly moreCoverage: readonly CoverageEntry[];
+  readonly coverageSummary: string;
+  readonly failed: boolean;
   readonly moreCoverageLabel: string;
 };
 
@@ -46,6 +50,12 @@ export type RunSummary = {
 };
 
 export type ResultsLabels = {
+  readonly filter: string;
+  readonly failedOnly: string;
+  readonly noMatches: string;
+  readonly expandAll: string;
+  readonly collapseAll: string;
+  readonly collapse: string;
   readonly empty: string;
   readonly test: string;
   readonly outcome: string;
@@ -64,7 +74,6 @@ export type ResultsLabels = {
   readonly coverageExplanation: string;
   readonly uncoveredLines: string;
   readonly copyUncovered: string;
-  readonly showFewer: string;
   readonly opening: string;
   readonly recentRuns: string;
   readonly latestRun: string;

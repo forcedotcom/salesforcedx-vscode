@@ -35,6 +35,7 @@ import {
   testRunKey,
   testRunTimestamp
 } from './apexTestRunHistory';
+import { visibleCoverageCount } from './webview/resultsDisplay';
 import {
   type CoverageEntry,
   type CoverageGaps,
@@ -44,7 +45,6 @@ import {
   type ThresholdSetting
 } from './webview/resultsTypes';
 
-const visibleCoverageCount = 3;
 const thresholdNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
 
 const decodeMessage = Schema.decodeUnknownOption(ResultsActionSchema);
@@ -94,7 +94,12 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   coverageExplanation: nls.localize('apex_test_results_coverage_explanation'),
   uncoveredLines: nls.localize('apex_test_results_uncovered_lines'),
   copyUncovered: nls.localize('apex_test_results_copy_uncovered'),
-  showFewer: nls.localize('apex_test_results_show_fewer_coverage'),
+  filter: nls.localize('apex_test_results_filter'),
+  failedOnly: nls.localize('apex_test_results_failed_only'),
+  noMatches: nls.localize('apex_test_results_no_matches'),
+  expandAll: nls.localize('apex_test_results_expand_all'),
+  collapseAll: nls.localize('apex_test_results_collapse_all'),
+  collapse: nls.localize('apex_test_results_collapse'),
   opening: nls.localize('apex_test_results_opening'),
   recentRuns: nls.localize('apex_test_results_recent_runs'),
   latestRun: nls.localize('apex_test_results_latest_run'),
@@ -153,7 +158,13 @@ const buildTable = (run: ApexTestRun | undefined, coverageThreshold: number, per
           }
           return entry;
         });
+        const lowCount = coverage.filter(entry => entry.low).length;
+        const count =
+          coverage.length === 1
+            ? nls.localize('apex_test_results_component')
+            : nls.localize('apex_test_results_components', coverage.length);
         return {
+          failed: row.failed,
           name: row.name,
           outcome: row.outcome,
           runtime: row.runtime,
@@ -161,11 +172,11 @@ const buildTable = (run: ApexTestRun | undefined, coverageThreshold: number, per
           message: row.message,
           action: addAction(row.source),
           failure: row.failure ? addAction(row.failure) : undefined,
-          coverage: coverage.slice(0, visibleCoverageCount),
-          moreCoverage: coverage.slice(visibleCoverageCount),
+          coverage,
+          coverageSummary: lowCount ? `${count} · ${nls.localize('apex_test_results_below', lowCount)}` : count,
           moreCoverageLabel: nls.localize(
             'apex_test_results_show_more_coverage',
-            coverage.length - visibleCoverageCount
+            Math.max(0, coverage.length - visibleCoverageCount)
           )
         };
       })

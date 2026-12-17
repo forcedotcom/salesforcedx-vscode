@@ -24,3 +24,99 @@ it('registers the coverage cells and threshold controls after tree shaking', asy
     dom.window.close();
   }
 });
+
+it('filters, sorts and preserves coverage choices across changes in the visible rows', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only' });
+  try {
+    const { document, Event } = dom.window;
+    // The VS Code run picker uses form validation that JSDOM doesn't implement.
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = document.createElement('apex-test-results');
+    document.body.append(panel);
+    const rows = Array.from({ length: 16 }, (_, action) => ({
+      name: action === 0 ? 'Zeta' : `Alpha${action}`,
+      action,
+      failed: action === 0,
+      outcome: action === 0 ? 'CompileFail' : 'Pass',
+      message: action === 0 ? 'Unexpected token' : '',
+      coverageSummary: '4 components',
+      moreCoverageLabel: 'Show 1 more',
+      coverage: Array.from({ length: 4 }, (_entry, index) => ({
+        name: `Component${action}_${index}`,
+        action: 100 + action * 4 + index
+      }))
+    }));
+    const updated = async () => {
+      if ('updateComplete' in panel) await panel.updateComplete;
+      await Promise.all(
+        Array.from(panel.querySelectorAll('apex-test-coverage'), cell =>
+          'updateComplete' in cell ? cell.updateComplete : undefined
+        )
+      );
+    };
+    const render = async (count: number) => {
+      if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+      panel.showResults({
+        renderId: count,
+        runs: [{ key: String(count) }],
+        rows: rows.slice(0, count),
+        strings: { outcomes: { Pass: 'Pass', CompileFail: 'Compile fail' }, noMatches: 'No matches' }
+      });
+      await updated();
+      expect(panel.querySelectorAll('tbody tr')).toHaveLength(count);
+    };
+    const click = async (selector: string) => {
+      const button = panel.querySelector<HTMLElement>(selector);
+      if (!button) throw Error(selector);
+      button.click();
+      await updated();
+    };
+    const search = async (text: string) => {
+      const input = panel.querySelector<HTMLInputElement>('input[type=search]');
+      if (!input) throw Error('Missing filter');
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      await updated();
+    };
+    const sources = () => panel.querySelectorAll('.coverage-source').length;
+    const first = () => panel.querySelector('.test-source')?.textContent?.trim();
+    await render(15);
+    expect(sources()).toBe(45);
+    await click('.coverage-toggle');
+    expect(sources()).toBe(46);
+    await render(16);
+    expect(sources()).toBe(0);
+    await search('component0_3');
+    expect(first()).toBe('Zeta');
+    expect(sources()).toBe(0);
+    await click('.coverage-toggle');
+    await search('ALPHA');
+    expect(sources()).toBe(0);
+    await search('unexpected TOKEN');
+    expect(sources()).toBe(4);
+    await search('');
+    await click('th:first-child .sort');
+    expect(first()).toBe('Alpha1');
+    await click('th:first-child .sort');
+    expect(first()).toBe('Zeta');
+    await click('th:nth-child(2) .sort');
+    await click('th:nth-child(2) .sort');
+    expect(first()).toBe('Alpha1');
+    await click('.bulk-coverage');
+    expect(sources()).toBe(64);
+    await click('.bulk-coverage');
+    expect(sources()).toBe(0);
+    await click('input[type=checkbox]');
+    expect(panel.querySelectorAll('tbody tr')).toHaveLength(1);
+    await search('alpha');
+    expect(panel.querySelector('main')?.textContent).toContain('No matches');
+  } finally {
+    dom.window.close();
+  }
+});

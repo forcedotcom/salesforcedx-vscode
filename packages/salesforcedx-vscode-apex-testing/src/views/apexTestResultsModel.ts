@@ -116,6 +116,7 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
       return {
         name: test.fullName,
         outcome: test.outcome,
+        failed: isFailure(test.outcome),
         runtime: formatDuration(test.runTime),
         isSlow: test.runTime > performanceThresholdMs,
         message: test.message,
@@ -144,7 +145,7 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
     });
   const [failures, otherResults] = Arr.partition(
     rows,
-    Filter.fromPredicate(row => isFailure(row.outcome))
+    Filter.fromPredicate(row => row.failed)
   );
   return [...failures, ...otherResults];
 };

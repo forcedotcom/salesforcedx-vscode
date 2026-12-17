@@ -41,17 +41,17 @@ export class ApexTestColumnHelpElement extends LitElement {
           aria-describedby=${this.tooltipId}
           @click=${this.onClick}
         ></button>
-        <span id=${this.tooltipId} class="column-tooltip" role="tooltip" ?hidden=${this.dismissed}>
-          ${this.content}
+        <span class="column-tooltip" ?hidden=${this.dismissed}>
+          <span class="threshold-description" id=${this.tooltipId} role="tooltip">${this.content}</span>
+          <button
+            type="button"
+            class="column-help-edit"
+            aria-label=${this.editLabel}
+            title=${this.editLabel}
+            @click=${this.edit}
+          ></button>
         </span>
       </span>
-      <button
-        type="button"
-        class="column-help-edit"
-        aria-label=${this.editLabel}
-        title=${this.editLabel}
-        @click=${this.edit}
-      ></button>
     `;
   }
 
@@ -67,6 +67,7 @@ export class ApexTestColumnHelpElement extends LitElement {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
     event.stopPropagation();
+    this.querySelector<HTMLButtonElement>('.column-help-icon')?.focus();
     this.dismissed = true;
   };
 }

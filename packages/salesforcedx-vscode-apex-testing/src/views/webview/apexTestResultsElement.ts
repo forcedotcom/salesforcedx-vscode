@@ -6,6 +6,8 @@
  */
 
 import type {
+  CoverageMode,
+  ResultSort,
   CoverageGaps,
   ReportCopyResult,
   ResultRow,
@@ -16,7 +18,11 @@ import type {
 import { html, LitElement, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { recentRuns } from './recentRuns.js';
+import { compactRunThreshold, visibleCoverageCount, visibleRows } from './resultsDisplay.js';
 import { resultsTable } from './resultsTable.js';
+
+const defaultSort: ResultSort = { column: 'outcome', ascending: true };
+const displayedRunKey = (snapshot?: ResultsSnapshot) => snapshot?.selectedRun ?? snapshot?.runs[0]?.key;
 
 @customElement('apex-test-results')
 export class ApexTestResultsElement extends LitElement {
@@ -37,6 +43,18 @@ export class ApexTestResultsElement extends LitElement {
   @state()
   private accessor copyTooltipDismissed = false;
 
+  @state()
+  private accessor filterText = '';
+
+  @state()
+  private accessor failedOnly = false;
+
+  @state()
+  private accessor sort = defaultSort;
+
+  @state()
+  private accessor modes: Readonly<Record<number, CoverageMode>> = {};
+
   private copyFeedbackTimer?: number;
   private rows: readonly ResultRow[] = [];
   private gaps: Readonly<Record<number, CoverageGaps>> = {};
@@ -45,6 +63,12 @@ export class ApexTestResultsElement extends LitElement {
     if (snapshot.renderId !== this.snapshot?.renderId) {
       this.querySelector<HTMLElement>(':popover-open')?.hidePopover();
       this.clearCopyFeedback();
+    }
+    if (snapshot.orgId !== this.snapshot?.orgId || displayedRunKey(snapshot) !== displayedRunKey(this.snapshot)) {
+      this.filterText = '';
+      this.failedOnly = false;
+      this.sort = defaultSort;
+      this.modes = {};
     }
     this.rows = snapshot.rows ?? this.rows;
     this.gaps = snapshot.coverageGaps ?? this.gaps;
@@ -73,9 +97,31 @@ export class ApexTestResultsElement extends LitElement {
     return this;
   }
 
+  private readonly mode = (row: ResultRow): CoverageMode =>
+    this.modes[row.action] ?? (this.rows.length > compactRunThreshold ? 'collapsed' : 'preview');
+
+  private readonly toggle = (row: ResultRow): void => {
+    const mode = this.mode(row) === 'expanded' ? 'collapsed' : 'expanded';
+    this.modes = { ...this.modes, [row.action]: mode };
+  };
+
+  private readonly sortBy = (column: ResultSort['column']): void => {
+    this.sort = { column, ascending: this.sort.column !== column || !this.sort.ascending };
+  };
+
   protected override render() {
     if (!this.snapshot) return nothing;
     const { runs, selectedRun, hasReport, strings } = this.snapshot;
+    const rows = visibleRows(this.rows, this.filterText, this.failedOnly, this.sort);
+    const covered = rows.filter(row => row.coverage.length);
+    const allExpanded = covered.every(
+      row =>
+        this.mode(row) === 'expanded' || (this.mode(row) === 'preview' && row.coverage.length <= visibleCoverageCount)
+    );
+    const toggleAll = () => {
+      const mode: CoverageMode = allExpanded ? 'collapsed' : 'expanded';
+      this.modes = { ...this.modes, ...Object.fromEntries(covered.map(row => [row.action, mode])) };
+    };
     return html`
       <div class="results-toolbar" ?hidden=${runs.length === 0}>
         ${recentRuns(runs, selectedRun, strings, this.selectRun)}
@@ -106,9 +152,48 @@ export class ApexTestResultsElement extends LitElement {
             >
           </span>
         </div>
+        <div class="result-filters" ?hidden=${this.rows.length === 0}>
+          <span role="status" ?hidden=${!this.failedOnly && !this.filterText.trim()}
+            >${rows.length} / ${this.rows.length}</span
+          >
+          <input
+            type="search"
+            placeholder=${strings.filter}
+            aria-label=${strings.filter}
+            .value=${this.filterText}
+            @input=${(event: Event) => {
+              if (event.target instanceof HTMLInputElement) this.filterText = event.target.value;
+            }}
+          />
+          <label
+            ><input
+              type="checkbox"
+              .checked=${this.failedOnly}
+              @change=${() => {
+                this.failedOnly = !this.failedOnly;
+              }}
+            />${strings.failedOnly}</label
+          >
+        </div>
       </div>
       <main @click=${this.onTableAction}>
-        ${resultsTable(this.rows, this.gaps, strings, this.openThresholdSetting)}
+        ${rows.length === 0 && this.rows.length > 0
+          ? html`<p>${strings.noMatches}</p>`
+          : resultsTable(
+              rows,
+              this.gaps,
+              strings,
+              {
+                sort: this.sort,
+                sortBy: this.sortBy,
+                mode: this.mode,
+                toggle: this.toggle,
+                toggleAll,
+                allExpanded,
+                hasCoverage: covered.length > 0
+              },
+              this.openThresholdSetting
+            )}
       </main>
       <p id="status" role="status">${this.opening ? strings.opening : nothing}</p>
     `;

@@ -5,8 +5,15 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { CoverageGaps, ResultRow, ResultsLabels, ThresholdSetting } from './resultsTypes.js';
-import { html } from 'lit';
+import type {
+  ResultSort,
+  CoverageMode,
+  CoverageGaps,
+  ResultRow,
+  ResultsLabels,
+  ThresholdSetting
+} from './resultsTypes.js';
+import { html, nothing } from 'lit';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { ApexTestColumnHelpElement } from './columnHelp.js';
@@ -34,12 +41,66 @@ const testOutcome = (row: ResultRow, label: string) => {
       `;
 };
 
-const testRow = (row: ResultRow, gaps: Readonly<Record<number, CoverageGaps>>, labels: ResultsLabels) => html`
+type TableControls = {
+  sort: ResultSort;
+  sortBy: (column: ResultSort['column']) => void;
+  mode: (row: ResultRow) => CoverageMode;
+  toggle: (row: ResultRow) => void;
+  toggleAll: () => void;
+  allExpanded: boolean;
+  hasCoverage: boolean;
+};
+
+const sortHeader = (column: ResultSort['column'], label: string, { sort, sortBy }: TableControls) => {
+  const active = sort.column === column;
+  return html`<th
+    scope="col"
+    aria-sort=${ifDefined(active ? (sort.ascending ? 'ascending' : 'descending') : undefined)}
+  >
+    <button type="button" class="sort" @click=${() => sortBy(column)}>
+      ${label}
+      <span aria-hidden="true">${active ? (sort.ascending ? '↑' : '↓') : '↕'}</span>
+    </button>
+  </th>`;
+};
+
+const coverageToggle = ({ allExpanded, toggleAll }: TableControls, labels: ResultsLabels) => {
+  const label = allExpanded ? labels.collapseAll : labels.expandAll;
+  return html`<button type="button" class="bulk-coverage" aria-label=${label} title=${label} @click=${toggleAll}>
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linejoin="round"
+    >
+      <path d=${allExpanded ? 'M4 3l4 3 4-3M4 13l4-3 4 3' : 'M4 6l4-4 4 4M4 10l4 4 4-4'} />
+    </svg>
+  </button>`;
+};
+
+const testRow = (
+  row: ResultRow,
+  gaps: Readonly<Record<number, CoverageGaps>>,
+  labels: ResultsLabels,
+  controls: TableControls
+) => html`
   <tr>
     <th scope="row"><button type="button" class="test-source" data-action=${row.action}>${row.name}</button></th>
     <td>${testOutcome(row, labels.outcomes[row.outcome])}</td>
     ${row.coverage.length > 0
-      ? html`<td><apex-test-coverage .row=${row} .gaps=${gaps} .labels=${labels}></apex-test-coverage></td>`
+      ? html`<td>
+          <apex-test-coverage
+            .mode=${controls.mode(row)}
+            .toggleCoverage=${() => controls.toggle(row)}
+            .row=${row}
+            .gaps=${gaps}
+            .labels=${labels}
+          ></apex-test-coverage>
+        </td>`
       : html`<td class="missing">${labels.unavailable}</td>`}
     <td class="runtime" ?data-slow=${row.isSlow}>${row.runtime}</td>
   </tr>
@@ -49,6 +110,7 @@ export const resultsTable = (
   rows: readonly ResultRow[],
   gaps: Readonly<Record<number, CoverageGaps>>,
   labels: ResultsLabels,
+  controls: TableControls,
   openThresholdSetting: (setting: ThresholdSetting) => void
 ) =>
   rows.length === 0
@@ -57,8 +119,7 @@ export const resultsTable = (
         <table>
           <thead>
             <tr>
-              <th scope="col">${labels.test}</th>
-              <th scope="col">${labels.outcome}</th>
+              ${sortHeader('name', labels.test, controls)} ${sortHeader('outcome', labels.outcome, controls)}
               <th scope="col">
                 ${labels.coverage}<apex-test-column-help
                   .label=${labels.coverageHelp}
@@ -71,6 +132,7 @@ export const resultsTable = (
                     <span>${labels.coverageExplanation}</span>
                   `}
                 ></apex-test-column-help>
+                ${controls.hasCoverage ? coverageToggle(controls, labels) : nothing}
               </th>
               <th scope="col" class="runtime">
                 ${labels.runtime}<apex-test-column-help
@@ -87,7 +149,7 @@ export const resultsTable = (
             ${repeat(
               rows,
               row => `${row.action}:${row.name}`,
-              row => testRow(row, gaps, labels)
+              row => testRow(row, gaps, labels, controls)
             )}
           </tbody>
         </table>

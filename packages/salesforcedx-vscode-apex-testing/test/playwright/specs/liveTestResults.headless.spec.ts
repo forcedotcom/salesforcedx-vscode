@@ -133,17 +133,23 @@ test('Test Explorer streams completed methods before final failure diagnostics',
       await recentRuns.press('Space');
       await expect(view.getByRole('option', { name: /^Latest Run/ })).toBeVisible();
       await recentRuns.press('Escape');
-      await expect(view.getByRole('button', { name: 'Edit coverage threshold setting' })).toBeVisible();
-      await expect(view.getByRole('button', { name: 'Edit runtime threshold setting' })).toBeVisible();
+      const editCoverage = view.getByRole('button', { name: 'Edit coverage threshold setting' });
+      const editRuntime = view.getByRole('button', { name: 'Edit runtime threshold setting' });
+      await expect(editCoverage).toBeHidden();
+      await expect(editRuntime).toBeHidden();
       await expect(view.getByRole('tooltip')).toBeHidden();
       const coverageHelp = view.getByRole('button', { name: 'About class coverage' });
       await coverageHelp.focus();
       await expect(view.getByRole('tooltip')).toContainText('Green at 75% or higher');
-      await coverageHelp.press('Escape');
+      await coverageHelp.press('Tab');
+      await expect(editCoverage).toBeFocused();
+      await editCoverage.press('Escape');
+      await expect(coverageHelp).toBeFocused();
       await expect(view.getByRole('tooltip')).toBeHidden();
       const runtimeHelp = view.getByRole('button', { name: 'About the runtime threshold' });
       await runtimeHelp.focus();
       await expect(view.getByRole('tooltip')).toHaveText('Runtime turns red above 5,000 ms.');
+      await expect(editRuntime).toBeVisible();
       await runtimeHelp.press('Escape');
       await expect(view.getByRole('tooltip')).toBeHidden();
       const [panelBounds, tableBounds] = await Promise.all([
