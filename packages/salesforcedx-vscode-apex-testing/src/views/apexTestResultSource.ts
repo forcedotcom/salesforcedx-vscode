@@ -5,61 +5,17 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { ResultSource } from './apexTestResultsModel';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
-import type { OrgId, SalesforceVSCodeServicesApiV2 } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import * as Match from 'effect/Match';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
-import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { ProgressLocation, Range, ViewColumn } from 'vscode';
 import { nls } from '../messages';
-import { toMetadataName, type ResultSource } from './apexTestResultsModel';
 
 class ApexTestResultSourceError extends Schema.TaggedError<ApexTestResultSourceError>()('ApexTestResultSourceError', {
   message: Schema.String
 }) {}
-
-const ApexSourceIdentity = Schema.Struct({
-  Name: Schema.String,
-  NamespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional)
-});
-
-const resolveReference = Effect.fn('ApexTestResults.resolveReference')(
-  (services: SalesforceVSCodeServicesApiV2['v2']['services'], source: ResultSource, orgId: OrgId) =>
-    Match.value(source).pipe(
-      Match.discriminatorsExhaustive('kind')({
-        test: ({ reference }) => Effect.succeed(reference),
-        failure: ({ references }) =>
-          services.OrgMetadataCatalog.use(catalog =>
-            catalog.find({ evidence: references, resultKinds: ['component'] })
-          ).pipe(Effect.map(candidates => candidates.find(candidate => candidate._tag === 'component')?.reference)),
-        coverage: Effect.fnUntraced(function* ({ type, id }) {
-          // The component ID disambiguates names shared across namespaces.
-          const { records } = yield* services.QueryService.use(query =>
-            query.query(
-              {
-                soql: `SELECT Name, NamespacePrefix FROM ${type} WHERE Id = '${id}' LIMIT 1`,
-                tooling: true,
-                orgId
-              },
-              ApexSourceIdentity
-            )
-          );
-          return yield* records.pipe(
-            Stream.runHead,
-            Effect.map(record =>
-              record.pipe(
-                Option.map(({ Name, NamespacePrefix }) => ({ type, fullName: toMetadataName(Name, NamespacePrefix) })),
-                Option.getOrUndefined
-              )
-            )
-          );
-        })
-      })
-    )
-);
 
 export type MissingApexSourceAction = 'preview' | 'retrieve';
 
@@ -77,44 +33,64 @@ export const openApexTestResultSource = Effect.fn('ApexTestResults.openSource')(
     }
     return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_org_changed') });
   });
-  const orgId = yield* assertActiveOrg;
   const catalog = yield* api.v2.services.OrgMetadataCatalog;
-  const reference = yield* resolveReference(api.v2.services, source, orgId);
-  if (!reference) {
+  const orgId = yield* assertActiveOrg;
+  const prepareLookup = Effect.gen(function* () {
+    if (source.kind === 'coverage') {
+      return () => catalog.resolveApexComponentById({ type: source.type, id: source.id }, orgId);
+    }
+    const reference =
+      source.kind === 'test'
+        ? source.reference
+        : (yield* catalog.find({ evidence: source.references, resultKinds: ['component'] })).find(
+            candidate => candidate._tag === 'component'
+          )?.reference;
+    if (!reference) return () => Effect.succeed(undefined);
+
+    const project = yield* api.v2.services.ProjectService;
+    const namespace = yield* project.getProjectNamespace();
+    const workspaceReference =
+      namespace && reference.fullName.startsWith(`${namespace}__`)
+        ? { ...reference, fullName: reference.fullName.slice(namespace.length + 2) }
+        : reference;
+    yield* assertActiveOrg;
+    const references =
+      missingSource === 'preview' && workspaceReference !== reference
+        ? [workspaceReference, reference]
+        : [workspaceReference];
+    return () =>
+      catalog
+        .resolveComponents(references)
+        .pipe(Effect.map(([workspace, org]) => workspace && { ...workspace, orgUri: org?.orgUri ?? workspace.orgUri }));
+  });
+
+  const resolveDestination = yield* prepareLookup;
+  const destination = yield* resolveDestination();
+  if (!destination) {
     return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_missing') });
   }
 
-  const project = yield* api.v2.services.ProjectService;
-  const namespace = yield* project.getProjectNamespace();
-  const workspaceReference =
-    namespace && reference.fullName.startsWith(`${namespace}__`)
-      ? { ...reference, fullName: reference.fullName.slice(namespace.length + 2) }
-      : reference;
-  yield* assertActiveOrg;
-  const [workspace, org] = yield* catalog.resolveComponents(
-    missingSource === 'preview' && workspaceReference !== reference
-      ? [workspaceReference, reference]
-      : [workspaceReference]
-  );
-
   const resolveMissingSource = Effect.gen(function* () {
-    if (missingSource === 'preview') return (workspaceReference === reference ? workspace : org)?.orgUri;
-    if (!workspace?.workspacePresenceAvailable) {
+    if (missingSource === 'preview') return destination.orgUri;
+    if (!destination.workspacePresenceAvailable) {
       return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_workspace_unavailable') });
     }
     return yield* api.v2.services.MetadataRetrieveService.use(service =>
-      service.retrieve([workspaceReference], { expectedOrgId: orgId, progressLocation: ProgressLocation.Notification })
+      service.retrieve([destination.reference], {
+        expectedOrgId: orgId,
+        progressLocation: ProgressLocation.Notification
+      })
     ).pipe(
       Effect.catchTag(
         'SourceTrackingConflictError',
         () => new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_conflict') })
       ),
       Effect.andThen(assertActiveOrg),
-      Effect.andThen(() => catalog.resolveComponents([workspaceReference])),
-      Effect.map(([retrieved]) => retrieved?.workspaceUri)
+      Effect.andThen(resolveDestination),
+      Effect.map(retrieved => retrieved?.workspaceUri)
     );
   });
-  const uri = workspace?.workspaceUri ?? (yield* resolveMissingSource);
+  const uri = destination.workspaceUri ?? (yield* resolveMissingSource);
   if (!uri) {
     return yield* new ApexTestResultSourceError({ message: nls.localize('apex_test_results_source_missing') });
   }

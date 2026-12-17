@@ -541,7 +541,11 @@ export const MetadataDescribeServiceLayer = Layer.effectContext(
       folder?: string,
       expectedOrgId?: OrgId
     ) {
-      const orgId = yield* resolveOrgId(expectedOrgId);
+      const { orgId: activeOrgId } = yield* SubscriptionRef.get(defaultOrgRef);
+      const orgId =
+        activeOrgId && (!expectedOrgId || activeOrgId === expectedOrgId)
+          ? activeOrgId
+          : yield* resolveOrgId(expectedOrgId);
       const { listMetadataCache } = yield* Cache.get(orgCacheRegistry, orgId);
       const key = new ListMetadataKey({ type, folder });
       return yield* Cache.getSuccess(listMetadataCache, key);

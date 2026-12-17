@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { ConnectionError } from './connectionService.js';
+import type { OrgId } from './defaultOrgInfo.js';
 import type { InactiveOrgOperationError, GetRegistryAccessError } from './errors.js';
 import type { MetadataDescribeReadError, MetadataListReadError } from './metadataDescribeService.js';
 import type { OrgMetadataCatalogError } from './orgMetadataCatalogErrors.js';
@@ -17,6 +18,7 @@ import type {
   OrgMetadataConsistency,
   OrgMetadataHierarchyConsistency
 } from './orgMetadataCatalogTypes.js';
+import type { ProjectError } from './projectService.js';
 import type { QueryPageError } from './queryService.js';
 import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
@@ -39,6 +41,11 @@ export type OrgMetadataCatalogComponentResolution = {
   readonly orgUri: URI;
   readonly workspaceUri?: URI;
 };
+export type OrgMetadataCatalogApexComponentId = {
+  readonly type: 'ApexClass' | 'ApexTrigger';
+  readonly id: string;
+};
+
 export class OrgMetadataCatalog extends Context.Service<
   OrgMetadataCatalog,
   {
@@ -56,6 +63,13 @@ export class OrgMetadataCatalog extends Context.Service<
     ) => Effect.Effect<
       readonly OrgMetadataCatalogComponentResolution[],
       ConnectionError | InactiveOrgOperationError | GetRegistryAccessError
+    >;
+    readonly resolveApexComponentById: (
+      component: OrgMetadataCatalogApexComponentId,
+      expectedOrgId: OrgId
+    ) => Effect.Effect<
+      OrgMetadataCatalogComponentResolution | undefined,
+      ConnectionError | InactiveOrgOperationError | QueryPageError | GetRegistryAccessError | ProjectError
     >;
     readonly find: (
       query: OrgMetadataCatalogFindQuery
