@@ -21,10 +21,26 @@ import {
 const exactTreeItemName = (name: string): RegExp =>
   new RegExp(`^${name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:,| \\||$)`);
 
+const enterMetadataTree = async (tree: Locator): Promise<void> => {
+  // The first mounted root can be clipped by the virtual scroller. Click the next
+  // root to establish row focus; focusing the tree container alone can leave it empty.
+  const root = tree.getByRole('treeitem', { level: 1 }).nth(1);
+  await expect(root, 'Focus entry row should be fully inside the Org Browser viewport').toBeInViewport({ ratio: 1 });
+  await root.click();
+  await expect(tree, 'Clicking a metadata type should establish row focus').toHaveAttribute(
+    'aria-activedescendant',
+    /\S+/
+  );
+};
+
 const focusMetadataType = async (tree: Locator, metadataType: Locator, typeName: string): Promise<void> => {
+  if (!(await tree.getAttribute('aria-activedescendant'))) {
+    await enterMetadataTree(tree);
+  }
   // PageDown can skip a row clipped at a viewport edge. Moving focus one row at a time
   // lets VS Code reveal it in its own virtual scroll state before the caller interacts.
   await tree.press('Home');
+  await expect(tree, 'Home should leave a metadata row focused').toHaveAttribute('aria-activedescendant', /\S+/);
   let activeId = await tree.getAttribute('aria-activedescendant');
   while (activeId) {
     // A virtualized row may not be mounted yet; sample without waiting for it to appear.
@@ -63,6 +79,7 @@ export class OrgBrowserPage {
   public readonly page: Page;
   public readonly activityBarItem: Locator;
   public readonly sidebar: Locator;
+  private readonly tree: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -72,6 +89,7 @@ export class OrgBrowserPage {
     this.sidebar = page.locator(
       '.sidebar, #workbench\\.parts\\.sidebar, [role="complementary"], .part.sidebar, .monaco-sidebar'
     );
+    this.tree = this.sidebar.getByRole('tree', { name: 'Salesforce Org Browser', exact: true });
   }
 
   /** Wait for the project file system to be loaded in Explorer */
@@ -92,16 +110,11 @@ export class OrgBrowserPage {
       timeout: 15_000
     });
 
-    // Trigger navigation to Org Browser and wait for the types response
-    await Promise.all([
-      this.activityBarItem.click(),
-      expect(this.sidebar, 'Sidebar for Org Browser should be visible').toBeVisible({ timeout: 10_000 }),
-      //  assert at least 5 top-level items are present
-      expect(
-        this.sidebar.getByRole('treeitem', { level: 1 }).nth(4),
-        'Sidebar should have at least 5 metadata types'
-      ).toBeVisible({ timeout: 60_000 })
-    ]);
+    await this.activityBarItem.click();
+    await expect(
+      this.tree.getByRole('treeitem', { level: 1 }).nth(4),
+      'Org Browser should have at least 5 metadata types'
+    ).toBeVisible({ timeout: 60_000 });
   }
 
   /**
@@ -192,10 +205,9 @@ export class OrgBrowserPage {
 
   /** Reveal the requested root metadata type in the virtualized tree. */
   public async findMetadataType(typeName: string): Promise<Locator> {
-    const tree = this.sidebar.getByRole('tree', { name: 'Salesforce Org Browser', exact: true });
-    const metadataType = tree.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) });
+    const metadataType = this.tree.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) });
 
-    await focusMetadataType(tree, metadataType, typeName);
+    await focusMetadataType(this.tree, metadataType, typeName);
     await expect(metadataType, `${typeName} should be fully inside the Org Browser viewport`).toBeInViewport({
       ratio: 1
     });
