@@ -203,9 +203,11 @@ test('Org Browser - text filter: composes with an active showLocal/showOrg toggl
 
     await orgBrowserPage.applyTextFilter('ApexClass:');
 
-    const items = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 });
-    await orgBrowserPage.waitForRootTypeCount(1);
-    await expect(items.first()).toHaveAccessibleName(/^ApexClass/);
+    const apexClass = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^ApexClass(,|$)/, level: 1 });
+    await expect(apexClass).toHaveAttribute('aria-setsize', '1', { timeout: 10_000 });
+    await expect(hideLocalButton).toBeHidden();
+    await expect(page.locator('[aria-label="Show Local Types"]').first()).toBeVisible();
+    await orgBrowserPage.expectCommittedTextFilter('ApexClass:');
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
@@ -223,17 +225,16 @@ test('Org Browser - text filter: wildcard type pattern Apex* matches multiple ty
     await orgBrowserPage.applyTextFilter('Apex*:');
 
     await expect(page.locator('[aria-label="Edit Filter (active)"]').first()).toBeVisible({ timeout: 10_000 });
-    const items = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 });
-    await expect.poll(() => orgBrowserPage.getRootTypeCount(), { timeout: 10_000 }).toBeLessThan(beforeCount);
-    const afterCount = await orgBrowserPage.getStableRootTypeCount();
-
-    // Should have fewer items than before (filtered) but more than 1 (multiple Apex* types)
-    expect(afterCount).toBeGreaterThanOrEqual(1);
+    const items = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 }).filter({ visible: true });
+    // Wait on the row itself: count/getAttribute round trips can consume the entire polling budget on Windows.
+    await expect(items.first()).toHaveAccessibleName(/^Apex/, { timeout: 10_000 });
+    const afterCount = Number(await items.first().getAttribute('aria-setsize'));
+    expect(afterCount).toBeGreaterThan(1);
+    expect(afterCount).toBeLessThan(beforeCount);
 
     // Virtualized trees may retain rows outside the current model. Assert only rendered rows.
-    await Promise.all(
-      (await items.filter({ visible: true }).all()).map(item => expect(item).toHaveAccessibleName(/^Apex/))
-    );
+    await Promise.all((await items.all()).map(item => expect(item).toHaveAccessibleName(/^Apex/)));
+    await orgBrowserPage.expectCommittedTextFilter('Apex*:');
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });

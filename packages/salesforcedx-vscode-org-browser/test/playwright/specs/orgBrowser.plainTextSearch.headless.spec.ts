@@ -9,7 +9,6 @@ import { expect } from '@playwright/test';
 import { OrgBrowserPage } from '../pages/orgBrowserPage';
 import {
   acceptNotification,
-  activeQuickInputTextField,
   closeWelcomeTabs,
   createDreamhouseOrg,
   ensureSecondarySideBarHidden,
@@ -47,19 +46,13 @@ test('Org Browser retains an expanded custom object when a plain search matches 
     await orgBrowserPage.expandFolder('Broker__c', 2, email);
     // The virtualized viewport may omit siblings; aria-setsize covers the full field list.
     await expect(email).toHaveAttribute('aria-setsize', '7');
-    await orgBrowserPage.fillTextFilter('Email');
-
-    // Wait for the debounced live filter before closing the picker.
-    await expect(email).toHaveAttribute('aria-setsize', '1');
-    const input = activeQuickInputTextField(page);
-    await expect(input).toHaveValue('Email');
-    await input.press('Enter');
-    await expect(input).toBeHidden();
+    await orgBrowserPage.applyTextFilter('Email');
 
     await expect(email).toHaveAttribute('aria-setsize', '1');
     await expect(fields.filter({ hasText: /Mobile_Phone__c|Phone__c|Picture__c/ })).toHaveCount(0);
     await expect(customObjects).toHaveAttribute('aria-expanded', 'true');
     await expect(broker).toHaveAttribute('aria-expanded', 'true');
     await expect(email).toBeVisible();
+    await orgBrowserPage.expectCommittedTextFilter('Email');
   });
 });

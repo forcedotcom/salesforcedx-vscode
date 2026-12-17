@@ -148,34 +148,37 @@ export class OrgBrowserPage {
     return this.getRootTypeCount();
   }
 
-  /** Open the text-filter prompt and fill it, retrying if VS Code replaces the Quick Input widget. */
-  public async fillTextFilter(value: string): Promise<void> {
-    const input = activeQuickInputTextField(this.page);
-
-    await expect(async () => {
-      if (!(await input.isVisible().catch(() => false))) {
-        const filterButton = this.page
-          .locator('[aria-label="Filter by Type/Component"], [aria-label="Edit Filter (active)"]')
-          .filter({ visible: true })
-          .first();
-        await expect(filterButton).toBeVisible({ timeout: 5000 });
-        await filterButton.click();
-      }
-
-      await input.fill(value, { timeout: 3000 });
-      await expect(input).toHaveValue(value, { timeout: 5000 });
-    }).toPass({ timeout: 30_000, intervals: [250, 500, 1000] });
+  private get textFilterInput(): Locator {
+    return activeQuickInputTextField(this.page).and(this.page.getByPlaceholder(/^Search names \(Broker or Apex\*\)/));
   }
 
-  /** Fill and commit the text filter, retrying the complete interaction if its prompt closes early. */
-  public async applyTextFilter(value: string): Promise<void> {
-    const input = activeQuickInputTextField(this.page);
+  private async openTextFilter(): Promise<void> {
+    await this.sidebar.getByRole('button', { name: /^(Filter by Type\/Component|Edit Filter \(active\))$/ }).click();
+  }
 
-    await expect(async () => {
-      await this.fillTextFilter(value);
-      await input.press('Enter', { timeout: 3000 });
-      await expect(input).toBeHidden({ timeout: 5000 });
-    }).toPass({ timeout: 30_000, intervals: [250, 500, 1000] });
+  /** Open once: a second click while the extension host is busy can queue another picker that clears the filter. */
+  public async fillTextFilter(value: string): Promise<void> {
+    const input = this.textFilterInput;
+    await this.openTextFilter();
+    await input.fill(value);
+    await expect(input).toHaveValue(value);
+  }
+
+  /** Commit without waiting for the debounced preview. */
+  public async applyTextFilter(value: string): Promise<void> {
+    await this.fillTextFilter(value);
+    const input = this.textFilterInput;
+    await input.press('Enter');
+    await expect(input).toBeHidden({ timeout: 10_000 });
+  }
+
+  /** Reopen without editing: the initial value comes from the extension host's applied filter. */
+  public async expectCommittedTextFilter(value: string): Promise<void> {
+    await this.openTextFilter();
+    const input = this.textFilterInput;
+    await expect(input).toHaveValue(value);
+    await input.press('Escape');
+    await expect(input).toBeHidden();
   }
 
   public async expandFolder(folderName: string, level?: number, expectedChild?: Locator): Promise<void> {
