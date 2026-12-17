@@ -195,10 +195,10 @@ describe('converted automation', () => {
       }
       copyScripts(...scriptLists[0]);
       const packages = {
-        extension: { version: '1.0.0', scripts: { 'vscode:sha256': 'sha256' }, description: 'keep me' },
+        extension: { version: '1.0.0', scripts: { 'vscode:package': 'package' }, description: 'keep me' },
         library: { version: '1.0.0', publishConfig: { access: 'public' } },
         private: { version: '1.0.0', private: true, publishConfig: { access: 'public' } },
-        independent: { version: '1.0.0', versionedIndependently: true, scripts: { 'vscode:sha256': 'sha256' } }
+        independent: { version: '1.0.0', versionedIndependently: true, scripts: { 'vscode:package': 'package' } }
       };
       Object.entries(packages).forEach(([name, contents]) =>
         write(`packages/${name}/package.json`, JSON.stringify(contents))
@@ -231,7 +231,7 @@ describe('converted automation', () => {
   );
 
   it('returns failure when the lockfile refresh fails', () => {
-    write('packages/extension/package.json', JSON.stringify({ scripts: { 'vscode:sha256': 'sha256' } }));
+    write('packages/extension/package.json', JSON.stringify({ scripts: { 'vscode:package': 'package' } }));
     const result = run('scripts/updateReleaseVersions.mts', ['2.0.0'], command('pnpm', 'process.exit(1);'));
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Error updating pnpm-lock.yaml');

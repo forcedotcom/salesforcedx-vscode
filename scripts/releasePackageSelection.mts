@@ -10,7 +10,7 @@ export const shouldUpdateVersion = (packageJson: Record<string, unknown>) => {
   return (
     !packageJson.versionedIndependently &&
     (Boolean(
-      typeof scripts === 'object' && scripts !== null && 'vscode:sha256' in scripts && scripts['vscode:sha256']
+      typeof scripts === 'object' && scripts !== null && 'vscode:package' in scripts && scripts['vscode:package']
     ) ||
       (packageJson.private !== true && Boolean(packageJson.publishConfig)))
   );
