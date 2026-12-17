@@ -57,7 +57,12 @@ import { OrgBrowserPage } from '../pages/orgBrowserPage';
 
         await fs.unlink(sourcePath);
         await expect(fs.access(sourcePath)).rejects.toThrow();
-        // Refresh the whole view explicitly; a catalog update can invalidate an inline row action.
+        // The toolbar receives the focused component, which has no inline refresh action.
+        await item.click();
+        await expect(item, 'The component must be selected before refreshing the view').toHaveAttribute(
+          'aria-selected',
+          'true'
+        );
         await page
           .getByRole('toolbar')
           .filter({ has: page.getByRole('button', { name: 'Collapse All', exact: true }) })
