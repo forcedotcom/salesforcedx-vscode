@@ -57,9 +57,12 @@ import { OrgBrowserPage } from '../pages/orgBrowserPage';
 
         await fs.unlink(sourcePath);
         await expect(fs.access(sourcePath)).rejects.toThrow();
-        const apexClass = await orgBrowserPage.findMetadataType('ApexClass');
-        await apexClass.hover();
-        await apexClass.getByRole('button', { name: 'Refresh Type' }).click();
+        // Refresh the whole view explicitly; a catalog update can invalidate an inline row action.
+        await page
+          .getByRole('toolbar')
+          .filter({ has: page.getByRole('button', { name: 'Collapse All', exact: true }) })
+          .getByRole('button', { name: 'Refresh Type', exact: true })
+          .click();
 
         const notification = page
           .locator(NOTIFICATION_LIST_ITEM)
@@ -72,10 +75,12 @@ import { OrgBrowserPage } from '../pages/orgBrowserPage';
         await expect(notification).toContainText('PropertyController.cls-meta.xml');
         await expect(notification).toContainText('PropertyController.cls');
         await expect(notification.locator('.codicon-error')).toBeVisible();
-        await expect(item, 'The Org Browser component remains visible').toBeVisible();
+        // The toast can come from a background scan before the refresh updates the tree.
         await expect(indicator, 'Unknown workspace presence should use a question-mark icon').toContainClass(
-          'codicon-question'
+          'codicon-question',
+          { timeout: 30_000 }
         );
+        await expect(item, 'The Org Browser component remains visible').toBeVisible();
       });
     });
   }
