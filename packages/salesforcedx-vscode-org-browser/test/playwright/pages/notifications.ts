@@ -58,13 +58,14 @@ export const overwriteAndWaitForCompletion = async (
   page: Page,
   trigger: () => Promise<boolean>,
   overwriteText: RegExp,
-  timeout: number
+  timeout: number,
+  clearOutput = clearOutputChannel
 ): Promise<boolean> => {
   // The first retrieve has activated the Org Browser channel. Clear it before
   // starting the next operation so an older completion cannot satisfy this wait.
   await ensureOutputPanelOpen(page);
   await selectOutputChannel(page, ORG_BROWSER_CHANNEL, timeout);
-  await clearOutputChannel(page);
+  await clearOutput(page);
 
   const clicked = await trigger();
   const dialog = page.locator('.monaco-dialog-box');

@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { test } from '../fixtures';
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { Org } from '@salesforce/core';
 import { clickRetrieveButton, OrgBrowserPage } from '../pages/orgBrowserPage';
 import {
@@ -22,6 +22,12 @@ import { RETRIEVE_TIMEOUT_MS } from '../constants';
 
 const BROKER_TAB_FULL_NAME = 'Broker__c';
 const OVERWRITE_CUSTOM_TABS = /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomTab\s*\?/i;
+const outputPanel = (page: Page) => page.locator('[id="workbench.panel.output"]');
+
+const clearRetrieveOutput = async (page: Page): Promise<void> => {
+  await page.getByRole('toolbar', { name: 'Output actions' }).getByRole('button', { name: 'Clear Output' }).click();
+  await expect(outputPanel(page).locator('.view-lines')).toHaveText(/^\s*$/);
+};
 
 test.setTimeout(RETRIEVE_TIMEOUT_MS);
 
@@ -46,6 +52,19 @@ test('Org Browser - CustomTab retrieval: custom-tab headless: retrieve Broker__c
   const orgBrowserPage = new OrgBrowserPage(page);
 
   await recordFlow('retrieve-tab', async () => {
+    await test.step('open Output before retrieving', async () => {
+      // Retrieving one item can focus its editor and dismiss a command palette in flight.
+      if (!(await outputPanel(page).isVisible())) {
+        if (process.platform === 'linux') {
+          await page.keyboard.press('Control+k');
+          await page.keyboard.press('Control+h');
+        } else {
+          await page.keyboard.press('ControlOrMeta+Shift+u');
+        }
+      }
+      await expect(outputPanel(page)).toBeVisible();
+    });
+
     await test.step('open Org Browser', async () => {
       await orgBrowserPage.openOrgBrowser();
     });
@@ -90,21 +109,26 @@ test('Org Browser - CustomTab retrieval: custom-tab headless: retrieve Broker__c
       await expect(brokerTab).toHaveAccessibleName(/Broker__c\.tab-meta\.xml/);
     });
 
-    await test.step('verify tree refresh: Broker__c is marked present locally', async () => {
-      await expect(brokerItem.locator('div.custom-view-tree-node-item-icon')).toContainClass('codicon-pass-filled');
+    const localBrokerItem = await test.step('verify tree refresh: Broker__c is marked present locally', async () => {
+      // Resizing Output to read the log can scroll the virtualized tree away from this row.
+      await orgBrowserPage.findMetadataType('CustomTab');
+      const item = await orgBrowserPage.getMetadataItem('CustomTab', BROKER_TAB_FULL_NAME);
+      await expect(item.locator('div.custom-view-tree-node-item-icon')).toContainClass('codicon-pass-filled');
       // Expected structure: treeitem at level 2 with toolbar containing Retrieve Metadata button
-      await expect(brokerItem).toHaveRole('treeitem');
-      await expect(brokerItem).toHaveAttribute('aria-level', '2');
-      await brokerItem.hover();
-      await expect(brokerItem.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
+      await expect(item).toHaveRole('treeitem');
+      await expect(item).toHaveAttribute('aria-level', '2');
+      await item.hover();
+      await expect(item.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
+      return item;
     });
 
     await test.step('confirm Broker__c overwrite and verify retrieve status', async () => {
       await overwriteAndWaitForCompletion(
         page,
-        () => clickRetrieveButton(brokerItem),
+        () => clickRetrieveButton(localBrokerItem),
         OVERWRITE_CUSTOM_TABS,
-        RETRIEVE_TIMEOUT_MS
+        RETRIEVE_TIMEOUT_MS,
+        clearRetrieveOutput
       );
     });
 
@@ -115,7 +139,8 @@ test('Org Browser - CustomTab retrieval: custom-tab headless: retrieve Broker__c
         page,
         () => clickRetrieveButton(typeLocator),
         OVERWRITE_CUSTOM_TABS,
-        RETRIEVE_TIMEOUT_MS
+        RETRIEVE_TIMEOUT_MS,
+        clearRetrieveOutput
       );
     });
 
