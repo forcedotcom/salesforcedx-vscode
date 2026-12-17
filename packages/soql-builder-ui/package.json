@@ -44,6 +44,10 @@
         "default": "./out/src/sObjectSchema.cjs"
       }
     },
+    "./wherePresentation": {
+      "types": "./out/src/wherePresentation.d.ts",
+      "default": "./out/src/wherePresentation.js"
+    },
     "./service": {
       "types": "./out/src/effect/soqlBuilderService.d.ts",
       "default": "./out/src/effect/soqlBuilderService.js"
@@ -73,6 +77,9 @@
   "wireit": {
     "compile": {
       "command": "tsc --pretty --project tsconfig.build.json && esbuild src/sObjectSchema.ts --bundle --platform=node --format=cjs --external:effect/* --outfile=out/src/sObjectSchema.cjs && shx cp types/sObjectSchema.d.cts out/src/sObjectSchema.d.cts",
+      "dependencies": [
+        "../soql-model:compile"
+      ],
       "clean": "if-file-deleted",
       "files": [
         "src/**/*.ts",
@@ -229,8 +236,9 @@
     }
   },
   "dependencies": {
+    "@salesforce/soql-model": "*",
     "@vscode-elements/elements": "^2.5.1",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "lit": "3.3.3"
   }
 }

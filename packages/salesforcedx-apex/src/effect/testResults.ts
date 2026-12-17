@@ -11,7 +11,8 @@ import { isNotNull, isNotUndefined } from 'effect/Predicate';
 export const calculatePercentage = (dividend: number, divisor: number): string =>
   dividend > 0 ? `${((dividend / divisor) * 100).toFixed()}%` : '0%';
 
-const isFlowTest = (test: string | null): boolean => test?.startsWith('FlowTesting.') ?? false;
+// Live sync responses return the bare namespace lowercased ('flowtesting'); docs show 'FlowTesting[.ns]'.
+const isFlowTest = (test: string | null): boolean => test?.toLowerCase().startsWith('flowtesting') ?? false;
 
 export const computeTestCategory = (testNamespace: string | null): TestCategory =>
   isFlowTest(testNamespace) ? 'Flow' : 'Apex';

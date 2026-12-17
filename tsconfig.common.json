@@ -10,8 +10,6 @@
     "moduleResolution": "nodenext",
     "strict": true,
     "skipLibCheck": true,
-    "esModuleInterop": false,
-    "ignoreDeprecations": "6.0",
     "resolveJsonModule": true,
     "sourceMap": true,
     "types": ["node", "vitest/globals"],
@@ -39,7 +37,8 @@
           "missedPipeableOpportunity": "error",
           "nestedEffectGenYield": "error",
           "effectFnOpportunity": "warning"
-        }
+        },
+        "allowedDuplicatedPackages": ["effect", "@effect/opentelemetry"]
       },
       { "name": "@salesforce/vscode-i18n/tsPlugin" }
     ]

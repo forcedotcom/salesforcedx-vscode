@@ -6,9 +6,15 @@
  */
 
 import * as Schema from 'effect/Schema';
+import { LogTypeSchema } from './logging.js';
+import { DebugCategorySchema } from './wire/executeAnonymous.js';
 
 /** Apex source selected by the caller; file and terminal input belong to the host. */
-export const ExecuteAnonymousOptionsSchema = Schema.Struct({ apexCode: Schema.String }).annotate({
+export const ExecuteAnonymousOptionsSchema = Schema.Struct({
+  apexCode: Schema.String,
+  debugLevel: Schema.optionalKey(LogTypeSchema),
+  debugCategories: DebugCategorySchema.annotate({ identifier: 'DebugCategory' }).pipe(Schema.Array, Schema.optionalKey)
+}).annotate({
   identifier: 'ExecuteAnonymousOptions'
 });
 export type ExecuteAnonymousOptions = typeof ExecuteAnonymousOptionsSchema.Type;

@@ -72,7 +72,8 @@ const getTrackFilePath = (platform: 'node' | 'web'): string => {
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
+  'Access-Control-Allow-Headers':
+    'Content-Type, traceparent, tracestate, b3, x-b3-traceid, x-b3-spanid, x-b3-parentspanid, x-b3-sampled'
 };
 
 const send = (res: http.ServerResponse, status: number, body: string): void => {

@@ -8,6 +8,7 @@
 import type * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as PubSub from 'effect/PubSub';
@@ -50,9 +51,11 @@ export const makeFakeEffectService = Effect.fn('FakeEffectService.make')(functio
   const dispatchFailure = yield* Ref.make<Option.Option<Failure>>(Option.none());
   const dispatchLatency = yield* Ref.make<Duration.Input>(options.dispatchLatency ?? Duration.zero);
   const stats = yield* Ref.make(initialStats);
-  const stateChanges = Stream.merge(
-    SubscriptionRef.changes(state).pipe(Stream.drop(1)),
-    Stream.fromPubSub(failures).pipe(Stream.mapEffect(error => Effect.fail(error)))
+  const stateChanges = pipe(
+    state,
+    SubscriptionRef.changes,
+    Stream.drop(1),
+    Stream.merge(Stream.fromPubSub(failures).pipe(Stream.mapEffect(error => Effect.fail(error))))
   );
   const service: EffectService<State, Action, Failure> = {
     dispatch: Effect.fn('FakeEffectService.dispatch')(
@@ -76,22 +79,23 @@ export const makeFakeEffectService = Effect.fn('FakeEffectService.make')(functio
       )
     ),
     initialState: SubscriptionRef.get(state),
-    stateChanges: Stream.unwrap(
-      Ref.update(stats, current => ({
+    stateChanges: pipe(
+      stats,
+      Ref.update(current => ({
         ...current,
         activeSubscriptions: current.activeSubscriptions + 1
-      })).pipe(
-        Effect.as(
-          stateChanges.pipe(
-            Stream.ensuring(
-              Ref.update(stats, current => ({
-                ...current,
-                activeSubscriptions: current.activeSubscriptions - 1
-              }))
-            )
+      })),
+      Effect.as(
+        stateChanges.pipe(
+          Stream.ensuring(
+            Ref.update(stats, current => ({
+              ...current,
+              activeSubscriptions: current.activeSubscriptions - 1
+            }))
           )
         )
-      )
+      ),
+      Stream.unwrap
     )
   };
 

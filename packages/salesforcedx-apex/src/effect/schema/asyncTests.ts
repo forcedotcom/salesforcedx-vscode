@@ -5,13 +5,13 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
-import { TestRunId } from './salesforceId.js';
 import { AsyncTestRunStatusSchema } from './wire/asyncTests.js';
 
 const asyncTestRunSummarySchema = Schema.Struct({
   status: AsyncTestRunStatusSchema,
-  classesCompleted: Schema.Number,
+  classesCompleted: Schema.Finite,
   classesEnqueued: Schema.Number
 });
 export type AsyncTestRunSummary = typeof asyncTestRunSummarySchema.Type;
@@ -23,7 +23,7 @@ export const AsyncTestProgressSchema = Schema.TaggedStruct('Progress', {
 export type AsyncTestProgress = typeof AsyncTestProgressSchema.Type;
 
 export const AsyncTestResultSchema = Schema.TaggedStruct('Result', {
-  testRunId: TestRunId,
+  testRunId: AsyncApexJobId,
   result: asyncTestRunSummarySchema
 }).annotate({ identifier: 'AsyncTestResult' });
 

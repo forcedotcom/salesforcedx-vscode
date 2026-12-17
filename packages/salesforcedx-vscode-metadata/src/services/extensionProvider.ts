@@ -23,8 +23,8 @@ export const preventOrgChanges = <A, E, R>(command: Effect.Effect<A, E, R>) =>
   );
 
 export const buildAllServicesLayer = (context: ExtensionContext) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildSharedServicesLayer(context, 'Salesforce Metadata'),
         api.v2.services.NotificationModeServiceLayer(
@@ -33,7 +33,8 @@ export const buildAllServicesLayer = (context: ExtensionContext) =>
           'Salesforce: Metadata Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 // eslint-disable-next-line functional/no-let
@@ -53,7 +54,7 @@ type MetadataRuntime = ManagedRuntime.ManagedRuntime<
 >;
 // eslint-disable-next-line functional/no-let
 let _metadataRuntime: MetadataRuntime | undefined;
-export const getMetadataRuntime = () => (_metadataRuntime ??= ManagedRuntime.make(AllServicesLayer));
+export const getMetadataRuntime = (): MetadataRuntime => (_metadataRuntime ??= ManagedRuntime.make(AllServicesLayer));
 
 export const disposeMetadataRuntime = async (): Promise<void> => {
   if (_metadataRuntime) {

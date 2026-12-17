@@ -7,6 +7,12 @@
 
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
+import { LogCategoryLevelSchema, LogCategorySchema } from '../logging.js';
+
+export const DebugCategorySchema = Schema.Struct({
+  category: LogCategorySchema,
+  level: LogCategoryLevelSchema
+});
 
 export const soapEnv = 'soapenv:Envelope';
 export const soapBody = 'soapenv:Body';
@@ -42,7 +48,7 @@ const resultFields = {
   exceptionMessage: Schema.NullOr(Schema.String),
   exceptionStackTrace: Schema.NullOr(Schema.String)
 };
-const failureResultFields = { ...resultFields, line: Schema.Number, column: Schema.Number };
+const failureResultFields = { ...resultFields, line: Schema.Finite, column: Schema.Finite };
 export const executionResultSchema = Schema.Union([
   Schema.Struct({ ...failureResultFields, compiled: Schema.Literal(false), success: Schema.Literal(false) }),
   Schema.Struct({ ...failureResultFields, compiled: Schema.Literal(true), success: Schema.Literal(false) }),

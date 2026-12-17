@@ -43,7 +43,12 @@ let mockOrgInfo: typeof DefaultOrgInfoSchema.Type = {
 let mockClassNameToUri = new Map<string, URI>();
 let resolvedCatalogReferences: readonly { type: string; fullName: string }[] = [];
 import type { Mock as VitestMock } from 'vitest';
-import { ApexOperationError, TestResultSchema, TestSuiteMembershipSchema } from '@salesforce/apex-node/effect';
+import {
+  ApexOperationError,
+  ApexTestSuiteId,
+  TestResultSchema,
+  TestSuiteMembershipSchema
+} from '@salesforce/apex-node/effect';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
@@ -183,7 +188,11 @@ const layerWithFsService = (fsService: unknown) => {
 };
 
 const run = <A, E, R>(effect: Effect.Effect<A, E, ApexTestTreeServiceTag | R>) =>
-  Effect.runPromise(Effect.scoped(Effect.provide(effect as Effect.Effect<A, E, ApexTestTreeServiceTag>, baseLayer())));
+  (effect as Effect.Effect<A, E, ApexTestTreeServiceTag>).pipe(
+    Effect.provide(baseLayer()),
+    Effect.scoped,
+    Effect.runPromise
+  );
 
 const treeService = {
   getClassItems: () => ApexTestTreeServiceTag.use(service => service.getClassItems()),
@@ -391,7 +400,7 @@ describe('ApexTestTreeService', () => {
         Deferred.succeed(suitesStarted, undefined).pipe(
           Effect.andThen(Deferred.await(discoveryStarted)),
           Effect.andThen(Deferred.await(releaseSuites)),
-          Effect.as([{ id: '05F000000000001', TestSuiteName: 'MySuite' }])
+          Effect.as([{ id: ApexTestSuiteId.make('05F000000000001'), TestSuiteName: 'MySuite' }])
         );
       mockDiscoverTests.mockReturnValue(
         Deferred.succeed(discoveryStarted, undefined).pipe(
@@ -785,7 +794,7 @@ describe('ApexTestTreeService', () => {
         Deferred.succeed(suitesStarted, undefined).pipe(
           Effect.andThen(Deferred.await(discoveryStarted)),
           Effect.andThen(Deferred.await(releaseSuites)),
-          Effect.as([{ id: '05F000000000001', TestSuiteName: 'MySuite' }])
+          Effect.as([{ id: ApexTestSuiteId.make('05F000000000001'), TestSuiteName: 'MySuite' }])
         );
       mockDiscoverTests.mockReturnValue(
         Deferred.succeed(discoveryStarted, undefined).pipe(
@@ -821,13 +830,10 @@ describe('ApexTestTreeService', () => {
       const suiteParent = richTestItem('apex-test-suites-parent', 'Apex Test Suites');
       topItems.set('apex-test-suites-parent', suiteParent);
       mockDiscoverTests.mockReturnValue(Effect.fail(new Error('discovery failed')));
-      retrieveAllSuites = () => Effect.succeed([{ id: '05F000000000001', TestSuiteName: 'MySuite' }]);
+      retrieveAllSuites = () =>
+        Effect.succeed([{ id: ApexTestSuiteId.make('05F000000000001'), TestSuiteName: 'MySuite' }]);
 
-      await run(
-        Effect.gen(function* () {
-          yield* treeService.incrementalUpdate(ctx, new Map([['NewClass', 'created']]), true);
-        })
-      );
+      await run(treeService.incrementalUpdate(ctx, new Map([['NewClass', 'created']]), true));
 
       expect(topItems.get('apex-test-suites-parent')).toBe(suiteParent);
     });

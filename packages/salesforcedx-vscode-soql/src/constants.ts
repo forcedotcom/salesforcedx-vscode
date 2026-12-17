@@ -6,13 +6,18 @@
  */
 import { nls } from './messages';
 
+// eslint-disable-next-line @typescript-eslint/naming-convention -- injected by esbuild's `define` option.
+declare const __SOQL_LIT_MIGRATION__: boolean;
+
 /* ==== SOQL BUILDER ==== */
 export const HTML_FILE = 'index.html';
 export const IMAGES_DIR_NAME = 'images';
 export const BUILDER_VIEW_TYPE = 'soqlCustom.soql';
 export const EDITOR_VIEW_TYPE = 'default';
 export const OPEN_WITH_COMMAND = 'vscode.openWith';
-export const SOQL_BUILDER_UI_PATH = ['dist', 'soql-builder-ui'];
+// eslint-disable-next-line unicorn/no-typeof-undefined -- esbuild defines this identifier, but Vitest does not.
+const isLitMigration = typeof __SOQL_LIT_MIGRATION__ !== 'undefined' && __SOQL_LIT_MIGRATION__;
+export const SOQL_BUILDER_UI_PATH = [isLitMigration ? 'dist-migration' : 'dist', 'soql-builder-ui'];
 
 /* ==== QUERY DATA VIEW ==== */
 export const QUERY_DATA_VIEW_TYPE = 'queryDataView';

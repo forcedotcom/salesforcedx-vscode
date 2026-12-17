@@ -7,9 +7,13 @@
   "repository": {
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
   },
-  "version": "68.21.5",
+  "version": "68.23.1",
   "publisher": "salesforce",
+  "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
+  "enableO11y": "true",
+  "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -24,13 +28,12 @@
     "onFileSystem:memfs"
   ],
   "main": "./dist/index.mjs",
-  "types": "./out/src/index.d.ts",
   "browser": "./dist/web/index.js",
   "dependencies": {
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
   },
@@ -67,7 +70,7 @@
   },
   "wireit": {
     "compile": {
-      "command": "tsc --pretty && tsc -p scripts/tsconfig.json && node scripts/generateTraceFlagsSchema.mts",
+      "command": "tsc --pretty && node out/scripts/generateTraceFlagsSchema.mjs",
       "clean": "if-file-deleted",
       "dependencies": [
         "../effect-ext-utils:compile",
@@ -77,9 +80,7 @@
       "files": [
         "src/**/*.ts",
         "scripts/**/*.mts",
-        "scripts/tsconfig.json",
         "tsconfig.json",
-        "../../scripts/tsconfig.native.json",
         "../../tsconfig.common.json",
         "package.json",
         "package.nls*.json"
@@ -147,6 +148,8 @@
         "test:compile"
       ],
       "files": [
+        "package.json",
+        "../salesforcedx-vscode-apex-testing/package.json",
         "test/**/*.ts",
         "vitest.config.mts",
         "../../config/vitest.base.config.mts",

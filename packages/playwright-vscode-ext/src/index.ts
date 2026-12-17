@@ -53,6 +53,8 @@ export {
 
 export { focusMonacoInput } from './utils/focusMonacoInput';
 
+export { DEBUG_CONTINUE_COMMAND, DEBUG_CONTINUE_KEYBINDING, DEBUG_CONTINUE_SHORTCUT } from './utils/debugKeybindings';
+
 export { readJsonlFiles, parseJsonlLines } from './utils/jsonl';
 
 export {
@@ -180,6 +182,7 @@ export {
   getVariableRow,
   expandNestedVariable,
   continueDebugSession,
+  continuePausedDebugSession,
   stopDebugSession,
   activateEditorTab
 } from './pages/debug';

@@ -5,12 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as HashSet from 'effect/HashSet';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { messages } from '../../i18n/i18n.js';
 import { TestLevelSchema } from '../testTypes.js';
-import { ApexClassIdString } from './salesforceId.js';
 
 const syncTestLevelSchema = Schema.Literal('RunSpecifiedTests').annotate({
   message: 'Synchronous tests require RunSpecifiedTests'
@@ -21,7 +21,7 @@ export const TestItemSchema = Schema.Struct({
   /** Apex class name, including its namespace when needed (namespace.ClassName). */
   className: Schema.optional(Schema.NonEmptyString.check(Schema.isTrimmed())),
   /** ApexClass record ID. */
-  classId: Schema.optional(ApexClassIdString),
+  classId: Schema.optional(ApexClassId),
   /** Omit to run every test method in the class. */
   testMethods: Schema.NonEmptyString.check(Schema.isTrimmed()).pipe(Schema.Array, Schema.mutable, Schema.optional),
   /** Namespace associated with the class or method. */

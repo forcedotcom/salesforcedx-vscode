@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { Mutable } from '../utils/mutable.js';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import {
   ApexClassOrTriggerIdSchema,
@@ -13,21 +13,20 @@ import {
   CoverageLinesSchema,
   CoverageNumberArraySchema
 } from './schema/coverage.js';
-import { ApexClassIdString } from './schema/salesforceId.js';
 
-// Keep the mutable arrays and string IDs accepted by existing coverage consumers.
+// Keep the mutable arrays accepted by existing coverage consumers.
 
 export const PerClassCoverageSchema = Schema.Struct({
   apexClassOrTriggerName: Schema.String,
   apexClassOrTriggerId: ApexClassOrTriggerIdSchema,
-  apexTestClassId: ApexClassIdString,
+  apexTestClassId: ApexClassId,
   apexTestMethodName: Schema.String,
   numLinesCovered: CoverageLineCountSchema,
   numLinesUncovered: CoverageLineCountSchema,
   percentage: Schema.String,
   coverage: Schema.optional(CoverageLinesSchema)
 }).annotate({ identifier: 'PerClassCoverage' });
-export type PerClassCoverage = Mutable<typeof PerClassCoverageSchema.Type>;
+export type PerClassCoverage = typeof PerClassCoverageSchema.Type;
 
 export const CodeCoverageResultSchema = Schema.Struct({
   apexId: ApexClassOrTriggerIdSchema,
@@ -39,11 +38,11 @@ export const CodeCoverageResultSchema = Schema.Struct({
   coveredLines: CoverageNumberArraySchema,
   uncoveredLines: CoverageNumberArraySchema
 }).annotate({ identifier: 'CodeCoverageResult' });
-export type CodeCoverageResult = Mutable<typeof CodeCoverageResultSchema.Type>;
+export type CodeCoverageResult = typeof CodeCoverageResultSchema.Type;
 
 export const AggregateCodeCoverageResultSchema = Schema.Struct({
   codeCoverageResults: Schema.Array(CodeCoverageResultSchema).pipe(Schema.mutable),
   totalLines: CoverageLineCountSchema,
   coveredLines: CoverageLineCountSchema
 }).annotate({ identifier: 'AggregateCodeCoverageResult' });
-export type AggregateCodeCoverageResult = Mutable<typeof AggregateCodeCoverageResultSchema.Type>;
+export type AggregateCodeCoverageResult = typeof AggregateCodeCoverageResultSchema.Type;

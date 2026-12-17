@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { AttributeValue, Attributes } from '@opentelemetry/api';
-import { NoopSpanProcessor, type Span } from '@opentelemetry/sdk-trace-base';
+import { NoopSpanProcessor, type Span } from '@opentelemetry/sdk-trace';
 import { isNotUndefined, isNullish, isString, isUndefined } from 'effect/Predicate';
 import * as Rec from 'effect/Record';
 import { redactSensitiveData } from './redactSensitiveData';

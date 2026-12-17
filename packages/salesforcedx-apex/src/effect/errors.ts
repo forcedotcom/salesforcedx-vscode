@@ -5,14 +5,13 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Schema from 'effect/Schema';
 
 const AnonymousExecutionErrorFields = {
   operation: Schema.NonEmptyString.check(Schema.isTrimmed()),
   message: Schema.String,
-  line: Schema.Number,
-  column: Schema.Number,
+  line: Schema.Finite,
+  column: Schema.Finite,
   logBody: Schema.optional(Schema.String)
 };
 
@@ -36,5 +35,7 @@ export class ApexReportError extends Schema.TaggedError<ApexReportError>()('Apex
   cause: Schema.optional(Schema.String)
 }) {}
 
+// apex-node publishes independently of the monorepo. Keep this conversion local until salesforcedx-utils is published to npm.
 /** Produces the serializable cause carried by public operation errors. */
-export const causeMessage = (cause: unknown): string => getErrorMessage(cause);
+// eslint-disable-next-line local/no-duplicate-error-message-conversion -- The shared helper is not available on npm.
+export const causeMessage = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));

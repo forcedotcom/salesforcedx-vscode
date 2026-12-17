@@ -7,33 +7,64 @@
 
 import { expect } from '@playwright/test';
 import {
-  createApexClass,
   createDesktopTest,
   createMinimalOrg,
+  env,
+  execAsync,
   EDITOR_WITH_URI,
-  ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
-  executeCommandWithCommandPalette,
-  hidePanel,
   MINIMAL_ORG_ALIAS,
   openFileByName,
   recordTestSteps,
-  selectOutputChannel,
-  setupMinimalOrgAndAuth,
-  waitForOutputChannelText
+  waitForExtensionsActivated
 } from '@salesforce/playwright-vscode-ext';
 import { build } from 'esbuild';
-import { join } from 'node:path';
-import metadataNls from 'salesforcedx-vscode-metadata/package.nls.json';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+
+const testClass = 'ReplayQuickLaunch';
+const testClassSource = [
+  `@IsTest public class ${testClass} {`,
+  '  @IsTest static void selectedFails() {',
+  "    System.debug('selected replay method');",
+  "    Assert.fail('expected replay failure');",
+  '  }',
+  '  @IsTest static void notSelected() {',
+  "    System.debug('other replay method');",
+  '  }',
+  '}',
+  ''
+].join('\n');
+const apexClassMetadata = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata">',
+  '  <apiVersion>64.0</apiVersion>',
+  '  <status>Active</status>',
+  '</ApexClass>',
+  ''
+].join('\n');
+
+const prepareWorkspace = async (workspaceDir: string): Promise<void> => {
+  const classesDir = path.join(workspaceDir, 'force-app', 'main', 'default', 'classes');
+  await fs.mkdir(classesDir, { recursive: true });
+  await Promise.all([
+    fs.writeFile(path.join(classesDir, `${testClass}.cls`), testClassSource),
+    fs.writeFile(path.join(classesDir, `${testClass}.cls-meta.xml`), apexClassMetadata)
+  ]);
+  await execAsync(
+    `sf project deploy start --source-dir force-app/main/default/classes --target-org ${MINIMAL_ORG_ALIAS} --ignore-conflicts --wait 10`,
+    { cwd: workspaceDir, env }
+  );
+};
 
 const desktopTest = createDesktopTest({
   fixturesDir: __dirname,
   useVsix: true,
   recordVideo: false,
   orgAlias: MINIMAL_ORG_ALIAS,
+  marketplaceExtensions: ['salesforce.apex-language-server-extension'],
   additionalExtensionDirs: [
     'salesforcedx-vscode-core',
-    'salesforcedx-vscode-apex',
     'salesforcedx-vscode-apex-log',
     'salesforcedx-vscode-apex-testing',
     'salesforcedx-vscode-metadata'
@@ -42,45 +73,30 @@ const desktopTest = createDesktopTest({
   beforeLaunch: async () => {
     await createMinimalOrg();
     await build({
-      entryPoints: [join(__dirname, '../fixtureExtensions/quickLaunch/extension.ts')],
-      outfile: join(__dirname, '../fixtureExtensions/quickLaunch/out/extension.cjs'),
+      entryPoints: [path.join(__dirname, '../fixtureExtensions/quickLaunch/extension.ts')],
+      outfile: path.join(__dirname, '../fixtureExtensions/quickLaunch/out/extension.cjs'),
       bundle: true,
       platform: 'node',
       external: ['vscode']
     });
   },
+  prepareWorkspace,
   userSettings: {
     'salesforcedx-vscode-core.useMetadataExtensionCommands': true,
     'salesforcedx-vscode-apex-testing.retrieve-test-code-coverage': true
   }
 });
 
+desktopTest.beforeEach(async ({ page }) => {
+  await waitForExtensionsActivated(page);
+  await openFileByName(page, `${testClass}.cls`);
+  await expect(page.getByRole('button', { name: /Apex-LS-TS Server Ready/ })).toBeVisible({ timeout: 120_000 });
+});
+
 export const quickLaunchTest = desktopTest.extend<{ testClass: string }>({
   testClass: [
     async ({ page }, use, testInfo) => {
-      await setupMinimalOrgAndAuth(page);
       await ensureSecondarySideBarHidden(page);
-      const testClass = `ReplayQuickLaunch_${Date.now().toString(36)}`;
-      await createApexClass(
-        page,
-        testClass,
-        [
-          `@IsTest public class ${testClass} {`,
-          '  @IsTest static void selectedFails() {',
-          "    System.debug('selected replay method');",
-          "    Assert.fail('expected replay failure');",
-          '  }',
-          '  @IsTest static void notSelected() {',
-          "    System.debug('other replay method');",
-          '  }',
-          '}'
-        ].join('\n')
-      );
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Salesforce Metadata');
-      await executeCommandWithCommandPalette(page, metadataNls.project_deploy_start_ignore_conflicts_default_org_text);
-      await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: 120_000 });
-      await hidePanel(page);
       await openFileByName(page, `${testClass}.cls`);
       const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${testClass}.cls"]`);
       await editor.locator('.view-line').filter({ hasText: 'selected replay method' }).click();

@@ -9,9 +9,11 @@ import type { OrgAuthResult } from './types';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { getEnvironmentVariable } from '../utils/environment';
 import { execAsync, env, tryUseExistingOrg, getOrgAuthFields, requireOrgInCI } from './shared';
 
 export const MINIMAL_ORG_ALIAS = 'minimalTestOrg';
+const DEV_HUB_ALIAS = 'vscodeOrg';
 
 /** Create minimal scratch org without Dreamhouse for services e2e tests */
 export const createMinimalOrg = async (): Promise<OrgAuthResult> => {
@@ -43,7 +45,8 @@ export const createMinimalOrg = async (): Promise<OrgAuthResult> => {
     )
   );
 
-  await execAsync(`sf org create scratch -d -w 10 -a ${MINIMAL_ORG_ALIAS} --edition developer --json`, {
+  const targetDevHub = getEnvironmentVariable('CI') ? '' : ` --target-dev-hub ${DEV_HUB_ALIAS}`;
+  await execAsync(`sf org create scratch -d -w 10 -a ${MINIMAL_ORG_ALIAS} --edition developer${targetDevHub} --json`, {
     cwd: projectDir,
     env
   });

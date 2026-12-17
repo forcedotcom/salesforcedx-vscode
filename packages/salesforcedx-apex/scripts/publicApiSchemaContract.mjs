@@ -66,15 +66,34 @@ export const publicApiSchemaHash = schema =>
     .update(JSON.stringify(normalizeSchema(schema, schema)))
     .digest('hex');
 
+const schema = JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'));
+const { ApexExecuteOptions, ExecuteAnonymousOptions, ExecuteAnonymousOutcome } = schema.$defs;
+assert.deepEqual(normalizeSchema(ApexExecuteOptions, schema), normalizeSchema(ExecuteAnonymousOptions, schema));
+assert.deepEqual(ExecuteAnonymousOutcome, {
+  type: 'object',
+  properties: {
+    compiled: { type: 'boolean', enum: [true] },
+    success: { type: 'boolean', enum: [true] },
+    logBody: { type: 'string' }
+  },
+  required: ['compiled', 'success'],
+  additionalProperties: false
+});
+
 // Effect V4 validation tightens Salesforce IDs and coverage counts from the develop contract.
-// Develop's streamed testing contract adds Holding/Preparing, optional method names for
+// Salesforce ID suffixes are uppercase-alphanumeric only, in both wire and public schemas.
+// Develop's streamed testing contract adds Preparing, optional method names for
 // class-level failures, and optional ApexTestRunResult references on queue items.
+// Holding is a queue-item status only; run statuses match the Tooling literals.
 // Progress statuses are Tooling statuses; computed Passed/Skipped outcomes belong only to results.
 // LogUser.attributes retains the develop contract's arbitrary values, not only strings.
 // TestLevel matches the five Tooling literals; TestCategory is now a root type.
 // Test requests accept three async Tooling levels or only RunSpecifiedTests for sync.
+// ApexExecuteOptions/ExecuteAnonymousOptions gain optional debugLevel/debugCategories (W-24126996).
+// DebugCategory categories gain Data_access from @salesforce/effect-schemas apex LogCategory (W-24126996).
+// ExecuteAnonymousOutcome describes success without SOAP line/column sentinels.
 assert.equal(
-  publicApiSchemaHash(JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'))),
-  '05d39e0131e30e0babae411be05129386e2c0862b5d9fdb4e1b801bc714e779a',
+  publicApiSchemaHash(schema),
+  '86f267dd08b728ad969ae8fb24600423d9fb34d927cfddd4f2cd84302794034b',
   'Apex public JSON validation changed from the checked-in contract'
 );

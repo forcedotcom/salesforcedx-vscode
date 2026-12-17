@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import type { DebugCategory, LogType } from './types';
 import { executeAnonymousAction } from './constants';
 
 const xmlCharMap: { [key: string]: string } = {
@@ -16,10 +17,27 @@ const xmlCharMap: { [key: string]: string } = {
 
 const escapeXml = (data: string): string => data.replaceAll(/[<>&'"]/g, (char: string) => xmlCharMap[char]);
 
-// Encodes request body with SOAP envelope and explicit DebuggingHeader: Apex_code=Finest, Visualforce=Finer,
-// Apex_profiling=Info. Apex_profiling emits the CUMULATIVE_LIMIT_USAGE block (e.g. "Number of SOQL queries:").
-export function encodeBody(accessToken: string, data: string): string {
+function buildDebuggingHeader(debugLevel?: LogType, debugCategories?: readonly DebugCategory[]): string {
+  if (debugCategories?.length) {
+    const categories = debugCategories
+      .map(
+        ({ category, level }) =>
+          `<apex:categories><apex:category>${category}</apex:category><apex:level>${level}</apex:level></apex:categories>`
+      )
+      .join('');
+    return `<apex:DebuggingHeader>${categories}</apex:DebuggingHeader>`;
+  }
+  return `<apex:DebuggingHeader><apex:debugLevel>${debugLevel ?? 'DEBUGONLY'}</apex:debugLevel></apex:DebuggingHeader>`;
+}
+
+export function encodeBody(
+  accessToken: string,
+  data: string,
+  debugLevel?: LogType,
+  debugCategories?: readonly DebugCategory[]
+): string {
   const escapedData = escapeXml(data);
+  const debuggingHeader = buildDebuggingHeader(debugLevel, debugCategories);
 
   return `<env:Envelope xmlns:xsd="http://www.w3.org/2001/XMLSchema"
 xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
@@ -29,11 +47,7 @@ xmlns:apex="http://soap.sforce.com/2006/08/apex">
         <cmd:SessionHeader>
             <cmd:sessionId>${escapeXml(accessToken)}</cmd:sessionId>
         </cmd:SessionHeader>
-        <apex:DebuggingHeader>
-            <apex:categories><apex:category>Apex_code</apex:category><apex:level>Finest</apex:level></apex:categories>
-            <apex:categories><apex:category>Visualforce</apex:category><apex:level>Finer</apex:level></apex:categories>
-            <apex:categories><apex:category>Apex_profiling</apex:category><apex:level>Info</apex:level></apex:categories>
-        </apex:DebuggingHeader>
+        ${debuggingHeader}
     </env:Header>
     <env:Body>
         <${executeAnonymousAction} xmlns="http://soap.sforce.com/2006/08/apex">

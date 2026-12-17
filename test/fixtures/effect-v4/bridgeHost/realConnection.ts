@@ -23,25 +23,45 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-import { URI, Utils } from 'vscode-uri';
+import os from 'node:os';
+import { join } from 'node:path';
 
 export { createCompatibleConnectionServices } from '@salesforce/vscode-services-v3-compat';
 export const makeRealConnection = async () => {
+  const web = process.env.ESBUILD_PLATFORM === 'web';
+  const home = web ? '/connection-fixture/home' : join(import.meta.dirname, 'node-connection-home');
+  if (web) os.homedir = () => home;
+  const sf = join(home, '.sf');
+  const sfdx = join(home, '.sfdx');
+  const assertHome = () => {
+    if (os.homedir() !== home || Global.SF_DIR !== sf || Global.SFDX_DIR !== sfdx || Global.DIR !== sfdx) {
+      throw new Error(`Core must use the bridge fixture home ${home}; got homedir=${os.homedir()}, DIR=${Global.DIR}, SFDX_DIR=${Global.SFDX_DIR}, SF_DIR=${Global.SF_DIR}`);
+    }
+  };
+  assertHome();
   coreFs.setFs(coreFs.getVirtualFs());
   await StateAggregator.clearInstanceAsync();
   const writeJson = async (directory: string, name: string, data: object) => {
+    assertHome();
     await coreFs.fs.promises.mkdir(directory, { recursive: true });
-    await coreFs.fs.promises.writeFile(Utils.joinPath(URI.file(directory), name).fsPath, JSON.stringify(data));
+    await coreFs.fs.promises.writeFile(join(directory, name), JSON.stringify(data));
   };
   const setTarget = (target: string) => writeJson(Global.SF_DIR, 'config.json', { 'target-org': target, 'org-api-version': '67.0' });
   await coreFs.fs.promises.mkdir('/connection-fixture', { recursive: true });
   await setTarget('AliasA');
-  await writeJson(Global.SFDX_DIR, 'alias.json', { orgs: { AliasA: 'fixture-a@example.com', AliasB: 'fixture-b@example.com' } });
+  assertHome();
+  const { aliases } = await StateAggregator.getInstance();
+  await aliases.setAndSave('AliasA', 'fixture-a@example.com');
+  await aliases.setAndSave('AliasB', 'fixture-b@example.com');
+  await coreFs.fs.promises.stat(join(sfdx, 'alias.json'));
   for (const [username, orgId] of [['fixture-a@example.com', '00D000000000001'], ['fixture-b@example.com', '00D000000000002']]) {
+    assertHome();
     const auth = await AuthInfo.create({ accessTokenOptions: { username, orgId, accessToken: 'fixture-secret',
       instanceUrl: 'https://fixture.example', isDevHub: false, namespacePrefix: '', isScratch: false, isSandbox: false } });
     auth.update({ refreshToken: 'fixture-refresh-secret', tracksSource: true });
+    assertHome();
     await auth.save();
+    await coreFs.fs.promises.stat(join(sfdx, `${username}.json`));
   }
   const request = Object.getOwnPropertyDescriptor(Connection.prototype, 'request');
   Object.defineProperty(Connection.prototype, 'request', { configurable: true, value: function (this: Connection) {

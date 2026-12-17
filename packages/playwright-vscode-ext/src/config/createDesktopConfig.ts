@@ -55,8 +55,6 @@ export const createDesktopConfig = (options: DesktopConfigOptions) => {
     projects: [
       {
         name: 'desktop-electron',
-        // E2E_NO_RETRIES: workflow try-run sets this env var to fail fast on cache miss (missing org/chromium).
-        // Using env var instead of CLI arg preserves wireit cache key. See workflow comments for details.
         retries: getEnvironmentVariable('E2E_NO_RETRIES') ? 0 : getEnvironmentVariable('CI') ? 2 : 0,
         snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/desktop-{platform}/{arg}{ext}'
       }

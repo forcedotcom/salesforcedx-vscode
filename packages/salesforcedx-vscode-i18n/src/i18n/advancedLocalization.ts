@@ -118,7 +118,6 @@ export class MessageBundleManager {
     const configManager = LocalizationConfig.getInstance();
 
     if (!configManager.isLocaleSupported(localeConfig)) {
-      console.error(`Cannot find ${localeConfig}, defaulting to ${DEFAULT_LOCALE}`);
       return this.baseMessages;
     }
 
@@ -130,11 +129,9 @@ export class LocalizationService {
   public static instances = new Map<string, LocalizationService>();
   private _nls: Localization | null = null;
   public readonly messageBundleManager: MessageBundleManager;
-  private readonly instanceName: string;
   private readonly locale: Locale | undefined;
 
   private constructor(instanceName: string, locale?: Locale) {
-    this.instanceName = instanceName;
     this.locale = locale;
     this.messageBundleManager = MessageBundleManager.getInstance(instanceName);
   }
@@ -156,9 +153,6 @@ export class LocalizationService {
         const message = this.messageBundleManager.loadMessageBundle(this.locale ? { locale: this.locale } : undefined);
         this._nls = new Localization(message);
       } catch {
-        console.warn(
-          `LocalizationService: No messages registered for instance '${this.instanceName}', using fallback localization`
-        );
         const emptyMessage = new Message({});
         this._nls = new Localization(emptyMessage);
       }

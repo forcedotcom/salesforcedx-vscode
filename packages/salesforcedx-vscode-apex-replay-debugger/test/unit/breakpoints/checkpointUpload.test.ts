@@ -7,7 +7,6 @@
 
 import type { Connection } from '@salesforce/core';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
-import { breakpointUtil } from '@salesforce/salesforcedx-apex-replay-debugger';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as Layer from 'effect/Layer';
@@ -26,16 +25,16 @@ import {
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
+import type { URI } from 'vscode-uri';
 import { withProgressReporting } from 'salesforcedx-vscode-services/out/src/vscode/prompts/promptProgress.js';
-import { retrieveLineBreakpointInfo } from '../../../src/apexExtension';
 import { checkpointService, sfCreateCheckpointsCommand } from '../../../src/breakpoints/checkpointService';
 import { writeToDebuggerOutputWindow } from '../../../src/channels';
 import { FIELD_INTEGRITY_EXCEPTION } from '../../../src/debuggerConstants';
 import { nls } from '../../../src/messages';
 import { setAllServicesLayer } from '../../../src/services/extensionProvider';
+import { LineBreakpointMetadataService } from '../../../src/services/lineBreakpointMetadataService';
 import { disposeRuntime, getRuntime } from '../../../src/services/runtime';
 
-vi.mock('../../../src/apexExtension', () => ({ retrieveLineBreakpointInfo: vi.fn() }));
 vi.mock('../../../src/channels', () => ({ writeToDebuggerOutputWindow: vi.fn() }));
 
 describe('checkpoint upload Effects', () => {
@@ -48,6 +47,7 @@ describe('checkpoint upload Effects', () => {
   const sobject = vi.fn();
   const connection = { tooling: { query, sobject } } as unknown as Connection;
   const getConnection = vi.fn<ConnectionService['Service']['getConnection']>();
+  const ensureLineBreakpointMetadata = vi.fn();
   let targetOrgRef: SubscriptionRef.SubscriptionRef<typeof DefaultOrgInfoSchema.Type>;
   const queryService = {
     query: <S extends Schema.ConstraintDecoder<unknown, never>>(options: QueryOptions, recordSchema: S) =>
@@ -98,9 +98,9 @@ describe('checkpoint upload Effects', () => {
     deleteCheckpoint.mockResolvedValue({ success: true });
     createCheckpoint.mockResolvedValue({ success: true, id: 'overlay-id' });
     sobject.mockReturnValue({ delete: deleteCheckpoint, create: createCheckpoint });
-    vi.mocked(retrieveLineBreakpointInfo).mockReturnValue(Effect.succeed(true));
-    vi.spyOn(breakpointUtil, 'canSetLineBreakpoint').mockReturnValue(true);
-    vi.spyOn(breakpointUtil, 'getTopLevelTyperefForUri').mockReturnValue('Example');
+    ensureLineBreakpointMetadata.mockImplementation((uris: readonly URI[]) =>
+      Effect.succeed(uris.map(uri => ({ uri: uri.toString(), typeref: 'Example', lines: [7, 9] })))
+    );
     vi.mocked(vscode.window.withProgress).mockImplementation(async (_options, task) =>
       task(progress, new vscode.CancellationTokenSource().token)
     );
@@ -130,7 +130,11 @@ describe('checkpoint upload Effects', () => {
         Layer.succeed(TargetOrgRef, targetOrgRef),
         Layer.succeed(NotificationModeService, {
           getProgressLocation: () => Effect.succeed(vscode.ProgressLocation.Notification)
-        } as unknown as NotificationModeService['Service'])
+        } as unknown as NotificationModeService['Service']),
+        Layer.succeed(LineBreakpointMetadataService, {
+          ensure: ensureLineBreakpointMetadata,
+          refresh: () => Effect.succeed([])
+        })
       ) as unknown as Parameters<typeof setAllServicesLayer>[0]
     );
   });
@@ -210,7 +214,7 @@ describe('checkpoint upload Effects', () => {
     expectError(`${nls.localize('unable_to_retrieve_org_info')} : connection failed`);
     expect(createCheckpoint).not.toHaveBeenCalled();
     expect(node.getActionCommandResultId()).toBeUndefined();
-    if (successfulConnections === 0) expect(retrieveLineBreakpointInfo).not.toHaveBeenCalled();
+    if (successfulConnections === 0) expect(ensureLineBreakpointMetadata).not.toHaveBeenCalled();
   });
 
   it('does not query or create without an active user', async () => {

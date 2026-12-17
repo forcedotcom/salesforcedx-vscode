@@ -14,6 +14,11 @@ export type Step = 'Over' | 'In' | 'Out' | 'Run';
 export type ScopeType = 'local' | 'static' | 'global';
 
 export const SourceUriMappingSchema = Schema.Record(Schema.String, Schema.String);
+export const LineBreakpointInfoSchema = Schema.Struct({
+  uri: Schema.String,
+  typeref: Schema.String,
+  lines: Schema.Array(Schema.Number)
+});
 
 /** Overlay-result fetch outcome for a single heap dump, resolved host-side and passed to the adapter. */
 export type HeapDumpResult = { heapDumpId: string } & (

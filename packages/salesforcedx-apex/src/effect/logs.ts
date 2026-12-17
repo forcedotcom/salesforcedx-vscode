@@ -6,7 +6,6 @@
  */
 
 import type { Connection } from '@salesforce/core';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
@@ -18,6 +17,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { nls } from '../i18n/index.js';
 import { MAX_NUM_LOGS } from '../logs/constants.js';
+import { causeMessage } from './errors.js';
 import { ApexLogBodyFetchError, ApexLogQueryError, ApexOperationError } from './schema/errors.js';
 import {
   EffectApexLogGetOptionsSchema,
@@ -31,8 +31,8 @@ import {
 } from './schema/logs.js';
 import { ApexLogPageSchema, type ApexLogListItem, type ApexLogRecord } from './schema/wire/logs.js';
 
-const operationError = (operation: string, cause: unknown, message = getErrorMessage(cause)) =>
-  new ApexOperationError({ operation, message, cause: getErrorMessage(cause) });
+const operationError = (operation: string, cause: unknown, message = causeMessage(cause)) =>
+  new ApexOperationError({ operation, message, cause: causeMessage(cause) });
 
 const toSoqlTimestamp = (value: string) => DateTime.makeUnsafe(Date.parse(value)).pipe(DateTime.formatIso);
 
@@ -72,7 +72,7 @@ const streamLogPagesForSoql = (connection: Connection, soql: string) => {
           Promise.resolve(
             isUndefined(nextRecordsUrl) ? connection.tooling.query(soql) : connection.tooling.queryMore(nextRecordsUrl)
           ),
-        catch: cause => new ApexLogQueryError({ soql, message: getErrorMessage(cause), cause })
+        catch: cause => new ApexLogQueryError({ soql, message: causeMessage(cause), cause })
       }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(ApexLogPageSchema)),
         Effect.map(page => [[page.records], page.done ? Option.none() : Option.some(page.nextRecordsUrl)] as const)
@@ -112,7 +112,7 @@ export const getLogBody = Effect.fn('Apex.getLogBody')((connection: Connection, 
         url: `/tooling/sobjects/ApexLog/${logId}/Body`
       }),
     catch: cause =>
-      new ApexLogBodyFetchError({ message: `Failed to fetch ApexLog body: ${getErrorMessage(cause)}`, cause })
+      new ApexLogBodyFetchError({ message: `Failed to fetch ApexLog body: ${causeMessage(cause)}`, cause })
   }).pipe(Effect.map(body => (isString(body) ? body : String(body))))
 );
 

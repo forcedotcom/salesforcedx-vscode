@@ -14,7 +14,7 @@ type Client = Effect.Success<ReturnType<typeof OpenCode.make>>;
 type Request = Parameters<Client['experimental']['generate']['decisions']>[0];
 type Result = Effect.Success<ReturnType<Client['experimental']['generate']['decisions']>>;
 
-/** Promise-only boundary: no runnable Effect values cross between Effect majors. */
+/** Returns a Promise so callers do not depend on the client's Effect API. */
 export const decisions = (
   input: Omit<Request, 'model'>,
   options: {
@@ -47,6 +47,8 @@ export const decisions = (
       })
     );
   }).pipe(
+    // Promise entry point owns this client layer and its scope.
+    // @effect-diagnostics-next-line strictEffectProvide:off
     Effect.provide(FetchHttpClient.layer),
     Effect.provideService(FetchHttpClient.Fetch, options.fetch ?? globalThis.fetch),
     Effect.scoped,

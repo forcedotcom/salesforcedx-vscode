@@ -15,6 +15,7 @@ import * as Fiber from 'effect/Fiber';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { AsyncTestOptionsSchema, runTestAsynchronous } from '../../src/effect';
+import { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import { queueSchema } from '../../src/effect/schema/wire/asyncTests';
 
 const testRunId = '707000000000001AAA';
@@ -44,6 +45,10 @@ const drainRun = (connection: Connection, polling: { interval?: Duration.Input }
   );
 
 describe('Effect asynchronous tests', () => {
+  it('rejects lowercase suffixes in user-supplied run IDs', () => {
+    expect(() => Schema.decodeUnknownSync(AsyncApexJobId)('707000000000001aaa')).toThrow();
+  });
+
   it('validates queued IDs as ApexTestQueueItem IDs', () => {
     expect(Schema.is(queueSchema)({ done: true, records: [{ Id: '709000000000001AAA', Status: 'Queued' }] })).toBe(
       true
@@ -401,28 +406,34 @@ describe('Effect asynchronous tests', () => {
     expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain('abort request failed');
   });
 
-  it.each(['707000000000001', testRunId])('returns a Salesforce test-run ID %s', async id => {
-    const { connection, tooling } = makeConnection();
-    tooling.request.mockResolvedValue(id);
-    tooling.query.mockResolvedValue(queue([]));
-    const runId = await Effect.runPromise(
-      runTestAsynchronous(connection, options).pipe(
-        Effect.map(run => run.id),
-        Effect.scoped
-      )
-    );
-    expect(runId).toBe(id);
-    expect(tooling.query).toHaveBeenCalledTimes(1);
-    expect(tooling.query.mock.calls[0][0]).toContain('FROM ApexTestQueueItem');
-  });
+  it.each(['707000000000001', testRunId, '707000000000001678', '707000000000001A9Z'])(
+    'decodes wire run ID %s without checksum validation',
+    async id => {
+      const { connection, tooling } = makeConnection();
+      tooling.request.mockResolvedValue(id);
+      tooling.query.mockResolvedValue(queue([]));
+      const runId = await Effect.runPromise(
+        runTestAsynchronous(connection, options).pipe(
+          Effect.map(run => run.id),
+          Effect.scoped
+        )
+      );
+      expect(runId).toBe(id);
+      expect(tooling.query).toHaveBeenCalledTimes(1);
+      expect(tooling.query.mock.calls[0][0]).toContain('FROM ApexTestQueueItem');
+    }
+  );
 
-  it.each(['not-a-salesforce-id', '709000000000001AAA'])('rejects an invalid test-run ID %s', async id => {
-    const { connection, tooling } = makeConnection();
-    tooling.request.mockResolvedValue(id);
-    const error = await Effect.runPromise(runTestAsynchronous(connection, options).pipe(Effect.flip, Effect.scoped));
-    expect(error).toMatchObject({ _tag: 'ApexResponseDecodeError', operation: 'runTestAsynchronous' });
-    expect(tooling.query).not.toHaveBeenCalled();
-  });
+  it.each(['not-a-salesforce-id', '709000000000001AAA', '707000000000001aaa'])(
+    'rejects an invalid test-run ID %s',
+    async id => {
+      const { connection, tooling } = makeConnection();
+      tooling.request.mockResolvedValue(id);
+      const error = await Effect.runPromise(runTestAsynchronous(connection, options).pipe(Effect.flip, Effect.scoped));
+      expect(error).toMatchObject({ _tag: 'ApexResponseDecodeError', operation: 'runTestAsynchronous' });
+      expect(tooling.query).not.toHaveBeenCalled();
+    }
+  );
 
   it('rejects malformed queue-item IDs before attempting aborts', async () => {
     const { connection, tooling } = makeConnection();

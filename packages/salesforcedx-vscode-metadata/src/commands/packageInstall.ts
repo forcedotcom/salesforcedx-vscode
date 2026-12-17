@@ -10,6 +10,7 @@ import type { PackageInstallRequest as ToolingPackageInstallRequest } from '@sal
 import * as Arr from 'effect/Array';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Schedule from 'effect/Schedule';
@@ -149,7 +150,7 @@ const fetchInstallStatus = Effect.fn('packageInstall.fetchInstallStatus')(functi
     Effect.flatMap(query => Stream.runCollect(query.records)),
     Effect.retry({
       schedule: Schedule.exponential(Duration.seconds(1), 2.0).pipe(
-        Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.seconds(30))))
+        Schedule.modifyDelay(({ duration }) => pipe(duration, Duration.min(Duration.seconds(30)), Effect.succeed))
       ),
       times: 5
     })

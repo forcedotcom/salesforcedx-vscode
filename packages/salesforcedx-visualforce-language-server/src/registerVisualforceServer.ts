@@ -118,7 +118,7 @@ export const registerVisualforceServer = (connection: Connection): void => {
     const supportedLanguages = initializationOptions
       ? initializationOptions.embeddedLanguages
       : { css: true, javascript: true };
-    runtime = ManagedRuntime.make(Layer.effect(LanguageModesService, getLanguageModes(supportedLanguages)));
+    runtime = getLanguageModes(supportedLanguages).pipe(Layer.effect(LanguageModesService), ManagedRuntime.make);
     languageModes = await runtime.runPromise(LanguageModesService);
     documents.onDidClose(e => runtime?.runPromise(languageModes.onDocumentRemoved(e.document)));
     connection.onShutdown(() => {
@@ -218,7 +218,7 @@ export const registerVisualforceServer = (connection: Connection): void => {
   const triggerValidation = (textDocument: TextDocument): void => {
     cleanPendingValidation(textDocument);
     // The LSP validation debounce is independent of the document caches.
-    // @effect-diagnostics-next-line effect/globalTimers:off
+    // @effect-diagnostics-next-line globalTimers:off
     pendingValidationRequests[textDocument.uri] = setTimeout(() => {
       delete pendingValidationRequests[textDocument.uri];
 

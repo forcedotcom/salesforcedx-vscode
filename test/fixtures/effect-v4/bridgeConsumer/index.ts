@@ -30,16 +30,18 @@ import './restoredContracts.js';
 const requireConsumer = createRequire(import.meta.url);
 const requireHost = createRequire(new URL('../bridgeHost/package.json', import.meta.url));
 const requireCompat = createRequire(requireHost.resolve('@salesforce/vscode-services-v3-compat'));
-assert.equal(requireConsumer('effect/package.json').version, '3.22.4');
-assert.equal(requireHost('effect/package.json').version, '4.1.4');
-assert.equal(requireCompat('effect/package.json').version, '3.22.4');
+const consumerEffectVersion = requireConsumer('effect/package.json').version;
+const hostEffectVersion = requireHost('effect/package.json').version;
+assert.equal(consumerEffectVersion, requireCompat('effect/package.json').version);
+assert.match(consumerEffectVersion, /^3\./);
+assert.match(hostEffectVersion, /^4\./);
 assert.notEqual(requireConsumer.resolve('effect/Effect'), requireCompat.resolve('effect/Effect'));
 // Core 8 does not export its package.json subpath; inspect the installed manifest beside its public entry.
 const sdkVersion = (require: ReturnType<typeof createRequire>) => JSON.parse(
   readFileSync(new URL('../package.json', pathToFileURL(require.resolve('@salesforce/core'))), 'utf8')
 ).version;
-assert.equal(sdkVersion(requireConsumer), '8.31.3');
-assert.equal(sdkVersion(requireHost), '9.6.0');
+assert.match(sdkVersion(requireConsumer), /^8\./);
+assert.match(sdkVersion(requireHost), /^9\./);
 assert.notEqual(requireConsumer.resolve('@salesforce/core'), requireHost.resolve('@salesforce/core'));
 
 const connection = await createOfflineConnection();
