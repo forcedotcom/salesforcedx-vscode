@@ -149,8 +149,8 @@ export const runSelectedTests = Effect.fn('runSelectedTests')(function* (selecti
       // Terminal notify on the success value, keyed on the run outcome (undefined result = soft failure:
       // timeout/no summary). Cancellation stays on the failure channel, so this tap never fires a bogus toast.
       Effect.tap(({ result }) => (result ? Effect.void : channelService.showChannel)),
-      Effect.tap(({ result, reportUri, outputFormat }) =>
-        showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat)
+      Effect.tap(({ result, reportUri, outputFormat, executionId }) =>
+        showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat, executionId)
       ),
       Effect.map(({ result }) => result)
     )

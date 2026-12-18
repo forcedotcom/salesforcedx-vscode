@@ -53,7 +53,7 @@ export const mergeRecentRuns = (saved: readonly ApexTestRun[], published: readon
 };
 
 export const readRecentTestRuns = Effect.fn('ApexTesting.readRecentTestRuns')(
-  function* (orgId: string, latest?: ApexTestRun) {
+  function* (orgId: string) {
     const directory = yield* getTestResultsFolder();
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const fs = yield* api.v2.services.FsService;
@@ -87,24 +87,17 @@ export const readRecentTestRuns = Effect.fn('ApexTesting.readRecentTestRuns')(
       Stream.take(historyLimit),
       Stream.runCollect
     );
-    const latestKey = latest && testRunKey(latest);
-    const otherRuns = savedRuns.filter(run => testRunKey(run) !== latestKey);
-    const latestOnDisk = savedRuns.find(run => testRunKey(run) === latestKey);
-    const runs = latest ? [...otherRuns, { ...latestOnDisk, ...latest }] : otherRuns;
     const findReport = yield* savedReportLookup(directory, filenames).pipe(
       Effect.catch(error =>
         Effect.logWarning('Unable to locate saved Apex reports', error).pipe(Effect.as(() => undefined))
       )
     );
-    return runs
+    return savedRuns
       .toSorted((a, b) => (testRunTimestamp(b) ?? 0) - (testRunTimestamp(a) ?? 0))
-      .slice(0, historyLimit)
-      .map((run: ApexTestRun) => ({ ...run, report: run.report ?? findReport(run.result.summary.testRunId) }));
+      .map(run => ({ ...run, report: findReport(run.result.summary.testRunId) }));
   },
-  (effect, _orgId, latest) =>
+  effect =>
     effect.pipe(
-      Effect.catch(error =>
-        Effect.logDebug('Unable to read the Apex test run history', error).pipe(Effect.as(latest ? [latest] : []))
-      )
+      Effect.catch(error => Effect.logDebug('Unable to read the Apex test run history', error).pipe(Effect.as([])))
     )
 );

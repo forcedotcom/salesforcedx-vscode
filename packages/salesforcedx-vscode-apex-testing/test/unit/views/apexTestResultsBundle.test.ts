@@ -178,6 +178,24 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
         viewReport: 'View Report'
       }
     };
+    const send = vi.fn();
+    Object.assign(panel, { send });
+    panel.showResults({
+      ...snapshot,
+      orgId: 'org',
+      selectedRun: 'failed',
+      runs: [{ key: 'live-1' }, { key: 'failed' }],
+      activeRun: { key: 'live-1', label: 'Running tests…' },
+      live: { label: 'Submission failed', monitoring: false, showProgress: false },
+      strings: { ...snapshot.strings, viewCurrentRun: 'View current run' },
+      rows: []
+    });
+    await updated();
+    expect(panel.querySelector('.live-run-status')?.textContent).toContain('Submission failed');
+    expect(panel.querySelector('.live-run-link .live-run-spinner')).not.toBeNull();
+    await click('.live-run-link');
+    expect(send).toHaveBeenCalledWith({ type: 'selectRun', orgId: 'org', runKey: '' });
+
     let savedState: ResultsViewState | undefined;
     Object.assign(panel, {
       saveState: (state: ResultsViewState) => {

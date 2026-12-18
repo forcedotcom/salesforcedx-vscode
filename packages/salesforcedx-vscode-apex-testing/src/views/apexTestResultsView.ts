@@ -119,16 +119,18 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   }
 });
 
+const describeOutcome = ({ failing, passing, skipped }: ApexTestRun['result']['summary']) =>
+  skipped
+    ? nls.localize('apex_test_results_run_outcome_with_skips', passing, failing, skipped)
+    : nls.localize('apex_test_results_run_outcome', passing, failing);
+
 const describeRun = (run: ApexTestRun) => {
-  const { failing, passing, skipped } = run.result.summary;
   const firstClass = run.result.tests[0]?.apexClass.fullName;
   return {
     key: run.executionId ?? testRunKey(run),
     timestamp: testRunTimestamp(run),
     testClass: run.result.tests.every(test => test.apexClass.fullName === firstClass) ? firstClass : undefined,
-    outcome: skipped
-      ? nls.localize('apex_test_results_run_outcome_with_skips', passing, failing, skipped)
-      : nls.localize('apex_test_results_run_outcome', passing, failing)
+    outcome: describeOutcome(run.result.summary)
   };
 };
 
@@ -321,10 +323,9 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       const { coverageThresholdPercent: coverageThreshold, performanceThresholdMs } = yield* getTestThresholds();
       const activeOrgId = orgId?.slice(0, 15);
       const service = yield* ApexTestExecutionService;
-      const executions = yield* SubscriptionRef.get(service.liveRuns);
-      const published = yield* SubscriptionRef.get(service.latestResults);
-      const orgExecutions = executions.filter(run => activeOrgId && run.orgId === activeOrgId);
-      const serverIds = new Set(orgExecutions.map(run => run.serverId));
+      const { live: executions, published } = yield* SubscriptionRef.get(service.runState);
+      const live = executions.filter(run => activeOrgId && run.orgId === activeOrgId);
+      const serverIds = new Set(live.map(run => run.serverId));
       const runs = mergeRecentRuns(
         history.orgId === activeOrgId ? history.runs.filter(run => !serverIds.has(testRunKey(run))) : [],
         activeOrgId
@@ -334,8 +335,6 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
             )
           : []
       );
-      const completedIds = new Set(runs.map(run => run.executionId));
-      const live = orgExecutions.filter(run => !completedIds.has(run.id));
       const active = live.find(run => run.phase !== 'canceled' && run.phase !== 'error');
       const options = [...live.map(describeLiveRun), ...runs.map(describeRun)];
       const selected =
@@ -382,7 +381,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
           monitoring: shownLive.finishedAt === undefined || shownLive.phase === 'finalizing',
           showProgress: shownLive.finishedAt === undefined && shownLive.phase !== 'canceling',
           error: shownLive.error,
-          counts: shownLive.result && describeRun({ result: shownLive.result }).outcome,
+          counts: shownLive.result && describeOutcome(shownLive.result.summary),
           ...getLiveProgress(shownLive)
         },
         hasReport: Boolean(shown?.report),
@@ -402,7 +401,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       Object.assign(history, { orgId: key, runs: [], selected: undefined });
       yield* postResults(false);
     }
-    const runs = key ? yield* readRecentTestRuns(key, undefined) : [];
+    const runs = key ? yield* readRecentTestRuns(key) : [];
     const current = yield* SubscriptionRef.get(target);
     if (current.orgId?.slice(0, 15) !== key) return;
     history.runs = runs;
@@ -550,7 +549,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     Effect.gen(function* () {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
       const target = yield* api.v2.services.TargetOrgRef;
-      const { latestResults, liveRuns } = yield* ApexTestExecutionService;
+      const { runState } = yield* ApexTestExecutionService;
       const thresholds = Stream.fromPubSub(yield* api.v2.services.SettingsChangePubSub).pipe(
         Stream.filter(
           event =>
@@ -563,22 +562,24 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         Stream.map(org => org.orgId),
         Stream.changes
       );
-      const historyChanges = latestResults.pipe(
-        SubscriptionRef.changes,
-        Stream.merge(orgChanges),
-        Stream.debounce('50 millis'),
-        Stream.as(refreshRuns())
+      const runChanges = SubscriptionRef.changes(runState).pipe(
+        Stream.map(state => state.published),
+        Stream.zipWithPrevious,
+        Stream.map(([previous, published]) =>
+          Option.isSome(previous) && previous.value !== published ? refreshRuns() : postResults(false)
+        )
       );
-      const liveChanges = SubscriptionRef.changes(liveRuns).pipe(Stream.as(postResults(false)));
-      yield* historyChanges.pipe(
+      yield* orgChanges.pipe(
+        Stream.debounce('50 millis'),
+        Stream.as(refreshRuns()),
         Stream.merge(thresholds),
-        Stream.merge(liveChanges),
+        Stream.merge(runChanges),
         Stream.runForEach(update => update)
       );
     }),
     { signal }
   );
-  const stopTrackingVisibility = trackApexTestResultsVisibility(view);
+  const stopTrackingVisibility = trackApexTestResultsVisibility(view, () => display.key);
   const panelViewed = Effect.void.pipe(
     Effect.withSpan('ApexTestResults.panelViewed', { root: true, attributes: { panelAction: 'viewPanel', panelHost } })
   );

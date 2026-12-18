@@ -225,16 +225,17 @@ export class ApexTestResultsElement extends LitElement {
               : nothing}
             ${live.counts ? html`<span class="live-run-counts">${live.counts}</span>` : nothing}
           </div>`
-        : activeRun
-          ? html`<button
-              class="live-run-link"
-              type="button"
-              @click=${() => this.selectRun(activeRun.key === runs[0]?.key ? '' : activeRun.key)}
-            >
-              <span class="live-run-spinner" aria-hidden="true"></span>
-              ${strings.viewCurrentRun} · ${activeRun.label}
-            </button>`
-          : nothing}
+        : nothing}
+      ${activeRun && activeRun.key !== displayedRunKey(this.snapshot)
+        ? html`<button
+            class="live-run-link"
+            type="button"
+            @click=${() => this.selectRun(activeRun.key === runs[0]?.key ? '' : activeRun.key)}
+          >
+            <span class="live-run-spinner" aria-hidden="true"></span>
+            ${strings.viewCurrentRun} · ${activeRun.label}
+          </button>`
+        : nothing}
       <main @click=${this.onTableAction}>
         ${rows.length === 0 && this.rows.length > 0
           ? html`<p>${strings.noMatches}</p>`

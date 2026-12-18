@@ -18,7 +18,6 @@ import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isTagged, isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
-import * as Result from 'effect/Result';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
@@ -46,6 +45,7 @@ import {
 import { type ApexTestReport, writeAndOpenTestReport } from '../utils/testReportGenerator';
 import { updateTestRunResults } from '../utils/testResultProcessor';
 import { readTestRunIdFile, writeTestResultJsonFile } from '../utils/testUtils';
+import { isApexTestResultsVisible } from './apexTestResultsVisibility';
 import { type ApexTestRun, mergeRecentRuns } from './apexTestRunHistory';
 import { ApexTestTreeService, type TreeMutationContext } from './apexTestTreeService';
 
@@ -135,12 +135,15 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   // Streamed Test Explorer and command runs claim their file before writing; the watcher
   // reads this Ref to avoid creating a second run for those same results.
   const lastProcessedResultFile = yield* Ref.make(Option.none<URI>());
-  const latestResults = yield* SubscriptionRef.make(HashMap.empty<string, readonly ApexTestRun[]>());
-  const liveRuns = yield* SubscriptionRef.make<readonly LiveApexTestRun[]>([]);
+  const runState = yield* SubscriptionRef.make<{
+    published: HashMap.HashMap<string, readonly ApexTestRun[]>;
+    live: readonly LiveApexTestRun[];
+  }>({ published: HashMap.empty(), live: [] });
   const executionSequence = yield* Ref.make(0);
+  const updateLiveRuns = (update: (runs: readonly LiveApexTestRun[]) => readonly LiveApexTestRun[]) =>
+    SubscriptionRef.update(runState, state => ({ ...state, live: update(state.live) }));
   const updateLiveRun = (id: string, patch: Partial<LiveApexTestRun>) =>
-    SubscriptionRef.update(liveRuns, runs => runs.map(run => (run.id === id ? { ...run, ...patch } : run)));
-  const removeLiveRun = (id: string) => SubscriptionRef.update(liveRuns, runs => runs.filter(run => run.id !== id));
+    updateLiveRuns(runs => runs.map(run => (run.id === id ? { ...run, ...patch } : run)));
   const formatTestOutput = Effect.fn('ApexTesting.formatTestOutput')(function* (
     result: TestResult,
     detailedCoverage: boolean,
@@ -174,6 +177,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
         })
       );
       if (shouldOpen) {
+        if (isApexTestResultsVisible()) return true;
         yield* Effect.tryPromise(() =>
           vscode.commands.executeCommand(`${APEX_TEST_RESULTS_VIEW_ID}.focus`, { preserveFocus: true })
         );
@@ -210,7 +214,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       phase: 'submitting'
     };
     yield* Effect.acquireRelease(
-      SubscriptionRef.update(liveRuns, runs => [
+      updateLiveRuns(runs => [
         liveRun,
         ...runs.filter(run => run.orgId !== liveRun.orgId || (run.phase !== 'canceled' && run.phase !== 'error'))
       ]),
@@ -219,7 +223,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
           const finishedAt = yield* Clock.currentTimeMillis;
           const canceled =
             token?.isCancellationRequested === true || (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
-          yield* SubscriptionRef.update(liveRuns, runs =>
+          yield* updateLiveRuns(runs =>
             runs
               .map(
                 (run): LiveApexTestRun =>
@@ -251,18 +255,24 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   });
 
   const publishResult = (result: TestResult, report?: ApexTestReport, executionId?: string) =>
-    SubscriptionRef.update(latestResults, current => {
+    SubscriptionRef.update(runState, ({ live, published }) => {
       const key = result.summary.orgId.slice(0, 15);
-      const previous = current.pipe(
+      const previous = published.pipe(
         HashMap.get(key),
         Option.getOrElse(() => [])
       );
-      return HashMap.set(current, key, mergeRecentRuns(previous, [{ result, report, executionId }]));
+      return {
+        live: executionId ? live.filter(run => run.id !== executionId) : live,
+        published: HashMap.set(published, key, mergeRecentRuns(previous, [{ result, report, executionId }]))
+      };
     });
   const publishCompletedResult = (liveRun: LiveApexTestRun, result: TestResult, report?: ApexTestReport) =>
-    publishResult(result, report, liveRun.id).pipe(Effect.andThen(removeLiveRun(liveRun.id)), Effect.uninterruptible);
+    publishResult(result, report, liveRun.id);
   const clearLatestResult = (orgId: string) =>
-    SubscriptionRef.update(latestResults, HashMap.remove(orgId.slice(0, 15)));
+    SubscriptionRef.update(runState, state => ({
+      ...state,
+      published: HashMap.remove(state.published, orgId.slice(0, 15))
+    }));
 
   const claimResultFile = Effect.fn('ApexTestExecutionService.claimResultFile')(function* (
     result: Parameters<typeof updateTestRunResults>[0]['result'],
@@ -400,7 +410,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
                   );
                 } else {
                   const finishedAt = yield* Clock.currentTimeMillis;
-                  const aborted = event.snapshot.summary.outcome === 'Aborted';
+                  const aborted = event.result.status === 'Aborted';
                   yield* updateLiveRun(liveRun.id, {
                     phase: aborted ? 'canceled' : 'finalizing',
                     finishedAt,
@@ -434,17 +444,16 @@ const makeApexTestExecutionService = Effect.gen(function* () {
                 );
               })
             ),
-            Stream.filterMap(event =>
-              event._tag === 'Result' && event.snapshot.summary.outcome !== 'Aborted'
-                ? Result.succeed(event.snapshot)
-                : Result.failVoid
-            ),
-            Stream.runLast,
-            Effect.map(Option.getOrUndefined)
+            Stream.runLast
           )
         ),
         Effect.raceFirst(cancelled),
-        Effect.onInterrupt(() => updateLiveRun(liveRun.id, { phase: 'canceling' }))
+        Effect.onInterrupt(() => updateLiveRun(liveRun.id, { phase: 'canceling' })),
+        Effect.flatMap(last => {
+          const terminal = Option.getOrUndefined(last);
+          if (terminal?._tag !== 'Result') return Effect.undefined;
+          return terminal.result.status === 'Aborted' ? Effect.interrupt : Effect.succeed(terminal.snapshot);
+        })
       )
     );
   });
@@ -527,7 +536,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     const channelService = yield* api.v2.services.ChannelService;
     yield* channelService.appendToChannel(`Ended ${executionName}`);
     if (totalCount > 0) {
-      yield* showRunOutcomeNotification(command, executionName, result, reportUri, outputFormat);
+      yield* showRunOutcomeNotification(command, executionName, result, reportUri, outputFormat, liveRun.id);
     }
   }, Effect.scoped);
 
@@ -801,10 +810,9 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     lastProcessedResultFile,
     claimResultFile,
     startLiveRun,
-    liveRuns,
+    runState,
     streamTestRun,
     updateTestResults,
-    latestResults,
     publishCompletedResult,
     clearLatestResult,
     onResultFileCreate,

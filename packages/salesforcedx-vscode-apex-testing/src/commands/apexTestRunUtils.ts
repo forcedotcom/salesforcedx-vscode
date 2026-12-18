@@ -113,7 +113,7 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
 
   // Only a terminal event supplies the authoritative result.
   if (isUndefined(result)) {
-    return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const };
+    return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const, executionId: liveRun.id };
   }
 
   // This stream already populated Test Explorer; its result-file watcher must not create another run.
@@ -175,5 +175,5 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
     testsFailed: Number(summary?.failing ?? 0)
   });
 
-  return { result, reportUri, outputFormat };
+  return { result, reportUri, outputFormat, executionId: liveRun.id };
 }, Effect.scoped);

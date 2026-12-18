@@ -47,10 +47,11 @@ export const showRunOutcomeNotification = Effect.fn('ApexTesting.showRunOutcomeN
   executionName: string,
   result: TestResult | undefined,
   reportUri: URI | undefined,
-  outputFormat: OutputFormat
+  outputFormat: OutputFormat,
+  executionId: string
 ) {
   const outcome = result?.summary.outcome;
-  if ((outcome === 'Passed' || outcome === 'Failed') && isApexTestResultsVisible()) {
+  if ((outcome === 'Passed' || outcome === 'Failed') && isApexTestResultsVisible(executionId)) {
     return;
   }
 

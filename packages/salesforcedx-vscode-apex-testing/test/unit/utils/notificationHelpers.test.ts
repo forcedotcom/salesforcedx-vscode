@@ -46,7 +46,8 @@ const notify = (
       'SFDX: Run Apex Tests',
       result,
       uri ?? undefined,
-      format
+      format,
+      'current'
     ) as Effect.Effect<void, unknown, ExtensionProviderService>
   ).pipe(Effect.provide(ExtProviderLayer), Effect.runPromise);
 
@@ -110,9 +111,20 @@ describe('showRunOutcomeNotification', () => {
     expect(showErrorMessage).toHaveBeenCalledWith('SFDX: Run Apex Tests failed to run');
   });
 
+  it('notifies about failures while a historical run is displayed', async () => {
+    const dispose = trackApexTestResultsVisibility({ visible: true }, () => 'older');
+    try {
+      await notify(resultWith('Failed', 1));
+      expect(showErrorWithActions).toHaveBeenCalledOnce();
+      expect(errorActions()).toEqual([{ label: 'Open Report', run: expect.any(Function) }]);
+    } finally {
+      dispose();
+    }
+  });
+
   it('uses a visible desktop results panel and falls back to the toast when it hides', async () => {
     const view = { visible: true };
-    const dispose = trackApexTestResultsVisibility(view);
+    const dispose = trackApexTestResultsVisibility(view, () => 'current');
     try {
       await notify(resultWith('Passed'));
       await notify(resultWith('Failed', 1));

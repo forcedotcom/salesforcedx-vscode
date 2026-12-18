@@ -23,12 +23,7 @@ import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { FileType } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import {
-  type ApexTestRun,
-  readRecentTestRuns,
-  mergeRecentRuns,
-  testRunKey
-} from '../../../src/views/apexTestRunHistory';
+import { readRecentTestRuns, mergeRecentRuns, testRunKey } from '../../../src/views/apexTestRunHistory';
 
 const directory = URI.parse('memfs:/workspace/.sfdx/tools/testresults/apex/00D3t000001vIruEAE');
 const orgId = Schema.decodeSync(OrgId)('00D3t000001vIruEAE');
@@ -94,8 +89,7 @@ const layer = Layer.mergeAll(
     stat: (uri: URI) => Effect.succeed({ mtime: files.findIndex(entry => entry.uri.path === uri.path) })
   } as unknown as FsService['Service'])
 );
-const recentRuns = (latest?: ApexTestRun) =>
-  readRecentTestRuns(orgId.slice(0, 15), latest).pipe(Effect.provide(layer), Effect.runPromise);
+const recentRuns = () => readRecentTestRuns(orgId.slice(0, 15)).pipe(Effect.provide(layer), Effect.runPromise);
 
 describe('Recent Apex test runs', () => {
   it('deduplicates saved runs and keeps the live identity when runs finish out of order', () => {
@@ -120,10 +114,11 @@ describe('Recent Apex test runs', () => {
 
   it('includes a just-completed run and deduplicates it when its result file exists', async () => {
     const latest = { result: makeRun(15) };
-    const runs = await recentRuns(latest);
+    const disk = await recentRuns();
+    const runs = mergeRecentRuns(disk, [latest]);
     expect(runs).toHaveLength(10);
     expect(runs[0].result).toBe(latest.result);
-    const savedLatest = await recentRuns({ result: saved[11] });
+    const savedLatest = mergeRecentRuns(disk, [{ result: saved[11] }]);
     expect(savedLatest.filter(run => testRunKey(run) === runId(12))).toHaveLength(1);
   });
 });
