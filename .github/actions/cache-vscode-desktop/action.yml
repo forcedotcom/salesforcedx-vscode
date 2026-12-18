@@ -1,5 +1,5 @@
 name: Cache VS Code Desktop
-description: Restore VS Code Desktop cache, detect on-disk version, save after a successful job
+description: Cache VS Code Desktop downloads for the requested version and runner platform
 inputs:
   vscode-version:
     description: VS Code version for cache key (e.g. 1.97.0)
@@ -7,19 +7,32 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/cache@v6
-      with:
-        path: .vscode-test/vscode-*
-        key: vscode-desktop-${{ runner.os }}-${{ inputs.vscode-version }}
-        restore-keys: vscode-desktop-${{ runner.os }}-
-    - shell: bash
+    - name: Configure VS Code download cache
+      shell: bash
+      env:
+        REQUESTED_VSCODE_VERSION: ${{ inputs.vscode-version }}
       run: |
-        exact=$(ls .vscode-test 2>/dev/null | grep -E "^vscode-.*-${{ inputs.vscode-version }}$" | head -1 || true)
-        if [ -z "$exact" ]; then
-          fallback=$(ls .vscode-test 2>/dev/null | grep -E '^vscode-.*-[0-9.]+$' | sort -V | tail -1 || true)
-          if [ -n "$fallback" ]; then
-            onDisk=$(echo "$fallback" | sed -E 's/.*-([0-9.]+)$/\1/')
-            echo "PLAYWRIGHT_VSCODE_VERSION=$onDisk" >> "$GITHUB_ENV"
-            echo "Fallback: using on-disk version $onDisk instead of pinned ${{ inputs.vscode-version }}"
-          fi
-        fi
+        node --input-type=module <<'NODE'
+        import { exportVariable, notice } from '@actions/core';
+        import { join } from 'node:path';
+
+        let version = process.env.REQUESTED_VSCODE_VERSION;
+        if (!version || version === 'stable') {
+          const response = await fetch('https://update.code.visualstudio.com/api/releases/stable?released=true');
+          if (!response.ok) throw new Error(`Could not resolve stable VS Code: HTTP ${response.status}`);
+          [version] = await response.json();
+        }
+        notice(`VS Code version=${version}`);
+        exportVariable('PLAYWRIGHT_VSCODE_VERSION', version);
+        exportVariable('PLAYWRIGHT_VSCODE_CACHE_PATH', join(process.env.RUNNER_TEMP, 'salesforce-vscode-test'));
+        NODE
+    - uses: actions/cache@v6
+      id: cache
+      with:
+        path: ${{ env.PLAYWRIGHT_VSCODE_CACHE_PATH }}/vscode-*
+        # A suffix keeps a version such as 1.2.1 from prefix-matching 1.2.10.
+        key: vscode-desktop-${{ runner.os }}-${{ runner.arch }}-${{ env.PLAYWRIGHT_VSCODE_VERSION }}-app
+    - name: Download VS Code on cache miss
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: node --import tsx -e "require('./packages/playwright-vscode-ext/src/config/desktopVSCode.ts').downloadDesktopVSCode()"

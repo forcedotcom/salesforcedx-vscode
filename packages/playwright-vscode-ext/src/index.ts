@@ -236,6 +236,7 @@ export { openAnonymousApexScript } from './utils/apexScript';
 // Config factories
 export { createWebConfig } from './config/createWebConfig';
 export { createDesktopConfig } from './config/createDesktopConfig';
+export { downloadDesktopVSCode } from './config/desktopVSCode';
 export { createContainerConfig } from './config/createContainerConfig';
 
 // Code Builder e2e — content/version gate + Manifest (see docs/plans/code-builder-e2e-toolkit.md)
