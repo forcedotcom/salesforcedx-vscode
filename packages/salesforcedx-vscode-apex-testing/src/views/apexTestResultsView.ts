@@ -25,7 +25,7 @@ import { nls } from '../messages';
 import { getApexTestingRuntime } from '../services/extensionProvider';
 import { getTestThresholds, openTestReport } from '../utils/testReportGenerator';
 import { ApexTestExecutionService, type LiveApexTestRun } from './apexTestExecutionService';
-import { buildResultRows, coverageKey, type ResultSource } from './apexTestResultsModel';
+import { buildResultRows, coverageKey, pendingTestSource, type ResultSource } from './apexTestResultsModel';
 import { openApexTestResultSource } from './apexTestResultSource';
 import { trackApexTestResultsVisibility } from './apexTestResultsVisibility';
 import {
@@ -249,6 +249,7 @@ const buildTable = (
         .map(
           (name): ResultRow => ({
             name,
+            action: addAction(pendingTestSource(name)),
             outcome: 'Pending',
             runtime: '–',
             isSlow: false,
@@ -358,7 +359,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       if (table) {
         Object.assign(display, {
           id: display.id + 1,
-          orgId: shown?.result.summary.orgId ?? shownLive?.result?.summary.orgId,
+          orgId: shown?.result.summary.orgId ?? shownLive?.result?.summary.orgId ?? shownLive?.orgId,
           live: shownLive,
           key,
           coverageThreshold,

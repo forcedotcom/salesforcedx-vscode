@@ -170,7 +170,7 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
       live,
       rows: [
         { ...rows[0], coverage: [] },
-        { ...rows[1], outcome: 'Pending', action: undefined, coverage: [] }
+        { ...rows[1], outcome: 'Pending', coverage: [] }
       ],
       strings: {
         outcomes: { Pass: 'Passed', CompileFail: 'Compile fail' },
@@ -207,6 +207,8 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
     expect(panel.querySelector('progress')?.hasAttribute('value')).toBe(false);
     expect(panel.querySelector('.live-run-spinner')).not.toBeNull();
     expect(panel.querySelector('[data-outcome=Pending]')?.textContent).toContain('Awaiting result');
+    await click('tr:has([data-outcome=Pending]) .test-source');
+    expect(send).toHaveBeenCalledWith({ type: 'open', renderId: 17, action: 1 });
     expect(panel.querySelector('[data-outcome=CompileFail]')?.textContent).toContain('Compile fail');
     await search('alpha');
     panel.showResults({ ...snapshot, live: { ...live, completed: 1, total: 2 } });

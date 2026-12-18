@@ -8,6 +8,7 @@
 import { expect } from '@playwright/test';
 import {
   clearFilter,
+  closeAllEditors,
   createAndDeployApexTestClass,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
@@ -68,6 +69,7 @@ test('Test Explorer streams completed methods before final failure diagnostics',
 
   await recordTestSteps(page, testInfo, 'stream-test-results', async () => {
     await test.step('observe a passed method while the class run remains active', async () => {
+      await closeAllEditors(page);
       const panel = await openTestExplorerAndDiscover(page);
       await focusAndTypeInFilter(page, testClassName);
       const classRow = findTestExplorerItem(panel, testClassName);
@@ -82,6 +84,10 @@ test('Test Explorer streams completed methods before final failure diagnostics',
       await expect(view.getByRole('progressbar')).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
       await expect(view.locator('.live-run-spinner')).toBeVisible();
       await expect(view.getByRole('button', { name: 'View Report' })).toBeHidden();
+      const pending = view.getByRole('row').filter({ hasText: 'Awaiting result' }).first();
+      await pending.getByRole('button', { name: new RegExp(testClassName) }).click();
+      await expect(page.getByRole('tab', { name: new RegExp(`${testClassName}\\.cls`), selected: true })).toBeVisible();
+      await expect(view.getByRole('progressbar')).toBeVisible();
       // Apex does not guarantee method order; any passing method must appear before the terminal snapshot.
       await expect(
         panel

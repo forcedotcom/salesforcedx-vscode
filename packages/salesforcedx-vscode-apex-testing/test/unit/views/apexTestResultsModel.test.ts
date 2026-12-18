@@ -7,7 +7,14 @@
 
 import { TestResultSchema } from '@salesforce/apex-node/effect';
 import * as Schema from 'effect/Schema';
-import { buildResultRows } from '../../../src/views/apexTestResultsModel';
+import { buildResultRows, pendingTestSource } from '../../../src/views/apexTestResultsModel';
+
+it.each([
+  ['SmokeCheck.exercise', 'SmokeCheck'],
+  ['demo.SmokeCheck.exercise', 'demo__SmokeCheck']
+])('resolves the pending method %s to its test class', (method, fullName) => {
+  expect(pendingTestSource(method)).toEqual({ kind: 'test', reference: { type: 'ApexClass', fullName } });
+});
 
 const classId = '01p000000000001';
 const routerId = '01p000000000002';
@@ -22,7 +29,7 @@ const coverage = (name: string, id: string, percentage: string) => ({
   percentage
 });
 
-const result = Schema.decodeUnknownSync(TestResultSchema)({
+const result = Schema.decodeSync(TestResultSchema)({
   summary: {
     failRate: '50%',
     testsRan: 2,

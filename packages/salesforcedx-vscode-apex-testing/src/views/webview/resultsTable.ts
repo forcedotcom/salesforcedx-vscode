@@ -96,9 +96,7 @@ const testRow = (
 ) => html`
   <tr>
     <th scope="row">
-      ${row.action === undefined
-        ? row.name
-        : html`<button type="button" class="test-source" data-action=${row.action}>${row.name}</button>`}
+      <button type="button" class="test-source" data-action=${row.action}>${row.name}</button>
     </th>
     <td>${testOutcome(row, row.outcome === 'Pending' ? labels.pending : labels.outcomes[row.outcome])}</td>
     ${row.coverage.length > 0

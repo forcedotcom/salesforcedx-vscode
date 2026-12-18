@@ -34,7 +34,7 @@ export type ResultRow = {
   readonly runtime: string;
   readonly isSlow: boolean;
   readonly message?: string | null;
-  readonly action?: number;
+  readonly action: number;
   readonly failure?: number;
   readonly coverage: readonly CoverageEntry[];
   readonly lowCoverageCount: number;
