@@ -9,21 +9,24 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import {
   activeQuickInputTextField,
   executeCommandWithCommandPalette,
+  hasTitle,
   openCommandPalette,
   QUICK_INPUT_LIST_ROW,
   TEST_EXPLORER_PANEL,
   TEST_EXPLORER_TREE_ITEM,
   verifyNoTestRunInProgress,
-  waitForRunApexTestsProgressNotificationGone
+  waitForRunApexTestsProgressNotificationGone,
+  webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 import { messages } from '../../../src/messages/i18n';
 
 import { TEST_RUN_TIMEOUT } from '../constants';
 
-// The progress notification can be absent before the run starts. Apex Test Runs opens on completion.
 export const waitForApexTestRuns = async (page: Page): Promise<void> => {
   await page.getByRole('tab', { name: 'Apex Test Runs', selected: true }).waitFor({ timeout: TEST_RUN_TIMEOUT });
   await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+  const view = await webviewActiveFrame(page, hasTitle('Apex Test Runs'));
+  await expect(view.getByRole('button', { name: 'View Report' })).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
 };
 
 export const openCompletedTestResults = async (page: Page): Promise<void> => {

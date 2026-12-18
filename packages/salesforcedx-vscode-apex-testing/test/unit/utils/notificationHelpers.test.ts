@@ -38,25 +38,17 @@ const resultWith = (outcome: string, failing = 0) =>
 // the Effect context, so erase their requirements at the boundary.
 const notify = (
   result: TestResult | undefined,
-  {
-    uri = reportUri,
-    format = 'markdown',
-    resultsRevealed = false
-  }: { uri?: URI | null; format?: 'markdown' | 'text'; resultsRevealed?: boolean } = {}
+  { uri = reportUri, format = 'markdown' }: { uri?: URI | null; format?: 'markdown' | 'text' } = {}
 ) =>
-  Effect.runPromise(
-    Effect.provide(
-      showRunOutcomeNotification(
-        messages.apex_test_run_text,
-        'SFDX: Run Apex Tests',
-        result,
-        uri ?? undefined,
-        format,
-        resultsRevealed
-      ) as Effect.Effect<void, unknown, ExtensionProviderService>,
-      ExtProviderLayer
-    )
-  );
+  (
+    showRunOutcomeNotification(
+      messages.apex_test_run_text,
+      'SFDX: Run Apex Tests',
+      result,
+      uri ?? undefined,
+      format
+    ) as Effect.Effect<void, unknown, ExtensionProviderService>
+  ).pipe(Effect.provide(ExtProviderLayer), Effect.runPromise);
 
 /** The actions passed to the most recent showErrorWithActions call. */
 const errorActions = () => showErrorWithActions.mock.lastCall?.[1] as { label: string; run: () => unknown }[];
@@ -137,19 +129,10 @@ describe('showRunOutcomeNotification', () => {
     }
   });
 
-  it('uses the desktop results panel while its webview is being initialized', async () => {
-    await notify(resultWith('Failed', 2), { resultsRevealed: true });
-    expect(showErrorWithActions).not.toHaveBeenCalled();
-  });
-
   it('falls back to notifications in Web Console when Apex Test Runs stays hidden', async () => {
     const original = vscode.env.appName;
     Object.assign(vscode.env, { appName: 'Web Console' });
     try {
-      await notify(resultWith('Passed'), { resultsRevealed: true });
-      await notify(resultWith('Failed', 1), { resultsRevealed: true });
-      expect(showSuccessNotification).not.toHaveBeenCalled();
-      expect(showErrorWithActions).not.toHaveBeenCalled();
       await notify(resultWith('Passed'));
       await notify(resultWith('Failed', 1));
       await notify(undefined);

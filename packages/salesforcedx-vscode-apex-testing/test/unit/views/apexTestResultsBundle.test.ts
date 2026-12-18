@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { ResultsViewState } from '../../../src/views/webview/apexTestResultsElement';
 import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
 import { runInContext } from 'node:vm';
@@ -67,10 +68,10 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
         action: 100 + action * 4 + index
       }))
     }));
-    const updated = async () => {
-      if ('updateComplete' in panel) await panel.updateComplete;
+    const updated = async (target = panel) => {
+      if ('updateComplete' in target) await target.updateComplete;
       await Promise.all(
-        Array.from(panel.querySelectorAll('apex-test-coverage'), cell =>
+        Array.from(target.querySelectorAll('apex-test-coverage'), cell =>
           'updateComplete' in cell ? cell.updateComplete : undefined
         )
       );
@@ -160,6 +161,55 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
     expect(panel.querySelectorAll('tbody tr')).toHaveLength(1);
     await search('alpha');
     expect(panel.querySelector('main')?.textContent).toContain('No matches');
+
+    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+    const live = { label: 'Running tests…', monitoring: true, showProgress: true };
+    const snapshot = {
+      renderId: 17,
+      runs: [{ key: 'live-1' }],
+      live,
+      rows: [
+        { ...rows[0], coverage: [] },
+        { ...rows[1], outcome: 'Pending', action: undefined, coverage: [] }
+      ],
+      strings: {
+        outcomes: { Pass: 'Passed', CompileFail: 'Compile fail' },
+        pending: 'Awaiting result',
+        viewReport: 'View Report'
+      }
+    };
+    let savedState: ResultsViewState | undefined;
+    Object.assign(panel, {
+      saveState: (state: ResultsViewState) => {
+        savedState = state;
+      }
+    });
+    panel.showResults(snapshot);
+    await updated();
+    expect(panel.querySelector('progress')?.hasAttribute('value')).toBe(false);
+    expect(panel.querySelector('.live-run-spinner')).not.toBeNull();
+    expect(panel.querySelector('[data-outcome=Pending]')?.textContent).toContain('Awaiting result');
+    expect(panel.querySelector('[data-outcome=CompileFail]')?.textContent).toContain('Compile fail');
+    await search('alpha');
+    panel.showResults({ ...snapshot, live: { ...live, completed: 1, total: 2 } });
+    await updated();
+    expect(panel.querySelector('progress')?.value).toBe(1);
+    expect(panel.querySelector('progress')?.max).toBe(2);
+    panel.showResults({ ...snapshot, renderId: 18, live: undefined, rows: rows.slice(0, 2), hasReport: true });
+    await updated();
+    expect(panel.querySelector('progress')).toBeNull();
+    expect(panel.querySelector('.live-run-spinner')).toBeNull();
+    expect(panel.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('alpha');
+    expect(panel.querySelector('tbody tr')?.textContent).toContain('Alpha1');
+    expect(panel.querySelector('.report-actions')?.hasAttribute('hidden')).toBe(false);
+
+    const reopened = document.createElement('apex-test-results');
+    Object.assign(reopened, { restoredState: savedState });
+    document.body.replaceChildren(reopened);
+    if (!('showResults' in reopened) || typeof reopened.showResults !== 'function') throw Error('Missing panel');
+    reopened.showResults({ ...snapshot, renderId: 18, live: undefined, rows: rows.slice(0, 2), hasReport: true });
+    await updated(reopened);
+    expect(reopened.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('alpha');
   } finally {
     dom.window.close();
   }

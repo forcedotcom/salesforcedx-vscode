@@ -15,11 +15,20 @@ import type {
   ResultsSnapshot,
   ThresholdSetting
 } from './resultsTypes.js';
-import { html, LitElement, nothing } from 'lit';
+import { html, LitElement, nothing, type PropertyValues } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { recentRuns } from './recentRuns.js';
 import { compactRunThreshold, visibleRows } from './resultsDisplay.js';
 import { resultsTable } from './resultsTable.js';
+
+export type ResultsViewState = {
+  readonly orgId?: string;
+  readonly runKey: string;
+  readonly filterText: string;
+  readonly failedOnly: boolean;
+  readonly sort: ResultSort;
+  readonly modes: Readonly<Record<string, CoverageMode>>;
+};
 
 const defaultSort: ResultSort = { column: 'outcome', ascending: true };
 const displayedRunKey = (snapshot?: ResultsSnapshot) => snapshot?.selectedRun ?? snapshot?.runs[0]?.key;
@@ -27,6 +36,8 @@ const displayedRunKey = (snapshot?: ResultsSnapshot) => snapshot?.selectedRun ??
 @customElement('apex-test-results')
 export class ApexTestResultsElement extends LitElement {
   public send?: (action: ResultsAction) => void;
+  public restoredState?: ResultsViewState;
+  public saveState?: (state: ResultsViewState) => void;
 
   @state()
   private accessor snapshot: ResultsSnapshot | undefined;
@@ -53,7 +64,7 @@ export class ApexTestResultsElement extends LitElement {
   private accessor sort = defaultSort;
 
   @state()
-  private accessor modes: Readonly<Record<number, CoverageMode>> = {};
+  private accessor modes: Readonly<Record<string, CoverageMode>> = {};
 
   private copyFeedbackTimer?: number;
   private rows: readonly ResultRow[] = [];
@@ -64,17 +75,35 @@ export class ApexTestResultsElement extends LitElement {
       this.querySelector<HTMLElement>(':popover-open')?.hidePopover();
       this.clearCopyFeedback();
     }
-    if (snapshot.orgId !== this.snapshot?.orgId || displayedRunKey(snapshot) !== displayedRunKey(this.snapshot)) {
-      this.filterText = '';
-      this.failedOnly = false;
-      this.sort = defaultSort;
-      this.modes = {};
+    const runKey = displayedRunKey(snapshot);
+    if (snapshot.orgId !== this.snapshot?.orgId || runKey !== displayedRunKey(this.snapshot)) {
+      const restored = this.restoredState;
+      const matching = restored?.runKey === runKey && restored?.orgId === snapshot.orgId ? restored : undefined;
+      this.filterText = matching?.filterText ?? '';
+      this.failedOnly = matching?.failedOnly ?? false;
+      this.sort = matching?.sort ?? defaultSort;
+      this.modes = matching?.modes ?? {};
+      if (matching) this.restoredState = undefined;
     }
     this.rows = snapshot.rows ?? this.rows;
     this.gaps = snapshot.coverageGaps ?? this.gaps;
     this.snapshot = snapshot;
     this.opening = snapshot.opening;
     this.selecting = false;
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    const runKey = displayedRunKey(this.snapshot);
+    if (runKey && ['filterText', 'failedOnly', 'sort', 'modes'].some(key => changed.has(key))) {
+      this.saveState?.({
+        orgId: this.snapshot?.orgId,
+        runKey,
+        filterText: this.filterText,
+        failedOnly: this.failedOnly,
+        sort: this.sort,
+        modes: this.modes
+      });
+    }
   }
 
   public settleSource(): void {
@@ -98,11 +127,11 @@ export class ApexTestResultsElement extends LitElement {
   }
 
   private readonly mode = (row: ResultRow): CoverageMode =>
-    this.modes[row.action] ?? (this.rows.length > compactRunThreshold ? 'collapsed' : 'expanded');
+    this.modes[row.name] ?? (this.rows.length > compactRunThreshold ? 'collapsed' : 'expanded');
 
   private readonly toggle = (row: ResultRow): void => {
     const mode = this.mode(row) === 'expanded' ? 'collapsed' : 'expanded';
-    this.modes = { ...this.modes, [row.action]: mode };
+    this.modes = { ...this.modes, [row.name]: mode };
   };
 
   private readonly sortBy = (column: ResultSort['column']): void => {
@@ -111,13 +140,13 @@ export class ApexTestResultsElement extends LitElement {
 
   protected override render() {
     if (!this.snapshot) return nothing;
-    const { runs, selectedRun, hasReport, strings } = this.snapshot;
+    const { runs, selectedRun, hasReport, strings, activeRun, live } = this.snapshot;
     const rows = visibleRows(this.rows, this.filterText, this.failedOnly, this.sort);
     const covered = rows.filter(row => row.coverage.length);
     const allExpanded = covered.every(row => this.mode(row) === 'expanded');
     const toggleAll = () => {
       const mode: CoverageMode = allExpanded ? 'collapsed' : 'expanded';
-      this.modes = { ...this.modes, ...Object.fromEntries(covered.map(row => [row.action, mode])) };
+      this.modes = { ...this.modes, ...Object.fromEntries(covered.map(row => [row.name, mode])) };
     };
     return html`
       <div class="results-toolbar" ?hidden=${runs.length === 0}>
@@ -178,24 +207,54 @@ export class ApexTestResultsElement extends LitElement {
           >
         </div>
       </div>
+      ${live
+        ? html`<div class="live-run">
+            <span class="live-run-status" role="status">
+              ${live.monitoring ? html`<span class="live-run-spinner" aria-hidden="true"></span>` : nothing}
+              ${live.label}${live.error ? ` · ${live.error}` : nothing}
+            </span>
+            ${live.showProgress
+              ? html`<span class="live-run-progress">
+                  <progress
+                    aria-label=${live.progressLabel ?? live.label}
+                    max=${live.total ?? 1}
+                    value=${live.completed ?? nothing}
+                  ></progress>
+                  ${live.progressLabel ?? nothing}
+                </span>`
+              : nothing}
+            ${live.counts ? html`<span class="live-run-counts">${live.counts}</span>` : nothing}
+          </div>`
+        : activeRun
+          ? html`<button
+              class="live-run-link"
+              type="button"
+              @click=${() => this.selectRun(activeRun.key === runs[0]?.key ? '' : activeRun.key)}
+            >
+              <span class="live-run-spinner" aria-hidden="true"></span>
+              ${strings.viewCurrentRun} · ${activeRun.label}
+            </button>`
+          : nothing}
       <main @click=${this.onTableAction}>
         ${rows.length === 0 && this.rows.length > 0
           ? html`<p>${strings.noMatches}</p>`
-          : resultsTable(
-              rows,
-              this.gaps,
-              strings,
-              {
-                sort: this.sort,
-                sortBy: this.sortBy,
-                mode: this.mode,
-                toggle: this.toggle,
-                toggleAll,
-                allExpanded,
-                hasCoverage: covered.length > 0
-              },
-              this.openThresholdSetting
-            )}
+          : live && this.rows.length === 0
+            ? nothing
+            : resultsTable(
+                rows,
+                this.gaps,
+                strings,
+                {
+                  sort: this.sort,
+                  sortBy: this.sortBy,
+                  mode: this.mode,
+                  toggle: this.toggle,
+                  toggleAll,
+                  allExpanded,
+                  hasCoverage: covered.length > 0
+                },
+                this.openThresholdSetting
+              )}
       </main>
       <p id="status" role="status">${this.opening ? strings.opening : nothing}</p>
     `;

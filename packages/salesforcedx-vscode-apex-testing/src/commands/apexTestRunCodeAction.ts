@@ -27,16 +27,22 @@ import { getZeroBasedRange } from './range';
 // Tests" executionName from getRunCommandContext (pre-existing behavior), so one command key covers all.
 const COMMAND: ProgressAndSuccessCommandKey = messages.apex_test_run_text;
 
-class WorkspaceFolderError extends Schema.TaggedError<WorkspaceFolderError>()('WorkspaceFolderError', {
-  message: Schema.String
-}) {}
+class WorkspaceFolderError extends Schema.TaggedError<WorkspaceFolderError, { readonly brand: unique symbol }>()(
+  'WorkspaceFolderError',
+  {
+    message: Schema.String
+  }
+) {}
 
 const toWorkspaceFolderError = () => new WorkspaceFolderError({ message: nls.localize('cannot_determine_workspace') });
 
 // raised when a `last.*` re-run is invoked but nothing has been cached yet
-class NoCachedTestError extends Schema.TaggedError<NoCachedTestError>()('NoCachedTestError', {
-  message: Schema.String
-}) {}
+class NoCachedTestError extends Schema.TaggedError<NoCachedTestError, { readonly brand: unique symbol }>()(
+  'NoCachedTestError',
+  {
+    message: Schema.String
+  }
+) {}
 
 /** Run the given test class/method names, write diagnostics, and notify. */
 const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (tests: string[]) {
@@ -51,7 +57,7 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
     getTempFolder()
   );
 
-  const { result, reportUri, outputFormat, resultsRevealed } = yield* promptService.withCancellableProgressReporting(
+  const { result, reportUri, outputFormat } = yield* promptService.withCancellableProgressReporting(
     executionName,
     progressLocation
   )(progress =>
@@ -73,7 +79,7 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
   } else {
     yield* channelService.showChannel;
   }
-  yield* showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat, resultsRevealed);
+  yield* showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat);
 });
 
 const handleDiagnostics = Effect.fn('apexTestRunCodeAction.handleDiagnostics')(function* (result: TestResult) {
