@@ -46,34 +46,36 @@ export class Message implements LocalizationProvider {
 
     // Note: We are getting an array of arrays when we want to consume the ...args param
     // e.g. [['value1', 'value2']]
-    if (args !== undefined && Array.isArray(args)) {
-      args = args[0].constructor === Array ? args[0] : args;
-    } else if (args !== undefined && !Array.isArray(args)) {
-      args = [args];
-    }
+    const messageArgs = Array.isArray(args)
+      ? args[0].constructor === Array
+        ? args[0]
+        : args
+      : args === undefined
+        ? []
+        : [args];
 
     if (!possibleLabel) {
       Console.warn(`Missing label for key: ${label}`).pipe(Effect.runSync);
       possibleLabel = `${MISSING_LABEL_MSG} ${label}`;
 
-      if (Array.isArray(args) && args.length > 0) {
-        args.forEach(arg => {
+      if (Array.isArray(messageArgs) && messageArgs.length > 0) {
+        messageArgs.forEach(arg => {
           possibleLabel += ` (${arg})`;
         });
       }
       return possibleLabel;
     }
 
-    if (Array.isArray(args) && args.length > 0) {
+    if (Array.isArray(messageArgs) && messageArgs.length > 0) {
       const expectedNumArgs = possibleLabel.split('%s').length - 1;
-      if (args.length !== expectedNumArgs) {
+      if (messageArgs.length !== expectedNumArgs) {
         // just log it, we might want to hide some in some languges on purpose
-        Console.log(`Arguments do not match for label '${label}', got ${args.length} but want ${expectedNumArgs}`).pipe(
-          Effect.runSync
-        );
+        Console.log(
+          `Arguments do not match for label '${label}', got ${messageArgs.length} but want ${expectedNumArgs}`
+        ).pipe(Effect.runSync);
       }
 
-      return formatLocalizedMessage(possibleLabel, args);
+      return formatLocalizedMessage(possibleLabel, messageArgs);
     }
 
     return possibleLabel;
