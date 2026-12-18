@@ -6,9 +6,12 @@
  */
 import {
   DebugLevel,
+  DebugLevelLanguage,
   LogCategoryLevel as ToolingCategoryLevel,
+  TraceFlag,
   TraceFlagLogType as ToolingTraceFlagLogType
 } from '@salesforce/effect-schemas/api/toolingRest';
+import { DebugLevelId, SalesforceId, TraceFlagId } from '@salesforce/effect-schemas/ids';
 import * as DateTime from 'effect/DateTime';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
@@ -21,16 +24,16 @@ import { optionalToolingField } from './toolingFields.js';
 export const TraceFlagLogType = ToolingTraceFlagLogType.pick(['USER_DEBUG', 'DEVELOPER_LOG', 'CLASS_TRACING']);
 export type TraceFlagLogType = typeof TraceFlagLogType.Type;
 
-export const ToolingTraceFlagRecordSchema = Schema.Struct({
-  Id: Schema.String,
+export const ToolingTraceFlagRecordSchema = TraceFlag.mapFields(recordFields => ({
+  Id: recordFields.Id,
   LogType: TraceFlagLogType,
   StartDate: optionalToolingField(Schema.String),
   ExpirationDate: Schema.String,
-  DebugLevelId: optionalToolingField(Schema.String),
+  DebugLevelId: optionalToolingField(DebugLevelId),
   DebugLevel: optionalToolingField(Schema.Struct({ DeveloperName: optionalToolingField(Schema.String) })),
-  TracedEntityId: optionalToolingField(Schema.String),
+  TracedEntityId: optionalToolingField(SalesforceId),
   TracedEntityName: optionalToolingField(Schema.String)
-});
+}));
 export const TraceFlagItemStruct = Schema.Struct({
   id: Schema.String,
   debugLevelId: Schema.optional(Schema.String),
@@ -57,12 +60,12 @@ export const TraceFlagItemSchema = ToolingTraceFlagRecordSchema.pipe(
       isActive: Date.parse(record.ExpirationDate) > DateTime.nowUnsafe().pipe(DateTime.toEpochMillis)
     })),
     encode: SchemaGetter.transform(item => ({
-      Id: item.id,
+      Id: Schema.decodeSync(TraceFlagId)(item.id),
       LogType: item.logType,
       ExpirationDate: item.expirationDate,
-      DebugLevelId: item.debugLevelId,
+      DebugLevelId: item.debugLevelId ? Schema.decodeSync(DebugLevelId)(item.debugLevelId) : undefined,
       DebugLevel: item.debugLevelName ? { DeveloperName: item.debugLevelName } : undefined,
-      TracedEntityId: item.tracedEntityId,
+      TracedEntityId: item.tracedEntityId ? Schema.decodeSync(SalesforceId)(item.tracedEntityId) : undefined,
       TracedEntityName: item.tracedEntityName,
       StartDate: item.startDate
     }))
@@ -88,9 +91,9 @@ const ToolingLogCategoryLevel = optionalToolingField(LogCategoryLevel).pipe(
   })
 );
 export const ToolingDebugLevelStruct = DebugLevel.mapFields(recordFields => ({
-  Id: Schema.String,
+  Id: recordFields.Id,
   ...Struct.pick(recordFields, ['DeveloperName', 'MasterLabel']),
-  Language: Schema.NullOr(Schema.String),
+  Language: Schema.NullOr(DebugLevelLanguage),
   ...Record.map(
     Struct.pick(recordFields, [
       'ApexCode',
@@ -114,7 +117,8 @@ export const CreateDebugLevelStruct = ToolingDebugLevelStruct.mapFields(recordFi
 export type CreateDebugLevelPayload = typeof CreateDebugLevelStruct.Type;
 const fields = ToolingDebugLevelStruct.fields;
 export const DebugLevelItemSchema = Schema.Struct({
-  id: fields.Id,
+  // Presentation item: plain string ID like TraceFlagItemStruct; wire schemas above carry the brand.
+  id: Schema.String,
   developerName: fields.DeveloperName,
   masterLabel: fields.MasterLabel,
   language: fields.Language,

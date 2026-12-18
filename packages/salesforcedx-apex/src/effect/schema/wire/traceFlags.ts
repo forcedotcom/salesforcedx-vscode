@@ -8,9 +8,11 @@
 import {
   DebugLevel,
   DebugLevel$63_68,
+  DebugLevelLanguage,
+  TraceFlag,
   TraceFlagLogType as ToolingTraceFlagLogType
 } from '@salesforce/effect-schemas/api/toolingRest';
-import { DebugLevelId, SalesforceId, TraceFlagId } from '@salesforce/effect-schemas/ids';
+import { DebugLevelId, SalesforceId } from '@salesforce/effect-schemas/ids';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 import * as Schema from 'effect/Schema';
@@ -24,15 +26,15 @@ export const TraceFlagLogType = ToolingTraceFlagLogType.pick(['USER_DEBUG', 'DEV
 export type TraceFlagLogType = typeof TraceFlagLogType.Type;
 
 /** Tooling API fields only; hosts own entity-name resolution and active-state presentation. */
-export const TraceFlagRecordSchema = Schema.Struct({
-  Id: TraceFlagId,
+export const TraceFlagRecordSchema = TraceFlag.mapFields(recordFields => ({
+  Id: recordFields.Id,
   LogType: TraceFlagLogType,
   StartDate: optionalToolingField(Schema.String),
   ExpirationDate: optionalToolingField(Schema.String),
   DebugLevelId: optionalToolingField(DebugLevelId),
   DebugLevel: optionalToolingField(Schema.Struct({ DeveloperName: optionalToolingField(Schema.String) })),
   TracedEntityId: optionalToolingField(SalesforceId)
-}).annotate({ identifier: 'TraceFlagRecord' });
+})).annotate({ identifier: 'TraceFlagRecord' });
 export type TraceFlagRecord = typeof TraceFlagRecordSchema.Type;
 
 /** Fields needed to renew a flag; CLI accepts absent expiration dates. */
@@ -65,15 +67,15 @@ const logCategoryDescriptions = {
 const debugLevelCategories = Struct.keys(logCategoryDescriptions);
 
 /** Tooling API DebugLevel record — https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_debuglevel.htm */
-export const DebugLevelRecordSchema = Schema.Struct({
-  Id: DebugLevelId.annotate({ description: 'Salesforce record ID of the DebugLevel.' }),
-  DeveloperName: debugLevelFields.DeveloperName.annotate({ description: 'Unique API name for this debug level.' }),
-  MasterLabel: debugLevelFields.MasterLabel.annotate({ description: 'User-facing label for this debug level.' }),
-  Language: Schema.NullOr(Schema.String).annotate({ description: 'Language of the MasterLabel.' }),
-  ...Record.map(Struct.pick(debugLevelFields, debugLevelCategories), (_, category) =>
+export const DebugLevelRecordSchema = DebugLevel.mapFields(recordFields => ({
+  Id: recordFields.Id.annotate({ description: 'Salesforce record ID of the DebugLevel.' }),
+  DeveloperName: recordFields.DeveloperName.annotate({ description: 'Unique API name for this debug level.' }),
+  MasterLabel: recordFields.MasterLabel.annotate({ description: 'User-facing label for this debug level.' }),
+  Language: Schema.NullOr(DebugLevelLanguage).annotate({ description: 'Language of the MasterLabel.' }),
+  ...Record.map(Struct.pick(recordFields, debugLevelCategories), (_, category) =>
     ToolingLogCategoryLevel.annotate({ description: logCategoryDescriptions[category] })
   )
-}).annotate({ identifier: 'DebugLevelRecord' });
+})).annotate({ identifier: 'DebugLevelRecord' });
 export type DebugLevelRecord = typeof DebugLevelRecordSchema.Type;
 
 const OptionalLogCategoryLevel = Schema.optional(LogCategoryLevel);

@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { DebugLevel, LogCategoryLevel } from '@salesforce/effect-schemas/api/toolingRest';
+import { DebugLevel, DebugLevelLanguage, LogCategoryLevel } from '@salesforce/effect-schemas/api/toolingRest';
 import { TraceFlagItemStruct } from '@salesforce/vscode-services/v2';
 import * as Option from 'effect/Option';
 import * as Rec from 'effect/Record';
@@ -15,30 +15,30 @@ const debugLevelFields = DebugLevel.fields;
 
 /** Shape for DebugLevel items in the JSON file (camelCase, all fields). https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_debuglevel.htm */
 const DebugLevelItemStruct = Schema.Struct({
-  id: Schema.String.pipe(Schema.annotate({ description: 'Salesforce record ID of the DebugLevel.' })),
+  id: Schema.String.annotate({ description: 'Salesforce record ID of the DebugLevel.' }),
   developerName: debugLevelFields.DeveloperName.annotate({ description: 'Unique API name for this debug level.' }),
   masterLabel: debugLevelFields.MasterLabel.annotate({ description: 'User-facing label for this debug level.' }),
-  language: Schema.NullOr(Schema.String).pipe(Schema.annotate({ description: 'Language of the MasterLabel.' })),
-  apexCode: LogCategoryLevel.pipe(
-    Schema.annotate({ description: 'Apex code execution: DML, SOQL/SOSL, triggers, and test methods.' })
-  ),
-  apexProfiling: LogCategoryLevel.pipe(
-    Schema.annotate({ description: 'Cumulative profiling info: namespace limits, emails sent.' })
-  ),
-  callout: LogCategoryLevel.pipe(
-    Schema.annotate({ description: 'Request-response XML from external web service and API calls.' })
-  ),
-  database: LogCategoryLevel.pipe(Schema.annotate({ description: 'DML statements and inline SOQL/SOSL queries.' })),
-  nba: LogCategoryLevel.pipe(Schema.annotate({ description: 'Einstein Next Best Action strategy execution.' })),
-  system: LogCategoryLevel.pipe(Schema.annotate({ description: 'System method calls such as System.debug().' })),
-  validation: LogCategoryLevel.pipe(Schema.annotate({ description: 'Validation rule names and evaluation results.' })),
-  visualforce: LogCategoryLevel.pipe(
-    Schema.annotate({ description: 'Visualforce events, view state serialization/deserialization.' })
-  ),
-  wave: LogCategoryLevel.pipe(Schema.annotate({ description: 'CRM Analytics (Wave) logging.' })),
-  workflow: LogCategoryLevel.pipe(
-    Schema.annotate({ description: 'Workflow rules, flows, and process builder actions.' })
-  )
+  language: Schema.NullOr(DebugLevelLanguage).annotate({ description: 'Language of the MasterLabel.' }),
+  apexCode: LogCategoryLevel.annotate({
+    description: 'Apex code execution: DML, SOQL/SOSL, triggers, and test methods.'
+  }),
+  apexProfiling: LogCategoryLevel.annotate({
+    description: 'Cumulative profiling info: namespace limits, emails sent.'
+  }),
+  callout: LogCategoryLevel.annotate({
+    description: 'Request-response XML from external web service and API calls.'
+  }),
+  database: LogCategoryLevel.annotate({ description: 'DML statements and inline SOQL/SOSL queries.' }),
+  nba: LogCategoryLevel.annotate({ description: 'Einstein Next Best Action strategy execution.' }),
+  system: LogCategoryLevel.annotate({ description: 'System method calls such as System.debug().' }),
+  validation: LogCategoryLevel.annotate({ description: 'Validation rule names and evaluation results.' }),
+  visualforce: LogCategoryLevel.annotate({
+    description: 'Visualforce events, view state serialization/deserialization.'
+  }),
+  wave: LogCategoryLevel.annotate({ description: 'CRM Analytics (Wave) logging.' }),
+  workflow: LogCategoryLevel.annotate({
+    description: 'Workflow rules, flows, and process builder actions.'
+  })
 });
 
 const DebugLevelItemArray = Schema.Array(DebugLevelItemStruct);
@@ -128,7 +128,7 @@ export const buildTraceFlagsSchemas = () => {
   const decodeTraceFlagsConfigFromJson = (
     json: string
   ): Schema.Schema.Type<typeof TraceFlagsConfigSchema> | undefined =>
-    Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(TraceFlagsConfigSchema))(json));
+    Option.getOrUndefined(Schema.decodeOption(Schema.fromJsonString(TraceFlagsConfigSchema))(json));
 
   return { TraceFlagsConfigSchema, encodeTraceFlagsConfigToJson, decodeTraceFlagsConfigFromJson };
 };

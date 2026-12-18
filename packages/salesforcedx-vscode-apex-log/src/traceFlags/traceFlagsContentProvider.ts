@@ -56,7 +56,7 @@ export const enrichTraceFlags = (
   traceFlags: readonly TraceFlagItem[],
   debugLevels: readonly DebugLevelItem[]
 ): { enriched: readonly TraceFlagItem[]; orphans: readonly TraceFlagItem[] } => {
-  const debugLevelMap = new Map(debugLevels.map(dl => [dl.id, dl.developerName]));
+  const debugLevelMap = new Map<string, string>(debugLevels.map(dl => [dl.id, dl.developerName]));
   const enriched = traceFlags.map(tf => ({
     ...tf,
     debugLevelName: tf.debugLevelName ?? (tf.debugLevelId ? debugLevelMap.get(tf.debugLevelId) : undefined)
