@@ -32,9 +32,9 @@ const coverageError = (cause: unknown): ApexReportError =>
     cause: causeMessage(cause)
   });
 
-export interface CoverageReportOptions extends CoverageReporterOptions {
+export type CoverageReportOptions = CoverageReporterOptions & {
   lineEnding?: ReportLineEnding;
-}
+};
 
 export const buildCoverageMap = Effect.fn('Apex.buildCoverageMap')(
   (
@@ -62,10 +62,11 @@ export const generateCoverageReports = Effect.fn('Apex.generateCoverageReports')
           const sourceByPath = new Map(Object.values(sources).map(source => [source.path, source.content]));
           const sourceFinder = (path: string): string => {
             const content = sourceByPath.get(path);
+            // eslint-disable-next-line functional/no-throw-statements -- Istanbul's synchronous sourceFinder signals missing sources by throwing.
             if (content === undefined) throw new Error(`Source content was not supplied for ${path}`);
             return content;
           };
-          const formats = options?.reportFormats || ['text-summary'];
+          const formats = options?.reportFormats ?? ['text-summary'];
           // Istanbul HTML annotation catches source lookup errors instead of failing the report.
           if (formats.some(format => format === 'html' || format === 'html-spa')) {
             coverageMap.files().forEach(sourceFinder);
@@ -73,12 +74,12 @@ export const generateCoverageReports = Effect.fn('Apex.generateCoverageReports')
           const context = istanbul.createContext({
             coverageMap,
             defaultSummarizer: 'nested',
-            watermarks: options?.watermark || DefaultWatermarks,
+            watermarks: options?.watermark ?? DefaultWatermarks,
             sourceFinder
           });
           formats.forEach(format => {
             istanbul
-              .createReport(format, options?.reportOptions?.[format] || DefaultReportOptions[format])
+              .createReport(format, options?.reportOptions?.[format] ?? DefaultReportOptions[format])
               .execute(context);
           });
         },

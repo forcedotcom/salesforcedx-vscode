@@ -27,7 +27,7 @@ import {
   type DecodedListLogsOptions,
   type EffectApexLogGetOptions,
   type ListLogsOptions,
-  type LogStreamEvent as LogStreamEventShape
+  type LogStreamEvent
 } from './schema/logs.js';
 import { ApexLogPageSchema, type ApexLogListItem, type ApexLogRecord } from './schema/wire/logs.js';
 
@@ -151,8 +151,6 @@ export const getLogs = Effect.fn('Apex.getLogs')(function* <E = never, R = never
   );
 });
 
-export type LogStreamEvent = LogStreamEventShape;
-
 export type StreamLogsOptions<R = never, ScheduleOutput = unknown> = {
   /** Receives the void poll result; the caller-defined schedule output is ignored. */
   readonly schedule: Schedule.Schedule<ScheduleOutput, void, never, R>;
@@ -171,7 +169,7 @@ const pollLogs = <R, ScheduleOutput>(
   connection: Connection,
   options: StreamLogsOptions<R, ScheduleOutput>,
   filters: ListLogsOptions
-): Stream.Stream<LogStreamEvent, never, R> => {
+) => {
   const orderedFilters = { ...filters, orderBy: filters.orderBy ?? 'ASC' };
   return Stream.unwrap(streamLogPages(connection, orderedFilters)).pipe(
     Stream.mapEffect(logs => (isUndefined(options.filterLogs) ? Effect.succeed(logs) : options.filterLogs(logs))),
@@ -192,10 +190,7 @@ const pollLogs = <R, ScheduleOutput>(
 };
 
 /** Polls immediately, then on schedule. Request failures are events so later polls and bodies still run. */
-export const streamLogs = <R, ScheduleOutput>(
-  connection: Connection,
-  options: StreamLogsOptions<R, ScheduleOutput>
-): Stream.Stream<LogStreamEvent, never, R> =>
+export const streamLogs = <R, ScheduleOutput>(connection: Connection, options: StreamLogsOptions<R, ScheduleOutput>) =>
   Stream.fromEffectSchedule(Effect.void, options.schedule).pipe(
     Stream.zipWithIndex,
     Stream.mapEffect(([, index]) => options.pollOptions?.(index) ?? Effect.succeed(Option.some({}))),

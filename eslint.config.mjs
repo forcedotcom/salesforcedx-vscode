@@ -33,6 +33,7 @@ const localProcessors = localRulesPlugin.processors;
 const localPlugin = { processors: localProcessors, rules: localRules };
 
 const currentYear = new Date().getFullYear();
+const apexNodeEffectFiles = 'packages/salesforcedx-apex/src/effect/**/*.ts';
 
 const noHrtime = {
   selector: "MemberExpression[object.name='process'][property.name='hrtime']",
@@ -618,6 +619,7 @@ export default [
     // effect/Predicate, so applying it there would point at an unimportable API.
     files: [
       'packages/effect-ext-utils/**/*.ts',
+      apexNodeEffectFiles,
       'packages/aura-typescript-plugin/**/*.{ts,mts}',
       'scripts/aura/*.{mts,ts}',
       'packages/salesforcedx-lightning-lsp-common/src/fileSystemErrorCode.ts',
@@ -772,9 +774,9 @@ export default [
   {
     // history-preserving import of forcedotcom/salesforcedx-apex: the upstream
     // published library predates the monorepo's stricter style rules. Single
-    // exemption block for the whole package src (test/** relaxed separately above).
-    // Surface shrinks as later refactors (methods->functions, Effect) land.
+    // exemption block for the imported code (test/** relaxed separately above).
     files: ['packages/salesforcedx-apex/**/*.{ts,mts}'],
+    ignores: [apexNodeEffectFiles],
     rules: {
       // apex-node does not depend on the services extension.
       'no-restricted-syntax': ['error', noHrtime],
@@ -806,10 +808,10 @@ export default [
     }
   },
   {
-    // New apex-node Effect code does not use TypeScript assertions.
-    files: ['packages/salesforcedx-apex/src/effect/**/*.ts'],
+    // Apex Node owns its queries and does not depend on the services extension.
+    files: [apexNodeEffectFiles],
     rules: {
-      '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }]
+      'local/no-jsforce-query': 'off'
     }
   },
   {
@@ -824,6 +826,7 @@ export default [
     // apex-testing is folded in here (8.13 / W-23354498): the same functional set now applies to its src,
     // and no-loop-statements (below) is enforced across the package.
     files: [
+      apexNodeEffectFiles,
       'packages/salesforcedx-vscode-services/**/*.{ts,mts}',
       'packages/salesforcedx-vscode-org-browser/**/*.ts',
       'packages/salesforcedx-vscode-metadata/**/*.ts',
@@ -948,9 +951,13 @@ export default [
     }
   },
   {
-    // Allow top-level src/index.ts files as barrel files (public API exports),
+    // Allow public package entry points as barrel files,
     // including export-* aggregation of a package's public surface.
-    files: ['packages/**/src/index.ts', 'packages/salesforcedx-vscode-services-types/v2/index.ts'],
+    files: [
+      'packages/**/src/index.ts',
+      'packages/salesforcedx-apex/src/effect/index.ts',
+      'packages/salesforcedx-vscode-services-types/v2/index.ts'
+    ],
     rules: {
       'barrel-files/avoid-barrel-files': 'off',
       'barrel-files/avoid-re-export-all': 'off'
@@ -1248,7 +1255,7 @@ export default [
     }
   },
   {
-    files: ['packages/salesforcedx-apex/src/effect/**/*.ts'],
+    files: [apexNodeEffectFiles],
     rules: {
       // The nested package.json selects ESM; dependencies belong to the owning Apex package.
       'import/no-extraneous-dependencies': [

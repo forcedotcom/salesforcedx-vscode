@@ -30,7 +30,7 @@ export const transformTestResult = (rawResult: TestResultRaw): TestResult => {
     summary: {
       ...rawResult.summary,
       testSetupTimeInMs: rawResult.summary.testSetupTimeInMs,
-      testTotalTimeInMs: (rawResult.summary.testSetupTimeInMs || 0) + rawResult.summary.testExecutionTimeInMs
+      testTotalTimeInMs: (rawResult.summary.testSetupTimeInMs ?? 0) + rawResult.summary.testExecutionTimeInMs
     },
     tests: regularTests.map(({ isTestSetup, ...test }) => test),
     setup: setupMethods.map(test => ({

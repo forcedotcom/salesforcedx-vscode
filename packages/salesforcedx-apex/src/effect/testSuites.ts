@@ -155,7 +155,7 @@ export const getApexClassIds = Effect.fn('Apex.getApexClassIds')(function* (
   return yield* Effect.forEach(
     testClasses,
     testClass => {
-      const { name, namespace } = Match.value(parseDottedName(testClass)).pipe(
+      const { name: className, namespace: namespacePrefix } = Match.value(parseDottedName(testClass)).pipe(
         Match.tagsExhaustive({
           UnqualifiedName: ({ name }) => ({ name, namespace: undefined }),
           QualifiedName: ({ namespace, name, suffix }) => ({
@@ -164,13 +164,13 @@ export const getApexClassIds = Effect.fn('Apex.getApexClassIds')(function* (
           })
         })
       );
-      const namespaceFilter = isNotUndefined(namespace)
-        ? `NamespacePrefix = '${quote(namespace)}'`
+      const namespaceFilter = isNotUndefined(namespacePrefix)
+        ? `NamespacePrefix = '${quote(namespacePrefix)}'`
         : "(NamespacePrefix = null OR NamespacePrefix = '')";
       return queryRecords({
         connection,
         operation: 'buildSuite',
-        soql: `SELECT Id FROM ApexClass WHERE Name = '${quote(name)}' AND ${namespaceFilter} LIMIT 1`,
+        soql: `SELECT Id FROM ApexClass WHERE Name = '${quote(className)}' AND ${namespaceFilter} LIMIT 1`,
         record: ApexClassIdQueryResponseSchema,
         tooling: true
       }).pipe(
