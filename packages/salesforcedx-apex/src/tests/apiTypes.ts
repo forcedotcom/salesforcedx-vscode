@@ -146,7 +146,7 @@ type SyncTestSuccess = {
   time: number;
 };
 
-export type SyncTestFailure = {
+type SyncTestFailure = {
   id: string;
   message?: string | null;
   methodName: string;
