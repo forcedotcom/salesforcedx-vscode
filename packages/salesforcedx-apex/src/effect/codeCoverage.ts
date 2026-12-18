@@ -11,9 +11,12 @@ import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
+import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as SchemaAST from 'effect/SchemaAST';
+import type * as SchemaIssue from 'effect/SchemaIssue';
 import * as Stream from 'effect/Stream';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
 import { type AggregateCodeCoverageResult, type PerClassCoverage } from './coverageSchemas.js';
@@ -33,6 +36,17 @@ const perClassQuery =
   'SELECT ApexTestClassId, ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, TestMethodName, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverage WHERE ApexTestClassId IN (%s)';
 const aggregateQuery =
   'SELECT ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverageAggregate';
+
+const hasCoverageLineCountTypeIssue = (issue: SchemaIssue.Issue): boolean =>
+  Match.value(issue).pipe(
+    Match.tag('InvalidType', ({ ast }) => SchemaAST.resolveIdentifier(ast) === 'CoverageLineCount'),
+    Match.tag('Pointer', ({ issue }) => hasCoverageLineCountTypeIssue(issue)),
+    Match.tag('Composite', ({ issues }) => issues.some(hasCoverageLineCountTypeIssue)),
+    Match.tag('Encoding', ({ issue }) => hasCoverageLineCountTypeIssue(issue)),
+    Match.tag('Filter', ({ issue }) => hasCoverageLineCountTypeIssue(issue)),
+    Match.tag('AnyOf', ({ issues }) => issues.some(hasCoverageLineCountTypeIssue)),
+    Match.orElse(() => false)
+  );
 
 const createQueries = <Id extends string>(query: string, ids: ReadonlySet<Id>): string[] =>
   Array.from(Iterable.chunksOf(ids, QUERY_RECORD_LIMIT), chunk =>
@@ -63,7 +77,9 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
           Effect.fail(
             new ApexResponseDecodeError({
               operation,
-              message: cause.message.includes('CoverageLineCount') ? coverageLineCountMessage : cause.message,
+              message: hasCoverageLineCountTypeIssue(cause.issue)
+                ? `${coverageLineCountMessage}\n${cause.message}`
+                : cause.message,
               cause: causeMessage(cause)
             })
           )
