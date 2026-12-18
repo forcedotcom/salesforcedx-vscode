@@ -576,6 +576,64 @@ apex-test-column-help {
   background: var(--vscode-panel-background);
 }
 
+.results-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0.5rem;
+  border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, transparent));
+}
+
+.results-tabs button {
+  padding: 0.35rem 0.6rem;
+  color: var(--vscode-descriptionForeground);
+  text-decoration: none;
+}
+
+.results-tabs button[aria-selected='true'] {
+  color: var(--vscode-foreground);
+  border-bottom: 1px solid var(--vscode-focusBorder);
+  font-weight: 600;
+}
+
+.components-table thead th:nth-child(1) {
+  width: 42%;
+}
+
+.components-table thead th:nth-child(2) {
+  width: 12%;
+}
+
+.components-table thead th:nth-child(3) {
+  width: 14%;
+}
+
+.components-table thead th:nth-child(4) {
+  width: 16%;
+}
+
+.components-table thead th:nth-child(5) {
+  width: 16%;
+}
+
+.component-tests-toggle {
+  white-space: nowrap;
+}
+
+.component-tests td {
+  padding: 0.2rem 0.5rem 0.5rem 1rem;
+  color: var(--vscode-descriptionForeground);
+}
+
+.component-tests li {
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.component-test-outcome[data-outcome='Fail'],
+.component-test-outcome[data-outcome='CompileFail'] {
+  color: var(--vscode-testing-iconFailed, var(--vscode-errorForeground));
+}
+
 #recent-runs {
   min-width: 0;
   flex: 1 1 15rem;

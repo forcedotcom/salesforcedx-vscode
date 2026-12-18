@@ -16,11 +16,119 @@ it('registers the coverage cells and threshold controls after tree shaking', asy
     bundle: true,
     write: false
   });
-  const dom = new JSDOM('', { runScripts: 'outside-only' });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
   try {
+    Object.assign(dom.window, { acquireVsCodeApi: () => ({ postMessage: vi.fn() }) });
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
     expect(dom.window.customElements.get('apex-test-coverage')).toBeDefined();
     expect(dom.window.customElements.get('apex-test-column-help')).toBeDefined();
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('shows component coverage with the tests that exercised each component', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    const { document } = dom.window;
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = document.createElement('apex-test-results');
+    document.body.append(panel);
+    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+    panel.showResults({
+      type: 'results',
+      renderId: 1,
+      runs: [{ key: 'latest' }],
+      rows: [],
+      hasComponents: true,
+      components: [
+        {
+          name: 'OrderService',
+          type: 'ApexClass',
+          percentage: 67,
+          lines: 42,
+          low: true,
+          action: 0,
+          tests: [{ name: 'OrderServiceTest.createsOrder', outcome: 'Pass' }]
+        },
+        {
+          name: 'InvoiceService',
+          type: 'ApexClass',
+          percentage: 30,
+          lines: 140,
+          low: true,
+          action: 1,
+          tests: [{ name: 'InvoiceServiceTest.createsInvoice', outcome: 'Fail' }]
+        }
+      ],
+      strings: {
+        coverage: 'Coverage',
+        tests: 'Tests',
+        components: 'Components',
+        filter: 'Filter tests',
+        filterComponents: 'Filter components',
+        failedOnly: 'Failed only',
+        belowThresholdOnly: 'Below threshold only',
+        empty: 'Run tests',
+        noMatches: 'No matching tests',
+        noMatchingComponents: 'No matching components',
+        type: 'Type',
+        apexClass: 'Class',
+        apexTrigger: 'Trigger',
+        uncoveredLines: 'Uncovered lines',
+        componentCoverageExplanation: 'Saved aggregate coverage',
+        lines: 'lines',
+        outcomes: { Pass: 'Passed' }
+      }
+    });
+    if ('updateComplete' in panel) await panel.updateComplete;
+    const componentsTab = Array.from(panel.querySelectorAll<HTMLButtonElement>('[role=tab]')).find(
+      button => button.textContent?.trim() === 'Components'
+    );
+    componentsTab?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelector('.components-table')?.textContent).toContain('OrderService');
+    Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle'))
+      .find(
+        button => button.textContent?.includes('1 Tests') && button.closest('tr')?.textContent?.includes('OrderService')
+      )
+      ?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelector('.component-tests')?.textContent).toContain('OrderServiceTest.createsOrder');
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('does not offer a Components tab when the selected result has no collected coverage', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = dom.window.document.createElement('apex-test-results');
+    dom.window.document.body.append(panel);
+    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+    panel.showResults({
+      type: 'results',
+      renderId: 1,
+      runs: [{ key: 'latest' }],
+      rows: [],
+      components: [],
+      strings: { coverage: 'Coverage', tests: 'Tests', components: 'Components' }
+    });
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelector('[role=tablist]')?.hasAttribute('hidden')).toBe(true);
   } finally {
     dom.window.close();
   }

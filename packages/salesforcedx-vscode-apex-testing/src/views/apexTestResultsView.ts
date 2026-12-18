@@ -18,6 +18,7 @@ import { type URI, Utils } from 'vscode-uri';
 import {
   APEX_TESTING_SECTION,
   APEX_TEST_RESULTS_VIEW_ID,
+  RETRIEVE_TEST_CODE_COVERAGE,
   TEST_COVERAGE_THRESHOLD_KEY,
   TEST_PERFORMANCE_THRESHOLD_KEY
 } from '../constants';
@@ -25,7 +26,13 @@ import { nls } from '../messages';
 import { getApexTestingRuntime } from '../services/extensionProvider';
 import { getTestThresholds, openTestReport } from '../utils/testReportGenerator';
 import { ApexTestExecutionService, type LiveApexTestRun } from './apexTestExecutionService';
-import { buildResultRows, coverageKey, pendingTestSource, type ResultSource } from './apexTestResultsModel';
+import {
+  buildComponentCoverageRows,
+  buildResultRows,
+  coverageKey,
+  pendingTestSource,
+  type ResultSource
+} from './apexTestResultsModel';
 import { openApexTestResultSource } from './apexTestResultSource';
 import { trackApexTestResultsVisibility } from './apexTestResultsVisibility';
 import {
@@ -36,6 +43,7 @@ import {
   testRunTimestamp
 } from './apexTestRunHistory';
 import {
+  type ComponentCoverageRow,
   type CoverageEntry,
   type CoverageGaps,
   type ResultsAction,
@@ -78,6 +86,11 @@ const webviewHtml = (webview: vscode.Webview, resources: URI, scripts: URI) => {
 const strings = (coverageThreshold: number, performanceThresholdMs: number) => ({
   empty: nls.localize('apex_test_results_empty'),
   test: nls.localize('apex_test_results_test'),
+  tests: nls.localize('apex_test_results_tests'),
+  components: nls.localize('apex_test_results_components_tab'),
+  apexClass: nls.localize('apex_test_results_apex_class'),
+  apexTrigger: nls.localize('apex_test_results_apex_trigger'),
+  type: nls.localize('apex_test_results_type'),
   outcome: nls.localize('apex_test_results_outcome'),
   coverage: nls.localize('apex_test_results_coverage'),
   runtime: nls.localize('apex_test_results_runtime'),
@@ -97,8 +110,11 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   filterHelp: nls.localize('apex_test_results_filter_help'),
   filterPlaceholder: nls.localize('apex_test_results_filter_placeholder'),
   filter: nls.localize('apex_test_results_filter'),
+  filterComponents: nls.localize('apex_test_results_filter_components'),
   failedOnly: nls.localize('apex_test_results_failed_only'),
+  belowThresholdOnly: nls.localize('apex_test_results_below_threshold_only'),
   noMatches: nls.localize('apex_test_results_no_matches'),
+  noMatchingComponents: nls.localize('apex_test_results_no_matching_components'),
   expandAll: nls.localize('apex_test_results_expand_all'),
   collapseAll: nls.localize('apex_test_results_collapse_all'),
   collapse: nls.localize('apex_test_results_collapse'),
@@ -109,6 +125,7 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   copyReport: nls.localize('apex_test_results_copy_report'),
   reportCopied: nls.localize('apex_test_results_report_copied'),
   reportCopyFailed: nls.localize('apex_test_results_report_copy_failed'),
+  componentCoverageExplanation: nls.localize('apex_test_results_component_coverage_explanation'),
   pending: nls.localize('apex_test_results_pending'),
   viewCurrentRun: nls.localize('apex_test_results_view_current_run'),
   outcomes: {
@@ -189,7 +206,8 @@ const buildTable = (
   run: ApexTestRun | undefined,
   live: LiveApexTestRun | undefined,
   coverageThreshold: number,
-  performanceThresholdMs: number
+  performanceThresholdMs: number,
+  includeComponents: boolean
 ) => {
   const sources: ResultSource[] = [];
   const copyText = new Map<number, string>();
@@ -261,7 +279,37 @@ const buildTable = (
         )
     );
   }
-  return { sources, copyText, coverageGaps, rows };
+  const components =
+    run && includeComponents
+      ? buildComponentCoverageRows(run.result, coverageThreshold).map(component => {
+          const key = coverageKey(component.source.id);
+          const entry = coverageEntries.get(key);
+          const action = entry?.action ?? addAction(component.source);
+          if (!entry && component.uncovered.count && component.percentage !== 100) {
+            const ranges = component.uncovered.ranges.map(({ start, end }) => ({
+              label: start === end ? String(start) : `${start}–${end}`,
+              action: addAction({ ...component.source, position: { line: start - 1, column: 0 } })
+            }));
+            coverageGaps[action] = {
+              count: component.uncovered.count,
+              label: nls.localize('apex_test_results_show_uncovered', component.uncovered.count, component.name),
+              ranges
+            };
+            copyText.set(action, `${component.name}: ${ranges.map(range => range.label).join(', ')}`);
+          }
+          return {
+            name: component.name,
+            type: component.type,
+            percentage: component.percentage,
+            lines: component.lines,
+            low: component.low,
+            action,
+            ...(coverageGaps[action] && { gapAction: action }),
+            tests: component.tests
+          };
+        })
+      : [];
+  return { sources, copyText, coverageGaps, rows, components };
 };
 
 const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
@@ -305,23 +353,30 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     key?: string;
     coverageThreshold?: number;
     performanceThresholdMs?: number;
+    componentsLoaded: boolean;
     sources: ResultSource[];
     copyText: ReadonlyMap<number, string>;
+    components: readonly ComponentCoverageRow[];
     opening: boolean;
     reportCopyId: number;
   } = {
     id: 0,
     sources: [],
     copyText: new Map(),
+    components: [],
+    componentsLoaded: false,
     opening: false,
     reportCopyId: 0
   };
   const post = (event: ResultsEvent) => Effect.tryPromise(() => webview.postMessage(event));
   const postResults = Effect.fn('ApexTestResults.render')(
-    function* (force: boolean) {
+    function* (force: boolean, requestComponents = false) {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
       const { orgId } = yield* api.v2.services.TargetOrgRef.use(SubscriptionRef.get);
       const { coverageThresholdPercent: coverageThreshold, performanceThresholdMs } = yield* getTestThresholds();
+      const coverageEnabled = yield* api.v2.services.SettingsService.use(settings =>
+        settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false)
+      );
       const activeOrgId = orgId?.slice(0, 15);
       const service = yield* ApexTestExecutionService;
       const { live: executions, published } = yield* SubscriptionRef.get(service.runState);
@@ -346,6 +401,9 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       const key = selected ?? latest;
       const shown = runs.find(run => (run.executionId ?? testRunKey(run)) === key);
       const shownLive = live.find(run => run.id === key);
+      const hasComponents = coverageEnabled && Boolean(shown?.result.codecoverage?.length);
+      const includeComponents =
+        hasComponents && (requestComponents ? true : display.componentsLoaded && display.run === shown);
       if (display.key !== key) clearFailure();
       const updateTable =
         force ||
@@ -354,7 +412,9 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         display.run?.result !== shown?.result ||
         display.coverageThreshold !== coverageThreshold ||
         display.performanceThresholdMs !== performanceThresholdMs;
-      const table = updateTable ? buildTable(shown, shownLive, coverageThreshold, performanceThresholdMs) : undefined;
+      const table = updateTable
+        ? buildTable(shown, shownLive, coverageThreshold, performanceThresholdMs, includeComponents)
+        : undefined;
       display.run = shown;
       if (table) {
         Object.assign(display, {
@@ -363,9 +423,11 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
           live: shownLive,
           key,
           coverageThreshold,
-          performanceThresholdMs,
-          sources: table.sources,
-          copyText: table.copyText
+           performanceThresholdMs,
+           sources: table.sources,
+           copyText: table.copyText,
+           components: table.components,
+           componentsLoaded: includeComponents
         });
       }
       yield* post({
@@ -374,6 +436,8 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         orgId: activeOrgId,
         rows: table?.rows,
         coverageGaps: table?.coverageGaps,
+        components: includeComponents ? table?.components : hasComponents ? undefined : [],
+        hasComponents,
         runs: [...options.filter(run => run.key === latest), ...options.filter(run => run.key !== latest)],
         selectedRun: selected === latest ? undefined : selected,
         activeRun: active && { key: active.id, label: liveStatus(active) },
@@ -532,6 +596,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
   const handleMessage = Match.type<ResultsAction>().pipe(
     Match.discriminatorsExhaustive('type')({
       ready: () => postResults(true),
+      requestComponents: () => postResults(false, true),
       selectRun: ({ orgId, runKey }) => selectRun(orgId, runKey),
       viewReport: ({ renderId }) => viewReport(renderId),
       copyReport: ({ renderId }) => copyReport(renderId),
@@ -555,7 +620,8 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         Stream.filter(
           event =>
             event.affectsConfiguration(`${APEX_TESTING_SECTION}.${TEST_COVERAGE_THRESHOLD_KEY}`) ||
-            event.affectsConfiguration(`${APEX_TESTING_SECTION}.${TEST_PERFORMANCE_THRESHOLD_KEY}`)
+            event.affectsConfiguration(`${APEX_TESTING_SECTION}.${TEST_PERFORMANCE_THRESHOLD_KEY}`) ||
+            event.affectsConfiguration(`${APEX_TESTING_SECTION}.${RETRIEVE_TEST_CODE_COVERAGE}`)
         ),
         Stream.as(postResults(false))
       );

@@ -7,7 +7,7 @@
 
 import { TestResultSchema } from '@salesforce/apex-node/effect';
 import * as Schema from 'effect/Schema';
-import { buildResultRows, pendingTestSource } from '../../../src/views/apexTestResultsModel';
+import { buildComponentCoverageRows, buildResultRows, pendingTestSource } from '../../../src/views/apexTestResultsModel';
 
 it.each([
   ['SmokeCheck.exercise', 'SmokeCheck'],
@@ -147,6 +147,31 @@ describe('Apex test results rows', () => {
     );
     expect(failure.coverage[0]).toMatchObject({ percentage: 99.99, uncovered: { count: 3 } });
     expect(failure.coverage[1]).toMatchObject({ percentage: 100, uncovered: { count: 0, ranges: [] } });
+  });
+
+  it('pivots the saved aggregate coverage snapshot into components with the tests that exercised each one', () => {
+    const [router, trigger] = buildComponentCoverageRows(result, 75);
+
+    expect(router).toMatchObject({
+      name: 'BrokerRouter',
+      type: 'ApexClass',
+      percentage: 85,
+      lines: 20,
+      low: false,
+      uncovered: { count: 3, ranges: [{ start: 9, end: 10 }, { start: 12, end: 12 }] },
+      source: { kind: 'coverage', type: 'ApexClass', id: `${routerId}AAA` },
+      tests: [{ name: 'demo.SmokeCheck.exercise', outcome: 'Fail' }]
+    });
+    expect(trigger).toMatchObject({
+      name: 'ListingTrigger',
+      type: 'ApexTrigger',
+      percentage: 0,
+      lines: 1,
+      low: true,
+      uncovered: { count: 1, ranges: [{ start: 5, end: 5 }] },
+      source: { kind: 'coverage', type: 'ApexTrigger', id: triggerId },
+      tests: [{ name: 'demo.SmokeCheck.exercise', outcome: 'Fail' }]
+    });
   });
 
   it('opens the test class separately from the top failure frame', () => {

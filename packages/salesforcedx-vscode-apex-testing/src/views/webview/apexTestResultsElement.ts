@@ -6,6 +6,7 @@
  */
 
 import type {
+  ComponentCoverageRow,
   CoverageMode,
   ResultSort,
   CoverageGaps,
@@ -17,6 +18,7 @@ import type {
 } from './resultsTypes.js';
 import { html, LitElement, nothing, type PropertyValues } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
+import { componentsTable, type ComponentSort } from './componentsTable.js';
 import { recentRuns } from './recentRuns.js';
 import { compactRunThreshold, visibleRows } from './resultsDisplay.js';
 import { resultsTable } from './resultsTable.js';
@@ -31,6 +33,7 @@ export type ResultsViewState = {
 };
 
 const defaultSort: ResultSort = { column: 'outcome', ascending: true };
+const defaultComponentSort: ComponentSort = { column: 'coverage', ascending: true };
 const displayedRunKey = (snapshot?: ResultsSnapshot) => snapshot?.selectedRun ?? snapshot?.runs[0]?.key;
 
 @customElement('apex-test-results')
@@ -66,9 +69,25 @@ export class ApexTestResultsElement extends LitElement {
   @state()
   private accessor modes: Readonly<Record<string, CoverageMode>> = {};
 
+  @state()
+  private accessor tab: 'tests' | 'components' = 'tests';
+
+  @state()
+  private accessor componentFilterText = '';
+
+  @state()
+  private accessor belowThresholdOnly = false;
+
+  @state()
+  private accessor componentSort = defaultComponentSort;
+
+  @state()
+  private accessor expandedComponents = new Set<number>();
+
   private copyFeedbackTimer?: number;
   private rows: readonly ResultRow[] = [];
   private gaps: Readonly<Record<number, CoverageGaps>> = {};
+  private components: readonly ComponentCoverageRow[] | undefined;
 
   public showResults(snapshot: ResultsSnapshot): void {
     if (snapshot.renderId !== this.snapshot?.renderId) {
@@ -83,10 +102,17 @@ export class ApexTestResultsElement extends LitElement {
       this.failedOnly = matching?.failedOnly ?? false;
       this.sort = matching?.sort ?? defaultSort;
       this.modes = matching?.modes ?? {};
+      this.componentFilterText = '';
+      this.belowThresholdOnly = false;
+      this.componentSort = defaultComponentSort;
+      this.expandedComponents = new Set();
+      this.components = undefined;
       if (matching) this.restoredState = undefined;
     }
     this.rows = snapshot.rows ?? this.rows;
     this.gaps = snapshot.coverageGaps ?? this.gaps;
+    if (snapshot.components !== undefined) this.components = snapshot.components;
+    if (!snapshot.hasComponents && this.components?.length === 0 && this.tab === 'components') this.tab = 'tests';
     this.snapshot = snapshot;
     this.opening = snapshot.opening;
     this.selecting = false;
@@ -138,10 +164,42 @@ export class ApexTestResultsElement extends LitElement {
     this.sort = { column, ascending: this.sort.column === column ? !this.sort.ascending : column !== 'coverage' };
   };
 
+  private readonly sortComponentsBy = (column: ComponentSort['column']): void => {
+    this.componentSort = {
+      column,
+      ascending: this.componentSort.column !== column || !this.componentSort.ascending
+    };
+  };
+
+  private readonly toggleComponent = (action: number): void => {
+    const expanded = new Set(this.expandedComponents);
+    if (expanded.has(action)) expanded.delete(action);
+    else expanded.add(action);
+    this.expandedComponents = expanded;
+  };
+
   protected override render() {
     if (!this.snapshot) return nothing;
     const { runs, selectedRun, hasReport, strings, activeRun, live } = this.snapshot;
+    const components = this.components ?? [];
+    const hasComponents = this.snapshot.hasComponents ?? components.length > 0;
     const rows = visibleRows(this.rows, this.filterText, this.failedOnly, this.sort);
+    const componentQuery = this.componentFilterText.trim().toLocaleLowerCase();
+    const componentRows = components
+      .filter(
+        row =>
+          (!this.belowThresholdOnly || row.low) &&
+          (!componentQuery || row.name.toLocaleLowerCase().includes(componentQuery))
+      )
+      .toSorted((left, right) => {
+        const direction = this.componentSort.ascending ? 1 : -1;
+        if (this.componentSort.column === 'name') return left.name.localeCompare(right.name) * direction;
+        if (this.componentSort.column === 'coverage') return (left.percentage - right.percentage) * direction;
+        const uncovered =
+          (left.gapAction === undefined ? 0 : (this.gaps[left.gapAction]?.count ?? 0)) -
+          (right.gapAction === undefined ? 0 : (this.gaps[right.gapAction]?.count ?? 0));
+        return uncovered * direction;
+      });
     const covered = rows.filter(row => row.coverage.length);
     const allExpanded = covered.every(row => this.mode(row) === 'expanded');
     const toggleAll = () => {
@@ -178,17 +236,23 @@ export class ApexTestResultsElement extends LitElement {
             >
           </span>
         </div>
-        <div class="result-filters" ?hidden=${this.rows.length === 0}>
-          <span role="status" ?hidden=${!this.failedOnly && !this.filterText.trim()}
-            >${rows.length} / ${this.rows.length}</span
+        <div class="result-filters" ?hidden=${this.tab === 'tests' ? this.rows.length === 0 : components.length === 0}>
+          <span
+            role="status"
+            ?hidden=${this.tab === 'tests'
+              ? !this.failedOnly && !this.filterText.trim()
+              : !this.belowThresholdOnly && !componentQuery}
+            >${this.tab === 'tests' ? `${rows.length} / ${this.rows.length}` : `${componentRows.length} / ${components.length}`}</span
           >
           <input
             type="search"
-            placeholder=${strings.filterPlaceholder}
-            aria-label=${strings.filter}
-            .value=${this.filterText}
+            placeholder=${this.tab === 'tests' ? strings.filterPlaceholder : strings.filterComponents}
+            aria-label=${this.tab === 'tests' ? strings.filter : strings.filterComponents}
+            .value=${this.tab === 'tests' ? this.filterText : this.componentFilterText}
             @input=${(event: Event) => {
-              if (event.target instanceof HTMLInputElement) this.filterText = event.target.value;
+              if (!(event.target instanceof HTMLInputElement)) return;
+              if (this.tab === 'tests') this.filterText = event.target.value;
+              else this.componentFilterText = event.target.value;
             }}
           />
           <apex-test-column-help
@@ -199,11 +263,12 @@ export class ApexTestResultsElement extends LitElement {
           <label
             ><input
               type="checkbox"
-              .checked=${this.failedOnly}
+              .checked=${this.tab === 'tests' ? this.failedOnly : this.belowThresholdOnly}
               @change=${() => {
-                this.failedOnly = !this.failedOnly;
+                if (this.tab === 'tests') this.failedOnly = !this.failedOnly;
+                else this.belowThresholdOnly = !this.belowThresholdOnly;
               }}
-            />${strings.failedOnly}</label
+            />${this.tab === 'tests' ? strings.failedOnly : strings.belowThresholdOnly}</label
           >
         </div>
       </div>
@@ -236,26 +301,50 @@ export class ApexTestResultsElement extends LitElement {
             ${strings.viewCurrentRun} · ${activeRun.label}
           </button>`
         : nothing}
+      <div
+        class="results-tabs"
+        role="tablist"
+        aria-label=${strings.coverage}
+        ?hidden=${runs.length === 0 || !hasComponents}
+      >
+        <button type="button" role="tab" aria-selected=${this.tab === 'tests'} @click=${() => (this.tab = 'tests')}>
+          ${strings.tests}
+        </button>
+        <button type="button" role="tab" aria-selected=${this.tab === 'components'} @click=${this.showComponents}>
+          ${strings.components}
+        </button>
+      </div>
       <main @click=${this.onTableAction}>
-        ${rows.length === 0 && this.rows.length > 0
-          ? html`<p>${strings.noMatches}</p>`
-          : live && this.rows.length === 0
+        ${this.tab === 'tests'
+          ? rows.length === 0 && this.rows.length > 0
+            ? html`<p>${strings.noMatches}</p>`
+            : live && this.rows.length === 0
+              ? nothing
+              : resultsTable(
+                  rows,
+                  this.gaps,
+                  strings,
+                  {
+                    sort: this.sort,
+                    sortBy: this.sortBy,
+                    mode: this.mode,
+                    toggle: this.toggle,
+                    toggleAll,
+                    allExpanded,
+                    hasCoverage: covered.length > 0
+                  },
+                  this.openThresholdSetting
+                )
+          : this.components === undefined
             ? nothing
-            : resultsTable(
-                rows,
-                this.gaps,
-                strings,
-                {
-                  sort: this.sort,
-                  sortBy: this.sortBy,
-                  mode: this.mode,
-                  toggle: this.toggle,
-                  toggleAll,
-                  allExpanded,
-                  hasCoverage: covered.length > 0
-                },
-                this.openThresholdSetting
-              )}
+            : componentRows.length === 0
+              ? html`<p>${components.length === 0 ? strings.empty : strings.noMatchingComponents}</p>`
+              : componentsTable(componentRows, this.gaps, strings, {
+                  sort: this.componentSort,
+                  sortBy: this.sortComponentsBy,
+                  expanded: this.expandedComponents,
+                  toggle: this.toggleComponent
+                })}
       </main>
       <p id="status" role="status">${this.opening ? strings.opening : nothing}</p>
     `;
@@ -266,6 +355,11 @@ export class ApexTestResultsElement extends LitElement {
     this.clearCopyFeedback();
     this.selecting = true;
     this.send?.({ type: 'selectRun', orgId: this.snapshot.orgId, runKey });
+  };
+
+  private readonly showComponents = (): void => {
+    this.tab = 'components';
+    if (this.components === undefined) this.send?.({ type: 'requestComponents' });
   };
 
   private readonly viewReport = (): void => {
