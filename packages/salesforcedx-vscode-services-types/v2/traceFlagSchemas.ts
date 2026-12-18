@@ -117,7 +117,8 @@ export const CreateDebugLevelStruct = ToolingDebugLevelStruct.mapFields(recordFi
 export type CreateDebugLevelPayload = typeof CreateDebugLevelStruct.Type;
 const fields = ToolingDebugLevelStruct.fields;
 export const DebugLevelItemSchema = Schema.Struct({
-  id: fields.Id,
+  // Presentation item: plain string ID like TraceFlagItemStruct; wire schemas above carry the brand.
+  id: Schema.String,
   developerName: fields.DeveloperName,
   masterLabel: fields.MasterLabel,
   language: fields.Language,

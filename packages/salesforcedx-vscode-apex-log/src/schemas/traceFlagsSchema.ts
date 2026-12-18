@@ -6,7 +6,6 @@
  */
 
 import { DebugLevel, DebugLevelLanguage, LogCategoryLevel } from '@salesforce/effect-schemas/api/toolingRest';
-import { DebugLevelId } from '@salesforce/effect-schemas/ids';
 import { TraceFlagItemStruct } from '@salesforce/vscode-services/v2';
 import * as Option from 'effect/Option';
 import * as Rec from 'effect/Record';
@@ -16,7 +15,7 @@ const debugLevelFields = DebugLevel.fields;
 
 /** Shape for DebugLevel items in the JSON file (camelCase, all fields). https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_debuglevel.htm */
 const DebugLevelItemStruct = Schema.Struct({
-  id: DebugLevelId.annotate({ description: 'Salesforce record ID of the DebugLevel.' }),
+  id: Schema.String.annotate({ description: 'Salesforce record ID of the DebugLevel.' }),
   developerName: debugLevelFields.DeveloperName.annotate({ description: 'Unique API name for this debug level.' }),
   masterLabel: debugLevelFields.MasterLabel.annotate({ description: 'User-facing label for this debug level.' }),
   language: Schema.NullOr(DebugLevelLanguage).annotate({ description: 'Language of the MasterLabel.' }),
@@ -129,7 +128,7 @@ export const buildTraceFlagsSchemas = () => {
   const decodeTraceFlagsConfigFromJson = (
     json: string
   ): Schema.Schema.Type<typeof TraceFlagsConfigSchema> | undefined =>
-    Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(TraceFlagsConfigSchema))(json));
+    Option.getOrUndefined(Schema.decodeOption(Schema.fromJsonString(TraceFlagsConfigSchema))(json));
 
   return { TraceFlagsConfigSchema, encodeTraceFlagsConfigToJson, decodeTraceFlagsConfigFromJson };
 };
