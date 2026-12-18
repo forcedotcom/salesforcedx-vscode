@@ -149,7 +149,7 @@ vi.mock('../../../src/services/extensionProvider', async () => {
         EffectLib.succeed({
           stream: Stream.fromEffect(
             EffectLib.tryPromise(() => mockTestServiceMethods.runTestAsynchronous(payload, coverage))
-          ).pipe(Stream.map(snapshot => ({ _tag: 'Result', snapshot })))
+          ).pipe(Stream.map(snapshot => ({ _tag: 'Result', result: { status: 'Completed' }, snapshot })))
         }),
       formatHumanReport: () => EffectLib.succeed('Formatted test report'),
       readTestResult: (uri: URI) =>
@@ -319,10 +319,12 @@ import * as Schema from 'effect/Schema';
 import { ApexTestTreeService } from '../../../src/views/apexTestTreeService';
 import { ApexTestController, getTestController } from '../../../src/views/testController';
 
-class MockFailure extends Schema.TaggedError<MockFailure>()('MockFailure', { message: Schema.String }) {}
+class MockFailure extends Schema.TaggedError<MockFailure, { readonly brand: unique symbol }>()('MockFailure', {
+  message: Schema.String
+}) {}
 
 const makeTestResult = (tests: TestResult['tests'] = []): TestResult =>
-  Schema.decodeUnknownSync(TestResultSchema)({
+  Schema.decodeSync(TestResultSchema)({
     tests,
     summary: {
       failRate: '0%',

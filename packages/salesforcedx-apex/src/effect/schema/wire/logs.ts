@@ -5,7 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ApexLogId, UserId } from '@salesforce/effect-schemas/ids';
+import { ApexLog } from '@salesforce/effect-schemas/api/toolingRest';
+import { UserId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import { QueryPageSchema } from '../queryPage.js';
 import { optionalToolingField } from '../toolingFields.js';
@@ -17,21 +18,21 @@ const LogUserSchema = Schema.Struct({
   attributes: ToolingAttributes
 });
 
-/** ApexLog record from Tooling API query (Id, LogLength, StartTime, Status required per API reference). */
-export const ApexLogRecordSchema = Schema.Struct({
-  Id: ApexLogId,
+/** Apex Node's query projection preserves open metadata, finite lengths/durations, and branded User IDs. */
+export const ApexLogRecordSchema = ApexLog.mapFields(fields => ({
+  Id: Schema.required(fields.Id),
   attributes: ToolingAttributes,
-  Application: optionalToolingField(Schema.String),
+  Application: fields.Application.pipe(Schema.required, optionalToolingField),
   DurationMilliseconds: optionalToolingField(Schema.Finite),
   Location: optionalToolingField(Schema.String),
   LogLength: Schema.Finite,
   LogUserId: optionalToolingField(UserId),
   LogUser: optionalToolingField(LogUserSchema),
-  Operation: optionalToolingField(Schema.String),
-  Request: optionalToolingField(Schema.String),
-  StartTime: Schema.String,
-  Status: Schema.String
-}).annotate({ identifier: 'ApexLogRecord' });
+  Operation: fields.Operation.pipe(Schema.required, optionalToolingField),
+  Request: fields.Request.pipe(Schema.required, optionalToolingField),
+  StartTime: Schema.required(fields.StartTime),
+  Status: Schema.required(fields.Status)
+})).annotate({ identifier: 'ApexLogRecord' });
 export type ApexLogRecord = typeof ApexLogRecordSchema.Type;
 
 export const ApexLogListItem = ApexLogRecordSchema.annotate({ identifier: 'ApexLogListItem' });

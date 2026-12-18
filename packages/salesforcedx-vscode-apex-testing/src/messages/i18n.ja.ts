@@ -8,6 +8,22 @@
 import type { MessageKey } from './i18n';
 
 export const messages: Partial<Record<MessageKey, string>> = {
+  apex_test_results_submitting: 'テストを送信中…',
+  apex_test_results_queued: '実行待ち',
+  apex_test_results_preparing: 'テストを準備中…',
+  apex_test_results_pending: '結果待ち',
+  apex_test_results_canceling: 'テスト実行をキャンセル中…',
+  apex_test_results_running: 'テストを実行中…',
+  apex_test_results_preparing_report: 'テストレポートを準備中…',
+  apex_test_results_canceled: 'テスト実行はキャンセルされました',
+  apex_test_results_submission_error: 'テスト実行を開始できませんでした',
+  apex_test_error_already_enqueued:
+    '選択したテストの一部がすでに Salesforce のキューに入っています。実行が完了してから再試行してください。',
+  apex_test_results_run_error: 'テスト実行の結果を取得できませんでした',
+  apex_test_results_view_current_run: '現在のテスト実行を表示',
+  apex_test_results_all_org: '組織内の全テスト',
+  apex_test_results_methods_complete: '%s メソッドが完了 (全 %s メソッド)',
+  apex_test_results_classes_complete: '%s クラスが完了 (全 %s クラス)',
   apex_test_results_empty: 'Apex テストを実行すると、結果がここに表示されます。',
   apex_test_results_test: 'テスト',
   apex_test_results_outcome: '結果',
