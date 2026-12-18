@@ -4,16 +4,23 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import {
+  DebugLevel,
+  LogCategoryLevel as ToolingCategoryLevel,
+  TraceFlagLogType as ToolingTraceFlagLogType
+} from '@salesforce/effect-schemas/api/toolingRest';
 import * as DateTime from 'effect/DateTime';
 import * as Option from 'effect/Option';
+import * as Record from 'effect/Record';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 import * as Struct from 'effect/Struct';
 import { optionalToolingField } from './toolingFields.js';
 
-/** TraceFlag.LogType values from the Tooling API. */
-export const TraceFlagLogType = Schema.Literals(['USER_DEBUG', 'DEVELOPER_LOG', 'CLASS_TRACING']);
+/** TraceFlag.LogType values supported by the V2 API. */
+export const TraceFlagLogType = ToolingTraceFlagLogType.pick(['USER_DEBUG', 'DEVELOPER_LOG', 'CLASS_TRACING']);
 export type TraceFlagLogType = typeof TraceFlagLogType.Type;
+
 export const ToolingTraceFlagRecordSchema = Schema.Struct({
   Id: Schema.String,
   LogType: TraceFlagLogType,
@@ -62,7 +69,17 @@ export const TraceFlagItemSchema = ToolingTraceFlagRecordSchema.pipe(
   })
 );
 export type TraceFlagItem = typeof TraceFlagItemSchema.Type;
-const LogCategoryLevel = Schema.Literals(['NONE', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'FINE', 'FINER', 'FINEST']);
+// Keep V2's existing category level type and literal order.
+const LogCategoryLevel = ToolingCategoryLevel.pick([
+  'NONE',
+  'ERROR',
+  'WARN',
+  'INFO',
+  'DEBUG',
+  'FINE',
+  'FINER',
+  'FINEST'
+]);
 /** Null or missing Tooling categories default to NONE, without coercing other values. */
 const ToolingLogCategoryLevel = optionalToolingField(LogCategoryLevel).pipe(
   Schema.decodeTo(LogCategoryLevel, {
@@ -70,22 +87,26 @@ const ToolingLogCategoryLevel = optionalToolingField(LogCategoryLevel).pipe(
     encode: SchemaGetter.transform(value => value)
   })
 );
-export const ToolingDebugLevelStruct = Schema.Struct({
+export const ToolingDebugLevelStruct = DebugLevel.mapFields(recordFields => ({
   Id: Schema.String,
-  DeveloperName: Schema.String,
-  MasterLabel: Schema.String,
+  ...Struct.pick(recordFields, ['DeveloperName', 'MasterLabel']),
   Language: Schema.NullOr(Schema.String),
-  ApexCode: ToolingLogCategoryLevel,
-  ApexProfiling: ToolingLogCategoryLevel,
-  Callout: ToolingLogCategoryLevel,
-  Database: ToolingLogCategoryLevel,
-  Nba: ToolingLogCategoryLevel,
-  System: ToolingLogCategoryLevel,
-  Validation: ToolingLogCategoryLevel,
-  Visualforce: ToolingLogCategoryLevel,
-  Wave: ToolingLogCategoryLevel,
-  Workflow: ToolingLogCategoryLevel
-});
+  ...Record.map(
+    Struct.pick(recordFields, [
+      'ApexCode',
+      'ApexProfiling',
+      'Callout',
+      'Database',
+      'Nba',
+      'System',
+      'Validation',
+      'Visualforce',
+      'Wave',
+      'Workflow'
+    ]),
+    () => ToolingLogCategoryLevel
+  )
+}));
 export const CreateDebugLevelStruct = ToolingDebugLevelStruct.mapFields(recordFields => ({
   ...Struct.omit(recordFields, ['Id', 'Language']),
   DataAccess: Schema.optional(LogCategoryLevel)

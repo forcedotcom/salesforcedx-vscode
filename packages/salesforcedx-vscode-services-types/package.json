@@ -143,6 +143,7 @@
     "@opentelemetry/sdk-metrics": "3.1.2",
     "@opentelemetry/sdk-trace": "3.1.2",
     "@salesforce/core": "^9.6.0",
+    "@salesforce/effect-schemas": "^0.4.0",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
     "@salesforce/source-tracking": "^8.1.16",
     "@salesforce/templates": "^67.0.0",

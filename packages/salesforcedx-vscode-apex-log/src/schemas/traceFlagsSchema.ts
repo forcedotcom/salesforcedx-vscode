@@ -5,32 +5,19 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { DebugLevel, LogCategoryLevel } from '@salesforce/effect-schemas/api/toolingRest';
 import { TraceFlagItemStruct } from '@salesforce/vscode-services/v2';
 import * as Option from 'effect/Option';
 import * as Rec from 'effect/Record';
 import * as Schema from 'effect/Schema';
 
-/** Apex debug level verbosity */
-const DebugLevelSchema = Schema.Literals([
-  'NONE',
-  'INTERNAL',
-  'FINEST',
-  'FINER',
-  'FINE',
-  'DEBUG',
-  'INFO',
-  'WARN',
-  'ERROR'
-]);
-
-/** Log category verbosity — NONE through FINEST (cumulative). */
-const LogCategoryLevel = Schema.Literals(['NONE', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'FINE', 'FINER', 'FINEST']);
+const debugLevelFields = DebugLevel.fields;
 
 /** Shape for DebugLevel items in the JSON file (camelCase, all fields). https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_debuglevel.htm */
 const DebugLevelItemStruct = Schema.Struct({
   id: Schema.String.pipe(Schema.annotate({ description: 'Salesforce record ID of the DebugLevel.' })),
-  developerName: Schema.String.pipe(Schema.annotate({ description: 'Unique API name for this debug level.' })),
-  masterLabel: Schema.String.pipe(Schema.annotate({ description: 'User-facing label for this debug level.' })),
+  developerName: debugLevelFields.DeveloperName.annotate({ description: 'Unique API name for this debug level.' }),
+  masterLabel: debugLevelFields.MasterLabel.annotate({ description: 'User-facing label for this debug level.' }),
   language: Schema.NullOr(Schema.String).pipe(Schema.annotate({ description: 'Language of the MasterLabel.' })),
   apexCode: LogCategoryLevel.pipe(
     Schema.annotate({ description: 'Apex code execution: DML, SOQL/SOSL, triggers, and test methods.' })
@@ -93,7 +80,7 @@ export const buildTraceFlagsSchemas = () => {
 
   /** Schema for trace flags virtual doc - used for decode/encode and JSON Schema generation. traceFlags grouped by logType, active only. defaultDurationMinutes now in workspace config. */
   const TraceFlagsConfigSchema = Schema.Struct({
-    defaultDebugLevels: Schema.optional(Schema.Record(Schema.String, DebugLevelSchema)),
+    defaultDebugLevels: Schema.optional(Schema.Record(Schema.String, LogCategoryLevel)),
     traceFlags: Schema.optional(TraceFlagsByLogTypeSchema),
     debugLevels: Schema.optional(
       DebugLevelItemArray.pipe(Schema.annotate({ description: 'All DebugLevel records from the org.' }))

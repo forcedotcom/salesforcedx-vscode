@@ -5,16 +5,22 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import {
+  DebugLevel,
+  DebugLevel$63_68,
+  TraceFlagLogType as ToolingTraceFlagLogType
+} from '@salesforce/effect-schemas/api/toolingRest';
 import { DebugLevelId, SalesforceId, TraceFlagId } from '@salesforce/effect-schemas/ids';
 import * as Option from 'effect/Option';
+import * as Record from 'effect/Record';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
 import * as Struct from 'effect/Struct';
 import { LogCategoryLevelSchema as LogCategoryLevel } from '../logging.js';
 import { optionalToolingField } from '../toolingFields.js';
 
-/** TraceFlag.LogType values — https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_traceflag.htm */
-export const TraceFlagLogType = Schema.Literals(['USER_DEBUG', 'DEVELOPER_LOG', 'CLASS_TRACING']);
+/** TraceFlag.LogType values supported by the public Apex API. */
+export const TraceFlagLogType = ToolingTraceFlagLogType.pick(['USER_DEBUG', 'DEVELOPER_LOG', 'CLASS_TRACING']);
 export type TraceFlagLogType = typeof TraceFlagLogType.Type;
 
 /** Tooling API fields only; hosts own entity-name resolution and active-state presentation. */
@@ -43,60 +49,51 @@ const ToolingLogCategoryLevel = optionalToolingField(LogCategoryLevel).pipe(
   })
 );
 
+const debugLevelFields = DebugLevel.fields;
+const logCategoryDescriptions = {
+  ApexCode: 'Apex code execution: DML, SOQL/SOSL, triggers, and test methods.',
+  ApexProfiling: 'Cumulative profiling info: namespace limits, emails sent.',
+  Callout: 'Request-response XML from external web service and API calls.',
+  Database: 'DML statements and inline SOQL/SOSL queries.',
+  Nba: 'Einstein Next Best Action strategy execution.',
+  System: 'System method calls such as System.debug().',
+  Validation: 'Validation rule names and evaluation results.',
+  Visualforce: 'Visualforce events, view state serialization/deserialization.',
+  Wave: 'CRM Analytics (Wave) logging.',
+  Workflow: 'Workflow rules, flows, and process builder actions.'
+};
+const debugLevelCategories = Struct.keys(logCategoryDescriptions);
+
 /** Tooling API DebugLevel record — https://developer.salesforce.com/docs/atlas.en-us.api_tooling.meta/api_tooling/tooling_api_objects_debuglevel.htm */
 export const DebugLevelRecordSchema = Schema.Struct({
   Id: DebugLevelId.annotate({ description: 'Salesforce record ID of the DebugLevel.' }),
-  DeveloperName: Schema.String.annotate({ description: 'Unique API name for this debug level.' }),
-  MasterLabel: Schema.String.annotate({ description: 'User-facing label for this debug level.' }),
+  DeveloperName: debugLevelFields.DeveloperName.annotate({ description: 'Unique API name for this debug level.' }),
+  MasterLabel: debugLevelFields.MasterLabel.annotate({ description: 'User-facing label for this debug level.' }),
   Language: Schema.NullOr(Schema.String).annotate({ description: 'Language of the MasterLabel.' }),
-  ApexCode: ToolingLogCategoryLevel.annotate({
-    description: 'Apex code execution: DML, SOQL/SOSL, triggers, and test methods.'
-  }),
-  ApexProfiling: ToolingLogCategoryLevel.annotate({
-    description: 'Cumulative profiling info: namespace limits, emails sent.'
-  }),
-  Callout: ToolingLogCategoryLevel.annotate({
-    description: 'Request-response XML from external web service and API calls.'
-  }),
-  Database: ToolingLogCategoryLevel.annotate({ description: 'DML statements and inline SOQL/SOSL queries.' }),
-  Nba: ToolingLogCategoryLevel.annotate({ description: 'Einstein Next Best Action strategy execution.' }),
-  System: ToolingLogCategoryLevel.annotate({ description: 'System method calls such as System.debug().' }),
-  Validation: ToolingLogCategoryLevel.annotate({ description: 'Validation rule names and evaluation results.' }),
-  Visualforce: ToolingLogCategoryLevel.annotate({
-    description: 'Visualforce events, view state serialization/deserialization.'
-  }),
-  Wave: ToolingLogCategoryLevel.annotate({ description: 'CRM Analytics (Wave) logging.' }),
-  Workflow: ToolingLogCategoryLevel.annotate({
-    description: 'Workflow rules, flows, and process builder actions.'
-  })
+  ...Record.map(Struct.pick(debugLevelFields, debugLevelCategories), (_, category) =>
+    ToolingLogCategoryLevel.annotate({ description: logCategoryDescriptions[category] })
+  )
 }).annotate({ identifier: 'DebugLevelRecord' });
 export type DebugLevelRecord = typeof DebugLevelRecordSchema.Type;
 
+const OptionalLogCategoryLevel = Schema.optional(LogCategoryLevel);
+
 /** Writes leave unspecified categories unchanged or at their server defaults. */
-const DebugLevelCategoriesSchema = Schema.Struct({
-  ApexCode: Schema.optional(LogCategoryLevel),
-  ApexProfiling: Schema.optional(LogCategoryLevel),
-  Callout: Schema.optional(LogCategoryLevel),
-  Database: Schema.optional(LogCategoryLevel),
-  Nba: Schema.optional(LogCategoryLevel),
-  System: Schema.optional(LogCategoryLevel),
-  Validation: Schema.optional(LogCategoryLevel),
-  Visualforce: Schema.optional(LogCategoryLevel),
-  Wave: Schema.optional(LogCategoryLevel),
-  Workflow: Schema.optional(LogCategoryLevel)
-});
+const debugLevelWriteCategories = Record.map(
+  Struct.pick(DebugLevel$63_68.fields, [...debugLevelCategories, 'DataAccess']),
+  () => OptionalLogCategoryLevel
+);
 
 export const CreateDebugLevelSchema = Schema.Struct({
-  ...DebugLevelCategoriesSchema.fields,
-  DataAccess: Schema.optional(LogCategoryLevel),
-  DeveloperName: Schema.String,
-  MasterLabel: Schema.String
+  ...debugLevelWriteCategories,
+  DeveloperName: debugLevelFields.DeveloperName,
+  MasterLabel: debugLevelFields.MasterLabel
 }).annotate({ identifier: 'CreateDebugLevel' });
 export type CreateDebugLevel = typeof CreateDebugLevelSchema.Type;
 
 export const UpdateDebugLevelSchema = Schema.Struct({
-  ...DebugLevelCategoriesSchema.fields,
-  DeveloperName: Schema.optional(Schema.String),
-  MasterLabel: Schema.optional(Schema.String)
+  ...Struct.omit(debugLevelWriteCategories, ['DataAccess']),
+  DeveloperName: Schema.optional(debugLevelFields.DeveloperName),
+  MasterLabel: Schema.optional(debugLevelFields.MasterLabel)
 }).annotate({ identifier: 'UpdateDebugLevel' });
 export type UpdateDebugLevel = typeof UpdateDebugLevelSchema.Type;
