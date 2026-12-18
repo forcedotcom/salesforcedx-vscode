@@ -36,6 +36,26 @@ import { trackApexTestResultsVisibility } from '../../../src/views/apexTestResul
 
 describe('Live Apex test runs', () => {
   it.each([
+    ['pkg.MyTests', 'pkg'],
+    ['pkg.MyTests', undefined],
+    ['MyTests', 'pkg']
+  ])('tracks %s methods with namespace %s exactly once', async (className, namespace) => {
+    await runEff(
+      Effect.gen(function* () {
+        const service = yield* ApexTestExecutionService;
+        const live = yield* service.startLiveRun(
+          {
+            testLevel: 'RunSpecifiedTests',
+            tests: [{ className, namespace, testMethods: ['first', 'second'] }]
+          },
+          []
+        );
+        expect(live.methods).toEqual(['pkg.MyTests.first', 'pkg.MyTests.second']);
+      }).pipe(Effect.scoped)
+    );
+  });
+
+  it.each([
     ['default', 'openOnTestStart', 0, true],
     ['default', 'openOnTestFailure', 0, false],
     ['default', 'openOnTestFailure', 1, true],

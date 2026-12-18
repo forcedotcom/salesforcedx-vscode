@@ -198,9 +198,11 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
     const sequence = yield* Ref.updateAndGet(executionSequence, n => n + 1);
     const methods = tests.filter(test => isMethod(test.id)).map(getTestName);
-    const namedMethods = payload.tests?.flatMap(({ className, namespace, testMethods }) =>
-      className ? (testMethods ?? []).map(method => [namespace, className, method].filter(Boolean).join('.')) : []
-    );
+    const namedMethods = payload.tests?.flatMap(({ className, namespace, testMethods }) => {
+      if (!className || !testMethods) return [];
+      const fullName = namespace && !className.includes('.') ? `${namespace}.${className}` : className;
+      return testMethods.map(method => `${fullName}.${method}`);
+    });
     const scope =
       payload.testLevel === 'RunAllTestsInOrg'
         ? nls.localize('apex_test_results_all_org')
