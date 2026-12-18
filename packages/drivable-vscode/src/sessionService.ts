@@ -6,9 +6,9 @@
  */
 
 import { _electron as electron, type ConsoleMessage, type ElectronApplication, type Page } from '@playwright/test';
-import { redactValue } from '@salesforce/playwright-vscode-ext';
+import { downloadDesktopVSCode, redactValue } from '@salesforce/playwright-vscode-ext';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
-import { downloadAndUnzipVSCode, SilentReporter } from '@vscode/test-electron';
+import { SilentReporter } from '@vscode/test-electron';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
@@ -425,12 +425,7 @@ const makeSessionService = Effect.gen(function* () {
       const vscodeExecutable =
         options.vscodeExecutable ??
         (yield* Effect.tryPromise({
-          try: () =>
-            downloadAndUnzipVSCode({
-              version: process.env.PLAYWRIGHT_VSCODE_VERSION,
-              cachePath: path.join(repoRoot, '.vscode-test'),
-              reporter: new SilentReporter()
-            }),
+          try: () => downloadDesktopVSCode(new SilentReporter()),
           catch: cause =>
             new DrivableVscodeLaunchError({ message: 'Failed to acquire VS Code', cause: getErrorMessage(cause) })
         }));

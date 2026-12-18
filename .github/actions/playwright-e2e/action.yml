@@ -56,11 +56,6 @@ runs:
       with:
         fetch-depth: 1
 
-    - name: Log desktop VS Code version
-      if: env.VSCODE_DESKTOP == '1'
-      shell: bash
-      run: echo "::notice::VS Code version=${PLAYWRIGHT_VSCODE_VERSION}"
-
     - name: Setup pnpm
       uses: ./.github/actions/setup-pnpm
       with:
