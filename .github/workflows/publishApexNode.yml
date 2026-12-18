@@ -3,7 +3,10 @@ name: Publish Apex Node to npm
 on:
   push:
     branches: [develop]
-    paths: ['packages/salesforcedx-apex/**']
+    paths:
+      - 'packages/salesforcedx-apex/src/**'
+      - 'packages/salesforcedx-apex/package.json'
+      - 'packages/salesforcedx-apex/tsconfig.json'
   workflow_dispatch:
     inputs:
       releaseType:
@@ -52,6 +55,9 @@ jobs:
         uses: salesforcecli/github-workflows/.github/actions/getGithubUserInfo@main
         with:
           SVC_CLI_BOT_GITHUB_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
+      - name: Install changelog preset
+        if: steps.eligibility.outputs.ready == 'true' && !inputs.tag
+        run: npm install --prefix "$RUNNER_TEMP/apex-node-changelog" --ignore-scripts conventional-changelog-conventionalcommits@7.0.2
       - name: Conventional Changelog Action
         if: steps.eligibility.outputs.ready == 'true' && !inputs.tag
         id: changelog
@@ -64,10 +70,14 @@ jobs:
           github-token: ${{ secrets.IDEE_GH_TOKEN }}
           tag-prefix: apex-node-v
           version-file: ./packages/salesforcedx-apex/package.json
-          git-path: packages/salesforcedx-apex
-          release-count: '0'
+          git-path: |
+            packages/salesforcedx-apex/src
+            packages/salesforcedx-apex/package.json
+            packages/salesforcedx-apex/tsconfig.json
+          config-file-path: packages/salesforcedx-apex/scripts/apexNodeChangelog.cjs
+          input-file: packages/salesforcedx-apex/CHANGELOG.md
           output-file: packages/salesforcedx-apex/CHANGELOG.md
-          skip-on-empty: ${{ github.event_name == 'push' }}
+          skip-on-empty: ${{ github.event_name == 'push' || inputs.releaseType == 'auto' }}
           skip-tag: false
           pre-changelog-generation: packages/salesforcedx-apex/scripts/apexNodeVersionHook.cjs
       - name: Create GitHub Release

@@ -1,6 +1,6 @@
 # Publishing Apex Node
 
-`@salesforce/apex-node` versions independently of the VS Code extensions. GitHub Actions uses conventional commits affecting `packages/salesforcedx-apex` to choose the version, update the manifest and changelog, and create an `apex-node-v*` tag. Workspace consumers keep `@salesforce/apex-node: workspace:*` and bundle their local workspace build.
+`@salesforce/apex-node` versions independently of the VS Code extensions. GitHub Actions uses conventional commits affecting Apex Node source, `package.json`, or `tsconfig.json` to choose the version, prepend release notes to the changelog, and create an `apex-node-v*` tag. For a commit that also touches files outside `packages/salesforcedx-apex`, use `apex` or `apex-node` as the conventional scope and describe the library change in the subject if it should count toward an Apex Node release. Otherwise, its monorepo subject and breaking-change notes are ignored for both versioning and release notes. Workspace consumers keep `@salesforce/apex-node: workspace:*` and bundle their local workspace build.
 
 ## One-time npm setup
 
@@ -24,4 +24,4 @@ gh workflow run publishApexNode.yml --repo forcedotcom/salesforcedx-vscode --ref
 
 CI tests the tagged checkout, packs it, installs the tarball in an isolated directory using public npm dependencies, then publishes that tarball directly to `latest`. Verify the run and `npm view @salesforce/apex-node dist-tags`. After the first successful release, retire the old publisher in coordination with the standalone repo maintainers.
 
-After the first version bump, changes to the package on `develop` trigger conventional-commit releases automatically. If publishing fails after CI creates the tag, re-run the failed publish job or dispatch the workflow with the existing `tag` input to retry without bumping the version again.
+After the first version bump, pushes on `develop` that change the release paths trigger the workflow. Test-, docs-, and changelog-only changes do not trigger publication. Automatic releases skip when no release notes are generated. If publishing fails after CI creates the tag, re-run the failed publish job or dispatch the workflow with the existing `tag` input to retry without bumping the version again.
