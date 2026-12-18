@@ -771,11 +771,11 @@ export default [
   },
   {
     // history-preserving import of forcedotcom/salesforcedx-apex: the upstream
-    // published library predates the monorepo's stricter style rules. Single
-    // exemption block for the whole package src (test/** relaxed separately above).
-    // Surface shrinks as later refactors (methods->functions, Effect) land.
+    // published library predates the monorepo's stricter style rules.
+    // Package-wide rules and exemptions (test/** relaxed separately above).
     files: ['packages/salesforcedx-apex/**/*.{ts,mts}'],
     rules: {
+      'class-methods-use-this': 'error',
       // apex-node does not depend on the services extension.
       'no-restricted-syntax': ['error', noHrtime],
       'local/no-jsforce-query': 'off',
