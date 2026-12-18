@@ -9,6 +9,12 @@ import { nls } from '../../../src/messages';
 import { toUserFriendlyApexTestError } from '../../../src/utils/apexTestErrorMapper';
 
 describe('toUserFriendlyApexTestError', () => {
+  it('explains that Salesforce already queued the test', () => {
+    expect(toUserFriendlyApexTestError(new Error('Test already enqueued 01pMN000001UP6u'))).toBe(
+      nls.localize('apex_test_error_already_enqueued')
+    );
+  });
+
   it('should map UNKNOWN_EXCEPTION to user-friendly message', () => {
     expect(toUserFriendlyApexTestError(new Error('UNKNOWN_EXCEPTION'))).toBe(
       nls.localize('apex_test_error_unknown_exception_message')

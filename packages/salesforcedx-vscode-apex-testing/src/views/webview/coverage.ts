@@ -44,7 +44,9 @@ const coverageList = (
           </button>
           <div class="coverage-data">
             ${coveragePercentage(entry, labels)}
-            ${gaps[entry.action] ? uncoveredLines(entry, gaps[entry.action], row.action, labels) : nothing}
+            ${gaps[entry.action] && row.action !== undefined
+              ? uncoveredLines(entry, gaps[entry.action], row.action, labels)
+              : nothing}
           </div>
         </li>
       `
