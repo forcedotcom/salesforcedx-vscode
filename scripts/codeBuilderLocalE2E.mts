@@ -65,7 +65,17 @@ import {
 } from '@salesforce/playwright-vscode-ext';
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, cpSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  cpSync,
+  lstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -827,6 +837,43 @@ const seedNoFolder = (containerName: string): void => {
 const DX_ORG_STATE_DIRS = ['.sf', '.sfdx'];
 const REMOVE_DX_ORG_STATE_ARGS = ['-rf', '--', ...DX_ORG_STATE_DIRS.map(dir => `${FIXTURE_MOUNT_PATH}/${dir}`)];
 
+const isDxOrgStatePermissionError = (error: unknown): boolean =>
+  error instanceof Error &&
+  'code' in error &&
+  (error.code === 'EACCES' || error.code === 'EPERM' || error.code === 'ENOTEMPTY');
+
+const makeDxOrgStateHostWritable = (path: string): void => {
+  let info;
+  try {
+    info = lstatSync(path);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return;
+    throw error;
+  }
+  if (info.isSymbolicLink()) return;
+  const directory = info.isDirectory();
+  // Docker Desktop maps container ownership to the host user, but container root does not have
+  // macOS root privileges. Restore only owner access on these disposable auth-state paths.
+  chmodSync(path, (info.mode & 0o777) | (directory ? 0o700 : 0o600));
+  if (directory) {
+    for (const name of readdirSync(path)) makeDxOrgStateHostWritable(join(path, name));
+  }
+};
+
+const clearDxOrgStateFromHost = (fixtureHostDir: string): void => {
+  try {
+    for (const dir of DX_ORG_STATE_DIRS) {
+      rmSync(join(fixtureHostDir, dir), { recursive: true, force: true });
+    }
+  } catch (error) {
+    if (!isDxOrgStatePermissionError(error)) throw error;
+    for (const dir of DX_ORG_STATE_DIRS) makeDxOrgStateHostWritable(join(fixtureHostDir, dir));
+    for (const dir of DX_ORG_STATE_DIRS) {
+      rmSync(join(fixtureHostDir, dir), { recursive: true, force: true });
+    }
+  }
+};
+
 const clearDxOrgStateInTemporaryContainer = (image: string, fixtureHostDir: string): void => {
   capture('docker', [
     'run',
@@ -842,6 +889,15 @@ const clearDxOrgStateInTemporaryContainer = (image: string, fixtureHostDir: stri
     image,
     ...REMOVE_DX_ORG_STATE_ARGS
   ]);
+};
+
+const clearDxOrgStateBeforeBoot = (image: string, fixtureHostDir: string): void => {
+  try {
+    clearDxOrgStateFromHost(fixtureHostDir);
+  } catch (error) {
+    if (!isDxOrgStatePermissionError(error)) throw error;
+    clearDxOrgStateInTemporaryContainer(image, fixtureHostDir);
+  }
 };
 
 const LIVE_DX_ORG_CLEANUP = `
@@ -865,7 +921,8 @@ const clearDxOrgState = ({ name, imageRef }: ContainerHandle, fixtureHostDir: st
       ...REMOVE_DX_ORG_STATE_ARGS
     ]);
   } catch (error) {
-    // Only use the temporary container if Docker could not start the exec. A failed rm must surface.
+    // The host fixture outlives the container. Try its host permissions before using the Linux-only
+    // temporary-container fallback; a failed rm must still surface.
     if (
       !(error instanceof Error && 'stderr' in error && typeof error.stderr === 'string') ||
       !/^Error response from daemon: (?:No such container: .+|container [a-f0-9]+ is not running)$/iu.test(
@@ -874,26 +931,16 @@ const clearDxOrgState = ({ name, imageRef }: ContainerHandle, fixtureHostDir: st
     ) {
       throw error;
     }
-    clearDxOrgStateInTemporaryContainer(imageRef, fixtureHostDir);
+    clearDxOrgStateBeforeBoot(imageRef, fixtureHostDir);
   }
 };
 
 const resetDxFixture = (image: string, fixtureHostDir: string): void => {
   // Pre-boot reset runs before any container exists for this run, so it cannot exec into one.
-  // Host deletion covers host-owned state (a fresh CI checkout). Root-owned leftovers from an
-  // earlier failed or --no-teardown run can fail with EACCES — delete those with a throwaway
-  // root container instead, and let deletion failures propagate: stale org state poisons the
-  // next group, so this must never swallow the error.
-  try {
-    for (const dir of DX_ORG_STATE_DIRS) {
-      rmSync(join(fixtureHostDir, dir), { recursive: true, force: true });
-    }
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'EACCES')) {
-      throw error;
-    }
-    clearDxOrgStateInTemporaryContainer(image, fixtureHostDir);
-  }
+  // Repair host-visible owner permissions first (Docker Desktop maps bind-mount ownership to the
+  // macOS user); if Linux host ownership still blocks deletion, use a throwaway root container.
+  // Stale org state poisons the next group, so deletion failures must propagate.
+  clearDxOrgStateBeforeBoot(image, fixtureHostDir);
 
   // Specs that scaffold a throwaway artifact (unique Date.now()-suffixed classes/components, so a
   // single run never collides with itself) rely on each PACKAGE's own cleanup to remove it — but

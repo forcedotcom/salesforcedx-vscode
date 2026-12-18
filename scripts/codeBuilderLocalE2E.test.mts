@@ -7,7 +7,7 @@
 
 import { FIXTURE_MOUNT_PATH, makeManifest, type ContainerHandle } from '@salesforce/playwright-vscode-ext';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -294,47 +294,30 @@ describe('Code Builder phase execution', () => {
   });
 
   it.each(['No such container: workbench', 'container abcd0123 is not running'])(
-    'clears bind-mounted state before attempting teardown when Docker reports %s',
+    'clears host-accessible bind-mounted state before teardown when Docker reports %s',
     async daemonError => {
       const teardownError = new Error('Docker could not remove the workbench');
+      const orgStatePaths = ['.sf', '.sfdx'].map(dir => join(fixtureHostDir, dir));
+      for (const path of orgStatePaths) {
+        mkdirSync(path, { recursive: true });
+        writeFileSync(join(path, 'config.json'), 'stale');
+      }
       vi.mocked(execFileSync)
         .mockImplementationOnce(() => {
           throw Object.assign(new Error('docker exec failed'), {
             stderr: `Error response from daemon: ${daemonError}\n`
           });
         })
-        .mockReturnValueOnce('')
         .mockImplementationOnce(() => {
+          expect(orgStatePaths.map(existsSync)).toEqual([false, false]);
           throw teardownError;
         });
       const { clearDxOrgState: _clearDxOrgState, teardown: _teardown, ...phaseIo } = io;
 
       await expect(execute({ only: [APEX_TESTING] }, phaseIo)).rejects.toBe(teardownError);
 
-      expect(execFileSync).toHaveBeenCalledTimes(3);
-      expect(execFileSync).toHaveBeenNthCalledWith(
-        2,
-        'docker',
-        [
-          'run',
-          '--rm',
-          '--platform',
-          'linux/amd64',
-          '--user',
-          'root',
-          '--mount',
-          `type=bind,source=${fixtureHostDir},target=${FIXTURE_MOUNT_PATH}`,
-          '--entrypoint',
-          'rm',
-          'codebuilder:test',
-          '-rf',
-          '--',
-          `${FIXTURE_MOUNT_PATH}/.sf`,
-          `${FIXTURE_MOUNT_PATH}/.sfdx`
-        ],
-        expect.anything()
-      );
-      expect(execFileSync).toHaveBeenNthCalledWith(3, 'docker', ['rm', '-f', handles[0].name], expect.anything());
+      expect(execFileSync).toHaveBeenCalledTimes(2);
+      expect(execFileSync).toHaveBeenNthCalledWith(2, 'docker', ['rm', '-f', handles[0].name], expect.anything());
       expect(io.boot).toHaveBeenCalledTimes(1);
     }
   );
@@ -353,9 +336,16 @@ describe('Code Builder phase execution', () => {
     expect(io.boot).not.toHaveBeenCalled();
   });
 
-  it('removes the stale container before using a throwaway container for EACCES during pre-boot reset', async () => {
+  it('uses a root container when pre-boot host permission repair is denied', async () => {
+    for (const dir of ['.sf', '.sfdx']) {
+      mkdirSync(join(fixtureHostDir, dir), { recursive: true });
+      writeFileSync(join(fixtureHostDir, dir, 'config.json'), 'stale');
+    }
     vi.mocked(rmSync).mockImplementationOnce(() => {
       throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    });
+    vi.mocked(chmodSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
     });
     vi.mocked(execFileSync).mockReturnValue('');
     const { resetDxFixture: _resetDxFixture, ...phaseIo } = io;
