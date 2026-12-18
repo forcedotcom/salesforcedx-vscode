@@ -6,7 +6,11 @@
   "bugs": "https://github.com/forcedotcom/salesforcedx-apex/issues",
   "main": "out/src/index.js",
   "types": "out/src/index.d.ts",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/forcedotcom/salesforcedx-vscode.git",
+    "directory": "packages/salesforcedx-apex"
+  },
   "exports": {
     ".": {
       "types": "./out/src/index.d.ts",
