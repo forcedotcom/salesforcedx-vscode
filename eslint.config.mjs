@@ -773,11 +773,12 @@ export default [
   },
   {
     // history-preserving import of forcedotcom/salesforcedx-apex: the upstream
-    // published library predates the monorepo's stricter style rules. Single
-    // exemption block for the imported code (test/** relaxed separately above).
+    // published library predates the monorepo's stricter style rules.
+    // Rules and exemptions for the imported code (test/** relaxed separately above).
     files: ['packages/salesforcedx-apex/**/*.{ts,mts}'],
     ignores: [apexNodeEffectFiles],
     rules: {
+      'class-methods-use-this': 'error',
       // apex-node does not depend on the services extension.
       'no-restricted-syntax': ['error', noHrtime],
       'local/no-jsforce-query': 'off',
@@ -788,23 +789,19 @@ export default [
       'no-param-reassign': 'off',
       'no-restricted-imports': 'off',
       'unicorn/no-array-sort': 'off',
-      'unicorn/prefer-single-call': 'off',
       '@typescript-eslint/prefer-nullish-coalescing': 'off',
       'header/header': 'off',
       'barrel-files/avoid-barrel-files': 'off',
       'prefer-arrow/prefer-arrow-functions': 'off',
       // unfixed type-safety debt: to be resolved by later refactors, not upstream style
-      '@typescript-eslint/no-unsafe-enum-comparison': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',
       '@typescript-eslint/no-unsafe-call': 'off',
       '@typescript-eslint/no-unsafe-argument': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-return': 'off',
       '@typescript-eslint/no-redundant-type-constituents': 'off',
-      '@typescript-eslint/no-restricted-types': 'off',
       '@typescript-eslint/restrict-template-expressions': 'off',
-      '@typescript-eslint/require-await': 'off',
-      '@typescript-eslint/no-misused-promises': 'off'
+      '@typescript-eslint/require-await': 'off'
     }
   },
   {

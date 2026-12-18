@@ -231,6 +231,53 @@ const convertApexTestResult = (records: readonly ApexRow[]): ApexTestResult => {
   };
 };
 
+const buildAsyncTestResults = ({
+  apex,
+  flow
+}: {
+  apex: readonly (readonly ApexRow[])[];
+  flow: readonly (readonly FlowRow[])[];
+}) => {
+  const apexRows = apex.flat();
+  const apexTestClassIdSet = new Set<string>(apexRows.map(row => row.ApexClass.Id).filter(isNotUndefined));
+  const testResults = [...apexRows.map(normalizeApexRow), ...flow.flat().map(normalizeFlowRow)];
+  const passed = Iterable.countBy(testResults, test => test.outcome === 'Pass');
+  const failed = Iterable.countBy(testResults, test => test.outcome === 'Fail' || test.outcome === 'CompileFail');
+  const skipped = Iterable.countBy(testResults, test => test.outcome === 'Skip');
+  return { apexTestClassIdSet, testResults, passed, failed, skipped };
+};
+
+/** Maps test results by category (Apex vs Flow tests). */
+const mapTestResultsByCategory = (records: ApexTestQueueItemRecord[]) => {
+  if (!records?.length) {
+    return { apexTestIds: [], flowTestIds: [] };
+  }
+  return {
+    apexTestIds: records.filter(r => isNotNull(r.ApexClassId)).map(r => r.Id),
+    flowTestIds: records.filter(r => isNull(r.ApexClassId)).map(r => r.Id)
+  };
+};
+
+/**
+ * Splits record IDs into multiple queries to respect Salesforce query limits
+ * @param queryTemplate SOQL query template with %s placeholder for IDs
+ * @param recordIds Array of record IDs to include in queries
+ * @returns Array of complete SOQL queries ready to execute
+ */
+const buildChunkedQueries = (queryTemplate: string, recordIds: string[]): string[] => {
+  if (!queryTemplate?.includes('%s')) {
+    throw new Error('Query template must contain %s placeholder for record IDs');
+  }
+
+  if (!recordIds?.length) {
+    return [];
+  }
+
+  return Array.from(Iterable.chunksOf(recordIds, QUERY_RECORD_LIMIT), chunk =>
+    util.format(queryTemplate, chunk.map(id => `'${id}'`).join(','))
+  );
+};
+
 export class AsyncTests {
   public readonly connection: Connection;
   private readonly codecoverage: CodeCoverage;
@@ -547,13 +594,9 @@ export class AsyncTests {
     testRunSummary: ApexTestRunResult,
     progress?: ApexTestProgressReporter
   ): Promise<TestResult> {
-    const { apex, flow } = await this.fetchAsyncTestRows(asyncRunResult.queueItem);
-    const apexRows = apex.flat();
-    const apexTestClassIdSet = new Set<string>(apexRows.map(row => row.ApexClass.Id).filter(isNotUndefined));
-    const testResults = [...apexRows.map(normalizeApexRow), ...flow.flat().map(normalizeFlowRow)];
-    const passed = Iterable.countBy(testResults, test => test.outcome === 'Pass');
-    const failed = Iterable.countBy(testResults, test => test.outcome === 'Fail' || test.outcome === 'CompileFail');
-    const skipped = Iterable.countBy(testResults, test => test.outcome === 'Skip');
+    const { apexTestClassIdSet, testResults, passed, failed, skipped } = buildAsyncTestResults(
+      await this.fetchAsyncTestRows(asyncRunResult.queueItem)
+    );
 
     let outcome = testRunSummary.Status;
     if (failed > 0) {
@@ -599,7 +642,7 @@ export class AsyncTests {
 
   private async fetchAsyncTestRows(testQueueResult: ApexTestQueueItem) {
     const supportsSetup = await this.supportsTestSetupFeature();
-    const { apexTestIds, flowTestIds } = this.mapTestResultsByCategory(testQueueResult.records);
+    const { apexTestIds, flowTestIds } = mapTestResultsByCategory(testQueueResult.records);
     const apex = apexTestIds.length > 0 ? await this.fetchApexRows(apexTestIds, supportsSetup) : [];
     const flow = flowTestIds.length > 0 ? await this.fetchFlowRows(flowTestIds) : [];
     return { apex, flow };
@@ -716,22 +759,6 @@ export class AsyncTests {
     }
   }
 
-  /**
-   * Maps test results by category (Apex vs Flow tests)
-   */
-  public mapTestResultsByCategory(records: ApexTestQueueItemRecord[]): {
-    apexTestIds: string[];
-    flowTestIds: string[];
-  } {
-    if (!records?.length) {
-      return { apexTestIds: [], flowTestIds: [] };
-    }
-    return {
-      apexTestIds: records.filter(r => isNotNull(r.ApexClassId)).map(r => r.Id),
-      flowTestIds: records.filter(r => isNull(r.ApexClassId)).map(r => r.Id)
-    };
-  }
-
   public async getFlowTestResults(recordIds: string[]): Promise<ApexTestResult[]> {
     return (await this.fetchFlowRows(recordIds)).map(convertFlowTestResult);
   }
@@ -739,7 +766,7 @@ export class AsyncTests {
   private async fetchFlowRows(recordIds: string[]) {
     const queryTemplate =
       'SELECT Id, ApexTestQueueItemId, Result, TestStartDateTime,TestEndDateTime, FlowTest.DeveloperName, FlowDefinition.DeveloperName, FlowDefinition.NamespacePrefix FROM FlowTestResult WHERE ApexTestQueueItemId IN (%s)';
-    const queries = this.buildChunkedQueries(queryTemplate, recordIds);
+    const queries = buildChunkedQueries(queryTemplate, recordIds);
 
     const connection = await this.defineApiVersion();
     return Effect.runPromise(
@@ -766,7 +793,7 @@ export class AsyncTests {
     const queryTemplate = isTestSetup
       ? 'SELECT Id, QueueItemId, StackTrace, Message, RunTime, TestTimestamp, AsyncApexJobId, MethodName, Outcome, ApexLogId, IsTestSetup, ApexClass.Id, ApexClass.Name, ApexClass.NamespacePrefix FROM ApexTestResult WHERE QueueItemId IN (%s)'
       : 'SELECT Id, QueueItemId, StackTrace, Message, RunTime, TestTimestamp, AsyncApexJobId, MethodName, Outcome, ApexLogId, ApexClass.Id, ApexClass.Name, ApexClass.NamespacePrefix FROM ApexTestResult WHERE QueueItemId IN (%s)';
-    const queries = this.buildChunkedQueries(queryTemplate, recordIds);
+    const queries = buildChunkedQueries(queryTemplate, recordIds);
 
     const connection = await this.defineApiVersion();
     return Effect.runPromise(
@@ -782,26 +809,6 @@ export class AsyncTests {
           }),
         { concurrency: 'unbounded' }
       )
-    );
-  }
-
-  /**
-   * Splits record IDs into multiple queries to respect Salesforce query limits
-   * @param queryTemplate SOQL query template with %s placeholder for IDs
-   * @param recordIds Array of record IDs to include in queries
-   * @returns Array of complete SOQL queries ready to execute
-   */
-  public buildChunkedQueries(queryTemplate: string, recordIds: string[]): string[] {
-    if (!queryTemplate?.includes('%s')) {
-      throw new Error('Query template must contain %s placeholder for record IDs');
-    }
-
-    if (!recordIds?.length) {
-      return [];
-    }
-
-    return Array.from(Iterable.chunksOf(recordIds, QUERY_RECORD_LIMIT), chunk =>
-      util.format(queryTemplate, chunk.map(id => `'${id}'`).join(','))
     );
   }
 }
