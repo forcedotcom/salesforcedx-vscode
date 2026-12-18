@@ -59,14 +59,23 @@ import {
   run as runContainer,
   seedWorkspace,
   swap,
-  teardown,
   type BootEnv,
   type CommandRunner,
   type ContainerHandle
 } from '@salesforce/playwright-vscode-ext';
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, cpSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  cpSync,
+  lstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -825,15 +834,113 @@ const seedNoFolder = (containerName: string): void => {
   }
 };
 
-const clearDxOrgState = (fixtureHostDir: string): void => {
-  // The bind mount outlives the container. Clear the project default and source-tracking state.
-  for (const dir of ['.sf', '.sfdx']) {
-    rmSync(join(fixtureHostDir, dir), { recursive: true, force: true });
+const DX_ORG_STATE_DIRS = ['.sf', '.sfdx'];
+const REMOVE_DX_ORG_STATE_ARGS = ['-rf', '--', ...DX_ORG_STATE_DIRS.map(dir => `${FIXTURE_MOUNT_PATH}/${dir}`)];
+
+const isDxOrgStatePermissionError = (error: unknown): boolean =>
+  error instanceof Error &&
+  'code' in error &&
+  (error.code === 'EACCES' || error.code === 'EPERM' || error.code === 'ENOTEMPTY');
+
+const makeDxOrgStateHostWritable = (path: string): void => {
+  let info;
+  try {
+    info = lstatSync(path);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return;
+    throw error;
+  }
+  if (info.isSymbolicLink()) return;
+  const directory = info.isDirectory();
+  // Docker Desktop maps container ownership to the host user, but container root does not have
+  // macOS root privileges. Restore only owner access on these disposable auth-state paths.
+  chmodSync(path, (info.mode & 0o777) | (directory ? 0o700 : 0o600));
+  if (directory) {
+    for (const name of readdirSync(path)) makeDxOrgStateHostWritable(join(path, name));
   }
 };
 
-const resetDxFixture = (): void => {
-  clearDxOrgState(FIXTURE_HOST_DIR);
+const clearDxOrgStateFromHost = (fixtureHostDir: string): void => {
+  try {
+    for (const dir of DX_ORG_STATE_DIRS) {
+      rmSync(join(fixtureHostDir, dir), { recursive: true, force: true });
+    }
+  } catch (error) {
+    if (!isDxOrgStatePermissionError(error)) throw error;
+    for (const dir of DX_ORG_STATE_DIRS) makeDxOrgStateHostWritable(join(fixtureHostDir, dir));
+    for (const dir of DX_ORG_STATE_DIRS) {
+      rmSync(join(fixtureHostDir, dir), { recursive: true, force: true });
+    }
+  }
+};
+
+const clearDxOrgStateInTemporaryContainer = (image: string, fixtureHostDir: string): void => {
+  capture('docker', [
+    'run',
+    '--rm',
+    '--platform',
+    'linux/amd64',
+    '--user',
+    'root',
+    '--mount',
+    `type=bind,source=${fixtureHostDir},target=${FIXTURE_MOUNT_PATH}`,
+    '--entrypoint',
+    'rm',
+    image,
+    ...REMOVE_DX_ORG_STATE_ARGS
+  ]);
+};
+
+const clearDxOrgStateBeforeBoot = (image: string, fixtureHostDir: string): void => {
+  try {
+    clearDxOrgStateFromHost(fixtureHostDir);
+  } catch (error) {
+    if (!isDxOrgStatePermissionError(error)) throw error;
+    clearDxOrgStateInTemporaryContainer(image, fixtureHostDir);
+  }
+};
+
+const LIVE_DX_ORG_CLEANUP = `
+# Stop writers in this disposable container without relying on Supervisor. Linux excludes the
+# calling shell and PID 1 (the image's entrypoint) from kill -1. There may be nobody left to signal.
+kill -STOP -- -1 2>/dev/null || true
+exec rm "$@"
+`;
+
+const clearDxOrgState = ({ name, imageRef }: ContainerHandle, fixtureHostDir: string): void => {
+  try {
+    capture('docker', [
+      'exec',
+      '-u',
+      'root',
+      name,
+      'bash',
+      '-c',
+      LIVE_DX_ORG_CLEANUP,
+      'rm',
+      ...REMOVE_DX_ORG_STATE_ARGS
+    ]);
+  } catch (error) {
+    // The host fixture outlives the container. Try its host permissions before using the Linux-only
+    // temporary-container fallback; a failed rm must still surface.
+    if (
+      !(error instanceof Error && 'stderr' in error && typeof error.stderr === 'string') ||
+      !/^Error response from daemon: (?:No such container: .+|container [a-f0-9]+ is not running)$/iu.test(
+        error.stderr.trim()
+      )
+    ) {
+      throw error;
+    }
+    clearDxOrgStateBeforeBoot(imageRef, fixtureHostDir);
+  }
+};
+
+const resetDxFixture = (image: string, fixtureHostDir: string): void => {
+  // Pre-boot reset runs before any container exists for this run, so it cannot exec into one.
+  // Repair host-visible owner permissions first (Docker Desktop maps bind-mount ownership to the
+  // macOS user); if Linux host ownership still blocks deletion, use a throwaway root container.
+  // Stale org state poisons the next group, so deletion failures must propagate.
+  clearDxOrgStateBeforeBoot(image, fixtureHostDir);
 
   // Specs that scaffold a throwaway artifact (unique Date.now()-suffixed classes/components, so a
   // single run never collides with itself) rely on each PACKAGE's own cleanup to remove it — but
@@ -845,8 +952,8 @@ const resetDxFixture = (): void => {
   // reuse that distinction instead of hardcoding every spec's naming convention: `git clean -X` only
   // removes IGNORED files, never a tracked seed file, so this can't delete something intentional even
   // if the ignore list is wrong. `manifest/` isn't ignored (it's just untracked), so remove it plainly.
-  capture('git', ['clean', '-fdX', 'force-app', 'scripts'], FIXTURE_HOST_DIR);
-  rmSync(join(FIXTURE_HOST_DIR, 'manifest'), { recursive: true, force: true });
+  capture('git', ['clean', '-fdX', 'force-app', 'scripts'], fixtureHostDir);
+  rmSync(join(fixtureHostDir, 'manifest'), { recursive: true, force: true });
 
   // A different flavor of the same problem: a run can mutate a TRACKED fixture file in place (e.g.
   // settings upserts rewrite .vscode/settings.json; specs once edited the seeded classes). Because
@@ -854,7 +961,7 @@ const resetDxFixture = (): void => {
   // diverges from the boot org's copy surfaces as a real deploy conflict. `git clean` only touches
   // ignored/untracked paths, so it can't fix a tracked file; restore every tracked file in the
   // fixture from the index too.
-  capture('git', ['checkout', '--', '.'], FIXTURE_HOST_DIR);
+  capture('git', ['checkout', '--', '.'], fixtureHostDir);
 };
 
 const phases = [
@@ -889,8 +996,10 @@ const phaseIo = {
       timeout: SPECS_TIMEOUT_MS
     }).status === 0,
   removeStaleContainer: (name: string) => {
-    spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore', timeout: CAPTURE_TIMEOUT_MS });
+    // Docker treats an already-absent container as success with --force.
+    capture('docker', ['rm', '-f', name]);
   },
+  resetDxFixture,
   boot: runContainer,
   makeMountsWritable: ({ name, mounts }: ContainerHandle) => {
     // Bind mounts keep host ownership. a+rwX lets the workbench write without making every file executable.
@@ -911,7 +1020,10 @@ const phaseIo = {
     await restart(handle);
     assertVerified(handle.name, manifest);
   },
-  teardown,
+  clearDxOrgState,
+  teardown: ({ name }: ContainerHandle): void => {
+    capture('docker', ['rm', '-f', name]);
+  },
   recentLogs: (handle: ContainerHandle) =>
     tryCapture('docker', ['logs', handle.name])?.split('\n').slice(-40).join('\n')
 };
@@ -926,15 +1038,16 @@ export const runCodeBuilderPhases = async (
     prepare,
     prepareBootAuth: prepareAuth,
     fixtureHostDir = FIXTURE_HOST_DIR,
-    io = phaseIo
+    io: ioOverrides
   }: {
     image: string;
     prepare: () => Promise<string[]>;
     prepareBootAuth: () => Promise<BootAuth>;
     fixtureHostDir?: string;
-    io?: typeof phaseIo;
+    io?: Partial<typeof phaseIo>;
   }
 ): Promise<number> => {
+  const io = { ...phaseIo, ...ioOverrides };
   const discovered = phases.map(phase => ({ ...phase, packages: discoverPackagesWithScript(phase.script) }));
   const known = discovered[0].packages;
   const unknown = opts.only?.filter(pkg => !known.includes(pkg)) ?? [];
@@ -1000,16 +1113,14 @@ export const runCodeBuilderPhases = async (
   const noOrgPhases = selected.filter(phase => phase.name === 'no-org');
   const [vsixPaths, bootAuth] = await Promise.all([prepare(), orgPhases.length > 0 ? prepareAuth() : undefined]);
 
-  // A stale container from a prior --no-teardown run would collide on the name.
+  // Remove any workbench left by --no-teardown before resetting the fixture it can still write to.
   io.removeStaleContainer(CONTAINER_NAME);
+  io.resetDxFixture(image, fixtureHostDir);
   const failed: { pkg: string; phase: Phase['name'] }[] = [];
   const runGroup = async (group: SelectedPhase[], auth?: BootAuth): Promise<void> => {
     const firstPhase = group[0];
     if (!firstPhase) {
       return;
-    }
-    if (!auth) {
-      clearDxOrgState(fixtureHostDir);
     }
     log(`Starting container ${CONTAINER_NAME} for ${firstPhase.name}`);
     const handle = await io.boot({
@@ -1026,8 +1137,19 @@ export const runCodeBuilderPhases = async (
     });
     let removeContainer = opts.teardown;
     const cleanup = (): void => {
+      process.removeListener('exit', cleanup);
       if (removeContainer) {
         log(`Tearing down container ${handle.name}`);
+        try {
+          io.clearDxOrgState(handle, fixtureHostDir);
+        } catch (error) {
+          try {
+            io.teardown(handle);
+          } catch (teardownError) {
+            console.error(`Could not remove ${handle.name}:`, teardownError);
+          }
+          throw error;
+        }
         io.teardown(handle);
       } else {
         log(`Leaving ${handle.name} up (--no-teardown). Workbench: ${CODE_BUILDER_URL}`);
@@ -1077,10 +1199,15 @@ export const runCodeBuilderPhases = async (
       }
       // Restart reuses boot auth. The no-org group always gets a fresh container, even with --no-teardown.
       removeContainer ||= Boolean(auth && noOrgPhases.length > 0);
-    } finally {
-      process.removeListener('exit', cleanup);
-      cleanup();
+    } catch (error) {
+      try {
+        cleanup();
+      } catch (cleanupError) {
+        console.error(`Could not clean up ${handle.name}:`, cleanupError);
+      }
+      throw error;
     }
+    cleanup();
   };
 
   try {
@@ -1124,7 +1251,6 @@ const main = async (): Promise<number> => {
       });
 
       const [vsixPaths] = await Promise.all([acquireVsix(opts, vsixDir), setUpImage(image, opts, vsixDir)]);
-      resetDxFixture();
       return vsixPaths;
     }
   });

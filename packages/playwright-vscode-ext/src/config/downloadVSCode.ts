@@ -5,18 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { downloadAndUnzipVSCode } from '@vscode/test-electron';
-import * as path from 'node:path';
-import { getEnvironmentVariable } from '../utils/environment';
-import { resolveRepoRoot } from '../utils/repoRoot';
+import { downloadDesktopVSCode } from './desktopVSCode';
 
 /**
  * Global setup function that downloads VS Code before tests run.
  * This prevents simultaneous downloads when multiple workers start.
  */
 export default async (): Promise<void> => {
-  const repoRoot = resolveRepoRoot(__dirname);
-  const cachePath = path.join(repoRoot, '.vscode-test');
-  const version = getEnvironmentVariable('PLAYWRIGHT_VSCODE_VERSION');
-  await downloadAndUnzipVSCode({ version, cachePath });
+  await downloadDesktopVSCode();
 };
