@@ -48,7 +48,8 @@ test('Org Browser retains an expanded custom object when a plain search matches 
     await expect(email).toHaveAttribute('aria-setsize', '7');
     await orgBrowserPage.applyTextFilter('Email');
 
-    await expect(email).toHaveAttribute('aria-setsize', '1');
+    // Closing the picker precedes the cache-only search across loaded metadata and tree rendering.
+    await expect(email).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
     await expect(fields.filter({ hasText: /Mobile_Phone__c|Phone__c|Picture__c/ })).toHaveCount(0);
     await expect(customObjects).toHaveAttribute('aria-expanded', 'true');
     await expect(broker).toHaveAttribute('aria-expanded', 'true');

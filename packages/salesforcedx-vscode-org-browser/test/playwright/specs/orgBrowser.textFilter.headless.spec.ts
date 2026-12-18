@@ -105,9 +105,10 @@ test('Org Browser - text filter: Type:component filters expanded children', asyn
   await recordFlow('filter-component', async () => {
     await orgBrowserPage.openOrgBrowser();
 
-    await orgBrowserPage.applyTextFilter('CustomObject:');
-
-    await orgBrowserPage.expandFolder('CustomObject');
+    await orgBrowserPage.applyTextFilter('/^CustomObject$/:');
+    const customObject = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^CustomObject(,|$)/, level: 1 });
+    await expect(customObject).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
+    await orgBrowserPage.expandFolder('CustomObject', 1);
     const componentsBeforeLocator = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
     await expect(componentsBeforeLocator.first()).toBeVisible({ timeout: 10_000 });
     const componentsBefore = Number(await componentsBeforeLocator.first().getAttribute('aria-setsize'));
@@ -115,10 +116,10 @@ test('Org Browser - text filter: Type:component filters expanded children', asyn
 
     await orgBrowserPage.applyTextFilter('CustomObject:Broker__c');
 
-    const componentsAfter = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
-    // Closing the picker precedes the asynchronous refresh. Observe the full tree model, not DOM count.
-    await expect(componentsAfter.first()).toHaveAttribute('aria-setsize', '1', { timeout: 10_000 });
-    await expect(componentsAfter.first()).toHaveAccessibleName(/Broker__c/i);
+    const broker = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^Broker__c(,|$)/, level: 2 });
+    // Picker closure doesn't wait for metadata lookup or tree rendering.
+    await expect(broker).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
+    await orgBrowserPage.expectCommittedTextFilter('CustomObject:Broker__c');
   });
 });
 
@@ -276,13 +277,12 @@ test('Org Browser - text filter: combined wildcard *Object:*Broker* works', asyn
 
     await orgBrowserPage.applyTextFilter('*Object:*Broker*');
 
-    const typesLocator = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 });
-    await expect(typesLocator).toHaveCount(1, { timeout: 10_000 });
-    await expect(typesLocator.first()).toHaveAccessibleName(/^CustomObject/);
+    const customObject = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^CustomObject(,|$)/, level: 1 });
+    await expect(customObject).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
 
     await orgBrowserPage.expandFolder('CustomObject');
-    const componentsLocator = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
-    await expect(componentsLocator).toHaveCount(1, { timeout: 10_000 });
-    await expect(componentsLocator.first()).toHaveAccessibleName(/Broker__c/i);
+    const broker = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^Broker__c(,|$)/, level: 2 });
+    await expect(broker).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
+    await orgBrowserPage.expectCommittedTextFilter('*Object:*Broker*');
   });
 });
