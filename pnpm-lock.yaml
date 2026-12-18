@@ -670,8 +670,8 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       '@salesforce/effect-schemas':
-        specifier: ^0.3.0
-        version: 0.3.0(effect@4.2.1)
+        specifier: ^1.1.0
+        version: 1.1.0(effect@4.2.1)
       '@salesforce/kit':
         specifier: ^4.0.0
         version: 4.0.10
@@ -4777,6 +4777,11 @@ packages:
 
   '@salesforce/effect-schemas@0.3.0':
     resolution: {integrity: sha512-AwBMWOYVLOb33c3ZRcgmQBae4gFGQo5fFmr5ULHMSf1JbnirxceCKu0tkarq49wYomvExYn+eVFnhl6UAo7hJA==}
+    peerDependencies:
+      effect: ^4.2.1
+
+  '@salesforce/effect-schemas@1.1.0':
+    resolution: {integrity: sha512-Yh6BfaTddKEJDKJ0qZPmLhafkzrOV1bS9cjx+/qGZyWDuiU2OOy6l4uvQ7BXTLJyaj5k2lVgJcbFVNg3FByLsQ==}
     peerDependencies:
       effect: ^4.2.1
 
@@ -15183,6 +15188,10 @@ snapshots:
   '@salesforce/dev-config@4.3.3': {}
 
   '@salesforce/effect-schemas@0.3.0(effect@4.2.1)':
+    dependencies:
+      effect: 4.2.1
+
+  '@salesforce/effect-schemas@1.1.0(effect@4.2.1)':
     dependencies:
       effect: 4.2.1
 

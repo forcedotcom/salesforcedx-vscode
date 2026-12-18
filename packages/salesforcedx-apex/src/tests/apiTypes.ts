@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { PerTestFlowCoverage } from '../effect/schema/flowCoverage.js' with { 'resolution-mode': 'import' };
 import type { SyncTestConfigurationSchema } from '../effect/schema/testPayloads.js' with {
   'resolution-mode': 'import'
 };
@@ -378,6 +379,8 @@ export type ApexTestResultData = {
    * The category of the test (Apex or Flow)
    */
   category?: TestCategory;
+  /** Coverage recorded for this Flow test and Flow version. */
+  flowCoverage?: PerTestFlowCoverage;
 };
 
 export type ApexTestResultDataRaw = ApexTestResultData & {
@@ -449,6 +452,8 @@ export type TestResultRaw = {
     testRunId?: string;
     userId?: string;
     testRunCoverage?: string;
+    /** Covered elements and paths across the Flow versions run. */
+    flowTestRunCoverage?: string;
     orgWideCoverage?: string;
     totalLines?: number;
     coveredLines?: number;

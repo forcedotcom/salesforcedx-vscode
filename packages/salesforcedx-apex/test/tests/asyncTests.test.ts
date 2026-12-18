@@ -101,7 +101,7 @@ describe('Run Apex tests asynchronously', () => {
     });
     retrieveMaxApiVersionStub = $$.SANDBOX.stub(mockConnection, 'retrieveMaxApiVersion').resolves('61.0');
     $$.SANDBOX.stub(mockConnection, 'instanceUrl').get(() => 'https://na139.salesforce.com');
-    $$.SANDBOX.stub(mockConnection, 'getApiVersion').resolves('50.0');
+    $$.SANDBOX.stub(mockConnection, 'getApiVersion').returns('61.0');
     // Stub getCurrentTime (not Date.prototype.getTime) so incidental Date usage in
     // Vitest/TestContext setup does not consume the sequenced return values.
     getCurrentTimeMock.mockReset().mockReturnValueOnce(6000).mockReturnValue(8000);
