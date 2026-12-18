@@ -133,7 +133,7 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     record: AsyncTestRunSummarySchema,
     tooling: true
   }).pipe(
-    Effect.map(([summary]) => summary),
+    Effect.map(([firstSummary]) => firstSummary),
     Effect.filterOrFail(
       isNotUndefined,
       () => new ApexOperationError({ operation, message: `No test run summary found for ${testRunId}` })

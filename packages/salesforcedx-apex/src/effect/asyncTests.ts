@@ -128,24 +128,23 @@ const pollTestRun = (
     Schedule.spaced(polling.interval ?? DEFAULT_POLL_INTERVAL)
   ).pipe(
     Stream.takeUntil(event => isTestRunFinished(event.status)),
-    Stream.flatMap(
-      (event): Stream.Stream<AsyncTestRunEvent, ApexOperationError | ApexResponseDecodeError> =>
-        isTestRunFinished(event.status)
-          ? pending.pipe(
-              Ref.set(false),
-              Effect.as(
-                AsyncTestResultSchema.make({
-                  testRunId,
-                  result: {
-                    status: event.status,
-                    classesCompleted: event.classesCompleted,
-                    classesEnqueued: event.classesEnqueued
-                  }
-                })
-              ),
-              Stream.fromEffect
-            )
-          : Stream.succeed(event)
+    Stream.flatMap(event =>
+      isTestRunFinished(event.status)
+        ? pending.pipe(
+            Ref.set(false),
+            Effect.as(
+              AsyncTestResultSchema.make({
+                testRunId,
+                result: {
+                  status: event.status,
+                  classesCompleted: event.classesCompleted,
+                  classesEnqueued: event.classesEnqueued
+                }
+              })
+            ),
+            Stream.fromEffect
+          )
+        : Stream.succeed<AsyncTestRunEvent>(event)
     ),
     Stream.withSpan('Apex.pollTestRun')
   );
@@ -178,7 +177,7 @@ export const runTestAsynchronous = Effect.fn('Apex.runTestAsynchronous')(functio
         })
       ).pipe(
         Effect.flatMap(response => decode(AsyncTestRunSubmitResponse, response)),
-        Effect.map(id => AsyncApexJobId.make(id))
+        Effect.map(runId => AsyncApexJobId.make(runId))
       )
     ),
     testRunId => cancelTestRun(connection, testRunId, pending).pipe(Effect.orDie)
