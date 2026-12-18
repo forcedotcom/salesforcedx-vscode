@@ -39,7 +39,7 @@
     "@salesforce/vscode-services": "*"
   },
   "devDependencies": {
-    "@salesforce/apex-node": "*",
+    "@salesforce/apex-node": "workspace:*",
     "@playwright/test": "^1.64.1",
     "@salesforce/core": "^9.4.1",
     "@salesforce/playwright-vscode-ext": "workspace:*",
