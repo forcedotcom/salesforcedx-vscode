@@ -31,8 +31,10 @@ const workspacePackageVersions = new Map(
     })
 );
 
-const readPublishedPackage = packageDirectory => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(packageDirectory, 'package.json'), 'utf8'));
+const readPackage = packageDirectory =>
+  JSON.parse(fs.readFileSync(path.join(packageDirectory, 'package.json'), 'utf8'));
+
+const normalizeWorkspaceRanges = manifest => {
   const publishedDependencyRange = (name, range) => {
     if (!range.startsWith('workspace:')) return range;
     const workspaceRange = range.slice('workspace:'.length);
@@ -88,6 +90,9 @@ const finishAll = async (promises, phase) => {
   if (failures.length > 0) throw new AggregateError(failures, `Packed fixture ${phase} failed`);
 };
 
+const getExactWorkspaceDependencies = ({ dependencies = {} }) =>
+  Object.keys(dependencies).filter(name => dependencies[name] === 'workspace:*');
+
 export const packServicesPackage = (packageDirectory, directory, archiveName) => {
   fs.mkdirSync(directory, { recursive: true });
   const pnpmPacked = JSON.parse(
@@ -99,19 +104,25 @@ export const packServicesPackage = (packageDirectory, directory, archiveName) =>
     ...pnpmPacked,
     integrity: `sha512-${createHash('sha512').update(fs.readFileSync(archive)).digest('base64')}`
   };
-  const publishedPackage = readPublishedPackage(packageDirectory);
-  return { name: publishedPackage.name, directory, archive, packed, publishedPackage };
+  const manifest = readPackage(packageDirectory);
+  const publishedPackage = normalizeWorkspaceRanges(manifest);
+  const exactWorkspaceDependencies = getExactWorkspaceDependencies(manifest);
+  return { name: publishedPackage.name, directory, archive, packed, publishedPackage, exactWorkspaceDependencies };
 };
 
 /** Pack the real private services extension's compiled V4 modules for isolated implementation fixtures. */
 export const packServicesExtension = (packageDirectory, directory, archiveName) => {
   const staging = fs.mkdtempSync(path.join(path.dirname(directory), 'services-extension-pack-'));
   try {
-    const publishedPackage = readPublishedPackage(packageDirectory);
+    const manifest = readPackage(packageDirectory);
+    const publishedPackage = normalizeWorkspaceRanges(manifest);
     delete publishedPackage.scripts?.preinstall;
     fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify(publishedPackage));
     fs.cpSync(path.join(packageDirectory, 'out/src'), path.join(staging, 'out/src'), { recursive: true });
-    return packServicesPackage(staging, directory, archiveName);
+    return {
+      ...packServicesPackage(staging, directory, archiveName),
+      exactWorkspaceDependencies: getExactWorkspaceDependencies(manifest)
+    };
   } finally {
     fs.rmSync(staging, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
@@ -130,16 +141,32 @@ const installFixture = async ({ fixture: fixtureName, directory, packedPackages 
   const lockPath = path.join(fixture, 'package-lock.json');
   if (fs.existsSync(lockPath)) {
     const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-    for (const { name, publishedPackage, packed } of packedPackages) {
+    // A rebuilt local archive can change the published version of an exact workspace dependency.
+    // Keep the committed dependency check anchored to the old archive before refreshing its metadata.
+    const lockedArchives = new Map(
+      packedPackages.map(({ name, archive }) => {
+        const entry = lock.packages[`node_modules/${name}`];
+        return [name, entry?.resolved === `file:${path.basename(archive)}` ? entry.version : undefined];
+      })
+    );
+    const packedVersions = new Map(packedPackages.map(({ name, packed }) => [name, packed.version]));
+    for (const { name, publishedPackage, packed, exactWorkspaceDependencies } of packedPackages) {
       const packageLock = lock.packages[`node_modules/${name}`];
       if (!packageLock) {
         assert.ok(updateLock, `${name}: missing package in committed consumer lock`);
         continue;
       }
       if (!updateLock) {
+        const expectedDependencies = publishedPackage.dependencies && { ...publishedPackage.dependencies };
+        for (const dependency of exactWorkspaceDependencies) {
+          const lockedVersion = lockedArchives.get(dependency);
+          if (lockedVersion && expectedDependencies[dependency] === packedVersions.get(dependency)) {
+            expectedDependencies[dependency] = lockedVersion;
+          }
+        }
         assert.deepEqual(
           packageLock.dependencies,
-          publishedPackage.dependencies,
+          expectedDependencies,
           `${name}: update the consumer lock when published dependencies change`
         );
       }
