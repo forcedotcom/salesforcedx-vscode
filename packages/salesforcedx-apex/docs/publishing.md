@@ -1,6 +1,6 @@
 # Publishing Apex Node
 
-`@salesforce/apex-node` versions independently of the VS Code extensions. GitHub Actions uses conventional commits affecting `packages/salesforcedx-apex` to choose the version, update the manifest and changelog, and create an `apex-node-v*` tag. Workspace consumers keep `@salesforce/apex-node: workspace:*` and bundle their local workspace build.
+`@salesforce/apex-node` versions independently of the VS Code extensions. GitHub Actions uses conventional commits affecting Apex Node source, `package.json`, or `tsconfig.json` to choose the version, prepend release notes to the changelog, and create an `apex-node-v*` tag. For a commit that also touches files outside `packages/salesforcedx-apex`, use `apex` or `apex-node` as the conventional scope and describe the library change in the subject if it should count toward an Apex Node release. Otherwise, its monorepo subject and breaking-change notes are ignored for both versioning and release notes. Workspace consumers keep `@salesforce/apex-node: workspace:*` and bundle their local workspace build.
 
 ## npm trusted publishing
 
@@ -16,7 +16,7 @@
 
 ## Release
 
-`publishApexNode.yml` shipped its first npm release, `@salesforce/apex-node@10.0.0`, from Git tag `apex-node-v10.0.0`. Package changes on `develop` trigger the workflow, which uses conventional commits to determine the next release. Use `releaseType=major` only when intentionally publishing the next major version.
+`publishApexNode.yml` shipped its first npm release, `@salesforce/apex-node@10.0.0`, from Git tag `apex-node-v10.0.0`. Pushes on `develop` that change the release paths trigger the workflow. Test-, docs-, and changelog-only changes do not trigger publication, and automatic releases skip when no release notes are generated. Use `releaseType=major` only when intentionally publishing the next major version.
 
 CI tests the tagged checkout, packs it, installs the tarball in an isolated directory using public npm dependencies, then publishes that tarball directly to `latest`. Verify the run and `npm view @salesforce/apex-node dist-tags`.
 

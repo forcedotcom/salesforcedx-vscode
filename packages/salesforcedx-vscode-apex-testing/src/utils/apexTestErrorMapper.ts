@@ -82,6 +82,10 @@ export const toUserFriendlyApexTestError = (error: unknown): string => {
   const raw = getRawMessage(error);
   const lower = raw.trim().toLowerCase();
 
+  if (lower.includes('test already enqueued') || lower.includes('test is already in the execution queue')) {
+    return nls.localize('apex_test_error_already_enqueued');
+  }
+
   if (raw === UNKNOWN_EXCEPTION || lower === 'unknown_exception') {
     return nls.localize('apex_test_error_unknown_exception_message');
   }

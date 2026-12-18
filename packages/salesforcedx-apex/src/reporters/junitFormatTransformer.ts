@@ -22,7 +22,7 @@ export class JUnitFormatTransformer extends Readable {
     this.logger = Logger.childFromRoot('JUnitFormatTransformer');
   }
 
-  _read(): void {
+  public _read(): void {
     this.logger.trace('starting _read');
     this.push(this.format());
     this.push(null); // Signal the end of the stream
@@ -33,14 +33,14 @@ export class JUnitFormatTransformer extends Readable {
     return formatJUnit(this.testResult, this.detailedCoverage);
   }
 
-  buildProperties(): string {
+  public buildProperties(): string {
     return formatJUnitProperties(
       this.testResult.summary,
       this.detailedCoverage ? this.testResult.codecoverage : undefined
     );
   }
 
-  buildTestCases(): string {
+  public buildTestCases(): string {
     return formatJUnitTestCases(this.testResult.tests);
   }
 }

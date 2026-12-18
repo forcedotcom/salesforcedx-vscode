@@ -59,8 +59,12 @@ export const openSettingsUI = async (page: Page): Promise<void> => {
   // Always switch to Workspace settings tab. Use exact match: a non-exact name substring-matches editor tabs
   // for files whose name contains "Workspace" (e.g. InWorkspaceClass*.cls), causing a strict-mode violation.
   const workspaceTab = page.getByRole('tab', { name: 'Workspace', exact: true });
-  await workspaceTab.click();
-  await expect(workspaceTab).toHaveAttribute('aria-selected', 'true', { timeout: 3000 });
+  await expect(async () => {
+    if ((await workspaceTab.getAttribute('aria-selected', { timeout: 1000 })) !== 'true') {
+      await workspaceTab.click({ timeout: 1000 });
+    }
+    await expect(workspaceTab).toHaveAttribute('aria-selected', 'true', { timeout: 500 });
+  }).toPass({ timeout: 5000 });
 };
 
 /** used for web, where auth fields need to be set to simulate what we'll receive from Core iframe.

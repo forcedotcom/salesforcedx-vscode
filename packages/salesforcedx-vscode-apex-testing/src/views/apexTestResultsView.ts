@@ -24,14 +24,14 @@ import {
 import { nls } from '../messages';
 import { getApexTestingRuntime } from '../services/extensionProvider';
 import { getTestThresholds, openTestReport } from '../utils/testReportGenerator';
-import { ApexTestExecutionService } from './apexTestExecutionService';
-import { buildResultRows, coverageKey, type ResultSource } from './apexTestResultsModel';
+import { ApexTestExecutionService, type LiveApexTestRun } from './apexTestExecutionService';
+import { buildResultRows, coverageKey, pendingTestSource, type ResultSource } from './apexTestResultsModel';
 import { openApexTestResultSource } from './apexTestResultSource';
 import { trackApexTestResultsVisibility } from './apexTestResultsVisibility';
 import {
   type ApexTestRun,
+  mergeRecentRuns,
   readRecentTestRuns,
-  refreshSelection,
   testRunKey,
   testRunTimestamp
 } from './apexTestRunHistory';
@@ -41,6 +41,7 @@ import {
   type ResultsAction,
   ResultsActionSchema,
   type ResultsEvent,
+  type ResultRow,
   type ThresholdSetting
 } from './webview/resultsTypes';
 
@@ -108,6 +109,8 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   copyReport: nls.localize('apex_test_results_copy_report'),
   reportCopied: nls.localize('apex_test_results_report_copied'),
   reportCopyFailed: nls.localize('apex_test_results_report_copy_failed'),
+  pending: nls.localize('apex_test_results_pending'),
+  viewCurrentRun: nls.localize('apex_test_results_view_current_run'),
   outcomes: {
     Pass: nls.localize('apex_test_results_pass'),
     Fail: nls.localize('apex_test_results_fail'),
@@ -116,27 +119,86 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   }
 });
 
+const describeOutcome = ({ failing, passing, skipped }: ApexTestRun['result']['summary']) =>
+  skipped
+    ? nls.localize('apex_test_results_run_outcome_with_skips', passing, failing, skipped)
+    : nls.localize('apex_test_results_run_outcome', passing, failing);
+
 const describeRun = (run: ApexTestRun) => {
-  const { failing, passing, skipped } = run.result.summary;
   const firstClass = run.result.tests[0]?.apexClass.fullName;
   return {
-    key: testRunKey(run),
+    key: run.executionId ?? testRunKey(run),
     timestamp: testRunTimestamp(run),
     testClass: run.result.tests.every(test => test.apexClass.fullName === firstClass) ? firstClass : undefined,
-    outcome: skipped
-      ? nls.localize('apex_test_results_run_outcome_with_skips', passing, failing, skipped)
-      : nls.localize('apex_test_results_run_outcome', passing, failing)
+    outcome: describeOutcome(run.result.summary)
   };
 };
 
-const buildTable = (run: ApexTestRun | undefined, coverageThreshold: number, performanceThresholdMs: number) => {
+const liveStatus = (run: LiveApexTestRun) =>
+  Match.value(run.phase).pipe(
+    Match.when('submitting', () => nls.localize('apex_test_results_submitting')),
+    Match.when('running', () =>
+      Match.value(run.progress?.status).pipe(
+        Match.when('Queued', () => nls.localize('apex_test_results_queued')),
+        Match.when('Processing', () => nls.localize('apex_test_results_running')),
+        Match.orElse(() => nls.localize('apex_test_results_preparing'))
+      )
+    ),
+    Match.when('canceling', () => nls.localize('apex_test_results_canceling')),
+    Match.when('finalizing', () => nls.localize('apex_test_results_preparing_report')),
+    Match.when('canceled', () => nls.localize('apex_test_results_canceled')),
+    Match.when('error', () =>
+      run.serverId || !run.error
+        ? nls.localize('apex_test_results_run_error')
+        : nls.localize('apex_test_results_submission_error')
+    ),
+    Match.exhaustive
+  );
+
+const describeLiveRun = (run: LiveApexTestRun) => ({
+  key: run.id,
+  timestamp: run.startedAt,
+  testClass: run.scope
+});
+
+const getLiveProgress = (run: LiveApexTestRun) => {
+  const classesEnqueued = run.progress?.classesEnqueued ?? 0;
+  if (classesEnqueued <= 1 && run.methods.length > 1) {
+    const reported = new Set(run.result?.tests.map(test => test.fullName));
+    const methodsCompleted = run.methods.filter(method => reported.has(method)).length;
+    return {
+      completed: methodsCompleted,
+      total: run.methods.length,
+      progressLabel: nls.localize(
+        'apex_test_results_methods_complete',
+        String(methodsCompleted),
+        String(run.methods.length)
+      )
+    };
+  }
+  if (classesEnqueued <= 1) return undefined;
+  const completed = run.progress?.classesCompleted ?? 0;
+  return {
+    completed,
+    total: classesEnqueued,
+    progressLabel: nls.localize('apex_test_results_classes_complete', String(completed), String(classesEnqueued))
+  };
+};
+
+const buildTable = (
+  run: ApexTestRun | undefined,
+  live: LiveApexTestRun | undefined,
+  coverageThreshold: number,
+  performanceThresholdMs: number
+) => {
   const sources: ResultSource[] = [];
   const copyText = new Map<number, string>();
   const coverageGaps: Record<number, CoverageGaps> = {};
   const coverageEntries = new Map<string, CoverageEntry>();
   const addAction = (source: ResultSource) => sources.push(source) - 1;
-  const rows = run
-    ? buildResultRows(run.result, coverageThreshold, performanceThresholdMs).map(row => {
+  const result = live?.result ?? run?.result;
+  const rows: ResultRow[] = result
+    ? buildResultRows(result, coverageThreshold, performanceThresholdMs).map(row => {
         const coverage = row.coverage.map(({ name, percentage, low, uncovered, source }): CoverageEntry => {
           const key = coverageKey(source.id);
           const existing = coverageEntries.get(key);
@@ -179,6 +241,26 @@ const buildTable = (run: ApexTestRun | undefined, coverageThreshold: number, per
         };
       })
     : [];
+  if (live && live.finishedAt === undefined && live.phase !== 'canceling') {
+    const seen = new Set(rows.map(row => row.name));
+    rows.push(
+      ...live.methods
+        .filter(name => !seen.has(name))
+        .map(
+          (name): ResultRow => ({
+            name,
+            action: addAction(pendingTestSource(name)),
+            outcome: 'Pending',
+            runtime: '–',
+            isSlow: false,
+            coverage: [],
+            lowCoverageCount: 0,
+            coverageSummary: '',
+            failed: false
+          })
+        )
+    );
+  }
   return { sources, copyText, coverageGaps, rows };
 };
 
@@ -214,11 +296,13 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
   const onDocumentEdit = vscode.workspace.onDidChangeTextDocument(event => {
     if (event.document === marked.editor?.document && event.contentChanges.length > 0) clearFailure();
   });
-  const history: { orgId?: string; runs: readonly ApexTestRun[]; selected?: ApexTestRun } = { runs: [] };
+  const history: { orgId?: string; runs: readonly ApexTestRun[]; selected?: string } = { runs: [] };
   const display: {
     id: number;
     orgId?: string;
     run?: ApexTestRun;
+    live?: LiveApexTestRun;
+    key?: string;
     coverageThreshold?: number;
     performanceThresholdMs?: number;
     sources: ResultSource[];
@@ -239,21 +323,45 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       const { orgId } = yield* api.v2.services.TargetOrgRef.use(SubscriptionRef.get);
       const { coverageThresholdPercent: coverageThreshold, performanceThresholdMs } = yield* getTestThresholds();
       const activeOrgId = orgId?.slice(0, 15);
-      const runs = history.orgId === activeOrgId ? history.runs : [];
-      const selected = history.orgId === activeOrgId ? history.selected : undefined;
-      const shown = selected ?? runs[0];
-      if (display.run && (!shown || testRunKey(shown) !== testRunKey(display.run))) clearFailure();
+      const service = yield* ApexTestExecutionService;
+      const { live: executions, published } = yield* SubscriptionRef.get(service.runState);
+      const live = executions.filter(run => activeOrgId && run.orgId === activeOrgId);
+      const serverIds = new Set(live.map(run => run.serverId));
+      const runs = mergeRecentRuns(
+        history.orgId === activeOrgId ? history.runs.filter(run => !serverIds.has(testRunKey(run))) : [],
+        activeOrgId
+          ? published.pipe(
+              HashMap.get(activeOrgId),
+              Option.getOrElse(() => [])
+            )
+          : []
+      );
+      const active = live.find(run => run.phase !== 'canceled' && run.phase !== 'error');
+      const options = [...live.map(describeLiveRun), ...runs.map(describeRun)];
+      const selected =
+        history.orgId === activeOrgId && options.some(run => run.key === history.selected)
+          ? history.selected
+          : undefined;
+      const latest = active?.id ?? options.toSorted((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))[0]?.key;
+      const key = selected ?? latest;
+      const shown = runs.find(run => (run.executionId ?? testRunKey(run)) === key);
+      const shownLive = live.find(run => run.id === key);
+      if (display.key !== key) clearFailure();
       const updateTable =
         force ||
-        display.run !== shown ||
+        display.key !== key ||
+        display.live !== shownLive ||
+        display.run?.result !== shown?.result ||
         display.coverageThreshold !== coverageThreshold ||
         display.performanceThresholdMs !== performanceThresholdMs;
-      const table = updateTable ? buildTable(shown, coverageThreshold, performanceThresholdMs) : undefined;
+      const table = updateTable ? buildTable(shown, shownLive, coverageThreshold, performanceThresholdMs) : undefined;
+      display.run = shown;
       if (table) {
         Object.assign(display, {
           id: display.id + 1,
-          orgId: shown?.result.summary.orgId,
-          run: shown,
+          orgId: shown?.result.summary.orgId ?? shownLive?.result?.summary.orgId ?? shownLive?.orgId,
+          live: shownLive,
+          key,
           coverageThreshold,
           performanceThresholdMs,
           sources: table.sources,
@@ -266,8 +374,17 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         orgId: activeOrgId,
         rows: table?.rows,
         coverageGaps: table?.coverageGaps,
-        runs: runs.map(describeRun),
-        selectedRun: selected && testRunKey(selected),
+        runs: [...options.filter(run => run.key === latest), ...options.filter(run => run.key !== latest)],
+        selectedRun: selected === latest ? undefined : selected,
+        activeRun: active && { key: active.id, label: liveStatus(active) },
+        live: shownLive && {
+          label: liveStatus(shownLive),
+          monitoring: shownLive.finishedAt === undefined || shownLive.phase === 'finalizing',
+          showProgress: shownLive.finishedAt === undefined && shownLive.phase !== 'canceling',
+          error: shownLive.error,
+          counts: shownLive.result && describeOutcome(shownLive.result.summary),
+          ...getLiveProgress(shownLive)
+        },
         hasReport: Boolean(shown?.report),
         opening: display.opening,
         strings: strings(coverageThreshold, performanceThresholdMs)
@@ -281,24 +398,21 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     const target = yield* api.v2.services.TargetOrgRef;
     const { orgId } = yield* SubscriptionRef.get(target);
     const key = orgId?.slice(0, 15);
-    const results = yield* ApexTestExecutionService.use(service => SubscriptionRef.get(service.latestResults));
     if (key !== history.orgId) {
       Object.assign(history, { orgId: key, runs: [], selected: undefined });
       yield* postResults(false);
     }
-    const runs = key ? yield* readRecentTestRuns(key, results.pipe(HashMap.get(key), Option.getOrUndefined)) : [];
+    const runs = key ? yield* readRecentTestRuns(key) : [];
     const current = yield* SubscriptionRef.get(target);
     if (current.orgId?.slice(0, 15) !== key) return;
-    history.selected = refreshSelection(history.runs, runs, history.selected);
     history.runs = runs;
     yield* postResults(false);
   });
 
   const selectRun = Effect.fn('ApexTestResults.selectRun')(function* (orgId: string, runKey: string) {
-    const run = history.runs.find(entry => testRunKey(entry) === runKey);
-    if (orgId === history.orgId && (!runKey || run)) {
-      history.selected = run;
-      yield* recordAction(run ? 'selectHistoricalRun' : 'selectLatestRun');
+    if (orgId === history.orgId) {
+      history.selected = runKey || undefined;
+      yield* recordAction(runKey ? 'selectHistoricalRun' : 'selectLatestRun');
     }
     yield* postResults(false);
   });
@@ -436,7 +550,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     Effect.gen(function* () {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
       const target = yield* api.v2.services.TargetOrgRef;
-      const { latestResults } = yield* ApexTestExecutionService;
+      const { runState } = yield* ApexTestExecutionService;
       const thresholds = Stream.fromPubSub(yield* api.v2.services.SettingsChangePubSub).pipe(
         Stream.filter(
           event =>
@@ -449,17 +563,24 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         Stream.map(org => org.orgId),
         Stream.changes
       );
-      const historyChanges = latestResults.pipe(
-        SubscriptionRef.changes,
-        Stream.merge(orgChanges),
-        Stream.debounce('50 millis'),
-        Stream.as(refreshRuns())
+      const runChanges = SubscriptionRef.changes(runState).pipe(
+        Stream.map(state => state.published),
+        Stream.zipWithPrevious,
+        Stream.map(([previous, published]) =>
+          Option.isSome(previous) && previous.value !== published ? refreshRuns() : postResults(false)
+        )
       );
-      yield* Stream.merge(historyChanges, thresholds).pipe(Stream.runForEach(update => update));
+      yield* orgChanges.pipe(
+        Stream.debounce('50 millis'),
+        Stream.as(refreshRuns()),
+        Stream.merge(thresholds),
+        Stream.merge(runChanges),
+        Stream.runForEach(update => update)
+      );
     }),
     { signal }
   );
-  const stopTrackingVisibility = trackApexTestResultsVisibility(view);
+  const stopTrackingVisibility = trackApexTestResultsVisibility(view, () => display.key);
   const panelViewed = Effect.void.pipe(
     Effect.withSpan('ApexTestResults.panelViewed', { root: true, attributes: { panelAction: 'viewPanel', panelHost } })
   );

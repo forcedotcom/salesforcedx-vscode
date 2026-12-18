@@ -21,7 +21,7 @@ export class TapFormatTransformer extends Readable {
     this.logger = Logger.childFromRoot('TapFormatTransformer');
   }
 
-  _read(): void {
+  public _read(): void {
     this.logger.trace('starting format');
     this.push(this.format());
     this.push(null); // Signal the end of the stream

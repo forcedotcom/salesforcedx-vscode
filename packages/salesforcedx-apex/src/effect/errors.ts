@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { isError } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 
 const AnonymousExecutionErrorFields = {
@@ -38,4 +39,4 @@ export class ApexReportError extends Schema.TaggedError<ApexReportError>()('Apex
 // apex-node publishes independently of the monorepo. Keep this conversion local until salesforcedx-utils is published to npm.
 /** Produces the serializable cause carried by public operation errors. */
 // eslint-disable-next-line local/no-duplicate-error-message-conversion -- The shared helper is not available on npm.
-export const causeMessage = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
+export const causeMessage = (cause: unknown): string => (isError(cause) ? cause.message : String(cause));

@@ -6,6 +6,8 @@
  */
 
 body {
+  --results-control-radius: var(--vscode-cornerRadius-medium, 0.46rem);
+  --results-panel-radius: var(--vscode-cornerRadius-large, 0.62rem);
   margin: 0;
   padding: 0 0.75rem;
   color: var(--vscode-foreground);
@@ -189,7 +191,7 @@ apex-test-coverage li {
   overflow: auto;
   padding: 0.55rem 0.65rem;
   border: 1px solid var(--vscode-editorWidget-border, var(--vscode-descriptionForeground));
-  border-radius: 5px;
+  border-radius: var(--results-panel-radius);
   background: var(--vscode-editorWidget-background);
   color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
   box-shadow: 0 2px 6px var(--vscode-widget-shadow);
@@ -253,6 +255,113 @@ apex-test-coverage li {
   background: currentColor;
   mask: center / contain no-repeat url('./codicons/debug-step-over.svg');
   color: var(--vscode-testing-iconSkipped, var(--vscode-descriptionForeground));
+}
+
+.result[data-outcome='Pending'] .result-icon {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin-inline: 3px;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  mask: none;
+}
+
+.live-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 0.4rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: var(--results-panel-radius);
+  background: var(--vscode-welcomePage-tileBackground, var(--vscode-editorWidget-background, transparent));
+}
+
+.live-run-status,
+.live-run-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.live-run-spinner {
+  flex: none;
+  inline-size: 0.8rem;
+  block-size: 0.8rem;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  color: var(--vscode-progressBar-background, var(--vscode-textLink-foreground));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-run-spinner {
+    animation: live-run-spin 0.9s linear infinite;
+  }
+}
+
+@keyframes live-run-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.live-run-progress {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--vscode-descriptionForeground);
+}
+
+.live-run-counts {
+  color: var(--vscode-descriptionForeground);
+}
+
+.live-run progress {
+  inline-size: min(6rem, 30vw);
+  block-size: 0.3rem;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  accent-color: var(--vscode-progressBar-background);
+}
+
+@media (forced-colors: none) {
+  .live-run progress[value] {
+    appearance: none;
+    background: var(--vscode-scrollbarSlider-background);
+  }
+
+  .live-run progress[value]::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .live-run progress[value]::-webkit-progress-value {
+    border-radius: 999px;
+    background: var(--vscode-progressBar-background);
+  }
+
+  .live-run progress[value]::-moz-progress-bar {
+    border-radius: 999px;
+    background: var(--vscode-progressBar-background);
+  }
+}
+
+.live-run-link {
+  margin-block: 0.4rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: var(--results-control-radius);
+}
+
+.live-run-link:hover {
+  background: var(--vscode-toolbar-hoverBackground);
 }
 
 .result[data-outcome='Pass'] .result-icon {
@@ -402,7 +511,7 @@ apex-test-column-help {
   width: clamp(10rem, 20vw, 15rem);
   min-width: 0;
   height: 26px;
-  border-radius: 3px;
+  border-radius: var(--results-control-radius);
   font: inherit;
 }
 .result-filters apex-test-column-help {
@@ -474,7 +583,6 @@ apex-test-column-help {
 }
 
 .report-actions:not([hidden]) {
-  --report-control-radius: var(--vscode-cornerRadius-medium, 0.46rem);
   --report-action-hover: var(--vscode-welcomePage-tileHoverBackground, var(--vscode-button-secondaryHoverBackground));
   display: flex;
   align-items: center;
@@ -495,7 +603,7 @@ apex-test-column-help {
 
 .report-actions button {
   min-height: 26px;
-  border-radius: var(--report-control-radius);
+  border-radius: var(--results-control-radius);
 }
 
 .report-actions button:focus-visible {
@@ -540,7 +648,7 @@ apex-test-column-help {
 .report-copy-control .column-tooltip:not([hidden]) {
   width: max-content;
   max-width: 65vw;
-  border-radius: var(--report-control-radius);
+  border-radius: var(--results-control-radius);
 }
 
 .report-copy-control:has(.report-copy:enabled):hover .column-tooltip:not([hidden]),

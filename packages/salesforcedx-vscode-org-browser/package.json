@@ -418,6 +418,15 @@
         "category": "Org Browser"
       },
       {
+        "command": "sfdxOrgBrowser.refresh",
+        "title": "%orgBrowser.command.refresh%",
+        "category": "Org Browser",
+        "icon": {
+          "light": "resources/light/refresh.svg",
+          "dark": "resources/dark/refresh.svg"
+        }
+      },
+      {
         "command": "sfdxOrgBrowser.refreshType",
         "title": "%orgBrowser.command.refreshType%",
         "category": "Org Browser",
@@ -513,7 +522,7 @@
           "group": "navigation@2"
         },
         {
-          "command": "sfdxOrgBrowser.refreshType",
+          "command": "sfdxOrgBrowser.refresh",
           "when": "view == sfdxOrgBrowser && sf:orgBrowser.initialized == true",
           "group": "navigation@3"
         },
@@ -554,6 +563,10 @@
         },
         {
           "command": "sfdxOrgBrowser.retrieveMetadata",
+          "when": "false"
+        },
+        {
+          "command": "sfdxOrgBrowser.refresh",
           "when": "false"
         },
         {
