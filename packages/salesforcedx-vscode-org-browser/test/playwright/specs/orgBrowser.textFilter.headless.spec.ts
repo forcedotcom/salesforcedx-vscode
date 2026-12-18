@@ -105,9 +105,10 @@ test('Org Browser - text filter: Type:component filters expanded children', asyn
   await recordFlow('filter-component', async () => {
     await orgBrowserPage.openOrgBrowser();
 
-    await orgBrowserPage.applyTextFilter('CustomObject:');
-
-    await orgBrowserPage.expandFolder('CustomObject');
+    await orgBrowserPage.applyTextFilter('/^CustomObject$/:');
+    const customObject = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^CustomObject(,|$)/, level: 1 });
+    await expect(customObject).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
+    await orgBrowserPage.expandFolder('CustomObject', 1);
     const componentsBeforeLocator = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
     await expect(componentsBeforeLocator.first()).toBeVisible({ timeout: 10_000 });
     const componentsBefore = Number(await componentsBeforeLocator.first().getAttribute('aria-setsize'));
@@ -115,10 +116,10 @@ test('Org Browser - text filter: Type:component filters expanded children', asyn
 
     await orgBrowserPage.applyTextFilter('CustomObject:Broker__c');
 
-    const componentsAfter = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
-    // Closing the picker precedes the asynchronous refresh. Observe the full tree model, not DOM count.
-    await expect(componentsAfter.first()).toHaveAttribute('aria-setsize', '1', { timeout: 10_000 });
-    await expect(componentsAfter.first()).toHaveAccessibleName(/Broker__c/i);
+    const broker = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^Broker__c(,|$)/, level: 2 });
+    // Picker closure doesn't wait for metadata lookup or tree rendering.
+    await expect(broker).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
+    await orgBrowserPage.expectCommittedTextFilter('CustomObject:Broker__c');
   });
 });
 
@@ -203,9 +204,11 @@ test('Org Browser - text filter: composes with an active showLocal/showOrg toggl
 
     await orgBrowserPage.applyTextFilter('ApexClass:');
 
-    const items = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 });
-    await orgBrowserPage.waitForRootTypeCount(1);
-    await expect(items.first()).toHaveAccessibleName(/^ApexClass/);
+    const apexClass = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^ApexClass(,|$)/, level: 1 });
+    await expect(apexClass).toHaveAttribute('aria-setsize', '1', { timeout: 10_000 });
+    await expect(hideLocalButton).toBeHidden();
+    await expect(page.locator('[aria-label="Show Local Types"]').first()).toBeVisible();
+    await orgBrowserPage.expectCommittedTextFilter('ApexClass:');
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
@@ -223,17 +226,16 @@ test('Org Browser - text filter: wildcard type pattern Apex* matches multiple ty
     await orgBrowserPage.applyTextFilter('Apex*:');
 
     await expect(page.locator('[aria-label="Edit Filter (active)"]').first()).toBeVisible({ timeout: 10_000 });
-    const items = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 });
-    await expect.poll(() => orgBrowserPage.getRootTypeCount(), { timeout: 10_000 }).toBeLessThan(beforeCount);
-    const afterCount = await orgBrowserPage.getStableRootTypeCount();
-
-    // Should have fewer items than before (filtered) but more than 1 (multiple Apex* types)
-    expect(afterCount).toBeGreaterThanOrEqual(1);
+    const items = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 }).filter({ visible: true });
+    // Wait on the row itself: count/getAttribute round trips can consume the entire polling budget on Windows.
+    await expect(items.first()).toHaveAccessibleName(/^Apex/, { timeout: 10_000 });
+    const afterCount = Number(await items.first().getAttribute('aria-setsize'));
+    expect(afterCount).toBeGreaterThan(1);
+    expect(afterCount).toBeLessThan(beforeCount);
 
     // Virtualized trees may retain rows outside the current model. Assert only rendered rows.
-    await Promise.all(
-      (await items.filter({ visible: true }).all()).map(item => expect(item).toHaveAccessibleName(/^Apex/))
-    );
+    await Promise.all((await items.all()).map(item => expect(item).toHaveAccessibleName(/^Apex/)));
+    await orgBrowserPage.expectCommittedTextFilter('Apex*:');
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
@@ -275,13 +277,12 @@ test('Org Browser - text filter: combined wildcard *Object:*Broker* works', asyn
 
     await orgBrowserPage.applyTextFilter('*Object:*Broker*');
 
-    const typesLocator = orgBrowserPage.sidebar.getByRole('treeitem', { level: 1 });
-    await expect(typesLocator).toHaveCount(1, { timeout: 10_000 });
-    await expect(typesLocator.first()).toHaveAccessibleName(/^CustomObject/);
+    const customObject = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^CustomObject(,|$)/, level: 1 });
+    await expect(customObject).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
 
     await orgBrowserPage.expandFolder('CustomObject');
-    const componentsLocator = orgBrowserPage.sidebar.getByRole('treeitem', { level: 2 });
-    await expect(componentsLocator).toHaveCount(1, { timeout: 10_000 });
-    await expect(componentsLocator.first()).toHaveAccessibleName(/Broker__c/i);
+    const broker = orgBrowserPage.sidebar.getByRole('treeitem', { name: /^Broker__c(,|$)/, level: 2 });
+    await expect(broker).toHaveAttribute('aria-setsize', '1', { timeout: 30_000 });
+    await orgBrowserPage.expectCommittedTextFilter('*Object:*Broker*');
   });
 });
