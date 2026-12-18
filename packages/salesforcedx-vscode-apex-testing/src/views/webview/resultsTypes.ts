@@ -102,6 +102,10 @@ export type ResultsLabels = {
   readonly goodCoverage: string;
   readonly coverageExplanation: string;
   readonly componentCoverageExplanation: string;
+  readonly coverageTreemap: string;
+  readonly coverageTreemapHelp: string;
+  readonly openCoverageTreemap: string;
+  readonly lines: string;
   readonly uncoveredLines: string;
   readonly copyUncovered: string;
   readonly opening: string;
@@ -145,6 +149,7 @@ export type ResultsSnapshot = {
 export const ResultsActionSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal('ready') }),
   Schema.Struct({ type: Schema.Literal('requestComponents') }),
+  Schema.Struct({ type: Schema.Literal('openTreemap') }),
   Schema.Struct({ type: Schema.Literal('selectRun'), orgId: Schema.String, runKey: Schema.String }),
   Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
   Schema.Struct({ type: Schema.Literal('copyReport'), renderId: Schema.Int }),

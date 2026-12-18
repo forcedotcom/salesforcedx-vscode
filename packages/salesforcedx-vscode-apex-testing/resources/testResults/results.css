@@ -619,6 +619,100 @@ apex-test-column-help {
   width: 16%;
 }
 
+.component-treemap {
+  margin-block-end: 1rem;
+}
+
+.component-treemap-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  margin-block-end: 0.45rem;
+  color: var(--vscode-descriptionForeground);
+}
+
+.component-treemap-heading h2 {
+  margin: 0;
+  color: var(--vscode-foreground);
+  font: inherit;
+  font-weight: 600;
+}
+
+.component-treemap-graphic {
+  display: block;
+  width: 100%;
+  aspect-ratio: 100 / 80;
+  border: 1px solid var(--vscode-widget-border, transparent);
+}
+
+.component-treemap-tile {
+  cursor: pointer;
+}
+
+.component-treemap-tile rect {
+  fill: color-mix(in srgb, var(--vscode-charts-green) 22%, var(--vscode-editor-background));
+  stroke: var(--vscode-editor-background);
+  stroke-width: 0.8;
+}
+
+.component-treemap-tile[data-coverage-level='complete'] rect {
+  fill: color-mix(in srgb, var(--vscode-charts-green) 38%, var(--vscode-editor-background));
+}
+
+.component-treemap-tile[data-coverage-level='warning'] rect {
+  fill: color-mix(in srgb, var(--vscode-editorWarning-foreground) 26%, var(--vscode-editor-background));
+}
+
+.component-treemap-tile[data-coverage-level='low'] rect {
+  fill: color-mix(in srgb, var(--vscode-editorError-foreground) 25%, var(--vscode-editor-background));
+}
+
+.component-treemap-tile:hover rect,
+.component-treemap-tile:focus rect {
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 1.2;
+}
+
+.component-treemap-tile:focus {
+  outline: none;
+}
+
+.component-treemap-name,
+.component-treemap-percentage,
+.component-treemap-lines {
+  pointer-events: none;
+}
+
+.component-treemap-name {
+  fill: var(--vscode-foreground);
+  font-size: 3.5px;
+  font-weight: 600;
+}
+
+.component-treemap-percentage {
+  fill: var(--vscode-foreground);
+  font-size: 3px;
+}
+
+.component-treemap-compact-coverage {
+  fill: var(--vscode-foreground);
+  font-size: 2.8px;
+  text-anchor: middle;
+}
+
+.component-treemap-compact-name {
+  fill: var(--vscode-foreground);
+  font-size: 1.75px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.component-treemap-lines {
+  fill: var(--vscode-descriptionForeground);
+  font-size: 2.5px;
+}
+
 .component-tests-toggle {
   /* Keep collapsed component rows aligned with the ordinary Test Results rows. */
   min-height: 0;

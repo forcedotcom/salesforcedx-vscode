@@ -13,6 +13,8 @@
   "apex_test_open_results_description": "Controls when the Apex Test Runs panel opens automatically. Results update even when the panel stays hidden.",
   "apex_test_open_results_default": "Follow the VS Code testing.automaticallyOpenTestResults setting for opening on start or failure.",
   "apex_test_open_results_always": "Open when an Apex test run starts.",
+  "apex_test_coverage_treemap_view_name": "Coverage Treemap",
+  "apex_test_coverage_treemap_welcome": "Open **Components** in the Apex Test Runs view, then select **Open Coverage Treemap**.",
   "apex_test_open_results_on_failure": "Open only when at least one Apex test fails.",
   "apex_test_open_results_never": "Open only when you choose to view the panel.",
   "apex_test_suites_parent_text": "Apex Test Suites",

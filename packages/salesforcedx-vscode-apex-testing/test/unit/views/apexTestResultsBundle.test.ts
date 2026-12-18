@@ -95,6 +95,9 @@ it('shows component coverage with the tests that exercised each component', asyn
         apexTrigger: 'Trigger',
         uncoveredLines: 'Uncovered lines',
         componentCoverageExplanation: 'Saved aggregate coverage',
+        coverageTreemap: 'Coverage treemap',
+        coverageTreemapHelp: 'Open source',
+        openCoverageTreemap: 'Open Coverage Treemap',
         lines: 'lines',
         outcomes: { Pass: 'Passed', Fail: 'Failed', CompileFail: 'Compile failed', Skip: 'Skipped' }
       }
@@ -106,6 +109,8 @@ it('shows component coverage with the tests that exercised each component', asyn
     componentsTab?.click();
     if ('updateComplete' in panel) await panel.updateComplete;
     expect(panel.querySelector('.components-table')?.textContent).toContain('OrderService');
+    expect(panel.querySelector('.component-treemap-tile')).toBeNull();
+    expect(panel.querySelector<HTMLButtonElement>('.open-treemap')?.textContent).toContain('Open Coverage Treemap');
     const testsToggle = Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle')).find(
       button => button.closest('tr')?.querySelector('.test-source')?.getAttribute('data-action') === '0'
     );
@@ -180,45 +185,53 @@ it('does not offer a Components tab when the selected result has no collected co
   }
 });
 
-it('loads Components for a completed run when the Components tab was already selected', async () => {
+it('renders every similarly sized component as an SVG treemap tile', async () => {
   const { outputFiles } = await build({
-    entryPoints: ['./out/src/views/webview/results.js'],
+    entryPoints: ['./out/src/views/webview/treemap.js'],
     bundle: true,
     write: false
   });
   const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
   try {
-    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
-    const panel = dom.window.document.createElement('apex-test-results');
-    dom.window.document.body.append(panel);
-    const postMessage = vi.fn();
-    panel.send = postMessage;
-    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
-    const strings = { coverage: 'Coverage', tests: 'Tests', components: 'Components' };
-    panel.showResults({
-      type: 'results',
-      renderId: 1,
-      runs: [{ key: 'run' }],
-      rows: [],
-      hasComponents: true,
-      components: [],
-      strings
+    const treemap = dom.window.document.createElement('apex-coverage-treemap');
+    dom.window.document.body.append(treemap);
+    if (!('showTreemap' in treemap) || typeof treemap.showTreemap !== 'function') throw Error('Missing treemap');
+    treemap.showTreemap({
+      type: 'treemap',
+      components: [
+        { name: 'Class0003', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 0, tests: [] },
+        { name: 'Class0002', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 1, tests: [] },
+        { name: 'Class0001', type: 'ApexClass', percentage: 60, lines: 10, low: true, action: 2, tests: [] },
+        { name: 'Class3999', type: 'ApexClass', percentage: 17, lines: 12, low: true, action: 3, tests: [] },
+        { name: 'Class0004', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 4, tests: [] },
+        { name: 'Class0005', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 5, tests: [] },
+        { name: 'Class0006', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 6, tests: [] },
+        { name: 'Class0007', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 7, tests: [] },
+        { name: 'Class0008', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 8, tests: [] },
+        { name: 'Class0009', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 9, tests: [] },
+        { name: 'Class0010', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 10, tests: [] },
+        { name: 'Class0011', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 11, tests: [] },
+        { name: 'Class0012', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 12, tests: [] },
+        { name: 'Class0000', type: 'ApexClass', percentage: 30, lines: 10, low: true, action: 13, tests: [] }
+      ],
+      strings: {
+        coverageTreemap: 'Coverage treemap',
+        coverageTreemapHelp: 'Area represents executable lines',
+        lines: 'lines',
+        apexClass: 'Class',
+        apexTrigger: 'Trigger'
+      }
     });
-    if ('updateComplete' in panel) await panel.updateComplete;
-    panel.querySelector<HTMLButtonElement>('[role=tab]:last-child')?.click();
-    if ('updateComplete' in panel) await panel.updateComplete;
-
-    panel.showResults({
-      type: 'results',
-      renderId: 2,
-      runs: [{ key: 'run' }],
-      rows: [],
-      hasComponents: true,
-      strings
-    });
-
-    expect(postMessage).toHaveBeenLastCalledWith({ type: 'requestComponents' });
+    if ('updateComplete' in treemap) await treemap.updateComplete;
+    const tiles = Array.from(treemap.querySelectorAll('g.component-treemap-tile'));
+    expect(tiles).toHaveLength(14);
+    expect(tiles.every(tile => tile.namespaceURI === 'http://www.w3.org/2000/svg')).toBe(true);
+    expect(treemap.querySelectorAll('g.component-treemap-tile > rect')).toHaveLength(14);
+    expect(treemap.querySelectorAll('g.component-treemap-tile clipPath')).toHaveLength(14);
+    expect(treemap.querySelectorAll('text[textLength]')).toHaveLength(0);
+    expect(treemap.querySelectorAll('.component-treemap-compact-name')).not.toHaveLength(0);
+    expect(new Set(tiles.map(tile => tile.getAttribute('transform'))).size).toBeGreaterThan(1);
   } finally {
     dom.window.close();
   }

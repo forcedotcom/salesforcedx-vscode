@@ -387,7 +387,8 @@ export class ApexTestResultsElement extends LitElement {
                   sort: this.componentSort,
                   sortBy: this.sortComponentsBy,
                   expanded: this.expandedComponents,
-                  toggle: this.toggleComponent
+                  toggle: this.toggleComponent,
+                  openTreemap: () => this.send?.({ type: 'openTreemap' })
                 })}
       </main>
       <p id="status" role="status">${this.opening ? strings.opening : nothing}</p>

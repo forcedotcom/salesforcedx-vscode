@@ -16,6 +16,7 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import {
+  APEX_TEST_COVERAGE_TREEMAP_VIEW_ID,
   APEX_TESTING_SECTION,
   APEX_TEST_RESULTS_VIEW_ID,
   RETRIEVE_TEST_CODE_COVERAGE,
@@ -57,6 +58,11 @@ import {
 const thresholdNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
 
 const decodeMessage = Schema.decodeUnknownOption(ResultsActionSchema);
+const TreemapMessageSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('ready') }),
+  Schema.Struct({ type: Schema.Literal('open'), action: Schema.Int })
+]);
+const decodeTreemapMessage = Schema.decodeUnknownOption(TreemapMessageSchema);
 
 const sourceAction = Match.type<ResultSource>().pipe(
   Match.discriminatorsExhaustive('kind')({
@@ -84,6 +90,26 @@ const webviewHtml = (webview: vscode.Webview, resources: URI, scripts: URI) => {
 </html>`;
 };
 
+const postTreemap = (
+  webview: vscode.Webview,
+  components: readonly ComponentCoverageRow[],
+  labels: ReturnType<typeof strings>
+) =>
+  Effect.tryPromise(() =>
+    webview.postMessage(
+      components.length > 0
+        ? { type: 'treemap' as const, components, strings: labels }
+        : { type: 'clearTreemap' as const }
+    )
+  );
+
+type TreemapView = {
+  view?: vscode.WebviewView;
+  ready: boolean;
+  post?: () => void;
+  open?: (action: number) => void;
+};
+
 const strings = (coverageThreshold: number, performanceThresholdMs: number) => ({
   empty: nls.localize('apex_test_results_empty'),
   test: nls.localize('apex_test_results_test'),
@@ -106,6 +132,11 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   warningCoverage: nls.localize('apex_test_results_coverage_warning_legend', coverageThreshold),
   goodCoverage: nls.localize('apex_test_results_coverage_good_legend', coverageThreshold),
   coverageExplanation: nls.localize('apex_test_results_coverage_explanation'),
+  componentCoverageExplanation: nls.localize('apex_test_results_component_coverage_explanation'),
+  coverageTreemap: nls.localize('apex_test_results_coverage_treemap'),
+  coverageTreemapHelp: nls.localize('apex_test_results_coverage_treemap_help'),
+  openCoverageTreemap: nls.localize('apex_test_results_open_coverage_treemap'),
+  lines: nls.localize('apex_test_results_lines'),
   uncoveredLines: nls.localize('apex_test_results_uncovered_lines'),
   copyUncovered: nls.localize('apex_test_results_copy_uncovered'),
   filterHelp: nls.localize('apex_test_results_filter_help'),
@@ -332,7 +363,7 @@ const buildTable = (
   return { sources, copyText, coverageGaps, rows, components };
 };
 
-const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
+const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView, treemap: TreemapView) => {
   const { webview, onDidDispose } = view;
   const resources = Utils.joinPath(extensionUri, 'resources', 'testResults');
   const scripts = Utils.joinPath(extensionUri, 'dist', 'webviews');
@@ -391,6 +422,19 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     reportCopyId: 0
   };
   const post = (event: ResultsEvent) => Effect.tryPromise(() => webview.postMessage(event));
+  const publishTreemap = () => {
+    if (!treemap.ready || !treemap.view) return;
+    runtime.runFork(
+      postTreemap(
+        treemap.view.webview,
+        display.components,
+        strings(display.coverageThreshold ?? 75, display.performanceThresholdMs ?? 5000)
+      ),
+      { signal }
+    );
+  };
+  treemap.post = publishTreemap;
+  treemap.open = action => runtime.runFork(openSource(display.id, action), { signal });
   const postResults = Effect.fn('ApexTestResults.render')(
     function* (force: boolean, requestComponents = false, includeComponentTests = false) {
       const api = yield* (yield* ExtensionProviderService).getServicesApi;
@@ -463,6 +507,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
           componentsLoaded: includeComponents,
           componentTestsLoaded: shouldIncludeComponentTests
         });
+        publishTreemap();
       }
       yield* post({
         type: 'results',
@@ -627,6 +672,13 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     );
   });
 
+  const openTreemap = Effect.fn('ApexTestResults.openTreemap')(function* () {
+    if (display.components.length === 0) return;
+    yield* recordAction('openCoverageTreemap');
+    yield* Effect.tryPromise(() => vscode.commands.executeCommand(`${APEX_TEST_COVERAGE_TREEMAP_VIEW_ID}.focus`));
+    publishTreemap();
+  });
+
   const handleMessage = Match.type<ResultsAction>().pipe(
     Match.discriminatorsExhaustive('type')({
       ready: () => postResults(true),
@@ -636,6 +688,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
           yield* Effect.sleep('16 millis');
           yield* postResults(false, true, true);
         }),
+      openTreemap: () => openTreemap(),
       selectRun: ({ orgId, runKey }) => selectRun(orgId, runKey),
       viewReport: ({ renderId }) => viewReport(renderId),
       copyReport: ({ renderId }) => copyReport(renderId),
@@ -704,11 +757,47 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
     failureDecoration.dispose();
     onMessage.dispose();
     visibilityListener.dispose();
+    if (treemap.post === publishTreemap) treemap.post = undefined;
+    treemap.open = undefined;
     dispose.dispose();
   });
 };
 
-export const registerApexTestResultsView = (extensionUri: URI) =>
-  vscode.window.registerWebviewViewProvider(APEX_TEST_RESULTS_VIEW_ID, {
-    resolveWebviewView: view => resolveResultsView(extensionUri, view)
+const resolveTreemapView = (extensionUri: URI, view: vscode.WebviewView, treemap: TreemapView) => {
+  const resources = Utils.joinPath(extensionUri, 'resources', 'testResults');
+  const scripts = Utils.joinPath(extensionUri, 'dist', 'webviews');
+  const { webview } = view;
+  webview.options = { enableScripts: true, localResourceRoots: [resources, scripts] };
+  webview.html = webviewHtml(webview, resources, scripts, 'apex-coverage-treemap', 'apex-coverage-treemap.js');
+  treemap.view = view;
+  const messages = webview.onDidReceiveMessage((input: unknown) => {
+    const message = decodeTreemapMessage(input);
+    if (Option.isNone(message)) return;
+    if (message.value.type === 'ready') {
+      treemap.ready = true;
+      treemap.post?.();
+    } else {
+      treemap.open?.(message.value.action);
+    }
   });
+  const dispose = view.onDidDispose(() => {
+    messages.dispose();
+    if (treemap.view === view) {
+      treemap.view = undefined;
+      treemap.ready = false;
+    }
+    dispose.dispose();
+  });
+};
+
+export const registerApexTestResultsView = (extensionUri: URI) => {
+  const treemap: TreemapView = { ready: false };
+  return vscode.Disposable.from(
+    vscode.window.registerWebviewViewProvider(APEX_TEST_RESULTS_VIEW_ID, {
+      resolveWebviewView: view => resolveResultsView(extensionUri, view, treemap)
+    }),
+    vscode.window.registerWebviewViewProvider(APEX_TEST_COVERAGE_TREEMAP_VIEW_ID, {
+      resolveWebviewView: view => resolveTreemapView(extensionUri, view, treemap)
+    })
+  );
+};

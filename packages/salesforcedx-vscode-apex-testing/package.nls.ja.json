@@ -13,6 +13,8 @@
   "apex_test_open_results_description": "[Apex テスト実行履歴] パネルを自動的に開くタイミングを指定します。パネルが非表示でも結果は更新されます。",
   "apex_test_open_results_default": "テスト実行の開始時または失敗時に VS Code の testing.automaticallyOpenTestResults 設定に従います。",
   "apex_test_open_results_always": "Apex テストの実行が開始するたびに開きます。",
+  "apex_test_coverage_treemap_view_name": "カバレッジツリーマップ",
+  "apex_test_coverage_treemap_welcome": "[Apex テスト実行履歴] ビューで **コンポーネント** を開き、**カバレッジツリーマップを開く** を選択します。",
   "apex_test_open_results_on_failure": "Apex テストが 1 件以上失敗した場合のみ開きます。",
   "apex_test_open_results_never": "手動で開く場合のみ表示します。",
   "apex_test_suites_parent_text": "Apex テストスイート",
