@@ -781,11 +781,8 @@ export default [
       'local/no-jsforce-query': 'off',
       // upstream style: avoid restyling imported, history-tracked code
       '@typescript-eslint/consistent-type-assertions': 'off',
-      '@typescript-eslint/explicit-member-accessibility': 'off',
       '@typescript-eslint/no-shadow': 'off',
-      'no-param-reassign': 'off',
       'no-restricted-imports': 'off',
-      'unicorn/no-array-sort': 'off',
       '@typescript-eslint/prefer-nullish-coalescing': 'off',
       'header/header': 'off',
       'barrel-files/avoid-barrel-files': 'off',
