@@ -7,10 +7,11 @@
 
 import type { ComponentCoverageRow, CoverageGaps, ResultsLabels } from './resultsTypes.js';
 import { html, nothing } from 'lit';
+import { ifDefined } from 'lit/directives/if-defined.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { uncoveredLines } from './coverageGaps.js';
 
-export type ComponentSort = { column: 'name' | 'coverage' | 'uncovered'; ascending: boolean };
+export type ComponentSort = { column: 'name' | 'coverage' | 'uncovered' | 'tests'; ascending: boolean };
 
 type ComponentTableControls = {
   readonly sort: ComponentSort;
@@ -28,8 +29,22 @@ const sortHeader = (column: ComponentSort['column'], label: string, { sort, sort
   </th>`;
 };
 
-const outcome = (row: ComponentCoverageRow['tests'][number], labels: ResultsLabels) =>
-  html`<span class="component-test-outcome" data-outcome=${row.outcome}>${labels.outcomes[row.outcome]}</span>`;
+const outcome = (row: ComponentCoverageRow['tests'][number], labels: ResultsLabels) => html`
+  ${row.failure === undefined
+    ? html`<span class="result" data-outcome=${row.outcome} title=${ifDefined(row.message ?? undefined)}>
+        <span class="result-icon" aria-hidden="true"></span><span>${labels.outcomes[row.outcome]}</span>
+      </span>`
+    : html`<button
+        type="button"
+        class="result"
+        data-outcome=${row.outcome}
+        data-action=${row.failure}
+        title=${ifDefined(row.message ?? undefined)}
+        aria-label=${`${labels.outcomes[row.outcome]} · ${row.name}`}
+      >
+        <span class="result-icon" aria-hidden="true"></span><span>${labels.outcomes[row.outcome]}</span>
+      </button>`}
+`;
 
 const componentRow = (
   row: ComponentCoverageRow,
@@ -39,6 +54,7 @@ const componentRow = (
 ) => {
   const expanded = controls.expanded.has(row.action);
   const gap = row.gapAction === undefined ? undefined : gaps[row.gapAction];
+  const failedTests = row.tests.filter(test => test.outcome === 'Fail' || test.outcome === 'CompileFail').length;
   return html`
     <tr>
       <th scope="row"><button type="button" class="test-source" data-action=${row.action}>${row.name}</button></th>
@@ -58,25 +74,37 @@ const componentRow = (
         ${row.tests.length > 0
           ? html`<button
               type="button"
-              class="component-tests-toggle"
+              class="coverage-toggle component-tests-toggle"
               aria-expanded=${expanded}
               @click=${() => controls.toggle(row.action)}
             >
-              ${row.tests.length} ${labels.tests}
+              <span class="row-chevron" aria-hidden="true"></span>${row.tests.length}
+              ${labels.tests}${failedTests > 0
+                ? html`<span aria-hidden="true"> · </span>${failedTests} ${labels.outcomes.Fail}`
+                : nothing}
             </button>`
           : nothing}
       </td>
     </tr>
     ${expanded
-      ? html`<tr class="component-tests">
-          <td colspan="5">
-            <ul>
-              ${repeat(
-                row.tests,
-                test => test.name,
-                test => html`<li><span>${test.name}</span>${outcome(test, labels)}</li>`
-              )}
-            </ul>
+      ? html`<tr class="component-tests-row">
+          <td class="component-tests-spacer" colspan="3" aria-hidden="true"></td>
+          <td colspan="2">
+            <table class="component-tests">
+              <tbody>
+                ${repeat(
+                  row.tests,
+                  test => test.action,
+                  test =>
+                    html`<tr>
+                      <td>
+                        <button type="button" class="test-source" data-action=${test.action}>${test.name}</button>
+                      </td>
+                      <td>${outcome(test, labels)}</td>
+                    </tr>`
+                )}
+              </tbody>
+            </table>
           </td>
         </tr>`
       : nothing}
@@ -96,7 +124,7 @@ export const componentsTable = (
         ${sortHeader('name', labels.components, controls)}
         <th scope="col">${labels.type}</th>
         ${sortHeader('coverage', labels.coverage, controls)} ${sortHeader('uncovered', labels.uncoveredLines, controls)}
-        <th scope="col">${labels.tests}</th>
+        ${sortHeader('tests', labels.tests, controls)}
       </tr>
     </thead>
     <tbody>

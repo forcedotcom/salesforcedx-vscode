@@ -112,6 +112,7 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   filter: nls.localize('apex_test_results_filter'),
   filterComponents: nls.localize('apex_test_results_filter_components'),
   failedOnly: nls.localize('apex_test_results_failed_only'),
+  failedTestsOnly: nls.localize('apex_test_results_failed_tests_only'),
   belowThresholdOnly: nls.localize('apex_test_results_below_threshold_only'),
   noMatches: nls.localize('apex_test_results_no_matches'),
   noMatchingComponents: nls.localize('apex_test_results_no_matching_components'),
@@ -213,6 +214,10 @@ const buildTable = (
   const copyText = new Map<number, string>();
   const coverageGaps: Record<number, CoverageGaps> = {};
   const coverageEntries = new Map<string, CoverageEntry>();
+  const testActions = new Map<
+    string,
+    { readonly action: number; readonly failure?: number; readonly message?: string | null }
+  >();
   const addAction = (source: ResultSource) => sources.push(source) - 1;
   const result = live?.result ?? run?.result;
   const rows: ResultRow[] = result
@@ -244,15 +249,22 @@ const buildTable = (
           coverage.length === 1
             ? nls.localize('apex_test_results_component')
             : nls.localize('apex_test_results_components', coverage.length);
+        const testAction = addAction(row.source);
+        testActions.set(row.name, {
+          action: testAction,
+          failure: row.failure ? addAction(row.failure) : undefined,
+          message: row.message
+        });
         return {
           failed: row.failed,
           name: row.name,
           outcome: row.outcome,
           runtime: row.runtime,
+          runtimeMs: row.runtimeMs,
           isSlow: row.isSlow,
           message: row.message,
-          action: addAction(row.source),
-          failure: row.failure ? addAction(row.failure) : undefined,
+          action: testAction,
+          failure: testActions.get(row.name)?.failure,
           coverage,
           lowCoverageCount: lowCount,
           coverageSummary: lowCount ? `${count} · ${nls.localize('apex_test_results_below', lowCount)}` : count
@@ -305,7 +317,7 @@ const buildTable = (
             low: component.low,
             action,
             ...(coverageGaps[action] && { gapAction: action }),
-            tests: component.tests
+            tests: component.tests.map(test => ({ ...test, ...(testActions.get(test.name) ?? { action }) }))
           };
         })
       : [];

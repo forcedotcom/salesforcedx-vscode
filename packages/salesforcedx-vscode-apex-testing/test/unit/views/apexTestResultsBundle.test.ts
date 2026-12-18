@@ -55,7 +55,10 @@ it('shows component coverage with the tests that exercised each component', asyn
           lines: 42,
           low: true,
           action: 0,
-          tests: [{ name: 'OrderServiceTest.createsOrder', outcome: 'Pass' }]
+          tests: [
+            { name: 'OrderServiceTest.createsOrder', outcome: 'Pass', action: 2 },
+            { name: 'OrderServiceTest.updatesOrder', outcome: 'Pass', action: 5 }
+          ]
         },
         {
           name: 'InvoiceService',
@@ -64,7 +67,15 @@ it('shows component coverage with the tests that exercised each component', asyn
           lines: 140,
           low: true,
           action: 1,
-          tests: [{ name: 'InvoiceServiceTest.createsInvoice', outcome: 'Fail' }]
+          tests: [
+            {
+              name: 'InvoiceServiceTest.createsInvoice',
+              outcome: 'Fail',
+              action: 3,
+              failure: 4,
+              message: 'Expected invoice'
+            }
+          ]
         }
       ],
       strings: {
@@ -74,6 +85,7 @@ it('shows component coverage with the tests that exercised each component', asyn
         filter: 'Filter tests',
         filterComponents: 'Filter components',
         failedOnly: 'Failed only',
+        failedTestsOnly: 'Failed tests only',
         belowThresholdOnly: 'Below threshold only',
         empty: 'Run tests',
         noMatches: 'No matching tests',
@@ -84,7 +96,7 @@ it('shows component coverage with the tests that exercised each component', asyn
         uncoveredLines: 'Uncovered lines',
         componentCoverageExplanation: 'Saved aggregate coverage',
         lines: 'lines',
-        outcomes: { Pass: 'Passed' }
+        outcomes: { Pass: 'Passed', Fail: 'Failed', CompileFail: 'Compile failed', Skip: 'Skipped' }
       }
     });
     if ('updateComplete' in panel) await panel.updateComplete;
@@ -94,13 +106,41 @@ it('shows component coverage with the tests that exercised each component', asyn
     componentsTab?.click();
     if ('updateComplete' in panel) await panel.updateComplete;
     expect(panel.querySelector('.components-table')?.textContent).toContain('OrderService');
-    Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle'))
-      .find(
-        button => button.textContent?.includes('1 Tests') && button.closest('tr')?.textContent?.includes('OrderService')
-      )
-      ?.click();
+    const testsToggle = Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle')).find(
+      button => button.textContent?.includes('2 Tests') && button.closest('tr')?.textContent?.includes('OrderService')
+    );
+    testsToggle?.click();
     if ('updateComplete' in panel) await panel.updateComplete;
+    expect(testsToggle?.textContent?.trim()).toBe('2 Tests');
+    expect(
+      Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle'))
+        .find(button => button.closest('tr')?.textContent?.includes('InvoiceService'))
+        ?.textContent?.trim()
+    ).toBe('1 Tests · 1 Failed');
     expect(panel.querySelector('.component-tests')?.textContent).toContain('OrderServiceTest.createsOrder');
+    expect(panel.querySelector('.component-tests .test-source')?.getAttribute('data-action')).toBe('2');
+    expect(panel.querySelector('.component-tests .result[data-outcome=Pass]')).not.toBeNull();
+    expect(panel.querySelector('.component-tests-spacer')?.getAttribute('colspan')).toBe('3');
+    expect(panel.querySelector('.component-tests-spacer + td')?.getAttribute('colspan')).toBe('2');
+    expect(panel.querySelectorAll('.component-tests td')).toHaveLength(4);
+    const testSort = panel.querySelector<HTMLButtonElement>('th:nth-child(5) .sort');
+    testSort?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(
+      panel.querySelector('.components-table tbody > tr:not(.component-tests-row) .test-source')?.textContent
+    ).toBe('InvoiceService');
+    testSort?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(
+      panel.querySelector('.components-table tbody > tr:not(.component-tests-row) .test-source')?.textContent
+    ).toBe('OrderService');
+    const failedTestsOnly = Array.from(panel.querySelectorAll<HTMLInputElement>('input[type=checkbox]')).find(input =>
+      input.parentElement?.textContent?.includes('Failed tests only')
+    );
+    failedTestsOnly?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelectorAll('.components-table tbody > tr:not(.component-tests-row)')).toHaveLength(1);
+    expect(panel.querySelector('.components-table')?.textContent).toContain('InvoiceService');
   } finally {
     dom.window.close();
   }
@@ -169,6 +209,7 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
       message: action === 0 ? 'Unexpected token' : '',
       lowCoverageCount: action % 3,
       coverageSummary: '4 components',
+      runtimeMs: action * 100,
       coverage: Array.from({ length: 4 }, (_entry, index) => ({
         name: `Component${action}_${index}`,
         low: index >= 4 - (action % 3),
@@ -261,6 +302,13 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
     await click('th:nth-child(2) .sort');
     await click('th:nth-child(2) .sort');
     expect(first()).toBe('Alpha1');
+    const runtimeSort = 'th.runtime .sort';
+    await click(runtimeSort);
+    expect(panel.querySelector('th[aria-sort="ascending"] .sort')).toBe(panel.querySelector(runtimeSort));
+    expect(first()).toBe('Zeta');
+    await click(runtimeSort);
+    expect(panel.querySelector('th[aria-sort="descending"] .sort')).toBe(panel.querySelector(runtimeSort));
+    expect(first()).toBe('Alpha15');
     await click('.bulk-coverage');
     expect(sources()).toBe(64);
     await click('.bulk-coverage');

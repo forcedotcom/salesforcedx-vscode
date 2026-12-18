@@ -53,6 +53,7 @@ export const messages: Partial<Record<MessageKey, string>> = {
   apex_test_results_filter: 'テスト名、対象のクラス・トリガー名、失敗メッセージで絞り込む',
   apex_test_results_filter_components: 'コンポーネントを絞り込む',
   apex_test_results_failed_only: '失敗のみ',
+  apex_test_results_failed_tests_only: '失敗したテストのみ',
   apex_test_results_below_threshold_only: 'しきい値未満のみ',
   apex_test_results_no_matches: '一致するテストがありません',
   apex_test_results_no_matching_components: '一致するコンポーネントがありません',

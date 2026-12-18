@@ -5,6 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   --results-control-radius: var(--vscode-cornerRadius-medium, 0.46rem);
   --results-panel-radius: var(--vscode-cornerRadius-large, 0.62rem);
@@ -619,19 +623,69 @@ apex-test-column-help {
   white-space: nowrap;
 }
 
-.component-tests td {
-  padding: 0.2rem 0.5rem 0.5rem 1rem;
+.component-tests-toggle .row-chevron {
+  transform: rotate(45deg);
+}
+
+.component-tests-toggle[aria-expanded='true'] {
+  float: none;
+  width: auto;
+  height: auto;
+  justify-content: initial;
+}
+
+.component-tests-toggle[aria-expanded='true'] .row-chevron {
+  margin-block-end: 0;
+}
+
+.component-tests-row > td {
+  padding-block: 0 0.5rem;
+  border-block-start: 0;
+}
+
+.component-tests-row > .component-tests-spacer {
+  padding-inline: 0;
+}
+
+.component-tests-row > .component-tests-spacer + td {
+  padding-inline-start: 3rem;
+}
+
+.component-tests {
+  width: auto;
+  max-width: 100%;
+  table-layout: auto;
+  margin: 0;
   color: var(--vscode-descriptionForeground);
 }
 
-.component-tests li {
-  justify-content: space-between;
-  gap: 0.5rem;
+.component-tests td {
+  padding: 0.2rem 0;
+  border: 0;
+  vertical-align: middle;
 }
 
-.component-test-outcome[data-outcome='Fail'],
-.component-test-outcome[data-outcome='CompileFail'] {
-  color: var(--vscode-testing-iconFailed, var(--vscode-errorForeground));
+.component-tests tr:first-child td {
+  padding-block-start: 0;
+}
+
+.component-tests td:first-child {
+  min-width: 0;
+  padding-inline-end: 1.25rem;
+}
+
+.component-tests .test-source {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.component-tests .result {
+  flex: none;
+  gap: 0.25em;
+  white-space: nowrap;
 }
 
 #recent-runs {

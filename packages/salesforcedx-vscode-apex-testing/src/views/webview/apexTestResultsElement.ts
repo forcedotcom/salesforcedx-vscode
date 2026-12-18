@@ -79,6 +79,9 @@ export class ApexTestResultsElement extends LitElement {
   private accessor belowThresholdOnly = false;
 
   @state()
+  private accessor failedComponentTestsOnly = false;
+
+  @state()
   private accessor componentSort = defaultComponentSort;
 
   @state()
@@ -104,6 +107,7 @@ export class ApexTestResultsElement extends LitElement {
       this.modes = matching?.modes ?? {};
       this.componentFilterText = '';
       this.belowThresholdOnly = false;
+      this.failedComponentTestsOnly = false;
       this.componentSort = defaultComponentSort;
       this.expandedComponents = new Set();
       this.components = undefined;
@@ -189,6 +193,8 @@ export class ApexTestResultsElement extends LitElement {
       .filter(
         row =>
           (!this.belowThresholdOnly || row.low) &&
+          (!this.failedComponentTestsOnly ||
+            row.tests.some(test => test.outcome === 'Fail' || test.outcome === 'CompileFail')) &&
           (!componentQuery || row.name.toLocaleLowerCase().includes(componentQuery))
       )
       .toSorted((left, right) => {
@@ -198,7 +204,8 @@ export class ApexTestResultsElement extends LitElement {
         const uncovered =
           (left.gapAction === undefined ? 0 : (this.gaps[left.gapAction]?.count ?? 0)) -
           (right.gapAction === undefined ? 0 : (this.gaps[right.gapAction]?.count ?? 0));
-        return uncovered * direction;
+        if (this.componentSort.column === 'uncovered') return uncovered * direction;
+        return (left.tests.length - right.tests.length) * direction;
       });
     const covered = rows.filter(row => row.coverage.length);
     const allExpanded = covered.every(row => this.mode(row) === 'expanded');
@@ -241,8 +248,10 @@ export class ApexTestResultsElement extends LitElement {
             role="status"
             ?hidden=${this.tab === 'tests'
               ? !this.failedOnly && !this.filterText.trim()
-              : !this.belowThresholdOnly && !componentQuery}
-            >${this.tab === 'tests' ? `${rows.length} / ${this.rows.length}` : `${componentRows.length} / ${components.length}`}</span
+              : !this.belowThresholdOnly && !this.failedComponentTestsOnly && !componentQuery}
+            >${this.tab === 'tests'
+              ? `${rows.length} / ${this.rows.length}`
+              : `${componentRows.length} / ${components.length}`}</span
           >
           <input
             type="search"
@@ -260,6 +269,17 @@ export class ApexTestResultsElement extends LitElement {
             .tooltipId=${'filter-help-text'}
             .content=${strings.filter}
           ></apex-test-column-help>
+          ${this.tab === 'components'
+            ? html`<label
+                ><input
+                  type="checkbox"
+                  .checked=${this.failedComponentTestsOnly}
+                  @change=${() => {
+                    this.failedComponentTestsOnly = !this.failedComponentTestsOnly;
+                  }}
+                />${strings.failedTestsOnly}</label
+              >`
+            : nothing}
           <label
             ><input
               type="checkbox"

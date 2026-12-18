@@ -140,6 +140,7 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         outcome: test.outcome,
         failed: isFailure(test.outcome),
         runtime: formatDuration(test.runTime),
+        runtimeMs: test.runTime,
         isSlow: test.runTime > performanceThresholdMs,
         message: test.message,
         source: testSource(fullName),

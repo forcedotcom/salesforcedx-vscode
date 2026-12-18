@@ -67,6 +67,7 @@ export const messages = {
   apex_test_results_filter: 'Filter test names, covered components, or failure messages',
   apex_test_results_filter_components: 'Filter components',
   apex_test_results_failed_only: 'Failed only',
+  apex_test_results_failed_tests_only: 'Failed tests only',
   apex_test_results_below_threshold_only: 'Below threshold only',
   apex_test_results_no_matches: 'No matching tests',
   apex_test_results_no_matching_components: 'No matching components',
