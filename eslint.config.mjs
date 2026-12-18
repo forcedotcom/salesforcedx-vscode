@@ -786,23 +786,19 @@ export default [
       'no-param-reassign': 'off',
       'no-restricted-imports': 'off',
       'unicorn/no-array-sort': 'off',
-      'unicorn/prefer-single-call': 'off',
       '@typescript-eslint/prefer-nullish-coalescing': 'off',
       'header/header': 'off',
       'barrel-files/avoid-barrel-files': 'off',
       'prefer-arrow/prefer-arrow-functions': 'off',
       // unfixed type-safety debt: to be resolved by later refactors, not upstream style
-      '@typescript-eslint/no-unsafe-enum-comparison': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',
       '@typescript-eslint/no-unsafe-call': 'off',
       '@typescript-eslint/no-unsafe-argument': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-return': 'off',
       '@typescript-eslint/no-redundant-type-constituents': 'off',
-      '@typescript-eslint/no-restricted-types': 'off',
       '@typescript-eslint/restrict-template-expressions': 'off',
-      '@typescript-eslint/require-await': 'off',
-      '@typescript-eslint/no-misused-promises': 'off'
+      '@typescript-eslint/require-await': 'off'
     }
   },
   {
