@@ -163,12 +163,10 @@ const convertFlowTestResult = (records: readonly FlowTestResultRow[]): ApexTestR
       {
         Id: record.Id,
         QueueItemId: record.ApexTestQueueItemId,
-        StackTrace: '', // Default value
-        Message: test.message ?? '',
+        ...(test.message ? { Message: test.message } : {}),
         AsyncApexJobId: record.ApexTestQueueItemId,
         MethodName: test.methodName,
         Outcome: test.outcome,
-        ApexLogId: '', // Default value
         IsTestSetup: false,
         ApexClass: {
           Id: record.ApexTestQueueItemId,
