@@ -38,7 +38,7 @@
   "dependencies": {
     "@jsforce/jsforce-node": "^3.13.1",
     "@salesforce/effect-ext-utils": "workspace:*",
-    "@salesforce/effect-schemas": "^0.4.0",
+    "@salesforce/effect-schemas": "^1.1.0",
     "@salesforce/soql-builder-ui": "workspace:*",
     "@salesforce/soql-common": "workspace:*",
     "@salesforce/soql-language-server": "workspace:*",
