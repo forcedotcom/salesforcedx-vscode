@@ -39,6 +39,7 @@
     "@salesforce/effect-schemas": "^1.0.0",
     "@salesforce/kit": "^4.0.0",
     "@salesforce/types": "^1.9.0",
+    "@salesforce/vscode-i18n": "workspace:*",
     "@types/istanbul-lib-report": "^3.0.3",
     "@types/istanbul-reports": "^3.0.4",
     "effect": "^4.2.1",
@@ -114,6 +115,9 @@
     },
     "compile": {
       "command": "tsc --pretty && tsc -p scripts/tsconfig.json && node scripts/bundleCommonJs.mjs",
+      "dependencies": [
+        "../salesforcedx-vscode-i18n:compile"
+      ],
       "clean": "if-file-deleted",
       "files": [
         "src/**/*.ts",

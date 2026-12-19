@@ -1408,7 +1408,7 @@ describe('Run Apex tests asynchronously', () => {
       const testSrv = new TestService(mockConnection);
       await expect(
         testSrv.runTestAsynchronous(requestOptions, false, false, undefined, undefined, Duration.minutes(2))
-      ).rejects.toThrow(nls.localize('invalidsObjectErr', ['ApexClass', errMsg]));
+      ).rejects.toThrow(nls.localize('invalidsObjectErr', 'ApexClass', errMsg));
       expect(formatTestErrorsMock).toHaveBeenCalledOnce();
       sinon.assert.calledTwice(mockToolingQuery);
     });
@@ -1690,7 +1690,7 @@ describe('Run Apex tests asynchronously', () => {
 
       // Verify that the info message with the command was logged
       const username = mockConnection.getUsername();
-      sinon.assert.calledWith(loggerStub, nls.localize('runTestReportCommand', [testRunId, username ?? '']));
+      sinon.assert.calledWith(loggerStub, nls.localize('runTestReportCommand', testRunId, username ?? ''));
     });
 
     it('should return test run ID after a polling timeout', async () => {
@@ -1761,7 +1761,7 @@ describe('Run Apex tests asynchronously', () => {
       expect(debugStub.args.some(([message]) => String(message).includes(testRunId))).toBe(true);
 
       const username = mockConnection.getUsername();
-      sinon.assert.calledWith(loggerStub, nls.localize('runTestReportCommand', [testRunId, username ?? '']));
+      sinon.assert.calledWith(loggerStub, nls.localize('runTestReportCommand', testRunId, username ?? ''));
     });
   });
 

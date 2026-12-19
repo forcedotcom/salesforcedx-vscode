@@ -28,7 +28,10 @@ try {
     {
       fixture: 'apexV4',
       directory: v4,
-      packedPackages: [packServicesPackage(packageRoot, v4, 'apex.tgz')]
+      packedPackages: [
+        packServicesPackage(packageRoot, v4, 'apex.tgz'),
+        packServicesPackage(join(root, 'packages/salesforcedx-vscode-i18n'), v4, 'i18n.tgz')
+      ]
     }
   ];
   copyFileSync(join(root, 'test/fixtures/effect-v4/apexV4/root.ts'), join(v4, 'root.cts'));
@@ -65,11 +68,10 @@ try {
   );
 
   const bundle = await build({
+    ...commonConfigBrowser,
     entryPoints: [join(v4, 'index.ts')],
-    bundle: true,
     format: 'esm',
-    platform: 'browser',
-    conditions: ['import', 'module', 'default'],
+    sourcemap: false,
     write: false,
     metafile: true
   });
