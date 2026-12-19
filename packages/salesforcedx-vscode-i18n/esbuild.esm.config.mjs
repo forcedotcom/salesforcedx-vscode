@@ -28,7 +28,7 @@ await build({
   ...esmConfig,
   platform: 'browser',
   outdir: './dist/web',
-  alias: { 'node:util': 'util' },
+  alias: { 'node:util': './scripts/formatBrowser.mjs' },
   define: { 'process.env.ESBUILD_PLATFORM': "'web'" },
   inject: ['../../scripts/bundling/process-global.js']
 });

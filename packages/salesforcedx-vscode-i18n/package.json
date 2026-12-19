@@ -66,6 +66,7 @@
         "tsconfig.json",
         "tsconfig.esm.json",
         "esbuild.esm.config.mjs",
+        "scripts/formatBrowser.mjs",
         "../../scripts/bundling/node.mjs",
         "../../scripts/bundling/process-global.js",
         "../../scripts/bundling/process-polyfill.js",
