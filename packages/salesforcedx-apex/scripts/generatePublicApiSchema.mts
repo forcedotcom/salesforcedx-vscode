@@ -429,6 +429,7 @@ const idPatterns: Record<string, Schema.Schema<string>> = {
   SalesforceId: WireId.SalesforceId,
   ApexTestResultId: WireId.ApexTestResultId,
   FlowTestResultId: WireId.FlowTestResultId,
+  FlowVersionId: WireId.FlowVersionId,
   ApexTestSuiteId: WireId.ApexTestSuiteId,
   OrgId: WireId.OrgId,
   UserId: WireId.UserId,

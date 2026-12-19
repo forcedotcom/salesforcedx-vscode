@@ -8,7 +8,6 @@
 import { AuthInfo, Connection } from '@salesforce/core';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import { TestService } from '../../src/tests/testService';
-import * as utils from '../../src/tests/utils';
 
 let mockConnection: Connection;
 const testData = new MockTestOrgData();
@@ -30,7 +29,7 @@ describe('buildAsyncClassPayload with namespaces', () => {
   });
 
   it('should build async payload for single class without namespace', async () => {
-    const namespaceStub = $$.SANDBOX.stub(utils, 'queryNamespaces');
+    const namespaceStub = $$.SANDBOX.stub(mockConnection, 'query');
     const payload = await testService.buildAsyncPayload('RunSpecifiedTests', undefined, 'MyTestClass');
 
     expect(payload).toEqual({
@@ -42,9 +41,7 @@ describe('buildAsyncClassPayload with namespaces', () => {
   });
 
   it('should build async payload for single class with org namespace', async () => {
-    const namespaceStub = $$.SANDBOX.stub(utils, 'queryNamespaces').resolves([
-      { installedNs: false, namespace: 'myNamespace' }
-    ]);
+    const namespaceStub = $$.SANDBOX.stub(mockConnection, 'query');
     const payload = await testService.buildAsyncPayload('RunSpecifiedTests', undefined, 'myNamespace.MyTestClass');
 
     expect(payload).toEqual({
@@ -61,9 +58,7 @@ describe('buildAsyncClassPayload with namespaces', () => {
   });
 
   it('should build async payload for single class with installed package namespace', async () => {
-    const namespaceStub = $$.SANDBOX.stub(utils, 'queryNamespaces').resolves([
-      { installedNs: true, namespace: 'CodeBuilder' }
-    ]);
+    const namespaceStub = $$.SANDBOX.stub(mockConnection, 'query');
     const payload = await testService.buildAsyncPayload('RunSpecifiedTests', undefined, 'CodeBuilder.ApplicationTest');
 
     expect(payload).toEqual({
@@ -80,10 +75,7 @@ describe('buildAsyncClassPayload with namespaces', () => {
   });
 
   it('should build async payload for multiple classes with mixed namespaces', async () => {
-    const namespaceStub = $$.SANDBOX.stub(utils, 'queryNamespaces').resolves([
-      { installedNs: false, namespace: 'orgNs' },
-      { installedNs: true, namespace: 'installedPkg' }
-    ]);
+    const namespaceStub = $$.SANDBOX.stub(mockConnection, 'query');
     const payload = await testService.buildAsyncPayload(
       'RunSpecifiedTests',
       undefined,
@@ -110,9 +102,7 @@ describe('buildAsyncClassPayload with namespaces', () => {
   });
 
   it('should build async payload for class with namespace not in org', async () => {
-    const namespaceStub = $$.SANDBOX.stub(utils, 'queryNamespaces').resolves([
-      { installedNs: false, namespace: 'differentNs' }
-    ]);
+    const namespaceStub = $$.SANDBOX.stub(mockConnection, 'query');
     const payload = await testService.buildAsyncPayload('RunSpecifiedTests', undefined, 'unknownNs.MyTestClass');
 
     // When namespace is not found, treat the whole thing as a class name
@@ -129,10 +119,8 @@ describe('buildAsyncClassPayload with namespaces', () => {
     expect(namespaceStub.called).toBe(false);
   });
 
-  it('should only query namespaces once for multiple classes', async () => {
-    const namespaceStub = $$.SANDBOX.stub(utils, 'queryNamespaces').resolves([
-      { installedNs: false, namespace: 'myNs' }
-    ]);
+  it('does not query namespaces for multiple classes', async () => {
+    const namespaceStub = $$.SANDBOX.stub(mockConnection, 'query');
     const payload = await testService.buildAsyncPayload(
       'RunSpecifiedTests',
       undefined,
@@ -175,9 +163,7 @@ describe('buildSyncPayload with class namespaces', () => {
     testService = new TestService(mockConnection);
   });
   it('should build sync payload for class with org namespace', async () => {
-    const namespaceStub = $$.SANDBOX.stub(utils, 'queryNamespaces').resolves([
-      { installedNs: false, namespace: 'myNs' }
-    ]);
+    const namespaceStub = $$.SANDBOX.stub(mockConnection, 'query');
     const payload = await testService.buildSyncPayload('RunSpecifiedTests', undefined, 'myNs.MyTestClass');
 
     expect(payload).toEqual({
@@ -194,9 +180,7 @@ describe('buildSyncPayload with class namespaces', () => {
   });
 
   it('should build sync payload for class with installed package namespace', async () => {
-    const namespaceStub = $$.SANDBOX.stub(utils, 'queryNamespaces').resolves([
-      { installedNs: true, namespace: 'installedPkg' }
-    ]);
+    const namespaceStub = $$.SANDBOX.stub(mockConnection, 'query');
     const payload = await testService.buildSyncPayload('RunSpecifiedTests', undefined, 'installedPkg.MyTestClass');
 
     expect(payload).toEqual({

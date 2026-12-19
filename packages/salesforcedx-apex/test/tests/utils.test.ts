@@ -6,7 +6,8 @@
  */
 import { AuthInfo, Connection } from '@salesforce/core';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
-import * as utils from '../../src/tests/utils';
+import * as Effect from 'effect/Effect';
+import { queryNamespaces } from '../../src/effect/namespaces';
 
 let mockConnection: Connection;
 const testData = new MockTestOrgData();
@@ -32,7 +33,7 @@ describe('Query Namespaces', () => {
       totalSize: 1,
       records: [{ NamespacePrefix: 'myNamespace' }]
     });
-    await utils.queryNamespaces(mockConnection);
+    await Effect.runPromise(queryNamespaces(mockConnection));
     expect(queryStub.calledTwice).toBe(true);
   });
 
@@ -49,7 +50,7 @@ describe('Query Namespaces', () => {
       records: [{ NamespacePrefix: 'otherNamespace' }]
     });
 
-    const namespaces = await utils.queryNamespaces(mockConnection);
+    const namespaces = await Effect.runPromise(queryNamespaces(mockConnection));
     expect(queryStub.calledTwice).toBe(true);
     expect(namespaces).toEqual([
       { installedNs: false, namespace: 'otherNamespace' },

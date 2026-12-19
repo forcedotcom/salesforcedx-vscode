@@ -125,6 +125,23 @@ const writeFiles = Effect.fn('Apex.writeResultFiles.writeFiles')(function* (
           .pipe(Effect.map(path => [path]))
       : [];
 
+  const flowCoverage =
+    options.codeCoverage && testResult
+      ? testResult.tests.flatMap(({ id, methodName, fullName, flowCoverage: coverage }) =>
+          coverage ? [{ id, methodName, fullName, ...coverage }] : []
+        )
+      : [];
+  const flowCoverageFiles =
+    flowCoverage.length > 0
+      ? [
+          yield* fileOutput.writeFile(
+            dirPath,
+            `test-result-${fileId}-flowcoverage.json`,
+            stringifyJsonArrayChunks(flowCoverage)
+          )
+        ]
+      : [];
+
   const infoFiles = fileInfos
     ? yield* Effect.forEach(
         fileInfos,
@@ -147,7 +164,7 @@ const writeFiles = Effect.fn('Apex.writeResultFiles.writeFiles')(function* (
       )
     : [];
 
-  return [...testRunIdFiles, ...resultFiles, ...coverageFiles, ...infoFiles];
+  return [...testRunIdFiles, ...resultFiles, ...coverageFiles, ...flowCoverageFiles, ...infoFiles];
 });
 
 /** Writes results in order, preserving complete output and reporting committed paths on failure. */

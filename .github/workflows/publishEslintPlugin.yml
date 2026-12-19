@@ -5,7 +5,9 @@ on:
     branches:
       - develop
     paths:
-      - 'packages/eslint-local-rules/**'
+      - 'packages/eslint-local-rules/src/**'
+      - 'packages/eslint-local-rules/package.json'
+      - 'packages/eslint-local-rules/tsconfig.json'
   workflow_dispatch:
     inputs:
       tag:
@@ -49,20 +51,30 @@ jobs:
           token: ${{ secrets.IDEE_GH_TOKEN }}
           fetch-depth: 0
 
+      - name: Install changelog preset
+        if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag == ''
+        run: npm install --prefix "$RUNNER_TEMP/npm-package-changelog" --ignore-scripts conventional-changelog-angular@7.0.0
+
       - name: Conventional Changelog Action
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag == ''
         id: changelog
         uses: TriPSs/conventional-changelog-action@3a392e9aa44a72686b0fc13259a90d287dd0877c
         env:
           RELEASE_TYPE: ${{ github.event.inputs.releaseType }}
+          CHANGELOG_PACKAGE_PATH: packages/eslint-local-rules
+          CHANGELOG_PACKAGE_SCOPES: eslint,eslint-local-rules,eslint-plugin-vscode-extensions
         with:
           git-user-name: ${{ steps.github-user-info.outputs.username }}
           git-user-email: ${{ steps.github-user-info.outputs.email }}
           github-token: ${{ secrets.IDEE_GH_TOKEN }}
           tag-prefix: 'eslint-plugin-vscode-extensions-v'
           version-file: './packages/eslint-local-rules/package.json'
-          git-path: 'packages/eslint-local-rules'
-          release-count: '0'
+          git-path: |
+            packages/eslint-local-rules/src
+            packages/eslint-local-rules/package.json
+            packages/eslint-local-rules/tsconfig.json
+          config-file-path: scripts/npmPackageChangelog.cjs
+          input-file: 'packages/eslint-local-rules/CHANGELOG.md'
           output-file: 'packages/eslint-local-rules/CHANGELOG.md'
           skip-on-empty: ${{ github.event_name == 'push' }}
           skip-tag: false

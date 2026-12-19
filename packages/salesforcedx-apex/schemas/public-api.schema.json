@@ -281,6 +281,55 @@
       ],
       "additionalProperties": false
     },
+    "FlowVersionId": { "type": "string", "pattern": "^301[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
+    "PerTestFlowCoverage": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": { "type": "string", "enum": ["available"] },
+            "flowVersionId": { "$ref": "#/$defs/FlowVersionId" },
+            "flowVersionNumber": { "type": "number" },
+            "numElementsCovered": { "type": "number" },
+            "numElementsNotCovered": { "type": "number" },
+            "percentage": { "type": "string" },
+            "isStale": { "type": "boolean", "enum": [false] },
+            "coveredElements": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "elementName": { "type": "string" },
+                  "elementType": { "type": "string" },
+                  "path": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+                },
+                "required": ["elementName", "path"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "status",
+            "flowVersionId",
+            "numElementsCovered",
+            "numElementsNotCovered",
+            "percentage",
+            "isStale",
+            "coveredElements"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": { "type": "string", "enum": ["unavailable"] },
+            "unavailableReason": { "type": "string" }
+          },
+          "required": ["status", "unavailableReason"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "ApexTestResultData": {
       "type": "object",
       "properties": {
@@ -314,7 +363,8 @@
           "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/PerClassCoverage" } }, { "type": "null" }]
         },
         "diagnostic": { "anyOf": [{ "$ref": "#/$defs/ApexDiagnostic" }, { "type": "null" }] },
-        "category": { "anyOf": [{ "type": "string", "enum": ["Apex", "Flow"] }, { "type": "null" }] }
+        "category": { "anyOf": [{ "type": "string", "enum": ["Apex", "Flow"] }, { "type": "null" }] },
+        "flowCoverage": { "anyOf": [{ "$ref": "#/$defs/PerTestFlowCoverage" }, { "type": "null" }] }
       },
       "required": ["outcome", "apexClass", "runTime", "fullName"],
       "additionalProperties": false
@@ -353,6 +403,7 @@
         },
         "diagnostic": { "anyOf": [{ "$ref": "#/$defs/ApexDiagnostic" }, { "type": "null" }] },
         "category": { "anyOf": [{ "type": "string", "enum": ["Apex", "Flow"] }, { "type": "null" }] },
+        "flowCoverage": { "anyOf": [{ "$ref": "#/$defs/PerTestFlowCoverage" }, { "type": "null" }] },
         "isTestSetup": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] }
       },
       "required": ["outcome", "apexClass", "runTime", "fullName"],
@@ -897,6 +948,7 @@
             "testRunId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
             "userId": { "anyOf": [{ "$ref": "#/$defs/UserId" }, { "type": "null" }] },
             "testRunCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "flowTestRunCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "orgWideCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "totalLines": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
             "coveredLines": { "anyOf": [{ "type": "number" }, { "type": "null" }] }
@@ -955,6 +1007,7 @@
             "testRunId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
             "userId": { "anyOf": [{ "$ref": "#/$defs/UserId" }, { "type": "null" }] },
             "testRunCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "flowTestRunCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "orgWideCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "totalLines": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
             "coveredLines": { "anyOf": [{ "type": "number" }, { "type": "null" }] }
