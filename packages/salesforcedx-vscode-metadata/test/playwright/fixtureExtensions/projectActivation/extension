@@ -1,0 +1,62 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+const Effect = require('effect/Effect');
+const SubscriptionRef = require('effect/SubscriptionRef');
+const os = require('node:os');
+const vscode = require('vscode');
+
+const activate = async context => {
+  if (process.env.SF_PROJECT_ACTIVATION_HOME) {
+    process.env.HOME = process.env.SF_PROJECT_ACTIVATION_HOME;
+    process.env.USERPROFILE = process.env.SF_PROJECT_ACTIVATION_HOME;
+    process.env.SF_USE_GENERIC_UNIX_KEYCHAIN = 'true';
+    delete process.env.SF_TARGET_ORG;
+    delete process.env.SFDX_DEFAULTUSERNAME;
+    delete process.env.SF_ACCESS_TOKEN;
+  }
+  const stateUri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, '.activation-state.json');
+  const services = () => vscode.extensions.getExtension('salesforce.salesforcedx-vscode-services');
+  const writeState = async (org = {}) => {
+    await vscode.workspace.fs.writeFile(stateUri, Buffer.from(JSON.stringify({
+      servicesActive: services().isActive,
+      salesforceHome: os.homedir(),
+      usesFileKeychain: process.env.SF_USE_GENERIC_UNIX_KEYCHAIN === 'true',
+      ...org
+    })));
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('sf.internal.projectActivation.waitForOrg', async () => {
+      if (!services().isActive) throw new Error('Services must be activated by the template consumer first');
+      await writeState({ orgProcessing: true });
+      const api = services().exports.v2.services;
+      const org = await Effect.gen(function* () {
+        yield* api.ConnectionService.use(service => service.getConnection());
+        const targetOrg = yield* api.ConfigService.use(service => service.getTargetOrg());
+        const ref = yield* api.TargetOrgRef;
+        const currentOrg = yield* SubscriptionRef.get(ref);
+        const { orgId } = currentOrg;
+        if (!orgId) throw new Error('Global target org did not resolve to an authenticated connection');
+        return { targetOrg, orgId, orgResolved: true };
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(api.prebuiltServicesLayer),
+        Effect.timeout('60 seconds'),
+        Effect.runPromise
+      );
+      await writeState(org);
+    })
+  );
+  // Set Salesforce's isolated HOME before Services can start; its API remains usable outside projects.
+  const api = (await services().activate()).v2.services;
+  const initialOrg = await Effect.runPromise(
+    api.TargetOrgRef.pipe(Effect.flatMap(SubscriptionRef.get), Effect.provide(api.prebuiltServicesLayer))
+  );
+  await writeState({ initialOrg });
+};
+
+module.exports = { activate };

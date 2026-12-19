@@ -1,0 +1,21 @@
+{
+  "name": "salesforcedx-vscode-project-activation-playwright",
+  "displayName": "Project Activation Playwright",
+  "publisher": "salesforce",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.129.0"
+  },
+  "activationEvents": [
+    "*"
+  ],
+  "main": "./extension",
+  "contributes": {
+    "commands": [
+      {
+        "command": "sf.internal.projectActivation.waitForOrg",
+        "title": "%wait_for_org_processing%"
+      }
+    ]
+  }
+}

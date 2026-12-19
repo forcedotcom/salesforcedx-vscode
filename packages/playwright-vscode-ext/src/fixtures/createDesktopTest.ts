@@ -230,9 +230,11 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
         const repoRoot = resolveRepoRoot(fixturesDir);
         const { extensionsDir } = await prepareVsixExtensions({
           repoRoot,
-          packageDirs: ['salesforcedx-vscode-services', packageDir, ...additionalExtensionDirs].filter(
-            dir => !(skipCurrentPackage && dir === packageDir)
-          ),
+          packageDirs: [
+            'salesforcedx-vscode-services',
+            packageDir,
+            ...additionalExtensionDirs
+          ].filter(dir => !(skipCurrentPackage && dir === packageDir)),
           vscodeExecutable,
           marketplaceExtensions
         });
@@ -249,8 +251,15 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
       await use(dir);
     },
 
+    launchEnvironment: async ({}, use): Promise<void> => {
+      await use({});
+    },
+
     // Launch fresh Electron instance per test
-    electronApp: async ({ vscodeExecutable, workspaceDir, installedExtensionsDir }, use): Promise<void> => {
+    electronApp: async (
+      { vscodeExecutable, workspaceDir, installedExtensionsDir, launchEnvironment },
+      use
+    ): Promise<void> => {
       // User data dir must live OUTSIDE the opened workspace folder. On VS Code 1.124 (Chromium 148)
       // placing it inside the workspace makes the Electron main process exit before the first window
       // opens ("Waiting for the debugger to disconnect"), so electronApp.firstWindow() throws
@@ -370,9 +379,12 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
           // for their own Electron process. Passing it through makes VS Code run
           // as Node and reject Electron launch flags instead of opening the app.
           env: Object.fromEntries(
-            Object.entries({ ...process.env, ...options.electronEnv?.(workspaceDir), VSCODE_DESKTOP: '1' }).filter(
-              (entry): entry is [string, string] => entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[1] !== undefined
-            )
+            Object.entries({
+              ...process.env,
+              ...options.electronEnv?.(workspaceDir),
+              ...launchEnvironment,
+              VSCODE_DESKTOP: '1'
+            }).filter((entry): entry is [string, string] => entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[1] !== undefined)
           ),
           timeout: 60_000,
           recordVideo: recordVideo

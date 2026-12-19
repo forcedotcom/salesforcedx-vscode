@@ -7,8 +7,6 @@
 import * as Layer from 'effect/Layer';
 import { foundationalWatcherLayers } from '../foundationalLayers.js';
 import { ConnectionServiceLayer } from './connectionService.js';
-import { ConnectionWatcherLayer } from './connectionWatchers.js';
 
 /** No runtime or second foundation graph; stable layers retain memoization across dependent slices. */
-const connectionLayers = ConnectionServiceLayer.pipe(Layer.provideMerge(foundationalWatcherLayers));
-export const connectionWatcherLayers = ConnectionWatcherLayer.pipe(Layer.provideMerge(connectionLayers));
+export const connectionLayers = ConnectionServiceLayer.pipe(Layer.provideMerge(foundationalWatcherLayers));

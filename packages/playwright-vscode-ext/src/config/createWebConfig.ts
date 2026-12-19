@@ -26,10 +26,8 @@ export const createWebConfig = (options: WebConfigOptions) => {
   const configuredWorkers = getEnvironmentVariable('PLAYWRIGHT_WORKERS');
   return defineConfig({
     testDir: options.testDir,
-    // Container specs (`*.container.spec.ts`) drive a browser against a running Code Builder container
-    // and only run under createContainerConfig; exclude them so a broad `testDir: './specs'` never runs
-    // them in the web (chromium) project against the headless server.
-    testIgnore: ['**/*.container.spec.ts'],
+    // Container specs need Code Builder; desktop specs launch Electron. Neither runs against the web server.
+    testIgnore: ['**/*.container.spec.ts', '**/*.desktop.spec.ts'],
     fullyParallel: options.fullyParallel ?? true,
     forbidOnly: !!getEnvironmentVariable('CI'),
     workers: options.workers ?? (configuredWorkers ? parseInt(configuredWorkers, 10) : undefined),

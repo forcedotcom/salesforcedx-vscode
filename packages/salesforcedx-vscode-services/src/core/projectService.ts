@@ -212,6 +212,8 @@ export const ProjectServiceLayer = Layer.effectContext(
       // SDK SfProject memoizes parsed JSON in a static map; both caches must be invalidated before publication.
       yield* Cache.invalidate(cache, key).pipe(
         Effect.andThen(Effect.sync(() => SfProject.clearInstances())),
+        // Services may already be active for a consumer when the folder becomes a Salesforce project.
+        Effect.andThen(isSalesforceProject()),
         Effect.andThen(PubSub.publish(events, event)),
         Effect.flatMap(published => (published ? Effect.void : Effect.interrupt)),
         Effect.uninterruptible

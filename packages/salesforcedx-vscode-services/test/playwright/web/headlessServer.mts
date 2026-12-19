@@ -8,4 +8,9 @@
 import { createHeadlessServer, setupSignalHandlers } from '@salesforce/playwright-vscode-ext';
 
 setupSignalHandlers();
-await createHeadlessServer({ extensionName: 'Services', callerDirname: import.meta.dirname });
+await createHeadlessServer({
+  extensionName: 'Services',
+  callerDirname: import.meta.dirname,
+  // Match the hosted Web Console: reading this workspace activates Services through onFileSystem:memfs.
+  folderUri: 'memfs:/dx-project'
+});
