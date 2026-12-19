@@ -47,7 +47,8 @@
     "node": ">=22.0.0"
   },
   "devDependencies": {
-    "@types/node": "^22.15.1"
+    "@types/node": "^22.15.1",
+    "node-inspect-extracted": "3.3.6"
   },
   "scripts": {
     "compile": "wireit",

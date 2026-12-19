@@ -1306,6 +1306,9 @@ importers:
       '@types/node':
         specifier: ^22.15.1
         version: 22.20.5
+      node-inspect-extracted:
+        specifier: 3.3.6
+        version: 3.3.6
 
   packages/salesforcedx-vscode-lightning:
     dependencies:
@@ -9741,6 +9744,10 @@ packages:
     resolution: {integrity: sha512-ra7Kvlhxn5V9Slyus0ygMa2h+UqExPqUIkfk7Pc8QTLT956JLSy51uWFwHtIYy0vI8cB4BDhc/S03+880My/LQ==}
     engines: {node: ^18.17.0 || >=20.5.0}
     hasBin: true
+
+  node-inspect-extracted@3.3.6:
+    resolution: {integrity: sha512-F4Wf4hTydqpJjxMhRDkSxOK74WB/ELW9CxRYGXiIn4uBDyMSb/APUunVONojANSI/ecQEqbqVx9PLE8bv8Lh0g==}
+    engines: {node: '>=14'}
 
   node-int64@0.4.0:
     resolution: {integrity: sha512-O5lz91xSOeoXP6DulyHfllpq+Eg00MWitZIbtPfoSEvqIHdl5gfcY6hYzDWnj0qD5tz52PI08u9qUvSVeUBeHw==}
@@ -21246,6 +21253,8 @@ snapshots:
       which: 5.0.0
     transitivePeerDependencies:
       - supports-color
+
+  node-inspect-extracted@3.3.6: {}
 
   node-int64@0.4.0: {}
 
