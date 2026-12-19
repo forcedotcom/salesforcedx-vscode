@@ -9,6 +9,7 @@ import { type Connection } from '@salesforce/core';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
+import { addFlowCoverage } from '../effect/flowCoverage';
 import { formatSyncResults, requestSyncTests } from '../effect/syncTests';
 import { nls } from '../i18n';
 import { getCurrentTime } from '../utils/dateUtil';
@@ -39,6 +40,7 @@ export class SyncTests {
     token?: CancellationToken
   ): Promise<TestResult> {
     try {
+      const requestStartTime = getCurrentTime();
       const execution = await requestSyncTests(this.connection, options).pipe(Effect.result, Effect.runPromise);
       // Keep Promise rejections free of the Effect runtime's FiberFailure prefix.
       if (Result.isFailure(execution)) throw new Error(execution.failure.message);
@@ -47,19 +49,27 @@ export class SyncTests {
         throw new Error(nls.localize('testRunCancelled'));
       }
 
-      return await this.formatSyncResults(execution.success, getCurrentTime(), codeCoverage);
+      return await this.formatSyncResults(execution.success, getCurrentTime(), codeCoverage, requestStartTime);
     } catch (e) {
       throw formatTestErrors(e);
     }
   }
 
-  public async formatSyncResults(apiTestResult: unknown, startTime: number, codeCoverage = false): Promise<TestResult> {
+  public async formatSyncResults(
+    apiTestResult: unknown,
+    startTime: number,
+    codeCoverage = false,
+    requestStartTime?: number
+  ): Promise<TestResult> {
     const formatted = await formatSyncResults(this.connection, apiTestResult, startTime).pipe(
       Effect.result,
       Effect.runPromise
     );
     if (Result.isFailure(formatted)) throw new Error(formatted.failure.message);
-    return this.addCodeCoverage(formatted.success, codeCoverage);
+    const result = await this.addCodeCoverage(formatted.success, codeCoverage);
+    return codeCoverage
+      ? await Effect.runPromise(addFlowCoverage(this.connection, result, { startTime: requestStartTime }))
+      : result;
   }
 
   // Coverage retrieval retains its existing class implementation until its own migration.

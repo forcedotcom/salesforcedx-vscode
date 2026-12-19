@@ -13,20 +13,17 @@ import * as Iterable from 'effect/Iterable';
 import { isNotNull, isNull, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
-import { elapsedMilliseconds, formatStartTime } from '../utils/dateUtil.js';
+import { formatStartTime } from '../utils/dateUtil.js';
 import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { causeMessage } from './errors.js';
+import { addFlowCoverage } from './flowCoverage.js';
+import { normalizeFlowTestRow, queryFlowTestRows } from './flowTestResults.js';
 import { queryRecords } from './records.js';
 import { ApexOperationError } from './schema/errors.js';
 import { ApexTestQueueItemRecordSchema, AsyncTestRunSummarySchema } from './schema/wire/asyncTests.js';
 import { calculatePercentage, transformTestResult } from './testResults.js';
-import {
-  ApexTestResultQueryRecordSchema,
-  FlowTestResultRecordSchema,
-  TestResultRawSchema,
-  TestResultSchema
-} from './testTypes.js';
+import { ApexTestResultQueryRecordSchema, TestResultRawSchema, TestResultSchema } from './testTypes.js';
 
 const operation = 'readAsyncTestResults';
 const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
@@ -49,22 +46,12 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
       }),
     { concurrency: 'unbounded' }
   ).pipe(Effect.map(chunks => chunks.flat()));
-  const flowRecords = yield* Effect.forEach(
-    Iterable.chunksOf(
-      records.filter(record => isNull(record.ApexClassId)),
-      QUERY_RECORD_LIMIT
-    ),
-    chunk =>
-      queryRecords({
-        connection,
-        operation,
-        soql: `SELECT Id, ApexTestQueueItemId, Result, TestStartDateTime, TestEndDateTime, FlowTest.DeveloperName, FlowDefinition.DeveloperName, FlowDefinition.NamespacePrefix FROM FlowTestResult WHERE ApexTestQueueItemId IN (${chunk.map(record => `'${record.Id}'`).join(',')})`,
-        record: FlowTestResultRecordSchema,
-        tooling: true
-      }),
-    { concurrency: 'unbounded' }
+  const flowRows = yield* queryFlowTestRows(
+    connection,
+    records.filter(record => isNull(record.ApexClassId)).map(record => record.Id),
+    operation
   ).pipe(Effect.map(chunks => chunks.flat()));
-  return [
+  const tests = [
     ...apexRecords.map(record => {
       const fullClassName = [record.ApexClass.NamespacePrefix, record.ApexClass.Name].filter(Boolean).join('.');
       return {
@@ -92,27 +79,9 @@ const readMethodResults = Effect.fn('Apex.readMethodResults')(function* (
         category: 'Apex' as const
       };
     }),
-    ...flowRecords.map(record => {
-      const fullClassName = [record.FlowDefinition.NamespacePrefix, record.FlowDefinition.DeveloperName]
-        .filter(Boolean)
-        .join('.');
-      return {
-        id: record.Id,
-        queueItemId: record.ApexTestQueueItemId,
-        methodName: record.FlowTest.DeveloperName,
-        outcome: record.Result === 'Error' ? 'Fail' : record.Result,
-        apexClass: {
-          name: record.FlowDefinition.DeveloperName,
-          ...(record.FlowDefinition.NamespacePrefix ? { namespacePrefix: record.FlowDefinition.NamespacePrefix } : {}),
-          fullName: fullClassName
-        },
-        runTime: elapsedMilliseconds(record.TestStartDateTime, record.TestEndDateTime),
-        testTimestamp: record.TestStartDateTime,
-        fullName: `${fullClassName}.${record.FlowTest.DeveloperName}`,
-        category: 'Flow' as const
-      };
-    })
+    ...flowRows.map(normalizeFlowTestRow)
   ];
+  return { tests, flowRows };
 });
 
 /** Reads a live snapshot in the caller's fiber; startTime belongs to the submitted run. */
@@ -139,7 +108,7 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
       () => new ApexOperationError({ operation, message: `No test run summary found for ${testRunId}` })
     )
   );
-  const tests = yield* queryRecords({
+  const { tests, flowRows } = yield* queryRecords({
     connection,
     operation,
     soql: `SELECT Id, Status, ApexClassId, TestRunResultId FROM ApexTestQueueItem WHERE ParentJobId = '${testRunId}'`,
@@ -173,8 +142,11 @@ export const readAsyncTestResults = Effect.fn('Apex.readAsyncTestResults')(funct
     },
     tests
   });
-  return yield* (codeCoverage ? addCodeCoverage(connection, result) : Effect.succeed(result)).pipe(
-    Effect.map(transformTestResult),
-    Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema))
-  );
+  return yield* (
+    codeCoverage
+      ? addCodeCoverage(connection, result).pipe(
+          Effect.flatMap(withApexCoverage => addFlowCoverage(connection, withApexCoverage, { rows: flowRows }))
+        )
+      : Effect.succeed(result)
+  ).pipe(Effect.map(transformTestResult), Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema)));
 });

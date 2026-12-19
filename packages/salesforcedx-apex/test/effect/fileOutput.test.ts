@@ -18,7 +18,7 @@ import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 import { FileOutput } from '../../src/effect/fileOutput';
-import { makeFileOutput, NodeFileOutput } from '../../src/effect/nodeFileOutput';
+import { makeFileOutput } from '../../src/effect/nodeFileOutput';
 import { NodeFileOutputLayer, NodeFileOutputPlatformLayer } from '../../src/effect/nodeFileOutputLayer';
 
 describe('Node FileOutput', () => {
@@ -54,7 +54,9 @@ describe('Node FileOutput', () => {
     const content = Stream.make('new ', 'résultats 🦊\r\n');
 
     await Effect.runPromise(
-      NodeFileOutput.writeFile(directory, 'report.txt', content).pipe(Effect.provide(NodeFileOutputLayer))
+      FileOutput.use(fileOutput => fileOutput.writeFile(directory, 'report.txt', content)).pipe(
+        Effect.provide(NodeFileOutputLayer)
+      )
     );
 
     await expect(readFile(filePath, 'utf8')).resolves.toBe('new résultats 🦊\r\n');
@@ -67,7 +69,7 @@ describe('Node FileOutput', () => {
     const content = Stream.concat(Stream.make('incomplete'), Stream.die(new Error('render failed')));
 
     const result = await Effect.runPromise(
-      NodeFileOutput.writeFile(directory, 'report.txt', content).pipe(
+      FileOutput.use(fileOutput => fileOutput.writeFile(directory, 'report.txt', content)).pipe(
         Effect.provide(NodeFileOutputLayer),
         Effect.result
       )
@@ -93,7 +95,9 @@ describe('Node FileOutput', () => {
       )
     );
     const fiber = Effect.runFork(
-      NodeFileOutput.writeFile(directory, 'report.txt', content).pipe(Effect.provide(NodeFileOutputLayer))
+      FileOutput.use(fileOutput => fileOutput.writeFile(directory, 'report.txt', content)).pipe(
+        Effect.provide(NodeFileOutputLayer)
+      )
     );
     try {
       await Effect.runPromise(Deferred.await(started));
@@ -110,7 +114,7 @@ describe('Node FileOutput', () => {
     const filePath = join(directory, 'report.txt');
     await mkdir(filePath);
     const result = await Effect.runPromise(
-      NodeFileOutput.writeFile(directory, 'report.txt', Stream.make('complete')).pipe(
+      FileOutput.use(fileOutput => fileOutput.writeFile(directory, 'report.txt', Stream.make('complete'))).pipe(
         Effect.provide(NodeFileOutputLayer),
         Effect.result
       )
@@ -222,7 +226,9 @@ describe('Node FileOutput', () => {
           Stream.fromEffect(Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)))
         );
         const fiber = yield* Effect.forkChild(
-          NodeFileOutput.writeFile(directory, 'report.txt', content).pipe(Effect.provide(NodeFileOutputLayer))
+          FileOutput.use(fileOutput => fileOutput.writeFile(directory, 'report.txt', content)).pipe(
+            Effect.provide(NodeFileOutputLayer)
+          )
         );
         yield* Deferred.await(started);
         yield* Fiber.interrupt(fiber);
