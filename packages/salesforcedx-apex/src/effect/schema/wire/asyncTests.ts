@@ -6,11 +6,13 @@
  */
 
 import { ApexTestQueueItem, ApexTestRunResult, ApexTestRunResultStatus } from '@salesforce/effect-schemas/api/apexRest';
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { ApexClassId, ApexTestQueueItemId, SalesforceId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
+import * as Struct from 'effect/Struct';
 import { TestCategorySchema } from '../../testTypes.js';
 import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../salesforceId.js';
 import { optionalToolingField } from '../toolingFields.js';
@@ -59,6 +61,7 @@ const ApexTestRunSummarySchema = Schema.Struct({
   ),
   ClassesEnqueued: Schema.Int
 }).annotate({ identifier: 'ApexTestRunSummary' });
+// Progress polling projects a single run summary from the response.
 export const summariesSchema = Schema.Struct({ records: Schema.Tuple([ApexTestRunSummarySchema]) });
 
 const queueRecordSchema = Schema.Struct({
@@ -73,10 +76,10 @@ export const ApexTestQueueItemRecordSchema = Schema.Struct({
   TestRunResultId: optionalToolingField(SalesforceId)
 }).annotate({ identifier: 'ApexTestQueueItemRecord' });
 
-const queueRecordsSchema = Schema.Array(queueRecordSchema);
-export const queueSchema = Schema.Union([
-  Schema.Struct({ done: Schema.Literal(true), records: queueRecordsSchema }),
-  Schema.Struct({ done: Schema.Literal(false), records: queueRecordsSchema, nextRecordsUrl: Schema.String })
+// Cancellation needs the rows and cursor; it does not use the reported total.
+export const queueSchema = QueryEnvelope(queueRecordSchema).mapMembers(([terminal, continuing]) => [
+  terminal.mapFields(Struct.omit(['totalSize'])),
+  continuing.mapFields(Struct.omit(['totalSize']))
 ]);
 
 export const updateResultsSchema = Schema.Array(Schema.Struct({ success: Schema.Boolean }));

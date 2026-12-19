@@ -5,25 +5,21 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
-/** Local Tooling pagination contract; nonterminal pages require a continuation URL. */
+/** Tooling query envelope with compatibility for abbreviated responses. */
 export const QueryPageSchema = <S extends Schema.ConstraintDecoder<unknown, never>>(recordSchema: S) => {
-  const fields = {
-    totalSize: Schema.Finite,
-    records: Schema.Array(recordSchema).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([])))
-  };
-  return Schema.Union([
-    Schema.Struct({
+  // Keep the caller's decoder and the existing defaults for omitted Tooling fields.
+  const records = Schema.Array(recordSchema).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([])));
+  return QueryEnvelope(Schema.Unknown).mapMembers(([terminal, continuing]) => [
+    terminal.mapFields(fields => ({
       ...fields,
-      done: Schema.Literal(true).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(true as const))),
-      nextRecordsUrl: Schema.optional(Schema.Never)
-    }),
-    Schema.Struct({
-      ...fields,
-      done: Schema.Literal(false),
-      nextRecordsUrl: Schema.NonEmptyString
-    })
+      records,
+      done: fields.done.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(true as const))),
+      nextRecordsUrl: Schema.optional(fields.nextRecordsUrl.schema)
+    })),
+    continuing.mapFields(fields => ({ ...fields, records }))
   ]);
 };

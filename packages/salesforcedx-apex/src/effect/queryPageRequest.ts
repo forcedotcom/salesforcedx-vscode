@@ -34,7 +34,7 @@ export const makeQueryPageRequest = <S extends Schema.ConstraintDecoder<unknown,
   { soql, tooling, scanAll }: { soql: string; tooling?: boolean; scanAll?: boolean },
   recordSchema: S
 ) => {
-  // REST rows arrive as unknown; compose the caller's decoder into the full schema QueryEnvelope expects.
+  // Tooling uses the shared envelope with defaults for fields omitted by older responses.
   const pageSchema = tooling
     ? QueryPageSchema(recordSchema)
     : Schema.Union([QueryEnvelope(Schema.Unknown.pipe(Schema.decodeTo(recordSchema))), EmptyRestQueryPage]);
