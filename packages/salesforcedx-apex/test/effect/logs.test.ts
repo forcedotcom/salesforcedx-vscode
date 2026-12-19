@@ -104,6 +104,7 @@ describe('Effect Apex logs', () => {
     const attributes = { type: 'User', retries: 2, active: true, optional: null, nested: { values: [1, 'two'] } };
     query.mockResolvedValue({
       totalSize: 1,
+      done: true,
       records: [
         {
           ...log('1'),
@@ -186,7 +187,7 @@ describe('Effect Apex logs', () => {
       cause,
       soql: expect.stringContaining('FROM ApexLog')
     });
-    query.mockResolvedValue({ totalSize: 1, records: [{ Id: 'invalid' }] });
+    query.mockResolvedValue({ totalSize: 1, done: true, records: [{ Id: 'invalid' }] });
     expect(await Effect.runPromise(Effect.flip(listLogs(connection)))).toMatchObject({ _tag: 'SchemaError' });
   });
 
@@ -212,6 +213,7 @@ describe('Effect Apex logs', () => {
     const { connection, query } = makeConnection();
     query.mockResolvedValue({
       totalSize: 1,
+      done: true,
       records: [
         {
           ...log('1'),
@@ -244,7 +246,7 @@ describe('Effect Apex logs', () => {
 
   it('retrieves bodies and invokes an injected writer, with count selection taking precedence over ID', async () => {
     const { connection, query, request } = makeConnection();
-    query.mockResolvedValue({ totalSize: 1, records: [log('1')] });
+    query.mockResolvedValue({ totalSize: 1, done: true, records: [log('1')] });
     request.mockResolvedValue('body');
     const writeLog = vi.fn((fileName: string, body: string) => Effect.succeed(`/logs/${fileName}:${body}`));
     const results = await Effect.runPromise(
@@ -279,6 +281,7 @@ describe('Effect Apex logs', () => {
     const { connection, query, request } = makeConnection();
     query.mockRejectedValueOnce(new Error('query unavailable')).mockResolvedValue({
       totalSize: 3,
+      done: true,
       records: [log('skip'), log('bad'), log('good')]
     });
     request.mockRejectedValueOnce(new Error('body unavailable'));
@@ -347,7 +350,7 @@ describe('Effect Apex logs', () => {
   });
   it('interrupts in-flight body retrieval without emitting a log', async () => {
     const { connection, query, request } = makeConnection();
-    query.mockResolvedValue({ totalSize: 1, records: [log('pending')] });
+    query.mockResolvedValue({ totalSize: 1, done: true, records: [log('pending')] });
     const events = vi.fn();
     await Effect.runPromise(
       Effect.gen(function* () {

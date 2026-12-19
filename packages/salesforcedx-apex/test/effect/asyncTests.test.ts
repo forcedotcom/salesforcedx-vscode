@@ -37,7 +37,7 @@ const makeConnection = () => {
   };
   return { tooling, connection: { tooling } as unknown as Connection };
 };
-const queue = (records: { Id: string; Status: string }[]) => ({ done: true, records });
+const queue = (records: { Id: string; Status: string }[]) => ({ totalSize: records.length, done: true, records });
 const drainRun = (connection: Connection, polling: { interval?: Duration.Input } = {}) =>
   runTestAsynchronous(connection, options, polling).pipe(
     Effect.flatMap(({ stream }) => Stream.runDrain(stream)),
@@ -50,12 +50,12 @@ describe('Effect asynchronous tests', () => {
   });
 
   it('validates queued IDs as ApexTestQueueItem IDs', () => {
-    expect(Schema.is(queueSchema)({ done: true, records: [{ Id: '709000000000001AAA', Status: 'Queued' }] })).toBe(
-      true
-    );
-    expect(Schema.is(queueSchema)({ done: true, records: [{ Id: '01p000000000001AAA', Status: 'Queued' }] })).toBe(
-      false
-    );
+    expect(
+      Schema.is(queueSchema)({ totalSize: 1, done: true, records: [{ Id: '709000000000001AAA', Status: 'Queued' }] })
+    ).toBe(true);
+    expect(
+      Schema.is(queueSchema)({ totalSize: 1, done: true, records: [{ Id: '01p000000000001AAA', Status: 'Queued' }] })
+    ).toBe(false);
   });
 
   it('decodes comma-separated class and suite IDs as prefixed ID arrays', () => {
@@ -213,6 +213,7 @@ describe('Effect asynchronous tests', () => {
   it('aborts all unfinished queue items across pages when the consumer closes early', async () => {
     const { connection, tooling } = makeConnection();
     tooling.query.mockResolvedValueOnce(summary('Processing')).mockResolvedValueOnce({
+      totalSize: 3,
       done: false,
       records: [
         { Id: '709000000000001AAA', Status: 'Queued' },
@@ -337,6 +338,7 @@ describe('Effect asynchronous tests', () => {
   it('attempts every unfinished item across pages and reports all unsuccessful aborts', async () => {
     const { connection, tooling } = makeConnection();
     tooling.query.mockResolvedValueOnce(summary('Processing')).mockResolvedValueOnce({
+      totalSize: 3,
       done: false,
       records: [{ Id: '709000000000001AAA', Status: 'Queued' }],
       nextRecordsUrl: '/next-page'

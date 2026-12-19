@@ -12,7 +12,6 @@ import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import * as Struct from 'effect/Struct';
 import { TestCategorySchema } from '../../testTypes.js';
 import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../salesforceId.js';
 import { optionalToolingField } from '../toolingFields.js';
@@ -76,10 +75,6 @@ export const ApexTestQueueItemRecordSchema = Schema.Struct({
   TestRunResultId: optionalToolingField(SalesforceId)
 }).annotate({ identifier: 'ApexTestQueueItemRecord' });
 
-// Cancellation needs the rows and cursor; it does not use the reported total.
-export const queueSchema = QueryEnvelope(queueRecordSchema).mapMembers(([terminal, continuing]) => [
-  terminal.mapFields(Struct.omit(['totalSize'])),
-  continuing.mapFields(Struct.omit(['totalSize']))
-]);
+export const queueSchema = QueryEnvelope(queueRecordSchema);
 
 export const updateResultsSchema = Schema.Array(Schema.Struct({ success: Schema.Boolean }));

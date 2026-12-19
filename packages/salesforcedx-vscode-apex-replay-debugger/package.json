@@ -40,6 +40,7 @@
   },
   "devDependencies": {
     "@salesforce/apex-node": "workspace:*",
+    "@salesforce/effect-schemas": "^1.1.0",
     "@playwright/test": "^1.64.1",
     "@salesforce/core": "^9.4.1",
     "@salesforce/playwright-vscode-ext": "workspace:*",

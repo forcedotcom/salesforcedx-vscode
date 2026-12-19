@@ -7,6 +7,7 @@
 
 import type { TestResultRaw } from '../tests/apiTypes.js';
 import type { Connection } from '@salesforce/core';
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
@@ -20,7 +21,6 @@ import { type AggregateCodeCoverageResult, type PerClassCoverage } from './cover
 import { causeMessage } from './errors.js';
 import { type ApexClassOrTriggerIdSchema } from './schema/coverage.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
-import { QueryPageSchema } from './schema/queryPage.js';
 import {
   ApexCodeCoverageAggregateRecordSchema,
   ApexCodeCoverageRecordSchema,
@@ -45,7 +45,7 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
   recordSchema: S,
   operation: string
 ) => {
-  const pageSchema = QueryPageSchema(recordSchema);
+  const pageSchema = QueryEnvelope(Schema.Unknown.pipe(Schema.decodeTo(recordSchema)));
   const initialNextRecordsUrl: string | undefined = undefined;
   return Stream.paginate<string | undefined, S['Type'], ApexOperationError | ApexResponseDecodeError, never>(
     initialNextRecordsUrl,

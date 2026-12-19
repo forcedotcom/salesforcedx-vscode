@@ -370,17 +370,6 @@ describe('Run Apex tests asynchronously', () => {
       }
     );
 
-    it.each(['Apex', 'Flow'] as const)(
-      'defaults omitted %s page records to an empty canonical result',
-      async category => {
-        // The wire decoder intentionally accepts omitted fields beyond jsforce's static contract.
-        $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
-          totalSize: 0
-        } as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
-        await expect(formatResults(queueFor(category))).resolves.toMatchObject({ tests: [] });
-      }
-    );
-
     it.each(['Apex', 'Flow'] as const)('rejects a %s continuation page without a URL', async category => {
       $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
         done: false,

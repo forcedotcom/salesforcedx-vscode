@@ -11,7 +11,6 @@ import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaGetter from 'effect/SchemaGetter';
-import { QueryPageSchema } from './schema/queryPage.js';
 
 const EmptyRestQueryPage = Schema.Struct({
   totalSize: Schema.Literal(0),
@@ -34,10 +33,9 @@ export const makeQueryPageRequest = <S extends Schema.ConstraintDecoder<unknown,
   { soql, tooling, scanAll }: { soql: string; tooling?: boolean; scanAll?: boolean },
   recordSchema: S
 ) => {
-  // Tooling uses the shared envelope with defaults for fields omitted by older responses.
-  const pageSchema = tooling
-    ? QueryPageSchema(recordSchema)
-    : Schema.Union([QueryEnvelope(Schema.Unknown.pipe(Schema.decodeTo(recordSchema))), EmptyRestQueryPage]);
+  const envelope = QueryEnvelope(Schema.Unknown.pipe(Schema.decodeTo(recordSchema)));
+  // REST also accepts an empty page containing only totalSize.
+  const pageSchema = tooling ? envelope : Schema.Union([envelope, EmptyRestQueryPage]);
   const decode = Schema.decodeUnknownEffect(pageSchema);
   return (nextRecordsUrl?: string) =>
     Effect.tryPromise(async () => {

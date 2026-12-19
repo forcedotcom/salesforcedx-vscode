@@ -6,7 +6,7 @@
  */
 
 import type { Mock as VitestMock } from 'vitest';
-import { QueryPageSchema } from '@salesforce/apex-node/effect';
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { HeapDumpResult } from '@salesforce/salesforcedx-apex-replay-debugger';
 import * as Effect from 'effect/Effect';
@@ -43,7 +43,7 @@ const provideQuery = (query: VitestMock) =>
     Layer.succeed(QueryService, {
       query: <S extends Schema.ConstraintDecoder<unknown, never>>(options: QueryOptions, recordSchema: S) =>
         Effect.tryPromise(() => query(options.soql) as Promise<unknown>).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(QueryPageSchema(recordSchema))),
+          Effect.flatMap(Schema.decodeUnknownEffect(QueryEnvelope(Schema.Unknown.pipe(Schema.decodeTo(recordSchema))))),
           Effect.map(page => ({ totalSize: page.totalSize, records: Stream.fromIterable(page.records) }))
         )
     } as unknown as QueryService['Service'])

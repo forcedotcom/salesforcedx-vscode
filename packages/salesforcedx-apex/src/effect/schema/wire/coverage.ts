@@ -30,7 +30,7 @@ export const ApexCodeCoverageRecordSchema = Schema.Struct({
 }).annotate({ identifier: 'ApexCodeCoverageRecord' });
 export type ApexCodeCoverageRecord = typeof ApexCodeCoverageRecordSchema.Type;
 
-// Public coverage results are legacy projections. Raw pages use QueryPageSchema with the row schemas in this file.
+// Public coverage results are legacy projections. Raw pages use QueryEnvelope with the row schemas in this file.
 export const ApexCodeCoverageSchema = Schema.Struct({
   done: Schema.Boolean,
   totalSize: Schema.Finite,

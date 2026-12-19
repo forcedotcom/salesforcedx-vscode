@@ -1200,6 +1200,9 @@ importers:
       '@salesforce/core':
         specifier: 9.6.0
         version: 9.6.0
+      '@salesforce/effect-schemas':
+        specifier: ^1.1.0
+        version: 1.1.0(effect@4.2.1)
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
         version: link:../playwright-vscode-ext

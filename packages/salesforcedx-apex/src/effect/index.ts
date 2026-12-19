@@ -71,7 +71,6 @@ export {
   LogStreamEventSchema
 } from './schema/logs.js';
 export { makeQueryPageRequest } from './queryPageRequest.js';
-export { QueryPageSchema } from './schema/queryPage.js';
 export type {
   ApexLogResult,
   ApexLogWithBody,
