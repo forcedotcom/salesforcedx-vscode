@@ -318,7 +318,7 @@ export class AsyncTests {
           );
 
           const username = this.connection.getUsername() ?? '';
-          this.logger.info(nls.localize('runTestReportCommand', [testRunId, username]));
+          this.logger.info(nls.localize('runTestReportCommand', testRunId, username));
 
           return { testRunId };
         },
