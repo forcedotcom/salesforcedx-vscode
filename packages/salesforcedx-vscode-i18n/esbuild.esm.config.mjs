@@ -7,12 +7,28 @@
 import { build } from 'esbuild';
 import { nodeConfig } from '../../scripts/bundling/node.mjs';
 
-await build({
-  ...nodeConfig,
+const esmConfig = {
+  entryPoints: ['./dist/ts-esm/src/index.js'],
+  bundle: true,
   format: 'esm',
   outExtension: { '.js': '.mjs' },
+  minify: nodeConfig.minify,
+  sourcemap: false
+};
+
+await build({
+  ...nodeConfig,
+  ...esmConfig,
   supported: { ...nodeConfig.supported, 'dynamic-import': true },
-  sourcemap: false,
-  entryPoints: ['./dist/ts-esm/src/index.js'],
   outdir: './dist/esm'
+});
+
+// Keep the formatter's Node shims inside the browser artifact so consumers can bundle it directly.
+await build({
+  ...esmConfig,
+  platform: 'browser',
+  outdir: './dist/web',
+  alias: { 'node:util': 'util' },
+  define: { 'process.env.ESBUILD_PLATFORM': "'web'" },
+  inject: ['../../scripts/bundling/process-global.js']
 });

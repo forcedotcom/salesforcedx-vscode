@@ -68,10 +68,11 @@ try {
   );
 
   const bundle = await build({
-    ...commonConfigBrowser,
     entryPoints: [join(v4, 'index.ts')],
+    bundle: true,
     format: 'esm',
-    sourcemap: false,
+    platform: 'browser',
+    conditions: ['import', 'module', 'default'],
     write: false,
     metafile: true
   });

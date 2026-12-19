@@ -19,6 +19,7 @@
   "exports": {
     ".": {
       "types": "./out/src/index.d.ts",
+      "browser": "./dist/web/index.mjs",
       "import": "./dist/esm/index.mjs",
       "require": "./out/src/index.js",
       "default": "./out/src/index.js"
@@ -35,6 +36,7 @@
     "out/src/**/*.d.ts",
     "out/src/**/*.d.ts.map",
     "dist/esm/**/*.mjs",
+    "dist/web/**/*.mjs",
     "LICENSE.txt",
     "README.md"
   ],
@@ -65,6 +67,8 @@
         "tsconfig.esm.json",
         "esbuild.esm.config.mjs",
         "../../scripts/bundling/node.mjs",
+        "../../scripts/bundling/process-global.js",
+        "../../scripts/bundling/process-polyfill.js",
         "../../tsconfig.common.json",
         "package.json"
       ],
