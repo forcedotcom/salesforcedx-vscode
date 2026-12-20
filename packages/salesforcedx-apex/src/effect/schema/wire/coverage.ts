@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ToolingQueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import {
@@ -46,11 +47,13 @@ export const ApexCodeCoverageAggregateRecordSchema = Schema.Struct({
 }).annotate({ identifier: 'ApexCodeCoverageAggregateRecord' });
 export type ApexCodeCoverageAggregateRecord = typeof ApexCodeCoverageAggregateRecordSchema.Type;
 
-export const ApexCodeCoverageAggregateSchema = Schema.Struct({
-  done: Schema.Boolean,
-  totalSize: Schema.Finite,
-  records: Schema.Array(ApexCodeCoverageAggregateRecordSchema).pipe(Schema.mutable)
-}).annotate({ identifier: 'ApexCodeCoverageAggregate' });
+export const ApexCodeCoverageAggregateSchema = ToolingQueryEnvelope(ApexCodeCoverageAggregateRecordSchema)
+  .mapFields(fields => ({
+    done: fields.done,
+    totalSize: fields.totalSize,
+    records: fields.records.pipe(Schema.mutable)
+  }))
+  .annotate({ identifier: 'ApexCodeCoverageAggregate' });
 
 export const ApexCodeCoveragePageSchema = Schema.Union([ApexCodeCoverageSchema, ApexCodeCoverageAggregateSchema]);
 export type ApexCodeCoverageAggregate = typeof ApexCodeCoverageAggregateSchema.Type;
