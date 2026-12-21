@@ -25,7 +25,7 @@ export type {
   LogCategoryLevel,
   LogType
 } from './execute/types';
-export type { ApexLogGetOptions, LogRecord, LogResult } from './logs/types';
+export type { ApexLogGetOptions, ApexLogGetStreamOptions, LogRecord, LogResult, LogStreamResult } from './logs/types';
 export type { CoverageReporterOptions, CoverageReportFormats } from './reporters/coverageOptions';
 export type { MarkdownTextReporterOptions, OutputFormat, TestSortOrder } from './reporters/markdownTextReporter';
 export type { CancellationToken } from './tests/cancellation';

@@ -174,6 +174,15 @@
         "loglevel": { "$ref": "#/$defs/LogLevel" },
         "numberOfLogs": { "type": "number" },
         "logId": { "$ref": "#/$defs/ApexLogId" },
+        "dateRange": {
+          "type": "object",
+          "properties": {
+            "startTimeAfter": { "type": "string", "format": "date-time" },
+            "startTimeBefore": { "type": "string", "format": "date-time" }
+          },
+          "required": ["startTimeAfter", "startTimeBefore"],
+          "additionalProperties": false
+        },
         "outputDir": { "type": "string" }
       },
       "additionalProperties": false
