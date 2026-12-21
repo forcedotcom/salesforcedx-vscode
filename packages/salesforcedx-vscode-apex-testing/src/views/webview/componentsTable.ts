@@ -18,6 +18,7 @@ type ComponentTableControls = {
   readonly sortBy: (column: ComponentSort['column']) => void;
   readonly expanded: ReadonlySet<number>;
   readonly toggle: (action: number) => void;
+  readonly showTests?: boolean;
 };
 
 const sortHeader = (column: ComponentSort['column'], label: string, { sort, sortBy }: ComponentTableControls) => {
@@ -54,6 +55,7 @@ const componentRow = (
   labels: ResultsLabels,
   controls: ComponentTableControls
 ) => {
+  const showTests = controls.showTests ?? true;
   const expanded = controls.expanded.has(row.action);
   const gap = row.gapAction === undefined ? undefined : gaps[row.gapAction];
   const tests = row.tests ?? [];
@@ -73,28 +75,30 @@ const componentRow = (
             )
           : nothing}
       </td>
-      <td>
-        ${row.tests === undefined
-          ? nothing
-          : tests.length > 0
-            ? html`<button
-                type="button"
-                class="coverage-toggle component-tests-toggle"
-                aria-expanded=${expanded}
-                @click=${() => controls.toggle(row.action)}
-              >
-                <span class="row-chevron" aria-hidden="true"></span>${tests.length}
-                ${labels.tests}${failedTests > 0
-                  ? html`<span aria-hidden="true"> · </span>${failedTests} ${labels.outcomes.Fail}`
-                  : nothing}
-              </button>`
-            : nothing}
-      </td>
+      ${showTests
+        ? html`<td>
+            ${row.tests === undefined
+              ? nothing
+              : tests.length > 0
+                ? html`<button
+                    type="button"
+                    class="coverage-toggle component-tests-toggle"
+                    aria-expanded=${expanded}
+                    @click=${() => controls.toggle(row.action)}
+                  >
+                    <span class="row-chevron" aria-hidden="true"></span>${tests.length}
+                    ${labels.tests}${failedTests > 0
+                      ? html`<span aria-hidden="true"> · </span>${failedTests} ${labels.outcomes.Fail}`
+                      : nothing}
+                  </button>`
+                : nothing}
+          </td>`
+        : nothing}
     </tr>
     ${expanded
       ? html`<tr class="component-tests-row">
           <td class="component-tests-spacer" colspan="3" aria-hidden="true"></td>
-          <td colspan="2">
+          <td colspan=${showTests ? '2' : '1'}>
             <table class="component-tests">
               <tbody>
                 ${repeat(
@@ -129,7 +133,7 @@ export const componentsTable = (
         ${sortHeader('name', labels.components, controls)}
         <th scope="col">${labels.type}</th>
         ${sortHeader('coverage', labels.coverage, controls)} ${sortHeader('uncovered', labels.uncoveredLines, controls)}
-        ${sortHeader('tests', labels.tests, controls)}
+        ${(controls.showTests ?? true) ? sortHeader('tests', labels.tests, controls) : nothing}
       </tr>
     </thead>
     <tbody>

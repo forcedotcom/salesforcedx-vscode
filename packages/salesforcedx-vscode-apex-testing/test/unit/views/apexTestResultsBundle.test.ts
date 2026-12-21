@@ -198,6 +198,106 @@ it('does not offer a Components tab when the selected result has no collected co
   }
 });
 
+it('shows aggregate coverage with component filters but no test associations', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/orgAggregateCoverage.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = dom.window.document.createElement('apex-org-aggregate-coverage') as HTMLElement & {
+      send?: (message: unknown) => void;
+      showCoverage?: (snapshot: unknown) => void;
+    };
+    dom.window.document.body.append(panel);
+    const postMessage = vi.fn();
+    panel.send = postMessage;
+    if (!('showCoverage' in panel) || typeof panel.showCoverage !== 'function')
+      throw Error('Missing aggregate coverage panel');
+    panel.showCoverage({
+      type: 'coverage',
+      coverageThreshold: 75,
+      components: [
+        {
+          name: 'InvoiceService',
+          type: 'ApexClass',
+          percentage: 60,
+          lines: 10,
+          uncoveredLines: 4,
+          low: true,
+          action: 0
+        },
+        {
+          name: 'OrderService',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 1
+        }
+      ],
+      gaps: {},
+      strings: {
+        empty: 'No aggregate coverage',
+        components: 'Components',
+        tests: 'Tests',
+        type: 'Type',
+        coverage: 'Coverage',
+        uncoveredLines: 'Uncovered lines',
+        filterComponents: 'Filter components',
+        filterHelp: 'About filtering',
+        belowThresholdOnly: 'Below threshold only',
+        noMatchingComponents: 'No matching components',
+        componentCoverageExplanation: 'Coverage stored in the org',
+        openCoverageTreemap: 'Open Coverage Treemap',
+        apexClass: 'Class',
+        apexTrigger: 'Trigger'
+      }
+    });
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelector('.components-table')?.textContent).toContain('InvoiceService');
+    expect(panel.querySelector('.components-table thead')?.textContent).not.toContain('Tests');
+    expect(panel.querySelector('input[type=search]')?.getAttribute('aria-label')).toBe('Filter components');
+    expect(panel.querySelector('label')?.textContent).toContain('Below threshold only');
+    expect(panel.textContent).not.toContain('Failed tests only');
+    panel.querySelector<HTMLInputElement>('input[type=checkbox]')?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelectorAll('.components-table tbody > tr')).toHaveLength(1);
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'filterTreemap', actions: [0] });
+    panel.querySelector<HTMLButtonElement>('.open-treemap')?.click();
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'openTreemap', actions: [0] });
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('shows aggregate coverage retrieval progress before data arrives', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/orgAggregateCoverage.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = dom.window.document.createElement('apex-org-aggregate-coverage');
+    dom.window.document.body.append(panel);
+    if (!('showStatus' in panel) || typeof panel.showStatus !== 'function')
+      throw Error('Missing aggregate coverage panel');
+    panel.showStatus({ type: 'loading', message: 'Getting org-wide aggregate code coverage…' });
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelector('[role=status]')?.textContent).toContain('Getting org-wide aggregate code coverage…');
+    expect(panel.querySelector('.live-run-spinner')).not.toBeNull();
+    expect(panel.querySelector('.components-table')).toBeNull();
+  } finally {
+    dom.window.close();
+  }
+});
+
 it('renders every similarly sized component as an SVG treemap tile', async () => {
   const { outputFiles } = await build({
     entryPoints: ['./out/src/views/webview/treemap.js'],

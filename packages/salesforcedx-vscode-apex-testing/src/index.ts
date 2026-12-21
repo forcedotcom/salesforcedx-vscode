@@ -29,6 +29,7 @@ import { registerOrgOnlyRetrieveCodeLensProvider } from './retrieve/orgOnlyRetri
 import { buildAllServicesLayer, getApexTestingRuntime, setAllServicesLayer } from './services/extensionProvider';
 import { apexTestingDiagnostics } from './utils/diagnostics';
 import { registerApexTestResultsView } from './views/apexTestResultsView';
+import { registerOrgAggregateCoverageView } from './views/orgAggregateCoverageView';
 import { disposeTestController, getTestController } from './views/testController';
 import { setupApexMetadataChangeWatcher } from './watchers/apexMetadataChangeWatcher';
 import { initializeTestDiscovery } from './watchers/testDiscovery';
@@ -71,6 +72,8 @@ const activateEffect = Effect.fn('apex-testing.activation')(function* (context: 
   // Register Effect-pipeline commands via the runtime so spans/tracing/error-handling and
   // UserCancellationError swallowing are wired by registerCommandWithRuntime.
   const registerCommand = api.v2.services.registerCommandWithRuntime(getApexTestingRuntime());
+  const aggregateCoverage = isSalesforceProject ? registerOrgAggregateCoverageView(context.extensionUri) : undefined;
+  if (aggregateCoverage) context.subscriptions.push(aggregateCoverage);
   yield* Effect.all([
     registerCommand('sf.apex.test.run', apexTestRun),
     registerCommand('sf.apex.test.suite.create', apexTestSuiteCreate),
@@ -79,7 +82,8 @@ const activateEffect = Effect.fn('apex-testing.activation')(function* (context: 
     registerCommand('sf.apex.test.class.run', apexTestClassRunCodeAction),
     registerCommand('sf.apex.test.last.class.run', apexTestLastClassRunCodeAction),
     registerCommand('sf.apex.test.method.run', apexTestMethodRunCodeAction),
-    registerCommand('sf.apex.test.last.method.run', apexTestLastMethodRunCodeAction)
+    registerCommand('sf.apex.test.last.method.run', apexTestLastMethodRunCodeAction),
+    ...(aggregateCoverage ? [registerCommand('sf.apex.org.aggregateCoverage', () => aggregateCoverage.fetch)] : [])
   ]);
 
   const statusBarToggle = new StatusBarToggle(coverage?.highlightingEnabled);

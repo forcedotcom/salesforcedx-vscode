@@ -35,7 +35,8 @@ await writeFile('dist/browser-metafile.json', JSON.stringify(browserBuild.metafi
 const webviewBuild = await build({
   entryPoints: {
     'apex-test-results': './out/src/views/webview/results.js',
-    'apex-coverage-treemap': './out/src/views/webview/treemap.js'
+    'apex-coverage-treemap': './out/src/views/webview/treemap.js',
+    'apex-org-aggregate-coverage': './out/src/views/webview/orgAggregateCoverage.js'
   },
   outdir: './dist/webviews',
   platform: 'browser',

@@ -561,6 +561,11 @@
           "id": "sf-apex-test-results",
           "title": "%apex_test_latest_results_view_name%",
           "icon": "$(beaker)"
+        },
+        {
+          "id": "sf-apex-org-aggregate-coverage",
+          "title": "%apex_org_aggregate_coverage_view_name%",
+          "icon": "$(graph)"
         }
       ]
     },
@@ -576,6 +581,20 @@
           "type": "webview",
           "id": "sf.apex.test.coverageTreemap",
           "name": "%apex_test_coverage_treemap_view_name%",
+          "when": "sf:project_opened && sf:has_target_org"
+        }
+      ],
+      "sf-apex-org-aggregate-coverage": [
+        {
+          "type": "webview",
+          "id": "sf.apex.org.aggregateCoverage",
+          "name": "%apex_org_aggregate_coverage_view_name%",
+          "when": "sf:project_opened && sf:has_target_org"
+        },
+        {
+          "type": "webview",
+          "id": "sf.apex.org.aggregateCoverageTreemap",
+          "name": "%apex_org_aggregate_coverage_treemap_view_name%",
           "when": "sf:project_opened && sf:has_target_org"
         }
       ]
@@ -648,6 +667,10 @@
           "when": "sf:project_opened && sf:has_target_org"
         },
         {
+          "command": "sf.apex.org.aggregateCoverage",
+          "when": "sf:project_opened && sf:has_target_org"
+        },
+        {
           "command": "sf.apex.testing.walkthrough.open",
           "when": "sf:project_opened"
         }
@@ -711,6 +734,10 @@
         "title": "%apex_test_clear_results_text%"
       },
       {
+        "command": "sf.apex.org.aggregateCoverage",
+        "title": "%apex_org_aggregate_coverage_text%"
+      },
+      {
         "command": "sf.apex.testing.walkthrough.open",
         "title": "%apex_testing_walkthrough_open_command%"
       }
@@ -723,6 +750,16 @@
       {
         "view": "sf.apex.test.coverageTreemap",
         "contents": "%apex_test_coverage_treemap_welcome%",
+        "when": "sf:project_opened && sf:has_target_org"
+      },
+      {
+        "view": "sf.apex.org.aggregateCoverage",
+        "contents": "%apex_org_aggregate_coverage_welcome%",
+        "when": "sf:project_opened && sf:has_target_org"
+      },
+      {
+        "view": "sf.apex.org.aggregateCoverageTreemap",
+        "contents": "%apex_org_aggregate_coverage_treemap_welcome%",
         "when": "sf:project_opened && sf:has_target_org"
       }
     ],
@@ -976,6 +1013,22 @@
                 "%notifications.progressStatusBarSuccessOff.description%"
               ],
               "description": "%notifications_apex_test_retrieve_org_only_class_description%"
+            },
+            "SFDX: Get Org Wide Aggregate Code Coverage": {
+              "type": "string",
+              "enum": [
+                "progressToastSuccessToast",
+                "progressToastSuccessOff",
+                "progressStatusBarSuccessStatusBar",
+                "progressStatusBarSuccessOff"
+              ],
+              "enumDescriptions": [
+                "%notifications.progressToastSuccessToast.description%",
+                "%notifications.progressToastSuccessOff.description%",
+                "%notifications.progressStatusBarSuccessStatusBar.description%",
+                "%notifications.progressStatusBarSuccessOff.description%"
+              ],
+              "description": "%notifications_apex_org_aggregate_coverage_description%"
             }
           },
           "additionalProperties": false
