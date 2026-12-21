@@ -60,9 +60,35 @@ describe('Tooling API asynchronous test wire contracts', () => {
       )
     ).toBe(true);
     expect(
-      Schema.decodeUnknownResult(summariesSchema)({ records: [{ Status: 'Queued', ClassesEnqueued: null }] }).pipe(
+      Schema.decodeUnknownResult(summariesSchema)({
+        totalSize: 1,
+        done: true,
+        records: [{ Status: 'Queued', ClassesEnqueued: null }]
+      }).pipe(Result.isFailure)
+    ).toBe(true);
+  });
+
+  it('uses the shared query envelope and keeps the one-summary constraint', () => {
+    const summaryRecord = { Status: 'Queued', ClassesEnqueued: 1 };
+    expect(
+      Schema.decodeUnknownResult(summariesSchema)({ totalSize: 1, done: false, records: [summaryRecord] }).pipe(
         Result.isFailure
       )
+    ).toBe(true);
+    expect(
+      Schema.decodeUnknownSync(summariesSchema)({
+        totalSize: 1,
+        done: false,
+        nextRecordsUrl: '/next',
+        records: [summaryRecord]
+      }).records
+    ).toEqual([{ ...summaryRecord, ClassesCompleted: 0 }]);
+    expect(
+      Schema.decodeUnknownResult(summariesSchema)({
+        totalSize: 2,
+        done: true,
+        records: [summaryRecord, summaryRecord]
+      }).pipe(Result.isFailure)
     ).toBe(true);
   });
 

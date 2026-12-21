@@ -10,22 +10,6 @@ import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as SchemaGetter from 'effect/SchemaGetter';
-
-const EmptyRestQueryPage = Schema.Struct({
-  totalSize: Schema.Literal(0),
-  done: Schema.optionalKey(Schema.Never),
-  records: Schema.optionalKey(Schema.Never),
-  nextRecordsUrl: Schema.optionalKey(Schema.Never)
-}).pipe(
-  Schema.decodeTo(
-    Schema.Struct({ totalSize: Schema.Literal(0), done: Schema.Literal(true), records: Schema.Tuple([]) }),
-    {
-      decode: SchemaGetter.transform(({ totalSize }) => ({ totalSize, done: true as const, records: [] as const })),
-      encode: SchemaGetter.transform(({ totalSize }) => ({ totalSize }))
-    }
-  )
-);
 
 /** Fetches and decodes one REST or Tooling page, starting at the SOQL or continuing from its cursor. */
 export const makeQueryPageRequest = <S extends Schema.ConstraintDecoder<unknown, never>>(
@@ -33,10 +17,7 @@ export const makeQueryPageRequest = <S extends Schema.ConstraintDecoder<unknown,
   { soql, tooling, scanAll }: { soql: string; tooling?: boolean; scanAll?: boolean },
   recordSchema: S
 ) => {
-  const envelope = QueryEnvelope(Schema.Unknown.pipe(Schema.decodeTo(recordSchema)));
-  // REST also accepts an empty page containing only totalSize.
-  const pageSchema = tooling ? envelope : Schema.Union([envelope, EmptyRestQueryPage]);
-  const decode = Schema.decodeUnknownEffect(pageSchema);
+  const decode = Schema.decodeUnknownEffect(QueryEnvelope(Schema.Unknown.pipe(Schema.decodeTo(recordSchema))));
   return (nextRecordsUrl?: string) =>
     Effect.tryPromise(async () => {
       if (tooling) {

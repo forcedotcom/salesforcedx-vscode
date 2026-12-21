@@ -31,6 +31,7 @@
   "dependencies": {
     "@salesforce/core": "^9.4.1",
     "@salesforce/effect-ext-utils": "workspace:*",
+    "@salesforce/effect-schemas": "^1.1.0",
     "@salesforce/salesforcedx-apex-debugger": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
     "effect": "^4.2.1",

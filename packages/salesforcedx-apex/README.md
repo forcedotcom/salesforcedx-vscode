@@ -153,7 +153,7 @@ Failed tests remain in `result.tests` with a failed summary, not on the Effect e
 
 Both ID-filtered operations batch at 500 IDs and retrieve every Tooling query page. Request failures use `ApexOperationError`; malformed responses use `ApexResponseDecodeError`. Interruption stops further retrieval, but cannot cancel a request already submitted through the connection.
 
-Coverage schemas are exported from `./effect`. The existing root coverage types derive from those schemas without changing their fields, string IDs, mutable arrays, optional per-test coverage, or percentage rounding. Existing `TestService` consumers continue to use the Promise adapter; test execution, reporting, and coverage decorations are unchanged.
+Coverage schemas are exported from `./effect` and use the shared `QueryEnvelope`; unfinished pages require `nextRecordsUrl`, and page records are readonly. Org-wide coverage normalizes numeric or numeric-string percentages. Existing `TestService` consumers continue to use the Promise adapter; test execution, reporting, and coverage decorations are unchanged.
 
 ### Asynchronous test execution
 

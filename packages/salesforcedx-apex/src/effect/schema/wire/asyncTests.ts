@@ -61,7 +61,11 @@ const ApexTestRunSummarySchema = Schema.Struct({
   ClassesEnqueued: Schema.Int
 }).annotate({ identifier: 'ApexTestRunSummary' });
 // Progress polling projects a single run summary from the response.
-export const summariesSchema = Schema.Struct({ records: Schema.Tuple([ApexTestRunSummarySchema]) });
+const singleSummary = Schema.Tuple([ApexTestRunSummarySchema]);
+export const summariesSchema = QueryEnvelope(ApexTestRunSummarySchema).mapMembers(([terminal, continuing]) => [
+  terminal.mapFields(fields => ({ ...fields, records: singleSummary })),
+  continuing.mapFields(fields => ({ ...fields, records: singleSummary }))
+]);
 
 const queueRecordSchema = Schema.Struct({
   Id: ApexTestQueueItemId,
