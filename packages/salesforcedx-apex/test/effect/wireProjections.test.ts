@@ -25,7 +25,11 @@ describe('selected Tooling fields', () => {
   it('accepts Holding, keeps a null class relationship and omits a null run result reference', () => {
     expect(decodeQueueItem(queueItem)).toEqual({ Id: queueId, Status: 'Holding', ApexClassId: null });
     expect(() =>
-      Schema.decodeUnknownSync(summariesSchema)({ records: [{ Status: 'Holding', ClassesEnqueued: 1 }] })
+      Schema.decodeUnknownSync(summariesSchema)({
+        totalSize: 1,
+        done: true,
+        records: [{ Status: 'Holding', ClassesEnqueued: 1 }]
+      })
     ).toThrow();
   });
 

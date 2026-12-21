@@ -6,6 +6,7 @@
  */
 import { AuthInfo, Connection } from '@salesforce/core';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { SF_CONFIG_ISV_DEBUGGER_SID, SF_CONFIG_ISV_DEBUGGER_URL } from '@salesforce/salesforcedx-apex-debugger';
 
 import * as Array from 'effect/Array';
@@ -85,7 +86,7 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
           catch: queryError
         }).pipe(
           Effect.flatMap(page =>
-            Schema.decodeUnknownEffect(Schema.Struct({ records: Schema.Array(SessionRow) }))(page).pipe(
+            Schema.decodeUnknownEffect(QueryEnvelope(SessionRow))(page).pipe(
               Effect.map(decoded => decoded.records),
               Effect.mapError(queryError)
             )
