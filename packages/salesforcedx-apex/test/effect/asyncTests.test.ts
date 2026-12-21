@@ -523,7 +523,17 @@ describe('Effect asynchronous tests', () => {
       readAsyncTestResults(connection, AsyncApexJobId.make(testRunId), Date.now())
     );
 
-    expect(tooling.query.mock.calls.filter(([soql]) => soql.includes('FROM ApexTestResult'))).toHaveLength(2);
+    const apexQueries = tooling.query.mock.calls
+      .map(([soql]) => soql)
+      .filter(soql => soql.includes('FROM ApexTestResult'));
+    const flowQuery = tooling.query.mock.calls.map(([soql]) => soql).find(soql => soql.includes('FROM FlowTestResult'));
+    expect(apexQueries).toHaveLength(2);
+    expect(apexQueries.every(soql => !soql.includes(flowQueueItem.Id))).toBe(true);
+    expect(apexQueries.some(soql => soql.includes(firstItem.Id))).toBe(true);
+    expect(apexQueries.some(soql => soql.includes(lastItem.Id))).toBe(true);
+    expect(flowQuery).toContain(flowQueueItem.Id);
+    expect(flowQuery).not.toContain(firstItem.Id);
+    expect(flowQuery).not.toContain(lastItem.Id);
     expect(tooling.queryMore.mock.calls).toEqual([['/summary'], ['/queue'], ['/apex']]);
     expect(result.summary).toMatchObject({ outcome: 'Failed', passing: 2, failing: 1, testTotalTimeInMs: 12 });
     expect(result.tests).toMatchObject([

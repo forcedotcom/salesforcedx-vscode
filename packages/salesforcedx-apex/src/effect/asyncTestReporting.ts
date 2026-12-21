@@ -85,7 +85,7 @@ export const defineApiVersion = Effect.fn('Apex.defineApiVersion')(function* (co
 });
 
 const resultQueryConnection = (connection: Connection, queueItem: ApexTestQueueItem) =>
-  queueItem.records?.length ? defineApiVersion(connection) : Effect.succeed(connection);
+  queueItem.records.length > 0 ? defineApiVersion(connection) : Effect.succeed(connection);
 
 export const getApexTestResults = (connection: Connection, ids: readonly string[], supportsSetup: boolean) =>
   defineApiVersion(connection).pipe(

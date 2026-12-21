@@ -14,11 +14,13 @@ import type {
 import type { Connection } from '@salesforce/core';
 import { FlowTestResultResult } from '@salesforce/effect-schemas/api/apexRest';
 import { UserId, type AsyncApexJobId } from '@salesforce/effect-schemas/ids';
+import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
+import * as Filter from 'effect/Filter';
 import * as Iterable from 'effect/Iterable';
 import * as Match from 'effect/Match';
-import { isNotNull, isNotUndefined, isNull, isUndefined } from 'effect/Predicate';
+import { isNotNull, isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
 import { elapsedMilliseconds, formatStartTime } from '../utils/dateUtil.js';
@@ -89,10 +91,13 @@ export const buildChunkedQueries = (queryTemplate: string, recordIds: readonly s
   );
 };
 
-export const mapTestResultsByCategory = (records: readonly ApexTestQueueItemRecord[]) => ({
-  apexTestIds: (records ?? []).filter(record => isNotNull(record.ApexClassId)).map(record => record.Id),
-  flowTestIds: (records ?? []).filter(record => isNull(record.ApexClassId)).map(record => record.Id)
-});
+export const mapTestResultsByCategory = (records: readonly ApexTestQueueItemRecord[]) => {
+  const [apexTests, flowTests] = Arr.partition(
+    records,
+    Filter.fromPredicate(record => isNotNull(record.ApexClassId))
+  );
+  return { apexTestIds: apexTests.map(record => record.Id), flowTestIds: flowTests.map(record => record.Id) };
+};
 
 const queryResultBatches = <A>(
   connection: Connection,
