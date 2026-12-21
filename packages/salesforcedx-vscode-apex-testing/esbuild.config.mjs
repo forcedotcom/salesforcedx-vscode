@@ -32,13 +32,19 @@ const browserBuild = await build({
 await writeFile('dist/node-metafile.json', JSON.stringify(nodeBuild.metafile, null, 2));
 await writeFile('dist/browser-metafile.json', JSON.stringify(browserBuild.metafile, null, 2));
 
-await build({
-  entryPoints: ['./out/src/views/webview/results.js'],
-  outfile: './dist/webviews/apex-test-results.js',
+const webviewBuild = await build({
+  entryPoints: {
+    'apex-test-results': './out/src/views/webview/results.js',
+    'apex-coverage-treemap': './out/src/views/webview/treemap.js'
+  },
+  outdir: './dist/webviews',
   platform: 'browser',
   bundle: true,
-  minify: commonConfigBrowser.minify
+  minify: commonConfigBrowser.minify,
+  metafile: true
 });
+await writeFile('dist/webviews-metafile.json', JSON.stringify(webviewBuild.metafile, null, 2));
 
 // Anti-regression: fail the bundle if the web closure leaks a non-allowlisted node builtin.
 await assertWebSafe('dist/browser-metafile.json');
+await assertWebSafe('dist/webviews-metafile.json');

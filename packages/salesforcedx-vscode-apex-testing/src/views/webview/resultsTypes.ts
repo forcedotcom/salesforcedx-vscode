@@ -30,9 +30,11 @@ export type CoverageGaps = {
 
 export type ComponentCoverageRow = {
   readonly name: string;
+  readonly namespace?: string;
   readonly type: 'ApexClass' | 'ApexTrigger';
   readonly percentage: number;
   readonly lines: number;
+  readonly uncoveredLines: number;
   readonly low: boolean;
   readonly action: number;
   readonly gapAction?: number;
@@ -102,6 +104,11 @@ export type ResultsLabels = {
   readonly goodCoverage: string;
   readonly coverageExplanation: string;
   readonly componentCoverageExplanation: string;
+  readonly coverageTreemap: string;
+  readonly coverageTreemapHelp: string;
+  readonly noNamespace: string;
+  readonly openCoverageTreemap: string;
+  readonly lines: string;
   readonly uncoveredLines: string;
   readonly copyUncovered: string;
   readonly opening: string;
@@ -145,6 +152,8 @@ export type ResultsSnapshot = {
 export const ResultsActionSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal('ready') }),
   Schema.Struct({ type: Schema.Literal('requestComponents') }),
+  Schema.Struct({ type: Schema.Literal('openTreemap'), actions: Schema.Array(Schema.Int) }),
+  Schema.Struct({ type: Schema.Literal('filterTreemap'), actions: Schema.Array(Schema.Int) }),
   Schema.Struct({ type: Schema.Literal('selectRun'), orgId: Schema.String, runKey: Schema.String }),
   Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
   Schema.Struct({ type: Schema.Literal('copyReport'), renderId: Schema.Int }),

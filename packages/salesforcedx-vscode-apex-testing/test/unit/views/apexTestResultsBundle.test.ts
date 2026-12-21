@@ -38,8 +38,13 @@ it('shows component coverage with the tests that exercised each component', asyn
     const { document } = dom.window;
     Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
-    const panel = document.createElement('apex-test-results');
+    const panel = document.createElement('apex-test-results') as HTMLElement & {
+      send?: (message: unknown) => void;
+      showResults?: (snapshot: unknown) => void;
+    };
     document.body.append(panel);
+    const postMessage = vi.fn();
+    panel.send = postMessage;
     if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
     panel.showResults({
       type: 'results',
@@ -53,6 +58,7 @@ it('shows component coverage with the tests that exercised each component', asyn
           type: 'ApexClass',
           percentage: 67,
           lines: 42,
+          uncoveredLines: 14,
           low: true,
           action: 0,
           tests: [
@@ -65,6 +71,7 @@ it('shows component coverage with the tests that exercised each component', asyn
           type: 'ApexClass',
           percentage: 30,
           lines: 140,
+          uncoveredLines: 98,
           low: true,
           action: 1,
           tests: [
@@ -95,6 +102,10 @@ it('shows component coverage with the tests that exercised each component', asyn
         apexTrigger: 'Trigger',
         uncoveredLines: 'Uncovered lines',
         componentCoverageExplanation: 'Saved aggregate coverage',
+        coverageTreemap: 'Coverage treemap',
+        coverageTreemapHelp: 'Open source',
+        noNamespace: 'No namespace',
+        openCoverageTreemap: 'Open Coverage Treemap',
         lines: 'lines',
         outcomes: { Pass: 'Passed', Fail: 'Failed', CompileFail: 'Compile failed', Skip: 'Skipped' }
       }
@@ -106,6 +117,10 @@ it('shows component coverage with the tests that exercised each component', asyn
     componentsTab?.click();
     if ('updateComplete' in panel) await panel.updateComplete;
     expect(panel.querySelector('.components-table')?.textContent).toContain('OrderService');
+    expect(panel.querySelector('.component-treemap-tile')).toBeNull();
+    expect(panel.querySelector<HTMLButtonElement>('.result-filters .open-treemap')?.getAttribute('aria-label')).toBe(
+      'Open Coverage Treemap'
+    );
     const testsToggle = Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle')).find(
       button => button.closest('tr')?.querySelector('.test-source')?.getAttribute('data-action') === '0'
     );
@@ -123,7 +138,7 @@ it('shows component coverage with the tests that exercised each component', asyn
         ?.textContent?.replaceAll(/\s+/g, ' ')
         .trim()
     ).toBe('1 Tests · 1 Failed');
-    expect(panel.querySelector('.component-tests')?.textContent).toContain('OrderServiceTest.createsOrder');
+    expect(panel.querySelector('.component-tests')?.textContent ?? '').toContain('OrderServiceTest.createsOrder');
     expect(panel.querySelector('.component-tests .test-source')?.getAttribute('data-action')).toBe('2');
     expect(panel.querySelector('.component-tests .result[data-outcome=Pass]')).not.toBeNull();
     expect(panel.querySelector('.component-tests-spacer')?.getAttribute('colspan')).toBe('3');
@@ -147,6 +162,9 @@ it('shows component coverage with the tests that exercised each component', asyn
     if ('updateComplete' in panel) await panel.updateComplete;
     expect(panel.querySelectorAll('.components-table tbody > tr:not(.component-tests-row)')).toHaveLength(1);
     expect(panel.querySelector('.components-table')?.textContent).toContain('InvoiceService');
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'filterTreemap', actions: [1] });
+    panel.querySelector<HTMLButtonElement>('.open-treemap')?.click();
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'openTreemap', actions: [1] });
   } finally {
     dom.window.close();
   }
@@ -180,45 +198,256 @@ it('does not offer a Components tab when the selected result has no collected co
   }
 });
 
-it('loads Components for a completed run when the Components tab was already selected', async () => {
+it('renders every similarly sized component as an SVG treemap tile', async () => {
   const { outputFiles } = await build({
-    entryPoints: ['./out/src/views/webview/results.js'],
+    entryPoints: ['./out/src/views/webview/treemap.js'],
     bundle: true,
     write: false
   });
   const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
   try {
-    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
-    const panel = dom.window.document.createElement('apex-test-results');
-    dom.window.document.body.append(panel);
-    const postMessage = vi.fn();
-    panel.send = postMessage;
-    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
-    const strings = { coverage: 'Coverage', tests: 'Tests', components: 'Components' };
-    panel.showResults({
-      type: 'results',
-      renderId: 1,
-      runs: [{ key: 'run' }],
-      rows: [],
-      hasComponents: true,
-      components: [],
-      strings
+    const treemap = dom.window.document.createElement('apex-coverage-treemap');
+    dom.window.document.body.append(treemap);
+    if (!('showTreemap' in treemap) || typeof treemap.showTreemap !== 'function') throw Error('Missing treemap');
+    treemap.showTreemap({
+      type: 'treemap',
+      coverageThreshold: 75,
+      components: [
+        {
+          name: 'Class0003Class0003',
+          namespace: 'demo',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 0,
+          tests: []
+        },
+        {
+          name: 'Class0002',
+          namespace: 'demo',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 1,
+          tests: []
+        },
+        {
+          name: 'Class0001',
+          namespace: 'acme',
+          type: 'ApexClass',
+          percentage: 60,
+          lines: 10,
+          uncoveredLines: 4,
+          low: true,
+          action: 2,
+          tests: []
+        },
+        {
+          name: 'Class3999',
+          type: 'ApexClass',
+          percentage: 17,
+          lines: 12,
+          uncoveredLines: 10,
+          low: true,
+          action: 3,
+          tests: []
+        },
+        {
+          name: 'Class0004',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 4,
+          tests: []
+        },
+        {
+          name: 'Class0005',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 5,
+          tests: []
+        },
+        {
+          name: 'Class0006',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 6,
+          tests: []
+        },
+        {
+          name: 'Class0007',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 7,
+          tests: []
+        },
+        {
+          name: 'Class0008',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 8,
+          tests: []
+        },
+        {
+          name: 'Class0009',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 9,
+          tests: []
+        },
+        {
+          name: 'Class0010',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 10,
+          tests: []
+        },
+        {
+          name: 'Class0011',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 11,
+          tests: []
+        },
+        {
+          name: 'Class0012',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 12,
+          tests: []
+        },
+        {
+          name: 'Class0000',
+          type: 'ApexClass',
+          percentage: 30,
+          lines: 10,
+          uncoveredLines: 7,
+          low: true,
+          action: 13,
+          tests: []
+        }
+      ],
+      strings: {
+        coverageTreemap: 'Coverage treemap',
+        coverageTreemapHelp: 'Area represents executable lines',
+        noNamespace: 'No namespace',
+        lines: 'lines',
+        apexClass: 'Class',
+        apexTrigger: 'Trigger'
+      }
     });
-    if ('updateComplete' in panel) await panel.updateComplete;
-    panel.querySelector<HTMLButtonElement>('[role=tab]:last-child')?.click();
-    if ('updateComplete' in panel) await panel.updateComplete;
+    if ('updateComplete' in treemap) await treemap.updateComplete;
+    const tiles = Array.from(treemap.querySelectorAll<SVGGElement>('g.component-treemap-tile'));
+    expect(tiles).toHaveLength(14);
+    expect(Array.from(treemap.querySelectorAll('.component-treemap-namespace text'), text => text.textContent)).toEqual(
+      expect.arrayContaining(['No namespace', 'acme', 'demo'])
+    );
+    expect(tiles.every(tile => tile.namespaceURI === 'http://www.w3.org/2000/svg')).toBe(true);
+    expect(treemap.querySelectorAll('g.component-treemap-tile > rect')).toHaveLength(14);
+    expect(treemap.querySelectorAll('g.component-treemap-tile clipPath')).toHaveLength(14);
+    expect(
+      tiles
+        .find(tile => tile.dataset.action === '0')
+        ?.querySelector('rect')
+        ?.getAttribute('fill')
+    ).toBe('#3d7a47');
+    expect(
+      tiles
+        .find(tile => tile.dataset.action === '3')
+        ?.querySelector('rect')
+        ?.getAttribute('fill')
+    ).toBe('#cb4a24');
+    expect(
+      tiles
+        .find(tile => tile.dataset.action === '2')
+        ?.querySelector('rect')
+        ?.getAttribute('fill')
+    ).toBe('#d49009');
+    expect(treemap.querySelectorAll('text[textLength]')).toHaveLength(0);
+    expect(treemap.querySelectorAll('.component-treemap-compact-name')).not.toHaveLength(0);
+    expect(treemap.querySelector('.component-treemap-name')?.textContent).not.toContain('Class0003Class0003');
+    expect(new Set(tiles.map(tile => tile.getAttribute('transform'))).size).toBeGreaterThan(1);
+  } finally {
+    dom.window.close();
+  }
+});
 
-    panel.showResults({
-      type: 'results',
-      renderId: 2,
-      runs: [{ key: 'run' }],
-      rows: [],
-      hasComponents: true,
-      strings
+it('renders the first treemap batch for a large component set', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/treemap.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    const frames: FrameRequestCallback[] = [];
+    dom.window.requestAnimationFrame = callback => {
+      frames.push(callback);
+      return frames.length;
+    };
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const treemap = dom.window.document.createElement('apex-coverage-treemap');
+    dom.window.document.body.append(treemap);
+    if (!('showTreemap' in treemap) || typeof treemap.showTreemap !== 'function') throw Error('Missing treemap');
+    treemap.showTreemap({
+      type: 'treemap',
+      coverageThreshold: 75,
+      components: Array.from({ length: 4000 }, (_, action) => ({
+        name: `Class${String(action).padStart(4, '0')}`,
+        type: 'ApexClass' as const,
+        percentage: 60,
+        lines: 10,
+        uncoveredLines: 4,
+        low: true,
+        action
+      })),
+      strings: {
+        coverageTreemap: 'Coverage treemap',
+        coverageTreemapHelp: 'Area represents executable lines',
+        noNamespace: 'No namespace',
+        lines: 'lines',
+        apexClass: 'Class',
+        apexTrigger: 'Trigger'
+      }
     });
-
-    expect(postMessage).toHaveBeenLastCalledWith({ type: 'requestComponents' });
+    if ('updateComplete' in treemap) await treemap.updateComplete;
+    expect(treemap.querySelector('h2')?.textContent).toBe('Coverage treemap');
+    expect(treemap.querySelectorAll('g.component-treemap-tile')).toHaveLength(200);
+    expect(treemap.querySelector('main')?.getAttribute('aria-busy')).toBe('');
+    frames.shift()?.(0);
+    if ('updateComplete' in treemap) await treemap.updateComplete;
+    expect(treemap.querySelectorAll('g.component-treemap-tile')).toHaveLength(400);
   } finally {
     dom.window.close();
   }

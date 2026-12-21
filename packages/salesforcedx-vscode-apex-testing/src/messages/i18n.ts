@@ -57,6 +57,12 @@ export const messages = {
     'Sort tests by the number of classes and triggers below the threshold, most first. Click again for fewest first. Coverage percentages are for the full run. Select a count to see uncovered lines.',
   apex_test_results_component_coverage_explanation:
     'Aggregate coverage saved with the selected test result. Expanded tests exercised the component; they do not individually own the displayed coverage percentage.',
+  apex_test_results_coverage_treemap: 'Coverage treemap',
+  apex_test_results_coverage_treemap_help:
+    'Components are grouped by namespace. Area represents uncovered executable lines. Green meets the coverage threshold; yellow through red is below it. Fully covered components use a minimum tile size. Select a component to open its source.',
+  apex_test_results_no_namespace: 'No namespace',
+  apex_test_results_open_coverage_treemap: 'Open Coverage Treemap',
+  apex_test_results_lines: 'lines',
   apex_test_results_uncovered_lines: 'Uncovered lines',
   apex_test_results_show_uncovered: 'Show %d uncovered lines in %s',
   apex_test_results_copy_uncovered: 'Copy uncovered lines',

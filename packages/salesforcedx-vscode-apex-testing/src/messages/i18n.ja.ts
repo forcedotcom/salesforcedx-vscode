@@ -43,6 +43,12 @@ export const messages: Partial<Record<MessageKey, string>> = {
     '各テストが実行したクラスとトリガーのうち、カバレッジがしきい値未満の件数で並べ替えます。1 回クリックすると多い順、もう一度クリックすると少ない順になります。割合はテスト実行全体の値です。行数を選択すると未カバーの行が表示されます。',
   apex_test_results_component_coverage_explanation:
     '選択したテスト結果に保存された集計カバレッジです。展開されたテストはコンポーネントを実行しましたが、表示されたカバレッジ率を個別に示すものではありません。',
+  apex_test_results_coverage_treemap: 'カバレッジツリーマップ',
+  apex_test_results_coverage_treemap_help:
+    'コンポーネントは名前空間ごとにグループ化されます。面積はカバーされていない実行可能行数を表します。緑色はカバレッジのしきい値を満たしており、黄色から赤色はしきい値未満を表します。完全にカバーされたコンポーネントは最小サイズで表示されます。コンポーネントを選択してソースを開きます。',
+  apex_test_results_no_namespace: '名前空間なし',
+  apex_test_results_open_coverage_treemap: 'カバレッジツリーマップを開く',
+  apex_test_results_lines: '行',
   apex_test_results_uncovered_lines: 'カバーされていない行',
   apex_test_results_show_uncovered: 'カバーされていない %d 行を表示 (%s)',
   apex_test_results_copy_uncovered: 'カバーされていない行をコピー',

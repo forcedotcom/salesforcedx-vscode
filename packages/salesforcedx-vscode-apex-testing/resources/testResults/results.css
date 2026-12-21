@@ -529,6 +529,30 @@ apex-test-column-help {
   align-items: center;
   gap: 0.25em;
 }
+
+.open-treemap {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  min-height: 26px;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+}
+
+.open-treemap:hover,
+.open-treemap:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  text-decoration: none;
+}
+
+.treemap-icon {
+  width: 15px;
+  height: 15px;
+  background:
+    linear-gradient(currentColor 0 0) 0 0 / 60% 60% no-repeat,
+    linear-gradient(currentColor 0 0) 100% 0 / 30% 60% no-repeat,
+    linear-gradient(currentColor 0 0) 0 100% / 45% 30% no-repeat,
+    linear-gradient(currentColor 0 0) 55% 100% / 45% 30% no-repeat;
+}
 .coverage-toggle {
   display: inline-flex;
   align-items: center;
@@ -617,6 +641,101 @@ apex-test-column-help {
 
 .components-table thead th:nth-child(5) {
   width: 16%;
+}
+
+.component-treemap {
+  margin-block-end: 1rem;
+}
+
+.component-treemap-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  margin-block-end: 0.45rem;
+  color: var(--vscode-descriptionForeground);
+}
+
+.component-treemap-heading h2 {
+  margin: 0;
+  color: var(--vscode-foreground);
+  font: inherit;
+  font-weight: 600;
+}
+
+.component-treemap-graphic {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  aspect-ratio: 100 / 80;
+  border: 1px solid var(--vscode-widget-border, transparent);
+}
+
+.component-treemap-tile {
+  cursor: pointer;
+}
+
+.component-treemap-namespace rect {
+  fill: transparent;
+  stroke: var(--vscode-widget-border, var(--vscode-descriptionForeground));
+  stroke-width: 0.2;
+}
+
+.component-treemap-namespace text {
+  fill: var(--vscode-descriptionForeground);
+  font-size: 1.8px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.component-treemap-tile rect {
+  stroke: var(--vscode-editor-background);
+  stroke-width: 0.12;
+}
+
+.component-treemap-tile:hover rect,
+.component-treemap-tile:focus rect {
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 1.2;
+}
+
+.component-treemap-tile:focus {
+  outline: none;
+}
+
+.component-treemap-name,
+.component-treemap-percentage,
+.component-treemap-lines {
+  pointer-events: none;
+}
+
+.component-treemap-name {
+  fill: var(--vscode-foreground);
+  font-size: 3.5px;
+  font-weight: 600;
+}
+
+.component-treemap-percentage {
+  fill: var(--vscode-foreground);
+  font-size: 3.5px;
+}
+
+.component-treemap-compact-coverage {
+  fill: var(--vscode-foreground);
+  font-size: 2.8px;
+  text-anchor: middle;
+}
+
+.component-treemap-compact-name {
+  fill: var(--vscode-foreground);
+  font-size: 1.75px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.component-treemap-lines {
+  fill: var(--vscode-descriptionForeground);
+  font-size: 2.5px;
 }
 
 .component-tests-toggle {

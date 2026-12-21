@@ -33,16 +33,18 @@
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
+    "@salesforce/vscode-services": "*",
     "@vscode-elements/elements": "^2.5.1",
+    "d3-hierarchy": "^3.1.3",
     "effect": "^4.2.1",
     "lit": "3.3.3",
-    "vscode-uri": "^3.1.0",
-    "@salesforce/vscode-services": "*"
+    "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
     "@salesforce/core": "^9.6.0",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
+    "@types/d3-hierarchy": "^3.1.7",
     "@types/jsdom": "^27.0.0",
     "salesforcedx-vscode-services": "workspace:*"
   },
@@ -569,6 +571,12 @@
           "id": "sf.apex.test.runResults",
           "name": "%apex_test_latest_results_view_name%",
           "when": "sf:project_opened && sf:has_target_org"
+        },
+        {
+          "type": "webview",
+          "id": "sf.apex.test.coverageTreemap",
+          "name": "%apex_test_coverage_treemap_view_name%",
+          "when": "sf:project_opened && sf:has_target_org"
         }
       ]
     },
@@ -711,6 +719,11 @@
       {
         "view": "workbench.view.testing",
         "contents": "%apex_testing_view_welcome_web%"
+      },
+      {
+        "view": "sf.apex.test.coverageTreemap",
+        "contents": "%apex_test_coverage_treemap_welcome%",
+        "when": "sf:project_opened && sf:has_target_org"
       }
     ],
     "walkthroughs": [
