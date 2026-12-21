@@ -7,10 +7,6 @@ on:
       - 'packages/salesforcedx-apex/src/**'
       - 'packages/salesforcedx-apex/package.json'
       - 'packages/salesforcedx-apex/tsconfig.json'
-  workflow_run:
-    workflows: [Publish i18n Package to npm]
-    branches: [develop]
-    types: [completed]
   workflow_dispatch:
     inputs:
       releaseType:
@@ -31,11 +27,7 @@ concurrency:
 
 jobs:
   create-release:
-    if: >-
-      github.ref == 'refs/heads/develop' &&
-      (github.event_name != 'workflow_run' ||
-        (github.event.workflow_run.conclusion == 'success' &&
-         github.event.workflow_run.head_repository.full_name == github.repository))
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -44,29 +36,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: develop
           token: ${{ secrets.IDEE_GH_TOKEN }}
           fetch-depth: 0
-      - name: Check release eligibility and public i18n dependency
-        if: inputs.tag == ''
+      - name: Check first-release eligibility
         id: eligibility
         env:
           RELEASE_TYPE: ${{ inputs.releaseType }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           version=$(node -p 'require("./packages/salesforcedx-apex/package.json").version')
           if [[ "$version" == 9.* && "$RELEASE_TYPE" != major ]]; then
-            exit 0
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-          i18n=$(node -p 'require("./packages/salesforcedx-apex/package.json").dependencies["@salesforce/vscode-i18n"]')
-          if ! result=$(npm view "@salesforce/vscode-i18n@$i18n" version --json --prefer-online --registry=https://registry.npmjs.org); then
-            if [[ "$EVENT_NAME" != workflow_dispatch && "$(jq -r '.error.code' <<< "$result")" == E404 ]]; then
-              echo "::notice::Waiting for @salesforce/vscode-i18n@$i18n on npm; the i18n workflow completion will recheck it."
-              exit 0
-            fi
-            exit 1
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Get GitHub user info
         if: steps.eligibility.outputs.ready == 'true' && !inputs.tag
         id: github-user-info
@@ -95,8 +77,7 @@ jobs:
           config-file-path: packages/salesforcedx-apex/scripts/apexNodeChangelog.cjs
           input-file: packages/salesforcedx-apex/CHANGELOG.md
           output-file: packages/salesforcedx-apex/CHANGELOG.md
-          skip-on-empty: ${{ github.event_name != 'workflow_dispatch' || inputs.releaseType == 'auto' }}
-          skip-git-pull: true
+          skip-on-empty: ${{ github.event_name == 'push' || inputs.releaseType == 'auto' }}
           skip-tag: false
           pre-changelog-generation: packages/salesforcedx-apex/scripts/apexNodeVersionHook.cjs
       - name: Create GitHub Release
@@ -148,18 +129,11 @@ jobs:
         run: |
           pnpm --dir packages/salesforcedx-apex pack --pack-destination "$RUNNER_TEMP"
           tarball="$RUNNER_TEMP/salesforce-${RELEASE_TAG/-v/-}.tgz"
-          i18n=$(node -p 'require("./packages/salesforcedx-apex/package.json").dependencies["@salesforce/vscode-i18n"] ?? ""')
           smoke=$(mktemp -d)
           cd "$smoke"
           npm install --registry=https://registry.npmjs.org "$tarball"
           node -e 'require("@salesforce/apex-node")'
           node --input-type=module -e 'await import("@salesforce/apex-node/effect")'
-          if [[ -n "$i18n" ]]; then
-            cd node_modules/@salesforce/apex-node
-            "$GITHUB_WORKSPACE/node_modules/.bin/esbuild" --bundle --platform=browser --format=esm >/dev/null <<'EOF'
-          export { Message } from '@salesforce/vscode-i18n';
-          EOF
-          fi
           echo "APEX_NODE_TARBALL=$tarball" >> "$GITHUB_ENV"
       - name: Publish with npm trusted publishing
         run: |
