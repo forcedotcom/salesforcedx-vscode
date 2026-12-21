@@ -204,6 +204,8 @@ export const runExit = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 export const executionService = {
+  updateTestResults: (...args: Parameters<ApexTestExecutionService['Service']['updateTestResults']>) =>
+    ApexTestExecutionService.use(service => service.updateTestResults(...args)),
   executeTests: (...args: Parameters<ApexTestExecutionService['Service']['executeTests']>) =>
     ApexTestExecutionService.use(service => service.executeTests(...args)),
   debugTests: (...args: Parameters<ApexTestExecutionService['Service']['debugTests']>) =>
@@ -214,7 +216,8 @@ export const executionService = {
     ApexTestExecutionService.use(service => service.onResultFileCreate(...args))
 };
 export const treeService = {
-  getMethodItems: () => ApexTestTreeService.use(service => service.getMethodItems())
+  getMethodItems: () => ApexTestTreeService.use(service => service.getMethodItems()),
+  getSuiteItems: () => ApexTestTreeService.use(service => service.getSuiteItems())
 };
 
 const tag = (id: string): vscode.TestTag => ({ id }) as vscode.TestTag;
