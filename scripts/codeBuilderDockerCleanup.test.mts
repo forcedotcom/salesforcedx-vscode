@@ -83,7 +83,7 @@ describe('Code Builder Docker cleanup', () => {
           [
             `mkdir -p ${FIXTURE_MOUNT_PATH}/.sf/private ${FIXTURE_MOUNT_PATH}/.sfdx/private`,
             `touch ${FIXTURE_MOUNT_PATH}/.sf/private/config.json ${FIXTURE_MOUNT_PATH}/.sfdx/private/config.json`,
-            `chmod 000 ${FIXTURE_MOUNT_PATH}/.sf ${FIXTURE_MOUNT_PATH}/.sf/private ${FIXTURE_MOUNT_PATH}/.sfdx ${FIXTURE_MOUNT_PATH}/.sfdx/private`
+            `chmod 000 ${FIXTURE_MOUNT_PATH}/.sf/private ${FIXTURE_MOUNT_PATH}/.sfdx/private ${FIXTURE_MOUNT_PATH}/.sf ${FIXTURE_MOUNT_PATH}/.sfdx`
           ].join('\n')
         ]);
 

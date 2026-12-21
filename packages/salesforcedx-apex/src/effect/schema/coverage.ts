@@ -10,7 +10,7 @@ import * as Schema from 'effect/Schema';
 
 export const ApexClassOrTriggerIdSchema = Schema.Union([ApexClassId, ApexTriggerId]);
 
-const coverageLineCountMessage = 'Coverage line counts must be non-negative integers';
+export const coverageLineCountMessage = 'Coverage line counts must be non-negative integers';
 const coverageLineNumberMessage = 'Coverage line numbers must be positive integers';
 const coveragePercentMessage = 'Coverage percentage must be a finite number from 0 to 100';
 

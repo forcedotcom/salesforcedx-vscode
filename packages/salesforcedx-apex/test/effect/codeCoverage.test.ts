@@ -141,6 +141,30 @@ describe('coverage Effect API', () => {
     expect(result.message).toContain(field);
   });
 
+  it('preserves the field path when a line count has the wrong type', async () => {
+    const connection = makeConnection(
+      vi.fn().mockResolvedValue(page([{ ...record, NumLinesCovered: 'not a number' }]))
+    );
+    const result = await Effect.runPromise(getAggregateCodeCoverage(connection, new Set()).pipe(Effect.flip));
+
+    expect(result).toMatchObject({ _tag: 'ApexResponseDecodeError', operation: 'getAggregateCodeCoverage' });
+    expect(result.message).toContain('Coverage line counts must be non-negative integers');
+    expect(result.message).toContain('NumLinesCovered');
+  });
+
+  it('keeps coverage line-number errors separate from line-count errors', async () => {
+    const connection = makeConnection(
+      vi
+        .fn()
+        .mockResolvedValue(page([{ ...record, Coverage: { coveredLines: ['CoverageLineCount'], uncoveredLines: [] } }]))
+    );
+    const result = await Effect.runPromise(getAggregateCodeCoverage(connection, new Set()).pipe(Effect.flip));
+
+    expect(result).toMatchObject({ _tag: 'ApexResponseDecodeError', operation: 'getAggregateCodeCoverage' });
+    expect(result.message).toContain('CoverageLineNumber');
+    expect(result.message).not.toContain('Coverage line counts must be non-negative integers');
+  });
+
   it.each([-1, 0, 1.5, NaN, Infinity])('rejects invalid coverage line %s through the Promise adapter', async line => {
     const connection = makeConnection(
       vi.fn().mockResolvedValue(page([{ ...record, Coverage: { coveredLines: [line], uncoveredLines: [] } }]))

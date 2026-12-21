@@ -5,7 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ApexTestResult, ApexTestResultOutcome, FlowTestResultResult } from '@salesforce/effect-schemas/api/apexRest';
+import {
+  ApexTestResult,
+  ApexTestResultOutcome,
+  ApexTestRunResultStatus,
+  FlowTestResultResult
+} from '@salesforce/effect-schemas/api/apexRest';
 import {
   ApexClassId,
   ApexLogId,
@@ -55,14 +60,10 @@ export const ResultFileFormatsSchema = Schema.Array(ResultFileFormatSchema).pipe
 export const ApexTestOutcomeSchema = ApexTestResultOutcome.annotate({ identifier: 'ApexTestOutcome' });
 
 export const ApexTestRunResultStatusSchema = Schema.Literals([
-  'Queued',
-  'Processing',
-  'Aborted',
+  ...ApexTestRunResultStatus.literals,
   'Passed',
-  'Failed',
-  'Completed',
   'Skipped'
-]).pipe(Schema.annotate({ identifier: 'ApexTestRunResultStatus' }));
+]).annotate({ identifier: 'ApexTestRunResultStatus' });
 
 export const ApexTestResultDataSchema = Schema.Struct({
   /** Salesforce Apex or Flow test result ID; absent for synchronous results. */
