@@ -27,7 +27,8 @@
               "type": "object",
               "properties": {
                 "coveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } },
-                "uncoveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } }
+                "uncoveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } },
+                "namespace": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
               },
               "required": ["coveredLines", "uncoveredLines"],
               "additionalProperties": false
@@ -83,7 +84,8 @@
           "type": "object",
           "properties": {
             "coveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } },
-            "uncoveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } }
+            "uncoveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } },
+            "namespace": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
           },
           "required": ["coveredLines", "uncoveredLines"],
           "additionalProperties": false
@@ -293,7 +295,8 @@
               "type": "object",
               "properties": {
                 "coveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } },
-                "uncoveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } }
+                "uncoveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } },
+                "namespace": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
               },
               "required": ["coveredLines", "uncoveredLines"],
               "additionalProperties": false
@@ -547,7 +550,8 @@
         "numLinesUncovered": { "$ref": "#/$defs/CoverageLineCount" },
         "percentage": { "type": "string" },
         "coveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } },
-        "uncoveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } }
+        "uncoveredLines": { "type": "array", "items": { "$ref": "#/$defs/CoverageLineNumber" } },
+        "namespace": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
       },
       "required": [
         "apexId",

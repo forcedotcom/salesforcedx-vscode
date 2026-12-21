@@ -28,6 +28,7 @@ export const visibleRows = (
   return rows.toSorted((a, b) => {
     if (column === 'coverage') return (a.lowCoverageCount - b.lowCoverageCount) * direction;
     if (column === 'name') return nameOrder.compare(a.name, b.name) * direction;
+    if (column === 'runtime') return (a.runtimeMs - b.runtimeMs) * direction;
     return Number(a.failed) - Number(b.failed);
   });
 };

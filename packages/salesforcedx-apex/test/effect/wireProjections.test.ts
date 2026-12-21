@@ -87,7 +87,7 @@ describe('coverage projections', () => {
     NumLinesUncovered: 0
   };
   const perTest = { ...aggregate, ApexTestClassId: classId, TestMethodName: 'exampleTest' };
-  const coverage = { coveredLines: [2, 3], uncoveredLines: [] };
+  const coverage = { coveredLines: [2, 3], uncoveredLines: [], namespace: 'acme' };
   const decodeAggregate = Schema.decodeUnknownSync(ApexCodeCoverageAggregateRecordSchema);
   const decodePerTest = Schema.decodeUnknownSync(ApexCodeCoverageRecordSchema);
 
@@ -135,6 +135,13 @@ describe('coverage projections', () => {
         records: [{ PercentCovered: '67' }]
       }).records
     ).toEqual([{ PercentCovered: 67 }]);
+  });
+
+  it('preserves the optional coverage namespace', () => {
+    expect(decodeAggregate({ ...aggregate, Coverage: { ...coverage, namespace: undefined } })).toEqual({
+      ...aggregate,
+      Coverage: { ...coverage, namespace: undefined }
+    });
   });
 
   it.each([0, -1, 1.5, Infinity])('rejects invalid line number %s', line => {

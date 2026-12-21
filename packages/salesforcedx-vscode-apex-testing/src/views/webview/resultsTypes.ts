@@ -9,7 +9,7 @@ import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Schema from 'effect/Schema';
 
 export type CoverageMode = 'collapsed' | 'expanded';
-export type ResultSort = { column: 'name' | 'outcome' | 'coverage'; ascending: boolean };
+export type ResultSort = { column: 'name' | 'outcome' | 'coverage' | 'runtime'; ascending: boolean };
 
 type TestOutcome = TestResult['tests'][number]['outcome'];
 const ThresholdSetting = Schema.Literals(['coverage', 'runtime']);
@@ -28,10 +28,28 @@ export type CoverageGaps = {
   readonly ranges: readonly { readonly label: string; readonly action: number }[];
 };
 
+export type ComponentCoverageRow = {
+  readonly name: string;
+  readonly type: 'ApexClass' | 'ApexTrigger';
+  readonly percentage: number;
+  readonly lines: number;
+  readonly low: boolean;
+  readonly action: number;
+  readonly gapAction?: number;
+  readonly tests?: readonly {
+    readonly name: string;
+    readonly outcome: TestOutcome;
+    readonly action: number;
+    readonly failure?: number;
+    readonly message?: string | null;
+  }[];
+};
+
 export type ResultRow = {
   readonly name: string;
   readonly outcome: TestOutcome | 'Pending';
   readonly runtime: string;
+  readonly runtimeMs: number;
   readonly isSlow: boolean;
   readonly message?: string | null;
   readonly action: number;
@@ -53,13 +71,22 @@ export type ResultsLabels = {
   readonly filterHelp: string;
   readonly filterPlaceholder: string;
   readonly filter: string;
+  readonly filterComponents: string;
   readonly failedOnly: string;
+  readonly failedTestsOnly: string;
+  readonly belowThresholdOnly: string;
   readonly noMatches: string;
+  readonly noMatchingComponents: string;
   readonly expandAll: string;
   readonly collapseAll: string;
   readonly collapse: string;
   readonly empty: string;
   readonly test: string;
+  readonly tests: string;
+  readonly components: string;
+  readonly apexClass: string;
+  readonly apexTrigger: string;
+  readonly type: string;
   readonly outcome: string;
   readonly coverage: string;
   readonly runtime: string;
@@ -74,6 +101,7 @@ export type ResultsLabels = {
   readonly warningCoverage: string;
   readonly goodCoverage: string;
   readonly coverageExplanation: string;
+  readonly componentCoverageExplanation: string;
   readonly uncoveredLines: string;
   readonly copyUncovered: string;
   readonly opening: string;
@@ -94,6 +122,8 @@ export type ResultsSnapshot = {
   readonly orgId?: string;
   readonly rows?: readonly ResultRow[];
   readonly coverageGaps?: Readonly<Record<number, CoverageGaps>>;
+  readonly components?: readonly ComponentCoverageRow[];
+  readonly hasComponents?: boolean;
   readonly runs: readonly RunSummary[];
   readonly selectedRun?: string;
   readonly activeRun?: { readonly key: string; readonly label: string };
@@ -114,6 +144,7 @@ export type ResultsSnapshot = {
 
 export const ResultsActionSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal('ready') }),
+  Schema.Struct({ type: Schema.Literal('requestComponents') }),
   Schema.Struct({ type: Schema.Literal('selectRun'), orgId: Schema.String, runKey: Schema.String }),
   Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
   Schema.Struct({ type: Schema.Literal('copyReport'), renderId: Schema.Int }),

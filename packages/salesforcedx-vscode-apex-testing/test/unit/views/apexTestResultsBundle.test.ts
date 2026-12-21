@@ -16,11 +16,209 @@ it('registers the coverage cells and threshold controls after tree shaking', asy
     bundle: true,
     write: false
   });
-  const dom = new JSDOM('', { runScripts: 'outside-only' });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
   try {
+    Object.assign(dom.window, { acquireVsCodeApi: () => ({ postMessage: vi.fn() }) });
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
     expect(dom.window.customElements.get('apex-test-coverage')).toBeDefined();
     expect(dom.window.customElements.get('apex-test-column-help')).toBeDefined();
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('shows component coverage with the tests that exercised each component', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    const { document } = dom.window;
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = document.createElement('apex-test-results');
+    document.body.append(panel);
+    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+    panel.showResults({
+      type: 'results',
+      renderId: 1,
+      runs: [{ key: 'latest' }],
+      rows: [],
+      hasComponents: true,
+      components: [
+        {
+          name: 'OrderService',
+          type: 'ApexClass',
+          percentage: 67,
+          lines: 42,
+          low: true,
+          action: 0,
+          tests: [
+            { name: 'OrderServiceTest.createsOrder', outcome: 'Pass', action: 2 },
+            { name: 'OrderServiceTest.updatesOrder', outcome: 'Pass', action: 5 }
+          ]
+        },
+        {
+          name: 'InvoiceService',
+          type: 'ApexClass',
+          percentage: 30,
+          lines: 140,
+          low: true,
+          action: 1,
+          tests: [
+            {
+              name: 'InvoiceServiceTest.createsInvoice',
+              outcome: 'Fail',
+              action: 3,
+              failure: 4,
+              message: 'Expected invoice'
+            }
+          ]
+        }
+      ],
+      strings: {
+        coverage: 'Coverage',
+        tests: 'Tests',
+        components: 'Components',
+        filter: 'Filter tests',
+        filterComponents: 'Filter components',
+        failedOnly: 'Failed only',
+        failedTestsOnly: 'Failed tests only',
+        belowThresholdOnly: 'Below threshold only',
+        empty: 'Run tests',
+        noMatches: 'No matching tests',
+        noMatchingComponents: 'No matching components',
+        type: 'Type',
+        apexClass: 'Class',
+        apexTrigger: 'Trigger',
+        uncoveredLines: 'Uncovered lines',
+        componentCoverageExplanation: 'Saved aggregate coverage',
+        lines: 'lines',
+        outcomes: { Pass: 'Passed', Fail: 'Failed', CompileFail: 'Compile failed', Skip: 'Skipped' }
+      }
+    });
+    if ('updateComplete' in panel) await panel.updateComplete;
+    const componentsTab = Array.from(panel.querySelectorAll<HTMLButtonElement>('[role=tab]')).find(
+      button => button.textContent?.trim() === 'Components'
+    );
+    componentsTab?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelector('.components-table')?.textContent).toContain('OrderService');
+    const testsToggle = Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle')).find(
+      button => button.closest('tr')?.querySelector('.test-source')?.getAttribute('data-action') === '0'
+    );
+    testsToggle?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, composed: true }));
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(
+      Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle'))
+        .find(button => button.closest('tr')?.textContent?.includes('OrderService'))
+        ?.textContent?.replaceAll(/\s+/g, ' ')
+        .trim()
+    ).toBe('2 Tests');
+    expect(
+      Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle'))
+        .find(button => button.closest('tr')?.textContent?.includes('InvoiceService'))
+        ?.textContent?.replaceAll(/\s+/g, ' ')
+        .trim()
+    ).toBe('1 Tests · 1 Failed');
+    expect(panel.querySelector('.component-tests')?.textContent).toContain('OrderServiceTest.createsOrder');
+    expect(panel.querySelector('.component-tests .test-source')?.getAttribute('data-action')).toBe('2');
+    expect(panel.querySelector('.component-tests .result[data-outcome=Pass]')).not.toBeNull();
+    expect(panel.querySelector('.component-tests-spacer')?.getAttribute('colspan')).toBe('3');
+    expect(panel.querySelector('.component-tests-spacer + td')?.getAttribute('colspan')).toBe('2');
+    expect(panel.querySelectorAll('.component-tests td')).toHaveLength(4);
+    const testSort = panel.querySelector<HTMLButtonElement>('th:nth-child(5) .sort');
+    testSort?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(
+      panel.querySelector('.components-table tbody > tr:not(.component-tests-row) .test-source')?.textContent
+    ).toBe('InvoiceService');
+    testSort?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(
+      panel.querySelector('.components-table tbody > tr:not(.component-tests-row) .test-source')?.textContent
+    ).toBe('OrderService');
+    const failedTestsOnly = Array.from(panel.querySelectorAll<HTMLInputElement>('input[type=checkbox]')).find(input =>
+      input.parentElement?.textContent?.includes('Failed tests only')
+    );
+    failedTestsOnly?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelectorAll('.components-table tbody > tr:not(.component-tests-row)')).toHaveLength(1);
+    expect(panel.querySelector('.components-table')?.textContent).toContain('InvoiceService');
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('does not offer a Components tab when the selected result has no collected coverage', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = dom.window.document.createElement('apex-test-results');
+    dom.window.document.body.append(panel);
+    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+    panel.showResults({
+      type: 'results',
+      renderId: 1,
+      runs: [{ key: 'latest' }],
+      rows: [],
+      components: [],
+      strings: { coverage: 'Coverage', tests: 'Tests', components: 'Components' }
+    });
+    if ('updateComplete' in panel) await panel.updateComplete;
+    expect(panel.querySelector('[role=tablist]')?.hasAttribute('hidden')).toBe(true);
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('loads Components for a completed run when the Components tab was already selected', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = dom.window.document.createElement('apex-test-results');
+    dom.window.document.body.append(panel);
+    const postMessage = vi.fn();
+    panel.send = postMessage;
+    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+    const strings = { coverage: 'Coverage', tests: 'Tests', components: 'Components' };
+    panel.showResults({
+      type: 'results',
+      renderId: 1,
+      runs: [{ key: 'run' }],
+      rows: [],
+      hasComponents: true,
+      components: [],
+      strings
+    });
+    if ('updateComplete' in panel) await panel.updateComplete;
+    panel.querySelector<HTMLButtonElement>('[role=tab]:last-child')?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+
+    panel.showResults({
+      type: 'results',
+      renderId: 2,
+      runs: [{ key: 'run' }],
+      rows: [],
+      hasComponents: true,
+      strings
+    });
+
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'requestComponents' });
   } finally {
     dom.window.close();
   }
@@ -61,6 +259,7 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
       message: action === 0 ? 'Unexpected token' : '',
       lowCoverageCount: action % 3,
       coverageSummary: '4 components',
+      runtimeMs: action * 100,
       coverage: Array.from({ length: 4 }, (_entry, index) => ({
         name: `Component${action}_${index}`,
         low: index >= 4 - (action % 3),
@@ -153,6 +352,13 @@ it('filters, sorts and preserves coverage choices across changes in the visible 
     await click('th:nth-child(2) .sort');
     await click('th:nth-child(2) .sort');
     expect(first()).toBe('Alpha1');
+    const runtimeSort = 'th.runtime .sort';
+    await click(runtimeSort);
+    expect(panel.querySelector('th[aria-sort="ascending"] .sort')).toBe(panel.querySelector(runtimeSort));
+    expect(first()).toBe('Zeta');
+    await click(runtimeSort);
+    expect(panel.querySelector('th[aria-sort="descending"] .sort')).toBe(panel.querySelector(runtimeSort));
+    expect(first()).toBe('Alpha15');
     await click('.bulk-coverage');
     expect(sources()).toBe(64);
     await click('.bulk-coverage');

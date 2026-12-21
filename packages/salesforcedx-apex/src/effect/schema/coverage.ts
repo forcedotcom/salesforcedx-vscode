@@ -42,5 +42,6 @@ export const CoveragePercentSchema = Schema.Union([Schema.Number, CoveragePercen
 export const CoverageNumberArraySchema = CoverageLineNumberSchema.pipe(Schema.Array, Schema.mutable);
 export const CoverageLinesSchema = Schema.Struct({
   coveredLines: CoverageNumberArraySchema,
-  uncoveredLines: CoverageNumberArraySchema
+  uncoveredLines: CoverageNumberArraySchema,
+  namespace: Schema.optional(Schema.String)
 });

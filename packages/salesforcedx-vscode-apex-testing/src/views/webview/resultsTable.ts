@@ -55,10 +55,12 @@ const sortHeader = (
   column: ResultSort['column'],
   label: string,
   { sort, sortBy }: TableControls,
-  actions?: TemplateResult
+  actions?: TemplateResult,
+  className?: string
 ) => {
   const active = sort.column === column;
   return html`<th
+    class=${ifDefined(className)}
     scope="col"
     aria-sort=${ifDefined(active ? (sort.ascending ? 'ascending' : 'descending') : undefined)}
   >
@@ -145,15 +147,19 @@ export const resultsTable = (
                   ></apex-test-column-help>
                   ${controls.hasCoverage ? coverageToggle(controls, labels) : nothing} `
               )}
-              <th scope="col" class="runtime">
-                ${labels.runtime}<apex-test-column-help
+              ${sortHeader(
+                'runtime',
+                labels.runtime,
+                controls,
+                html`<apex-test-column-help
                   .label=${labels.runtimeHelp}
                   .tooltipId=${'runtime-help-text'}
                   .editLabel=${labels.editRuntimeThreshold}
                   .edit=${() => openThresholdSetting('runtime')}
                   .content=${labels.runtimeThreshold}
-                ></apex-test-column-help>
-              </th>
+                ></apex-test-column-help> `,
+                'runtime'
+              )}
             </tr>
           </thead>
           <tbody>

@@ -5,6 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   --results-control-radius: var(--vscode-cornerRadius-medium, 0.46rem);
   --results-panel-radius: var(--vscode-cornerRadius-large, 0.62rem);
@@ -574,6 +578,116 @@ apex-test-column-help {
   z-index: 1;
   padding: 8px 0.25rem;
   background: var(--vscode-panel-background);
+}
+
+.results-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0.5rem;
+  border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, transparent));
+}
+
+.results-tabs button {
+  padding: 0.35rem 0.6rem;
+  color: var(--vscode-descriptionForeground);
+  text-decoration: none;
+}
+
+.results-tabs button[aria-selected='true'] {
+  color: var(--vscode-foreground);
+  border-bottom: 1px solid var(--vscode-focusBorder);
+  font-weight: 600;
+}
+
+.components-table thead th:nth-child(1) {
+  width: 42%;
+}
+
+.components-table thead th:nth-child(2) {
+  width: 12%;
+}
+
+.components-table thead th:nth-child(3) {
+  width: 14%;
+}
+
+.components-table thead th:nth-child(4) {
+  width: 16%;
+}
+
+.components-table thead th:nth-child(5) {
+  width: 16%;
+}
+
+.component-tests-toggle {
+  /* Keep collapsed component rows aligned with the ordinary Test Results rows. */
+  min-height: 0;
+  white-space: nowrap;
+}
+
+.component-tests-toggle .row-chevron {
+  transform: rotate(45deg);
+}
+
+.component-tests-toggle[aria-expanded='true'] {
+  float: none;
+  width: auto;
+  height: auto;
+  justify-content: initial;
+}
+
+.component-tests-toggle[aria-expanded='true'] .row-chevron {
+  margin-block-end: 0;
+}
+
+.component-tests-row > td {
+  padding-block: 0 0.5rem;
+  border-block-start: 0;
+}
+
+.component-tests-row > .component-tests-spacer {
+  padding-inline: 0;
+}
+
+.component-tests-row > .component-tests-spacer + td {
+  padding-inline-start: 3rem;
+}
+
+.component-tests {
+  width: auto;
+  max-width: 100%;
+  table-layout: auto;
+  margin: 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+.component-tests td {
+  padding: 0.2rem 0;
+  border: 0;
+  vertical-align: middle;
+}
+
+.component-tests tr:first-child td {
+  padding-block-start: 0;
+}
+
+.component-tests td:first-child {
+  min-width: 0;
+  padding-inline-end: 1.25rem;
+}
+
+.component-tests .test-source {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.component-tests .result {
+  flex: none;
+  gap: 0.25em;
+  white-space: nowrap;
 }
 
 #recent-runs {

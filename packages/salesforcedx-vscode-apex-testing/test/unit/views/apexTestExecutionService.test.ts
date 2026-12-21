@@ -354,6 +354,36 @@ describe('ApexTestExecutionService', () => {
       expect(mockUpdateTestRunResults).not.toHaveBeenCalled();
     });
 
+    it('applies restored results to expanded suite children', async () => {
+      const suiteClass = fakeItem('suite-class:MySuite:MyTest', 'MyTest');
+      const suite = fakeItem('suite:MySuite', 'MySuite', { children: [suiteClass] });
+      const result = Schema.decodeSync(TestResultSchema)({
+        ...makeTestResult({ testsRan: 1, passing: 1 }),
+        tests: [
+          {
+            apexClass: { name: 'MyTest', fullName: 'MyTest' },
+            methodName: 'testOne',
+            fullName: 'MyTest.testOne',
+            outcome: 'Pass',
+            runTime: 10
+          }
+        ]
+      });
+      readFile.mockReturnValueOnce(Effect.succeed(JSON.stringify(result)));
+      const { run } = fakeRun();
+      const ctx = makeCtx({ controller: { items: { forEach: vi.fn() }, createTestRun: vi.fn(() => run) } as never });
+
+      await runEff(
+        Effect.gen(function* () {
+          (yield* treeService.getMethodItems()).set('MyTest.testOne', fakeItem('method:MyTest.testOne', 'testOne'));
+          (yield* treeService.getSuiteItems()).set('MySuite', suite);
+          yield* executionService.updateTestResults(ctx, URI.file('/tmp/test-result-default.json'));
+        })
+      );
+
+      expect(mockUpdateTestRunResults).toHaveBeenCalledWith(expect.objectContaining({ testsToRun: [suite] }));
+    });
+
     it('clears the stale tag from the run methods', async () => {
       const method = fakeItem('method:MyClass.testA', 'testA', { tags: [inWorkspaceTag, staleTag] });
       const { run } = fakeRun();

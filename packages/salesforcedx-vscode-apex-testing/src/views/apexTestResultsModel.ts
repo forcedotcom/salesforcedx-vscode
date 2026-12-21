@@ -26,6 +26,8 @@ type ApexSourceReference = {
   readonly fullName: string;
 };
 
+const componentName = (name: string, namespace?: string) => (namespace ? `${namespace}.${name}` : name);
+
 export type ResultSource =
   | { readonly kind: 'test'; readonly reference: ApexSourceReference }
   | CoverageSource
@@ -35,6 +37,20 @@ export type ResultSource =
       readonly position: SourcePosition;
       readonly message?: string;
     };
+
+export type ComponentCoverageRow = {
+  readonly name: string;
+  readonly namespace?: string;
+  readonly type: ApexSourceType;
+  readonly percentage: number;
+  readonly lines: number;
+  readonly low: boolean;
+  readonly uncovered: { readonly count: number; readonly ranges: LineRange[] };
+  readonly source: CoverageSource;
+  readonly tests: readonly { readonly name: string; readonly outcome: TestResult['tests'][number]['outcome'] }[];
+};
+
+export type ComponentCoverageSummary = Omit<ComponentCoverageRow, 'tests'> & { readonly tests: undefined };
 
 const stackFramePattern = /^(Class|Trigger)\.([\w.]+): line (\d+), column (\d+)\s*$/m;
 
@@ -98,6 +114,11 @@ const classPercentage = ({ percentage, numLinesCovered, numLinesUncovered }: Agg
     : reported;
 };
 
+const executableLines = ({ numLinesCovered, numLinesUncovered, uncoveredLines }: AggregateCoverage) => {
+  const total = numLinesCovered + numLinesUncovered;
+  return Number.isFinite(total) && total > 0 ? total : Math.max(1, uncoveredLines.length);
+};
+
 export const buildResultRows = (result: TestResult, coverageThreshold: number, performanceThresholdMs: number) => {
   const coverageById = new Map(
     result.codecoverage?.map(entry => {
@@ -106,6 +127,8 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         coverageKey(entry.apexId),
         {
           percentage,
+          name: componentName(entry.name, entry.namespace),
+          namespace: entry.namespace,
           low: percentage !== undefined && percentage < coverageThreshold,
           uncovered: summarizeUncoveredLines(entry.uncoveredLines),
           type: entry.type
@@ -124,6 +147,7 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         outcome: test.outcome,
         failed: isFailure(test.outcome),
         runtime: formatDuration(test.runTime),
+        runtimeMs: test.runTime,
         isSlow: test.runTime > performanceThresholdMs,
         message: test.message,
         source: testSource(fullName),
@@ -140,7 +164,9 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
             type: aggregate?.type ?? (id.startsWith('01p') ? 'ApexClass' : 'ApexTrigger')
           };
           return {
-            name: coverage.apexClassOrTriggerName,
+            name: aggregate
+              ? componentName(coverage.apexClassOrTriggerName, aggregate.namespace)
+              : coverage.apexClassOrTriggerName,
             percentage: aggregate?.percentage,
             low: aggregate?.low ?? false,
             uncovered: aggregate?.uncovered,
@@ -154,4 +180,51 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
     Filter.fromPredicate(row => row.failed)
   );
   return [...failures, ...otherResults];
+};
+
+/** Convert the aggregate coverage saved with a result into component summaries without examining individual tests. */
+export const buildComponentCoverageSummaries = (
+  result: TestResult,
+  coverageThreshold: number
+): ComponentCoverageSummary[] =>
+  (result.codecoverage ?? []).flatMap(coverage => {
+    const percentage = classPercentage(coverage);
+    if (percentage === undefined) return [];
+    const id = coverage.apexId;
+    return [
+      {
+        name: componentName(coverage.name, coverage.namespace),
+        namespace: coverage.namespace,
+        type: coverage.type,
+        percentage,
+        lines: executableLines(coverage),
+        low: percentage < coverageThreshold,
+        uncovered: summarizeUncoveredLines(coverage.uncoveredLines),
+        source: { kind: 'coverage', type: coverage.type, id },
+        tests: undefined
+      } satisfies ComponentCoverageSummary
+    ];
+  });
+
+/** Pivot the aggregate coverage saved with a result into components and the result's exercising tests. */
+export const buildComponentCoverageRows = (result: TestResult, coverageThreshold: number): ComponentCoverageRow[] => {
+  const testsByComponent = new Map<string, ComponentCoverageRow['tests'][number][]>();
+  result.tests
+    .filter(test => test.category !== 'Flow')
+    .forEach(test => {
+      test.perClassCoverage?.forEach(coverage => {
+        const key = coverageKey(coverage.apexClassOrTriggerId);
+        const tests = testsByComponent.get(key);
+        if (tests) tests.push({ name: test.fullName, outcome: test.outcome });
+        else testsByComponent.set(key, [{ name: test.fullName, outcome: test.outcome }]);
+      });
+    });
+
+  return buildComponentCoverageSummaries(result, coverageThreshold).map(
+    component =>
+      ({
+        ...component,
+        tests: testsByComponent.get(coverageKey(component.source.id)) ?? []
+      }) satisfies ComponentCoverageRow
+  );
 };

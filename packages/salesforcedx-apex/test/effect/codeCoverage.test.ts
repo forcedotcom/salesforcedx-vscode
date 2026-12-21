@@ -238,9 +238,12 @@ describe('coverage Effect API', () => {
   });
 
   it('normalizes aggregates and totals across all pages without an ID filter for aggregate-only orgs', async () => {
-    const query = vi
-      .fn()
-      .mockResolvedValue({ done: false, totalSize: 2, records: [record], nextRecordsUrl: '/coverage/page/2' });
+    const query = vi.fn().mockResolvedValue({
+      done: false,
+      totalSize: 2,
+      records: [{ ...record, Coverage: { ...record.Coverage, namespace: 'acme' } }],
+      nextRecordsUrl: '/coverage/page/2'
+    });
     const queryMore = vi.fn().mockResolvedValue(
       page([
         {
@@ -269,7 +272,8 @@ describe('coverage Effect API', () => {
           numLinesUncovered: 1,
           percentage: '67%',
           coveredLines: [2, 4],
-          uncoveredLines: [9]
+          uncoveredLines: [9],
+          namespace: 'acme'
         },
         {
           apexId: triggerId,

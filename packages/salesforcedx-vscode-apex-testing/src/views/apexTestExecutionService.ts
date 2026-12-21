@@ -322,9 +322,10 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     yield* publishResult(resultContent);
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const settings = yield* api.v2.services.SettingsService;
-    const [methodItems, classItems, codeCoverage, concise] = yield* Effect.all([
+    const [methodItems, classItems, suiteItems, codeCoverage, concise] = yield* Effect.all([
       ApexTestTreeService.use(service => service.getMethodItems()),
       ApexTestTreeService.use(service => service.getClassItems()),
+      ApexTestTreeService.use(service => service.getSuiteItems()),
       settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false),
       settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false)
     ]);
@@ -334,7 +335,9 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       updateTestRunResults({
         result: resultContent,
         run,
-        testsToRun: [],
+        // A restored result has no originating TestRunRequest. Include suite items so any suites already
+        // expanded in the Test Explorer receive aggregate results for their placeholder class children.
+        testsToRun: [...suiteItems.values()],
         methodItems,
         classItems,
         humanOutput

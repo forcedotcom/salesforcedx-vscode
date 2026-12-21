@@ -408,6 +408,7 @@ export type CodeCoverageResult = {
   percentage: string;
   coveredLines: number[];
   uncoveredLines: number[];
+  namespace?: string;
 };
 
 export type TestRunIdResult = {
@@ -464,6 +465,7 @@ export type ApexCodeCoverageRecord = {
   Coverage?: {
     coveredLines: number[];
     uncoveredLines: number[];
+    namespace?: string;
   };
 };
 
@@ -477,7 +479,7 @@ export type PerClassCoverage = {
   numLinesCovered: number;
   numLinesUncovered: number;
   percentage: string;
-  coverage?: { coveredLines: number[]; uncoveredLines: number[] };
+  coverage?: { coveredLines: number[]; uncoveredLines: number[]; namespace?: string };
 };
 
 export type ApexCodeCoverageAggregateRecord = {
@@ -490,6 +492,7 @@ export type ApexCodeCoverageAggregateRecord = {
   Coverage: {
     coveredLines: number[];
     uncoveredLines: number[];
+    namespace?: string;
   };
 };
 
