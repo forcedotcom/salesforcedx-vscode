@@ -10,7 +10,9 @@ import { ApexTestQueueItemRecordSchema, summariesSchema } from '../../src/effect
 import {
   ApexCodeCoverageAggregateRecordSchema,
   ApexCodeCoverageAggregateSchema,
-  ApexCodeCoverageRecordSchema
+  ApexCodeCoverageRecordSchema,
+  ApexCodeCoverageSchema,
+  ApexOrgWideCoverageSchema
 } from '../../src/effect/schema/wire/coverage';
 import { ApexTestResultQueryRecordSchema, FlowTestResultRecordSchema } from '../../src/effect/testTypes';
 
@@ -97,6 +99,38 @@ describe('coverage projections', () => {
     const page = { totalSize: 1, done: false, records: [{ ...aggregate, Coverage: coverage }] };
     expect(() => decode(page)).toThrow();
     expect(decode({ ...page, nextRecordsUrl: '/next' })).toEqual({ ...page, nextRecordsUrl: '/next' });
+  });
+
+  it('uses the shared query envelope for per-test and org-wide coverage pages', () => {
+    const perTestPage = {
+      totalSize: 1,
+      done: false,
+      records: [
+        {
+          ...perTest,
+          NumLinesCovered: 2,
+          NumLinesUncovered: 0,
+          Coverage: coverage
+        }
+      ]
+    };
+    expect(() => Schema.decodeUnknownSync(ApexCodeCoverageSchema)(perTestPage)).toThrow();
+    expect(
+      Schema.decodeUnknownSync(ApexCodeCoverageSchema)({ ...perTestPage, nextRecordsUrl: '/next' }).nextRecordsUrl
+    ).toBe('/next');
+
+    const orgWidePage = { totalSize: 1, done: false, records: [{ PercentCovered: 67 }] };
+    expect(() => Schema.decodeUnknownSync(ApexOrgWideCoverageSchema)(orgWidePage)).toThrow();
+    expect(
+      Schema.decodeUnknownSync(ApexOrgWideCoverageSchema)({ ...orgWidePage, nextRecordsUrl: '/next' }).records
+    ).toEqual([{ PercentCovered: 67 }]);
+    expect(
+      Schema.decodeUnknownSync(ApexOrgWideCoverageSchema)({
+        totalSize: 1,
+        done: true,
+        records: [{ PercentCovered: '67' }]
+      }).records
+    ).toEqual([{ PercentCovered: 67 }]);
   });
 
   it.each([0, -1, 1.5, Infinity])('rejects invalid line number %s', line => {

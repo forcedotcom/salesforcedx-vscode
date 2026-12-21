@@ -12,13 +12,7 @@ import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import { join } from 'node:path';
 import { type SyncTestConfiguration, TestService } from '../../src';
-import {
-  type ApexOrgWideCoverage,
-  type ApexCodeCoverageAggregate,
-  type ApexCodeCoverage,
-  type OutputDirConfig,
-  type TestResult
-} from '../../src/tests/apiTypes';
+import { type ApexCodeCoverageAggregate, type OutputDirConfig, type TestResult } from '../../src/tests/apiTypes';
 import { nls } from '../../src/i18n';
 import {
   codeCoverageQueryResult,
@@ -192,7 +186,7 @@ describe('Run Apex tests synchronously', () => {
       done: true,
       totalSize: 3,
       records: perClassCodeCoverage
-    } as ApexCodeCoverage);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
     queryStub.onCall(1).resolves({
       done: true,
       totalSize: 3,
@@ -203,10 +197,10 @@ describe('Run Apex tests synchronously', () => {
       totalSize: 1,
       records: [
         {
-          PercentCovered: '35'
+          PercentCovered: 35
         }
       ]
-    } as ApexOrgWideCoverage);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
 
     const testSrv = new TestService(mockConnection);
     const testResult = (await testSrv.runTestSynchronous(requestOptions, true)) as TestResult;

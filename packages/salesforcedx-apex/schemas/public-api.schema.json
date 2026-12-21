@@ -40,14 +40,30 @@
       "additionalProperties": false
     },
     "ApexCodeCoverage": {
-      "type": "object",
-      "properties": {
-        "done": { "type": "boolean" },
-        "totalSize": { "type": "number" },
-        "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageRecord" } }
-      },
-      "required": ["done", "totalSize", "records"],
-      "additionalProperties": false
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageRecord" } },
+            "done": { "type": "boolean", "enum": [true] },
+            "nextRecordsUrl": { "not": {} }
+          },
+          "required": ["totalSize", "records", "done"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageRecord" } },
+            "done": { "type": "boolean", "enum": [false] },
+            "nextRecordsUrl": { "type": "string", "minLength": 1 }
+          },
+          "required": ["totalSize", "records", "done", "nextRecordsUrl"],
+          "additionalProperties": false
+        }
+      ]
     },
     "ApexCodeCoverageAggregateRecord": {
       "type": "object",
@@ -823,23 +839,47 @@
       "required": ["dirPath"],
       "additionalProperties": false
     },
-    "ApexOrgWideCoverage": {
+    "CoveragePercent": {
+      "anyOf": [
+        { "type": "number" },
+        { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
+        { "type": "string", "pattern": "\\S" }
+      ],
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "ApexOrgWideCoverageRecord": {
       "type": "object",
-      "properties": {
-        "done": { "type": "boolean" },
-        "totalSize": { "type": "number" },
-        "records": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": { "PercentCovered": { "type": "string" } },
-            "required": ["PercentCovered"],
-            "additionalProperties": false
-          }
-        }
-      },
-      "required": ["done", "totalSize", "records"],
+      "properties": { "PercentCovered": { "$ref": "#/$defs/CoveragePercent" } },
+      "required": ["PercentCovered"],
       "additionalProperties": false
+    },
+    "ApexOrgWideCoverage": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexOrgWideCoverageRecord" } },
+            "done": { "type": "boolean", "enum": [true] },
+            "nextRecordsUrl": { "not": {} }
+          },
+          "required": ["totalSize", "records", "done"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexOrgWideCoverageRecord" } },
+            "done": { "type": "boolean", "enum": [false] },
+            "nextRecordsUrl": { "type": "string", "minLength": 1 }
+          },
+          "required": ["totalSize", "records", "done", "nextRecordsUrl"],
+          "additionalProperties": false
+        }
+      ]
     },
     "SyncTestResult": {
       "type": "object",

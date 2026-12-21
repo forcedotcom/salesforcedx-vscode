@@ -99,10 +99,10 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // DebugCategory categories gain Data_access from @salesforce/effect-schemas apex LogCategory (W-24126996).
 // ExecuteAnonymousOutcome describes success without SOAP line/column sentinels.
 // Flow test results include optional per-test and run-level coverage (W-25373757).
-// Aggregate coverage pages require a continuation URL when done is false (W-25391099).
+// Coverage page schemas use QueryEnvelope and require a continuation URL when done is false (W-25391099).
 assert.equal(
   publicApiSchemaHash(schema),
-  'd6d866dd760e3535f4e04d1ee160c21c079aae3d3adb261ea935476be2644666',
+  '674e6d8717673af0b05990d9773ee3eb0d55555635c589a879eadb3d21f98509',
   'Apex public JSON validation changed from the checked-in contract'
 );
 

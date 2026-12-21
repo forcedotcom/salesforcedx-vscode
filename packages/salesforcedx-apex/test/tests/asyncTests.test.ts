@@ -14,7 +14,6 @@ import { TestService, type OutputDirConfig, type ApexTestProgressReporter, Cance
 import {
   type AsyncTestConfiguration,
   type ApexTestQueueItem,
-  type ApexTestResult,
   type ApexTestQueueItemRecord,
   type TestRunIdResult
 } from '../../src/tests/apiTypes';
@@ -651,7 +650,7 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
     const reportStub = $$.SANDBOX.stub();
     const progressReporter: ApexTestProgressReporter = {
       report: reportStub
@@ -708,7 +707,7 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
@@ -766,7 +765,7 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
@@ -1196,7 +1195,7 @@ describe('Run Apex tests asynchronously', () => {
             TestTimestamp: '3'
           }
         ]
-      } as unknown as ApexTestResult);
+      } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
       const singleQuery = `${queryStart}('${id}')`;
 
       const result = await formatResults(pollResponse);
