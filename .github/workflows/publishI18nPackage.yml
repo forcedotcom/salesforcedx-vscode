@@ -8,6 +8,7 @@ on:
       - 'packages/salesforcedx-vscode-i18n/src/**'
       - 'packages/salesforcedx-vscode-i18n/esbuild.esm.config.mjs'
       - 'packages/salesforcedx-vscode-i18n/package.json'
+      - 'packages/salesforcedx-vscode-i18n/scripts/formatBrowser.mjs'
       - 'packages/salesforcedx-vscode-i18n/tsPlugin.js'
       - 'packages/salesforcedx-vscode-i18n/tsconfig.esm.json'
       - 'packages/salesforcedx-vscode-i18n/tsconfig.json'
@@ -32,6 +33,10 @@ on:
         default: false
         type: boolean
 
+concurrency:
+  group: publish-i18n
+  cancel-in-progress: false
+
 jobs:
   create-release:
     name: Create Release
@@ -51,8 +56,18 @@ jobs:
       - uses: actions/checkout@v4
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag == ''
         with:
+          ref: ${{ github.event_name == 'push' && 'develop' || github.ref }}
           token: ${{ secrets.IDEE_GH_TOKEN }}
           fetch-depth: 0
+
+      - name: Check for an explicit version bump on develop
+        if: github.event_name == 'push'
+        id: release-version
+        run: |
+          version=$(node -p 'require("./packages/salesforcedx-vscode-i18n/package.json").version')
+          if ! git show-ref --verify --quiet "refs/tags/vscode-i18n-v$version"; then
+            echo "explicit=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install changelog preset
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag == ''
@@ -76,13 +91,16 @@ jobs:
             packages/salesforcedx-vscode-i18n/src
             packages/salesforcedx-vscode-i18n/esbuild.esm.config.mjs
             packages/salesforcedx-vscode-i18n/package.json
+            packages/salesforcedx-vscode-i18n/scripts/formatBrowser.mjs
             packages/salesforcedx-vscode-i18n/tsPlugin.js
             packages/salesforcedx-vscode-i18n/tsconfig.esm.json
             packages/salesforcedx-vscode-i18n/tsconfig.json
           config-file-path: scripts/npmPackageChangelog.cjs
           input-file: 'packages/salesforcedx-vscode-i18n/CHANGELOG.md'
           output-file: 'packages/salesforcedx-vscode-i18n/CHANGELOG.md'
-          skip-on-empty: ${{ github.event_name == 'push' }}
+          skip-on-empty: ${{ github.event_name == 'push' && steps.release-version.outputs.explicit != 'true' }}
+          skip-bump: ${{ steps.release-version.outputs.explicit == 'true' }}
+          skip-git-pull: ${{ github.event_name == 'push' }}
           skip-tag: false
           pre-changelog-generation: packages/salesforcedx-vscode-i18n/scripts/vscode-i18n-version-hook.js
 
@@ -122,7 +140,7 @@ jobs:
     with:
       githubTag: ${{ needs.create-release.outputs.tag }}
       packageManager: pnpm
-      packageManagerVersion: 12.8.2
+      packageManagerVersion: 12.14.0
       cacheDependencyPath: pnpm-lock.yaml
       nodeVersion: ${{ vars.NODE_VERSION || 'lts/*' }}
       packagePath: ./packages/salesforcedx-vscode-i18n

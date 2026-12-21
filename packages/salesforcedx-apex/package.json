@@ -39,7 +39,7 @@
     "@salesforce/effect-schemas": "^1.1.0",
     "@salesforce/kit": "^4.0.0",
     "@salesforce/types": "^1.9.0",
-    "@salesforce/vscode-i18n": "workspace:*",
+    "@salesforce/vscode-i18n": "^66.8.1",
     "@types/istanbul-lib-report": "^3.0.3",
     "@types/istanbul-reports": "^3.0.4",
     "effect": "^4.2.1",
