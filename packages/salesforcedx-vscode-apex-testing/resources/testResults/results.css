@@ -675,6 +675,19 @@ apex-test-column-help {
   cursor: pointer;
 }
 
+.component-treemap-namespace rect {
+  fill: transparent;
+  stroke: var(--vscode-widget-border, var(--vscode-descriptionForeground));
+  stroke-width: 0.2;
+}
+
+.component-treemap-namespace text {
+  fill: var(--vscode-descriptionForeground);
+  font-size: 1.8px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
 .component-treemap-tile rect {
   stroke: var(--vscode-editor-background);
   stroke-width: 0.12;

@@ -145,6 +145,7 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   componentCoverageExplanation: nls.localize('apex_test_results_component_coverage_explanation'),
   coverageTreemap: nls.localize('apex_test_results_coverage_treemap'),
   coverageTreemapHelp: nls.localize('apex_test_results_coverage_treemap_help'),
+  localNamespace: nls.localize('apex_test_results_local_namespace'),
   openCoverageTreemap: nls.localize('apex_test_results_open_coverage_treemap'),
   lines: nls.localize('apex_test_results_lines'),
   uncoveredLines: nls.localize('apex_test_results_uncovered_lines'),
@@ -357,6 +358,7 @@ const buildTable = (
           }
           return {
             name: component.name,
+            namespace: component.namespace,
             type: component.type,
             percentage: component.percentage,
             lines: component.lines,

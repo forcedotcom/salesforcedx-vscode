@@ -101,6 +101,7 @@ it('shows component coverage with the tests that exercised each component', asyn
         componentCoverageExplanation: 'Saved aggregate coverage',
         coverageTreemap: 'Coverage treemap',
         coverageTreemapHelp: 'Open source',
+        localNamespace: 'Local',
         openCoverageTreemap: 'Open Coverage Treemap',
         lines: 'lines',
         outcomes: { Pass: 'Passed', Fail: 'Failed', CompileFail: 'Compile failed', Skip: 'Skipped' }
@@ -212,6 +213,7 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
       components: [
         {
           name: 'Class0003Class0003',
+          namespace: 'demo',
           type: 'ApexClass',
           percentage: 90,
           lines: 10,
@@ -222,6 +224,7 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
         },
         {
           name: 'Class0002',
+          namespace: 'demo',
           type: 'ApexClass',
           percentage: 90,
           lines: 10,
@@ -232,6 +235,7 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
         },
         {
           name: 'Class0001',
+          namespace: 'acme',
           type: 'ApexClass',
           percentage: 60,
           lines: 10,
@@ -354,6 +358,7 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
       strings: {
         coverageTreemap: 'Coverage treemap',
         coverageTreemapHelp: 'Area represents executable lines',
+        localNamespace: 'Local',
         lines: 'lines',
         apexClass: 'Class',
         apexTrigger: 'Trigger'
@@ -362,6 +367,9 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
     if ('updateComplete' in treemap) await treemap.updateComplete;
     const tiles = Array.from(treemap.querySelectorAll('g.component-treemap-tile'));
     expect(tiles).toHaveLength(14);
+    expect(Array.from(treemap.querySelectorAll('.component-treemap-namespace text'), text => text.textContent)).toEqual(
+      expect.arrayContaining(['Local', 'acme', 'demo'])
+    );
     expect(tiles.every(tile => tile.namespaceURI === 'http://www.w3.org/2000/svg')).toBe(true);
     expect(treemap.querySelectorAll('g.component-treemap-tile > rect')).toHaveLength(14);
     expect(treemap.querySelectorAll('g.component-treemap-tile clipPath')).toHaveLength(14);
@@ -424,6 +432,7 @@ it('renders the first treemap batch for a large component set', async () => {
       strings: {
         coverageTreemap: 'Coverage treemap',
         coverageTreemapHelp: 'Area represents executable lines',
+        localNamespace: 'Local',
         lines: 'lines',
         apexClass: 'Class',
         apexTrigger: 'Trigger'

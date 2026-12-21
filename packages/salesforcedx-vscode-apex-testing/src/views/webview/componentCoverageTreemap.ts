@@ -13,7 +13,11 @@ import { repeat } from 'lit/directives/repeat.js';
 const label = (row: ComponentCoverageRow, labels: ResultsLabels) =>
   `${row.name} · ${row.percentage}% · ${row.lines} ${labels.lines} · ${row.type === 'ApexClass' ? labels.apexClass : labels.apexTrigger}`;
 
-type TreemapNode = { readonly children?: readonly TreemapNode[] } | ComponentCoverageRow;
+type NamespaceGroup = { readonly namespace: string; readonly children: readonly ComponentCoverageRow[] };
+type TreemapNode =
+  | { readonly children: readonly NamespaceGroup[] | readonly ComponentCoverageRow[] }
+  | NamespaceGroup
+  | ComponentCoverageRow;
 type TreemapTile = {
   readonly row: ComponentCoverageRow;
   readonly x0: number;
@@ -21,11 +25,11 @@ type TreemapTile = {
   readonly x1: number;
   readonly y1: number;
 };
-
 const minimumTileWeight = 1;
 const treemapWidth = 100;
 const treemapHeight = 80;
 const isComponent = (node: TreemapNode): node is ComponentCoverageRow => 'name' in node;
+const isNamespaceGroup = (node: TreemapNode): node is NamespaceGroup => 'namespace' in node && 'children' in node;
 const tileId = (action: number) => `component-treemap-tile-${action}`;
 const tileWidth = ({ x0, x1 }: TreemapTile) => x1 - x0;
 const tileHeight = ({ y0, y1 }: TreemapTile) => y1 - y0;
@@ -49,18 +53,36 @@ const coverageColor = (percentage: number, coverageThreshold: number) => {
   return `#${channel(start.red, end.red)}${channel(start.green, end.green)}${channel(start.blue, end.blue)}`;
 };
 
-const layout = (rows: readonly ComponentCoverageRow[]): TreemapTile[] => {
-  const root = hierarchy<TreemapNode>({ children: rows }, node => ('children' in node ? node.children : undefined))
+const groupedByNamespace = (rows: readonly ComponentCoverageRow[], localNamespace: string): NamespaceGroup[] =>
+  Array.from(
+    Map.groupBy(rows, row => row.namespace ?? localNamespace),
+    ([namespace, children]) => ({ namespace, children })
+  );
+
+const layout = (rows: readonly ComponentCoverageRow[], localNamespace: string) => {
+  const root = hierarchy<TreemapNode>({ children: groupedByNamespace(rows, localNamespace) }, node =>
+    'children' in node ? node.children : undefined
+  )
     .sum(node => (isComponent(node) ? Math.max(minimumTileWeight, node.uncoveredLines) : 0))
     .sort((left, right) => (right.value ?? 0) - (left.value ?? 0));
-  return treemap<TreemapNode>()
+  const positioned = treemap<TreemapNode>()
     .tile(treemapSquarify)
     .size([treemapWidth, treemapHeight])
-    .paddingInner(0.08)(root)
-    .leaves()
-    .flatMap(node =>
-      isComponent(node.data) ? [{ row: node.data, x0: node.x0, y0: node.y0, x1: node.x1, y1: node.y1 }] : []
-    );
+    .paddingInner(0.08)
+    .paddingTop(node => (node.depth === 1 ? 3 : 0))(root);
+  return {
+    namespaces:
+      positioned.children?.flatMap(node =>
+        isNamespaceGroup(node.data)
+          ? [{ namespace: node.data.namespace, x0: node.x0, y0: node.y0, x1: node.x1, y1: node.y1 }]
+          : []
+      ) ?? [],
+    tiles: positioned
+      .leaves()
+      .flatMap(node =>
+        isComponent(node.data) ? [{ row: node.data, x0: node.x0, y0: node.y0, x1: node.x1, y1: node.y1 }] : []
+      )
+  };
 };
 
 /** Treemap where area represents executable lines and color represents saved aggregate coverage. */
@@ -80,14 +102,26 @@ export const componentCoverageTreemap = (
       role="img"
       aria-label=${labels.coverageTreemap}
     >
-      ${repeat(
-        layout(rows),
-        leaf => leaf.row.action,
-        leaf => {
-          const id = tileId(leaf.row.action);
-          const width = tileWidth(leaf);
-          const height = tileHeight(leaf);
-          return svg`
+      ${(() => {
+        const { namespaces, tiles } = layout(rows, labels.localNamespace);
+        return html`${repeat(
+          namespaces,
+          namespace => namespace.namespace,
+          namespace => svg`
+              <g class="component-treemap-namespace" transform=${`translate(${namespace.x0} ${namespace.y0})`}>
+                <rect width=${namespace.x1 - namespace.x0} height=${namespace.y1 - namespace.y0}></rect>
+                <text x="0.75" y="2">${namespace.namespace}</text>
+              </g>
+            `
+        )}
+        ${repeat(
+          tiles,
+          leaf => leaf.row.action,
+          leaf => {
+            const id = tileId(leaf.row.action);
+            const width = tileWidth(leaf);
+            const height = tileHeight(leaf);
+            return svg`
             <g
               class="component-treemap-tile"
               data-action=${leaf.row.action}
@@ -117,8 +151,9 @@ export const componentCoverageTreemap = (
               </g>
             </g>
           `;
-        }
-      )}
+          }
+        )}`;
+      })()}
     </svg>
   </section>
 `;

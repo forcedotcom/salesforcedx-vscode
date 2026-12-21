@@ -30,6 +30,7 @@ export type CoverageGaps = {
 
 export type ComponentCoverageRow = {
   readonly name: string;
+  readonly namespace?: string;
   readonly type: 'ApexClass' | 'ApexTrigger';
   readonly percentage: number;
   readonly lines: number;
@@ -105,6 +106,7 @@ export type ResultsLabels = {
   readonly componentCoverageExplanation: string;
   readonly coverageTreemap: string;
   readonly coverageTreemapHelp: string;
+  readonly localNamespace: string;
   readonly openCoverageTreemap: string;
   readonly lines: string;
   readonly uncoveredLines: string;

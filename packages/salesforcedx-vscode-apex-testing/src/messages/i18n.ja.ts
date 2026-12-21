@@ -45,7 +45,8 @@ export const messages: Partial<Record<MessageKey, string>> = {
     '選択したテスト結果に保存された集計カバレッジです。展開されたテストはコンポーネントを実行しましたが、表示されたカバレッジ率を個別に示すものではありません。',
   apex_test_results_coverage_treemap: 'カバレッジツリーマップ',
   apex_test_results_coverage_treemap_help:
-    '面積はカバーされていない実行可能行数を表します。緑色はカバレッジのしきい値を満たしており、黄色から赤色はしきい値未満を表します。完全にカバーされたコンポーネントは最小サイズで表示されます。コンポーネントを選択してソースを開きます。',
+    'コンポーネントは名前空間ごとにグループ化されます。面積はカバーされていない実行可能行数を表します。緑色はカバレッジのしきい値を満たしており、黄色から赤色はしきい値未満を表します。完全にカバーされたコンポーネントは最小サイズで表示されます。コンポーネントを選択してソースを開きます。',
+  apex_test_results_local_namespace: 'ローカル',
   apex_test_results_open_coverage_treemap: 'カバレッジツリーマップを開く',
   apex_test_results_lines: '行',
   apex_test_results_uncovered_lines: 'カバーされていない行',
