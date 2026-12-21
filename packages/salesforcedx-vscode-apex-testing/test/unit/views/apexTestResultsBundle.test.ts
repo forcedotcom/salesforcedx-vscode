@@ -208,7 +208,10 @@ it('shows aggregate coverage with component filters but no test associations', a
   try {
     Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
-    const panel = dom.window.document.createElement('apex-org-aggregate-coverage');
+    const panel = dom.window.document.createElement('apex-org-aggregate-coverage') as HTMLElement & {
+      send?: (message: unknown) => void;
+      showCoverage?: (snapshot: unknown) => void;
+    };
     dom.window.document.body.append(panel);
     const postMessage = vi.fn();
     panel.send = postMessage;
