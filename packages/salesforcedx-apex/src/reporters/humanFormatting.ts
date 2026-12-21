@@ -93,7 +93,7 @@ const formatSetup = (testResult: TestResult): string => {
 
 const formatDetailedCoverage = (testResult: TestResult, concise: boolean, showCategory: boolean): string => {
   const header = testResult.summary.testRunId
-    ? nls.localize('detailedCodeCovHeader', [testResult.summary.testRunId])
+    ? nls.localize('detailedCodeCovHeader', testResult.summary.testRunId)
     : nls.localize('detailedCodeCovHeaderNoRunId');
   const testRowArray: Row[] = testResult.tests
     .filter(elem => !concise || elem.outcome === 'Fail' || elem.outcome === 'CompileFail')

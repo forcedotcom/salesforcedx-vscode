@@ -253,7 +253,7 @@ describe('Run Apex tests synchronously', () => {
         fail('Should have failed');
       } catch (e) {
         expect(formatTestErrorsMock).toHaveBeenCalledOnce();
-        expect(e.message).toContain(nls.localize('invalidsObjectErr', ['ApexClass', errMsg]));
+        expect(e.message).toContain(nls.localize('invalidsObjectErr', 'ApexClass', errMsg));
       }
     });
   });

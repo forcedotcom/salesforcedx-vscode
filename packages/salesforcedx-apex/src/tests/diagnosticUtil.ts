@@ -10,7 +10,7 @@ import { nls } from '../i18n';
 export function formatTestErrors(error: Error): Error {
   const matches = error.message?.match(/\bsObject type ["'](.*?)["'] is not supported\b/);
   if (matches?.[0] && matches?.[1]) {
-    error.message = nls.localize('invalidsObjectErr', [matches[1], error.message]);
+    error.message = nls.localize('invalidsObjectErr', matches[1], error.message);
     return error;
   }
 

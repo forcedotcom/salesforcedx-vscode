@@ -87,8 +87,10 @@ const lookupAsyncCoverage = Effect.fn('Apex.lookupAsyncFlowCoverage')(function* 
 const lookupSyncCoverage = Effect.fn('Apex.lookupSyncFlowCoverage')(function* (
   connection: Connection,
   tests: readonly ApexTestResultDataRaw[],
-  startTime?: number
+  requestStartTime?: number
 ) {
+  // Salesforce LastModifiedDate has one-second precision.
+  const startTime = requestStartTime === undefined ? undefined : Math.floor(requestStartTime / 1000) * 1000;
   const flowTests = yield* queryByValues(
     connection,
     FlowTest,
