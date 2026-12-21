@@ -420,6 +420,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
       if (display.key !== key) clearFailure();
       const updateTable =
         force ||
+        includeComponents !== display.componentsLoaded ||
         display.key !== key ||
         display.live !== shownLive ||
         display.run?.result !== shown?.result ||
