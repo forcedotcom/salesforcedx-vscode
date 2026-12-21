@@ -197,7 +197,7 @@ describe('Run Apex tests synchronously', () => {
       done: true,
       totalSize: 3,
       records: codeCoverageQueryResult
-    } as ApexCodeCoverageAggregate);
+    } satisfies ApexCodeCoverageAggregate);
     queryStub.onCall(2).resolves({
       done: true,
       totalSize: 1,

@@ -77,14 +77,30 @@
       "additionalProperties": false
     },
     "ApexCodeCoverageAggregate": {
-      "type": "object",
-      "properties": {
-        "done": { "type": "boolean" },
-        "totalSize": { "type": "number" },
-        "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageAggregateRecord" } }
-      },
-      "required": ["done", "totalSize", "records"],
-      "additionalProperties": false
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageAggregateRecord" } },
+            "done": { "type": "boolean", "enum": [true] },
+            "nextRecordsUrl": { "not": {} }
+          },
+          "required": ["totalSize", "records", "done"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageAggregateRecord" } },
+            "done": { "type": "boolean", "enum": [false] },
+            "nextRecordsUrl": { "type": "string", "minLength": 1 }
+          },
+          "required": ["totalSize", "records", "done", "nextRecordsUrl"],
+          "additionalProperties": false
+        }
+      ]
     },
     "ApexDiagnostic": {
       "type": "object",

@@ -9,6 +9,9 @@ import type { PerTestFlowCoverage } from '../effect/schema/flowCoverage.js' with
 import type { SyncTestConfigurationSchema } from '../effect/schema/testPayloads.js' with {
   'resolution-mode': 'import'
 };
+import type { ApexCodeCoverageAggregateSchema } from '../effect/schema/wire/coverage.js' with {
+  'resolution-mode': 'import'
+};
 import type { ApexDiagnostic } from '../utils/types';
 import type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
 
@@ -507,11 +510,7 @@ export type ApexCodeCoverageAggregateRecord = {
   };
 };
 
-export type ApexCodeCoverageAggregate = {
-  done: boolean;
-  totalSize: number;
-  records: ApexCodeCoverageAggregateRecord[];
-};
+export type ApexCodeCoverageAggregate = typeof ApexCodeCoverageAggregateSchema.Encoded;
 
 export type ApexOrgWideCoverage = {
   done: boolean;

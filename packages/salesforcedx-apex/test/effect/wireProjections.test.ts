@@ -9,6 +9,7 @@ import * as Schema from 'effect/Schema';
 import { ApexTestQueueItemRecordSchema, summariesSchema } from '../../src/effect/schema/wire/asyncTests';
 import {
   ApexCodeCoverageAggregateRecordSchema,
+  ApexCodeCoverageAggregateSchema,
   ApexCodeCoverageRecordSchema
 } from '../../src/effect/schema/wire/coverage';
 import { ApexTestResultQueryRecordSchema, FlowTestResultRecordSchema } from '../../src/effect/testTypes';
@@ -89,6 +90,13 @@ describe('coverage projections', () => {
     expect(decodeAggregate({ ...aggregate, Coverage: coverage })).toEqual({ ...aggregate, Coverage: coverage });
     expect(() => decodeAggregate(aggregate)).toThrow();
     expect(() => decodePerTest({ ...perTest, Coverage: null })).toThrow();
+  });
+
+  it('requires a continuation URL for an unfinished aggregate coverage page', () => {
+    const decode = Schema.decodeUnknownSync(ApexCodeCoverageAggregateSchema);
+    const page = { totalSize: 1, done: false, records: [{ ...aggregate, Coverage: coverage }] };
+    expect(() => decode(page)).toThrow();
+    expect(decode({ ...page, nextRecordsUrl: '/next' })).toEqual({ ...page, nextRecordsUrl: '/next' });
   });
 
   it.each([0, -1, 1.5, Infinity])('rejects invalid line number %s', line => {
