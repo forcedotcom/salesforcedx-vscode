@@ -6,6 +6,7 @@
  */
 
 import { ApexTestQueueItem, ApexTestRunResult, ApexTestRunResultStatus } from '@salesforce/effect-schemas/api/apexRest';
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { ApexClassId, ApexTestQueueItemId, SalesforceId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Effect from 'effect/Effect';
 import { isNull } from 'effect/Predicate';
@@ -59,7 +60,12 @@ const ApexTestRunSummarySchema = Schema.Struct({
   ),
   ClassesEnqueued: Schema.Int
 }).annotate({ identifier: 'ApexTestRunSummary' });
-export const summariesSchema = Schema.Struct({ records: Schema.Tuple([ApexTestRunSummarySchema]) });
+// Progress polling projects a single run summary from the response.
+const singleSummary = Schema.Tuple([ApexTestRunSummarySchema]);
+export const summariesSchema = QueryEnvelope(ApexTestRunSummarySchema).mapMembers(([terminal, continuing]) => [
+  terminal.mapFields(fields => ({ ...fields, records: singleSummary })),
+  continuing.mapFields(fields => ({ ...fields, records: singleSummary }))
+]);
 
 const queueRecordSchema = Schema.Struct({
   Id: ApexTestQueueItemId,
@@ -73,10 +79,6 @@ export const ApexTestQueueItemRecordSchema = Schema.Struct({
   TestRunResultId: optionalToolingField(SalesforceId)
 }).annotate({ identifier: 'ApexTestQueueItemRecord' });
 
-const queueRecordsSchema = Schema.Array(queueRecordSchema);
-export const queueSchema = Schema.Union([
-  Schema.Struct({ done: Schema.Literal(true), records: queueRecordsSchema }),
-  Schema.Struct({ done: Schema.Literal(false), records: queueRecordsSchema, nextRecordsUrl: Schema.String })
-]);
+export const queueSchema = QueryEnvelope(queueRecordSchema);
 
 export const updateResultsSchema = Schema.Array(Schema.Struct({ success: Schema.Boolean }));

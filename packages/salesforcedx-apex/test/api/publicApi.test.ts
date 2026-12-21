@@ -121,7 +121,6 @@ describe('@salesforce/apex-node public API', () => {
       'OrgId',
       'PartialResultFilesError',
       'PerClassCoverageSchema',
-      'QueryPageSchema',
       'SalesforceId',
       'SyncTestConfigurationSchema',
       'SyncTestResultSchema',

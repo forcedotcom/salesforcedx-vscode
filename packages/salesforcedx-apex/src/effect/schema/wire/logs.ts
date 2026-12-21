@@ -5,10 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { ApexLog } from '@salesforce/effect-schemas/api/toolingRest';
 import { UserId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
-import { QueryPageSchema } from '../queryPage.js';
 import { optionalToolingField } from '../toolingFields.js';
 
 const ToolingAttributes = Schema.optional(Schema.Record(Schema.String, Schema.Unknown));
@@ -38,4 +38,4 @@ export type ApexLogRecord = typeof ApexLogRecordSchema.Type;
 export const ApexLogListItem = ApexLogRecordSchema.annotate({ identifier: 'ApexLogListItem' });
 export type ApexLogListItem = ApexLogRecord;
 
-export const ApexLogPageSchema = QueryPageSchema(ApexLogListItem).annotate({ identifier: 'ApexLogPage' });
+export const ApexLogPageSchema = QueryEnvelope(ApexLogListItem).annotate({ identifier: 'ApexLogPage' });
