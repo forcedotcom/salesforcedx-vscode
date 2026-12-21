@@ -154,6 +154,13 @@ export class ApexTestResultsElement extends LitElement {
         this.componentRenderLimit = Math.min(this.componentRenderLimit + componentRenderBatchSize, componentCount);
       });
     }
+    if (
+      ['snapshot', 'componentFilterText', 'belowThresholdOnly', 'failedComponentTestsOnly'].some(key =>
+        changed.has(key)
+      )
+    ) {
+      this.send?.({ type: 'filterTreemap', actions: this.visibleComponents().map(component => component.action) });
+    }
   }
 
   public settleSource(): void {
@@ -209,24 +216,7 @@ export class ApexTestResultsElement extends LitElement {
     const hasComponents = this.snapshot.hasComponents ?? components.length > 0;
     const rows = visibleRows(this.rows, this.filterText, this.failedOnly, this.sort);
     const componentQuery = this.componentFilterText.trim().toLocaleLowerCase();
-    const componentRows = components
-      .filter(
-        row =>
-          (!this.belowThresholdOnly || row.low) &&
-          (!this.failedComponentTestsOnly ||
-            row.tests?.some(test => test.outcome === 'Fail' || test.outcome === 'CompileFail')) &&
-          (!componentQuery || row.name.toLocaleLowerCase().includes(componentQuery))
-      )
-      .toSorted((left, right) => {
-        const direction = this.componentSort.ascending ? 1 : -1;
-        if (this.componentSort.column === 'name') return left.name.localeCompare(right.name) * direction;
-        if (this.componentSort.column === 'coverage') return (left.percentage - right.percentage) * direction;
-        const uncovered =
-          (left.gapAction === undefined ? 0 : (this.gaps[left.gapAction]?.count ?? 0)) -
-          (right.gapAction === undefined ? 0 : (this.gaps[right.gapAction]?.count ?? 0));
-        if (this.componentSort.column === 'uncovered') return uncovered * direction;
-        return ((left.tests?.length ?? 0) - (right.tests?.length ?? 0)) * direction;
-      });
+    const componentRows = this.visibleComponents();
     const displayedComponentRows = componentRows.slice(0, this.componentRenderLimit);
     const covered = rows.filter(row => row.coverage.length);
     const allExpanded = covered.every(row => this.mode(row) === 'expanded');
@@ -296,7 +286,8 @@ export class ApexTestResultsElement extends LitElement {
                 class="open-treemap"
                 aria-label=${strings.openCoverageTreemap}
                 title=${strings.openCoverageTreemap}
-                @click=${() => this.send?.({ type: 'openTreemap' })}
+                @click=${() =>
+                  this.send?.({ type: 'openTreemap', actions: componentRows.map(component => component.action) })}
               >
                 <span class="treemap-icon" aria-hidden="true"></span>
               </button>`
@@ -428,6 +419,28 @@ export class ApexTestResultsElement extends LitElement {
       return;
     this.componentRequestPending = true;
     this.send?.({ type: 'requestComponents' });
+  };
+
+  private readonly visibleComponents = (): readonly ComponentCoverageRow[] => {
+    const componentQuery = this.componentFilterText.trim().toLocaleLowerCase();
+    return (this.components ?? [])
+      .filter(
+        row =>
+          (!this.belowThresholdOnly || row.low) &&
+          (!this.failedComponentTestsOnly ||
+            row.tests?.some(test => test.outcome === 'Fail' || test.outcome === 'CompileFail')) &&
+          (!componentQuery || row.name.toLocaleLowerCase().includes(componentQuery))
+      )
+      .toSorted((left, right) => {
+        const direction = this.componentSort.ascending ? 1 : -1;
+        if (this.componentSort.column === 'name') return left.name.localeCompare(right.name) * direction;
+        if (this.componentSort.column === 'coverage') return (left.percentage - right.percentage) * direction;
+        const uncovered =
+          (left.gapAction === undefined ? 0 : (this.gaps[left.gapAction]?.count ?? 0)) -
+          (right.gapAction === undefined ? 0 : (this.gaps[right.gapAction]?.count ?? 0));
+        if (this.componentSort.column === 'uncovered') return uncovered * direction;
+        return ((left.tests?.length ?? 0) - (right.tests?.length ?? 0)) * direction;
+      });
   };
 
   private readonly viewReport = (): void => {

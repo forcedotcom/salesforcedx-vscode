@@ -40,6 +40,8 @@ it('shows component coverage with the tests that exercised each component', asyn
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
     const panel = document.createElement('apex-test-results');
     document.body.append(panel);
+    const postMessage = vi.fn();
+    panel.send = postMessage;
     if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
     panel.showResults({
       type: 'results',
@@ -156,6 +158,9 @@ it('shows component coverage with the tests that exercised each component', asyn
     if ('updateComplete' in panel) await panel.updateComplete;
     expect(panel.querySelectorAll('.components-table tbody > tr:not(.component-tests-row)')).toHaveLength(1);
     expect(panel.querySelector('.components-table')?.textContent).toContain('InvoiceService');
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'filterTreemap', actions: [1] });
+    panel.querySelector<HTMLButtonElement>('.open-treemap')?.click();
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'openTreemap', actions: [1] });
   } finally {
     dom.window.close();
   }

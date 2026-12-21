@@ -72,9 +72,15 @@ const sourceAction = Match.type<ResultSource>().pipe(
   })
 );
 
-const webviewHtml = (webview: vscode.Webview, resources: URI, scripts: URI) => {
+const webviewHtml = (
+  webview: vscode.Webview,
+  resources: URI,
+  scripts: URI,
+  element = 'apex-test-results',
+  script = 'apex-test-results.js'
+) => {
   const css = webview.asWebviewUri(Utils.joinPath(resources, 'results.css')).toString();
-  const js = webview.asWebviewUri(Utils.joinPath(scripts, 'apex-test-results.js')).toString();
+  const js = webview.asWebviewUri(Utils.joinPath(scripts, script)).toString();
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -85,7 +91,7 @@ const webviewHtml = (webview: vscode.Webview, resources: URI, scripts: URI) => {
   <script defer src="${js}"></script>
 </head>
 <body>
-  <apex-test-results></apex-test-results>
+  <${element}></${element}>
 </body>
 </html>`;
 };
@@ -107,6 +113,7 @@ const postTreemap = (
 type TreemapView = {
   view?: vscode.WebviewView;
   ready: boolean;
+  componentActions?: readonly number[];
   post?: () => void;
   open?: (action: number) => void;
 };
@@ -159,7 +166,6 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   copyReport: nls.localize('apex_test_results_copy_report'),
   reportCopied: nls.localize('apex_test_results_report_copied'),
   reportCopyFailed: nls.localize('apex_test_results_report_copy_failed'),
-  componentCoverageExplanation: nls.localize('apex_test_results_component_coverage_explanation'),
   pending: nls.localize('apex_test_results_pending'),
   viewCurrentRun: nls.localize('apex_test_results_view_current_run'),
   outcomes: {
@@ -426,10 +432,13 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView, treemap
   const post = (event: ResultsEvent) => Effect.tryPromise(() => webview.postMessage(event));
   const publishTreemap = () => {
     if (!treemap.ready || !treemap.view) return;
+    const components = treemap.componentActions
+      ? display.components.filter(component => treemap.componentActions?.includes(component.action))
+      : display.components;
     runtime.runFork(
       postTreemap(
         treemap.view.webview,
-        display.components,
+        components,
         strings(display.coverageThreshold ?? 75, display.performanceThresholdMs ?? 5000),
         display.coverageThreshold ?? 75
       ),
@@ -675,8 +684,16 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView, treemap
     );
   });
 
-  const openTreemap = Effect.fn('ApexTestResults.openTreemap')(function* () {
-    if (display.components.length === 0) return;
+  const setTreemapComponents = Effect.fn('ApexTestResults.setTreemapComponents')(function* (
+    actions: readonly number[]
+  ) {
+    treemap.componentActions = actions;
+    publishTreemap();
+  });
+
+  const openTreemap = Effect.fn('ApexTestResults.openTreemap')(function* (actions: readonly number[]) {
+    if (actions.length === 0) return;
+    yield* setTreemapComponents(actions);
     yield* recordAction('openCoverageTreemap');
     yield* Effect.tryPromise(() => vscode.commands.executeCommand(`${APEX_TEST_COVERAGE_TREEMAP_VIEW_ID}.focus`));
     publishTreemap();
@@ -691,7 +708,8 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView, treemap
           yield* Effect.sleep('16 millis');
           yield* postResults(false, true, true);
         }),
-      openTreemap: () => openTreemap(),
+      openTreemap: ({ actions }) => openTreemap(actions),
+      filterTreemap: ({ actions }) => setTreemapComponents(actions),
       selectRun: ({ orgId, runKey }) => selectRun(orgId, runKey),
       viewReport: ({ renderId }) => viewReport(renderId),
       copyReport: ({ renderId }) => copyReport(renderId),

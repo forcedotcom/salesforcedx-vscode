@@ -150,7 +150,8 @@ export type ResultsSnapshot = {
 export const ResultsActionSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal('ready') }),
   Schema.Struct({ type: Schema.Literal('requestComponents') }),
-  Schema.Struct({ type: Schema.Literal('openTreemap') }),
+  Schema.Struct({ type: Schema.Literal('openTreemap'), actions: Schema.Array(Schema.Int) }),
+  Schema.Struct({ type: Schema.Literal('filterTreemap'), actions: Schema.Array(Schema.Int) }),
   Schema.Struct({ type: Schema.Literal('selectRun'), orgId: Schema.String, runKey: Schema.String }),
   Schema.Struct({ type: Schema.Literal('viewReport'), renderId: Schema.Int }),
   Schema.Struct({ type: Schema.Literal('copyReport'), renderId: Schema.Int }),
