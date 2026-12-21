@@ -113,6 +113,8 @@ const postTreemap = (
 type TreemapView = {
   view?: vscode.WebviewView;
   ready: boolean;
+  readyPostPending: boolean;
+  request?: () => void;
   componentActions?: readonly number[];
   post?: () => void;
   open?: (action: number) => void;
@@ -446,6 +448,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView, treemap
     );
   };
   treemap.post = publishTreemap;
+  treemap.request = () => runtime.runFork(postResults(false, true), { signal });
   treemap.open = action => runtime.runFork(openSource(display.id, action), { signal });
   const postResults = Effect.fn('ApexTestResults.render')(
     function* (force: boolean, requestComponents = false, includeComponentTests = false) {
@@ -779,6 +782,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView, treemap
     onMessage.dispose();
     visibilityListener.dispose();
     if (treemap.post === publishTreemap) treemap.post = undefined;
+    treemap.request = undefined;
     treemap.open = undefined;
     dispose.dispose();
   });
@@ -796,23 +800,35 @@ const resolveTreemapView = (extensionUri: URI, view: vscode.WebviewView, treemap
     if (Option.isNone(message)) return;
     if (message.value.type === 'ready') {
       treemap.ready = true;
-      treemap.post?.();
+      treemap.request?.();
+      if (!treemap.readyPostPending) {
+        treemap.readyPostPending = true;
+        queueMicrotask(() => {
+          treemap.readyPostPending = false;
+          treemap.post?.();
+        });
+      }
     } else {
       treemap.open?.(message.value.action);
     }
   });
   const dispose = view.onDidDispose(() => {
     messages.dispose();
+    visibility.dispose();
     if (treemap.view === view) {
       treemap.view = undefined;
       treemap.ready = false;
+      treemap.readyPostPending = false;
     }
     dispose.dispose();
+  });
+  const visibility = view.onDidChangeVisibility(() => {
+    if (view.visible) treemap.post?.();
   });
 };
 
 export const registerApexTestResultsView = (extensionUri: URI) => {
-  const treemap: TreemapView = { ready: false };
+  const treemap: TreemapView = { ready: false, readyPostPending: false };
   return vscode.Disposable.from(
     vscode.window.registerWebviewViewProvider(APEX_TEST_RESULTS_VIEW_ID, {
       resolveWebviewView: view => resolveResultsView(extensionUri, view, treemap)

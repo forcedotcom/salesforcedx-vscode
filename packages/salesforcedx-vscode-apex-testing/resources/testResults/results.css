@@ -677,7 +677,7 @@ apex-test-column-help {
 
 .component-treemap-tile rect {
   stroke: var(--vscode-editor-background);
-  stroke-width: 0.8;
+  stroke-width: 0.12;
 }
 
 .component-treemap-tile:hover rect,

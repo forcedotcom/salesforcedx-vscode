@@ -376,11 +376,66 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
         .find(tile => tile.dataset.action === '3')
         ?.querySelector('rect')
         ?.getAttribute('fill')
-    ).toBe('#a83f34');
+    ).toBe('#cb4a24');
+    expect(
+      tiles
+        .find(tile => tile.dataset.action === '2')
+        ?.querySelector('rect')
+        ?.getAttribute('fill')
+    ).toBe('#d49009');
     expect(treemap.querySelectorAll('text[textLength]')).toHaveLength(0);
     expect(treemap.querySelectorAll('.component-treemap-compact-name')).not.toHaveLength(0);
     expect(treemap.querySelector('.component-treemap-name')?.textContent).not.toContain('Class0003Class0003');
     expect(new Set(tiles.map(tile => tile.getAttribute('transform'))).size).toBeGreaterThan(1);
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('renders the first treemap batch for a large component set', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/treemap.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    const frames: FrameRequestCallback[] = [];
+    dom.window.requestAnimationFrame = callback => {
+      frames.push(callback);
+      return frames.length;
+    };
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const treemap = dom.window.document.createElement('apex-coverage-treemap');
+    dom.window.document.body.append(treemap);
+    if (!('showTreemap' in treemap) || typeof treemap.showTreemap !== 'function') throw Error('Missing treemap');
+    treemap.showTreemap({
+      type: 'treemap',
+      coverageThreshold: 75,
+      components: Array.from({ length: 4000 }, (_, action) => ({
+        name: `Class${String(action).padStart(4, '0')}`,
+        type: 'ApexClass' as const,
+        percentage: 60,
+        lines: 10,
+        uncoveredLines: 4,
+        low: true,
+        action
+      })),
+      strings: {
+        coverageTreemap: 'Coverage treemap',
+        coverageTreemapHelp: 'Area represents executable lines',
+        lines: 'lines',
+        apexClass: 'Class',
+        apexTrigger: 'Trigger'
+      }
+    });
+    if ('updateComplete' in treemap) await treemap.updateComplete;
+    expect(treemap.querySelector('h2')?.textContent).toBe('Coverage treemap');
+    expect(treemap.querySelectorAll('g.component-treemap-tile')).toHaveLength(200);
+    expect(treemap.querySelector('main')?.getAttribute('aria-busy')).toBe('');
+    frames.shift()?.(0);
+    if ('updateComplete' in treemap) await treemap.updateComplete;
+    expect(treemap.querySelectorAll('g.component-treemap-tile')).toHaveLength(400);
   } finally {
     dom.window.close();
   }

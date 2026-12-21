@@ -36,14 +36,11 @@ const compactName = (name: string, width: number) => {
   return name.length <= availableCharacters ? name : `${name.slice(0, Math.max(1, availableCharacters - 1))}…`;
 };
 
-const coverageSeverity = (percentage: number, coverageThreshold: number) => {
-  const severity = Math.max(0, Math.min(1, (coverageThreshold - percentage) / Math.max(1, coverageThreshold)));
-  return severity;
-};
-
 const coverageColor = (percentage: number, coverageThreshold: number) => {
-  const severity = coverageSeverity(percentage, coverageThreshold);
-  const start = { red: 61, green: 122, blue: 71 };
+  if (percentage >= coverageThreshold) return '#3d7a47';
+
+  const severity = Math.max(0, Math.min(1, (coverageThreshold - percentage) / Math.max(1, coverageThreshold)));
+  const start = { red: 215, green: 168, blue: 0 };
   const end = { red: 199, green: 46, blue: 46 };
   const channel = (from: number, to: number) =>
     Math.round(from + (to - from) * severity)
@@ -59,7 +56,7 @@ const layout = (rows: readonly ComponentCoverageRow[]): TreemapTile[] => {
   return treemap<TreemapNode>()
     .tile(treemapSquarify)
     .size([treemapWidth, treemapHeight])
-    .paddingInner(0.25)(root)
+    .paddingInner(0.08)(root)
     .leaves()
     .flatMap(node =>
       isComponent(node.data) ? [{ row: node.data, x0: node.x0, y0: node.y0, x1: node.x1, y1: node.y1 }] : []
