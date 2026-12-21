@@ -29,7 +29,9 @@ const sortHeader = (column: ComponentSort['column'], label: string, { sort, sort
   </th>`;
 };
 
-const outcome = (row: ComponentCoverageRow['tests'][number], labels: ResultsLabels) => html`
+type ComponentTest = NonNullable<ComponentCoverageRow['tests']>[number];
+
+const outcome = (row: ComponentTest, labels: ResultsLabels) => html`
   ${row.failure === undefined
     ? html`<span class="result" data-outcome=${row.outcome} title=${ifDefined(row.message ?? undefined)}>
         <span class="result-icon" aria-hidden="true"></span><span>${labels.outcomes[row.outcome]}</span>
@@ -54,7 +56,8 @@ const componentRow = (
 ) => {
   const expanded = controls.expanded.has(row.action);
   const gap = row.gapAction === undefined ? undefined : gaps[row.gapAction];
-  const failedTests = row.tests.filter(test => test.outcome === 'Fail' || test.outcome === 'CompileFail').length;
+  const tests = row.tests ?? [];
+  const failedTests = tests.filter(test => test.outcome === 'Fail' || test.outcome === 'CompileFail').length;
   return html`
     <tr>
       <th scope="row"><button type="button" class="test-source" data-action=${row.action}>${row.name}</button></th>
@@ -71,19 +74,21 @@ const componentRow = (
           : nothing}
       </td>
       <td>
-        ${row.tests.length > 0
-          ? html`<button
-              type="button"
-              class="coverage-toggle component-tests-toggle"
-              aria-expanded=${expanded}
-              @click=${() => controls.toggle(row.action)}
-            >
-              <span class="row-chevron" aria-hidden="true"></span>${row.tests.length}
-              ${labels.tests}${failedTests > 0
-                ? html`<span aria-hidden="true"> · </span>${failedTests} ${labels.outcomes.Fail}`
-                : nothing}
-            </button>`
-          : nothing}
+        ${row.tests === undefined
+          ? nothing
+          : tests.length > 0
+            ? html`<button
+                type="button"
+                class="coverage-toggle component-tests-toggle"
+                aria-expanded=${expanded}
+                @click=${() => controls.toggle(row.action)}
+              >
+                <span class="row-chevron" aria-hidden="true"></span>${tests.length}
+                ${labels.tests}${failedTests > 0
+                  ? html`<span aria-hidden="true"> · </span>${failedTests} ${labels.outcomes.Fail}`
+                  : nothing}
+              </button>`
+            : nothing}
       </td>
     </tr>
     ${expanded
@@ -93,7 +98,7 @@ const componentRow = (
             <table class="component-tests">
               <tbody>
                 ${repeat(
-                  row.tests,
+                  tests,
                   test => test.action,
                   test =>
                     html`<tr>

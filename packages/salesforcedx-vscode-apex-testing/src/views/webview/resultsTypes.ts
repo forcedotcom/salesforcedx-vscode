@@ -36,7 +36,7 @@ export type ComponentCoverageRow = {
   readonly low: boolean;
   readonly action: number;
   readonly gapAction?: number;
-  readonly tests: readonly {
+  readonly tests?: readonly {
     readonly name: string;
     readonly outcome: TestOutcome;
     readonly action: number;

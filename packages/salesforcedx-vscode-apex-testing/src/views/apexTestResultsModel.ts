@@ -47,6 +47,8 @@ export type ComponentCoverageRow = {
   readonly tests: readonly { readonly name: string; readonly outcome: TestResult['tests'][number]['outcome'] }[];
 };
 
+export type ComponentCoverageSummary = Omit<ComponentCoverageRow, 'tests'> & { readonly tests: undefined };
+
 const stackFramePattern = /^(Class|Trigger)\.([\w.]+): line (\d+), column (\d+)\s*$/m;
 
 const toMetadataName = (name: string, namespace?: string | null) => (namespace ? `${namespace}__${name}` : name);
@@ -173,6 +175,29 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
   return [...failures, ...otherResults];
 };
 
+/** Convert the aggregate coverage saved with a result into component summaries without examining individual tests. */
+export const buildComponentCoverageSummaries = (
+  result: TestResult,
+  coverageThreshold: number
+): ComponentCoverageSummary[] =>
+  (result.codecoverage ?? []).flatMap(coverage => {
+    const percentage = classPercentage(coverage);
+    if (percentage === undefined) return [];
+    const id = coverage.apexId;
+    return [
+      {
+        name: coverage.name,
+        type: coverage.type,
+        percentage,
+        lines: executableLines(coverage),
+        low: percentage < coverageThreshold,
+        uncovered: summarizeUncoveredLines(coverage.uncoveredLines),
+        source: { kind: 'coverage', type: coverage.type, id },
+        tests: undefined
+      } satisfies ComponentCoverageSummary
+    ];
+  });
+
 /** Pivot the aggregate coverage saved with a result into components and the result's exercising tests. */
 export const buildComponentCoverageRows = (result: TestResult, coverageThreshold: number): ComponentCoverageRow[] => {
   const testsByComponent = new Map<string, ComponentCoverageRow['tests'][number][]>();
@@ -187,21 +212,11 @@ export const buildComponentCoverageRows = (result: TestResult, coverageThreshold
       });
     });
 
-  return (result.codecoverage ?? []).flatMap(coverage => {
-    const percentage = classPercentage(coverage);
-    if (percentage === undefined) return [];
-    const id = coverage.apexId;
-    return [
-      {
-        name: coverage.name,
-        type: coverage.type,
-        percentage,
-        lines: executableLines(coverage),
-        low: percentage < coverageThreshold,
-        uncovered: summarizeUncoveredLines(coverage.uncoveredLines),
-        source: { kind: 'coverage', type: coverage.type, id },
-        tests: testsByComponent.get(coverageKey(id)) ?? []
-      } satisfies ComponentCoverageRow
-    ];
-  });
+  return buildComponentCoverageSummaries(result, coverageThreshold).map(
+    component =>
+      ({
+        ...component,
+        tests: testsByComponent.get(coverageKey(component.source.id)) ?? []
+      }) satisfies ComponentCoverageRow
+  );
 };

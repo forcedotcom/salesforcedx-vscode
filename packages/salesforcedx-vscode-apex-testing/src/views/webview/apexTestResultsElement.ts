@@ -34,6 +34,7 @@ export type ResultsViewState = {
 
 const defaultSort: ResultSort = { column: 'outcome', ascending: true };
 const defaultComponentSort: ComponentSort = { column: 'coverage', ascending: true };
+const componentRenderBatchSize = 200;
 const displayedRunKey = (snapshot?: ResultsSnapshot) => snapshot?.selectedRun ?? snapshot?.runs[0]?.key;
 
 @customElement('apex-test-results')
@@ -87,6 +88,9 @@ export class ApexTestResultsElement extends LitElement {
   @state()
   private accessor expandedComponents = new Set<number>();
 
+  @state()
+  private accessor componentRenderLimit = componentRenderBatchSize;
+
   private copyFeedbackTimer?: number;
   private rows: readonly ResultRow[] = [];
   private gaps: Readonly<Record<number, CoverageGaps>> = {};
@@ -115,7 +119,10 @@ export class ApexTestResultsElement extends LitElement {
     }
     this.rows = snapshot.rows ?? this.rows;
     this.gaps = snapshot.coverageGaps ?? this.gaps;
-    if (snapshot.components !== undefined) this.components = snapshot.components;
+    if (snapshot.components !== undefined) {
+      this.components = snapshot.components;
+      this.componentRenderLimit = componentRenderBatchSize;
+    }
     if (!snapshot.hasComponents && this.components?.length === 0 && this.tab === 'components') this.tab = 'tests';
     this.snapshot = snapshot;
     this.opening = snapshot.opening;
@@ -132,6 +139,12 @@ export class ApexTestResultsElement extends LitElement {
         failedOnly: this.failedOnly,
         sort: this.sort,
         modes: this.modes
+      });
+    }
+    const componentCount = this.components?.length ?? 0;
+    if (this.tab === 'components' && this.componentRenderLimit < componentCount) {
+      window.requestAnimationFrame(() => {
+        this.componentRenderLimit = Math.min(this.componentRenderLimit + componentRenderBatchSize, componentCount);
       });
     }
   }
@@ -194,7 +207,7 @@ export class ApexTestResultsElement extends LitElement {
         row =>
           (!this.belowThresholdOnly || row.low) &&
           (!this.failedComponentTestsOnly ||
-            row.tests.some(test => test.outcome === 'Fail' || test.outcome === 'CompileFail')) &&
+            row.tests?.some(test => test.outcome === 'Fail' || test.outcome === 'CompileFail')) &&
           (!componentQuery || row.name.toLocaleLowerCase().includes(componentQuery))
       )
       .toSorted((left, right) => {
@@ -205,8 +218,9 @@ export class ApexTestResultsElement extends LitElement {
           (left.gapAction === undefined ? 0 : (this.gaps[left.gapAction]?.count ?? 0)) -
           (right.gapAction === undefined ? 0 : (this.gaps[right.gapAction]?.count ?? 0));
         if (this.componentSort.column === 'uncovered') return uncovered * direction;
-        return (left.tests.length - right.tests.length) * direction;
+        return ((left.tests?.length ?? 0) - (right.tests?.length ?? 0)) * direction;
       });
+    const displayedComponentRows = componentRows.slice(0, this.componentRenderLimit);
     const covered = rows.filter(row => row.coverage.length);
     const allExpanded = covered.every(row => this.mode(row) === 'expanded');
     const toggleAll = () => {
@@ -334,7 +348,10 @@ export class ApexTestResultsElement extends LitElement {
           ${strings.components}
         </button>
       </div>
-      <main @click=${this.onTableAction}>
+      <main
+        @click=${this.onTableAction}
+        ?aria-busy=${this.tab === 'components' && displayedComponentRows.length < componentRows.length}
+      >
         ${this.tab === 'tests'
           ? rows.length === 0 && this.rows.length > 0
             ? html`<p>${strings.noMatches}</p>`
@@ -359,7 +376,7 @@ export class ApexTestResultsElement extends LitElement {
             ? nothing
             : componentRows.length === 0
               ? html`<p>${components.length === 0 ? strings.empty : strings.noMatchingComponents}</p>`
-              : componentsTable(componentRows, this.gaps, strings, {
+              : componentsTable(displayedComponentRows, this.gaps, strings, {
                   sort: this.componentSort,
                   sortBy: this.sortComponentsBy,
                   expanded: this.expandedComponents,
@@ -379,6 +396,7 @@ export class ApexTestResultsElement extends LitElement {
 
   private readonly showComponents = (): void => {
     this.tab = 'components';
+    this.componentRenderLimit = componentRenderBatchSize;
     if (this.components === undefined) this.send?.({ type: 'requestComponents' });
   };
 

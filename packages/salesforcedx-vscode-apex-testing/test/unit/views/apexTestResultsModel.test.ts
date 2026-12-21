@@ -7,7 +7,12 @@
 
 import { TestResultSchema } from '@salesforce/apex-node/effect';
 import * as Schema from 'effect/Schema';
-import { buildComponentCoverageRows, buildResultRows, pendingTestSource } from '../../../src/views/apexTestResultsModel';
+import {
+  buildComponentCoverageRows,
+  buildComponentCoverageSummaries,
+  buildResultRows,
+  pendingTestSource
+} from '../../../src/views/apexTestResultsModel';
 
 it.each([
   ['SmokeCheck.exercise', 'SmokeCheck'],
@@ -158,7 +163,13 @@ describe('Apex test results rows', () => {
       percentage: 85,
       lines: 20,
       low: false,
-      uncovered: { count: 3, ranges: [{ start: 9, end: 10 }, { start: 12, end: 12 }] },
+      uncovered: {
+        count: 3,
+        ranges: [
+          { start: 9, end: 10 },
+          { start: 12, end: 12 }
+        ]
+      },
       source: { kind: 'coverage', type: 'ApexClass', id: `${routerId}AAA` },
       tests: [{ name: 'demo.SmokeCheck.exercise', outcome: 'Fail' }]
     });
@@ -172,6 +183,18 @@ describe('Apex test results rows', () => {
       source: { kind: 'coverage', type: 'ApexTrigger', id: triggerId },
       tests: [{ name: 'demo.SmokeCheck.exercise', outcome: 'Fail' }]
     });
+  });
+
+  it('builds component summaries without associated test details', () => {
+    const [router, trigger] = buildComponentCoverageSummaries(result, 75);
+
+    expect(router).toMatchObject({
+      name: 'BrokerRouter',
+      type: 'ApexClass',
+      percentage: 85,
+      tests: undefined
+    });
+    expect(trigger).toMatchObject({ name: 'ListingTrigger', type: 'ApexTrigger', percentage: 0, tests: undefined });
   });
 
   it('opens the test class separately from the top failure frame', () => {
