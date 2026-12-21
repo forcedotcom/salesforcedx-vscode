@@ -60,7 +60,7 @@ export const messages = {
   apex_test_results_coverage_treemap: 'Coverage treemap',
   apex_test_results_coverage_treemap_help:
     'Components are grouped by namespace. Area represents uncovered executable lines. Green meets the coverage threshold; yellow through red is below it. Fully covered components use a minimum tile size. Select a component to open its source.',
-  apex_test_results_local_namespace: 'Local',
+  apex_test_results_no_namespace: 'No namespace',
   apex_test_results_open_coverage_treemap: 'Open Coverage Treemap',
   apex_test_results_lines: 'lines',
   apex_test_results_uncovered_lines: 'Uncovered lines',

@@ -101,7 +101,7 @@ it('shows component coverage with the tests that exercised each component', asyn
         componentCoverageExplanation: 'Saved aggregate coverage',
         coverageTreemap: 'Coverage treemap',
         coverageTreemapHelp: 'Open source',
-        localNamespace: 'Local',
+        noNamespace: 'No namespace',
         openCoverageTreemap: 'Open Coverage Treemap',
         lines: 'lines',
         outcomes: { Pass: 'Passed', Fail: 'Failed', CompileFail: 'Compile failed', Skip: 'Skipped' }
@@ -358,7 +358,7 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
       strings: {
         coverageTreemap: 'Coverage treemap',
         coverageTreemapHelp: 'Area represents executable lines',
-        localNamespace: 'Local',
+        noNamespace: 'No namespace',
         lines: 'lines',
         apexClass: 'Class',
         apexTrigger: 'Trigger'
@@ -368,7 +368,7 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
     const tiles = Array.from(treemap.querySelectorAll('g.component-treemap-tile'));
     expect(tiles).toHaveLength(14);
     expect(Array.from(treemap.querySelectorAll('.component-treemap-namespace text'), text => text.textContent)).toEqual(
-      expect.arrayContaining(['Local', 'acme', 'demo'])
+      expect.arrayContaining(['No namespace', 'acme', 'demo'])
     );
     expect(tiles.every(tile => tile.namespaceURI === 'http://www.w3.org/2000/svg')).toBe(true);
     expect(treemap.querySelectorAll('g.component-treemap-tile > rect')).toHaveLength(14);
@@ -432,7 +432,7 @@ it('renders the first treemap batch for a large component set', async () => {
       strings: {
         coverageTreemap: 'Coverage treemap',
         coverageTreemapHelp: 'Area represents executable lines',
-        localNamespace: 'Local',
+        noNamespace: 'No namespace',
         lines: 'lines',
         apexClass: 'Class',
         apexTrigger: 'Trigger'

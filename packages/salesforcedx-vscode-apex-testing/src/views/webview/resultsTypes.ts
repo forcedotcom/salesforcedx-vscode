@@ -106,7 +106,7 @@ export type ResultsLabels = {
   readonly componentCoverageExplanation: string;
   readonly coverageTreemap: string;
   readonly coverageTreemapHelp: string;
-  readonly localNamespace: string;
+  readonly noNamespace: string;
   readonly openCoverageTreemap: string;
   readonly lines: string;
   readonly uncoveredLines: string;

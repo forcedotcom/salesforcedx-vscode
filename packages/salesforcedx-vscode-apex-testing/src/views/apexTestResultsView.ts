@@ -145,7 +145,7 @@ const strings = (coverageThreshold: number, performanceThresholdMs: number) => (
   componentCoverageExplanation: nls.localize('apex_test_results_component_coverage_explanation'),
   coverageTreemap: nls.localize('apex_test_results_coverage_treemap'),
   coverageTreemapHelp: nls.localize('apex_test_results_coverage_treemap_help'),
-  localNamespace: nls.localize('apex_test_results_local_namespace'),
+  noNamespace: nls.localize('apex_test_results_no_namespace'),
   openCoverageTreemap: nls.localize('apex_test_results_open_coverage_treemap'),
   lines: nls.localize('apex_test_results_lines'),
   uncoveredLines: nls.localize('apex_test_results_uncovered_lines'),

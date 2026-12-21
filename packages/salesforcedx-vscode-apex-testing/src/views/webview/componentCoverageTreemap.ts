@@ -53,14 +53,14 @@ const coverageColor = (percentage: number, coverageThreshold: number) => {
   return `#${channel(start.red, end.red)}${channel(start.green, end.green)}${channel(start.blue, end.blue)}`;
 };
 
-const groupedByNamespace = (rows: readonly ComponentCoverageRow[], localNamespace: string): NamespaceGroup[] =>
+const groupedByNamespace = (rows: readonly ComponentCoverageRow[], noNamespace: string): NamespaceGroup[] =>
   Array.from(
-    Map.groupBy(rows, row => row.namespace ?? localNamespace),
+    Map.groupBy(rows, row => row.namespace ?? noNamespace),
     ([namespace, children]) => ({ namespace, children })
   );
 
-const layout = (rows: readonly ComponentCoverageRow[], localNamespace: string) => {
-  const root = hierarchy<TreemapNode>({ children: groupedByNamespace(rows, localNamespace) }, node =>
+const layout = (rows: readonly ComponentCoverageRow[], noNamespace: string) => {
+  const root = hierarchy<TreemapNode>({ children: groupedByNamespace(rows, noNamespace) }, node =>
     'children' in node ? node.children : undefined
   )
     .sum(node => (isComponent(node) ? Math.max(minimumTileWeight, node.uncoveredLines) : 0))
@@ -103,7 +103,7 @@ export const componentCoverageTreemap = (
       aria-label=${labels.coverageTreemap}
     >
       ${(() => {
-        const { namespaces, tiles } = layout(rows, labels.localNamespace);
+        const { namespaces, tiles } = layout(rows, labels.noNamespace);
         return html`${repeat(
           namespaces,
           namespace => namespace.namespace,

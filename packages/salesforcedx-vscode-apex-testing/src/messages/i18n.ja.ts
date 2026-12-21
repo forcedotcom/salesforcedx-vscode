@@ -46,7 +46,7 @@ export const messages: Partial<Record<MessageKey, string>> = {
   apex_test_results_coverage_treemap: 'カバレッジツリーマップ',
   apex_test_results_coverage_treemap_help:
     'コンポーネントは名前空間ごとにグループ化されます。面積はカバーされていない実行可能行数を表します。緑色はカバレッジのしきい値を満たしており、黄色から赤色はしきい値未満を表します。完全にカバーされたコンポーネントは最小サイズで表示されます。コンポーネントを選択してソースを開きます。',
-  apex_test_results_local_namespace: 'ローカル',
+  apex_test_results_no_namespace: '名前空間なし',
   apex_test_results_open_coverage_treemap: 'カバレッジツリーマップを開く',
   apex_test_results_lines: '行',
   apex_test_results_uncovered_lines: 'カバーされていない行',
