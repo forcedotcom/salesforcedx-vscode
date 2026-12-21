@@ -40,6 +40,7 @@ export type ResultSource =
 
 export type ComponentCoverageRow = {
   readonly name: string;
+  readonly namespace?: string;
   readonly type: ApexSourceType;
   readonly percentage: number;
   readonly lines: number;
@@ -193,6 +194,7 @@ export const buildComponentCoverageSummaries = (
     return [
       {
         name: componentName(coverage.name, coverage.namespace),
+        namespace: coverage.namespace,
         type: coverage.type,
         percentage,
         lines: executableLines(coverage),

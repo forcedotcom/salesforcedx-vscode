@@ -160,6 +160,7 @@ describe('Apex test results rows', () => {
 
     expect(router).toMatchObject({
       name: 'demo.BrokerRouter',
+      namespace: 'demo',
       type: 'ApexClass',
       percentage: 85,
       lines: 20,
@@ -191,6 +192,7 @@ describe('Apex test results rows', () => {
 
     expect(router).toMatchObject({
       name: 'demo.BrokerRouter',
+      namespace: 'demo',
       type: 'ApexClass',
       percentage: 85,
       tests: undefined
