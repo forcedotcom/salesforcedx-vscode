@@ -22,9 +22,9 @@ const makeChannelLayer = (displayName: string) =>
         showChannel: Effect.sync(() => channel.show()),
         clearChannel: Effect.try(() => channel.clear()).pipe(Effect.catchTag('UnknownError', () => Effect.void)),
         // Logging is best-effort; caller cancellation still propagates.
-        appendToChannel: Effect.fn('ChannelService.appendToChannel')((message: string) =>
-          Effect.try(() => channel.appendLine(message)).pipe(Effect.catchTag('UnknownError', () => Effect.void))
-        )
+        appendToChannel: Effect.fnUntraced(function* (message: string) {
+          yield* Effect.try(() => channel.appendLine(message)).pipe(Effect.catchTag('UnknownError', () => Effect.void));
+        })
       });
     })
   );
