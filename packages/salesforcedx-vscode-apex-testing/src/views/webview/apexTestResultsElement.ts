@@ -95,6 +95,7 @@ export class ApexTestResultsElement extends LitElement {
   private rows: readonly ResultRow[] = [];
   private gaps: Readonly<Record<number, CoverageGaps>> = {};
   private components: readonly ComponentCoverageRow[] | undefined;
+  private componentRequestPending = false;
 
   public showResults(snapshot: ResultsSnapshot): void {
     if (snapshot.renderId !== this.snapshot?.renderId) {
@@ -115,18 +116,21 @@ export class ApexTestResultsElement extends LitElement {
       this.componentSort = defaultComponentSort;
       this.expandedComponents = new Set();
       this.components = undefined;
+      this.componentRequestPending = false;
       if (matching) this.restoredState = undefined;
     }
     this.rows = snapshot.rows ?? this.rows;
     this.gaps = snapshot.coverageGaps ?? this.gaps;
     if (snapshot.components !== undefined) {
       this.components = snapshot.components;
+      this.componentRequestPending = false;
       this.componentRenderLimit = componentRenderBatchSize;
     }
     if (!snapshot.hasComponents && this.components?.length === 0 && this.tab === 'components') this.tab = 'tests';
     this.snapshot = snapshot;
     this.opening = snapshot.opening;
     this.selecting = false;
+    this.requestComponents();
   }
 
   protected override updated(changed: PropertyValues): void {
@@ -397,7 +401,19 @@ export class ApexTestResultsElement extends LitElement {
   private readonly showComponents = (): void => {
     this.tab = 'components';
     this.componentRenderLimit = componentRenderBatchSize;
-    if (this.components === undefined) this.send?.({ type: 'requestComponents' });
+    this.requestComponents();
+  };
+
+  private readonly requestComponents = (): void => {
+    if (
+      this.tab !== 'components' ||
+      !this.snapshot?.hasComponents ||
+      this.components !== undefined ||
+      this.componentRequestPending
+    )
+      return;
+    this.componentRequestPending = true;
+    this.send?.({ type: 'requestComponents' });
   };
 
   private readonly viewReport = (): void => {

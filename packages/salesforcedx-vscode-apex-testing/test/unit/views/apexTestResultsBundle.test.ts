@@ -180,6 +180,50 @@ it('does not offer a Components tab when the selected result has no collected co
   }
 });
 
+it('loads Components for a completed run when the Components tab was already selected', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only', url: 'https://example.test' });
+  try {
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = dom.window.document.createElement('apex-test-results');
+    dom.window.document.body.append(panel);
+    const postMessage = vi.fn();
+    panel.send = postMessage;
+    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+    const strings = { coverage: 'Coverage', tests: 'Tests', components: 'Components' };
+    panel.showResults({
+      type: 'results',
+      renderId: 1,
+      runs: [{ key: 'running' }],
+      rows: [],
+      hasComponents: true,
+      components: [],
+      strings
+    });
+    if ('updateComplete' in panel) await panel.updateComplete;
+    panel.querySelector<HTMLButtonElement>('[role=tab]:last-child')?.click();
+    if ('updateComplete' in panel) await panel.updateComplete;
+
+    panel.showResults({
+      type: 'results',
+      renderId: 2,
+      runs: [{ key: 'completed' }],
+      rows: [],
+      hasComponents: true,
+      strings
+    });
+
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'requestComponents' });
+  } finally {
+    dom.window.close();
+  }
+});
+
 it('filters, sorts and preserves coverage choices across changes in the visible rows', async () => {
   const { outputFiles } = await build({
     entryPoints: ['./out/src/views/webview/results.js'],
