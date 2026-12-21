@@ -1408,8 +1408,8 @@ importers:
         specifier: workspace:*
         version: link:../effect-ext-utils
       '@salesforce/templates':
-        specifier: ^67.0.0
-        version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: ^67.1.1
+        version: 67.1.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1549,8 +1549,8 @@ importers:
         specifier: ^8.1.16
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^67.0.0
-        version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: ^67.1.1
+        version: 67.1.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1640,8 +1640,8 @@ importers:
         specifier: ^8.1.16
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^67.0.0
-        version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: ^67.1.1
+        version: 67.1.1(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@types/vscode':
         specifier: ^1.129.0
         version: 1.146.0
@@ -1689,8 +1689,8 @@ importers:
         specifier: ^8.1.7
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
       '@salesforce/templates':
-        specifier: ^67.0.0
-        version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.9.1))
+        specifier: ^67.1.1
+        version: 67.1.1(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/vscode-services-effect-v3':
         specifier: '*'
         version: link:../vscode-services-effect-v3
@@ -4830,8 +4830,8 @@ packages:
     resolution: {integrity: sha512-hl8KXvnbT6sBiy7QXbghAymbXDYlb8Q9BjBAVDuuERAEEWC2suHBI9tbrmlKH2pn+t+NcmtlqA93aFZzj9fX7w==}
     engines: {node: '>=22.0.0'}
 
-  '@salesforce/templates@67.0.0':
-    resolution: {integrity: sha512-0+xt0ZpVW9r7e0Nrgttq5IbMYwDdn3YK1Ied/CptoAsAm6++o2PGKqomF+evEYxGVyX1vKcP68aSSOlcQq+TZg==}
+  '@salesforce/templates@67.1.1':
+    resolution: {integrity: sha512-+dSyTgsssMcfJfkiYspwmru3aUvy0I0Yil0rNkeN5bz0RmpEhf0dXpFu2gsn2UmsJJHtl/zkKb5yDRMA+xHNmQ==}
     engines: {node: '>=22.19.0'}
 
   '@salesforce/ts-types@3.2.4':
@@ -15277,7 +15277,7 @@ snapshots:
       - react-native-b4a
       - supports-color
 
-  '@salesforce/templates@67.0.0(redis@6.4.0(@opentelemetry/api@1.10.0))':
+  '@salesforce/templates@67.1.1(redis@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
       '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@salesforce/vscode-i18n': 66.8.0
@@ -15289,7 +15289,7 @@ snapshots:
       - redis
       - utf-8-validate
 
-  '@salesforce/templates@67.0.0(redis@6.4.0(@opentelemetry/api@1.9.1))':
+  '@salesforce/templates@67.1.1(redis@6.4.0(@opentelemetry/api@1.9.1))':
     dependencies:
       '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/vscode-i18n': 66.8.0

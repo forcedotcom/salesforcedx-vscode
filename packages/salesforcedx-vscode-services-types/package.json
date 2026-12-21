@@ -146,7 +146,7 @@
     "@salesforce/effect-schemas": "^1.1.0",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
     "@salesforce/source-tracking": "^8.1.16",
-    "@salesforce/templates": "^67.0.0",
+    "@salesforce/templates": "^67.1.1",
     "@types/vscode": "^1.129.0",
     "effect": "^4.2.1",
     "effect-v3": "npm:effect@^3.22.4",
