@@ -199,7 +199,7 @@ it('loads Components for a completed run when the Components tab was already sel
     panel.showResults({
       type: 'results',
       renderId: 1,
-      runs: [{ key: 'running' }],
+      runs: [{ key: 'run' }],
       rows: [],
       hasComponents: true,
       components: [],
@@ -212,7 +212,7 @@ it('loads Components for a completed run when the Components tab was already sel
     panel.showResults({
       type: 'results',
       renderId: 2,
-      runs: [{ key: 'completed' }],
+      runs: [{ key: 'run' }],
       rows: [],
       hasComponents: true,
       strings

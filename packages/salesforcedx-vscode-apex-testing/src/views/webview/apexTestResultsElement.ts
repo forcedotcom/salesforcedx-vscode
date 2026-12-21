@@ -126,6 +126,9 @@ export class ApexTestResultsElement extends LitElement {
       this.componentRequestPending = false;
       this.componentRenderLimit = componentRenderBatchSize;
     }
+    if (snapshot.hasComponents && snapshot.components === undefined && this.components?.length === 0) {
+      this.components = undefined;
+    }
     if (!snapshot.hasComponents && this.components?.length === 0 && this.tab === 'components') this.tab = 'tests';
     this.snapshot = snapshot;
     this.opening = snapshot.opening;
