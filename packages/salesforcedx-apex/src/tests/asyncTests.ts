@@ -8,8 +8,6 @@
 import type {
   ApexTestProgressReporter,
   ApexTestQueueItem,
-  ApexTestQueueItemRecord,
-  ApexTestResult,
   ApexTestRunResult,
   AsyncTestArrayConfiguration,
   AsyncTestConfiguration,
@@ -25,7 +23,6 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as AsyncTestReporting from '../effect/asyncTestReporting';
-import * as AsyncTestResults from '../effect/asyncTestResults';
 import { CoreFileOutput } from '../effect/coreFileOutput';
 import { FileOutput } from '../effect/fileOutput';
 import { ApexTestRunCancelledError } from '../effect/schema/errors';
@@ -121,10 +118,6 @@ export class AsyncTests {
     );
   }
 
-  public getAsyncTestResults(queueItem: ApexTestQueueItem): Promise<ApexTestResult[]> {
-    return runOperation(AsyncTestReporting.getAsyncTestResults(this.connection, queueItem));
-  }
-
   public abortTestRun(testRunId: string, progress?: ApexTestProgressReporter): Promise<void> {
     return runOperation(
       AsyncTestReporting.abortRunWithProgress(this.connection, testRunId, progress).pipe(Effect.asVoid)
@@ -135,35 +128,12 @@ export class AsyncTests {
     return runOperation(AsyncTestReporting.supportsTestSetupFeature(this.connection));
   }
 
-  public isJobIdForFlowTestRun(testRunId: string): Promise<boolean> {
-    return runOperation(AsyncTestReporting.isJobIdForFlowTestRun(this.connection, testRunId));
-  }
-
   public defineApiVersion(): Promise<Connection> {
     return runOperation(AsyncTestReporting.defineApiVersion(this.connection));
   }
 
   public cloneConnectionWithNewVersion(newVersion: string): Promise<Connection> {
     return runOperation(AsyncTestReporting.cloneConnectionWithNewVersion(this.connection, newVersion));
-  }
-
-  public mapTestResultsByCategory(records: ApexTestQueueItemRecord[]): {
-    apexTestIds: string[];
-    flowTestIds: string[];
-  } {
-    return AsyncTestResults.mapTestResultsByCategory(records);
-  }
-
-  public getFlowTestResults(recordIds: string[]): Promise<ApexTestResult[]> {
-    return runOperation(AsyncTestReporting.getFlowTestResults(this.connection, recordIds));
-  }
-
-  public getApexTestResults(recordIds: string[], isTestSetup: boolean): Promise<ApexTestResult[]> {
-    return runOperation(AsyncTestReporting.getApexTestResults(this.connection, recordIds, isTestSetup));
-  }
-
-  public buildChunkedQueries(queryTemplate: string, recordIds: string[]): string[] {
-    return AsyncTestResults.buildChunkedQueries(queryTemplate, recordIds);
   }
 
   private async runReport<A, E extends Error>(effect: Effect.Effect<A, E, FileOutput>): Promise<A> {

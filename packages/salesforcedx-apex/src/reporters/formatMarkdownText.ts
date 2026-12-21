@@ -49,7 +49,7 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
     Order.Number,
     (coverage: NonNullable<TestResult['codecoverage']>[number]) => getCoveragePercentage(coverage.percentage) ?? 0
   );
-  const sortTests = (tests: ApexTestResultData[]): ApexTestResultData[] => [...tests].sort(testOrder);
+  const sortTests = (tests: ApexTestResultData[]): ApexTestResultData[] => tests.toSorted(testOrder);
 
   // Build failures data. Section counts come from the full-run summary.
   const failures = (testResult.tests?.filter(test => test.outcome?.toString() === 'Fail') ?? []).map(test => ({
@@ -62,7 +62,7 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
   const poorlyPerforming = (
     testResult.tests?.filter(test => isPoorlyPerforming(test.runTime, performanceThresholdMs)) ?? []
   )
-    .sort(runtimeOrder)
+    .toSorted(runtimeOrder)
     .map(test => ({
       testName: getTestNameInfo(test).testName,
       value: test.runTime !== undefined ? formatDuration(test.runTime) : 'N/A',
@@ -75,7 +75,7 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
         ) ?? [])
       : []
   )
-    .sort(warningCoverageOrder)
+    .toSorted(warningCoverageOrder)
     .map(test => ({
       testName: getTestNameInfo(test).testName,
       value: String(test.perClassCoverage?.[0]?.percentage ?? 'N/A'),
@@ -118,7 +118,7 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
 
   const coverageTableRows =
     codeCoverage && testResult.codecoverage
-      ? [...testResult.codecoverage].sort(coverageTableOrder).map(coverage => ({
+      ? testResult.codecoverage.toSorted(coverageTableOrder).map(coverage => ({
           className: coverage.name ?? 'Unknown',
           percentage: coverage.percentage ?? '0%',
           uncoveredLines: (coverage.uncoveredLines ?? []).length > 0 ? coverage.uncoveredLines.join(', ') : 'None'

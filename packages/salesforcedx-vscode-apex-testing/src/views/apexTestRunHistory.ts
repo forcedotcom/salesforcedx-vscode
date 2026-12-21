@@ -24,6 +24,7 @@ export type ApexTestRun = {
   readonly result: TestResult;
   readonly report?: ApexTestReport;
   readonly savedAt?: number;
+  readonly executionId?: string;
 };
 
 export const testRunKey = ({ result: { summary } }: ApexTestRun) =>
@@ -34,17 +35,25 @@ export const testRunTimestamp = ({ result: { summary }, savedAt }: ApexTestRun) 
   return Number.isFinite(start) ? start : savedAt;
 };
 
-export const refreshSelection = (
-  previous: readonly ApexTestRun[],
-  runs: readonly ApexTestRun[],
-  selected?: ApexTestRun
-) =>
-  selected && previous[0] && runs[0] && testRunKey(previous[0]) === testRunKey(runs[0])
-    ? runs.find(run => testRunKey(run) === testRunKey(selected))
-    : undefined;
+export const mergeRecentRuns = (saved: readonly ApexTestRun[], published: readonly ApexTestRun[]) => {
+  const runs = new Map(saved.map(run => [testRunKey(run), run]));
+  published.forEach(run => {
+    const key = testRunKey(run);
+    const previous = runs.get(key);
+    runs.set(key, {
+      ...previous,
+      ...run,
+      report: run.report ?? previous?.report,
+      executionId: run.executionId ?? previous?.executionId
+    });
+  });
+  return Array.from(runs.values())
+    .toSorted((a, b) => (testRunTimestamp(b) ?? 0) - (testRunTimestamp(a) ?? 0))
+    .slice(0, historyLimit);
+};
 
 export const readRecentTestRuns = Effect.fn('ApexTesting.readRecentTestRuns')(
-  function* (orgId: string, latest?: ApexTestRun) {
+  function* (orgId: string) {
     const directory = yield* getTestResultsFolder();
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const fs = yield* api.v2.services.FsService;
@@ -72,30 +81,23 @@ export const readRecentTestRuns = Effect.fn('ApexTesting.readRecentTestRuns')(
               ? Result.succeed({ result, savedAt: mtime })
               : Result.failVoid
           ),
-          Effect.catch(() => Effect.succeed(Result.failVoid))
+          Effect.orElseSucceed(() => Result.failVoid)
         )
       ),
       Stream.take(historyLimit),
       Stream.runCollect
     );
-    const latestKey = latest && testRunKey(latest);
-    const otherRuns = savedRuns.filter(run => testRunKey(run) !== latestKey);
-    const latestOnDisk = savedRuns.find(run => testRunKey(run) === latestKey);
-    const runs = latest ? [...otherRuns, { ...latestOnDisk, ...latest }] : otherRuns;
     const findReport = yield* savedReportLookup(directory, filenames).pipe(
       Effect.catch(error =>
         Effect.logWarning('Unable to locate saved Apex reports', error).pipe(Effect.as(() => undefined))
       )
     );
-    return runs
+    return savedRuns
       .toSorted((a, b) => (testRunTimestamp(b) ?? 0) - (testRunTimestamp(a) ?? 0))
-      .slice(0, historyLimit)
-      .map((run: ApexTestRun) => ({ ...run, report: run.report ?? findReport(run.result.summary.testRunId) }));
+      .map(run => ({ ...run, report: findReport(run.result.summary.testRunId) }));
   },
-  (effect, _orgId, latest) =>
+  effect =>
     effect.pipe(
-      Effect.catch(error =>
-        Effect.logDebug('Unable to read the Apex test run history', error).pipe(Effect.as(latest ? [latest] : []))
-      )
+      Effect.catch(error => Effect.logDebug('Unable to read the Apex test run history', error).pipe(Effect.as([])))
     )
 );

@@ -8,7 +8,6 @@
 import { fs } from '@salesforce/core/fs';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-import { createWriteStream } from 'node:fs';
 import * as path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { causeMessage } from './errors.js';
@@ -32,13 +31,12 @@ export const CoreFileOutput: typeof FileOutput.Service = {
         try: async signal => {
           const tempDirectory = await fs.promises.mkdtemp(path.join(directory, '.apex-result-'));
           const tempPath = path.join(tempDirectory, 'output');
-          try {
-            await pipeline(Stream.toAsyncIterable(content), createWriteStream(tempPath), { signal });
+          const writeAndRename = async () => {
+            await pipeline(Stream.toAsyncIterable(content), fs.createWriteStream(tempPath), { signal });
             await fs.promises.rename(tempPath, filePath);
             return filePath;
-          } finally {
-            await fs.promises.rm(tempDirectory, { recursive: true, force: true });
-          }
+          };
+          return writeAndRename().finally(() => fs.promises.rm(tempDirectory, { recursive: true, force: true }));
         },
         catch: cause => toFileOutputError('writeFile', filePath, cause)
       });

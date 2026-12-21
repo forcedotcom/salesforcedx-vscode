@@ -24,6 +24,7 @@ import {
 import * as Schema from 'effect/Schema';
 import { CodeCoverageResultSchema, PerClassCoverageSchema } from './coverageSchemas.js';
 import { ApexDiagnosticSchema } from './diagnostics.js';
+import { PerTestFlowCoverageSchema } from './schema/flowCoverage.js';
 import { optionalToolingField } from './schema/toolingFields.js';
 
 /** Specifies which Apex tests run. */
@@ -101,7 +102,8 @@ export const ApexTestResultDataSchema = Schema.Struct({
   perClassCoverage: Schema.Array(PerClassCoverageSchema).pipe(Schema.mutable, Schema.optional),
   diagnostic: Schema.optional(ApexDiagnosticSchema),
   /** The category of the test (Apex or Flow). */
-  category: Schema.optional(TestCategorySchema)
+  category: Schema.optional(TestCategorySchema),
+  flowCoverage: Schema.optional(PerTestFlowCoverageSchema)
 }).annotate({ identifier: 'ApexTestResultData' });
 
 export const ApexTestResultDataRawSchema = Schema.Struct({
@@ -150,6 +152,7 @@ export const TestResultSummarySchema = Schema.Struct({
   testRunId: Schema.optional(AsyncApexJobId),
   userId: Schema.optional(UserId),
   testRunCoverage: Schema.optional(Schema.String),
+  flowTestRunCoverage: Schema.optional(Schema.String),
   orgWideCoverage: Schema.optional(Schema.String),
   totalLines: Schema.optional(Schema.Finite),
   coveredLines: Schema.optional(Schema.Finite)

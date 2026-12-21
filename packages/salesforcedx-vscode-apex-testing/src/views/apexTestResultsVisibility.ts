@@ -7,13 +7,18 @@
 
 import type { WebviewView } from 'vscode';
 
-const results: { view?: Pick<WebviewView, 'visible'> } = {};
+type TrackedPanel = { view: Pick<WebviewView, 'visible'>; displayedKey: () => string | undefined };
+const results: { panel?: TrackedPanel } = {};
 
-export const isApexTestResultsVisible = (): boolean => results.view?.visible ?? false;
+export const isApexTestResultsVisible = (executionId?: string): boolean =>
+  results.panel?.view.visible === true && (executionId === undefined || results.panel.displayedKey() === executionId);
 
-export const trackApexTestResultsVisibility = (view: Pick<WebviewView, 'visible'>) => {
-  results.view = view;
+export const trackApexTestResultsVisibility = (
+  view: TrackedPanel['view'],
+  displayedKey: TrackedPanel['displayedKey']
+) => {
+  results.panel = { view, displayedKey };
   return () => {
-    if (results.view === view) results.view = undefined;
+    if (results.panel?.view === view) results.panel = undefined;
   };
 };

@@ -55,7 +55,7 @@ describe('writeResultFiles - upstream apex-node 9.1.13 parity', () => {
         ).pipe(Effect.provide(NodeFileOutputLayer))
       );
 
-      const files = (await readdir(dirPath)).sort();
+      const files = (await readdir(dirPath)).toSorted();
       expect(files).toMatchSnapshot('file names');
 
       for (const file of files) {

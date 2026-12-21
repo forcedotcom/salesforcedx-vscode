@@ -95,8 +95,10 @@ const testRow = (
   controls: TableControls
 ) => html`
   <tr>
-    <th scope="row"><button type="button" class="test-source" data-action=${row.action}>${row.name}</button></th>
-    <td>${testOutcome(row, labels.outcomes[row.outcome])}</td>
+    <th scope="row">
+      <button type="button" class="test-source" data-action=${row.action}>${row.name}</button>
+    </th>
+    <td>${testOutcome(row, row.outcome === 'Pending' ? labels.pending : labels.outcomes[row.outcome])}</td>
     ${row.coverage.length > 0
       ? html`<td>
           <apex-test-coverage
@@ -157,7 +159,7 @@ export const resultsTable = (
           <tbody>
             ${repeat(
               rows,
-              row => `${row.action}:${row.name}`,
+              row => row.name,
               row => testRow(row, gaps, labels, controls)
             )}
           </tbody>

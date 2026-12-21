@@ -8,6 +8,7 @@
 import { expect } from '@playwright/test';
 import {
   clearFilter,
+  closeAllEditors,
   createAndDeployApexTestClass,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
@@ -15,6 +16,7 @@ import {
   hasTitle,
   recordTestSteps,
   setupNonTrackingOrgAndAuth,
+  upsertSettings,
   verifyCommandExists,
   verifyNoTestRunInProgress,
   webviewActiveFrame
@@ -39,6 +41,10 @@ test('Test Explorer streams completed methods before final failure diagnostics',
   await test.step('deploy slow passing methods and one failing method', async () => {
     await setupNonTrackingOrgAndAuth(page);
     await ensureSecondarySideBarHidden(page);
+    await upsertSettings(page, {
+      'salesforcedx-vscode-apex-testing.openApexTestRuns': 'always',
+      'testing.automaticallyOpenTestResults': 'neverOpen'
+    });
     // Slow methods keep the run active after the first passing method completes.
     // Each method stays below Apex's per-test CPU limit; no Playwright timing sleeps.
     await createAndDeployApexTestClass(
@@ -63,6 +69,7 @@ test('Test Explorer streams completed methods before final failure diagnostics',
 
   await recordTestSteps(page, testInfo, 'stream-test-results', async () => {
     await test.step('observe a passed method while the class run remains active', async () => {
+      await closeAllEditors(page);
       const panel = await openTestExplorerAndDiscover(page);
       await focusAndTypeInFilter(page, testClassName);
       const classRow = findTestExplorerItem(panel, testClassName);
@@ -73,6 +80,14 @@ test('Test Explorer streams completed methods before final failure diagnostics',
         'org-wide method is visible before running'
       ).toBeVisible();
       await clickTreeItemAction(classRow, 'Run Test');
+      const view = await webviewActiveFrame(page, hasTitle('Apex Test Runs'));
+      await expect(view.getByRole('progressbar')).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+      await expect(view.locator('.live-run-spinner')).toBeVisible();
+      await expect(view.getByRole('button', { name: 'View Report' })).toBeHidden();
+      const pending = view.getByRole('row').filter({ hasText: 'Awaiting result' }).first();
+      await pending.getByRole('button', { name: new RegExp(testClassName) }).click();
+      await expect(page.getByRole('tab', { name: new RegExp(`${testClassName}\\.cls`), selected: true })).toBeVisible();
+      await expect(view.getByRole('progressbar')).toBeVisible();
       // Apex does not guarantee method order; any passing method must appear before the terminal snapshot.
       await expect(
         panel
@@ -82,6 +97,13 @@ test('Test Explorer streams completed methods before final failure diagnostics',
         'a completed method updates before the terminal snapshot'
       ).toBeVisible({ timeout: 60_000 });
       await verifyCommandExists(page, 'Test: Cancel Test Run');
+      await expect(view.getByRole('progressbar')).toBeVisible();
+      await view.getByPlaceholder('Filter results').fill('keepsRunActive');
+      await expect(view.getByRole('button', { name: 'View Report' })).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+      await expect(view.getByRole('progressbar')).toBeHidden();
+      await expect(view.locator('.live-run-spinner')).toBeHidden();
+      await expect(view.getByPlaceholder('Filter results')).toHaveValue('keepsRunActive');
+      await view.getByPlaceholder('Filter results').clear();
       await clearFilter(page);
     });
 

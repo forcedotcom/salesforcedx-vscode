@@ -33,6 +33,7 @@ const makeConnection = (request = vi.fn().mockResolvedValue(response)): Connecti
   ({
     instanceUrl: 'https://example.my.salesforce.com',
     getAuthInfoFields: () => ({ orgId: '00D000000000001AAA' }),
+    getApiVersion: () => '66.0',
     getUsername: () => 'test@example.com',
     getConnectionOptions: () => ({}),
     tooling: { _baseUrl: () => '/tooling', request }

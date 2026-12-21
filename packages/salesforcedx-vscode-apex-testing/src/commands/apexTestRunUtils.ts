@@ -70,10 +70,13 @@ export const resolveRunInputs = <E, R>(
   });
 
 /** Span `status.message` is this `message` (cause chain). Nested `.cause` is stack only; keep the rejection there so the channel shows the innermost message. @ExportTaggedError */
-export class ApexTestRunError extends Schema.TaggedError<ApexTestRunError>()('ApexTestRunError', {
-  message: Schema.String,
-  cause: Schema.Unknown
-}) {}
+export class ApexTestRunError extends Schema.TaggedError<ApexTestRunError, { readonly brand: unique symbol }>()(
+  'ApexTestRunError',
+  {
+    message: Schema.String,
+    cause: Schema.Unknown
+  }
+) {}
 
 const rejectionMessages = (error: unknown): readonly string[] =>
   isError(error)
@@ -93,6 +96,8 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
   yield* Effect.annotateCurrentSpan('trigger', options.telemetryTrigger);
 
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const execution = yield* ApexTestExecutionService;
+  const liveRun = yield* execution.startLiveRun(options.payload, []);
   // The scoped apex-node run aborts server-side when the progress fiber is interrupted.
   const result = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -100,7 +105,7 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
         Effect.sync(() => getTestController().getController().createTestRun(new TestRunRequest())),
         testRun => Effect.sync(() => testRun.end())
       );
-      return yield* ApexTestExecutionService.use(service => service.streamTestRun({ ...options, run, testsToRun: [] }));
+      return yield* execution.streamTestRun({ ...options, liveRun, run, testsToRun: [] });
     })
   ).pipe(
     Effect.mapError(error => new ApexTestRunError({ message: rejectionMessages(error).join(': '), cause: error }))
@@ -108,11 +113,11 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
 
   // Only a terminal event supplies the authoritative result.
   if (isUndefined(result)) {
-    return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const, resultsRevealed: false };
+    return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const, executionId: liveRun.id };
   }
 
   // This stream already populated Test Explorer; its result-file watcher must not create another run.
-  yield* ApexTestExecutionService.use(service => service.claimResultFile(result, options.outputDir));
+  yield* execution.claimResultFile(result, options.outputDir);
 
   // Non-fatal: a write failure logs and the run continues (report generation still happens below).
   yield* writeTestResultJsonFile(result, options.outputDir, options.codeCoverage).pipe(
@@ -153,8 +158,10 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
     )
   );
 
-  const resultsRevealed = yield* ApexTestExecutionService.use(service =>
-    service.publishCompletedResult(result, reportUri ? { uri: reportUri, format: outputFormat } : undefined)
+  yield* execution.publishCompletedResult(
+    liveRun,
+    result,
+    reportUri ? { uri: reportUri, format: outputFormat } : undefined
   );
   // Keep the full report together across the switch from Output to Apex Test Runs.
   yield* channelService.appendToChannel(output);
@@ -168,5 +175,5 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
     testsFailed: Number(summary?.failing ?? 0)
   });
 
-  return { result, reportUri, outputFormat, resultsRevealed };
-});
+  return { result, reportUri, outputFormat, executionId: liveRun.id };
+}, Effect.scoped);

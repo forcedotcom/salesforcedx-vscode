@@ -453,6 +453,7 @@ describe('Effect asynchronous tests', () => {
   it('reads a mixed Apex and Flow snapshot across chunks and continuation pages', async () => {
     const { connection, tooling } = makeConnection();
     Object.assign(connection, {
+      getApiVersion: () => '61.0',
       retrieveMaxApiVersion: () => Promise.resolve('61.0'),
       instanceUrl: 'https://example.my.salesforce.com',
       getAuthInfoFields: () => ({ orgId: '00D000000000001' }),

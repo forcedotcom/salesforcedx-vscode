@@ -116,7 +116,8 @@ export const activateEffect = Effect.fn(`activation:${EXTENSION_NAME}`)(function
           )
         )
       ),
-      registerCommand(`${TREE_VIEW_ID}.refreshType`, (node: OrgBrowserTreeItem) =>
+      registerCommand(`${TREE_VIEW_ID}.refresh`, () => Effect.promise(() => treeProvider.refreshType())),
+      registerCommand(`${TREE_VIEW_ID}.refreshType`, (node?: OrgBrowserTreeItem) =>
         Effect.promise(() => treeProvider.refreshType(node))
       ),
       registerCommand(`${TREE_VIEW_ID}.collapseAll`, () =>

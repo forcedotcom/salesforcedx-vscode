@@ -120,7 +120,7 @@ describe('Effect Apex logs', () => {
 
     const [record] = await Effect.runPromise(getLogRecords(connection));
 
-    expect(Object.keys(record).sort()).toEqual([...Object.keys(log('1')), 'LogUser'].sort());
+    expect(Object.keys(record).toSorted()).toEqual([...Object.keys(log('1')), 'LogUser'].toSorted());
     expect(record.LogUser).toEqual({ attributes });
     expect(record.LogUser).not.toHaveProperty('Name');
   });

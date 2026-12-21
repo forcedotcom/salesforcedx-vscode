@@ -16,14 +16,14 @@ import type {
 } from '../tests/apiTypes.js';
 import type { CancellationToken } from '../tests/cancellation.js';
 import { AuthInfo, Connection, Logger, LoggerLevel } from '@salesforce/core';
-import { ApexTestQueueItemId, AsyncApexJobId } from '@salesforce/effect-schemas/ids';
+import { AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import { isUnknownError } from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { isNull, isUndefined } from 'effect/Predicate';
+import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { tmpdir } from 'node:os';
@@ -33,9 +33,6 @@ import { stringifyTestResultChunks } from '../streaming/testResultStringify.js';
 import {
   API_VERSION_WITH_SETUP_METHODS,
   formatAsyncResults,
-  getApexTestResults as readApexBatches,
-  getAsyncTestResults as readAsyncBatches,
-  getFlowTestResults as readFlowBatches,
   getTestQueueItems,
   queryTestRunSummary,
   supportsSetupMethods
@@ -43,9 +40,8 @@ import {
 import { abortTestRun, pollUntilComplete, submitAsyncTestRun } from './asyncTests.js';
 import { causeMessage } from './errors.js';
 import { FileOutput } from './fileOutput.js';
-import { queryRecords } from './records.js';
 import { ApexOperationError, ApexTestRunCancelledError } from './schema/errors.js';
-import { ApexTestQueueItemRecordSchema, AsyncTestIdListsSchema } from './schema/wire/asyncTests.js';
+import { AsyncTestIdListsSchema } from './schema/wire/asyncTests.js';
 import { getTestRunProgress, isTestRunFinished } from './testRunProgress.js';
 
 const pollingInterval = Duration.seconds(1);
@@ -86,38 +82,6 @@ export const defineApiVersion = Effect.fn('Apex.defineApiVersion')(function* (co
 
 const resultQueryConnection = (connection: Connection, queueItem: ApexTestQueueItem) =>
   queueItem.records.length > 0 ? defineApiVersion(connection) : Effect.succeed(connection);
-
-export const getApexTestResults = (connection: Connection, ids: readonly string[], supportsSetup: boolean) =>
-  defineApiVersion(connection).pipe(
-    Effect.flatMap(versionedConnection => readApexBatches(versionedConnection, ids, supportsSetup))
-  );
-
-export const getFlowTestResults = (connection: Connection, ids: readonly string[]) =>
-  defineApiVersion(connection).pipe(Effect.flatMap(versionedConnection => readFlowBatches(versionedConnection, ids)));
-
-export const getAsyncTestResults = Effect.fn('Apex.getAsyncTestResults')(function* (
-  connection: Connection,
-  queueItem: ApexTestQueueItem
-) {
-  const supportsSetup = yield* supportsTestSetupFeature(connection);
-  return yield* resultQueryConnection(connection, queueItem).pipe(
-    Effect.flatMap(queryConnection => readAsyncBatches(queryConnection, queueItem.records, supportsSetup))
-  );
-});
-
-export const isJobIdForFlowTestRun = Effect.fn('Apex.isJobIdForFlowTestRun')(
-  function* (connection: Connection, testRunId: string) {
-    const id = yield* Schema.decodeUnknownEffect(ApexTestQueueItemId)(testRunId);
-    return yield* queryRecords({
-      connection,
-      operation: 'isJobIdForFlowTestRun',
-      soql: `SELECT ApexClassId FROM ApexTestQueueItem WHERE Id = '${id}'`,
-      record: Schema.Struct({ ApexClassId: ApexTestQueueItemRecordSchema.fields.ApexClassId }),
-      tooling: true
-    }).pipe(Effect.map(records => records.some(record => isNull(record.ApexClassId))));
-  },
-  Effect.orElseSucceed(() => false)
-);
 
 export const checkRunStatus = Effect.fn('Apex.checkRunStatus')(function* (
   connection: Connection,
@@ -328,7 +292,7 @@ export const runTests = Effect.fn('Apex.runTests')(function* (
   if (Option.isNone(queue)) {
     const logger = Logger.childFromRoot('AsyncTests');
     logger.debug(`Polling timed out for test run ${testRunId}. Returning test run ID for later result retrieval.`);
-    logger.info(nls.localize('runTestReportCommand', [testRunId, connection.getUsername() ?? '']));
+    logger.info(nls.localize('runTestReportCommand', testRunId, connection.getUsername() ?? ''));
     return { testRunId } satisfies TestRunIdResult;
   }
 

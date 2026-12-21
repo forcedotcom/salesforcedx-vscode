@@ -6,7 +6,9 @@
  */
 
 import type * as SoapSchemas from '@salesforce/effect-schemas/apex' with { 'resolution-mode': 'import' };
-import { LogCategory, LogCategoryLevel, LogType } from '@salesforce/effect-schemas/apex';
+import { LogCategory, LogType } from '@salesforce/effect-schemas/apex';
+import type * as ToolingSchemas from '@salesforce/effect-schemas/api/toolingRest' with { 'resolution-mode': 'import' };
+import { LogCategoryLevel } from '@salesforce/effect-schemas/api/toolingRest';
 import type { Literals } from 'effect/Schema' with { 'resolution-mode': 'import' };
 import * as Schema from 'effect/Schema';
 import { toUpperCase } from 'effect/String';
@@ -16,6 +18,7 @@ export const LogTypeSchema: Literals<readonly Uppercase<typeof SoapSchemas.LogTy
   LogType.literals.map(toUpperCase)
 );
 
-/** Cumulative verbosity shared by all DebugLevel categories: FINE includes DEBUG, INFO, WARN, and ERROR. https://developer.salesforce.com/docs/atlas.en-us.apexcode.meta/apexcode/code_setting_debug_log_levels.htm */
-export const LogCategoryLevelSchema: Literals<readonly Uppercase<typeof SoapSchemas.LogCategoryLevel.Type>[]> =
-  Schema.Literals(LogCategoryLevel.literals.map(toUpperCase));
+/** Keep the public Apex logging levels in their existing order. */
+export const LogCategoryLevelSchema: Literals<
+  readonly Exclude<typeof ToolingSchemas.LogCategoryLevel.Type, 'INTERNAL'>[]
+> = LogCategoryLevel.pick(['NONE', 'FINEST', 'FINER', 'FINE', 'DEBUG', 'INFO', 'WARN', 'ERROR']);

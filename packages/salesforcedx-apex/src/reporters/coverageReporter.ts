@@ -26,7 +26,7 @@ const resolveSources = (
   coverage: ApexCodeCoverageAggregate | ApexCodeCoverage,
   sourceDir: string
 ): Readonly<Record<string, CoverageSource>> => {
-  const pathsToFiles = globSync('**/*.{cls,trigger}', { cwd: sourceDir, expandDirectories: false }).sort(
+  const pathsToFiles = globSync('**/*.{cls,trigger}', { cwd: sourceDir, expandDirectories: false }).toSorted(
     (left, right) => left.split('/').length - right.split('/').length
   );
   return Object.fromEntries(

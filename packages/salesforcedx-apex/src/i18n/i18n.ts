@@ -86,4 +86,4 @@ export const messages = {
   tailTimeout: 'Timed out while listening for Apex logs.',
   authForAnonymousApexFailed: 'The authentication for execute anonymous failed',
   runTestReportCommand: 'Run "sf apex get test -i %s -o %s" to retrieve test results.'
-};
+} as const;

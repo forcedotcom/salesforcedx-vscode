@@ -37,8 +37,8 @@ const perClassQuery =
 const aggregateQuery =
   'SELECT ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverageAggregate';
 
-const hasCoverageLineCountTypeIssue = (issue: SchemaIssue.Issue): boolean =>
-  Match.value(issue).pipe(
+const hasCoverageLineCountTypeIssue = (schemaIssue: SchemaIssue.Issue): boolean =>
+  Match.value(schemaIssue).pipe(
     Match.tag('InvalidType', ({ ast }) => SchemaAST.resolveIdentifier(ast) === 'CoverageLineCount'),
     Match.tag('Pointer', ({ issue }) => hasCoverageLineCountTypeIssue(issue)),
     Match.tag('Composite', ({ issues }) => issues.some(hasCoverageLineCountTypeIssue)),

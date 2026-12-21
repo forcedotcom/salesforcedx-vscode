@@ -12,7 +12,7 @@ export const calculatePercentage = (dividend: number, divisor: number): string =
   dividend > 0 ? `${((dividend / divisor) * 100).toFixed()}%` : '0%';
 
 // Live sync responses return the bare namespace lowercased ('flowtesting'); docs show 'FlowTesting[.ns]'.
-const isFlowTest = (test: string | null): boolean => test?.toLowerCase().startsWith('flowtesting') ?? false;
+const isFlowTest = (test: string | null): boolean => /^flowtesting(?:\.|$)/i.test(test ?? '');
 
 export const computeTestCategory = (testNamespace: string | null): TestCategory =>
   isFlowTest(testNamespace) ? 'Flow' : 'Apex';
@@ -30,7 +30,7 @@ export const transformTestResult = (rawResult: TestResultRaw): TestResult => {
     summary: {
       ...rawResult.summary,
       testSetupTimeInMs: rawResult.summary.testSetupTimeInMs,
-      testTotalTimeInMs: (rawResult.summary.testSetupTimeInMs || 0) + rawResult.summary.testExecutionTimeInMs
+      testTotalTimeInMs: (rawResult.summary.testSetupTimeInMs ?? 0) + rawResult.summary.testExecutionTimeInMs
     },
     tests: regularTests.map(({ isTestSetup, ...test }) => test),
     setup: setupMethods.map(test => ({
