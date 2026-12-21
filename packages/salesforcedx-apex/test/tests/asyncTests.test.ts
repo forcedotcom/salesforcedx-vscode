@@ -13,7 +13,6 @@ import { TestService, type OutputDirConfig, type ApexTestProgressReporter, Cance
 import {
   type AsyncTestConfiguration,
   type ApexTestQueueItem,
-  type ApexTestResult,
   type ApexTestQueueItemRecord,
   type TestRunIdResult
 } from '../../src/tests/apiTypes';
@@ -401,17 +400,6 @@ describe('Run Apex tests asynchronously', () => {
       }
     );
 
-    it.each(['Apex', 'Flow'] as const)(
-      'defaults omitted %s page records to an empty canonical result',
-      async category => {
-        // The wire decoder intentionally accepts omitted fields beyond jsforce's static contract.
-        $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
-          totalSize: 0
-        } as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
-        await expect(formatResults(queueFor(category))).resolves.toMatchObject({ tests: [] });
-      }
-    );
-
     it.each(['Apex', 'Flow'] as const)('rejects a %s continuation page without a URL', async category => {
       $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
         done: false,
@@ -708,7 +696,7 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
     const reportStub = $$.SANDBOX.stub();
     const progressReporter: ApexTestProgressReporter = {
       report: reportStub
@@ -765,7 +753,7 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
@@ -826,7 +814,7 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
@@ -1303,7 +1291,7 @@ describe('Run Apex tests asynchronously', () => {
             TestTimestamp: '3'
           }
         ]
-      } as unknown as ApexTestResult);
+      } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
       const singleQuery = `${queryStart}('${id}')`;
 
       const result = await formatResults(pollResponse);

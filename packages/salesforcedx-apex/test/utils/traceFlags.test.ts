@@ -193,7 +193,7 @@ describe('Trace Flags', () => {
   });
 
   it('should raise error for unknown user', async () => {
-    $$.SANDBOX.stub($$, 'fakeConnectionRequest').onFirstCall().resolves({ totalSize: 0 });
+    $$.SANDBOX.stub($$, 'fakeConnectionRequest').onFirstCall().resolves({ totalSize: 0, done: true, records: [] });
 
     try {
       await ensureTraceFlags(mockConnection);

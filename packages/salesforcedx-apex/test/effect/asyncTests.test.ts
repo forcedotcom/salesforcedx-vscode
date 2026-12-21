@@ -22,6 +22,8 @@ import { QUERY_RECORD_LIMIT } from '../../src/tests/constants';
 const testRunId = '707000000000001AAA';
 const options = { testLevel: 'RunLocalTests' as const, category: ['Apex', 'Flow'] as const };
 const summary = (Status: string, ClassesCompleted = 0) => ({
+  totalSize: 1,
+  done: true,
   records: [{ Status, ClassesCompleted, ClassesEnqueued: 2 }]
 });
 const makeConnection = () => {

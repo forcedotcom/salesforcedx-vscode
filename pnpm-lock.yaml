@@ -679,7 +679,7 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0
       '@salesforce/vscode-i18n':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../salesforcedx-vscode-i18n
       '@types/istanbul-lib-report':
         specifier: ^3.0.3
@@ -1046,6 +1046,9 @@ importers:
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
+      '@salesforce/effect-schemas':
+        specifier: ^1.1.0
+        version: 1.1.0(effect@4.2.1)
       '@salesforce/salesforcedx-apex-debugger':
         specifier: workspace:*
         version: link:../salesforcedx-apex-debugger
@@ -1203,6 +1206,9 @@ importers:
       '@salesforce/core':
         specifier: 9.6.0
         version: 9.6.0
+      '@salesforce/effect-schemas':
+        specifier: ^1.1.0
+        version: 1.1.0(effect@4.2.1)
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
         version: link:../playwright-vscode-ext

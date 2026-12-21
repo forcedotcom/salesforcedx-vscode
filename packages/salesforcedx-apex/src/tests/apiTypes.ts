@@ -9,6 +9,9 @@ import type { PerTestFlowCoverage } from '../effect/schema/flowCoverage.js' with
 import type { SyncTestConfigurationSchema } from '../effect/schema/testPayloads.js' with {
   'resolution-mode': 'import'
 };
+import type { ApexCodeCoverageAggregateSchema, ApexCodeCoverageSchema } from '../effect/schema/wire/coverage.js' with {
+  'resolution-mode': 'import'
+};
 import type { ApexTestRunResultStatusSchema } from '../effect/testTypes.js' with { 'resolution-mode': 'import' };
 import type { ApexDiagnostic } from '../utils/types';
 import type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
@@ -225,13 +228,6 @@ export type ApexTestResultRecord = {
    * The start time of the test method.
    */
   TestTimestamp?: string;
-};
-
-export type ApexTestResult = {
-  done: boolean;
-  category?: TestCategory;
-  totalSize: number;
-  records: ApexTestResultRecord[];
 };
 
 export type ApexTestRunResultStatus = typeof ApexTestRunResultStatusSchema.Type;
@@ -471,11 +467,7 @@ export type ApexCodeCoverageRecord = {
   };
 };
 
-export type ApexCodeCoverage = {
-  done: boolean;
-  totalSize: number;
-  records: ApexCodeCoverageRecord[];
-};
+export type ApexCodeCoverage = typeof ApexCodeCoverageSchema.Encoded;
 
 export type PerClassCoverage = {
   apexClassOrTriggerName: string;
@@ -501,17 +493,7 @@ export type ApexCodeCoverageAggregateRecord = {
   };
 };
 
-export type ApexCodeCoverageAggregate = {
-  done: boolean;
-  totalSize: number;
-  records: ApexCodeCoverageAggregateRecord[];
-};
-
-export type ApexOrgWideCoverage = {
-  done: boolean;
-  totalSize: number;
-  records: { PercentCovered: string }[];
-};
+export type ApexCodeCoverageAggregate = typeof ApexCodeCoverageAggregateSchema.Encoded;
 
 export type NamespaceInfo = {
   installedNs: boolean;
