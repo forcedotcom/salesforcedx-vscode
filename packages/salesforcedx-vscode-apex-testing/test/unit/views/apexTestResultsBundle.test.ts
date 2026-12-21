@@ -38,7 +38,10 @@ it('shows component coverage with the tests that exercised each component', asyn
     const { document } = dom.window;
     Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
     runInContext(outputFiles[0].text, dom.getInternalVMContext());
-    const panel = document.createElement('apex-test-results');
+    const panel = document.createElement('apex-test-results') as HTMLElement & {
+      send?: (message: unknown) => void;
+      showResults?: (snapshot: unknown) => void;
+    };
     document.body.append(panel);
     const postMessage = vi.fn();
     panel.send = postMessage;
@@ -365,7 +368,7 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
       }
     });
     if ('updateComplete' in treemap) await treemap.updateComplete;
-    const tiles = Array.from(treemap.querySelectorAll('g.component-treemap-tile'));
+    const tiles = Array.from(treemap.querySelectorAll<SVGGElement>('g.component-treemap-tile'));
     expect(tiles).toHaveLength(14);
     expect(Array.from(treemap.querySelectorAll('.component-treemap-namespace text'), text => text.textContent)).toEqual(
       expect.arrayContaining(['No namespace', 'acme', 'demo'])
