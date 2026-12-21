@@ -22,6 +22,12 @@ export const messages: Partial<Record<MessageKey, string>> = {
   apex_test_results_run_error: 'テスト実行の結果を取得できませんでした',
   apex_test_results_view_current_run: '現在のテスト実行を表示',
   apex_test_results_all_org: '組織内の全テスト',
+  apex_org_aggregate_coverage_text: 'SFDX: 組織全体の集計コードカバレッジを取得',
+  apex_org_aggregate_coverage_fetching: '組織全体の集計コードカバレッジを取得中…',
+  apex_org_aggregate_coverage_fetched: '%d 件のコンポーネントの集計カバレッジを取得しました。',
+  apex_org_aggregate_coverage_empty: '組織全体の集計コードカバレッジはありません。',
+  apex_org_aggregate_coverage_explanation:
+    '対象組織に現在保存されている集計カバレッジです。個別のテスト実行には関連付けられていません。',
   apex_test_results_methods_complete: '%s メソッドが完了 (全 %s メソッド)',
   apex_test_results_classes_complete: '%s クラスが完了 (全 %s クラス)',
   apex_test_results_empty: 'Apex テストを実行すると、結果がここに表示されます。',
