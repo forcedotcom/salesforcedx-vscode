@@ -21,6 +21,40 @@ import {
 const exactTreeItemName = (name: string): RegExp =>
   new RegExp(`^${name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:,| \\||$)`);
 
+const enterMetadataTree = async (tree: Locator): Promise<void> => {
+  // The first mounted root can be clipped by the virtual scroller. Click the next
+  // root to establish row focus; focusing the tree container alone can leave it empty.
+  const root = tree.getByRole('treeitem', { level: 1 }).nth(1);
+  await expect(root, 'Focus entry row should be fully inside the Org Browser viewport').toBeInViewport({ ratio: 1 });
+  await root.click();
+  await expect(tree, 'Clicking a metadata type should establish row focus').toHaveAttribute(
+    'aria-activedescendant',
+    /\S+/
+  );
+};
+
+const focusMetadataType = async (tree: Locator, metadataType: Locator, typeName: string): Promise<void> => {
+  if (!(await tree.getAttribute('aria-activedescendant'))) {
+    await enterMetadataTree(tree);
+  }
+  // PageDown can skip a row clipped at a viewport edge. Moving focus one row at a time
+  // lets VS Code reveal it in its own virtual scroll state before the caller interacts.
+  await tree.press('Home');
+  await expect(tree, 'Home should leave a metadata row focused').toHaveAttribute('aria-activedescendant', /\S+/);
+  let activeId = await tree.getAttribute('aria-activedescendant');
+  while (activeId) {
+    // A virtualized row may not be mounted yet; sample without waiting for it to appear.
+    const matches = await metadataType.evaluateAll((rows, id) => rows.some(row => row.id === id), activeId);
+    if (matches) return;
+
+    await tree.press('ArrowDown');
+    const nextId = await tree.getAttribute('aria-activedescendant');
+    if (nextId === activeId) break;
+    activeId = nextId;
+  }
+  throw new Error(`Org Browser focus stopped at ${activeId ?? 'no row'} before reaching ${typeName}`);
+};
+
 /** Click the retrieve metadata button for a tree item, returning true after a successful click. */
 export const clickRetrieveButton = async (item: Locator): Promise<boolean> => {
   // First hover over the row to make action buttons visible
@@ -45,6 +79,7 @@ export class OrgBrowserPage {
   public readonly page: Page;
   public readonly activityBarItem: Locator;
   public readonly sidebar: Locator;
+  private readonly tree: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -54,6 +89,7 @@ export class OrgBrowserPage {
     this.sidebar = page.locator(
       '.sidebar, #workbench\\.parts\\.sidebar, [role="complementary"], .part.sidebar, .monaco-sidebar'
     );
+    this.tree = this.sidebar.getByRole('tree', { name: 'Salesforce Org Browser', exact: true });
   }
 
   /** Wait for the project file system to be loaded in Explorer */
@@ -74,16 +110,11 @@ export class OrgBrowserPage {
       timeout: 15_000
     });
 
-    // Trigger navigation to Org Browser and wait for the types response
-    await Promise.all([
-      this.activityBarItem.click(),
-      expect(this.sidebar, 'Sidebar for Org Browser should be visible').toBeVisible({ timeout: 10_000 }),
-      //  assert at least 5 top-level items are present
-      expect(
-        this.sidebar.getByRole('treeitem', { level: 1 }).nth(4),
-        'Sidebar should have at least 5 metadata types'
-      ).toBeVisible({ timeout: 60_000 })
-    ]);
+    await this.activityBarItem.click();
+    await expect(
+      this.tree.getByRole('treeitem', { level: 1 }).nth(4),
+      'Org Browser should have at least 5 metadata types'
+    ).toBeVisible({ timeout: 60_000 });
   }
 
   /**
@@ -117,37 +148,40 @@ export class OrgBrowserPage {
     return this.getRootTypeCount();
   }
 
-  /** Open the text-filter prompt and fill it, retrying if VS Code replaces the Quick Input widget. */
+  private get textFilterInput(): Locator {
+    return activeQuickInputTextField(this.page).and(this.page.getByPlaceholder(/^Search names \(Broker or Apex\*\)/));
+  }
+
+  private async openTextFilter(): Promise<void> {
+    await this.sidebar.getByRole('button', { name: /^(Filter by Type\/Component|Edit Filter \(active\))$/ }).click();
+  }
+
+  /** Open once: a second click while the extension host is busy can queue another picker that clears the filter. */
   public async fillTextFilter(value: string): Promise<void> {
-    const input = activeQuickInputTextField(this.page);
-
-    await expect(async () => {
-      if (!(await input.isVisible().catch(() => false))) {
-        const filterButton = this.page
-          .locator('[aria-label="Filter by Type/Component"], [aria-label="Edit Filter (active)"]')
-          .filter({ visible: true })
-          .first();
-        await expect(filterButton).toBeVisible({ timeout: 5000 });
-        await filterButton.click();
-      }
-
-      await input.fill(value, { timeout: 3000 });
-      await expect(input).toHaveValue(value, { timeout: 5000 });
-    }).toPass({ timeout: 30_000, intervals: [250, 500, 1000] });
+    const input = this.textFilterInput;
+    await this.openTextFilter();
+    await input.fill(value);
+    await expect(input).toHaveValue(value);
   }
 
-  /** Fill and commit the text filter, retrying the complete interaction if its prompt closes early. */
+  /** Commit without waiting for the debounced preview. */
   public async applyTextFilter(value: string): Promise<void> {
-    const input = activeQuickInputTextField(this.page);
-
-    await expect(async () => {
-      await this.fillTextFilter(value);
-      await input.press('Enter', { timeout: 3000 });
-      await expect(input).toBeHidden({ timeout: 5000 });
-    }).toPass({ timeout: 30_000, intervals: [250, 500, 1000] });
+    await this.fillTextFilter(value);
+    const input = this.textFilterInput;
+    await input.press('Enter');
+    await expect(input).toBeHidden({ timeout: 10_000 });
   }
 
-  public async expandFolder(folderName: string, level?: number): Promise<void> {
+  /** Reopen without editing: the initial value comes from the extension host's applied filter. */
+  public async expectCommittedTextFilter(value: string): Promise<void> {
+    await this.openTextFilter();
+    const input = this.textFilterInput;
+    await expect(input).toHaveValue(value);
+    await input.press('Escape');
+    await expect(input).toBeHidden();
+  }
+
+  public async expandFolder(folderName: string, level?: number, expectedChild?: Locator): Promise<void> {
     const folderItem = (
       level
         ? this.sidebar.getByRole('treeitem', { name: exactTreeItemName(folderName), level })
@@ -169,44 +203,22 @@ export class OrgBrowserPage {
         'codicon-tree-item-loading',
         { timeout: 10_000 }
       );
+      if (expectedChild) {
+        // The loading decoration can be absent before discovery starts. Wait for a real child.
+        await expectedChild.waitFor({ state: 'visible', timeout: 5000 });
+      }
     }).toPass({ timeout: 60_000, intervals: [1000, 2000, 3000] });
   }
 
-  /**
-   * Find a specific metadata type by name using type-to-search navigation
-   * Much more reliable than scrolling in virtualized lists
-   * @param typeName The name of the metadata type to find (e.g., 'CustomObject', 'Report')
-   * @returns The locator for the found element, or null if not found
-   */
+  /** Reveal the requested root metadata type in the virtualized tree. */
   public async findMetadataType(typeName: string): Promise<Locator> {
-    // Match the exact type at aria-level 1, tolerant of trailing accessible-name
-    // decorations (e.g. ", has actions") but not sibling types like
-    // CustomObjectTranslation. See exactTreeItemName.
-    const metadataTypeLocator = this.sidebar.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) });
+    const metadataType = this.tree.getByRole('treeitem', { level: 1, name: exactTreeItemName(typeName) });
 
-    // Check if already visible
-    if (await metadataTypeLocator.first().isVisible()) {
-      return metadataTypeLocator.first();
-    }
-
-    await this.sidebar
-      .getByRole('treeitem', {
-        level: 1,
-        includeHidden: true
-      })
-      .nth(1)
-      .click();
-
-    const tree = this.sidebar.getByRole('tree', { name: 'Salesforce Org Browser', exact: true });
-    // Page through the virtualized tree: incremental search can retain a previous lookup's prefix.
-    await tree.press('Home');
-    await expect(async () => {
-      if (!(await metadataTypeLocator.first().isVisible())) {
-        await tree.press('PageDown');
-      }
-      await expect(metadataTypeLocator.first()).toBeVisible({ timeout: 250 });
-    }).toPass({ timeout: 15_000, intervals: [100] });
-    return metadataTypeLocator.first();
+    await focusMetadataType(this.tree, metadataType, typeName);
+    await expect(metadataType, `${typeName} should be fully inside the Org Browser viewport`).toBeInViewport({
+      ratio: 1
+    });
+    return metadataType;
   }
 
   /**

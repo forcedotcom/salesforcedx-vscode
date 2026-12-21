@@ -5,14 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type {
-  ApexTestQueueItemRecord,
-  ApexTestResult,
-  ApexTestResultDataRaw,
-  TestResultRaw
-} from '../tests/apiTypes.js';
+import type { ApexTestQueueItemRecord, ApexTestResultDataRaw, TestResultRaw } from '../tests/apiTypes.js';
 import type { Connection } from '@salesforce/core';
-import { FlowTestResultResult } from '@salesforce/effect-schemas/api/apexRest';
 import { UserId, type AsyncApexJobId } from '@salesforce/effect-schemas/ids';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
@@ -21,11 +15,13 @@ import * as Match from 'effect/Match';
 import { isNotNull, isNotUndefined, isNull, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
-import { elapsedMilliseconds, formatStartTime } from '../utils/dateUtil.js';
+import { formatStartTime } from '../utils/dateUtil.js';
 import { queryTestQueue } from './asyncTests.js';
 import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { causeMessage } from './errors.js';
+import { addFlowCoverage } from './flowCoverage.js';
+import { normalizeFlowTestRow, queryFlowTestRows } from './flowTestResults.js';
 import { queryRecords } from './records.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import {
@@ -34,7 +30,7 @@ import {
   TestRunSummaryRecordSchema
 } from './schema/wire/asyncTests.js';
 import { calculatePercentage, transformTestResult } from './testResults.js';
-import { ApexTestResultQueryRecordSchema, FlowTestResultRecordSchema, TestResultSchema } from './testTypes.js';
+import { ApexTestResultQueryRecordSchema, TestResultSchema } from './testTypes.js';
 
 const operation = 'readAsyncTestResults';
 export const API_VERSION_WITH_SETUP_METHODS = 61;
@@ -79,69 +75,26 @@ export const getTestQueueItems = (connection: Connection, testRunId: AsyncApexJo
     ApexTestQueueItemRecordSchema
   );
 
-/** Splits record IDs into queries within the Tooling API query limit. */
-export const buildChunkedQueries = (queryTemplate: string, recordIds: readonly string[]): string[] => {
-  if (!queryTemplate?.includes('%s')) {
-    throw new Error('Query template must contain %s placeholder for record IDs');
-  }
-  return Array.from(Iterable.chunksOf(recordIds ?? [], QUERY_RECORD_LIMIT), chunk =>
-    queryTemplate.replace('%s', () => chunk.map(id => `'${id}'`).join(','))
-  );
-};
-
-export const mapTestResultsByCategory = (records: readonly ApexTestQueueItemRecord[]) => ({
+const mapTestResultsByCategory = (records: readonly ApexTestQueueItemRecord[]) => ({
   apexTestIds: (records ?? []).filter(record => isNotNull(record.ApexClassId)).map(record => record.Id),
   flowTestIds: (records ?? []).filter(record => isNull(record.ApexClassId)).map(record => record.Id)
 });
 
-const queryResultBatches = <A>(
-  connection: Connection,
-  operationName: string,
-  queryTemplate: string,
-  recordIds: readonly string[],
-  record: Schema.ConstraintDecoder<A, never>
-) =>
+const queryApexResults = (connection: Connection, recordIds: readonly string[], supportsSetup: boolean) =>
   Effect.forEach(
-    buildChunkedQueries(queryTemplate, recordIds),
-    soql => queryRecords({ connection, operation: operationName, soql, record, tooling: true }),
+    Iterable.chunksOf(recordIds, QUERY_RECORD_LIMIT),
+    chunk =>
+      queryRecords({
+        connection,
+        operation: 'getApexTestResults',
+        soql: `SELECT Id, QueueItemId, StackTrace, Message, RunTime, TestTimestamp, AsyncApexJobId, MethodName, Outcome, ApexLogId, ${supportsSetup ? 'IsTestSetup, ' : ''}ApexClass.Id, ApexClass.Name, ApexClass.NamespacePrefix FROM ApexTestResult WHERE QueueItemId IN (${chunk.map(id => `'${id}'`).join(',')})`,
+        record: ApexTestResultQueryRecordSchema,
+        tooling: true
+      }),
     { concurrency: 'unbounded' }
   );
 
-const FlowResultWithOutcomeSchema = Schema.Struct({
-  ...FlowTestResultRecordSchema.fields,
-  Result: FlowTestResultResult
-});
 type ApexRow = typeof ApexTestResultQueryRecordSchema.Type;
-type FlowRow = typeof FlowResultWithOutcomeSchema.Type;
-
-const queryApexResults = (connection: Connection, recordIds: readonly string[], supportsSetup: boolean) =>
-  queryResultBatches(
-    connection,
-    'getApexTestResults',
-    `SELECT Id, QueueItemId, StackTrace, Message, RunTime, TestTimestamp, AsyncApexJobId, MethodName, Outcome, ApexLogId, ${supportsSetup ? 'IsTestSetup, ' : ''}ApexClass.Id, ApexClass.Name, ApexClass.NamespacePrefix FROM ApexTestResult WHERE QueueItemId IN (%s)`,
-    recordIds,
-    ApexTestResultQueryRecordSchema
-  );
-
-const queryFlowResults = (connection: Connection, recordIds: readonly string[]) =>
-  queryResultBatches(
-    connection,
-    'getFlowTestResults',
-    'SELECT Id, ApexTestQueueItemId, Result, TestStartDateTime,TestEndDateTime, FlowTest.DeveloperName, FlowDefinition.DeveloperName, FlowDefinition.NamespacePrefix FROM FlowTestResult WHERE ApexTestQueueItemId IN (%s)',
-    recordIds,
-    FlowResultWithOutcomeSchema
-  );
-
-const queryAsyncResults = Effect.fn('Apex.queryAsyncResults')(function* (
-  connection: Connection,
-  records: readonly ApexTestQueueItemRecord[],
-  supportsSetup: boolean
-) {
-  const { apexTestIds, flowTestIds } = mapTestResultsByCategory(records);
-  const apex = yield* queryApexResults(connection, apexTestIds, supportsSetup);
-  const flow = yield* queryFlowResults(connection, flowTestIds);
-  return { apex, flow };
-});
 
 const qualifiedName = (name: string, namespacePrefix?: string | null): string =>
   namespacePrefix ? `${namespacePrefix}.${name}` : name;
@@ -175,86 +128,6 @@ const normalizeApexRow = (row: ApexRow): ApexTestResultDataRaw => {
   };
 };
 
-const normalizeFlowRow = (row: FlowRow) => {
-  const { DeveloperName: name, NamespacePrefix } = row.FlowDefinition;
-  const methodName = row.FlowTest.DeveloperName;
-  const classFullName = qualifiedName(name, NamespacePrefix);
-  return {
-    id: row.Id,
-    queueItemId: row.ApexTestQueueItemId,
-    methodName,
-    outcome: row.Result === 'Error' ? ('Fail' as const) : row.Result,
-    apexClass: {
-      name,
-      ...(NamespacePrefix ? { namespacePrefix: NamespacePrefix } : {}),
-      fullName: classFullName
-    },
-    runTime: elapsedMilliseconds(row.TestStartDateTime, row.TestEndDateTime),
-    ...(row.TestStartDateTime ? { testTimestamp: row.TestStartDateTime } : {}),
-    fullName: methodName ? `${classFullName}.${methodName}` : classFullName,
-    category: 'Flow' as const
-  };
-};
-
-// The Promise query helpers expose one batch per SOQL statement in the legacy Apex record shape.
-const flowBatch = (rows: readonly FlowRow[]): ApexTestResult => ({
-  done: true,
-  totalSize: rows.length,
-  category: 'Flow',
-  records: rows.map(row => {
-    const test = normalizeFlowRow(row);
-    return {
-      Id: test.id,
-      QueueItemId: test.queueItemId,
-      StackTrace: '',
-      Message: '',
-      AsyncApexJobId: test.queueItemId,
-      MethodName: test.methodName,
-      Outcome: test.outcome,
-      ApexLogId: '',
-      IsTestSetup: false,
-      ApexClass: {
-        Id: test.queueItemId,
-        Name: test.apexClass.name,
-        NamespacePrefix: row.FlowDefinition.NamespacePrefix ?? null,
-        FullName: test.apexClass.fullName
-      },
-      RunTime: test.runTime,
-      TestTimestamp: row.TestStartDateTime
-    };
-  })
-});
-
-const apexBatch = (rows: readonly ApexRow[]): ApexTestResult => ({
-  done: true,
-  totalSize: rows.length,
-  category: 'Apex',
-  records: rows.map(record => ({
-    ...record,
-    RunTime: record.RunTime ?? 0,
-    ApexClass: {
-      ...record.ApexClass,
-      NamespacePrefix: record.ApexClass.NamespacePrefix ?? null,
-      FullName: qualifiedName(record.ApexClass.Name, record.ApexClass.NamespacePrefix)
-    }
-  }))
-});
-
-export const getApexTestResults = (connection: Connection, ids: readonly string[], supportsSetup: boolean) =>
-  queryApexResults(connection, ids, supportsSetup).pipe(Effect.map(batches => batches.map(apexBatch)));
-
-export const getFlowTestResults = (connection: Connection, ids: readonly string[]) =>
-  queryFlowResults(connection, ids).pipe(Effect.map(batches => batches.map(flowBatch)));
-
-export const getAsyncTestResults = (
-  connection: Connection,
-  records: readonly ApexTestQueueItemRecord[],
-  supportsSetup: boolean
-) =>
-  queryAsyncResults(connection, records, supportsSetup).pipe(
-    Effect.map(({ apex, flow }) => [...apex.map(apexBatch), ...flow.map(flowBatch)])
-  );
-
 export const formatAsyncResults = Effect.fn('Apex.formatAsyncResults')(function* ({
   connection,
   queryConnection,
@@ -285,8 +158,10 @@ export const formatAsyncResults = Effect.fn('Apex.formatAsyncResults')(function*
     isUndefined(userId) || (userId === '' && summary.Status === 'Aborted')
       ? userId
       : yield* Schema.decodeUnknownEffect(UserId)(userId);
-  const { apex, flow } = yield* queryAsyncResults(queryConnection, records, supportsSetup);
-  const tests = [...apex.flat().map(normalizeApexRow), ...flow.flat().map(normalizeFlowRow)];
+  const { apexTestIds, flowTestIds } = mapTestResultsByCategory(records);
+  const apex = yield* queryApexResults(queryConnection, apexTestIds, supportsSetup);
+  const flowRows = (yield* queryFlowTestRows(connection, flowTestIds, 'getFlowTestResults')).flat();
+  const tests = [...apex.flat().map(normalizeApexRow), ...flowRows.map(normalizeFlowTestRow)];
   const passing = Iterable.countBy(tests, test => test.outcome === 'Pass');
   const failing = Iterable.countBy(tests, test => test.outcome === 'Fail' || test.outcome === 'CompileFail');
   const skipped = Iterable.countBy(tests, test => test.outcome === 'Skip');
@@ -324,7 +199,11 @@ export const formatAsyncResults = Effect.fn('Apex.formatAsyncResults')(function*
     tests
   };
   return transformTestResult(
-    codeCoverage ? yield* addCodeCoverage(connection, result, beforeAggregateCoverage) : result
+    codeCoverage
+      ? yield* addCodeCoverage(connection, result, beforeAggregateCoverage).pipe(
+          Effect.flatMap(withApexCoverage => addFlowCoverage(connection, withApexCoverage, { rows: flowRows }))
+        )
+      : result
   );
 });
 

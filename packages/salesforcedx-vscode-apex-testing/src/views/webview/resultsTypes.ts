@@ -30,7 +30,7 @@ export type CoverageGaps = {
 
 export type ResultRow = {
   readonly name: string;
-  readonly outcome: TestOutcome;
+  readonly outcome: TestOutcome | 'Pending';
   readonly runtime: string;
   readonly isSlow: boolean;
   readonly message?: string | null;
@@ -46,7 +46,7 @@ export type RunSummary = {
   readonly key: string;
   readonly timestamp?: number;
   readonly testClass?: string;
-  readonly outcome: string;
+  readonly outcome?: string;
 };
 
 export type ResultsLabels = {
@@ -84,6 +84,8 @@ export type ResultsLabels = {
   readonly reportCopied: string;
   readonly reportCopyFailed: string;
   readonly outcomes: Record<TestOutcome, string>;
+  readonly pending: string;
+  readonly viewCurrentRun: string;
 };
 
 export type ResultsSnapshot = {
@@ -94,6 +96,17 @@ export type ResultsSnapshot = {
   readonly coverageGaps?: Readonly<Record<number, CoverageGaps>>;
   readonly runs: readonly RunSummary[];
   readonly selectedRun?: string;
+  readonly activeRun?: { readonly key: string; readonly label: string };
+  readonly live?: {
+    readonly label: string;
+    readonly monitoring: boolean;
+    readonly showProgress: boolean;
+    readonly error?: string;
+    readonly completed?: number;
+    readonly total?: number;
+    readonly counts?: string;
+    readonly progressLabel?: string;
+  };
   readonly hasReport: boolean;
   readonly opening: boolean;
   readonly strings: ResultsLabels;

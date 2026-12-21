@@ -60,24 +60,6 @@ export const makeFileOutput = (
   })
 });
 
-/** Effect Platform-backed file output; only complete staged files replace the destination. */
-export const NodeFileOutput = {
-  createDirectory: Effect.fn('NodeFileOutput.createDirectory')(function* (directory: string) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    return yield* makeFileOutput(fileSystem, path).createDirectory(directory);
-  }),
-  writeFile: Effect.fn('NodeFileOutput.writeFile')(function* (
-    directory: string,
-    fileName: string,
-    content: Stream.Stream<string>
-  ) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    return yield* makeFileOutput(fileSystem, path).writeFile(directory, fileName, content);
-  })
-};
-
 /** FileOutput implementation layer; callers provide Effect Platform FileSystem and Path services. */
 export const FileOutputLayer = Layer.effect(
   FileOutput,

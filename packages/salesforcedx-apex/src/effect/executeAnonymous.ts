@@ -76,7 +76,7 @@ const refineExecutionResult = Effect.fn('Apex.refineExecutionResult')(function* 
   if (!result.compiled) {
     return yield* new ApexCompileError({
       operation,
-      message: result.compileProblem || 'Anonymous Apex failed to compile.',
+      message: result.compileProblem?.length ? result.compileProblem : 'Anonymous Apex failed to compile.',
       line: result.line,
       column: result.column,
       compileProblem: result.compileProblem,
@@ -86,7 +86,9 @@ const refineExecutionResult = Effect.fn('Apex.refineExecutionResult')(function* 
   if (!result.success) {
     return yield* new ApexRuntimeError({
       operation,
-      message: result.exceptionMessage || 'Anonymous Apex threw an unhandled exception.',
+      message: result.exceptionMessage?.length
+        ? result.exceptionMessage
+        : 'Anonymous Apex threw an unhandled exception.',
       line: result.line,
       column: result.column,
       exceptionMessage: result.exceptionMessage,

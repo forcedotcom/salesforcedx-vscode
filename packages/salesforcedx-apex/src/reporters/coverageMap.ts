@@ -41,7 +41,7 @@ export const createCoverageMap = (
         ...uncoveredLines.map(line => [Number(line).toString(10), 0])
       ]),
       statementMap: Object.fromEntries(
-        [...coveredLines, ...uncoveredLines].sort().map(line => [
+        [...coveredLines, ...uncoveredLines].toSorted().map(line => [
           Number(line).toString(10),
           {
             start: { line, column: startOfSource(sourceLines[line - 1]) },

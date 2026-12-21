@@ -17,6 +17,22 @@
  */
 
 export const messages = {
+  apex_test_results_submitting: 'Submitting tests…',
+  apex_test_results_queued: 'Queued for execution',
+  apex_test_results_preparing: 'Preparing tests…',
+  apex_test_results_pending: 'Awaiting result',
+  apex_test_results_canceling: 'Canceling test run…',
+  apex_test_results_running: 'Running tests…',
+  apex_test_results_preparing_report: 'Preparing test report…',
+  apex_test_results_canceled: 'Test run canceled',
+  apex_test_results_submission_error: 'Couldn’t start the test run',
+  apex_test_error_already_enqueued:
+    'Salesforce already has one or more of these tests queued. Wait for that run to finish before retrying.',
+  apex_test_results_run_error: 'Test run ended without a reportable result',
+  apex_test_results_view_current_run: 'View current run',
+  apex_test_results_all_org: 'All org tests',
+  apex_test_results_methods_complete: '%s of %s methods complete',
+  apex_test_results_classes_complete: '%s of %s classes complete',
   apex_test_results_empty: 'Run Apex tests to see results here.',
   apex_test_results_test: 'Test',
   apex_test_results_outcome: 'Result',

@@ -64,11 +64,17 @@ const makeService = async (
         {
           Id: '2hU3t0000000001',
           ApexTestQueueItemId: queueId,
+          ApexTestResult: { RunTime: 23 },
           Result: flowResult,
           TestStartDateTime: '2026-11-28T10:00:00.000Z',
           TestEndDateTime: '2026-11-28T10:00:01.000Z',
+          FlowTestId: '3203t0000000001',
+          FlowDefinitionId: '3003t0000000001',
+          FlowVersionNumber: 1,
+          Error: flowResult === 'Error' ? 'Flow fault' : null,
+          FailedAssertions: flowResult === 'Error' ? 'Flow assertion failed' : null,
           FlowTest: { DeveloperName: 'passes' },
-          FlowDefinition: { DeveloperName: 'ExampleFlow', NamespacePrefix: namespacePrefix }
+          FlowDefinition: { DeveloperName: 'ExampleFlow', NamespacePrefix: namespacePrefix ?? null }
         }
       ]);
     if (soql.includes('FROM ApexTestResult'))
@@ -227,6 +233,10 @@ describe('ApexTestService', () => {
     const tests = Option.getOrUndefined(result)?.tests;
     expect(tests?.[0].apexClass).toEqual({ name: 'ExampleFlow', fullName: 'ExampleFlow' });
     expect(tests?.[0].outcome).toBe(outcome === 'Error' ? 'Fail' : 'Pass');
+    expect(tests?.[0].runTime).toBe(23);
+    expect(tests?.[0].diagnostic?.exceptionMessage).toBe(
+      outcome === 'Error' ? 'Flow fault\nFlow assertion failed' : undefined
+    );
   });
 
   it('does not silently omit Flow results with no outcome', async () => {

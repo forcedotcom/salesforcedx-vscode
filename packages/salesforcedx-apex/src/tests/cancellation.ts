@@ -23,7 +23,7 @@ export interface CancellationToken {
 class Token implements CancellationToken {
   public isCancellationRequested = false;
   public callbacks: (() => void | Promise<void>)[] = [];
-  onCancellationRequested(listener: () => void | Promise<void>): void {
+  public onCancellationRequested(listener: () => void | Promise<void>): void {
     if (this.isCancellationRequested) {
       void listener();
     } else {
@@ -34,8 +34,8 @@ class Token implements CancellationToken {
 
 export class CancellationTokenSource {
   private readonly internalToken = new Token();
-  readonly token: CancellationToken = this.internalToken;
-  async asyncCancel(): Promise<void> {
+  public readonly token: CancellationToken = this.internalToken;
+  public async asyncCancel(): Promise<void> {
     this.internalToken.isCancellationRequested = true;
     for (const callback of this.internalToken.callbacks) {
       await callback();

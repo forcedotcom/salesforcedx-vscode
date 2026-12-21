@@ -16,6 +16,7 @@ import { type ApexTestResultData, type SyncTestConfiguration, type TestResultRaw
 import { addCodeCoverage } from './codeCoverage.js';
 import { getDiagnostic } from './diagnostics.js';
 import { causeMessage } from './errors.js';
+import { addFlowCoverage } from './flowCoverage.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
 import { SyncTestConfigurationSchema } from './schema/testPayloads.js';
 import { calculatePercentage, computeTestCategory, transformTestResult } from './testResults.js';
@@ -153,7 +154,10 @@ export const runTestSynchronous = Effect.fn('Apex.runTestSynchronous')(
           Effect.flatMap(response => formatSyncResults(connection, response, startTime)),
           Effect.flatMap(result =>
             codeCoverage
-              ? addCodeCoverage(connection, result).pipe(Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema)))
+              ? addCodeCoverage(connection, result).pipe(
+                  Effect.flatMap(withApexCoverage => addFlowCoverage(connection, withApexCoverage, { startTime })),
+                  Effect.flatMap(Schema.decodeUnknownEffect(TestResultSchema))
+                )
               : Effect.succeed(result)
           )
         )

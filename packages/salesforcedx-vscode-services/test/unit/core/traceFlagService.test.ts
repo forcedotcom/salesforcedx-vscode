@@ -166,7 +166,7 @@ it('preserves the separately exported JSON client-item date codec', () => {
 });
 it('defaults null/missing categories to NONE and exposes camel-case DebugLevel fields', () => {
   const decoded = Schema.decodeUnknownSync(DebugLevelItemSchema)({
-    Id: '7dl1',
+    Id: '7dl000000000001',
     DeveloperName: 'Custom',
     MasterLabel: 'Custom label',
     Language: null,
@@ -174,7 +174,7 @@ it('defaults null/missing categories to NONE and exposes camel-case DebugLevel f
     Visualforce: null
   });
   expect(decoded).toEqual({
-    id: '7dl1',
+    id: '7dl000000000001',
     developerName: 'Custom',
     masterLabel: 'Custom label',
     language: null,

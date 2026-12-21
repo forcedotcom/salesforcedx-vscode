@@ -18,7 +18,7 @@ const timeProperties = new Set(['testExecutionTimeInMs', 'testTotalTimeInMs', 'c
 // properties not in cli junit spec
 const skippedProperties = new Set(['skipRate', 'totalLines', 'linesCovered']);
 
-export const formatJUnitProperties = (summary: TestResult['summary'], coverage?: TestResult['codecoverage']): string =>
+const formatJUnitProperties = (summary: TestResult['summary'], coverage?: TestResult['codecoverage']): string =>
   `${tab}${tab}<properties>\n${Object.entries(summary)
     .filter(([key, value]) => !isNullish(value) && !(isString(value) && isEmpty(value)) && !skippedProperties.has(key))
     .map(([key, value]) => {
@@ -34,7 +34,7 @@ export const formatJUnitProperties = (summary: TestResult['summary'], coverage?:
     })
     .join('')}${Array.from(junitCoverageProperties(coverage, tab.repeat(3))).join('')}${tab}${tab}</properties>\n`;
 
-export const formatJUnitTestCases = (tests: TestResult['tests']): string =>
+const formatJUnitTestCases = (tests: TestResult['tests']): string =>
   tests
     .map(test => {
       const failure =
