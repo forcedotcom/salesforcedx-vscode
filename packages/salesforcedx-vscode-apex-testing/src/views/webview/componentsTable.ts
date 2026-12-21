@@ -18,7 +18,6 @@ type ComponentTableControls = {
   readonly sortBy: (column: ComponentSort['column']) => void;
   readonly expanded: ReadonlySet<number>;
   readonly toggle: (action: number) => void;
-  readonly openTreemap: () => void;
 };
 
 const sortHeader = (column: ComponentSort['column'], label: string, { sort, sortBy }: ComponentTableControls) => {
@@ -124,7 +123,6 @@ export const componentsTable = (
   controls: ComponentTableControls
 ) => html`
   <p class="coverage-explanation">${labels.componentCoverageExplanation}</p>
-  <button type="button" class="open-treemap" @click=${controls.openTreemap}>${labels.openCoverageTreemap}</button>
   <table class="components-table">
     <thead>
       <tr>

@@ -53,6 +53,7 @@ it('shows component coverage with the tests that exercised each component', asyn
           type: 'ApexClass',
           percentage: 67,
           lines: 42,
+          uncoveredLines: 14,
           low: true,
           action: 0,
           tests: [
@@ -65,6 +66,7 @@ it('shows component coverage with the tests that exercised each component', asyn
           type: 'ApexClass',
           percentage: 30,
           lines: 140,
+          uncoveredLines: 98,
           low: true,
           action: 1,
           tests: [
@@ -110,7 +112,9 @@ it('shows component coverage with the tests that exercised each component', asyn
     if ('updateComplete' in panel) await panel.updateComplete;
     expect(panel.querySelector('.components-table')?.textContent).toContain('OrderService');
     expect(panel.querySelector('.component-treemap-tile')).toBeNull();
-    expect(panel.querySelector<HTMLButtonElement>('.open-treemap')?.textContent).toContain('Open Coverage Treemap');
+    expect(panel.querySelector<HTMLButtonElement>('.result-filters .open-treemap')?.getAttribute('aria-label')).toBe(
+      'Open Coverage Treemap'
+    );
     const testsToggle = Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle')).find(
       button => button.closest('tr')?.querySelector('.test-source')?.getAttribute('data-action') === '0'
     );
@@ -128,7 +132,7 @@ it('shows component coverage with the tests that exercised each component', asyn
         ?.textContent?.replaceAll(/\s+/g, ' ')
         .trim()
     ).toBe('1 Tests · 1 Failed');
-    expect(panel.querySelector('.component-tests')?.textContent).toContain('OrderServiceTest.createsOrder');
+    expect(panel.querySelector('.component-tests')?.textContent ?? '').toContain('OrderServiceTest.createsOrder');
     expect(panel.querySelector('.component-tests .test-source')?.getAttribute('data-action')).toBe('2');
     expect(panel.querySelector('.component-tests .result[data-outcome=Pass]')).not.toBeNull();
     expect(panel.querySelector('.component-tests-spacer')?.getAttribute('colspan')).toBe('3');
@@ -199,21 +203,148 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
     if (!('showTreemap' in treemap) || typeof treemap.showTreemap !== 'function') throw Error('Missing treemap');
     treemap.showTreemap({
       type: 'treemap',
+      coverageThreshold: 75,
       components: [
-        { name: 'Class0003', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 0, tests: [] },
-        { name: 'Class0002', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 1, tests: [] },
-        { name: 'Class0001', type: 'ApexClass', percentage: 60, lines: 10, low: true, action: 2, tests: [] },
-        { name: 'Class3999', type: 'ApexClass', percentage: 17, lines: 12, low: true, action: 3, tests: [] },
-        { name: 'Class0004', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 4, tests: [] },
-        { name: 'Class0005', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 5, tests: [] },
-        { name: 'Class0006', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 6, tests: [] },
-        { name: 'Class0007', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 7, tests: [] },
-        { name: 'Class0008', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 8, tests: [] },
-        { name: 'Class0009', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 9, tests: [] },
-        { name: 'Class0010', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 10, tests: [] },
-        { name: 'Class0011', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 11, tests: [] },
-        { name: 'Class0012', type: 'ApexClass', percentage: 90, lines: 10, low: false, action: 12, tests: [] },
-        { name: 'Class0000', type: 'ApexClass', percentage: 30, lines: 10, low: true, action: 13, tests: [] }
+        {
+          name: 'Class0003Class0003',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 0,
+          tests: []
+        },
+        {
+          name: 'Class0002',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 1,
+          tests: []
+        },
+        {
+          name: 'Class0001',
+          type: 'ApexClass',
+          percentage: 60,
+          lines: 10,
+          uncoveredLines: 4,
+          low: true,
+          action: 2,
+          tests: []
+        },
+        {
+          name: 'Class3999',
+          type: 'ApexClass',
+          percentage: 17,
+          lines: 12,
+          uncoveredLines: 10,
+          low: true,
+          action: 3,
+          tests: []
+        },
+        {
+          name: 'Class0004',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 4,
+          tests: []
+        },
+        {
+          name: 'Class0005',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 5,
+          tests: []
+        },
+        {
+          name: 'Class0006',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 6,
+          tests: []
+        },
+        {
+          name: 'Class0007',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 7,
+          tests: []
+        },
+        {
+          name: 'Class0008',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 8,
+          tests: []
+        },
+        {
+          name: 'Class0009',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 9,
+          tests: []
+        },
+        {
+          name: 'Class0010',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 10,
+          tests: []
+        },
+        {
+          name: 'Class0011',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 11,
+          tests: []
+        },
+        {
+          name: 'Class0012',
+          type: 'ApexClass',
+          percentage: 90,
+          lines: 10,
+          uncoveredLines: 1,
+          low: false,
+          action: 12,
+          tests: []
+        },
+        {
+          name: 'Class0000',
+          type: 'ApexClass',
+          percentage: 30,
+          lines: 10,
+          uncoveredLines: 7,
+          low: true,
+          action: 13,
+          tests: []
+        }
       ],
       strings: {
         coverageTreemap: 'Coverage treemap',
@@ -229,8 +360,21 @@ it('renders every similarly sized component as an SVG treemap tile', async () =>
     expect(tiles.every(tile => tile.namespaceURI === 'http://www.w3.org/2000/svg')).toBe(true);
     expect(treemap.querySelectorAll('g.component-treemap-tile > rect')).toHaveLength(14);
     expect(treemap.querySelectorAll('g.component-treemap-tile clipPath')).toHaveLength(14);
+    expect(
+      tiles
+        .find(tile => tile.dataset.action === '0')
+        ?.querySelector('rect')
+        ?.getAttribute('fill')
+    ).toBe('#3d7a47');
+    expect(
+      tiles
+        .find(tile => tile.dataset.action === '3')
+        ?.querySelector('rect')
+        ?.getAttribute('fill')
+    ).toBe('#a83f34');
     expect(treemap.querySelectorAll('text[textLength]')).toHaveLength(0);
     expect(treemap.querySelectorAll('.component-treemap-compact-name')).not.toHaveLength(0);
+    expect(treemap.querySelector('.component-treemap-name')?.textContent).not.toContain('Class0003Class0003');
     expect(new Set(tiles.map(tile => tile.getAttribute('transform'))).size).toBeGreaterThan(1);
   } finally {
     dom.window.close();

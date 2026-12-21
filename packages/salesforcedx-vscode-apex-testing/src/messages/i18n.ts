@@ -59,7 +59,7 @@ export const messages = {
     'Aggregate coverage saved with the selected test result. Expanded tests exercised the component; they do not individually own the displayed coverage percentage.',
   apex_test_results_coverage_treemap: 'Coverage treemap',
   apex_test_results_coverage_treemap_help:
-    'Area represents executable lines. Color represents coverage. Select a component to open its source.',
+    'Area represents uncovered executable lines. Color represents uncovered percentage. Fully covered components use a minimum tile size. Select a component to open its source.',
   apex_test_results_open_coverage_treemap: 'Open Coverage Treemap',
   apex_test_results_lines: 'lines',
   apex_test_results_uncovered_lines: 'Uncovered lines',

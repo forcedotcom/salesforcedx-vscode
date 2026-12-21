@@ -529,6 +529,30 @@ apex-test-column-help {
   align-items: center;
   gap: 0.25em;
 }
+
+.open-treemap {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  min-height: 26px;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+}
+
+.open-treemap:hover,
+.open-treemap:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  text-decoration: none;
+}
+
+.treemap-icon {
+  width: 15px;
+  height: 15px;
+  background:
+    linear-gradient(currentColor 0 0) 0 0 / 60% 60% no-repeat,
+    linear-gradient(currentColor 0 0) 100% 0 / 30% 60% no-repeat,
+    linear-gradient(currentColor 0 0) 0 100% / 45% 30% no-repeat,
+    linear-gradient(currentColor 0 0) 55% 100% / 45% 30% no-repeat;
+}
 .coverage-toggle {
   display: inline-flex;
   align-items: center;
@@ -642,6 +666,7 @@ apex-test-column-help {
 .component-treemap-graphic {
   display: block;
   width: 100%;
+  box-sizing: border-box;
   aspect-ratio: 100 / 80;
   border: 1px solid var(--vscode-widget-border, transparent);
 }
@@ -651,21 +676,8 @@ apex-test-column-help {
 }
 
 .component-treemap-tile rect {
-  fill: color-mix(in srgb, var(--vscode-charts-green) 22%, var(--vscode-editor-background));
   stroke: var(--vscode-editor-background);
   stroke-width: 0.8;
-}
-
-.component-treemap-tile[data-coverage-level='complete'] rect {
-  fill: color-mix(in srgb, var(--vscode-charts-green) 38%, var(--vscode-editor-background));
-}
-
-.component-treemap-tile[data-coverage-level='warning'] rect {
-  fill: color-mix(in srgb, var(--vscode-editorWarning-foreground) 26%, var(--vscode-editor-background));
-}
-
-.component-treemap-tile[data-coverage-level='low'] rect {
-  fill: color-mix(in srgb, var(--vscode-editorError-foreground) 25%, var(--vscode-editor-background));
 }
 
 .component-treemap-tile:hover rect,
@@ -692,7 +704,7 @@ apex-test-column-help {
 
 .component-treemap-percentage {
   fill: var(--vscode-foreground);
-  font-size: 3px;
+  font-size: 3.5px;
 }
 
 .component-treemap-compact-coverage {

@@ -291,6 +291,17 @@ export class ApexTestResultsElement extends LitElement {
             .content=${strings.filter}
           ></apex-test-column-help>
           ${this.tab === 'components'
+            ? html`<button
+                type="button"
+                class="open-treemap"
+                aria-label=${strings.openCoverageTreemap}
+                title=${strings.openCoverageTreemap}
+                @click=${() => this.send?.({ type: 'openTreemap' })}
+              >
+                <span class="treemap-icon" aria-hidden="true"></span>
+              </button>`
+            : nothing}
+          ${this.tab === 'components'
             ? html`<label
                 ><input
                   type="checkbox"
@@ -387,8 +398,7 @@ export class ApexTestResultsElement extends LitElement {
                   sort: this.componentSort,
                   sortBy: this.sortComponentsBy,
                   expanded: this.expandedComponents,
-                  toggle: this.toggleComponent,
-                  openTreemap: () => this.send?.({ type: 'openTreemap' })
+                  toggle: this.toggleComponent
                 })}
       </main>
       <p id="status" role="status">${this.opening ? strings.opening : nothing}</p>

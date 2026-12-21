@@ -93,12 +93,13 @@ const webviewHtml = (webview: vscode.Webview, resources: URI, scripts: URI) => {
 const postTreemap = (
   webview: vscode.Webview,
   components: readonly ComponentCoverageRow[],
-  labels: ReturnType<typeof strings>
+  labels: ReturnType<typeof strings>,
+  coverageThreshold: number
 ) =>
   Effect.tryPromise(() =>
     webview.postMessage(
       components.length > 0
-        ? { type: 'treemap' as const, components, strings: labels }
+        ? { type: 'treemap' as const, components, strings: labels, coverageThreshold }
         : { type: 'clearTreemap' as const }
     )
   );
@@ -351,6 +352,7 @@ const buildTable = (
             type: component.type,
             percentage: component.percentage,
             lines: component.lines,
+            uncoveredLines: component.uncovered.count,
             low: component.low,
             action,
             ...(coverageGaps[action] && { gapAction: action }),
@@ -428,7 +430,8 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView, treemap
       postTreemap(
         treemap.view.webview,
         display.components,
-        strings(display.coverageThreshold ?? 75, display.performanceThresholdMs ?? 5000)
+        strings(display.coverageThreshold ?? 75, display.performanceThresholdMs ?? 5000),
+        display.coverageThreshold ?? 75
       ),
       { signal }
     );

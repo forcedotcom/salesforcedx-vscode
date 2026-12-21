@@ -13,6 +13,7 @@ import { componentCoverageTreemap } from './componentCoverageTreemap.js';
 export type CoverageTreemapSnapshot = {
   readonly type: 'treemap';
   readonly components: readonly ComponentCoverageRow[];
+  readonly coverageThreshold: number;
   readonly strings: ResultsLabels;
 };
 
@@ -40,7 +41,7 @@ export class ApexCoverageTreemapElement extends LitElement {
   protected override render() {
     if (!this.snapshot) return nothing;
     return html`<main @click=${this.openSource} @keydown=${this.openSource}>
-      ${componentCoverageTreemap(this.snapshot.components, this.snapshot.strings)}
+      ${componentCoverageTreemap(this.snapshot.components, this.snapshot.strings, this.snapshot.coverageThreshold)}
     </main>`;
   }
 

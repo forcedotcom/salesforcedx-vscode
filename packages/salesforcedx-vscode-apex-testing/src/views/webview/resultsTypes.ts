@@ -33,6 +33,7 @@ export type ComponentCoverageRow = {
   readonly type: 'ApexClass' | 'ApexTrigger';
   readonly percentage: number;
   readonly lines: number;
+  readonly uncoveredLines: number;
   readonly low: boolean;
   readonly action: number;
   readonly gapAction?: number;
