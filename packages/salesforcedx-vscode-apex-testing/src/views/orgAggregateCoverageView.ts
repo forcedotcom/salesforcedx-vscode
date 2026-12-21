@@ -152,7 +152,7 @@ const toDisplay = (
       copyText.set(action, `${result.name}: ${ranges.map(range => range.label).join(', ')}`);
     }
     return {
-      name: result.name,
+      name: result.namespace ? `${result.namespace}.${result.name}` : result.name,
       type: result.type,
       percentage: Number.parseFloat(result.percentage),
       lines: result.numLinesCovered + result.numLinesUncovered,
