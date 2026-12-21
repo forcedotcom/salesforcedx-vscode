@@ -107,15 +107,21 @@ it('shows component coverage with the tests that exercised each component', asyn
     if ('updateComplete' in panel) await panel.updateComplete;
     expect(panel.querySelector('.components-table')?.textContent).toContain('OrderService');
     const testsToggle = Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle')).find(
-      button => button.textContent?.includes('2 Tests') && button.closest('tr')?.textContent?.includes('OrderService')
+      button => button.closest('tr')?.querySelector('.test-source')?.getAttribute('data-action') === '0'
     );
-    testsToggle?.click();
+    testsToggle?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, composed: true }));
     if ('updateComplete' in panel) await panel.updateComplete;
-    expect(testsToggle?.textContent?.trim()).toBe('2 Tests');
+    expect(
+      Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle'))
+        .find(button => button.closest('tr')?.textContent?.includes('OrderService'))
+        ?.textContent?.replaceAll(/\s+/g, ' ')
+        .trim()
+    ).toBe('2 Tests');
     expect(
       Array.from(panel.querySelectorAll<HTMLButtonElement>('.component-tests-toggle'))
         .find(button => button.closest('tr')?.textContent?.includes('InvoiceService'))
-        ?.textContent?.trim()
+        ?.textContent?.replaceAll(/\s+/g, ' ')
+        .trim()
     ).toBe('1 Tests · 1 Failed');
     expect(panel.querySelector('.component-tests')?.textContent).toContain('OrderServiceTest.createsOrder');
     expect(panel.querySelector('.component-tests .test-source')?.getAttribute('data-action')).toBe('2');

@@ -589,6 +589,23 @@ describe('ApexTestController', () => {
       expect(discoverTestsSpy).not.toHaveBeenCalled();
       expect(controller.isDiscoveryRequested()).toBe(true);
     });
+
+    it('resolves the tree before persisted results finish restoring', async () => {
+      const restoreGate = Promise.withResolvers<void>();
+      const runtime = extensionProvider.getApexTestingRuntime();
+      const treeService = runtime.runSync(ApexTestTreeService);
+      const restorePreviousResults = vi.fn(() => Effect.promise(() => restoreGate.promise));
+      vi.spyOn(ApexTestTreeService, 'use').mockImplementation(service =>
+        service({ ...treeService, restorePreviousResults })
+      );
+
+      await mockTestController.resolveHandler?.(undefined);
+
+      expect(discoverTestsSpy).toHaveBeenCalledTimes(1);
+      expect(restorePreviousResults).toHaveBeenCalledTimes(1);
+      restoreGate.resolve();
+      await runtime.runPromise(Effect.yieldNow);
+    });
   });
 
   describe('run profile handlers (workspace-first vs all-org)', () => {

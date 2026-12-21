@@ -620,6 +620,8 @@ apex-test-column-help {
 }
 
 .component-tests-toggle {
+  /* Keep collapsed component rows aligned with the ordinary Test Results rows. */
+  min-height: 0;
   white-space: nowrap;
 }
 

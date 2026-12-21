@@ -668,6 +668,10 @@ const makeApexTestTreeService = Effect.gen(function* () {
   const restorePreviousResults = Effect.fn('ApexTestTreeService.restorePreviousResults')(function* (
     ctx: DiscoveryContext
   ) {
+    const alreadyRestored = yield* Ref.getAndSet(hasRestoredResults, true);
+    if (alreadyRestored) {
+      return;
+    }
     const proceed = yield* Ref.modify(isRestoringResults, prev => (prev ? [false, prev] : [true, true]));
     if (!proceed) {
       return;
@@ -694,7 +698,7 @@ const makeApexTestTreeService = Effect.gen(function* () {
   });
 
   /**
-   * Fetch suites and discovery together (`mode: "either"`), then build the org tree and restore results once.
+   * Fetch suites and discovery together (`mode: "either"`), then build the org tree.
    * Suite parent is written on suite success even if discovery fails; class items follow. doDiscover notifies.
    */
   const discoverBody = Effect.fn('ApexTestTreeService.discoverBody')(function* (ctx: DiscoveryContext) {
@@ -719,11 +723,6 @@ const makeApexTestTreeService = Effect.gen(function* () {
     const discovery = Result.flatMap(suiteResult, () => discoveryResult);
     if (Result.isFailure(discovery)) return yield* discovery.failure;
     if (discovery.success.classes.length > 0) yield* populateTestItemsFromOrg(ctx, discovery.success.classes);
-
-    const alreadyRestored = yield* Ref.getAndSet(hasRestoredResults, true);
-    if (!alreadyRestored) {
-      yield* restorePreviousResults(ctx);
-    }
   });
 
   /**

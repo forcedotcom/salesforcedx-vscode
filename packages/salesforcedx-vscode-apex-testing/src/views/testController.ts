@@ -87,6 +87,7 @@ export class ApexTestController {
   }
 
   private refreshPromise: Promise<void> | undefined;
+  private restorationPromise: Promise<void> | undefined;
 
   public isDiscoveryRequested(): boolean {
     return this.discoveryRequested;
@@ -133,8 +134,19 @@ export class ApexTestController {
   }
 
   private async doRefresh(): Promise<void> {
+    await this.restorationPromise;
     await this.resetState();
     await this.discoverTests();
+    this.restorePreviousResults();
+  }
+
+  /** Restore persisted results after VS Code has finished resolving the test tree. */
+  private restorePreviousResults(): void {
+    this.restorationPromise ??= getApexTestingRuntime()
+      .runPromise(ApexTestTreeService.use(service => service.restorePreviousResults(this.buildDiscoveryContext())))
+      .finally(() => {
+        this.restorationPromise = undefined;
+      });
   }
 
   /**
@@ -142,6 +154,7 @@ export class ApexTestController {
    * (e.g. logout / delete default org) without requiring a window reload.
    */
   public async clearAllTestItems(): Promise<void> {
+    await this.restorationPromise;
     await this.resetState();
   }
 

@@ -282,6 +282,7 @@ const buildTable = (
             action: addAction(pendingTestSource(name)),
             outcome: 'Pending',
             runtime: '–',
+            runtimeMs: 0,
             isSlow: false,
             coverage: [],
             lowCoverageCount: 0,
@@ -435,11 +436,11 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
           live: shownLive,
           key,
           coverageThreshold,
-           performanceThresholdMs,
-           sources: table.sources,
-           copyText: table.copyText,
-           components: table.components,
-           componentsLoaded: includeComponents
+          performanceThresholdMs,
+          sources: table.sources,
+          copyText: table.copyText,
+          components: table.components,
+          componentsLoaded: includeComponents
         });
       }
       yield* post({
