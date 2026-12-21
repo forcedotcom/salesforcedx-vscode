@@ -161,7 +161,8 @@ export const getAggregateCodeCoverage = Effect.fn('Apex.getAggregateCodeCoverage
           numLinesUncovered: item.NumLinesUncovered,
           percentage: percentage(item.NumLinesCovered, item.NumLinesCovered + item.NumLinesUncovered),
           coveredLines: item.Coverage.coveredLines,
-          uncoveredLines: item.Coverage.uncoveredLines
+          uncoveredLines: item.Coverage.uncoveredLines,
+          ...(item.Coverage.namespace && { namespace: item.Coverage.namespace })
         })),
         totalLines: records.reduce((sum, item) => sum + item.NumLinesCovered + item.NumLinesUncovered, 0),
         coveredLines: records.reduce((sum, item) => sum + item.NumLinesCovered, 0)

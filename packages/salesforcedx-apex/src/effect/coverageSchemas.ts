@@ -36,7 +36,8 @@ export const CodeCoverageResultSchema = Schema.Struct({
   numLinesUncovered: CoverageLineCountSchema,
   percentage: Schema.String,
   coveredLines: CoverageNumberArraySchema,
-  uncoveredLines: CoverageNumberArraySchema
+  uncoveredLines: CoverageNumberArraySchema,
+  namespace: Schema.optional(Schema.String)
 }).annotate({ identifier: 'CodeCoverageResult' });
 export type CodeCoverageResult = typeof CodeCoverageResultSchema.Type;
 

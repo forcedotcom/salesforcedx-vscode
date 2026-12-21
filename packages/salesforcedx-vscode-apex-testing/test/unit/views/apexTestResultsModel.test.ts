@@ -60,7 +60,8 @@ const result = Schema.decodeSync(TestResultSchema)({
       numLinesUncovered: 3,
       percentage: '85%',
       coveredLines: [],
-      uncoveredLines: [12, 9, 10, 9]
+      uncoveredLines: [12, 9, 10, 9],
+      namespace: 'demo'
     },
     {
       apexId: triggerId,
@@ -99,7 +100,7 @@ describe('Apex test results rows', () => {
     const [failure, pass] = buildResultRows(result, 75, 15);
     expect(failure.coverage).toEqual([
       {
-        name: 'BrokerRouter',
+        name: 'demo.BrokerRouter',
         percentage: 85,
         low: false,
         uncovered: {
@@ -158,7 +159,7 @@ describe('Apex test results rows', () => {
     const [router, trigger] = buildComponentCoverageRows(result, 75);
 
     expect(router).toMatchObject({
-      name: 'BrokerRouter',
+      name: 'demo.BrokerRouter',
       type: 'ApexClass',
       percentage: 85,
       lines: 20,
@@ -189,7 +190,7 @@ describe('Apex test results rows', () => {
     const [router, trigger] = buildComponentCoverageSummaries(result, 75);
 
     expect(router).toMatchObject({
-      name: 'BrokerRouter',
+      name: 'demo.BrokerRouter',
       type: 'ApexClass',
       percentage: 85,
       tests: undefined

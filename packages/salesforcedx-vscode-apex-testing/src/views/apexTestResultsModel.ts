@@ -26,6 +26,8 @@ type ApexSourceReference = {
   readonly fullName: string;
 };
 
+const componentName = (name: string, namespace?: string) => (namespace ? `${namespace}.${name}` : name);
+
 export type ResultSource =
   | { readonly kind: 'test'; readonly reference: ApexSourceReference }
   | CoverageSource
@@ -124,6 +126,8 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         coverageKey(entry.apexId),
         {
           percentage,
+          name: componentName(entry.name, entry.namespace),
+          namespace: entry.namespace,
           low: percentage !== undefined && percentage < coverageThreshold,
           uncovered: summarizeUncoveredLines(entry.uncoveredLines),
           type: entry.type
@@ -159,7 +163,9 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
             type: aggregate?.type ?? (id.startsWith('01p') ? 'ApexClass' : 'ApexTrigger')
           };
           return {
-            name: coverage.apexClassOrTriggerName,
+            name: aggregate
+              ? componentName(coverage.apexClassOrTriggerName, aggregate.namespace)
+              : coverage.apexClassOrTriggerName,
             percentage: aggregate?.percentage,
             low: aggregate?.low ?? false,
             uncovered: aggregate?.uncovered,
@@ -186,7 +192,7 @@ export const buildComponentCoverageSummaries = (
     const id = coverage.apexId;
     return [
       {
-        name: coverage.name,
+        name: componentName(coverage.name, coverage.namespace),
         type: coverage.type,
         percentage,
         lines: executableLines(coverage),

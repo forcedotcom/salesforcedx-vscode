@@ -101,9 +101,10 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // ExecuteAnonymousOutcome describes success without SOAP line/column sentinels.
 // Flow test results include optional per-test and run-level coverage (W-25373757).
 // Coverage page schemas use QueryEnvelope and require a continuation URL when done is false (W-25391099).
+// Aggregate coverage records retain Salesforce's optional Coverage.namespace for namespaced component recognition.
 assert.equal(
   publicApiSchemaHash(schema),
-  'a575a8498174652484d35ca3057b01130f4d7299b692ecc097128211ee191f52',
+  'cba0c550ad415bb3ebdc85f7082daa819e6eb2e23122833f125900c34312f394',
   'Apex public JSON validation changed from the checked-in contract'
 );
 
