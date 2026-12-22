@@ -292,20 +292,15 @@ const getDecoratedApiMethod = (method: ClassMethod): ApiDecoratorTarget => ({
  *
  * This function collects metadata about both types of params and returns them.
  */
-const getWireParams = (decorator: WireDecorator) => {
-  let staticObj: WireDecoratorTarget['static'] = {};
-  let params: Record<string, string> = {};
-  if (decorator.adapterConfig) {
-    staticObj = Record.filterMap(decorator.adapterConfig.static, ({ value }) =>
-      Result.fromNullishOr(wireParamToPropValue(value), () => undefined)
-    );
-    params = Object.fromEntries(
-      Object.entries(decorator.adapterConfig.reactive).map(([key, { classProperty }]) => [key, classProperty])
-    );
+const getWireParams = ({ adapterConfig }: WireDecorator) => {
+  if (!adapterConfig) {
+    return { staticObj: {}, params: {} };
   }
   return {
-    staticObj,
-    params
+    staticObj: Record.filterMap(adapterConfig.static, ({ value }) =>
+      Result.fromNullishOr(wireParamToPropValue(value), () => undefined)
+    ),
+    params: Record.map(adapterConfig.reactive, ({ classProperty }) => classProperty)
   };
 };
 
