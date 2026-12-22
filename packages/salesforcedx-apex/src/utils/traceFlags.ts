@@ -6,7 +6,7 @@
  */
 import type { TraceFlagForEntity } from '../effect/schema/wire/traceFlags';
 import type { Connection } from '@salesforce/core';
-import { DebugLevelId, UserId } from '@salesforce/effect-schemas/ids';
+import { DebugLevelId, TraceFlagId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
@@ -41,6 +41,14 @@ const run = async <A, E extends { readonly message: string }>(operation: Effect.
 
 const cliDebugLevels = { ApexCode: 'FINEST', Visualforce: 'FINER' } as const;
 const cliDuration = Duration.minutes(LOG_TIMER_LENGTH_MINUTES);
+const NamedTraceFlagWrite = Schema.TaggedUnion({
+  CreateTraceFlag: { debugLevelId: DebugLevelId },
+  UpdateTraceFlag: {
+    traceFlagId: TraceFlagId,
+    debugLevelId: DebugLevelId,
+    expirationDate: Schema.optional(Schema.String)
+  }
+});
 
 // CLI intentionally creates its default level; it does not reuse a same-named level.
 const createDefaultDebugLevel = (connection: Connection): Promise<DebugLevelId> =>
@@ -92,13 +100,13 @@ export const namedTraceFlagWrite = (traceFlag: Option.Option<TraceFlagForEntity>
   Option.map((debugLevelId: DebugLevelId) =>
     traceFlag.pipe(
       Option.match({
-        onNone: () => ({ _tag: 'CreateTraceFlag' as const, debugLevelId }),
-        onSome: ({ Id, ExpirationDate }) => ({
-          _tag: 'UpdateTraceFlag' as const,
-          traceFlagId: Id,
-          debugLevelId,
-          expirationDate: ExpirationDate
-        })
+        onNone: () => NamedTraceFlagWrite.cases.CreateTraceFlag.make({ debugLevelId }),
+        onSome: ({ Id, ExpirationDate }) =>
+          NamedTraceFlagWrite.cases.UpdateTraceFlag.make({
+            traceFlagId: Id,
+            debugLevelId,
+            expirationDate: ExpirationDate
+          })
       })
     )
   );
@@ -125,12 +133,15 @@ export const ensureTraceFlags = async (connection: Connection, debugLevelName?: 
               })
             ),
           onSome: write =>
-            write._tag === 'UpdateTraceFlag'
-              ? updateTraceFlag(connection, write.traceFlagId, {
-                  debugLevelId: write.debugLevelId,
-                  expirationDate: traceFlagExpirationDate(write.expirationDate, cliDuration)
+            NamedTraceFlagWrite.match(write, {
+              CreateTraceFlag: ({ debugLevelId }) =>
+                createTraceFlag(connection, userId, debugLevelId, cliDuration, LOG_TYPE).pipe(Effect.as(true)),
+              UpdateTraceFlag: ({ traceFlagId, debugLevelId, expirationDate }) =>
+                updateTraceFlag(connection, traceFlagId, {
+                  debugLevelId,
+                  expirationDate: traceFlagExpirationDate(expirationDate, cliDuration)
                 }).pipe(Effect.as(true))
-              : createTraceFlag(connection, userId, write.debugLevelId, cliDuration, LOG_TYPE).pipe(Effect.as(true))
+            })
         })
       ),
       run
