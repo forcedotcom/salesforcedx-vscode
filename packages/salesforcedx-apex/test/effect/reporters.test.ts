@@ -131,6 +131,67 @@ describe('Effect reporters', () => {
     );
   });
 
+  it.each([
+    { name: 'formatJUnit', format: formatJUnit },
+    { name: 'formatJUnitReport', format: (result: typeof testResults) => Effect.runPromise(formatJUnitReport(result)) }
+  ])('$name emits coverage properties only on the testcase with coverage', async ({ format }) => {
+    const coverage = {
+      apexClassOrTriggerName: 'pkg.Example&"',
+      apexClassOrTriggerId: '01p000000000001AAA',
+      apexTestClassId: '01p000000000002AAA',
+      apexTestMethodName: 'testMethod',
+      numLinesCovered: 3,
+      numLinesUncovered: 0,
+      percentage: '100%',
+      coverage: { coveredLines: [1, 2, 3], uncoveredLines: [] }
+    };
+    const result = {
+      ...testResults,
+      tests: [
+        {
+          ...testResults.tests[0],
+          methodName: coverage.apexTestMethodName,
+          outcome: 'Fail' as const,
+          message: 'Test failure',
+          perClassCoverage: [coverage, { ...coverage, apexClassOrTriggerName: 'OtherClass' }]
+        },
+        { ...testResults.tests[1], perClassCoverage: undefined },
+        { ...testResults.tests[2], perClassCoverage: [] }
+      ]
+    };
+
+    await expect(parseStringPromise(await format(result))).resolves.toMatchObject({
+      testsuites: {
+        testsuite: [
+          {
+            testcase: [
+              {
+                properties: [
+                  {
+                    property: [
+                      { $: { name: 'apexClassOrTriggerName', value: coverage.apexClassOrTriggerName } },
+                      { $: { name: 'apexClassOrTriggerId', value: coverage.apexClassOrTriggerId } },
+                      { $: { name: 'apexTestClassId', value: coverage.apexTestClassId } },
+                      { $: { name: 'apexTestMethodName', value: 'testMethod' } },
+                      { $: { name: 'numLinesCovered', value: '3' } },
+                      { $: { name: 'numLinesUncovered', value: '0' } },
+                      { $: { name: 'percentage', value: '100%' } },
+                      { $: { name: 'coveredLines', value: '1,2,3' } },
+                      { $: { name: 'uncoveredLines', value: '' } }
+                    ]
+                  }
+                ],
+                failure: [{ $: { message: 'Test failure' } }]
+              },
+              expect.not.objectContaining({ properties: expect.anything() }),
+              expect.not.objectContaining({ properties: expect.anything() })
+            ]
+          }
+        ]
+      }
+    });
+  });
+
   it.each(['legacy', 'Effect'])('%s emits suite coverage only when requested and available', async reporter => {
     const { codecoverage: _coverage, ...withoutCoverage } = testResults;
     const name = 'pkg.Example&"';

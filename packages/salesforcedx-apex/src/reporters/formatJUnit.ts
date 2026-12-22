@@ -11,7 +11,7 @@ import * as Stream from 'effect/Stream';
 import * as String from 'effect/String';
 import { formatStartTime, msToSecond } from '../utils/dateUtil.js';
 import { escapeXml, xmlCdata } from './escaping.js';
-import { junitCoverageProperties } from './junitCoverageProperties.js';
+import { junitCoverageProperties, junitTestCaseCoverageProperties } from './junitCoverageProperties.js';
 
 // CLI currently has spaces in multiples of four for junit format.
 const tab = '    ';
@@ -46,6 +46,7 @@ function* formatJUnitPropertyChunkIterable(testResult: TestResult, detailedCover
 function* formatJUnitTestCaseChunkIterable(tests: ApexTestResultData[]): Generator<string, void> {
   for (const test of tests) {
     yield `${tab}${tab}<testcase name="${escapeXml(test.methodName ?? test.apexClass.fullName)}" classname="${escapeXml(test.apexClass.fullName)}" time="${msToSecond(test.runTime)}">\n`;
+    yield* junitTestCaseCoverageProperties(test.perClassCoverage, tab);
     if (test.outcome === 'Fail' || test.outcome === 'CompileFail') {
       yield `${tab}${tab}${tab}<failure message="${escapeXml(test.message ?? '')}">`;
       if (test.stackTrace) yield xmlCdata(test.stackTrace);
