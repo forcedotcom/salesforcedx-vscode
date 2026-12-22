@@ -496,6 +496,8 @@ Enable as `'local/package-json-wireit-no-redundant-lockfile': 'error'` with `@es
 
 Requires caret ranges for external `@salesforce/*` entries in `dependencies` and `devDependencies` in root `package.json` and `packages/*/package.json`. Workspace references (`*`, `workspace:*`, `workspace:^`, `workspace:~`) remain allowed.
 
+Requires caret ranges for all `@lwc/*` entries in those sections in `packages/*/package.json`.
+
 `@salesforce/apex`, `@salesforce/label`, and `@salesforce/schema` retain their pin exceptions. This repository's `pnpm lint` checks the root manifest as well as workspace manifests.
 
 ### vscodeignore-required-patterns
