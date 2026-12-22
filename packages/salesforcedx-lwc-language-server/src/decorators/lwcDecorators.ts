@@ -5,8 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { type Value } from '@lwc/metadata';
 import {
   type ClassMember,
+  type ClassMemberPropertyValue,
   type Location,
   type DecoratorTargetType,
   type DecoratorTargetProperty
@@ -23,10 +25,6 @@ export interface Metadata {
 export interface ApiDecorator {
   type: 'api';
   targets: ApiDecoratorTarget[];
-}
-export interface ClassMemberPropertyValue {
-  type: string;
-  value: any;
 }
 export interface ApiDecoratorTarget {
   name: string;
@@ -49,10 +47,17 @@ export interface WireDecorator {
   targets: WireDecoratorTarget[];
 }
 
+export type ScalarPropertyValue = Exclude<ClassMemberPropertyValue, { type: 'array' | 'object' }>;
+
+// Wire arrays retain the payloads from @lwc/metadata instead of recursively converting them.
+export type WireStaticValue =
+  | ScalarPropertyValue
+  | { type: 'array'; value: readonly Exclude<Value, { type: 'ImportedValue' }>['value'][] };
+
 export interface WireDecoratorTarget {
   name: string;
   params: { [name: string]: string };
-  static: any;
+  static: Record<string, WireStaticValue>;
   type: DecoratorTargetType;
   adapter?: unknown;
 }

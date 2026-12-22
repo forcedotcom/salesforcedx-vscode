@@ -17,10 +17,11 @@ import {
 
 import {
   type ClassMember as InternalClassMember,
+  type ClassMemberPropertyValue,
   type Location as InternalLocation
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Order from 'effect/Order';
-import { isNotNull } from 'effect/Predicate';
+import { isNotNull, isNotUndefined } from 'effect/Predicate';
 import {
   type Metadata as InternalMetadata,
   type ModuleExports as InternalModuleExports,
@@ -28,9 +29,10 @@ import {
   type TrackDecorator as InternalTrackDecorator,
   type WireDecorator as InternalWireDecorator,
   type ApiDecoratorTarget,
+  type ScalarPropertyValue,
   type TrackDecoratorTarget,
   type WireDecoratorTarget,
-  type ClassMemberPropertyValue
+  type WireStaticValue
 } from '../decorators/lwcDecorators';
 
 type InternalDecorator = InternalApiDecorator | InternalTrackDecorator | InternalWireDecorator;
@@ -105,40 +107,20 @@ const dataPropertyToPropValue = (
  */
 const externalToInternalPropValue = (
   decoratorType: DecoratorValType | undefined,
-  initialValue: Value,
-  isWireParam = false
+  initialValue: Value
 ): ClassMemberPropertyValue | undefined => {
   switch (initialValue.type) {
     case 'Array':
-      // Underlying types were unified in @lwc/metadata that were not unified
-      // in the old compiler's metadata. For that reason, we have to treat this
-      // single case differently than we do every other case in this function's
-      // transformation.
-      if (isWireParam) {
-        return {
-          type: 'array',
-          value: initialValue.value.map(el => (el.type === 'ImportedValue' ? undefined : el.value))
-        };
-      }
-
-      // In a bizarre twist, Values of array elements are included in the metadata, even
-      // though their non-array counterparts are excluded!
+      // Only @api includes arrays in class property metadata.
       return decoratorType !== 'api'
         ? undefined
         : {
             type: 'array',
-            value: initialValue.value.map(el => externalToInternalPropValue(decoratorType, el)).filter(Boolean)
+            value: initialValue.value.map(el => externalToInternalPropValue(decoratorType, el)).filter(isNotUndefined)
           };
 
     case 'Object':
-      if (isWireParam) {
-        return {
-          type: 'unresolved',
-          value: undefined
-        };
-      }
-
-      // There's similar weirdness here for object Values.
+      // Keep object keys even when the corresponding value is omitted by the decorator rules.
       return {
         type: 'object',
         value: Object.fromEntries(
@@ -146,6 +128,31 @@ const externalToInternalPropValue = (
         )
       };
 
+    default:
+      return externalToInternalScalarValue(decoratorType, initialValue);
+  }
+};
+
+const wireParamToPropValue = (initialValue: Value): WireStaticValue | undefined => {
+  switch (initialValue.type) {
+    case 'Array':
+      return {
+        type: 'array',
+        value: initialValue.value.map(el => (el.type === 'ImportedValue' ? undefined : el.value))
+      };
+    case 'Object':
+      return { type: 'unresolved', value: undefined };
+    default:
+      return externalToInternalScalarValue('wire', initialValue, true);
+  }
+};
+
+const externalToInternalScalarValue = (
+  decoratorType: DecoratorValType | undefined,
+  initialValue: Exclude<Value, { type: 'Array' | 'Object' }>,
+  isWireParam = false
+): ScalarPropertyValue | undefined => {
+  switch (initialValue.type) {
     case 'Boolean':
       return {
         type: 'boolean',
@@ -167,7 +174,7 @@ const externalToInternalPropValue = (
       };
 
     case 'Number':
-      // A value isn't reported in the old metadata for numbers (unless in an Array!)
+      // Only @api and static @wire parameters include numbers.
       return decoratorType !== 'api' && !isWireParam
         ? undefined
         : {
@@ -176,7 +183,7 @@ const externalToInternalPropValue = (
           };
 
     case 'String':
-      // A value isn't reported in the old metadata for strings.
+      // @track omits string values.
       return decoratorType === 'track'
         ? undefined
         : {
@@ -312,14 +319,13 @@ const getDecoratedApiMethod = (method: ClassMethod): ApiDecoratorTarget => ({
  * This function collects metadata about both types of params and returns them.
  */
 const getWireParams = (decorator: WireDecorator) => {
-  let staticObj: Record<string, ClassMemberPropertyValue> = {};
+  let staticObj: WireDecoratorTarget['static'] = {};
   let params: Record<string, string> = {};
   if (decorator.adapterConfig) {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     staticObj = Object.fromEntries(
       Object.entries(decorator.adapterConfig.static)
-        .map(([key, staticParam]) => [key, externalToInternalPropValue('wire', staticParam.value, true)])
-        .filter(([, value]) => value !== undefined)
+        .map(([key, staticParam]) => [key, wireParamToPropValue(staticParam.value)] as const)
+        .filter((entry): entry is readonly [string, WireStaticValue] => isNotUndefined(entry[1]))
     );
     params = Object.fromEntries(
       Object.entries(decorator.adapterConfig.reactive).map(([key, { classProperty }]) => [key, classProperty])
