@@ -348,7 +348,7 @@ describe('writeResultFiles - Snapshot Tests', () => {
     const result = await writeResultFiles(testResultWithCoverage, outputConfig, true);
 
     // Snapshot the list of created files (sorted for consistency)
-    const sortedResult = result.map(path => path.replace(tempDir, '[TEMP_DIR]').replaceAll('\\', '/')).sort();
+    const sortedResult = result.map(path => path.replace(tempDir, '[TEMP_DIR]').replaceAll('\\', '/')).toSorted();
     expect(sortedResult).toMatchSnapshot();
 
     // Snapshot each file's content

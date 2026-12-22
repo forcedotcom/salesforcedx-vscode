@@ -32,14 +32,14 @@ import {
   validateNoCriticalErrors,
   verifyCommandDoesNotExist,
   verifyCommandExists,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { isContainer, sharedWorkspaceDirTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // A *Package.xml file outside manifest/ must still get the forcesourcemanifest language
 // (filenamePatterns "**/*[Pp]ackage.xml"), so the in-manifest deploy/retrieve menus appear.
@@ -115,7 +115,7 @@ test('Manifest command visibility: *Package.xml shows in-manifest commands, plai
     await fs.writeFile(plainPath, PLAIN_XML);
   });
 
-  await recordMetadataFlow(page, testInfo, 'verify-manifest-commands', async () => {
+  await recordTestSteps(page, testInfo, 'verify-manifest-commands', async () => {
     await test.step('*Package.xml outside manifest/ shows in-manifest commands', async () => {
       await openFileByName(page, manifestFileName);
       await expect(

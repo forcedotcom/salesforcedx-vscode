@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$defs": {
-    "ApexClassId": { "type": "string", "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "ApexTriggerId": { "type": "string", "pattern": "^01q[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "ApexClassId": { "type": "string", "pattern": "^01p[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
+    "ApexTriggerId": { "type": "string", "pattern": "^01q[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "CoverageLineCount": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
     "CoverageLineNumber": { "type": "integer", "maximum": 9007199254740991, "exclusiveMinimum": 0 },
     "ApexCodeCoverageRecord": {
@@ -40,16 +40,30 @@
       "additionalProperties": false
     },
     "ApexCodeCoverage": {
-      "type": "object",
-      "properties": {
-        "done": { "type": "boolean" },
-        "totalSize": {
-          "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageRecord" } },
+            "done": { "type": "boolean", "enum": [true] },
+            "nextRecordsUrl": { "not": {} }
+          },
+          "required": ["totalSize", "records", "done"],
+          "additionalProperties": false
         },
-        "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageRecord" } }
-      },
-      "required": ["done", "totalSize", "records"],
-      "additionalProperties": false
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageRecord" } },
+            "done": { "type": "boolean", "enum": [false] },
+            "nextRecordsUrl": { "type": "string", "minLength": 1 }
+          },
+          "required": ["totalSize", "records", "done", "nextRecordsUrl"],
+          "additionalProperties": false
+        }
+      ]
     },
     "ApexCodeCoverageAggregateRecord": {
       "type": "object",
@@ -79,34 +93,36 @@
       "additionalProperties": false
     },
     "ApexCodeCoverageAggregate": {
-      "type": "object",
-      "properties": {
-        "done": { "type": "boolean" },
-        "totalSize": {
-          "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageAggregateRecord" } },
+            "done": { "type": "boolean", "enum": [true] },
+            "nextRecordsUrl": { "not": {} }
+          },
+          "required": ["totalSize", "records", "done"],
+          "additionalProperties": false
         },
-        "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageAggregateRecord" } }
-      },
-      "required": ["done", "totalSize", "records"],
-      "additionalProperties": false
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexCodeCoverageAggregateRecord" } },
+            "done": { "type": "boolean", "enum": [false] },
+            "nextRecordsUrl": { "type": "string", "minLength": 1 }
+          },
+          "required": ["totalSize", "records", "done", "nextRecordsUrl"],
+          "additionalProperties": false
+        }
+      ]
     },
     "ApexDiagnostic": {
       "type": "object",
       "properties": {
-        "lineNumber": {
-          "anyOf": [
-            { "type": "number" },
-            { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-            { "type": "null" }
-          ]
-        },
-        "columnNumber": {
-          "anyOf": [
-            { "type": "number" },
-            { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-            { "type": "null" }
-          ]
-        },
+        "lineNumber": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
+        "columnNumber": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
         "exceptionMessage": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
         "compileProblem": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
         "exceptionStackTrace": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
@@ -114,14 +130,43 @@
       },
       "additionalProperties": false
     },
+    "DebugCategory": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "Db",
+            "Workflow",
+            "Validation",
+            "Callout",
+            "Apex_code",
+            "Apex_profiling",
+            "Visualforce",
+            "System",
+            "Wave",
+            "Nba",
+            "Data_access",
+            "All"
+          ]
+        },
+        "level": { "type": "string", "enum": ["NONE", "FINEST", "FINER", "FINE", "DEBUG", "INFO", "WARN", "ERROR"] }
+      },
+      "required": ["category", "level"],
+      "additionalProperties": false
+    },
     "ApexExecuteOptions": {
       "type": "object",
-      "properties": { "apexCode": { "type": "string" } },
+      "properties": {
+        "apexCode": { "type": "string" },
+        "debugLevel": { "type": "string", "enum": ["NONE", "DEBUGONLY", "DB", "PROFILING", "CALLOUT", "DETAIL"] },
+        "debugCategories": { "type": "array", "items": { "$ref": "#/$defs/DebugCategory" } }
+      },
       "required": ["apexCode"],
       "additionalProperties": false
     },
     "LogLevel": { "type": "string", "enum": ["trace", "debug", "info", "warn", "error", "fatal"] },
-    "ApexLogId": { "type": "string", "pattern": "^07L[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "ApexLogId": { "type": "string", "pattern": "^07L[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "ApexLogGetOptions": {
       "type": "object",
       "properties": {
@@ -129,25 +174,33 @@
         "loglevel": { "$ref": "#/$defs/LogLevel" },
         "numberOfLogs": { "type": "number" },
         "logId": { "$ref": "#/$defs/ApexLogId" },
+        "dateRange": {
+          "type": "object",
+          "properties": {
+            "startTimeAfter": { "type": "string", "format": "date-time" },
+            "startTimeBefore": { "type": "string", "format": "date-time" }
+          },
+          "required": ["startTimeAfter", "startTimeBefore"],
+          "additionalProperties": false
+        },
         "outputDir": { "type": "string" }
       },
       "additionalProperties": false
     },
-    "AsyncApexJobId": { "type": "string", "pattern": "^707[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "ApexTestQueueItemId": { "type": "string", "pattern": "^709[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "AsyncApexJobId": { "type": "string", "pattern": "^707[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
+    "ApexTestQueueItemId": { "type": "string", "pattern": "^709[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "ApexTestQueueItemStatus": {
       "type": "string",
       "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Completed", "Failed"]
     },
+    "SalesforceId": { "type": "string", "pattern": "^[a-zA-Z0-9]{15}([A-Z0-9]{3})?$" },
     "ApexTestQueueItemRecord": {
       "type": "object",
       "properties": {
         "Id": { "$ref": "#/$defs/ApexTestQueueItemId" },
         "Status": { "$ref": "#/$defs/ApexTestQueueItemStatus" },
         "ApexClassId": { "anyOf": [{ "$ref": "#/$defs/ApexClassId" }, { "type": "null" }] },
-        "TestRunResultId": {
-          "anyOf": [{ "type": "string", "pattern": "^(?:[A-Za-z0-9]{15}|[A-Za-z0-9]{18})$" }, { "type": "null" }]
-        }
+        "TestRunResultId": { "anyOf": [{ "$ref": "#/$defs/SalesforceId" }, { "type": "null" }] }
       },
       "required": ["Id", "Status", "ApexClassId"],
       "additionalProperties": false
@@ -230,9 +283,8 @@
         }
       ]
     },
-    "ApexTestResultId": { "type": "string", "pattern": "^07M[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "FlowTestResultId": { "type": "string", "pattern": "^2hU[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
-    "ApexTestQueueItemId_1": { "type": "string", "pattern": "^709[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "ApexTestResultId": { "type": "string", "pattern": "^07M[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
+    "FlowTestResultId": { "type": "string", "pattern": "^2hU[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "ApexTestOutcome": { "type": "string", "enum": ["Pass", "Fail", "CompileFail", "Skip"] },
     "PerClassCoverage": {
       "type": "object",
@@ -270,13 +322,62 @@
       ],
       "additionalProperties": false
     },
+    "FlowVersionId": { "type": "string", "pattern": "^301[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
+    "PerTestFlowCoverage": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": { "type": "string", "enum": ["available"] },
+            "flowVersionId": { "$ref": "#/$defs/FlowVersionId" },
+            "flowVersionNumber": { "type": "number" },
+            "numElementsCovered": { "type": "number" },
+            "numElementsNotCovered": { "type": "number" },
+            "percentage": { "type": "string" },
+            "isStale": { "type": "boolean", "enum": [false] },
+            "coveredElements": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "elementName": { "type": "string" },
+                  "elementType": { "type": "string" },
+                  "path": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+                },
+                "required": ["elementName", "path"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "status",
+            "flowVersionId",
+            "numElementsCovered",
+            "numElementsNotCovered",
+            "percentage",
+            "isStale",
+            "coveredElements"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": { "type": "string", "enum": ["unavailable"] },
+            "unavailableReason": { "type": "string" }
+          },
+          "required": ["status", "unavailableReason"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "ApexTestResultData": {
       "type": "object",
       "properties": {
         "id": {
           "anyOf": [{ "$ref": "#/$defs/ApexTestResultId" }, { "$ref": "#/$defs/FlowTestResultId" }, { "type": "null" }]
         },
-        "queueItemId": { "anyOf": [{ "$ref": "#/$defs/ApexTestQueueItemId_1" }, { "type": "null" }] },
+        "queueItemId": { "anyOf": [{ "$ref": "#/$defs/ApexTestQueueItemId" }, { "type": "null" }] },
         "stackTrace": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "message": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "asyncApexJobId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
@@ -296,14 +397,15 @@
           "required": ["name", "fullName"],
           "additionalProperties": false
         },
-        "runTime": { "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }] },
+        "runTime": { "type": "number" },
         "testTimestamp": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
         "fullName": { "type": "string" },
         "perClassCoverage": {
           "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/PerClassCoverage" } }, { "type": "null" }]
         },
         "diagnostic": { "anyOf": [{ "$ref": "#/$defs/ApexDiagnostic" }, { "type": "null" }] },
-        "category": { "anyOf": [{ "type": "string", "enum": ["Apex", "Flow"] }, { "type": "null" }] }
+        "category": { "anyOf": [{ "type": "string", "enum": ["Apex", "Flow"] }, { "type": "null" }] },
+        "flowCoverage": { "anyOf": [{ "$ref": "#/$defs/PerTestFlowCoverage" }, { "type": "null" }] }
       },
       "required": ["outcome", "apexClass", "runTime", "fullName"],
       "additionalProperties": false
@@ -314,7 +416,7 @@
         "id": {
           "anyOf": [{ "$ref": "#/$defs/ApexTestResultId" }, { "$ref": "#/$defs/FlowTestResultId" }, { "type": "null" }]
         },
-        "queueItemId": { "anyOf": [{ "$ref": "#/$defs/ApexTestQueueItemId_1" }, { "type": "null" }] },
+        "queueItemId": { "anyOf": [{ "$ref": "#/$defs/ApexTestQueueItemId" }, { "type": "null" }] },
         "stackTrace": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "message": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }, { "type": "null" }] },
         "asyncApexJobId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
@@ -334,7 +436,7 @@
           "required": ["name", "fullName"],
           "additionalProperties": false
         },
-        "runTime": { "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }] },
+        "runTime": { "type": "number" },
         "testTimestamp": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
         "fullName": { "type": "string" },
         "perClassCoverage": {
@@ -342,6 +444,7 @@
         },
         "diagnostic": { "anyOf": [{ "$ref": "#/$defs/ApexDiagnostic" }, { "type": "null" }] },
         "category": { "anyOf": [{ "type": "string", "enum": ["Apex", "Flow"] }, { "type": "null" }] },
+        "flowCoverage": { "anyOf": [{ "$ref": "#/$defs/PerTestFlowCoverage" }, { "type": "null" }] },
         "isTestSetup": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] }
       },
       "required": ["outcome", "apexClass", "runTime", "fullName"],
@@ -349,7 +452,7 @@
     },
     "ApexTestRunResultStatus": {
       "type": "string",
-      "enum": ["Queued", "Processing", "Aborted", "Passed", "Failed", "Completed", "Skipped"]
+      "enum": ["Queued", "Preparing", "Processing", "Aborted", "Completed", "Failed", "Passed", "Skipped"]
     },
     "ApexTestSetupData": {
       "type": "object",
@@ -373,9 +476,7 @@
           "required": ["name", "fullName"],
           "additionalProperties": false
         },
-        "testSetupTime": {
-          "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-        },
+        "testSetupTime": { "type": "number" },
         "testTimestamp": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
         "fullName": { "type": "string" },
         "diagnostic": { "anyOf": [{ "$ref": "#/$defs/ApexDiagnostic" }, { "type": "null" }] }
@@ -520,12 +621,12 @@
         "classNames": { "type": "string" },
         "classids": {
           "type": "string",
-          "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$"
+          "pattern": "^01p[a-zA-Z0-9]{12}([A-Z0-9]{3})?(?:,01p[a-zA-Z0-9]{12}([A-Z0-9]{3})?)*$"
         },
         "suiteNames": { "type": "string" },
         "suiteids": {
           "type": "string",
-          "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$"
+          "pattern": "^05F[a-zA-Z0-9]{12}([A-Z0-9]{3})?(?:,05F[a-zA-Z0-9]{12}([A-Z0-9]{3})?)*$"
         },
         "maxFailedTests": { "type": "number" },
         "testLevel": { "$ref": "#/$defs/TestLevel" },
@@ -543,20 +644,14 @@
         "classNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "classids": {
           "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$"
-            },
+            { "type": "string", "pattern": "^01p[a-zA-Z0-9]{12}([A-Z0-9]{3})?(?:,01p[a-zA-Z0-9]{12}([A-Z0-9]{3})?)*$" },
             { "type": "null" }
           ]
         },
         "suiteNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "suiteids": {
           "anyOf": [
-            {
-              "type": "string",
-              "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?(?:,05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)*$"
-            },
+            { "type": "string", "pattern": "^05F[a-zA-Z0-9]{12}([A-Z0-9]{3})?(?:,05F[a-zA-Z0-9]{12}([A-Z0-9]{3})?)*$" },
             { "type": "null" }
           ]
         },
@@ -579,13 +674,7 @@
             { "type": "null" }
           ]
         },
-        "maxFailedTests": {
-          "anyOf": [
-            { "type": "number" },
-            { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-            { "type": "null" }
-          ]
-        },
+        "maxFailedTests": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
         "skipCodeCoverage": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
         "category": {
           "anyOf": [{ "type": "array", "items": { "type": "string", "enum": ["Apex", "Flow"] } }, { "type": "null" }]
@@ -598,13 +687,8 @@
       "type": "object",
       "properties": {
         "_tag": { "type": "string", "enum": ["Progress"] },
-        "status": {
-          "type": "string",
-          "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Failed", "Completed"]
-        },
-        "classesCompleted": {
-          "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-        },
+        "status": { "type": "string", "enum": ["Queued", "Preparing", "Processing", "Aborted", "Completed", "Failed"] },
+        "classesCompleted": { "type": "number" },
         "classesEnqueued": {
           "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
         }
@@ -622,11 +706,9 @@
           "properties": {
             "status": {
               "type": "string",
-              "enum": ["Holding", "Queued", "Preparing", "Processing", "Aborted", "Failed", "Completed"]
+              "enum": ["Queued", "Preparing", "Processing", "Aborted", "Completed", "Failed"]
             },
-            "classesCompleted": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
+            "classesCompleted": { "type": "number" },
             "classesEnqueued": {
               "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
             }
@@ -675,7 +757,11 @@
     },
     "ExecuteAnonymousOptions": {
       "type": "object",
-      "properties": { "apexCode": { "type": "string" } },
+      "properties": {
+        "apexCode": { "type": "string" },
+        "debugLevel": { "type": "string", "enum": ["NONE", "DEBUGONLY", "DB", "PROFILING", "CALLOUT", "DETAIL"] },
+        "debugCategories": { "type": "array", "items": { "$ref": "#/$defs/DebugCategory" } }
+      },
       "required": ["apexCode"],
       "additionalProperties": false
     },
@@ -684,11 +770,9 @@
       "properties": {
         "compiled": { "type": "boolean", "enum": [true] },
         "success": { "type": "boolean", "enum": [true] },
-        "logBody": { "type": "string" },
-        "line": { "type": "number" },
-        "column": { "type": "number" }
+        "logBody": { "type": "string" }
       },
-      "required": ["compiled", "success", "line", "column"],
+      "required": ["compiled", "success"],
       "additionalProperties": false
     },
     "ExecuteAnonymousResponse": {
@@ -706,6 +790,7 @@
       "type": "object",
       "properties": {
         "Id": { "$ref": "#/$defs/ApexLogId" },
+        "attributes": { "type": "object" },
         "Application": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "DurationMilliseconds": {
           "anyOf": [
@@ -763,25 +848,47 @@
       "required": ["dirPath"],
       "additionalProperties": false
     },
-    "ApexOrgWideCoverage": {
+    "CoveragePercent": {
+      "anyOf": [
+        { "type": "number" },
+        { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
+        { "type": "string", "pattern": "\\S" }
+      ],
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "ApexOrgWideCoverageRecord": {
       "type": "object",
-      "properties": {
-        "done": { "type": "boolean" },
-        "totalSize": {
-          "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-        },
-        "records": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": { "PercentCovered": { "type": "string" } },
-            "required": ["PercentCovered"],
-            "additionalProperties": false
-          }
-        }
-      },
-      "required": ["done", "totalSize", "records"],
+      "properties": { "PercentCovered": { "$ref": "#/$defs/CoveragePercent" } },
+      "required": ["PercentCovered"],
       "additionalProperties": false
+    },
+    "ApexOrgWideCoverage": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexOrgWideCoverageRecord" } },
+            "done": { "type": "boolean", "enum": [true] },
+            "nextRecordsUrl": { "not": {} }
+          },
+          "required": ["totalSize", "records", "done"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "totalSize": { "type": "number" },
+            "records": { "type": "array", "items": { "$ref": "#/$defs/ApexOrgWideCoverageRecord" } },
+            "done": { "type": "boolean", "enum": [false] },
+            "nextRecordsUrl": { "type": "string", "minLength": 1 }
+          },
+          "required": ["totalSize", "records", "done", "nextRecordsUrl"],
+          "additionalProperties": false
+        }
+      ]
     },
     "SyncTestResult": {
       "type": "object",
@@ -792,19 +899,12 @@
           "items": {
             "type": "object",
             "properties": {
-              "id": { "$ref": "#/$defs/ApexClassId" },
+              "id": { "anyOf": [{ "$ref": "#/$defs/ApexClassId" }, { "$ref": "#/$defs/ApexTestResultId" }] },
               "methodName": { "type": "string" },
               "name": { "type": "string" },
               "namespace": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
               "seeAllData": { "type": "boolean" },
-              "time": {
-                "anyOf": [
-                  { "type": "number" },
-                  { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-                  { "type": "null" },
-                  { "type": "null" }
-                ]
-              },
+              "time": { "anyOf": [{ "type": "number" }, { "type": "null" }, { "type": "null" }] },
               "message": { "anyOf": [{ "type": "string" }, { "type": "null" }, { "type": "null" }] },
               "stackTrace": { "anyOf": [{ "type": "string" }, { "type": "null" }, { "type": "null" }] },
               "type": { "type": "string" }
@@ -813,48 +913,30 @@
             "additionalProperties": false
           }
         },
-        "numFailures": {
-          "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-        },
-        "numTestsRun": {
-          "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-        },
+        "numFailures": { "type": "number" },
+        "numTestsRun": { "type": "number" },
         "successes": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
-              "id": { "$ref": "#/$defs/ApexClassId" },
+              "id": { "anyOf": [{ "$ref": "#/$defs/ApexClassId" }, { "$ref": "#/$defs/ApexTestResultId" }] },
               "methodName": { "type": "string" },
               "name": { "type": "string" },
               "namespace": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
               "seeAllData": { "type": "boolean" },
-              "time": {
-                "anyOf": [
-                  { "type": "number" },
-                  { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-                  { "type": "null" },
-                  { "type": "null" }
-                ]
-              }
+              "time": { "anyOf": [{ "type": "number" }, { "type": "null" }, { "type": "null" }] }
             },
             "required": ["id", "methodName", "name", "namespace", "seeAllData"],
             "additionalProperties": false
           }
         },
-        "totalTime": {
-          "anyOf": [
-            { "type": "number" },
-            { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-            { "type": "null" },
-            { "type": "null" }
-          ]
-        }
+        "totalTime": { "anyOf": [{ "type": "number" }, { "type": "null" }, { "type": "null" }] }
       },
       "required": ["apexLogId", "failures", "numFailures", "numTestsRun", "successes"],
       "additionalProperties": false
     },
-    "ApexTestSuiteId": { "type": "string", "pattern": "^05F[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "ApexTestSuiteId": { "type": "string", "pattern": "^05F[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "SyncTestItems": { "type": "array", "items": { "$ref": "#/$defs/TestItem" }, "minItems": 1 },
     "SyncTestConfiguration": {
       "type": "object",
@@ -900,12 +982,12 @@
       "additionalProperties": false
     },
     "TestCategory": { "type": "string", "enum": ["Apex", "Flow"] },
-    "OrganizationId": { "type": "string", "pattern": "^00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "OrgId": { "type": "string", "pattern": "^00D[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "ApexTestRunResultStatus_1": {
       "type": "string",
-      "enum": ["Queued", "Processing", "Aborted", "Passed", "Failed", "Completed", "Skipped"]
+      "enum": ["Queued", "Preparing", "Processing", "Aborted", "Completed", "Failed", "Passed", "Skipped"]
     },
-    "UserId": { "type": "string", "pattern": "^005[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$" },
+    "UserId": { "type": "string", "pattern": "^005[a-zA-Z0-9]{12}([A-Z0-9]{3})?$" },
     "TestResult": {
       "type": "object",
       "properties": {
@@ -913,59 +995,28 @@
           "type": "object",
           "properties": {
             "failRate": { "type": "string" },
-            "testsRan": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "orgId": { "$ref": "#/$defs/OrganizationId" },
+            "testsRan": { "type": "number" },
+            "orgId": { "$ref": "#/$defs/OrgId" },
             "outcome": { "$ref": "#/$defs/ApexTestRunResultStatus_1" },
-            "passing": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "failing": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "skipped": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
+            "passing": { "type": "number" },
+            "failing": { "type": "number" },
+            "skipped": { "type": "number" },
             "passRate": { "type": "string" },
             "skipRate": { "type": "string" },
             "testStartTime": { "type": "string" },
-            "testExecutionTimeInMs": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "testTotalTimeInMs": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "testSetupTimeInMs": {
-              "anyOf": [
-                { "type": "number" },
-                { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-                { "type": "null" }
-              ]
-            },
-            "commandTimeInMs": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
+            "testExecutionTimeInMs": { "type": "number" },
+            "testTotalTimeInMs": { "type": "number" },
+            "testSetupTimeInMs": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
+            "commandTimeInMs": { "type": "number" },
             "hostname": { "type": "string" },
             "username": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
             "testRunId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
             "userId": { "anyOf": [{ "$ref": "#/$defs/UserId" }, { "type": "null" }] },
             "testRunCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "flowTestRunCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "orgWideCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-            "totalLines": {
-              "anyOf": [
-                { "type": "number" },
-                { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-                { "type": "null" }
-              ]
-            },
-            "coveredLines": {
-              "anyOf": [
-                { "type": "number" },
-                { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-                { "type": "null" }
-              ]
-            }
+            "totalLines": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
+            "coveredLines": { "anyOf": [{ "type": "number" }, { "type": "null" }] }
           },
           "required": [
             "failRate",
@@ -1003,59 +1054,28 @@
           "type": "object",
           "properties": {
             "failRate": { "type": "string" },
-            "testsRan": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "orgId": { "$ref": "#/$defs/OrganizationId" },
+            "testsRan": { "type": "number" },
+            "orgId": { "$ref": "#/$defs/OrgId" },
             "outcome": { "$ref": "#/$defs/ApexTestRunResultStatus_1" },
-            "passing": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "failing": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "skipped": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
+            "passing": { "type": "number" },
+            "failing": { "type": "number" },
+            "skipped": { "type": "number" },
             "passRate": { "type": "string" },
             "skipRate": { "type": "string" },
             "testStartTime": { "type": "string" },
-            "testExecutionTimeInMs": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "testTotalTimeInMs": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
-            "testSetupTimeInMs": {
-              "anyOf": [
-                { "type": "number" },
-                { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-                { "type": "null" }
-              ]
-            },
-            "commandTimeInMs": {
-              "anyOf": [{ "type": "number" }, { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] }]
-            },
+            "testExecutionTimeInMs": { "type": "number" },
+            "testTotalTimeInMs": { "type": "number" },
+            "testSetupTimeInMs": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
+            "commandTimeInMs": { "type": "number" },
             "hostname": { "type": "string" },
             "username": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
             "testRunId": { "anyOf": [{ "$ref": "#/$defs/AsyncApexJobId" }, { "type": "null" }] },
             "userId": { "anyOf": [{ "$ref": "#/$defs/UserId" }, { "type": "null" }] },
             "testRunCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "flowTestRunCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "orgWideCoverage": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-            "totalLines": {
-              "anyOf": [
-                { "type": "number" },
-                { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-                { "type": "null" }
-              ]
-            },
-            "coveredLines": {
-              "anyOf": [
-                { "type": "number" },
-                { "type": "string", "enum": ["Infinity", "-Infinity", "NaN"] },
-                { "type": "null" }
-              ]
-            }
+            "totalLines": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
+            "coveredLines": { "anyOf": [{ "type": "number" }, { "type": "null" }] }
           },
           "required": [
             "failRate",

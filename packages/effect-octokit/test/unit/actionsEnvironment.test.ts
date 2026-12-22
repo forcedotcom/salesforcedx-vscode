@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Result from 'effect/Result';
+import * as Struct from 'effect/Struct';
 import { actionsEnvironment } from '../../src/actionsEnvironment.js';
 
 const sample = {
@@ -64,6 +65,23 @@ describe('actionsEnvironment', () => {
     expect(env.runId).toBe(1_658_821_493);
     expect(env.apiUrl.hostname).toBe('api.github.com');
     expect(Option.isNone(env.baseRef)).toBe(true);
+  });
+
+  it.each([
+    ['all three optional variables present', []],
+    ['GITHUB_ARTIFACTS absent', ['GITHUB_ARTIFACTS']],
+    ['GITHUB_ARTIFACTS_LIST absent', ['GITHUB_ARTIFACTS_LIST']],
+    ['RUNNER_ENVIRONMENT absent', ['RUNNER_ENVIRONMENT']],
+    ['all three optional variables absent', ['GITHUB_ARTIFACTS', 'GITHUB_ARTIFACTS_LIST', 'RUNNER_ENVIRONMENT']]
+  ] as const)('parses with %s', async (_scenario, missingVariables) => {
+    const variables: Partial<typeof sample> = Struct.omit(sample, missingVariables);
+    const env = await Effect.runPromise(actionsEnvironment.parse(ConfigProvider.fromEnvRecord(variables)));
+
+    expect(env).toMatchObject({
+      artifacts: Option.fromUndefinedOr(variables.GITHUB_ARTIFACTS),
+      artifactsList: Option.fromUndefinedOr(variables.GITHUB_ARTIFACTS_LIST),
+      runnerEnvironment: Option.fromUndefinedOr(variables.RUNNER_ENVIRONMENT)
+    });
   });
 
   it.each(['nope', '/repo', 'owner/', 'owner/repo/extra', 'owner/repo/'])(

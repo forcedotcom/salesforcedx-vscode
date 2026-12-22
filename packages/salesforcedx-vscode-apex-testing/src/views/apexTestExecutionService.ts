@@ -6,18 +6,23 @@
  */
 import type { ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
-import type { AsyncTestOptions, AsyncTestProgress } from '@salesforce/vscode-services/v2';
+import type { AsyncTestOptions, AsyncTestProgress, TestResult } from '@salesforce/vscode-services/v2';
+import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isTagged, isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
-import { APEX_TESTING_SECTION } from '../constants';
+import { APEX_TESTING_SECTION, APEX_TEST_RESULTS_VIEW_ID, RETRIEVE_TEST_CODE_COVERAGE } from '../constants';
 import { nls } from '../messages';
 import { messages } from '../messages/i18n';
 import { ApexTestRunCacheService } from '../testRunCache/apexTestRunCacheService';
@@ -37,9 +42,11 @@ import {
   isSuite,
   isSuiteClass
 } from '../utils/testItemUtils';
-import { writeAndOpenTestReport } from '../utils/testReportGenerator';
+import { type ApexTestReport, writeAndOpenTestReport } from '../utils/testReportGenerator';
 import { updateTestRunResults } from '../utils/testResultProcessor';
 import { readTestRunIdFile, writeTestResultJsonFile } from '../utils/testUtils';
+import { isApexTestResultsVisible } from './apexTestResultsVisibility';
+import { type ApexTestRun, mergeRecentRuns } from './apexTestRunHistory';
 import { ApexTestTreeService, type TreeMutationContext } from './apexTestTreeService';
 
 /** How the run profile constrains an implicit "run all" (no explicit test selection). */
@@ -64,7 +71,22 @@ type ExecuteTestsParams = {
   runAllTestsInOrg: boolean;
 };
 
+export type LiveApexTestRun = {
+  readonly id: string;
+  readonly orgId?: string;
+  readonly startedAt: number;
+  readonly methods: readonly string[];
+  readonly scope?: string;
+  readonly phase: 'submitting' | 'running' | 'canceling' | 'finalizing' | 'canceled' | 'error';
+  readonly finishedAt?: number;
+  readonly progress?: AsyncTestProgress;
+  readonly serverId?: string;
+  readonly result?: TestResult;
+  readonly error?: string;
+};
+
 type StreamTestRunParams = {
+  liveRun: LiveApexTestRun & { readonly openedAtStart: boolean };
   payload: AsyncTestOptions;
   codeCoverage: boolean;
   concise?: boolean;
@@ -113,6 +135,146 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   // Streamed Test Explorer and command runs claim their file before writing; the watcher
   // reads this Ref to avoid creating a second run for those same results.
   const lastProcessedResultFile = yield* Ref.make(Option.none<URI>());
+  const runState = yield* SubscriptionRef.make<{
+    published: HashMap.HashMap<string, readonly ApexTestRun[]>;
+    live: readonly LiveApexTestRun[];
+  }>({ published: HashMap.empty(), live: [] });
+  const executionSequence = yield* Ref.make(0);
+  const updateLiveRuns = (update: (runs: readonly LiveApexTestRun[]) => readonly LiveApexTestRun[]) =>
+    SubscriptionRef.update(runState, state => ({ ...state, live: update(state.live) }));
+  const updateLiveRun = (id: string, patch: Partial<LiveApexTestRun>) =>
+    updateLiveRuns(runs => runs.map(run => (run.id === id ? { ...run, ...patch } : run)));
+  const formatTestOutput = Effect.fn('ApexTesting.formatTestOutput')(function* (
+    result: TestResult,
+    detailedCoverage: boolean,
+    concise: boolean
+  ) {
+    if (vscode.env.appName === 'Web Console') return undefined;
+    const api = yield* (yield* ExtensionProviderService).getServicesApi;
+    const output = yield* api.v2.services.ApexTestService.use(service =>
+      service.formatHumanReport(result, { detailedCoverage, concise })
+    );
+    const { testsRan, passing, failing } = result.summary;
+    return output || `Test execution completed. Tests ran: ${testsRan}, Passed: ${passing}, Failed: ${failing}`;
+  });
+  const revealResultsView = Effect.fn('ApexTestExecutionService.revealResultsView')(
+    function* (phase: 'start' | 'failure', orgId?: string) {
+      const api = yield* (yield* ExtensionProviderService).getServicesApi;
+      const preference = yield* api.v2.services.SettingsService.use(settings =>
+        settings.getValueOrElse<string>(APEX_TESTING_SECTION, 'openApexTestRuns', 'default')
+      );
+      const target = yield* api.v2.services.TargetOrgRef.use(SubscriptionRef.get);
+      if (!orgId || target.orgId?.slice(0, 15) !== orgId) return false;
+      const shouldOpen = Match.value(preference).pipe(
+        Match.when('always', () => phase === 'start'),
+        Match.when('onFailure', () => phase === 'failure'),
+        Match.when('never', () => false),
+        Match.orElse(() => {
+          const testing = vscode.workspace.getConfiguration('testing');
+          const autoOpen =
+            testing.get<string>('automaticallyOpenTestResults') ?? testing.get('openTesting', 'openOnTestStart');
+          return autoOpen === (phase === 'start' ? 'openOnTestStart' : 'openOnTestFailure');
+        })
+      );
+      if (shouldOpen) {
+        if (isApexTestResultsVisible()) return true;
+        yield* Effect.tryPromise(() =>
+          vscode.commands.executeCommand(`${APEX_TEST_RESULTS_VIEW_ID}.focus`, { preserveFocus: true })
+        );
+        return true;
+      }
+      return false;
+    },
+    Effect.catch(error => Effect.logWarning('Could not open the Apex Test Runs panel', error).pipe(Effect.as(false)))
+  );
+
+  const startLiveRun = Effect.fn('ApexTestExecutionService.startLiveRun')(function* (
+    payload: AsyncTestOptions,
+    tests: readonly vscode.TestItem[],
+    token?: vscode.CancellationToken
+  ) {
+    const api = yield* (yield* ExtensionProviderService).getServicesApi;
+    const { orgId } = yield* api.v2.services.TargetOrgRef.use(SubscriptionRef.get);
+    const startedAt = yield* Clock.currentTimeMillis;
+    const sequence = yield* Ref.updateAndGet(executionSequence, n => n + 1);
+    const methods = tests.filter(test => isMethod(test.id)).map(getTestName);
+    const namedMethods = payload.tests?.flatMap(({ className, namespace, testMethods }) => {
+      if (!className || !testMethods) return [];
+      const fullName = namespace && !className.includes('.') ? `${namespace}.${className}` : className;
+      return testMethods.map(method => `${fullName}.${method}`);
+    });
+    const scope =
+      payload.testLevel === 'RunAllTestsInOrg'
+        ? nls.localize('apex_test_results_all_org')
+        : (payload.classNames ?? payload.suiteNames);
+    const liveRun: LiveApexTestRun = {
+      id: `live-${startedAt}-${sequence}`,
+      orgId: orgId?.slice(0, 15),
+      startedAt,
+      methods: Array.from(new Set([...methods, ...(namedMethods ?? [])])),
+      scope,
+      phase: 'submitting'
+    };
+    yield* Effect.acquireRelease(
+      updateLiveRuns(runs => [
+        liveRun,
+        ...runs.filter(run => run.orgId !== liveRun.orgId || (run.phase !== 'canceled' && run.phase !== 'error'))
+      ]),
+      (_, exit) =>
+        Effect.gen(function* () {
+          const finishedAt = yield* Clock.currentTimeMillis;
+          const canceled =
+            token?.isCancellationRequested === true || (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+          yield* updateLiveRuns(runs =>
+            runs
+              .map(
+                (run): LiveApexTestRun =>
+                  run.id === liveRun.id && run.phase !== 'canceled'
+                    ? {
+                        ...run,
+                        phase: canceled ? 'canceled' : 'error',
+                        finishedAt: run.finishedAt ?? finishedAt,
+                        error:
+                          !canceled && Exit.isFailure(exit)
+                            ? exit.cause.pipe(Cause.squash, toUserFriendlyApexTestError)
+                            : undefined
+                      }
+                    : run
+              )
+              .filter(
+                (run, index, all) =>
+                  run.finishedAt === undefined ||
+                  run.phase === 'finalizing' ||
+                  all.findIndex(
+                    other => other.orgId === run.orgId && (other.phase === 'canceled' || other.phase === 'error')
+                  ) === index
+              )
+          );
+        })
+    );
+    const openedAtStart = token?.isCancellationRequested ? false : yield* revealResultsView('start', liveRun.orgId);
+    return { ...liveRun, openedAtStart };
+  });
+
+  const publishResult = (result: TestResult, report?: ApexTestReport, executionId?: string) =>
+    SubscriptionRef.update(runState, ({ live, published }) => {
+      const key = result.summary.orgId.slice(0, 15);
+      const previous = published.pipe(
+        HashMap.get(key),
+        Option.getOrElse(() => [])
+      );
+      return {
+        live: executionId ? live.filter(run => run.id !== executionId) : live,
+        published: HashMap.set(published, key, mergeRecentRuns(previous, [{ result, report, executionId }]))
+      };
+    });
+  const publishCompletedResult = (liveRun: LiveApexTestRun, result: TestResult, report?: ApexTestReport) =>
+    publishResult(result, report, liveRun.id);
+  const clearLatestResult = (orgId: string) =>
+    SubscriptionRef.update(runState, state => ({
+      ...state,
+      published: HashMap.remove(state.published, orgId.slice(0, 15))
+    }));
 
   const claimResultFile = Effect.fn('ApexTestExecutionService.claimResultFile')(function* (
     result: Parameters<typeof updateTestRunResults>[0]['result'],
@@ -157,20 +319,16 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     testResultUri: URI
   ) {
     const resultContent = yield* readTestResult(testResultUri);
+    yield* publishResult(resultContent);
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const settings = yield* api.v2.services.SettingsService;
     const [methodItems, classItems, codeCoverage, concise] = yield* Effect.all([
       ApexTestTreeService.use(service => service.getMethodItems()),
       ApexTestTreeService.use(service => service.getClassItems()),
-      settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false),
+      settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false),
       settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false)
     ]);
-    const humanOutput = yield* api.v2.services.ApexTestService.use(service =>
-      service.formatHumanReport(resultContent, {
-        detailedCoverage: codeCoverage,
-        concise
-      })
-    );
+    const humanOutput = yield* formatTestOutput(resultContent, codeCoverage, concise);
     const run = yield* Effect.sync(() => ctx.controller.createTestRun(new vscode.TestRunRequest()));
     yield* Effect.sync(() =>
       updateTestRunResults({
@@ -212,6 +370,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
 
   /** Shared live Test Explorer updates for commands and run profiles. Cancellation closes the server-run scope. */
   const streamTestRun = Effect.fn('ApexTestExecutionService.streamTestRun')(function* ({
+    liveRun,
     payload,
     codeCoverage,
     concise = false,
@@ -237,14 +396,31 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     });
     return yield* Effect.scoped(
       testService.runTestAsynchronous(payload, codeCoverage).pipe(
+        Effect.tap(execution => updateLiveRun(liveRun.id, { phase: 'running', serverId: execution.id })),
         Effect.flatMap(execution =>
           execution.stream.pipe(
             Stream.tap(event =>
               Effect.gen(function* () {
                 if (isTagged('Progress')(event)) {
+                  const { status, classesCompleted, classesEnqueued } = event;
+                  yield* updateLiveRun(liveRun.id, {
+                    progress: { _tag: 'Progress', status, classesCompleted, classesEnqueued },
+                    result: event.snapshot
+                  });
                   yield* Ref.update(previousClassesCompleted, previous =>
                     reportTestProgress(progress, event, previous)
                   );
+                } else {
+                  const finishedAt = yield* Clock.currentTimeMillis;
+                  const aborted = event.result.status === 'Aborted';
+                  yield* updateLiveRun(liveRun.id, {
+                    phase: aborted ? 'canceled' : 'finalizing',
+                    finishedAt,
+                    result: event.snapshot
+                  });
+                  if (!aborted && !liveRun.openedAtStart && event.snapshot.summary.failing > 0) {
+                    yield* revealResultsView('failure', liveRun.orgId);
+                  }
                 }
                 // Clear stale descriptions before VS Code snapshots them in run.passed().
                 yield* ApexTestTreeService.use(service =>
@@ -253,12 +429,10 @@ const makeApexTestExecutionService = Effect.gen(function* () {
                     ...event.snapshot.tests.map(test => methodItems.get(test.fullName)).filter(isNotUndefined)
                   ])
                 );
-                const humanOutput = isTagged('Result')(event)
-                  ? yield* testService.formatHumanReport(event.snapshot, {
-                      detailedCoverage: codeCoverage,
-                      concise
-                    })
-                  : undefined;
+                const provisional = isTagged('Progress')(event);
+                const humanOutput = provisional
+                  ? undefined
+                  : yield* formatTestOutput(event.snapshot, codeCoverage, concise);
                 yield* Effect.sync(() =>
                   updateTestRunResults({
                     result: event.snapshot,
@@ -266,19 +440,22 @@ const makeApexTestExecutionService = Effect.gen(function* () {
                     testsToRun,
                     methodItems,
                     classItems,
-                    provisional: isTagged('Progress')(event),
+                    provisional,
                     humanOutput
                   })
                 );
               })
             ),
-            Stream.filter(isTagged('Result')),
-            Stream.runLast,
-            Effect.map(Option.map(event => event.snapshot)),
-            Effect.map(Option.getOrUndefined)
+            Stream.runLast
           )
         ),
-        Effect.raceFirst(cancelled)
+        Effect.raceFirst(cancelled),
+        Effect.onInterrupt(() => updateLiveRun(liveRun.id, { phase: 'canceling' })),
+        Effect.flatMap(last => {
+          const terminal = Option.getOrUndefined(last);
+          if (terminal?._tag !== 'Result') return Effect.undefined;
+          return terminal.result.status === 'Aborted' ? Effect.interrupt : Effect.succeed(terminal.snapshot);
+        })
       )
     );
   });
@@ -306,7 +483,8 @@ const makeApexTestExecutionService = Effect.gen(function* () {
         }
       : yield* buildTestPayload(testsToRun, codeCoverage);
 
-    const result = yield* streamTestRun({ payload, codeCoverage, run, testsToRun, token }).pipe(
+    const liveRun = yield* startLiveRun(payload, runAllTestsInOrg ? [] : testsToRun, token);
+    const result = yield* streamTestRun({ liveRun, payload, codeCoverage, run, testsToRun, token }).pipe(
       Effect.mapError(e => new TestExecutionError({ message: toUserFriendlyApexTestError(e) }))
     );
 
@@ -347,6 +525,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       )
     );
 
+    yield* publishCompletedResult(liveRun, result, reportUri ? { uri: reportUri, format: outputFormat } : undefined);
     const totalCount = result.summary.testsRan ?? 0;
     const command: ProgressAndSuccessCommandKey = messages.apex_test_run_text;
     const executionName = hasSuite
@@ -359,9 +538,9 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     const channelService = yield* api.v2.services.ChannelService;
     yield* channelService.appendToChannel(`Ended ${executionName}`);
     if (totalCount > 0) {
-      yield* showRunOutcomeNotification(command, executionName, result, reportUri, outputFormat);
+      yield* showRunOutcomeNotification(command, executionName, result, reportUri, outputFormat, liveRun.id);
     }
-  });
+  }, Effect.scoped);
 
   /**
    * Debug the selected tests by delegating to the replay-debugger commands. Org-only tests cannot be
@@ -503,7 +682,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
         const tmpFolder = yield* getTempFolder();
         const api = yield* (yield* ExtensionProviderService).getServicesApi;
         const settings = yield* api.v2.services.SettingsService;
-        const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false);
+        const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false);
         const runAllTestsInOrg =
           runScope === 'all-org' && isImplicitFullRun && (!request.exclude || request.exclude.length === 0);
         yield* executeTests({
@@ -632,8 +811,12 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   return {
     lastProcessedResultFile,
     claimResultFile,
+    startLiveRun,
+    runState,
     streamTestRun,
     updateTestResults,
+    publishCompletedResult,
+    clearLatestResult,
     onResultFileCreate,
     executeTests,
     debugTests,

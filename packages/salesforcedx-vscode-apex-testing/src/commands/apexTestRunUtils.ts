@@ -6,15 +6,13 @@
  */
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 
-import type { BuildAsyncPayloadOptions, AsyncTestOptions, TestResult } from '@salesforce/vscode-services/v2';
+import type { BuildAsyncPayloadOptions, AsyncTestOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import { isError, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as Stream from 'effect/Stream';
-import * as Str from 'effect/String';
 import { type Progress, TestRunRequest } from 'vscode';
 import { type URI } from 'vscode-uri';
-import { APEX_TESTING_SECTION } from '../constants';
+import { APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE } from '../constants';
 import { nls } from '../messages';
 import { writeAndOpenTestReport } from '../utils/testReportGenerator';
 import { writeTestResultJsonFile } from '../utils/testUtils';
@@ -46,8 +44,10 @@ export const getRunCommandContext = Effect.fn('getRunCommandContext')(function* 
 
 /**
  * Shared prelude for the quick-pick + code-action run commands: read the codeCoverage/concise settings,
- * then resolve the payload through ApexTestService and outputDir
- * concurrently. `buildPayload`/`outputDir` are the only bits that differ between the two callers.
+ * then resolve the default connection before resolving the payload and output directory concurrently.
+ * Resolving the connection populates the default-org identity used by the org-scoped output directory.
+ * The payload is built through ApexTestService; `buildPayload`/`outputDir` are the only bits that differ between
+ * the two callers.
  */
 export const resolveRunInputs = <E, R>(
   buildPayload: (codeCoverage: boolean) => BuildAsyncPayloadOptions,
@@ -56,8 +56,9 @@ export const resolveRunInputs = <E, R>(
   Effect.gen(function* () {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const settings = yield* api.v2.services.SettingsService;
-    const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'retrieve-test-code-coverage', false);
+    const codeCoverage = yield* settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false);
     const concise = yield* settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false);
+    yield* api.v2.services.ConnectionService.use(service => service.getConnection());
     const resolved = yield* Effect.all(
       {
         payload: api.v2.services.ApexTestService.use(service => service.buildAsyncPayload(buildPayload(codeCoverage))),
@@ -68,34 +69,14 @@ export const resolveRunInputs = <E, R>(
     return { codeCoverage, concise, payload: resolved.payload, outputDir: resolved.outputDir };
   });
 
-/** Append human-formatted test output to the output channel */
-const appendTestOutput = Effect.fn('runApexTests.appendTestOutput')(function* (
-  result: TestResult,
-  codeCoverage: boolean,
-  concise: boolean
-) {
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const svc = yield* api.v2.services.ChannelService;
-  yield* api.v2.services.ApexTestService.use(service =>
-    service.formatHumanReport(result, {
-      detailedCoverage: codeCoverage,
-      concise
-    })
-  ).pipe(
-    Effect.map(Str.split(/\r?\n/)),
-    Effect.map(Stream.fromIterable),
-    Stream.unwrap,
-    Stream.tap(line => Effect.log(line)),
-    Stream.tap(line => svc.appendToChannel(line)),
-    Stream.runDrain
-  );
-});
-
 /** Span `status.message` is this `message` (cause chain). Nested `.cause` is stack only; keep the rejection there so the channel shows the innermost message. @ExportTaggedError */
-export class ApexTestRunError extends Schema.TaggedError<ApexTestRunError>()('ApexTestRunError', {
-  message: Schema.String,
-  cause: Schema.Unknown
-}) {}
+export class ApexTestRunError extends Schema.TaggedError<ApexTestRunError, { readonly brand: unique symbol }>()(
+  'ApexTestRunError',
+  {
+    message: Schema.String,
+    cause: Schema.Unknown
+  }
+) {}
 
 const rejectionMessages = (error: unknown): readonly string[] =>
   isError(error)
@@ -115,6 +96,8 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
   yield* Effect.annotateCurrentSpan('trigger', options.telemetryTrigger);
 
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const execution = yield* ApexTestExecutionService;
+  const liveRun = yield* execution.startLiveRun(options.payload, []);
   // The scoped apex-node run aborts server-side when the progress fiber is interrupted.
   const result = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -122,7 +105,7 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
         Effect.sync(() => getTestController().getController().createTestRun(new TestRunRequest())),
         testRun => Effect.sync(() => testRun.end())
       );
-      return yield* ApexTestExecutionService.use(service => service.streamTestRun({ ...options, run, testsToRun: [] }));
+      return yield* execution.streamTestRun({ ...options, liveRun, run, testsToRun: [] });
     })
   ).pipe(
     Effect.mapError(error => new ApexTestRunError({ message: rejectionMessages(error).join(': '), cause: error }))
@@ -130,18 +113,20 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
 
   // Only a terminal event supplies the authoritative result.
   if (isUndefined(result)) {
-    return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const };
+    return { result: undefined, reportUri: undefined, outputFormat: 'markdown' as const, executionId: liveRun.id };
   }
 
   // This stream already populated Test Explorer; its result-file watcher must not create another run.
-  yield* ApexTestExecutionService.use(service => service.claimResultFile(result, options.outputDir));
+  yield* execution.claimResultFile(result, options.outputDir);
 
   // Non-fatal: a write failure logs and the run continues (report generation still happens below).
   yield* writeTestResultJsonFile(result, options.outputDir, options.codeCoverage).pipe(
     Effect.catch(error => Effect.logError(`Failed to write JSON test result file: ${String(error)}`))
   );
 
-  yield* appendTestOutput(result, options.codeCoverage, options.concise);
+  const output = yield* api.v2.services.ApexTestService.use(service =>
+    service.formatHumanReport(result, { detailedCoverage: options.codeCoverage, concise: options.concise })
+  );
 
   // Generate and open test report
   const settings = yield* api.v2.services.SettingsService;
@@ -173,6 +158,14 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
     )
   );
 
+  yield* execution.publishCompletedResult(
+    liveRun,
+    result,
+    reportUri ? { uri: reportUri, format: outputFormat } : undefined
+  );
+  // Keep the full report together across the switch from Output to Apex Test Runs.
+  yield* channelService.appendToChannel(output);
+  yield* Effect.log(output);
   const summary = result.summary;
   // annotate the enclosing `runApexTests` span; duration captured automatically
   yield* Effect.annotateCurrentSpan({
@@ -182,5 +175,5 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
     testsFailed: Number(summary?.failing ?? 0)
   });
 
-  return { result, reportUri, outputFormat };
-});
+  return { result, reportUri, outputFormat, executionId: liveRun.id };
+}, Effect.scoped);

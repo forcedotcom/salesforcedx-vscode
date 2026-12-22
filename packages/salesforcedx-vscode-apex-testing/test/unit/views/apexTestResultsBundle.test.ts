@@ -1,0 +1,236 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+import type { ResultsViewState } from '../../../src/views/webview/apexTestResultsElement';
+import { build } from 'esbuild';
+import { JSDOM } from 'jsdom';
+import { runInContext } from 'node:vm';
+
+it('registers the coverage cells and threshold controls after tree shaking', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only' });
+  try {
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    expect(dom.window.customElements.get('apex-test-coverage')).toBeDefined();
+    expect(dom.window.customElements.get('apex-test-column-help')).toBeDefined();
+  } finally {
+    dom.window.close();
+  }
+});
+
+it('filters, sorts and preserves coverage choices across changes in the visible rows', async () => {
+  const { outputFiles } = await build({
+    entryPoints: ['./out/src/views/webview/results.js'],
+    bundle: true,
+    write: false
+  });
+  const dom = new JSDOM('', { runScripts: 'outside-only' });
+  try {
+    const { document, Event } = dom.window;
+    // The VS Code run picker relies on browser layout and form APIs missing in JSDOM.
+    Object.defineProperty(dom.window, 'ResizeObserver', {
+      value: class {
+        public observe = vi.fn();
+        public unobserve = vi.fn();
+        public disconnect = vi.fn();
+      }
+    });
+    Object.defineProperty(dom.window.HTMLElement.prototype, 'innerText', {
+      get(this: HTMLElement) {
+        return this.textContent;
+      }
+    });
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setValidity', { value: vi.fn() });
+    Object.defineProperty(dom.window.ElementInternals.prototype, 'setFormValue', { value: vi.fn() });
+    runInContext(outputFiles[0].text, dom.getInternalVMContext());
+    const panel = document.createElement('apex-test-results');
+    document.body.append(panel);
+    const rows = Array.from({ length: 16 }, (_, action) => ({
+      name: action === 0 ? 'Zeta' : `Alpha${action}`,
+      action,
+      failed: action === 0,
+      outcome: action === 0 ? 'CompileFail' : 'Pass',
+      message: action === 0 ? 'Unexpected token' : '',
+      lowCoverageCount: action % 3,
+      coverageSummary: '4 components',
+      coverage: Array.from({ length: 4 }, (_entry, index) => ({
+        name: `Component${action}_${index}`,
+        low: index >= 4 - (action % 3),
+        percentage: index < 4 - (action % 3) ? 90 : action % 3 === 1 ? 10 : 70,
+        action: 100 + action * 4 + index
+      }))
+    }));
+    const updated = async (target = panel) => {
+      if ('updateComplete' in target) await target.updateComplete;
+      await Promise.all(
+        Array.from(target.querySelectorAll('apex-test-coverage'), cell =>
+          'updateComplete' in cell ? cell.updateComplete : undefined
+        )
+      );
+    };
+    const render = async (count: number) => {
+      if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+      panel.showResults({
+        renderId: count,
+        runs: [{ key: String(count) }],
+        rows: rows.slice(0, count),
+        strings: {
+          outcomes: { Pass: 'Pass', CompileFail: 'Compile fail' },
+          noMatches: 'No matches',
+          expandAll: 'Expand all',
+          collapseAll: 'Collapse all'
+        }
+      });
+      await updated();
+      expect(panel.querySelectorAll('tbody tr')).toHaveLength(count);
+    };
+    const click = async (selector: string) => {
+      const button = panel.querySelector<HTMLElement>(selector);
+      if (!button) throw Error(selector);
+      button.click();
+      await updated();
+    };
+    const search = async (text: string) => {
+      const input = panel.querySelector<HTMLInputElement>('input[type=search]');
+      if (!input) throw Error('Missing filter');
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      await updated();
+    };
+    const sources = () => panel.querySelectorAll('.coverage-source').length;
+    const first = () => panel.querySelector('.test-source')?.textContent?.trim();
+    const bulkCoverageLabel = () => panel.querySelector('.bulk-coverage')?.getAttribute('aria-label');
+    await render(15);
+    expect(sources()).toBe(60);
+    expect(bulkCoverageLabel()).toBe('Collapse all');
+    await click('.bulk-coverage');
+    expect(sources()).toBe(0);
+    expect(bulkCoverageLabel()).toBe('Expand all');
+    await click('.bulk-coverage');
+    expect(sources()).toBe(60);
+    await click('.coverage-toggle');
+    expect(sources()).toBe(56);
+    expect(bulkCoverageLabel()).toBe('Expand all');
+    await click('.coverage-toggle');
+    expect(sources()).toBe(60);
+    expect(bulkCoverageLabel()).toBe('Collapse all');
+    await render(16);
+    expect(sources()).toBe(0);
+    expect(bulkCoverageLabel()).toBe('Expand all');
+    await search('component0_3');
+    expect(first()).toBe('Zeta');
+    expect(sources()).toBe(0);
+    await click('.coverage-toggle');
+    await search('ALPHA');
+    expect(sources()).toBe(0);
+    await search('unexpected TOKEN');
+    expect(sources()).toBe(4);
+    await search('');
+    const coverageSort = 'th:nth-child(3) .sort';
+    await click(coverageSort);
+    expect(panel.querySelector('th[aria-sort="descending"] .sort')).toBe(panel.querySelector(coverageSort));
+    expect(first()).toBe('Alpha2');
+    expect(sources()).toBe(4);
+    await search('alpha');
+    expect(first()).toBe('Alpha2');
+    await click(coverageSort);
+    expect(panel.querySelector('th[aria-sort="ascending"] .sort')).toBe(panel.querySelector(coverageSort));
+    expect(first()).toBe('Alpha3');
+    await search('');
+    expect(first()).toBe('Zeta');
+    await click('th:first-child .sort');
+    expect(first()).toBe('Alpha1');
+    await click('th:first-child .sort');
+    expect(first()).toBe('Zeta');
+    await click('th:nth-child(2) .sort');
+    await click('th:nth-child(2) .sort');
+    expect(first()).toBe('Alpha1');
+    await click('.bulk-coverage');
+    expect(sources()).toBe(64);
+    await click('.bulk-coverage');
+    expect(sources()).toBe(0);
+    await click('input[type=checkbox]');
+    expect(panel.querySelectorAll('tbody tr')).toHaveLength(1);
+    await search('alpha');
+    expect(panel.querySelector('main')?.textContent).toContain('No matches');
+
+    if (!('showResults' in panel) || typeof panel.showResults !== 'function') throw Error('Missing panel');
+    const live = { label: 'Running tests…', monitoring: true, showProgress: true };
+    const snapshot = {
+      renderId: 17,
+      runs: [{ key: 'live-1' }],
+      live,
+      rows: [
+        { ...rows[0], coverage: [] },
+        { ...rows[1], outcome: 'Pending', coverage: [] }
+      ],
+      strings: {
+        outcomes: { Pass: 'Passed', CompileFail: 'Compile fail' },
+        pending: 'Awaiting result',
+        viewReport: 'View Report'
+      }
+    };
+    const send = vi.fn();
+    Object.assign(panel, { send });
+    panel.showResults({
+      ...snapshot,
+      orgId: 'org',
+      selectedRun: 'failed',
+      runs: [{ key: 'live-1' }, { key: 'failed' }],
+      activeRun: { key: 'live-1', label: 'Running tests…' },
+      live: { label: 'Submission failed', monitoring: false, showProgress: false },
+      strings: { ...snapshot.strings, viewCurrentRun: 'View current run' },
+      rows: []
+    });
+    await updated();
+    expect(panel.querySelector('.live-run-status')?.textContent).toContain('Submission failed');
+    expect(panel.querySelector('.live-run-link .live-run-spinner')).not.toBeNull();
+    await click('.live-run-link');
+    expect(send).toHaveBeenCalledWith({ type: 'selectRun', orgId: 'org', runKey: '' });
+
+    let savedState: ResultsViewState | undefined;
+    Object.assign(panel, {
+      saveState: (state: ResultsViewState) => {
+        savedState = state;
+      }
+    });
+    panel.showResults(snapshot);
+    await updated();
+    expect(panel.querySelector('progress')?.hasAttribute('value')).toBe(false);
+    expect(panel.querySelector('.live-run-spinner')).not.toBeNull();
+    expect(panel.querySelector('[data-outcome=Pending]')?.textContent).toContain('Awaiting result');
+    await click('tr:has([data-outcome=Pending]) .test-source');
+    expect(send).toHaveBeenCalledWith({ type: 'open', renderId: 17, action: 1 });
+    expect(panel.querySelector('[data-outcome=CompileFail]')?.textContent).toContain('Compile fail');
+    await search('alpha');
+    panel.showResults({ ...snapshot, live: { ...live, completed: 1, total: 2 } });
+    await updated();
+    expect(panel.querySelector('progress')?.value).toBe(1);
+    expect(panel.querySelector('progress')?.max).toBe(2);
+    panel.showResults({ ...snapshot, renderId: 18, live: undefined, rows: rows.slice(0, 2), hasReport: true });
+    await updated();
+    expect(panel.querySelector('progress')).toBeNull();
+    expect(panel.querySelector('.live-run-spinner')).toBeNull();
+    expect(panel.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('alpha');
+    expect(panel.querySelector('tbody tr')?.textContent).toContain('Alpha1');
+    expect(panel.querySelector('.report-actions')?.hasAttribute('hidden')).toBe(false);
+
+    const reopened = document.createElement('apex-test-results');
+    Object.assign(reopened, { restoredState: savedState });
+    document.body.replaceChildren(reopened);
+    if (!('showResults' in reopened) || typeof reopened.showResults !== 'function') throw Error('Missing panel');
+    reopened.showResults({ ...snapshot, renderId: 18, live: undefined, rows: rows.slice(0, 2), hasReport: true });
+    await updated(reopened);
+    expect(reopened.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('alpha');
+  } finally {
+    dom.window.close();
+  }
+});

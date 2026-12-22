@@ -19,6 +19,8 @@
 import { type MessageKey } from './i18n';
 
 export const messages: Partial<Record<MessageKey, string>> = {
+  apex_code_lens_run_all_with_coverage: 'すべてのテストをカバレッジ付きで実行',
+  apex_code_lens_run_with_coverage: 'カバレッジ付きで実行',
   apex_language_server_already_restarting: 'Apex 言語サーバは既に再起動中です。お待ちください。',
   apex_language_server_failed_activate: 'Apex 言語サーバを有効化できませんでした。',
   apex_language_server_loaded: 'インデックス化が完了しました $(check)',

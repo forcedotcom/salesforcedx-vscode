@@ -18,20 +18,20 @@ import { formatTapChunks } from '../reporters/formatTap.js';
 import { formatHuman } from '../reporters/humanFormatting.js';
 import { ApexReportError, causeMessage } from './errors.js';
 
-export interface HumanReporterOptions {
+export type HumanReporterOptions = {
   detailedCoverage?: boolean;
   concise?: boolean;
   showCategory?: boolean;
   lineEnding?: ReportLineEnding;
-}
+};
 
-const formatReport = (format: string, render: () => string): Effect.Effect<string, ApexReportError> =>
+const formatReport = (format: string, render: () => string) =>
   Effect.try({
     try: render,
     catch: cause => new ApexReportError({ format, message: causeMessage(cause), cause: causeMessage(cause) })
   });
 
-const collectReportChunks = (format: string, chunks: Stream.Stream<string>): Effect.Effect<string, ApexReportError> =>
+const collectReportChunks = (format: string, chunks: Stream.Stream<string>) =>
   Stream.runCollect(chunks).pipe(
     Effect.map(values => values.join('')),
     Effect.catchCause(cause =>
@@ -45,10 +45,7 @@ const collectReportChunks = (format: string, chunks: Stream.Stream<string>): Eff
     )
   );
 
-const formatStream = (
-  format: 'tap' | 'junit',
-  createChunks: () => Stream.Stream<string>
-): Effect.Effect<string, ApexReportError> =>
+const formatStream = (format: 'tap' | 'junit', createChunks: () => Stream.Stream<string>) =>
   Effect.try({
     try: createChunks,
     catch: cause => new ApexReportError({ format, message: causeMessage(cause), cause: causeMessage(cause) })
@@ -68,8 +65,9 @@ export const formatTapReport = Effect.fn('Apex.formatTapReport')(
     formatStream('tap', () => formatTapChunks(testResult, epilog, lineEnding))
 );
 
-export const formatJUnitReport = Effect.fn('Apex.formatJUnitReport')((testResult: TestResult) =>
-  formatStream('junit', () => formatJUnitChunks(testResult))
+export const formatJUnitReport = Effect.fn('Apex.formatJUnitReport')(
+  (testResult: TestResult, options: Pick<HumanReporterOptions, 'detailedCoverage'> = {}) =>
+    formatStream('junit', () => formatJUnitChunks(testResult, options.detailedCoverage))
 );
 
 /** Returns a chunked Markdown/text report stream; the default timestamp comes from the Effect clock. */

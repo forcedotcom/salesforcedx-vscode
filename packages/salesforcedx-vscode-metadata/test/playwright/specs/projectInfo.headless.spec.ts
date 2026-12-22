@@ -27,13 +27,13 @@ import {
   isDesktop,
   NOTIFICATION_LIST_ITEM,
   EDITOR,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import packageNls from '../../../package.nls.json';
 import { messages } from '../../../src/messages/i18n';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 if (isContainer) {
   test.beforeEach(async ({ page }) => {
@@ -61,7 +61,7 @@ if (isContainer) {
       }
     });
 
-    await recordMetadataFlow(page, testInfo, 'generate-project-info', async () => {
+    await recordTestSteps(page, testInfo, 'generate-project-info', async () => {
       await test.step('run Generate Project Info command', async () => {
         await executeCommandWithCommandPalette(page, packageNls.project_info_text);
       });

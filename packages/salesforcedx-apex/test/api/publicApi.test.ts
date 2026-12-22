@@ -24,15 +24,15 @@ describe('@salesforce/apex-node public API', () => {
   it('exports tight Salesforce ID and coverage constraints', () => {
     expect(publicSchema.$defs.ApexClassId).toMatchObject({
       type: 'string',
-      pattern: '^01p[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$'
+      pattern: '^01p[a-zA-Z0-9]{12}([A-Z0-9]{3})?$'
     });
     expect(publicSchema.$defs.ApexTriggerId).toMatchObject({
       type: 'string',
-      pattern: '^01q[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$'
+      pattern: '^01q[a-zA-Z0-9]{12}([A-Z0-9]{3})?$'
     });
     expect(publicSchema.$defs.AsyncApexJobId).toMatchObject({
       type: 'string',
-      pattern: '^707[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$'
+      pattern: '^707[a-zA-Z0-9]{12}([A-Z0-9]{3})?$'
     });
     expect(publicSchema.$defs.CoverageLineCount).toMatchObject({ type: 'integer', minimum: 0 });
     expect(publicSchema.$defs.ApexCodeCoverageRecord.properties).toMatchObject({
@@ -43,12 +43,15 @@ describe('@salesforce/apex-node public API', () => {
   });
 
   it('exports the target major-version runtime symbols', () => {
-    expect(Object.keys(publicApi).sort()).toEqual([
+    expect(Object.keys(publicApi).toSorted()).toEqual([
       'CancellationTokenSource',
       'CoverageReporter',
       'DefaultReportOptions',
       'DefaultWatermarks',
       'ExecuteService',
+      'LOG_CATEGORIES',
+      'LOG_CATEGORY_LEVELS',
+      'LOG_TYPES',
       'LogService',
       'TestService',
       'formatHuman',
@@ -58,7 +61,7 @@ describe('@salesforce/apex-node public API', () => {
   });
 
   it('exports the Effect foundation from its isolated entry point', () => {
-    expect(Object.keys(effectApi).sort()).toEqual([
+    expect(Object.keys(effectApi).toSorted()).toEqual([
       'AggregateCodeCoverageResultSchema',
       'ApexClassId',
       'ApexCodeCoverageAggregateRecordSchema',
@@ -81,8 +84,10 @@ describe('@salesforce/apex-node public API', () => {
       'ApexResponseDecodeError',
       'ApexRuntimeError',
       'ApexTestOutcomeSchema',
+      'ApexTestQueueItemId',
       'ApexTestResultDataRawSchema',
       'ApexTestResultDataSchema',
+      'ApexTestResultId',
       'ApexTestSetupDataSchema',
       'ApexTestSuiteId',
       'ApexTriggerId',
@@ -94,6 +99,7 @@ describe('@salesforce/apex-node public API', () => {
       'BuildSyncPayloadOptionsSchema',
       'CodeCoverageResultSchema',
       'CreateDebugLevelSchema',
+      'DebugCategorySchema',
       'DebugLevelId',
       'DebugLevelRecordSchema',
       'DefaultReportOptions',
@@ -104,14 +110,17 @@ describe('@salesforce/apex-node public API', () => {
       'FileOutput',
       'FileOutputError',
       'FileOutputLayer',
+      'FlowTestResultId',
       'InvalidSessionError',
       'IstanbulReports',
       'ListLogsOptionsSchema',
       'LogCategoryLevel',
+      'LogCategorySchema',
       'LogStreamEventSchema',
+      'LogTypeSchema',
+      'OrgId',
       'PartialResultFilesError',
       'PerClassCoverageSchema',
-      'QueryPageSchema',
       'SalesforceId',
       'SyncTestConfigurationSchema',
       'SyncTestResultSchema',
@@ -164,6 +173,7 @@ describe('@salesforce/apex-node public API', () => {
       'getTraceFlagForEntity',
       'getTraceFlags',
       'listLogs',
+      'makeQueryPageRequest',
       'readAsyncTestResults',
       'retrieveAllSuites',
       'retrieveSuiteId',
@@ -196,6 +206,10 @@ describe('@salesforce/apex-node public API', () => {
       './effect/testServiceWithFileOutput': {
         types: './out/src/effect/testServiceWithFileOutput.d.ts',
         default: './out/src/effect/testServiceWithFileOutput.js'
+      },
+      './reporters/formatDuration': {
+        types: './out/src/reporters/formatDuration.d.ts',
+        default: './out/src/reporters/formatDuration.js'
       }
     });
   });

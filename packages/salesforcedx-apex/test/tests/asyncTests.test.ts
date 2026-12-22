@@ -7,15 +7,12 @@
 import { type Connection, Logger } from '@salesforce/core';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
-import { elapsedTime } from '../../src/utils/elapsedTime';
-import { getCurrentTime } from '../../src/utils/dateUtil';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import * as sinon from 'sinon';
 import { TestService, type OutputDirConfig, type ApexTestProgressReporter, CancellationTokenSource } from '../../src';
 import {
   type AsyncTestConfiguration,
   type ApexTestQueueItem,
-  type ApexTestResult,
   type ApexTestQueueItemRecord,
   type TestRunIdResult
 } from '../../src/tests/apiTypes';
@@ -46,16 +43,11 @@ vi.mock(import('../../src/tests/diagnosticUtil'), async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, formatTestErrors: vi.fn(actual.formatTestErrors) };
 });
-vi.mock(import('../../src/utils/dateUtil'), async importOriginal => ({
-  ...(await importOriginal()),
-  getCurrentTime: vi.fn()
-}));
 let mockConnection: Connection;
 let toolingRequestStub: sinon.SinonStub;
 let retrieveMaxApiVersionStub: sinon.SinonStub;
 const testData = new MockTestOrgData();
 const formatTestErrorsMock = vi.mocked(diagnosticUtil.formatTestErrors);
-const getCurrentTimeMock = vi.mocked(getCurrentTime);
 const pollResponse: ApexTestQueueItem = {
   done: true,
   totalSize: 1,
@@ -67,6 +59,39 @@ const pollResponse: ApexTestQueueItem = {
       TestRunResultId: '05m2M000000TgYuQAK'
     }
   ]
+};
+
+const flowQueryResult = {
+  done: true,
+  totalSize: 1,
+  records: [
+    {
+      Id: '2hUxx00000F2Xx6UAF',
+      ApexTestQueueItemId: '7092M000000Vt95QAC',
+      Result: 'Pass',
+      TestStartDateTime: '2023-01-01T10:00:00.000+0000',
+      TestEndDateTime: '2023-01-01T10:00:00.002+0000',
+      FlowTest: {
+        DeveloperName: 'FlowName_FlowTestName'
+      },
+      FlowDefinition: {
+        DeveloperName: 'FlowName',
+        NamespacePrefix: ''
+      }
+    }
+  ]
+};
+
+const completedSummary = {
+  done: true,
+  totalSize: 1,
+  records: [{ Status: 'Completed', StartTime: testStartTime, TestTime: 2 }]
+};
+
+const flowQueue = {
+  done: true,
+  totalSize: 1,
+  records: [{ Id: flowQueryResult.records[0].ApexTestQueueItemId, Status: 'Completed', ApexClassId: null }]
 };
 
 describe('Run Apex tests asynchronously', () => {
@@ -81,15 +106,25 @@ describe('Run Apex tests asynchronously', () => {
     });
     retrieveMaxApiVersionStub = $$.SANDBOX.stub(mockConnection, 'retrieveMaxApiVersion').resolves('61.0');
     $$.SANDBOX.stub(mockConnection, 'instanceUrl').get(() => 'https://na139.salesforce.com');
-    $$.SANDBOX.stub(mockConnection, 'getApiVersion').resolves('50.0');
-    // Stub getCurrentTime (not Date.prototype.getTime) so incidental Date usage in
-    // Vitest/TestContext setup does not consume the sequenced return values.
-    getCurrentTimeMock.mockReset().mockReturnValueOnce(6000).mockReturnValue(8000);
+    $$.SANDBOX.stub(mockConnection, 'getApiVersion').returns('61.0');
     testResultData.summary.orgId = mockConnection.getAuthInfoFields().orgId ?? '';
     testResultData.summary.username = mockConnection.getUsername() ?? '';
     toolingRequestStub = $$.SANDBOX.stub(mockConnection.tooling, 'request');
     formatTestErrorsMock.mockClear();
   });
+
+  const formatResults = (queueItem: ApexTestQueueItem) =>
+    new AsyncTests(mockConnection).formatAsyncResults({ queueItem, runId: testRunId }, 0, false, {
+      AsyncApexJobId: testRunId,
+      ClassesCompleted: 1,
+      ClassesEnqueued: 1,
+      MethodsEnqueued: 1,
+      EndTime: undefined,
+      StartTime: testStartTime,
+      Status: 'Completed',
+      TestSetupTime: undefined,
+      TestTime: 0
+    });
 
   it.each([{ classids: '001000000000001AAA' }, { suiteids: '01p000000000001AAA' }])(
     'rejects an invalid ID list before submitting the test run',
@@ -126,21 +161,13 @@ describe('Run Apex tests asynchronously', () => {
         records: [{ Status: 'Completed', ClassesCompleted: 1, ClassesEnqueued: 1 }]
       })
       .onSecondCall()
-      .resolves({
-        done: true,
-        totalSize: 1,
-        records: [
-          {
-            Id: '709000000000001',
-            Status: 'Completed',
-            ApexClassId: '01p000000000001',
-            TestRunResultId: '05m000000000001'
-          }
-        ]
-      });
+      .resolves(flowQueue)
+      .onThirdCall()
+      .resolves(completedSummary)
+      .onCall(3)
+      .resolves(flowQueryResult);
 
     const testSrv = new TestService(mockConnection);
-    const mockTestResultData = $$.SANDBOX.stub(AsyncTests.prototype, 'formatAsyncResults').resolves(testResultData);
     const report = $$.SANDBOX.stub();
 
     const testResult = await testSrv.runTestAsynchronous(
@@ -151,9 +178,10 @@ describe('Run Apex tests asynchronously', () => {
       undefined,
       Duration.minutes(2)
     );
-    expect(typeof testResult).toBe('object');
-    expect(mockTestResultData.calledOnce).toBe(true);
-    expect(testResult).toBe(testResultData);
+    expect(testResult).toMatchObject({
+      summary: { testRunId, outcome: 'Passed', testsRan: 1 },
+      tests: [{ category: 'Flow', fullName: 'FlowName.FlowName_FlowTestName' }]
+    });
     sinon.assert.calledWith(report, {
       type: 'PollingClientProgress',
       value: 'pollingProcessingTestRun',
@@ -167,6 +195,41 @@ describe('Run Apex tests asynchronously', () => {
       value: 'retrievingTestRunSummary',
       message: nls.localize('retrievingTestRunSummary')
     });
+  });
+
+  it('rejects a missing summary for a completed run with progress and no cancellation', async () => {
+    toolingRequestStub.resolves(testRunId);
+    const query = $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({ done: true, totalSize: 0, records: [] });
+    query.onFirstCall().resolves({
+      done: true,
+      totalSize: 1,
+      records: [{ Status: 'Completed', ClassesCompleted: 1, ClassesEnqueued: 1 }]
+    });
+    query.onSecondCall().resolves(flowQueue);
+
+    const report = $$.SANDBOX.stub();
+    const testSrv = new TestService(mockConnection);
+    await expect(testSrv.runTestAsynchronous({ testLevel: 'RunLocalTests' }, false, false, { report })).rejects.toThrow(
+      nls.localize('noTestResultSummary', testRunId)
+    );
+    sinon.assert.calledWithMatch(report, { value: 'retrievingTestRunSummary' });
+  });
+
+  it('returns the submitted run ID without querying or aborting an enqueued run', async () => {
+    const query = $$.SANDBOX.stub(mockConnection.tooling, 'query');
+    const update = $$.SANDBOX.stub(mockConnection.tooling, 'update');
+    toolingRequestStub.resolves(testRunId);
+    const options = {
+      testLevel: 'RunSpecifiedTests',
+      classids: '01p000000000001,01p000000000002',
+      exitOnTestRunId: true
+    } as const;
+
+    await expect(new AsyncTests(mockConnection).runTests(options, false, true)).resolves.toEqual({ testRunId });
+
+    sinon.assert.calledWithMatch(toolingRequestStub, { body: JSON.stringify(options) });
+    sinon.assert.notCalled(query);
+    sinon.assert.notCalled(update);
   });
 
   it('should throw an error on refresh token issue', async () => {
@@ -196,6 +259,17 @@ describe('Run Apex tests asynchronously', () => {
   });
 
   describe('query response contracts', () => {
+    const queueFor = (category: 'Apex' | 'Flow'): ApexTestQueueItem => ({
+      done: true,
+      totalSize: 1,
+      records: [
+        {
+          Id: category === 'Apex' ? '709000000000001' : '709000000000002',
+          ApexClassId: category === 'Apex' ? '01p000000000001' : null,
+          Status: 'Completed'
+        }
+      ]
+    });
     const apexRecord = {
       Id: '07M000000000001',
       QueueItemId: '709000000000001',
@@ -220,40 +294,52 @@ describe('Run Apex tests asynchronously', () => {
       const record = { ...apexRecord, ApexClass: { Name: 'ExampleTest', NamespacePrefix: 'ns' } };
       $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({ done: true, totalSize: 99, records: [record] });
 
-      const [result] = await new AsyncTests(mockConnection).getApexTestResults(['709000000000001'], false);
+      const result = await formatResults(queueFor('Apex'));
 
-      expect(result).toEqual({
-        done: true,
-        totalSize: 1,
-        category: 'Apex',
-        records: [
-          {
-            Id: apexRecord.Id,
-            QueueItemId: apexRecord.QueueItemId,
-            Outcome: 'CompileFail',
-            RunTime: 0,
-            ApexLogId: null,
-            ApexClass: { Name: 'ExampleTest', NamespacePrefix: 'ns', FullName: 'ns.ExampleTest' }
-          }
-        ]
-      });
+      expect(result.tests).toMatchObject([
+        {
+          id: apexRecord.Id,
+          queueItemId: apexRecord.QueueItemId,
+          outcome: 'CompileFail',
+          runTime: 0,
+          apexClass: { name: 'ExampleTest', namespacePrefix: 'ns', fullName: 'ns.ExampleTest' }
+        }
+      ]);
       expect(record).not.toHaveProperty('ApexClass.FullName');
       expect(record.RunTime).toBeNull();
+    });
+
+    it.each([
+      ['2023-01-01T10:00:00.000+0000', '2023-01-01T12:00:00.002+0200', 2],
+      ['2023-01-01T10:00:00.000Z', '2023-01-01T10:00:05.000Z', 5000],
+      ['2023-01-01T10:00:00.000+0000', '2023-01-01T10:00:00.000+0000', 0],
+      ['2023-01-01T10:00:00.000+0000', null, 0],
+      ['2023-01-01T10:00:00.000+0000', 'invalid', 0]
+    ])('reports Flow elapsed milliseconds from %s to %s', async (start, end, elapsed) => {
+      $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+        done: true,
+        totalSize: 1,
+        records: [{ ...flowRecord, TestStartDateTime: start, TestEndDateTime: end }]
+      });
+
+      const result = await formatResults(queueFor('Flow'));
+
+      expect(result.tests[0].runTime).toBe(elapsed);
     });
 
     it('normalizes Flow namespace, runtime, timestamps, and Error outcomes', async () => {
       $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({ done: true, totalSize: 99, records: [flowRecord] });
 
-      const [result] = await new AsyncTests(mockConnection).getFlowTestResults(['709000000000002']);
+      const result = await formatResults(queueFor('Flow'));
 
-      expect(result).toMatchObject({ done: true, totalSize: 1, category: 'Flow' });
-      expect(result.records[0]).toMatchObject({
-        Outcome: 'Fail',
-        RunTime: 0,
-        MethodName: 'ExampleFlowTest',
-        ApexClass: { Name: 'ExampleFlow', NamespacePrefix: null, FullName: 'ExampleFlow' }
+      expect(result.tests[0]).toMatchObject({
+        category: 'Flow',
+        outcome: 'Fail',
+        runTime: 0,
+        methodName: 'ExampleFlowTest',
+        apexClass: { name: 'ExampleFlow', fullName: 'ExampleFlow' }
       });
-      expect(result.records[0].TestTimestamp).toBeUndefined();
+      expect(result.tests[0].testTimestamp).toBeUndefined();
     });
 
     it.each([
@@ -269,12 +355,10 @@ describe('Run Apex tests asynchronously', () => {
         records: [{ ...apexRecord, ...fields }]
       });
 
-      await expect(new AsyncTests(mockConnection).getApexTestResults(['709000000000001'], false)).rejects.toMatchObject(
-        {
-          _tag: 'ApexResponseDecodeError',
-          operation: 'getApexTestResults'
-        }
-      );
+      await expect(formatResults(queueFor('Apex'))).rejects.toMatchObject({
+        _tag: 'ApexResponseDecodeError',
+        operation: 'getApexTestResults'
+      });
     });
 
     it.each([{ Id: 'not-an-id' }, { Result: 'Unknown' }, { FlowTest: null }])(
@@ -286,7 +370,7 @@ describe('Run Apex tests asynchronously', () => {
           records: [{ ...flowRecord, ...fields }]
         });
 
-        await expect(new AsyncTests(mockConnection).getFlowTestResults(['709000000000002'])).rejects.toMatchObject({
+        await expect(formatResults(queueFor('Flow'))).rejects.toMatchObject({
           _tag: 'ApexResponseDecodeError',
           operation: 'getFlowTestResults'
         });
@@ -308,32 +392,11 @@ describe('Run Apex tests asynchronously', () => {
           totalSize: 99,
           records: [record]
         });
-        const tests = new AsyncTests(mockConnection);
-        const [result] =
-          category === 'Apex'
-            ? await tests.getApexTestResults(['709000000000001'], false)
-            : await tests.getFlowTestResults(['709000000000002']);
+        const result = await formatResults(queueFor(category));
 
-        expect(result).toMatchObject({ done: true, totalSize: 2, category });
-        expect(result.records).toHaveLength(2);
+        expect(result.tests).toHaveLength(2);
+        expect(result.tests.every(test => test.category === category)).toBe(true);
         expect(queryMore.calledOnceWithExactly('/next')).toBe(true);
-      }
-    );
-
-    it.each(['Apex', 'Flow'] as const)(
-      'defaults omitted %s page records to an empty canonical result',
-      async category => {
-        // The wire decoder intentionally accepts omitted fields beyond jsforce's static contract.
-        $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
-          totalSize: 0
-        } as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
-        const tests = new AsyncTests(mockConnection);
-
-        await expect(
-          category === 'Apex'
-            ? tests.getApexTestResults(['709000000000001'], false)
-            : tests.getFlowTestResults(['709000000000002'])
-        ).resolves.toEqual([{ done: true, totalSize: 0, records: [], category }]);
       }
     );
 
@@ -344,13 +407,7 @@ describe('Run Apex tests asynchronously', () => {
         records: [category === 'Apex' ? apexRecord : flowRecord]
       });
       const queryMore = $$.SANDBOX.stub(mockConnection.tooling, 'queryMore');
-      const tests = new AsyncTests(mockConnection);
-
-      await expect(
-        category === 'Apex'
-          ? tests.getApexTestResults(['709000000000001'], false)
-          : tests.getFlowTestResults(['709000000000002'])
-      ).rejects.toMatchObject({ _tag: 'ApexResponseDecodeError' });
+      await expect(formatResults(queueFor(category))).rejects.toMatchObject({ _tag: 'ApexResponseDecodeError' });
       expect(queryMore.notCalled).toBe(true);
     });
 
@@ -391,84 +448,77 @@ describe('Run Apex tests asynchronously', () => {
     });
   });
 
-  it('should return flow test formatted test results', async () => {
-    flowTestResultData.summary.orgId = mockConnection.getAuthInfoFields().orgId ?? '';
-    flowTestResultData.summary.username = mockConnection.getUsername() ?? '';
-    const asyncTestSrv = new AsyncTests(mockConnection);
-    const mockToolingQuery = $$.SANDBOX.stub(mockConnection.tooling, 'query');
+  it.each([
+    { status: 'Completed', outcome: 'Passed', elapsed: 2000 },
+    { status: 'Preparing', outcome: 'Preparing', elapsed: 4000 }
+  ])(
+    'formats passing Flow tests from a $status run with the elapsed command time',
+    async ({ status, outcome, elapsed }) => {
+      flowTestResultData.summary.orgId = mockConnection.getAuthInfoFields().orgId ?? '';
+      flowTestResultData.summary.username = mockConnection.getUsername() ?? '';
+      const asyncTestSrv = new AsyncTests(mockConnection);
+      const mockToolingQuery = $$.SANDBOX.stub(mockConnection.tooling, 'query');
 
-    // First call - test run summary
-    mockToolingQuery.onFirstCall().resolves({
-      done: true,
-      totalSize: 1,
-      records: [
-        {
-          AsyncApexJobId: testRunId,
-          Status: 'Completed',
-          StartTime: testStartTime,
-          TestTime: null,
-          UserId: '005xx000000abcDAAU'
-        }
-      ]
-    });
-
-    // Second call - flow test results
-    mockToolingQuery.onSecondCall().resolves({
-      done: true,
-      totalSize: 1,
-      records: [
-        {
-          Id: '2hUxx00000F2Xx6UAF',
-          ApexTestQueueItemId: '7092M000000Vt94QAC',
-          Result: 'Pass',
-          TestStartDateTime: '3',
-          TestEndDateTime: '5',
-          FlowTest: {
-            DeveloperName: 'FlowName_FlowTestName'
-          },
-          FlowDefinition: {
-            DeveloperName: 'FlowName',
-            NamespacePrefix: ''
+      // First call - test run summary
+      mockToolingQuery.onFirstCall().resolves({
+        done: true,
+        totalSize: 1,
+        records: [
+          {
+            AsyncApexJobId: testRunId,
+            Status: status,
+            StartTime: testStartTime,
+            TestTime: null,
+            UserId: '005xx000000abcDAAU'
           }
-        }
-      ]
-    });
+        ]
+      });
 
-    const runResult = await asyncTestSrv.checkRunStatus(testRunId);
-    const pollResponseForFlowTest: ApexTestQueueItem = {
-      done: true,
-      totalSize: 1,
-      records: [
-        {
-          Id: '7092M000000Vt94QAC',
-          Status: 'Completed',
-          ApexClassId: null,
-          TestRunResultId: '05m2M000000TgYuQAK'
-        }
-      ]
-    };
-    const getTestResultData = await asyncTestSrv.formatAsyncResults(
-      { queueItem: pollResponseForFlowTest, runId: testRunId },
-      getCurrentTime(),
-      undefined,
-      runResult.testRunSummary
-    );
+      mockToolingQuery.onSecondCall().resolves(flowQueryResult);
 
-    let summaryQuery = 'SELECT AsyncApexJobId, Status, ClassesCompleted, ClassesEnqueued, ';
-    summaryQuery += 'MethodsEnqueued, StartTime, EndTime, TestTime, TestSetupTime, UserId ';
-    summaryQuery += `FROM ApexTestRunResult WHERE AsyncApexJobId = '${testRunId}'`;
-    expect(mockToolingQuery.getCall(0).args[0]).toBe(summaryQuery);
+      const runResult = await asyncTestSrv.checkRunStatus(testRunId);
+      const pollResponseForFlowTest: ApexTestQueueItem = {
+        done: true,
+        totalSize: 1,
+        records: [
+          {
+            Id: '7092M000000Vt95QAC',
+            Status: 'Completed',
+            ApexClassId: null,
+            TestRunResultId: '05m2M000000TgYuQAK'
+          }
+        ]
+      };
+      const now = Date.parse(testStartTime);
+      $$.SANDBOX.stub(Date, 'now').returns(now);
+      const getTestResultData = await asyncTestSrv.formatAsyncResults(
+        { queueItem: pollResponseForFlowTest, runId: testRunId },
+        now - elapsed,
+        true,
+        runResult.testRunSummary
+      );
 
-    let testResultQuery =
-      'SELECT Id, ApexTestQueueItemId, Result, TestStartDateTime,TestEndDateTime, FlowTest.DeveloperName, ';
-    testResultQuery += 'FlowDefinition.DeveloperName, FlowDefinition.NamespacePrefix ';
-    testResultQuery += `FROM FlowTestResult WHERE ApexTestQueueItemId IN ('${pollResponseForFlowTest.records[0].Id}')`;
-    expect(mockToolingQuery.getCall(1).args[0]).toBe(testResultQuery);
-    expect(getTestResultData).toEqual(flowTestResultData);
-    expect(getTestResultData.tests[0]).not.toHaveProperty('asyncApexJobId');
-    expect(getTestResultData.tests[0]).not.toHaveProperty('apexLogId');
-    expect(getTestResultData.tests[0].apexClass).not.toHaveProperty('id');
-  });
+      let summaryQuery = 'SELECT AsyncApexJobId, Status, ClassesCompleted, ClassesEnqueued, ';
+      summaryQuery += 'MethodsEnqueued, StartTime, EndTime, TestTime, TestSetupTime, UserId ';
+      summaryQuery += `FROM ApexTestRunResult WHERE AsyncApexJobId = '${testRunId}'`;
+      expect(mockToolingQuery.getCall(0).args[0]).toBe(summaryQuery);
+
+      let testResultQuery =
+        'SELECT Id, ApexTestQueueItemId, Result, TestStartDateTime,TestEndDateTime, FlowTest.DeveloperName, ';
+      testResultQuery += 'FlowDefinition.DeveloperName, FlowDefinition.NamespacePrefix ';
+      testResultQuery += `FROM FlowTestResult WHERE ApexTestQueueItemId IN ('${pollResponseForFlowTest.records[0].Id}')`;
+      expect(mockToolingQuery.getCall(1).args[0]).toBe(testResultQuery);
+      expect(mockToolingQuery.callCount).toBe(2);
+      expect(getTestResultData).toEqual({
+        ...flowTestResultData,
+        summary: { ...flowTestResultData.summary, outcome, commandTimeInMs: elapsed },
+        tests: [{ ...flowTestResultData.tests[0], queueItemId: pollResponseForFlowTest.records[0].Id }]
+      });
+      expect(getTestResultData.tests[0]).not.toHaveProperty('asyncApexJobId');
+      expect(getTestResultData.tests[0]).not.toHaveProperty('apexLogId');
+      expect(getTestResultData.tests[0].apexClass).not.toHaveProperty('id');
+    }
+  );
 
   it('should return correct summary outcome for single skipped test', async () => {
     skippedTestData.summary.orgId = mockConnection.getAuthInfoFields().orgId ?? '';
@@ -507,12 +557,15 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const testResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      getCurrentTime(),
+      Date.now(),
       false,
       runResult.testRunSummary
     );
 
-    expect(testResultData).toEqual(skippedTestData);
+    expect(testResultData).toEqual({
+      ...skippedTestData,
+      summary: { ...skippedTestData.summary, commandTimeInMs: expect.any(Number) }
+    });
     expect(testResultData.summary.testSetupTimeInMs).toBeUndefined();
   });
 
@@ -542,7 +595,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const result = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      getCurrentTime(),
+      Date.now(),
       false,
       runResult.testRunSummary
     );
@@ -593,12 +646,15 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      getCurrentTime(),
+      Date.now(),
       undefined,
       runResult.testRunSummary
     );
 
-    expect(getTestResultData).toEqual(missingTimeTestData);
+    expect(getTestResultData).toEqual({
+      ...missingTimeTestData,
+      summary: { ...missingTimeTestData.summary, commandTimeInMs: expect.any(Number) }
+    });
   });
 
   it('should report progress when checking test summary for run', async () => {
@@ -640,7 +696,7 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
     const reportStub = $$.SANDBOX.stub();
     const progressReporter: ApexTestProgressReporter = {
       report: reportStub
@@ -697,17 +753,20 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      getCurrentTime(),
+      Date.now(),
       false,
       runResult.testRunSummary
     );
 
-    expect(getTestResultData).toEqual(diagnosticResult);
+    expect(getTestResultData).toEqual({
+      ...diagnosticResult,
+      summary: { ...diagnosticResult.summary, commandTimeInMs: expect.any(Number) }
+    });
   });
 
   it('should return failed test results with missing error info', async () => {
@@ -755,17 +814,20 @@ describe('Run Apex tests asynchronously', () => {
           TestTimestamp: '3'
         }
       ]
-    } as unknown as ApexTestResult);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      getCurrentTime(),
+      Date.now(),
       false,
       runResult.testRunSummary
     );
 
-    expect(getTestResultData).toEqual(diagnosticFailure);
+    expect(getTestResultData).toEqual({
+      ...diagnosticFailure,
+      summary: { ...diagnosticFailure.summary, commandTimeInMs: expect.any(Number) }
+    });
   });
 
   it('should return an error if no test results are found', async () => {
@@ -781,7 +843,7 @@ describe('Run Apex tests asynchronously', () => {
       const runResult = await asyncTestSrv.checkRunStatus(testRunId);
       await asyncTestSrv.formatAsyncResults(
         { queueItem: pollResponse, runId: testRunId },
-        getCurrentTime(),
+        Date.now(),
         false,
         runResult.testRunSummary
       );
@@ -789,6 +851,50 @@ describe('Run Apex tests asynchronously', () => {
     } catch (e) {
       expect(e.message).toBe(nls.localize('noTestResultSummary', testRunId));
     }
+  });
+
+  it('rejects malformed summary pagination even if the page has a valid record', async () => {
+    $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({ ...completedSummary, done: false });
+
+    await expect(new AsyncTests(mockConnection).checkRunStatus(testRunId)).rejects.toThrow(
+      nls.localize('noTestResultSummary', testRunId)
+    );
+  });
+
+  it('rejects duplicate summaries across pages', async () => {
+    $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+      ...completedSummary,
+      done: false,
+      totalSize: 2,
+      nextRecordsUrl: '/summary'
+    });
+    const queryMore = $$.SANDBOX.stub(mockConnection.tooling, 'queryMore').resolves(completedSummary);
+
+    await expect(new AsyncTests(mockConnection).checkRunStatus(testRunId)).rejects.toThrow(
+      nls.localize('noTestResultSummary', testRunId)
+    );
+    sinon.assert.calledOnceWithExactly(queryMore, '/summary');
+  });
+
+  it('rejects invalid user IDs in queried and caller-provided summaries', async () => {
+    const invalidUserId = '001xx000000abcDAAU';
+    $$.SANDBOX.stub(mockConnection.tooling, 'query')
+      .onFirstCall()
+      .resolves({ ...completedSummary, records: [{ ...completedSummary.records[0], UserId: invalidUserId }] })
+      .onSecondCall()
+      .resolves({ ...completedSummary, records: [{ ...completedSummary.records[0], UserId: null }] });
+    const tests = new AsyncTests(mockConnection);
+
+    await expect(tests.checkRunStatus(testRunId)).rejects.toThrow(nls.localize('noTestResultSummary', testRunId));
+
+    const { testRunSummary } = await tests.checkRunStatus(testRunId);
+    expect(testRunSummary.UserId).toBeNull();
+    await expect(
+      tests.formatAsyncResults({ queueItem: pollResponse, runId: testRunId }, Date.now(), false, {
+        ...testRunSummary,
+        UserId: invalidUserId
+      })
+    ).rejects.toThrow(/\^005/);
   });
 
   it('should return an error if invalid test run id was provided', async () => {
@@ -805,7 +911,7 @@ describe('Run Apex tests asynchronously', () => {
       await asyncTestSrv.checkRunStatus(invalidId);
       fail('Test should have thrown an error');
     } catch (e) {
-      expect(e.message).toBe(nls.localize('invalidTestRunIdErr', invalidId));
+      expect(e.message).toBe('Expected a string matching the RegExp ^[a-zA-Z0-9]{15}([A-Z0-9]{3})?$');
       expect(mockToolingQuery.notCalled).toBe(true);
     }
   });
@@ -824,7 +930,7 @@ describe('Run Apex tests asynchronously', () => {
       await asyncTestSrv.checkRunStatus(invalidId);
       fail('Test should have thrown an error');
     } catch (e) {
-      expect(e.message).toBe(nls.localize('invalidTestRunIdErr', invalidId));
+      expect(e.message).toBe('Expected a string matching the RegExp ^707[a-zA-Z0-9]{12}([A-Z0-9]{3})?$');
       expect(mockToolingQuery.notCalled).toBe(true);
     }
   });
@@ -862,8 +968,10 @@ describe('Run Apex tests asynchronously', () => {
       }))
     });
 
-    // Third call - per-class code coverage
-    mockToolingQuery.onCall(2).resolves({
+    mockToolingQuery.onCall(2).resolves(flowQueryResult);
+
+    // Fourth call - per-class code coverage
+    mockToolingQuery.onCall(3).resolves({
       done: true,
       totalSize: 3,
       records: mixedPerClassCodeCoverage.map(coverage => ({
@@ -875,8 +983,8 @@ describe('Run Apex tests asynchronously', () => {
       }))
     });
 
-    // Fourth call - code coverage aggregate
-    mockToolingQuery.onCall(3).resolves({
+    // Fifth call - code coverage aggregate
+    mockToolingQuery.onCall(4).resolves({
       done: true,
       totalSize: 3,
       records: codeCoverageQueryResult.map(result => ({
@@ -888,8 +996,8 @@ describe('Run Apex tests asynchronously', () => {
       }))
     });
 
-    // Fifth call - org-wide coverage
-    mockToolingQuery.onCall(4).resolves({
+    // Sixth call - org-wide coverage
+    mockToolingQuery.onCall(5).resolves({
       done: true,
       totalSize: 1,
       records: [
@@ -901,23 +1009,37 @@ describe('Run Apex tests asynchronously', () => {
 
     const runResult = await asyncTestSrv.checkRunStatus(testRunId);
     const getTestResultData = await asyncTestSrv.formatAsyncResults(
-      { queueItem: pollResponse, runId: testRunId },
-      getCurrentTime(),
+      {
+        queueItem: {
+          ...pollResponse,
+          totalSize: 2,
+          records: [
+            ...pollResponse.records,
+            { ...pollResponse.records[0], Id: flowQueryResult.records[0].ApexTestQueueItemId, ApexClassId: null }
+          ]
+        },
+        runId: testRunId
+      },
+      Date.now(),
       true,
       runResult.testRunSummary
     );
 
     // verify summary data
-    expect(getTestResultData.summary.failRate).toBe('33%');
-    expect(getTestResultData.summary.testsRan).toBe(6);
+    expect(getTestResultData.summary.failRate).toBe('29%');
+    expect(getTestResultData.summary.testsRan).toBe(7);
     expect(getTestResultData.summary.orgId).toBe(mockConnection.getAuthInfoFields().orgId);
     expect(getTestResultData.summary.outcome).toBe('Failed');
-    expect(getTestResultData.summary.passRate).toBe('50%');
-    expect(getTestResultData.summary.skipRate).toBe('17%');
+    expect(getTestResultData.summary.passRate).toBe('57%');
+    expect(getTestResultData.summary.skipRate).toBe('14%');
     expect(getTestResultData.summary.username).toBe(mockConnection.getUsername());
     expect(getTestResultData.summary.orgWideCoverage).toBe('57%');
     expect(getTestResultData.summary.testRunCoverage).toBe('66%');
-    expect(getTestResultData.tests).toHaveLength(6);
+    expect(getTestResultData.tests).toHaveLength(7);
+    expect(getTestResultData.tests.at(-1)).toMatchObject({ category: 'Flow', outcome: 'Pass' });
+    const coverageQuery = mockToolingQuery.getCall(3).args[0];
+    expect(coverageQuery).toContain('FROM ApexCodeCoverage WHERE ApexTestClassId IN');
+    expect(coverageQuery).not.toContain(flowQueryResult.records[0].ApexTestQueueItemId);
     expect(getTestResultData.codecoverage!).toHaveLength(3);
   });
 
@@ -973,7 +1095,7 @@ describe('Run Apex tests asynchronously', () => {
     const runResult = await asyncTestSrv.checkRunStatus(testRunId, progressReporter);
     await asyncTestSrv.formatAsyncResults(
       { queueItem: pollResponse, runId: testRunId },
-      getCurrentTime(),
+      Date.now(),
       true,
       runResult.testRunSummary,
       progressReporter
@@ -1024,11 +1146,10 @@ describe('Run Apex tests asynchronously', () => {
         records: []
       });
 
-      const asyncTestSrv = new AsyncTests(mockConnection);
-      const result = await asyncTestSrv.getAsyncTestResults(testQueueItems);
+      const result = await formatResults(testQueueItems);
 
       expect(mockToolingQuery.calledTwice).toBe(true);
-      expect(result).toHaveLength(2);
+      expect(result.tests).toHaveLength(0);
     });
 
     it('should make a single api call if query is under char limit', async () => {
@@ -1038,11 +1159,10 @@ describe('Run Apex tests asynchronously', () => {
         records: []
       });
 
-      const asyncTestSrv = new AsyncTests(mockConnection);
-      const result = await asyncTestSrv.getAsyncTestResults(pollResponse);
+      const result = await formatResults(pollResponse);
 
       expect(mockToolingQuery.calledOnce).toBe(true);
-      expect(result).toHaveLength(1);
+      expect(result.tests).toHaveLength(0);
     });
 
     it('should format multiple queries correctly', async () => {
@@ -1063,11 +1183,10 @@ describe('Run Apex tests asynchronously', () => {
         records: []
       });
 
-      const asyncTestSrv = new AsyncTests(mockConnection);
-      const result = await asyncTestSrv.getAsyncTestResults(testQueueItems);
+      const result = await formatResults(testQueueItems);
 
       expect(mockToolingQuery.calledTwice).toBe(true);
-      expect(result).toHaveLength(2);
+      expect(result.tests).toHaveLength(0);
       expect(mockToolingQuery.calledWith(queryOne)).toBe(true);
       expect(mockToolingQuery.calledWith(queryTwo)).toBe(true);
     });
@@ -1088,11 +1207,10 @@ describe('Run Apex tests asynchronously', () => {
         records: []
       });
 
-      const asyncTestSrv = new AsyncTests(mockConnection);
-      const result = await asyncTestSrv.getAsyncTestResults(testQueueItems);
+      const result = await formatResults(testQueueItems);
 
       expect(mockToolingQuery.calledTwice).toBe(true);
-      expect(result).toHaveLength(2);
+      expect(result.tests).toHaveLength(0);
       expect(mockToolingQuery.calledWith(queryOne)).toBe(true);
       expect(mockToolingQuery.calledWith(`${queryStart}('7092M000000Vt94QAC-0')`));
     });
@@ -1128,8 +1246,7 @@ describe('Run Apex tests asynchronously', () => {
         records: queueItemRecord
       };
 
-      const asyncTestSrv = new AsyncTests(mockConnection);
-      await asyncTestSrv.getAsyncTestResults(testQueueItems);
+      await formatResults(testQueueItems);
 
       expect(mockToolingQuery.args).toHaveLength(4);
 
@@ -1174,75 +1291,50 @@ describe('Run Apex tests asynchronously', () => {
             TestTimestamp: '3'
           }
         ]
-      } as unknown as ApexTestResult);
+      } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
       const singleQuery = `${queryStart}('${id}')`;
 
-      const asyncTestSrv = new AsyncTests(mockConnection);
-      const result = await asyncTestSrv.getAsyncTestResults(pollResponse);
+      const result = await formatResults(pollResponse);
 
       expect(mockToolingQuery.calledOnce).toBe(true);
       expect(mockToolingQuery.calledWith(singleQuery)).toBe(true);
-      expect(result).toHaveLength(1);
+      expect(result.tests).toHaveLength(1);
     });
   });
 
   describe('Abort Test Runs', () => {
     it('should send requests to abort test run', async () => {
-      const mockTestQueueItemRecord: ApexTestQueueItem = {
-        size: 2,
-        totalSize: 2,
+      const pending = { Id: '7095w000000JR5mAAG', Status: 'Processing' };
+      const complete = { Id: '7095w000000JR5nAAG', Status: 'Completed' };
+      $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
         done: true,
-        queryLocator: null,
-        entityTypeName: 'ApexTestQueueItem',
-        records: [
-          {
-            attributes: {
-              type: 'ApexTestQueueItem',
-              url: '/services/data/v51.0/tooling/sobjects/ApexTestQueueItem/7095w000000JR5mAAG'
-            },
-            Id: testRunId,
-            Status: 'Processing'
-          },
-          {
-            attributes: {
-              type: 'ApexTestQueueItem',
-              url: '/services/data/v51.0/tooling/sobjects/ApexTestQueueItem/7095w000000JR5nAAG'
-            },
-            Id: testRunId,
-            Status: 'Processing'
-          }
-        ]
-      } as unknown as ApexTestQueueItem;
-      $$.SANDBOX.stub(mockConnection.tooling, 'query')
-        //@ts-ignore
-        .resolves<ApexTestQueueItemRecord>(mockTestQueueItemRecord);
-      const toolingUpdateStub = $$.SANDBOX.stub(mockConnection.tooling, 'update');
+        totalSize: 2,
+        records: [pending, complete]
+      });
+      const toolingUpdateStub = $$.SANDBOX.stub(mockConnection.tooling, 'update').resolves([
+        { success: true, id: pending.Id, errors: [] }
+      ]);
 
       const asyncTestSrv = new AsyncTests(mockConnection);
       await asyncTestSrv.abortTestRun(testRunId);
 
-      sinon.assert.calledOnce(toolingUpdateStub);
-      sinon.assert.calledWith(toolingUpdateStub, 'ApexTestQueueItem', [
+      sinon.assert.calledOnceWithExactly(
+        toolingUpdateStub,
+        'ApexTestQueueItem',
+        [{ Id: pending.Id, Status: 'Aborted' }],
         {
-          attributes: {
-            type: 'ApexTestQueueItem',
-            url: '/services/data/v51.0/tooling/sobjects/ApexTestQueueItem/7095w000000JR5mAAG'
-          },
-          Id: testRunId,
-          Status: 'Aborted'
-        },
-        {
-          attributes: {
-            type: 'ApexTestQueueItem',
-            url: '/services/data/v51.0/tooling/sobjects/ApexTestQueueItem/7095w000000JR5nAAG'
-          },
-          Id: testRunId,
-          Status: 'Aborted'
+          allOrNone: false,
+          allowRecursive: true
         }
-      ] as unknown as ApexTestQueueItemRecord[]);
+      );
+      expect(pending.Status).toBe('Processing');
     });
 
-    it('should abort test run on cancellation requested', async () => {
+    it('finishes aborting when the queue lookup takes longer than the polling timeout', async ({ onTestFinished }) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const requestOptions: AsyncTestConfiguration = {
         classNames: 'TestSample',
         testLevel: 'RunSpecifiedTests'
@@ -1290,45 +1382,65 @@ describe('Run Apex tests asynchronously', () => {
         ]
       });
 
-      // Third call - test run summary after abort
-      mockToolingQuery.onThirdCall().resolves({
+      const abortQueue = {
         done: true,
         totalSize: 1,
-        records: [
-          {
-            AsyncApexJobId: testRunId,
-            Status: 'Aborted',
-            ClassesEnqueued: 1,
-            StartTime: testStartTime,
-            TestTime: null,
-            UserId: '005xx000000abcDAAU'
-          }
-        ]
-      });
+        records: [{ Id: '7092M000000Vt94QAC', Status: 'Processing' }]
+      };
+      const { promise, resolve } = Promise.withResolvers<typeof abortQueue>();
+      mockToolingQuery.onThirdCall().returns(promise as unknown as ReturnType<Connection['tooling']['query']>);
 
-      const abortTestRunStub = $$.SANDBOX.stub(AsyncTests.prototype, 'abortTestRun').resolves();
+      // Tooling can omit the summary when a just-submitted run is aborted.
+      mockToolingQuery.onCall(3).resolves({ done: true, totalSize: 0, records: [] });
 
+      const update = $$.SANDBOX.stub(mockConnection.tooling, 'update').resolves([
+        { success: true, id: '7092M000000Vt94QAC', errors: [] }
+      ]);
       const cancellationTokenSource = new CancellationTokenSource();
       const testSrv = new TestService(mockConnection);
-      const testPromise = testSrv.runTestAsynchronous(
+      const report = $$.SANDBOX.spy((event: Parameters<ApexTestProgressReporter['report']>[0]) =>
+        event.value === 'pollingProcessingTestRun' ? cancellationTokenSource.asyncCancel() : undefined
+      );
+      const result = testSrv.runTestAsynchronous(
         requestOptions,
         false,
         undefined,
-        undefined,
+        { report },
         cancellationTokenSource.token,
-        Duration.minutes(2)
+        Duration.milliseconds(100),
+        Duration.milliseconds(1)
       );
+      const resultCheck = expect(result).resolves.toMatchObject({
+        summary: { testRunId, testsRan: 0, userId: '' },
+        tests: []
+      });
 
-      // Wait for the test to start
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await vi.advanceTimersByTimeAsync(10);
+      sinon.assert.calledThrice(mockToolingQuery);
+      sinon.assert.notCalled(update);
+      await vi.advanceTimersByTimeAsync(100);
+      resolve(abortQueue);
+      await resultCheck;
 
-      // Cancel the test
-      await cancellationTokenSource.asyncCancel();
+      sinon.assert.calledOnceWithMatch(update, 'ApexTestQueueItem', [{ Id: '7092M000000Vt94QAC', Status: 'Aborted' }]);
+      sinon.assert.calledWithMatch(report, { value: 'abortingTestRun', testRunId });
+      sinon.assert.calledWithMatch(report, { value: 'abortingTestRunRequested', testRunId });
+    });
 
-      // Wait for the test to complete
-      await testPromise;
+    it('rejects with a plain Error when cancellation was already requested after submission', async () => {
+      toolingRequestStub.resolves(testRunId);
+      const cancellation = new CancellationTokenSource();
+      await cancellation.asyncCancel();
 
-      sinon.assert.calledOnce(abortTestRunStub);
+      await expect(
+        new AsyncTests(mockConnection).runTests(
+          { testLevel: 'RunLocalTests' },
+          false,
+          false,
+          undefined,
+          cancellation.token
+        )
+      ).rejects.toMatchObject({ name: 'Error', message: nls.localize('testRunCancelled') });
     });
   });
 
@@ -1370,7 +1482,7 @@ describe('Run Apex tests asynchronously', () => {
       const testSrv = new TestService(mockConnection);
       await expect(
         testSrv.runTestAsynchronous(requestOptions, false, false, undefined, undefined, Duration.minutes(2))
-      ).rejects.toThrow(nls.localize('invalidsObjectErr', ['ApexClass', errMsg]));
+      ).rejects.toThrow(nls.localize('invalidsObjectErr', 'ApexClass', errMsg));
       expect(formatTestErrorsMock).toHaveBeenCalledOnce();
       sinon.assert.calledTwice(mockToolingQuery);
     });
@@ -1411,99 +1523,32 @@ describe('Run Apex tests asynchronously', () => {
           ]
         })
         .onThirdCall()
-        .resolves({
-          done: true,
-          totalSize: 1,
-          records: [
-            {
-              Status: 'Completed',
-              Id: '709000000000001',
-              ApexClassId: '01p000000000001',
-              TestRunResultId: '05m000000000001AAA'
-            }
-          ]
-        });
-      const formatResultsStub = $$.SANDBOX.stub(asyncTestSrv, 'formatAsyncResults');
-      await asyncTestSrv.reportAsyncResults(testRunId);
+        .resolves(flowQueue)
+        .onCall(3)
+        .resolves(flowQueryResult);
 
-      expect(mockToolingQueryProgress.calledThrice).toBe(true);
-      expect(formatResultsStub.calledOnce).toBe(true);
+      await expect(asyncTestSrv.reportAsyncResults(testRunId)).resolves.toMatchObject({
+        summary: { testRunId, outcome: 'Passed', testsRan: 1 },
+        tests: [{ category: 'Flow' }]
+      });
+      sinon.assert.callCount(mockToolingQueryProgress, 4);
     });
 
-    it('should query for test run results if run is complete', async () => {
-      const asyncTestSrv = new AsyncTests(mockConnection);
-      const mockToolingQueryComplete = $$.SANDBOX.stub(mockConnection.tooling, 'query');
-      mockToolingQueryComplete
-        .onFirstCall()
-        .resolves({
-          done: true,
-          totalSize: 1,
-          records: [
-            {
-              AsyncApexJobId: testRunId,
-              Status: 'Completed',
-              StartTime: testStartTime,
-              TestTime: null,
-              UserId: '005xx000000abcDAAU'
-            }
-          ]
-        })
-        .onSecondCall()
-        .resolves({
-          done: true,
-          totalSize: 1,
-          records: [
-            {
-              Status: 'Completed',
-              Id: '709000000000001',
-              ApexClassId: '01p000000000001',
-              TestRunResultId: '05m000000000001AAA'
-            }
-          ]
-        });
-      const formatResultsStub = $$.SANDBOX.stub(asyncTestSrv, 'formatAsyncResults');
-      await asyncTestSrv.reportAsyncResults(testRunId);
+    it('stops reporting on cancellation without aborting the existing run', async () => {
+      const cancellation = new CancellationTokenSource();
+      await cancellation.asyncCancel();
+      const query = $$.SANDBOX.stub(mockConnection.tooling, 'query').resolves({
+        ...completedSummary,
+        records: [{ ...completedSummary.records[0], Status: 'Queued' }]
+      });
+      const update = $$.SANDBOX.stub(mockConnection.tooling, 'update');
 
-      expect(mockToolingQueryComplete.calledTwice).toBe(true);
-      expect(formatResultsStub.calledOnce).toBe(true);
-    });
+      await expect(
+        new AsyncTests(mockConnection).reportAsyncResults(testRunId, false, cancellation.token)
+      ).rejects.toMatchObject({ name: 'Error', message: nls.localize('testRunCancelled') });
 
-    it('should format results with retrieved test run summary', async () => {
-      const asyncTestSrv = new AsyncTests(mockConnection);
-      const mockToolingQueryFormat = $$.SANDBOX.stub(mockConnection.tooling, 'query');
-      mockToolingQueryFormat
-        .onFirstCall()
-        .resolves({
-          done: true,
-          totalSize: 1,
-          records: [
-            {
-              AsyncApexJobId: testRunId,
-              Status: 'Completed',
-              StartTime: testStartTime,
-              TestTime: null,
-              UserId: '005xx000000abcDAAU'
-            }
-          ]
-        })
-        .onSecondCall()
-        .resolves({
-          done: true,
-          totalSize: 1,
-          records: [
-            {
-              Status: 'Completed',
-              Id: '709000000000001',
-              ApexClassId: '01p000000000001',
-              TestRunResultId: '05m000000000001AAA'
-            }
-          ]
-        });
-      const formatResultsStub = $$.SANDBOX.stub(asyncTestSrv, 'formatAsyncResults');
-
-      await asyncTestSrv.reportAsyncResults(testRunId);
-
-      expect(formatResultsStub.calledOnce).toBe(true);
+      sinon.assert.calledOnce(query);
+      sinon.assert.notCalled(update);
     });
   });
 
@@ -1528,7 +1573,7 @@ describe('Run Apex tests asynchronously', () => {
             StartTime: '2021-01-01T00:00:00Z',
             EndTime: '2021-01-01T00:10:00Z',
             TestTime: 600_000,
-            UserId: 'someUserId'
+            UserId: '005xx000000abcDAAU'
           }
         ]
       };
@@ -1566,7 +1611,7 @@ describe('Run Apex tests asynchronously', () => {
             StartTime: '2021-01-01T00:00:00Z',
             EndTime: '2021-01-01T00:10:00Z',
             TestTime: 600_000,
-            UserId: 'someUserId'
+            UserId: '005xx000000abcDAAU'
           }
         ]
       };
@@ -1652,7 +1697,7 @@ describe('Run Apex tests asynchronously', () => {
 
       // Verify that the info message with the command was logged
       const username = mockConnection.getUsername();
-      sinon.assert.calledWith(loggerStub, nls.localize('runTestReportCommand', [testRunId, username ?? '']));
+      sinon.assert.calledWith(loggerStub, nls.localize('runTestReportCommand', testRunId, username ?? ''));
     });
 
     it('should return test run ID after a polling timeout', async () => {
@@ -1723,16 +1768,11 @@ describe('Run Apex tests asynchronously', () => {
       expect(debugStub.args.some(([message]) => String(message).includes(testRunId))).toBe(true);
 
       const username = mockConnection.getUsername();
-      sinon.assert.calledWith(loggerStub, nls.localize('runTestReportCommand', [testRunId, username ?? '']));
+      sinon.assert.calledWith(loggerStub, nls.localize('runTestReportCommand', testRunId, username ?? ''));
     });
   });
 
   describe('run Apex and Flow tests in the same test run', () => {
-    let asyncTests: AsyncTests;
-
-    beforeEach(() => {
-      asyncTests = new AsyncTests(mockConnection);
-    });
     it('should query the correct test results objects depending on the category', async () => {
       const testQueueResult = {
         done: true,
@@ -1834,7 +1874,7 @@ describe('Run Apex tests asynchronously', () => {
       const mockToolingQuery = $$.SANDBOX.stub(mockConnection.tooling, 'query').callsFake(queryResult);
 
       // Execute the test
-      const results = await asyncTests.getAsyncTestResults(testQueueResult);
+      const results = await formatResults(testQueueResult);
 
       // Verify that both queries were executed
       expect(mockToolingQuery.calledTwice).toBe(true);
@@ -1858,68 +1898,9 @@ describe('Run Apex tests asynchronously', () => {
       expect(flowQuery!.args[0]).not.toContain("'709000000000003'"); // Apex tests should not be in Flow query
 
       // Verify results structure and categories
-      expect(results).toHaveLength(2);
-
-      const apexResult = results.find((r: any) => r.category === 'Apex');
-      expect(apexResult).toBeDefined();
-      expect(apexResult!.records).toHaveLength(2);
-
-      const flowResult = results.find((r: any) => r.category === 'Flow');
-      expect(flowResult).toBeDefined();
-      expect(flowResult!.records).toHaveLength(1);
+      expect(results.tests.filter(test => test.category === 'Apex')).toHaveLength(2);
+      expect(results.tests.filter(test => test.category === 'Flow')).toHaveLength(1);
     });
-  });
-});
-
-describe('elapsedTime', () => {
-  let sandbox: sinon.SinonSandbox;
-  let loggerStub: sinon.SinonStubbedInstance<Logger>;
-  let loggerChildStub: sinon.SinonStub;
-
-  beforeEach(() => {
-    sandbox = sinon.createSandbox();
-    loggerStub = sandbox.stub(Logger.prototype);
-    loggerChildStub = sandbox.stub(Logger, 'childFromRoot').returns(loggerStub);
-    loggerStub.shouldLog.returns(true);
-  });
-
-  afterEach(() => {
-    sandbox.restore();
-    delete process.env.SF_LOG_LEVEL;
-  });
-
-  it('should log the entry and exit of the method', () => {
-    class DummyClass {
-      @elapsedTime()
-      dummyMethod() {
-        return 'dummyResult';
-      }
-    }
-
-    const dummyInstance = new DummyClass();
-    dummyInstance.dummyMethod();
-
-    // loggerStub is a SinonStubbedInstance; .debug is a stub, not an unbound method
-    // eslint-disable-next-line vitest/unbound-method
-    const debugStub = loggerStub.debug as sinon.SinonStub;
-    sinon.assert.calledOnce(loggerChildStub);
-    sinon.assert.calledWith(loggerChildStub, 'elapsedTime');
-    sinon.assert.callOrder(debugStub, debugStub);
-    sinon.assert.calledWith(debugStub, sinon.match.has('msg', 'DummyClass.dummyMethod - enter'));
-    sinon.assert.calledWith(debugStub, sinon.match.has('msg', 'DummyClass.dummyMethod - exit'));
-  });
-
-  it('should throw the error if the method throws an error', () => {
-    class DummyClass {
-      @elapsedTime()
-      dummyMethod() {
-        throw new Error('dummyError');
-      }
-    }
-
-    const dummyInstance = new DummyClass();
-
-    expect(() => dummyInstance.dummyMethod()).toThrow('dummyError');
   });
 });
 
@@ -1955,7 +1936,7 @@ describe('Create Result Files', () => {
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
 
-  it('should still create test-run-id.txt if result format is specified with TestRunId result', async () => {
+  it('should still create test-run-id.txt if result format is specified with AsyncApexJobId result', async () => {
     const config: OutputDirConfig = {
       dirPath: 'path/to/directory',
       resultFormats: ['tap']
@@ -1966,7 +1947,7 @@ describe('Create Result Files', () => {
     expect(writtenFiles).toEqual([{ path: join(config.dirPath, 'test-run-id.txt'), content: testRunId }]);
   });
 
-  it('should still create test-run-id.txt if code coverage is specified with TestRunId result', async () => {
+  it('should still create test-run-id.txt if code coverage is specified with AsyncApexJobId result', async () => {
     const config = {
       dirPath: 'path/to/directory'
     };

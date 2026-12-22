@@ -7,8 +7,9 @@
 
 export { ExtensionProviderService, getServicesApi } from './extensionProvider';
 
-export { buildAllServicesLayer } from './allServicesLayer';
+export { buildAllServicesLayer, type AllServicesLayer } from './allServicesLayer';
 export { getExtensionExports, ExtensionNotFoundError, ExtensionActivationError } from './extensionExports';
+export { APEX_LANGUAGE_SERVER_EXTENSION_ID, getApexLanguageServerExports } from './apexLanguageServer';
 export { CallableSchema } from './callableSchema';
 export { ExtensionPackageJsonSchema, type ExtensionPackageJson } from './extensionPackageJson';
 export { closeExtensionScope, getExtensionScope } from './extensionScope';
@@ -19,6 +20,7 @@ export type { Column, Row } from './table';
 
 export {
   code2ProtocolConverter,
+  escapeMarkdownText,
   extractJson,
   getJsonCandidate,
   identifyJsonTypeInString,

@@ -6,26 +6,26 @@
  */
 
 import type { Page, TestInfo } from '@playwright/test';
-import { getEnvironmentVariable } from '../utils/environment';
-import { startVideoRecording } from './videoUtils';
+import * as Effect from 'effect/Effect';
+import { getVideoName, startVideoRecording } from './videoUtils';
 
-/** Record video while the supplied test steps run, using the workbench prepared by setup. */
+/** Record after setup and attach before teardown, preserving any failure from the test steps. */
 export const recordTestSteps = async (
   page: Page,
-  testInfo: TestInfo,
+  testInfo: Pick<TestInfo, 'attach' | 'outputPath' | 'project' | 'titlePath' | 'retry'>,
   videoLabel: string,
   testSteps: () => Promise<void>,
-  // Playwright resets its retry counter in the CI --last-failed invocation.
-  retryIndex = testInfo.retry + (getEnvironmentVariable('E2E_LAST_FAILED') === '1' ? testInfo.project.retries + 1 : 0)
+  retryIndex?: number
 ): Promise<void> => {
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, videoLabel, `retry-${retryIndex}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
+  const videoName = getVideoName(testInfo, videoLabel, retryIndex);
   const stopRecording = await startVideoRecording(page, testInfo, videoName);
   try {
     await testSteps();
-  } finally {
-    await stopRecording();
+  } catch (flowError) {
+    await stopRecording().catch(error =>
+      Effect.runPromise(Effect.logWarning(`Could not finalize video ${videoName}`, error))
+    );
+    throw flowError;
   }
+  await stopRecording();
 };

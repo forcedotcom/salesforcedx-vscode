@@ -40,12 +40,12 @@ import {
   waitForOutputChannelText,
   waitForQuickInputFirstOption,
   waitForVSCodeWorkbench,
-  waitForWorkspaceReady
+  waitForWorkspaceReady,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 const expectedFiles = [
   'app-to-template-rules.json',
@@ -157,7 +157,7 @@ test('Analytics Templates: creates sample template via command palette and explo
     }
   });
 
-  await recordMetadataFlow(page, testInfo, 'create-analytics-templates', async () => {
+  await recordTestSteps(page, testInfo, 'create-analytics-templates', async () => {
     await test.step('create analytics template via command palette', async () => {
       const name = `AnalyticsPalette${Date.now()}`;
       await verifyCommandExists(page, packageNls.analytics_generate_template_text, 30_000);

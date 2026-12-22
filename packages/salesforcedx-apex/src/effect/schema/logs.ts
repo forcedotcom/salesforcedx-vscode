@@ -5,13 +5,20 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApexLogId, UserId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import { ApexLogBodyFetchError, ApexLogQueryError } from './errors.js';
-import { ApexLogId, UserId } from './salesforceId.js';
 import { ApexLogListItem, ApexLogRecordSchema } from './wire/logs.js';
 
 const Timestamp = Schema.String.check(
   Schema.makeFilter(value => Number.isFinite(Date.parse(value)), { toJsonSchema: () => ({ format: 'date-time' }) })
+);
+
+export const ApexLogDateRangeSchema = Schema.Struct({ startTimeAfter: Timestamp, startTimeBefore: Timestamp }).check(
+  Schema.makeFilter(
+    ({ startTimeAfter, startTimeBefore }) =>
+      Date.parse(startTimeAfter) <= Date.parse(startTimeBefore) || 'The log start time range is reversed.'
+  )
 );
 
 export const ListLogsOptionsSchema = Schema.Struct({
@@ -22,6 +29,8 @@ export const ListLogsOptionsSchema = Schema.Struct({
   operationContains: Schema.optional(Schema.String),
   /** Inclusive ISO StartTime lower bound. */
   startTimeAfter: Schema.optional(Timestamp),
+  /** Inclusive ISO StartTime upper bound. */
+  startTimeBefore: Schema.optional(Timestamp),
   /** Cursor for incremental polling; omitting id includes all records at startTime. */
   cursor: Schema.optional(Schema.Struct({ startTime: Timestamp, id: Schema.optional(ApexLogId) })),
   /** Optional positive record limit. */
@@ -39,8 +48,21 @@ const ApexLogCountSchema = Schema.Number.check(Schema.isInt(), Schema.isGreaterT
 export const OptionalApexLogCountSchema = Schema.Union([ApexLogCountSchema, Schema.Undefined]);
 
 export const EffectApexLogGetOptionsSchema = Schema.Union([
-  Schema.Struct({ logId: ApexLogId, numberOfLogs: Schema.optional(ApexLogCountSchema) }),
-  Schema.Struct({ logId: Schema.optional(ApexLogId), numberOfLogs: ApexLogCountSchema })
+  Schema.Struct({
+    dateRange: ApexLogDateRangeSchema,
+    logId: Schema.optional(Schema.Undefined),
+    numberOfLogs: Schema.optional(Schema.Undefined)
+  }),
+  Schema.Struct({
+    logId: ApexLogId,
+    numberOfLogs: Schema.optional(ApexLogCountSchema),
+    dateRange: Schema.optional(Schema.Undefined)
+  }),
+  Schema.Struct({
+    logId: Schema.optional(ApexLogId),
+    numberOfLogs: ApexLogCountSchema,
+    dateRange: Schema.optional(Schema.Undefined)
+  })
 ]).annotate({ identifier: 'EffectApexLogGetOptions' });
 export type EffectApexLogGetOptions = Schema.Codec.Encoded<typeof EffectApexLogGetOptionsSchema>;
 

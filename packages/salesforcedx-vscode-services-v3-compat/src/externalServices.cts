@@ -14,13 +14,13 @@ import type {
   ComponentSetService,
   MetadataDescribeService,
   getDefaultOrgRef,
-  SdkLayerFor,
   getSdkLayerConfigFromContext
 } from './legacy/services.cjs';
 import type * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
 import type * as Unify from 'effect/Unify';
+import type * as vscode from 'vscode';
 
 type ApexLogListEffect = ReturnType<typeof ApexLogService.listLogs>;
 type ApexLogBodyEffect = ReturnType<typeof ApexLogService.getLogBody>;
@@ -29,7 +29,10 @@ type FsWriteEffect = ReturnType<typeof FsService.safeWriteFile>;
 /** External V3 subset; retain the frozen identifiers while restricting the public properties. */
 export type SalesforceVSCodeServicesApi = {
   readonly services: {
-    readonly SdkLayerFor: typeof SdkLayerFor;
+    /** Configures telemetry without exposing the SDK's internal services. */
+    readonly SdkLayerFor: (
+      input: ReturnType<typeof getSdkLayerConfigFromContext> | vscode.ExtensionContext
+    ) => Layer.Layer<never>;
     readonly getSdkLayerConfigFromContext: typeof getSdkLayerConfigFromContext;
     readonly ProjectService: Omit<
       Context.Tag<ProjectService, Pick<Context.Tag.Service<typeof ProjectService>, 'getSfProject'>>,

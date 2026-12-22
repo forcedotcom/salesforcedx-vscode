@@ -6,7 +6,7 @@
  */
 import type { Mock as VitestMock } from 'vitest';
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
-import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace';
 import { GatedSpanExporter } from '../../../src/observability/gatedSpanExporter';
 import { SpanTransformProcessor } from '../../../src/observability/spanTransformProcessor';
 import { isProductionTelemetryExportEnabled } from '../../../src/observability/appInsights';

@@ -30,13 +30,13 @@ import {
   validateNoCriticalErrors,
   verifyCommandDoesNotExist,
   verifyCommandExists,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerFiles } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Commands that depend on sf:in_package_directories context
 const COMMANDS_TO_TEST = [
@@ -81,7 +81,7 @@ test('EditorWatcher: deploy commands show/hide based on active editor location',
     await statusBarPage.waitForVisible(120_000);
   });
 
-  await recordMetadataFlow(page, testInfo, 'toggle-editor-commands', async () => {
+  await recordTestSteps(page, testInfo, 'toggle-editor-commands', async () => {
     await test.step('open in-package editor', async () => {
       const className = `EditorWatcherTest${Date.now()}`;
       createdFiles.push(

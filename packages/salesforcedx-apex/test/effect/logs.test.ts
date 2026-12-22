@@ -15,7 +15,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { FileOutputError } from '../../src/effect/fileOutput';
 import { apexLogId } from '../schemaHelpers';
-import { UserId } from '../../src/effect/schema/salesforceId';
+import { UserId } from '@salesforce/effect-schemas/ids';
 import { getLogBody, getLogRecords, getLogs, listLogs, streamLogs } from '../../src/effect/logs';
 import type { EffectApexLogGetOptions } from '../../src/effect/schema/logs';
 
@@ -23,7 +23,7 @@ const firstUserId = Schema.decodeUnknownSync(UserId)('0053t000007OxppAAC');
 const secondUserId = Schema.decodeUnknownSync(UserId)('0053t000007OxppAAD');
 const userIds = [firstUserId, secondUserId];
 const log = (id: string) => ({
-  Id: apexLogId(`07L${id.padStart(15, '0')}`),
+  Id: apexLogId(`07L${id.padStart(12, '0')}AAA`),
   LogLength: 10,
   StartTime: '2026-10-23T12:00:00.000Z',
   Status: 'Success'
@@ -104,6 +104,7 @@ describe('Effect Apex logs', () => {
     const attributes = { type: 'User', retries: 2, active: true, optional: null, nested: { values: [1, 'two'] } };
     query.mockResolvedValue({
       totalSize: 1,
+      done: true,
       records: [
         {
           ...log('1'),
@@ -120,7 +121,7 @@ describe('Effect Apex logs', () => {
 
     const [record] = await Effect.runPromise(getLogRecords(connection));
 
-    expect(Object.keys(record).sort()).toEqual([...Object.keys(log('1')), 'LogUser'].sort());
+    expect(Object.keys(record).toSorted()).toEqual([...Object.keys(log('1')), 'LogUser'].toSorted());
     expect(record.LogUser).toEqual({ attributes });
     expect(record.LogUser).not.toHaveProperty('Name');
   });
@@ -186,7 +187,7 @@ describe('Effect Apex logs', () => {
       cause,
       soql: expect.stringContaining('FROM ApexLog')
     });
-    query.mockResolvedValue({ totalSize: 1, records: [{ Id: 'invalid' }] });
+    query.mockResolvedValue({ totalSize: 1, done: true, records: [{ Id: 'invalid' }] });
     expect(await Effect.runPromise(Effect.flip(listLogs(connection)))).toMatchObject({ _tag: 'SchemaError' });
   });
 
@@ -212,6 +213,7 @@ describe('Effect Apex logs', () => {
     const { connection, query } = makeConnection();
     query.mockResolvedValue({
       totalSize: 1,
+      done: true,
       records: [
         {
           ...log('1'),
@@ -232,6 +234,7 @@ describe('Effect Apex logs', () => {
     expect(query).toHaveBeenCalledWith(expect.stringContaining('LIMIT 25'));
     expect(records[0]).toMatchObject({
       Location: 'SystemLog',
+      LogUserId: firstUserId,
       Request: 'API',
       LogUser: { Name: 'Test User', attributes: { type: 'User' } }
     });
@@ -243,7 +246,7 @@ describe('Effect Apex logs', () => {
 
   it('retrieves bodies and invokes an injected writer, with count selection taking precedence over ID', async () => {
     const { connection, query, request } = makeConnection();
-    query.mockResolvedValue({ totalSize: 1, records: [log('1')] });
+    query.mockResolvedValue({ totalSize: 1, done: true, records: [log('1')] });
     request.mockResolvedValue('body');
     const writeLog = vi.fn((fileName: string, body: string) => Effect.succeed(`/logs/${fileName}:${body}`));
     const results = await Effect.runPromise(
@@ -278,6 +281,7 @@ describe('Effect Apex logs', () => {
     const { connection, query, request } = makeConnection();
     query.mockRejectedValueOnce(new Error('query unavailable')).mockResolvedValue({
       totalSize: 3,
+      done: true,
       records: [log('skip'), log('bad'), log('good')]
     });
     request.mockRejectedValueOnce(new Error('body unavailable'));
@@ -346,7 +350,7 @@ describe('Effect Apex logs', () => {
   });
   it('interrupts in-flight body retrieval without emitting a log', async () => {
     const { connection, query, request } = makeConnection();
-    query.mockResolvedValue({ totalSize: 1, records: [log('pending')] });
+    query.mockResolvedValue({ totalSize: 1, done: true, records: [log('pending')] });
     const events = vi.fn();
     await Effect.runPromise(
       Effect.gen(function* () {

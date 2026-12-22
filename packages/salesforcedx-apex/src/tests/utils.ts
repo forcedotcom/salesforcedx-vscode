@@ -6,17 +6,11 @@
  */
 
 import type { CodeCoverage } from './codeCoverage';
-import { type Connection } from '@salesforce/core';
-import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
-import { queryNamespaces as queryNamespaceInfos } from '../effect/namespaces';
 import * as TestResults from '../effect/testResults';
 
 import { nls } from '../i18n';
-import { type ApexTestProgressReporter, type NamespaceInfo, type TestResultRaw } from './apiTypes';
-
-export const queryNamespaces = (connection: Connection): Promise<NamespaceInfo[]> =>
-  queryNamespaceInfos(connection).pipe(Effect.runPromise);
+import { type ApexTestProgressReporter, type TestResultRaw } from './apiTypes';
 
 export const calculateCodeCoverage = async (
   codeCoverageInstance: CodeCoverage,
@@ -27,12 +21,12 @@ export const calculateCodeCoverage = async (
   progress?: ApexTestProgressReporter
 ): Promise<void> => {
   const coveredApexClassIdSet = new Set<string>();
-  if (codeCoverage) {
+  if (codeCoverage && !TestResults.isFlowOnlyRun(result.tests)) {
     const perClassCovMap = await codeCoverageInstance.getPerClassCodeCoverage(apexTestClassIdSet);
 
     if (perClassCovMap.size > 0) {
       result.tests.forEach(item => {
-        if (isUndefined(item.apexClass.id) || isUndefined(item.methodName)) return;
+        if (item.category === 'Flow' || isUndefined(item.apexClass.id) || isUndefined(item.methodName)) return;
         const keyCodeCov = `${item.apexClass.id}-${item.methodName}`;
         const perClassCov = perClassCovMap.get(keyCodeCov);
         // Skipped test is not in coverage map, check to see if perClassCov exists first

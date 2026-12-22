@@ -19,6 +19,7 @@ import * as Match from 'effect/Match';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { nls } from '../messages';
+import { isApexTestResultsVisible } from '../views/apexTestResultsVisibility';
 import { openTestReport } from './testReportGenerator';
 
 /**
@@ -38,20 +39,22 @@ export const notificationService = {
 };
 
 /**
- * Terminal toast for the run-tests flows, keyed on the run's outcome: success when tests passed, a
- * "completed with failing tests" error when some failed, and `showFailedExecution` when the run produced
- * no usable result (timeout / no summary) or ended in any other state. Both toasts get an "Open Report"
- * action when report generation succeeded. The action runs on the caller's runtime, captured here, so this
- * needs no import of services/extensionProvider.ts, which apexTestExecutionService.ts can't import without a
- * cycle.
+ * Completed runs use the visible results panel or a toast with an Open Report action.
+ * Execution errors still use a toast.
  */
 export const showRunOutcomeNotification = Effect.fn('ApexTesting.showRunOutcomeNotification')(function* (
   command: ProgressAndSuccessCommandKey,
   executionName: string,
   result: TestResult | undefined,
   reportUri: URI | undefined,
-  outputFormat: OutputFormat
+  outputFormat: OutputFormat,
+  executionId: string
 ) {
+  const outcome = result?.summary.outcome;
+  if ((outcome === 'Passed' || outcome === 'Failed') && isApexTestResultsVisible(executionId)) {
+    return;
+  }
+
   const notificationMode = yield* (yield* (yield* ExtensionProviderService).getServicesApi).v2.services
     .NotificationModeService;
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof openTestReport>>>();

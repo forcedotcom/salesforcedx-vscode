@@ -9,7 +9,7 @@ import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@s
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import { ProjectService, ChannelService } from '@salesforce/vscode-services/v2';
-import { extensions } from 'vscode';
+import { extensions, workspace } from 'vscode';
 import { URI } from 'vscode-uri';
 import { configureAuraPlugin, typescriptFileName } from '../../src/typescriptPlugin';
 
@@ -81,6 +81,22 @@ describe('built-in TypeScript plugin configuration', () => {
           expect.any(String),
           expect.objectContaining({ enable: false, roots: [] })
         );
+      })
+    ));
+
+  it('points to the declaration written in the second workspace folder when only it contains Aura', () =>
+    runTest(
+      Effect.gen(function* () {
+        const test = fixture();
+        const secondFolder = { uri: URI.parse('memfs://org/second'), name: 'second', index: 1 };
+        vi.mocked(workspace.getWorkspaceFolder).mockReturnValueOnce(secondFolder);
+        yield* test.run([URI.parse('memfs://org/second/force-app/main/default/aura')]);
+        expect(test.configurePlugin).toHaveBeenCalledWith('@salesforce/aura-typescript-plugin', {
+          enable: true,
+          roots: ['/memfs/org/second/force-app/main/default/aura'],
+          declarationsPath: '/memfs/org/second/.sfdx/typings/aura/aura.d.ts',
+          activationMode: 'always'
+        });
       })
     ));
 

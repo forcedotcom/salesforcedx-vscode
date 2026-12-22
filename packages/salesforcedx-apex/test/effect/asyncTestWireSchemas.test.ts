@@ -22,10 +22,14 @@ import {
 const summary = { Status: 'Completed', StartTime: '2026-11-28T10:00:00.000Z' };
 
 describe('Tooling API asynchronous test wire contracts', () => {
-  it.each(['Holding', 'Queued', 'Preparing', 'Processing', 'Aborted', 'Completed', 'Failed'])(
+  it.each(['Queued', 'Preparing', 'Processing', 'Aborted', 'Completed', 'Failed'])(
     'accepts documented run status %s',
     status => expect(Schema.is(AsyncTestRunStatusSchema)(status)).toBe(true)
   );
+
+  it('rejects Holding, a queue-item status, as a run status', () => {
+    expect(Schema.is(AsyncTestRunStatusSchema)('Holding')).toBe(false);
+  });
 
   it.each(['Passed', 'Skipped'])('keeps computed outcome %s out of wire statuses', status => {
     expect(Schema.is(AsyncTestRunStatusSchema)(status)).toBe(false);
@@ -56,9 +60,35 @@ describe('Tooling API asynchronous test wire contracts', () => {
       )
     ).toBe(true);
     expect(
-      Schema.decodeUnknownResult(summariesSchema)({ records: [{ Status: 'Queued', ClassesEnqueued: null }] }).pipe(
+      Schema.decodeUnknownResult(summariesSchema)({
+        totalSize: 1,
+        done: true,
+        records: [{ Status: 'Queued', ClassesEnqueued: null }]
+      }).pipe(Result.isFailure)
+    ).toBe(true);
+  });
+
+  it('uses the shared query envelope and keeps the one-summary constraint', () => {
+    const summaryRecord = { Status: 'Queued', ClassesEnqueued: 1 };
+    expect(
+      Schema.decodeUnknownResult(summariesSchema)({ totalSize: 1, done: false, records: [summaryRecord] }).pipe(
         Result.isFailure
       )
+    ).toBe(true);
+    expect(
+      Schema.decodeUnknownSync(summariesSchema)({
+        totalSize: 1,
+        done: false,
+        nextRecordsUrl: '/next',
+        records: [summaryRecord]
+      }).records
+    ).toEqual([{ ...summaryRecord, ClassesCompleted: 0 }]);
+    expect(
+      Schema.decodeUnknownResult(summariesSchema)({
+        totalSize: 2,
+        done: true,
+        records: [summaryRecord, summaryRecord]
+      }).pipe(Result.isFailure)
     ).toBe(true);
   });
 

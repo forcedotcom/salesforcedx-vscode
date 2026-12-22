@@ -1,12 +1,16 @@
 {
   "name": "@salesforce/apex-node",
   "description": "Salesforce JS library for Apex",
-  "version": "9.0.7",
+  "version": "10.1.0",
   "author": "Salesforce",
   "bugs": "https://github.com/forcedotcom/salesforcedx-apex/issues",
   "main": "out/src/index.js",
   "types": "out/src/index.d.ts",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/forcedotcom/salesforcedx-vscode.git",
+    "directory": "packages/salesforcedx-apex"
+  },
   "exports": {
     ".": {
       "types": "./out/src/index.d.ts",
@@ -23,18 +27,23 @@
     "./effect/testServiceWithFileOutput": {
       "types": "./out/src/effect/testServiceWithFileOutput.d.ts",
       "default": "./out/src/effect/testServiceWithFileOutput.js"
+    },
+    "./reporters/formatDuration": {
+      "types": "./out/src/reporters/formatDuration.d.ts",
+      "default": "./out/src/reporters/formatDuration.js"
     }
   },
   "dependencies": {
+    "@effect/platform-node": "4.2.1",
     "@salesforce/core": "^9.4.1",
+    "@salesforce/effect-schemas": "^1.1.0",
     "@salesforce/kit": "^4.0.0",
     "@salesforce/types": "^1.9.0",
+    "@salesforce/vscode-i18n": "workspace:^",
     "@types/istanbul-lib-report": "^3.0.3",
     "@types/istanbul-reports": "^3.0.4",
-    "effect": "^4.1.4",
-    "@effect/platform-node": "4.1.4",
+    "effect": "^4.2.1",
     "fast-glob": "^3.3.2",
-    "@salesforce/salesforcedx-utils": "*",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-report": "^3.0.1",
     "istanbul-reports": "^3.2.0",
@@ -42,8 +51,8 @@
   },
   "devDependencies": {
     "@jsforce/jsforce-node": "^3.13.1",
-    "@types/node": "^22.15.1",
     "@types/istanbul-lib-coverage": "^2.0.6",
+    "@types/node": "^22.15.1",
     "@types/sinon": "^17.0.3",
     "prettier": "3.8.3",
     "sinon": "^17.0.1"
@@ -106,10 +115,10 @@
     },
     "compile": {
       "command": "tsc --pretty && tsc -p scripts/tsconfig.json && node scripts/bundleCommonJs.mjs",
-      "clean": "if-file-deleted",
       "dependencies": [
-        "../salesforcedx-utils:compile"
+        "../salesforcedx-vscode-i18n:compile"
       ],
+      "clean": "if-file-deleted",
       "files": [
         "src/**/*.ts",
         "scripts/**/*.mts",

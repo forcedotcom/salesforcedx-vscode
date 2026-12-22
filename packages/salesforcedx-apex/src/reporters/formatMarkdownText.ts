@@ -5,14 +5,14 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ReportData } from './markdownReportTemplate.js';
 import type { ApexTestResultData, TestResult } from '../tests/apiTypes.js';
+import type { ReportData } from './markdownReportTemplate.js';
 import * as DateTime from 'effect/DateTime';
 import * as Order from 'effect/Order';
 import * as Stream from 'effect/Stream';
 import { escapeHtml, escapeMarkdown } from './escaping.js';
+import { formatDuration } from './formatDuration.js';
 import {
-  formatDuration,
   formatTimestamp,
   getCoveragePercentage,
   getSeverityScore,
@@ -49,7 +49,7 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
     Order.Number,
     (coverage: NonNullable<TestResult['codecoverage']>[number]) => getCoveragePercentage(coverage.percentage) ?? 0
   );
-  const sortTests = (tests: ApexTestResultData[]): ApexTestResultData[] => [...tests].sort(testOrder);
+  const sortTests = (tests: ApexTestResultData[]): ApexTestResultData[] => tests.toSorted(testOrder);
 
   // Build failures data. Section counts come from the full-run summary.
   const failures = (testResult.tests?.filter(test => test.outcome?.toString() === 'Fail') ?? []).map(test => ({
@@ -62,7 +62,7 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
   const poorlyPerforming = (
     testResult.tests?.filter(test => isPoorlyPerforming(test.runTime, performanceThresholdMs)) ?? []
   )
-    .sort(runtimeOrder)
+    .toSorted(runtimeOrder)
     .map(test => ({
       testName: getTestNameInfo(test).testName,
       value: test.runTime !== undefined ? formatDuration(test.runTime) : 'N/A',
@@ -75,7 +75,7 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
         ) ?? [])
       : []
   )
-    .sort(warningCoverageOrder)
+    .toSorted(warningCoverageOrder)
     .map(test => ({
       testName: getTestNameInfo(test).testName,
       value: String(test.perClassCoverage?.[0]?.percentage ?? 'N/A'),
@@ -96,9 +96,8 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
             outcomeEmoji: outcome === 'Pass' ? '✅' : outcome === 'Fail' ? '❌' : '⏭️',
             coverage: typeof coverage === 'string' ? coverage : 'N/A',
             runtime: test.runTime !== undefined ? formatDuration(test.runTime) : 'N/A',
-            hasWarning:
-              isPoorlyPerforming(test.runTime, performanceThresholdMs) ||
-              hasPoorCoverage(coverage, coverageThresholdPercent)
+            isSlow: isPoorlyPerforming(test.runTime, performanceThresholdMs),
+            hasLowCoverage: hasPoorCoverage(coverage, coverageThresholdPercent)
           };
         })
       : [];
@@ -119,7 +118,7 @@ const buildReportData = (testResult: TestResult, options: Required<MarkdownTextR
 
   const coverageTableRows =
     codeCoverage && testResult.codecoverage
-      ? [...testResult.codecoverage].sort(coverageTableOrder).map(coverage => ({
+      ? testResult.codecoverage.toSorted(coverageTableOrder).map(coverage => ({
           className: coverage.name ?? 'Unknown',
           percentage: coverage.percentage ?? '0%',
           uncoveredLines: (coverage.uncoveredLines ?? []).length > 0 ? coverage.uncoveredLines.join(', ') : 'None'
@@ -197,11 +196,11 @@ function* renderMarkdown(data: ReportData, options: Required<MarkdownTextReporte
     yield '<th style="text-align: left; padding: 8px; width: 13%;">Runtime</th>\n</tr>\n</thead>\n<tbody>\n';
     for (const row of data.testTable.rows) {
       yield '<tr style="border-bottom: 1px solid #ddd;">\n';
-      yield `<td style="padding: 8px;"><code>${escapeHtml(row.testName)}</code>${row.hasWarning ? ' ⚠️' : ''}</td>\n`;
+      yield `<td style="padding: 8px;"><code>${escapeHtml(row.testName)}</code>${row.isSlow || row.hasLowCoverage ? ' ⚠️' : ''}</td>\n`;
       yield `<td style="padding: 8px;">${escapeHtml(row.className)}</td>\n`;
       yield `<td style="padding: 8px;">${row.outcomeEmoji} ${row.outcome}</td>\n`;
-      yield `<td style="${row.coverage && row.hasWarning ? 'padding: 8px; font-weight: bold; color: #d32f2f;' : 'padding: 8px;'}">${row.coverage || 'N/A'}</td>\n`;
-      yield `<td style="${row.hasWarning ? 'padding: 8px; font-weight: bold; color: #d32f2f;' : 'padding: 8px;'}">${row.runtime}</td>\n`;
+      yield `<td style="${row.hasLowCoverage ? 'padding: 8px; font-weight: bold; color: #d32f2f;' : 'padding: 8px;'}">${row.coverage || 'N/A'}</td>\n`;
+      yield `<td style="${row.isSlow ? 'padding: 8px; font-weight: bold; color: #d32f2f;' : 'padding: 8px;'}">${row.runtime}</td>\n`;
       yield '</tr>\n';
     }
     yield '</tbody>\n</table>\n\n';

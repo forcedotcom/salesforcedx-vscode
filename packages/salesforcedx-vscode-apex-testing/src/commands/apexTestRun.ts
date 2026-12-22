@@ -68,7 +68,7 @@ const selectTests = Effect.fn('apexTestRun.selectTests')(function* () {
       { concurrency: 'unbounded' }
     ).pipe(
       // No org or discovery failed; quick pick will only show All/AllLocal
-      Effect.catch(() => Effect.succeed({ suiteItems: [], classItems: [] }))
+      Effect.orElseSucceed(() => ({ suiteItems: [], classItems: [] }))
     );
 
     return [
@@ -148,9 +148,9 @@ export const runSelectedTests = Effect.fn('runSelectedTests')(function* (selecti
       Effect.tap(() => appendEnded),
       // Terminal notify on the success value, keyed on the run outcome (undefined result = soft failure:
       // timeout/no summary). Cancellation stays on the failure channel, so this tap never fires a bogus toast.
-      Effect.tap(() => channelService.showChannel),
-      Effect.tap(({ result, reportUri, outputFormat }) =>
-        showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat)
+      Effect.tap(({ result }) => (result ? Effect.void : channelService.showChannel)),
+      Effect.tap(({ result, reportUri, outputFormat, executionId }) =>
+        showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat, executionId)
       ),
       Effect.map(({ result }) => result)
     )

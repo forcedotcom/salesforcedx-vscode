@@ -1,3 +1,31 @@
+## [10.1.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/apex-node-v10.0.0...apex-node-v10.1.0) (2026-12-22)
+
+
+### Features
+
+* **apex:** 24 LogService enhancements: date-range, locale START TIME, stream getLogs - W-23060116 ([#8858](https://github.com/forcedotcom/salesforcedx-vscode/issues/8858)) ([84d4a6e](https://github.com/forcedotcom/salesforcedx-vscode/commit/84d4a6e280cdd84cd51b751baf9e8a8fc097a45a))
+
+# 10.0.0 (2026-12-18)
+
+`@salesforce/apex-node` 10.0.0 is the first release from the Salesforce VS Code monorepo. See the [9.x → 10.0.0 migration guide](https://github.com/forcedotcom/salesforcedx-vscode/blob/apex-node-v10.0.0/packages/salesforcedx-apex/docs/migration-guide.md).
+
+### Breaking changes
+
+- Requires Node.js 22.19.0 or later. Align consumers with `@salesforce/core` 9.x; this package depends on `^9.4.1`.
+- Import from the package's public entry points rather than `lib/src` or `out/src`. The root retains the Promise-based `ExecuteService`, `TestService`, and `LogService` APIs. Public test enums are now string-union types; use literal values instead of reading enum members at runtime.
+- Use `formatHuman`, `formatTap`, and `formatJUnit` instead of reporter classes. Use `TestService.writeResultFiles` instead of the old standalone root file writers. Test-suite lookup and mutation operations are available from `/effect` instead of the removed `TestService` suite methods.
+- `ExecuteService.executeAnonymous` takes source text as `apexCode`, not a filename, stdin option, or `Buffer`. Handle optional Tooling API result fields that are no longer filled with defaults.
+
+### Added
+
+- The `/effect` API provides Effect operations for anonymous Apex, tests, coverage, test suites, logs, trace flags, debug levels, report formatting, and result file output. Use `/effect/node` for Node file output or `/effect/testServiceWithFileOutput` for the combined test and file API.
+- Anonymous Apex accepts `debugLevel` or `debugCategories`; a nonempty category list takes precedence, and omitting both uses `DEBUGONLY` ([#8818](https://github.com/forcedotcom/salesforcedx-vscode/pull/8818)).
+
+### Fixed
+
+- Preserve the SOAP session-header namespace for anonymous Apex ([#8505](https://github.com/forcedotcom/salesforcedx-vscode/pull/8505)).
+- Report Flow test elapsed time; escape JUnit summary properties and include detailed coverage when requested; recognize real line breaks in TAP diagnostics ([#8803](https://github.com/forcedotcom/salesforcedx-vscode/pull/8803), [#8808](https://github.com/forcedotcom/salesforcedx-vscode/pull/8808), [#8811](https://github.com/forcedotcom/salesforcedx-vscode/pull/8811), [#8806](https://github.com/forcedotcom/salesforcedx-vscode/pull/8806)).
+
 ## [8.4.30](https://github.com/forcedotcom/salesforcedx-apex/compare/8.4.29...8.4.30) (2026-06-21)
 
 

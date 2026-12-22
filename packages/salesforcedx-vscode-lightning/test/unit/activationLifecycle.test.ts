@@ -111,6 +111,9 @@ describe('Aura activation failure resource ownership', () => {
           );
           vi.mocked(discoverAuraProjects).mockReturnValue(
             Effect.succeed({
+              workspaceFolderUris: [],
+              packageDirectoryUris: [],
+              auraBundleUris: [],
               auraNamespaceRootUris: [],
               auraNamespaceRoots: [],
               get workspaceType() {

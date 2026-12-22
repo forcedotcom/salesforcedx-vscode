@@ -13,6 +13,23 @@ import {
   waitForOutputChannelText
 } from '@salesforce/playwright-vscode-ext';
 
+const ORG_BROWSER_CHANNEL = 'Salesforce Org Browser';
+
+export const waitForSuccessfulRetrieve = async (page: Page, timeout: number): Promise<void> => {
+  await selectOutputChannel(page, ORG_BROWSER_CHANNEL, timeout);
+  await waitForOutputChannelText(page, {
+    expectedText: 'Retrieve completed.',
+    expectedPattern: /Retrieve completed\. [1-9]\d* files retrieved successfully\./,
+    failIfChannelIncludes: [
+      '[NoFilesRetrievedError]',
+      '[MetadataRetrieveError]',
+      '[FailedToBuildComponentSetError]',
+      '[InactiveOrgOperationError]'
+    ],
+    timeout
+  });
+};
+
 /** Trigger a retrieve and confirm an overwrite prompt if the component already exists. */
 export const retrieveAndHandleOverwrite = async (
   page: Page,
@@ -41,19 +58,20 @@ export const overwriteAndWaitForCompletion = async (
   page: Page,
   trigger: () => Promise<boolean>,
   overwriteText: RegExp,
-  timeout: number
+  timeout: number,
+  clearOutput = clearOutputChannel
 ): Promise<boolean> => {
   // The first retrieve has activated the Org Browser channel. Clear it before
   // starting the next operation so an older completion cannot satisfy this wait.
   await ensureOutputPanelOpen(page);
-  await selectOutputChannel(page, 'Salesforce Org Browser', timeout);
-  await clearOutputChannel(page);
+  await selectOutputChannel(page, ORG_BROWSER_CHANNEL, timeout);
+  await clearOutput(page);
 
   const clicked = await trigger();
   const dialog = page.locator('.monaco-dialog-box');
   await expect(dialog).toBeVisible({ timeout });
   await expect(dialog).toContainText(overwriteText);
   await clickModalDialogButton(page, 'Yes');
-  await waitForOutputChannelText(page, { expectedText: 'Retrieve completed.', timeout });
+  await waitForSuccessfulRetrieve(page, timeout);
   return clicked;
 };

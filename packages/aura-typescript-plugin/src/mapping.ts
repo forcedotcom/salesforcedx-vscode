@@ -74,11 +74,37 @@ export const createSourceMapping = (virtualFiles: readonly AuraVirtualFile[]) =>
               : Option.some({ ...value, text: text(value.text) })
           )
         ).pipe(Option.filter(parts => parts.every(part => !containsVirtualFileMarker(part.text))));
-  const tags = (values: ts.JSDocTagInfo[] | undefined): Option.Option<ts.JSDocTagInfo[] | undefined> =>
+  const signatureDocumentation = (values: ts.SymbolDisplayPart[] | undefined) => {
+    const unmappableLinks = new Set(
+      values?.flatMap((part, index) => (isLink(part) && Option.isNone(documentSpan(part.target)) ? [index] : []))
+    );
+    // TypeScript emits a link as opening marker, target, optional label, closing marker.
+    return displayParts(
+      values?.flatMap((part, index) => {
+        if (unmappableLinks.has(index)) {
+          const label = values[index + 1];
+          return [{ kind: 'text', text: label?.kind === 'linkText' ? label.text : part.text }];
+        }
+        if (
+          (unmappableLinks.has(index - 1) && (part.kind === 'linkText' || part.kind === 'link')) ||
+          (part.kind === 'link' &&
+            (unmappableLinks.has(index + 1) ||
+              (values[index - 1]?.kind === 'linkText' && unmappableLinks.has(index - 2))))
+        ) {
+          return [];
+        }
+        return [part];
+      })
+    );
+  };
+  const tags = (
+    values: ts.JSDocTagInfo[] | undefined,
+    mapText = displayParts
+  ): Option.Option<ts.JSDocTagInfo[] | undefined> =>
     isUndefined(values)
       ? Option.some(undefined)
       : Option.all(
-          values.map(value => displayParts(value.text).pipe(Option.map(mappedText => ({ ...value, text: mappedText }))))
+          values.map(value => mapText(value.text).pipe(Option.map(mappedText => ({ ...value, text: mappedText }))))
         );
   const changes = (values: ts.FileTextChanges[]) =>
     Option.all(
@@ -136,13 +162,13 @@ export const createSourceMapping = (virtualFiles: readonly AuraVirtualFile[]) =>
                 prefixDisplayParts: displayParts(item.prefixDisplayParts),
                 suffixDisplayParts: displayParts(item.suffixDisplayParts),
                 separatorDisplayParts: displayParts(item.separatorDisplayParts),
-                documentation: displayParts(item.documentation),
-                tags: tags(item.tags),
+                documentation: signatureDocumentation(item.documentation),
+                tags: tags(item.tags, signatureDocumentation),
                 parameters: Option.all(
                   item.parameters.map(parameter =>
                     Option.all({
                       displayParts: displayParts(parameter.displayParts),
-                      documentation: displayParts(parameter.documentation)
+                      documentation: signatureDocumentation(parameter.documentation)
                     }).pipe(
                       Option.map(mapped => ({
                         ...parameter,

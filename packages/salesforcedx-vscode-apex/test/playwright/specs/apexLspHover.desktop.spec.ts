@@ -10,7 +10,7 @@ import {
   EDITOR_WITH_URI,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors
 } from '@salesforce/playwright-vscode-ext';
 
@@ -29,20 +29,13 @@ test('Apex LSP: hover shows method signature for SayHello', async ({ page }, tes
   const networkErrors = setupNetworkMonitoring(page);
 
   await test.step('open ExampleClass.cls and wait for Apex LSP ready', async () => {
-    // openApexFileFromExplorerTree retries the whole open — load-bearing in the container, where
-    // the Explorer tree hydrates progressively over a browser round-trip; harmless on desktop.
     await openApexFileFromExplorerTree(page, 'ExampleClass.cls', CLASSES_DIR);
     // UI-only readiness (the "Indexing complete" language-status button) — sufficient here; the
     // disk-based StandardApexLibrary check only matters for apexLspRestart's clean-DB verification.
     await waitForApexLspReady(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'method-hover', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'method-hover', async () => {
     await test.step('hover SayHello token and verify method signature in hover card', async () => {
       const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="ExampleClass.cls"]`);
       const sayHelloToken = editor
@@ -61,7 +54,5 @@ test('Apex LSP: hover shows method signature for SayHello', async ({ page }, tes
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

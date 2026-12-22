@@ -1,0 +1,673 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
+body {
+  --results-control-radius: var(--vscode-cornerRadius-medium, 0.46rem);
+  --results-panel-radius: var(--vscode-cornerRadius-large, 0.62rem);
+  margin: 0;
+  padding: 0 0.75rem;
+  color: var(--vscode-foreground);
+  font: var(--vscode-font-weight) var(--vscode-font-size) var(--vscode-font-family);
+}
+
+apex-test-results,
+apex-test-coverage {
+  display: block;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+th,
+td {
+  padding: 0.4rem 0.25rem;
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+  border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, transparent));
+}
+
+thead th:nth-child(1) {
+  width: 44%;
+}
+
+thead th:nth-child(2) {
+  width: 14%;
+}
+
+thead th.runtime {
+  width: clamp(6.5rem, 10%, 7.5rem);
+  white-space: nowrap;
+}
+
+.runtime {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.runtime[data-slow] {
+  color: var(--vscode-errorForeground);
+  font-weight: 600;
+}
+
+tbody th {
+  font-weight: inherit;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+li + li {
+  margin-top: 0.25rem;
+}
+
+li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.65em;
+}
+
+button {
+  padding: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+button:hover,
+button:focus-visible {
+  text-decoration: underline;
+}
+
+button:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.test-source {
+  font-weight: 600;
+}
+
+.coverage-source {
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-underline-offset: 0.16em;
+}
+
+.coverage-source:hover,
+.coverage-source:focus-visible {
+  color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground));
+  text-decoration-color: currentColor;
+}
+
+.coverage-data {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+}
+
+apex-test-coverage li {
+  align-items: center;
+}
+
+.gap-toggle,
+.gap-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  min-width: 24px;
+  min-height: 24px;
+  padding-inline: 0.25em;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .gap-toggle:hover,
+  .gap-copy:hover {
+    border-color: var(--vscode-descriptionForeground);
+    background: var(--vscode-toolbar-hoverBackground);
+  }
+}
+
+.gap-toggle:has(+ .gap-popover:popover-open) {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.gap-caret {
+  width: 0.35em;
+  height: 0.35em;
+  margin-block-start: -0.17em;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+
+.gap-toggle:has(+ .gap-popover:popover-open) .gap-caret {
+  margin-block-start: 0.17em;
+  transform: rotate(225deg);
+}
+
+.copy-icon {
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  mask: url('./slds/copy.svg') center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .copy-icon {
+    forced-color-adjust: none;
+    color: ButtonText;
+  }
+}
+
+.gap-popover {
+  inset: 10% 0 auto;
+  margin: 0 auto;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(12rem, 90vw);
+  max-width: min(22rem, 90vw);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-descriptionForeground));
+  border-radius: var(--results-panel-radius);
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+  box-shadow: 0 2px 6px var(--vscode-widget-shadow);
+}
+
+@supports (position-area: block-end) {
+  .gap-popover {
+    inset: auto;
+    margin: 0.25rem 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+.gap-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.gap-component {
+  color: var(--vscode-descriptionForeground);
+  margin-block-start: 0.15rem;
+}
+
+.gap-popover .gap-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 0.15rem 0.65rem;
+  max-block-size: min(11rem, 36vh);
+  overflow: auto;
+  margin-block-start: 0.4rem;
+}
+
+.gap-ranges li {
+  margin: 0;
+}
+
+.gap-ranges button {
+  min-height: 24px;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  white-space: nowrap;
+}
+
+.result {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+
+.result-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: center / contain no-repeat url('./codicons/debug-step-over.svg');
+  color: var(--vscode-testing-iconSkipped, var(--vscode-descriptionForeground));
+}
+
+.result[data-outcome='Pending'] .result-icon {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin-inline: 3px;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  mask: none;
+}
+
+.live-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 0.4rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: var(--results-panel-radius);
+  background: var(--vscode-welcomePage-tileBackground, var(--vscode-editorWidget-background, transparent));
+}
+
+.live-run-status,
+.live-run-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.live-run-spinner {
+  flex: none;
+  inline-size: 0.8rem;
+  block-size: 0.8rem;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  color: var(--vscode-progressBar-background, var(--vscode-textLink-foreground));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-run-spinner {
+    animation: live-run-spin 0.9s linear infinite;
+  }
+}
+
+@keyframes live-run-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.live-run-progress {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--vscode-descriptionForeground);
+}
+
+.live-run-counts {
+  color: var(--vscode-descriptionForeground);
+}
+
+.live-run progress {
+  inline-size: min(6rem, 30vw);
+  block-size: 0.3rem;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  accent-color: var(--vscode-progressBar-background);
+}
+
+@media (forced-colors: none) {
+  .live-run progress[value] {
+    appearance: none;
+    background: var(--vscode-scrollbarSlider-background);
+  }
+
+  .live-run progress[value]::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .live-run progress[value]::-webkit-progress-value {
+    border-radius: 999px;
+    background: var(--vscode-progressBar-background);
+  }
+
+  .live-run progress[value]::-moz-progress-bar {
+    border-radius: 999px;
+    background: var(--vscode-progressBar-background);
+  }
+}
+
+.live-run-link {
+  margin-block: 0.4rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: var(--results-control-radius);
+}
+
+.live-run-link:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.result[data-outcome='Pass'] .result-icon {
+  mask-image: url('./codicons/pass.svg');
+  color: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
+}
+
+.result[data-outcome='Fail'],
+.result[data-outcome='CompileFail'] {
+  color: var(--vscode-testing-iconFailed, var(--vscode-errorForeground));
+}
+
+.result[data-outcome='Fail'] .result-icon,
+.result[data-outcome='CompileFail'] .result-icon {
+  color: inherit;
+  mask-image: url('./codicons/error.svg');
+}
+
+button.result > span:last-child {
+  text-decoration: underline;
+}
+
+.low {
+  color: var(--vscode-list-warningForeground, var(--vscode-editorWarning-foreground));
+  font-weight: 600;
+}
+
+/* Use a legible amber for light themes whose warning colors can be olive or too pale for text. */
+body.vscode-light .low {
+  color: #906200;
+}
+
+.meets-threshold {
+  color: var(--vscode-charts-green);
+  font-weight: 600;
+}
+
+apex-test-column-help {
+  display: inline-flex;
+  vertical-align: middle;
+  gap: 2px;
+  margin-inline-start: 0.35em;
+}
+
+.column-help {
+  position: relative;
+  display: inline-flex;
+}
+
+.bulk-coverage,
+.column-help-icon,
+.column-help-edit {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.column-help-icon::before,
+.column-help-edit::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+
+.column-help-icon::before {
+  mask-image: url('./codicons/info.svg');
+}
+
+.column-help-edit::before {
+  mask-image: url('./slds/edit.svg');
+}
+
+.bulk-coverage:hover,
+.column-help-icon:hover,
+.column-help-edit:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.column-tooltip:not([hidden]) {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  width: min(20rem, 65vw);
+  padding: 0.55rem 0.65rem;
+  color: var(--vscode-editorHoverWidget-foreground);
+  background: var(--vscode-editorHoverWidget-background);
+  border: 1px solid var(--vscode-editorHoverWidget-border);
+  border-radius: 4px;
+  box-shadow: 0 2px 6px var(--vscode-widget-shadow);
+  font-weight: normal;
+  text-align: start;
+  white-space: normal;
+}
+
+.column-help:hover .column-tooltip:not([hidden]),
+.column-help:focus-within .column-tooltip:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 0.5rem;
+  padding-inline-end: 0;
+  padding-block-start: 0.25rem;
+}
+
+.threshold-description {
+  display: grid;
+  gap: 0.25rem;
+  padding-block-start: 0.25rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sort {
+  color: inherit;
+}
+.bulk-coverage {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+}
+.result-filters:not([hidden]) {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+  white-space: nowrap;
+  gap: 0.6em;
+  max-width: 100%;
+}
+.result-filters input[type='search'] {
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  padding: 3px 6px;
+  width: clamp(10rem, 20vw, 15rem);
+  min-width: 0;
+  height: 26px;
+  border-radius: var(--results-control-radius);
+  font: inherit;
+}
+.result-filters apex-test-column-help {
+  margin-inline-start: -0.35em;
+}
+.result-filters input:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+.result-filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+}
+.coverage-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  min-height: 1.5em;
+}
+
+.row-chevron {
+  width: 0.45em;
+  height: 0.45em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  margin: 0 0.3em;
+}
+
+.coverage-toggle[aria-expanded='true'] {
+  float: inline-start;
+  width: 24px;
+  height: 24px;
+  justify-content: center;
+  color: var(--vscode-descriptionForeground);
+  border-radius: 4px;
+}
+
+.coverage-toggle[aria-expanded='true']:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.coverage-toggle[aria-expanded='true'] .row-chevron {
+  transform: rotate(45deg);
+  margin-block-end: 0.25em;
+}
+
+.coverage-toggle + ul {
+  max-block-size: 14rem;
+  overflow: auto;
+}
+
+.results-toolbar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 0.25rem;
+  background: var(--vscode-panel-background);
+}
+
+#recent-runs {
+  min-width: 0;
+  flex: 1 1 15rem;
+  max-width: min(26rem, 100%);
+}
+
+.report-actions:not([hidden]) {
+  --report-action-hover: var(--vscode-welcomePage-tileHoverBackground, var(--vscode-button-secondaryHoverBackground));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.report-copy-status {
+  color: var(--vscode-descriptionForeground);
+}
+
+.report-copy-status:not(:empty) {
+  margin-inline-end: 0.35rem;
+}
+
+.report-copy-status[data-error] {
+  color: var(--vscode-errorForeground);
+}
+
+.report-actions button {
+  min-height: 26px;
+  border-radius: var(--results-control-radius);
+}
+
+.report-actions button:focus-visible {
+  outline-offset: 2px;
+  text-decoration: none;
+}
+
+.report-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+#view-report {
+  padding: 4px 10px;
+  border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, currentColor 58%, var(--vscode-panel-background)));
+  color: var(--vscode-foreground);
+  background: var(--vscode-welcomePage-tileBackground, var(--vscode-button-secondaryBackground));
+  white-space: nowrap;
+}
+
+#view-report:is(:hover, :focus-visible):enabled {
+  background: var(--report-action-hover);
+  text-decoration: none;
+}
+
+.report-copy-control {
+  position: relative;
+  display: inline-flex;
+}
+
+.report-copy {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+}
+
+.report-copy:hover:enabled {
+  background: var(--report-action-hover);
+}
+
+.report-copy-control .column-tooltip:not([hidden]) {
+  width: max-content;
+  max-width: 65vw;
+  border-radius: var(--results-control-radius);
+}
+
+.report-copy-control:has(.report-copy:enabled):hover .column-tooltip:not([hidden]),
+.report-copy-control:has(.report-copy:focus-visible) .column-tooltip:not([hidden]) {
+  display: block;
+}
+
+.missing,
+#status {
+  color: var(--vscode-descriptionForeground);
+}
+
+#status {
+  position: sticky;
+  bottom: 0;
+  background: var(--vscode-panel-background);
+  margin: 0;
+}
+
+#status:not(:empty) {
+  padding: 0.35rem;
+}

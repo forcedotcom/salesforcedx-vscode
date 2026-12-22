@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.6",
+  "version": "68.23.6",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -30,7 +31,7 @@
   "dependencies": {
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^4.1.4",
+    "effect": "^4.2.1",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
   },
@@ -57,7 +58,6 @@
     "prepare:walkthrough-images": "bash scripts/prepare-walkthrough-images.sh",
     "vscode:package": "wireit",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "compile": "wireit",
     "lint": "wireit",
     "clean": "shx rm -rf node_modules out dist coverage .nyc_output .wireit .eslintcache *.vsix .circular-deps.json",
@@ -418,6 +418,15 @@
         "category": "Org Browser"
       },
       {
+        "command": "sfdxOrgBrowser.refresh",
+        "title": "%orgBrowser.command.refresh%",
+        "category": "Org Browser",
+        "icon": {
+          "light": "resources/light/refresh.svg",
+          "dark": "resources/dark/refresh.svg"
+        }
+      },
+      {
         "command": "sfdxOrgBrowser.refreshType",
         "title": "%orgBrowser.command.refreshType%",
         "category": "Org Browser",
@@ -513,7 +522,7 @@
           "group": "navigation@2"
         },
         {
-          "command": "sfdxOrgBrowser.refreshType",
+          "command": "sfdxOrgBrowser.refresh",
           "when": "view == sfdxOrgBrowser && sf:orgBrowser.initialized == true",
           "group": "navigation@3"
         },
@@ -554,6 +563,10 @@
         },
         {
           "command": "sfdxOrgBrowser.retrieveMetadata",
+          "when": "false"
+        },
+        {
+          "command": "sfdxOrgBrowser.refresh",
           "when": "false"
         },
         {

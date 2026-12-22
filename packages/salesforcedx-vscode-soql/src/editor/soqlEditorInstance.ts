@@ -87,7 +87,7 @@ export type SoqlEditorEvent =
     }
   | {
       type: 'run_query';
-      payload: never;
+      payload: boolean;
     }
   | {
       type: 'get_query_plan';
@@ -101,6 +101,7 @@ export type SoqlEditorEvent =
 const runBuilderQueryEffect = Effect.fn('SOQLEditor.runBuilderQuery')(function* (
   document: vscode.TextDocument,
   maxRows: number | undefined,
+  tooling: boolean,
   openQueryDataView: (data: QueryResult<JsonObject>) => Promise<void>,
   runQueryDone: () => Effect.Effect<void>
 ) {
@@ -117,7 +118,7 @@ const runBuilderQueryEffect = Effect.fn('SOQLEditor.runBuilderQuery')(function* 
   const promptService = yield* api.v2.services.PromptService;
   const notificationMode = yield* api.v2.services.NotificationModeService;
   const progressLocation = yield* notificationMode.getProgressLocation(COMMAND);
-  const queryData = yield* runQuery(queryText, { maxRows }).pipe(
+  const queryData = yield* runQuery(queryText, { maxRows, tooling }).pipe(
     promptService.withProgress(nls.localize('progress_running_query'), progressLocation)
   );
   yield* Effect.promise(() => openQueryDataView(queryData));
@@ -226,11 +227,7 @@ export class SOQLEditorInstance {
   private handleMessageEffect = (event: SoqlEditorEvent) => {
     switch (event.type) {
       case 'ui_activated': {
-        return Effect.promise(() => isDefaultOrgSet()).pipe(
-          Effect.flatMap(isOrgSet => (isOrgSet ? Effect.void : this.sendMessageToUi('no_default_org'))),
-          Effect.andThen(this.updateWebview(this.document)),
-          Effect.withSpan('SOQLEditor.ui_activated')
-        );
+        return this.updateWebview(this.document).pipe(Effect.withSpan('SOQLEditor.ui_activated'));
       }
 
       case 'ui_soql_changed': {
@@ -245,11 +242,22 @@ export class SOQLEditorInstance {
       }
 
       case 'ui_telemetry': {
-        const { unsupported } = event.payload;
-        const hasUnsupported = Array.isArray(unsupported) ? unsupported.length : unsupported;
-        return (hasUnsupported ? appendToChannel(nls.localize('info_syntax_unsupported')) : Effect.void).pipe(
-          Effect.withSpan('SOQLEditor.ui_telemetry')
-        );
+        if ('source' in event.payload && event.payload.source === 'where-editor') {
+          return Effect.void.pipe(
+            Effect.withSpan('SOQLEditor.ui_telemetry', {
+              attributes: {
+                index: event.payload.index,
+                stage: event.payload.stage,
+                valueLength: event.payload.valueLength
+              }
+            })
+          );
+        }
+        return (
+          'unsupported' in event.payload && event.payload.unsupported
+            ? appendToChannel(nls.localize('info_syntax_unsupported'))
+            : Effect.void
+        ).pipe(Effect.withSpan('SOQLEditor.ui_telemetry'));
       }
 
       case 'sobject_metadata_request': {
@@ -280,7 +288,7 @@ export class SOQLEditorInstance {
                 SOQL_CONFIGURATION_NAME,
                 'maxQueryLimit'
               );
-              yield* runBuilderQueryEffect(document, maxRows, openQueryDataView, runQueryDone).pipe(
+              yield* runBuilderQueryEffect(document, maxRows, event.payload, openQueryDataView, runQueryDone).pipe(
                 Effect.catchCause(cause => {
                   const err = Cause.squash(cause);
                   const message = nls.localize('error_run_soql_query', getMessageFromError(err));

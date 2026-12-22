@@ -6,7 +6,7 @@
  */
 
 import { expect } from '@playwright/test';
-import { executeCommandById, startVideoRecording, waitForVSCodeWorkbench } from '@salesforce/playwright-vscode-ext';
+import { executeCommandById, recordTestSteps, waitForVSCodeWorkbench } from '@salesforce/playwright-vscode-ext';
 import { test } from '../fixtures';
 
 test('redacts Effect logs emitted through the services runtime', async ({ page }, testInfo) => {
@@ -14,12 +14,7 @@ test('redacts Effect logs emitted through the services runtime', async ({ page }
   page.on('console', message => consoleLogs.push(message.text()));
   await waitForVSCodeWorkbench(page);
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'redact-logs', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'redact-logs', async () => {
     await executeCommandById(page, 'sf.internal.testRedactingConsoleLogger', {
       verifyExecution: async () => {
         expect(consoleLogs.join('\n')).toContain('<REDACTED ACCESS TOKEN>');
@@ -27,7 +22,5 @@ test('redacts Effect logs emitted through the services runtime', async ({ page }
     });
 
     expect(consoleLogs.join('\n')).not.toContain('playwright-secret');
-  } finally {
-    await stopRecording();
-  }
+  });
 });

@@ -44,23 +44,6 @@ export interface MarkdownTextReporterOptions {
   lineEnding?: ReportLineEnding;
 }
 
-// Preserve existing reporter imports while sharing the escaping implementation.
-// eslint-disable-next-line local/no-pass-through-exports -- compatibility exports from the existing reporter module
-export { escapeHtml } from './escaping';
-
-/** Formats duration in milliseconds to a human-readable string */
-export const formatDuration = (ms: number): string => {
-  if (ms < 1000) {
-    return `${ms}ms`;
-  }
-  const seconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(seconds / 60);
-  if (minutes > 0) {
-    return `${minutes}m ${seconds % 60}s`;
-  }
-  return `${seconds}s`;
-};
-
 /** Checks if a test is poorly performing (takes too long) */
 export const isPoorlyPerforming = (runTime: number | undefined, thresholdMs: number): boolean =>
   runTime !== undefined && runTime > thresholdMs;

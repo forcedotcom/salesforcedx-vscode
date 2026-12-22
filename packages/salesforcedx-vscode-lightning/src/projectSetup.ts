@@ -14,7 +14,8 @@ import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { RelativePattern, workspace } from 'vscode';
-import { type URI, Utils } from 'vscode-uri';
+import { URI, Utils } from 'vscode-uri';
+import { auraDiscoveryGlob } from './auraFileChanges';
 
 const ProjectConfig = Schema.Struct({ packageDirectories: Schema.Struct({ path: Schema.String }).pipe(Schema.Array) });
 const MissingFile = Schema.Struct({ code: Schema.Literal('FileNotFound') });
@@ -40,6 +41,17 @@ const auraProjectServices = ExtensionProviderService.pipe(
   )
 );
 
+/** Resolve the packaged Aura contract's workspace copy for a namespace root. */
+export const auraDeclarationUri = Effect.fn('aura:declarationUri')(function* (root: URI) {
+  const folder = workspace.getWorkspaceFolder(root);
+  if (isNotUndefined(folder) && folder.index > 0) {
+    return Utils.joinPath(folder.uri, '.sfdx/typings/aura/aura.d.ts');
+  }
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const project = yield* api.v2.services.ProjectService;
+  return Utils.joinPath(yield* project.getStateFolder(), 'typings/aura/aura.d.ts');
+});
+
 export const discoverAuraProjects = Effect.fn('aura:discoverProjects')(function* () {
   const { fs, project, channel } = yield* auraProjectServices;
   const folders = workspace.workspaceFolders ?? [];
@@ -64,17 +76,22 @@ export const discoverAuraProjects = Effect.fn('aura:discoverProjects')(function*
       )
     )
   );
-  const markupFileUris = yield* Effect.forEach(
-    packageDirectoriesByFolder.flatMap(folder => folder.uris),
-    folder =>
-      fs.findFiles(
-        new RelativePattern(folder, '**/{aura/*,components/*/*}/*.{cmp,app,intf,evt,design,auradoc,tokens,js}')
-      )
+  const packageDirectoryUris = packageDirectoriesByFolder.flatMap(folder => folder.uris);
+  const markupFileUris = yield* Effect.forEach(packageDirectoryUris, folder =>
+    fs.findFiles(new RelativePattern(folder, auraDiscoveryGlob))
   );
-  const auraNamespaceRootUris = [
+  const auraBundleUris = [
     ...new Map(
       markupFileUris.flat().map(uri => {
-        const root = Utils.dirname(Utils.dirname(uri));
+        const bundle = Utils.dirname(uri);
+        return [bundle.toString(), bundle] as const;
+      })
+    ).values()
+  ];
+  const auraNamespaceRootUris = [
+    ...new Map(
+      auraBundleUris.map(bundle => {
+        const root = Utils.dirname(bundle);
         return [root.toString(), root] as const;
       })
     ).values()
@@ -101,6 +118,9 @@ export const discoverAuraProjects = Effect.fn('aura:discoverProjects')(function*
     })
   );
   return Object.freeze({
+    workspaceFolderUris: Object.freeze(folders.map(folder => URI.from(folder.uri))),
+    packageDirectoryUris: Object.freeze(packageDirectoryUris),
+    auraBundleUris: Object.freeze(auraBundleUris),
     auraNamespaceRootUris: Object.freeze(auraNamespaceRootUris),
     auraNamespaceRoots: Object.freeze(auraNamespaceRoots),
     workspaceType
@@ -112,19 +132,14 @@ export const writeAuraProjectConfiguration = Effect.fn('aura:writeProjectConfigu
   { auraNamespaceRootUris }: Effect.Success<ReturnType<typeof discoverAuraProjects>>
 ) {
   if (auraNamespaceRootUris.length === 0) return;
-  const { fs, project, channel } = yield* auraProjectServices;
-  const folders = workspace.workspaceFolders ?? [];
+  const { fs, channel } = yield* auraProjectServices;
   const configure = Effect.gen(function* () {
-    const stateFolder = yield* project.getStateFolder();
     const typings = yield* fs.readFile(Utils.joinPath(extensionUri, 'dist/resources/typings/aura.d.ts'));
     const globals = yield* fs.readFile(Utils.joinPath(extensionUri, 'dist/resources/typings/auraGlobals.d.ts'));
     yield* Effect.forEach(auraNamespaceRootUris, root =>
       Effect.gen(function* () {
         const folder = workspace.getWorkspaceFolder(root);
-        const declaration = Utils.joinPath(
-          isNotUndefined(folder) && folder !== folders[0] ? Utils.joinPath(folder.uri, '.sfdx') : stateFolder,
-          'typings/aura/aura.d.ts'
-        );
+        const declaration = yield* auraDeclarationUri(root);
         const oldTypings = yield* readOptional(declaration);
         if (Option.isNone(oldTypings) || oldTypings.value !== typings) yield* fs.safeWriteFile(declaration, typings);
         const globalDeclaration = Utils.joinPath(Utils.dirname(declaration), 'auraGlobals.d.ts');

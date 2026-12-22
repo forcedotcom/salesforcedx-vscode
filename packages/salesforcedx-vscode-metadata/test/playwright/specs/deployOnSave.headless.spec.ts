@@ -32,7 +32,8 @@ import {
   clearOutputChannel,
   validateNoCriticalErrors,
   ensureSecondarySideBarHidden,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { CORE_CONFIG_SECTION, DEPLOY_ON_SAVE_ENABLED } from '../../../src/constants';
 import { DEPLOY_TIMEOUT } from '../../constants';
@@ -40,7 +41,6 @@ import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPag
 import { waitForDeployProgressNotificationToAppear } from '../pages/notifications';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -115,7 +115,7 @@ test('Deploy On Save: automatically deploys when file is saved', async ({ page }
     await page.locator(`[data-uri*="${className}.cls"]`).first().click();
   });
 
-  await recordMetadataFlow(page, testInfo, 'deploy-on-save', async () => {
+  await recordTestSteps(page, testInfo, 'deploy-on-save', async () => {
     await test.step('edit class and save to trigger deploy', async () => {
       await editOpenFile(page, 'Deploy on save test comment');
     });

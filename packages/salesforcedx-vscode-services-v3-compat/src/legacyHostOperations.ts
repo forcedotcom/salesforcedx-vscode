@@ -29,13 +29,13 @@ const hostCause = <D, E>(reasons: readonly HostReason<D>[], decode: (data: D) =>
       Cause.sequential(
         cause,
         Match.value(reason).pipe(
-          Match.tag('Fail', ({ error }) => failureCause(error, decode)),
-          Match.tag('Die', ({ defect }) => Cause.die(defect)),
-          // V4 has no V3 runtime timestamp. Zero explicitly denotes a synthetic foreign-fiber ID.
-          Match.tag('Interrupt', ({ fiberId }) =>
-            Cause.interrupt(isUndefined(fiberId) ? FiberId.none : FiberId.runtime(fiberId, 0))
-          ),
-          Match.exhaustive
+          Match.tagsExhaustive({
+            Fail: ({ error }) => failureCause(error, decode),
+            Die: ({ defect }) => Cause.die(defect),
+            // V4 has no V3 runtime timestamp. Zero explicitly denotes a synthetic foreign-fiber ID.
+            Interrupt: ({ fiberId }) =>
+              Cause.interrupt(isUndefined(fiberId) ? FiberId.none : FiberId.runtime(fiberId, 0))
+          })
         )
       ),
     Cause.empty

@@ -1,0 +1,141 @@
+name: Publish Apex Node to npm
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'packages/salesforcedx-apex/src/**'
+      - 'packages/salesforcedx-apex/package.json'
+      - 'packages/salesforcedx-apex/tsconfig.json'
+  workflow_dispatch:
+    inputs:
+      releaseType:
+        description: Override the conventional-commit bump (choose major for the first release)
+        type: choice
+        default: auto
+        options: [auto, patch, minor, major]
+      tag:
+        description: Existing Apex Node release tag to retry
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-apex-node
+  cancel-in-progress: false
+
+jobs:
+  create-release:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release-tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.IDEE_GH_TOKEN }}
+          fetch-depth: 0
+      - name: Check first-release eligibility
+        id: eligibility
+        env:
+          RELEASE_TYPE: ${{ inputs.releaseType }}
+        run: |
+          version=$(node -p 'require("./packages/salesforcedx-apex/package.json").version')
+          if [[ "$version" == 9.* && "$RELEASE_TYPE" != major ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Get GitHub user info
+        if: steps.eligibility.outputs.ready == 'true' && !inputs.tag
+        id: github-user-info
+        uses: salesforcecli/github-workflows/.github/actions/getGithubUserInfo@main
+        with:
+          SVC_CLI_BOT_GITHUB_TOKEN: ${{ secrets.IDEE_GH_TOKEN }}
+      - name: Install changelog preset
+        if: steps.eligibility.outputs.ready == 'true' && !inputs.tag
+        run: npm install --prefix "$RUNNER_TEMP/apex-node-changelog" --ignore-scripts conventional-changelog-conventionalcommits@7.0.2
+      - name: Conventional Changelog Action
+        if: steps.eligibility.outputs.ready == 'true' && !inputs.tag
+        id: changelog
+        uses: TriPSs/conventional-changelog-action@3a392e9aa44a72686b0fc13259a90d287dd0877c
+        env:
+          RELEASE_TYPE: ${{ inputs.releaseType }}
+        with:
+          git-user-name: ${{ steps.github-user-info.outputs.username }}
+          git-user-email: ${{ steps.github-user-info.outputs.email }}
+          github-token: ${{ secrets.IDEE_GH_TOKEN }}
+          tag-prefix: apex-node-v
+          version-file: ./packages/salesforcedx-apex/package.json
+          git-path: |
+            packages/salesforcedx-apex/src
+            packages/salesforcedx-apex/package.json
+            packages/salesforcedx-apex/tsconfig.json
+          config-file-path: packages/salesforcedx-apex/scripts/apexNodeChangelog.cjs
+          input-file: packages/salesforcedx-apex/CHANGELOG.md
+          output-file: packages/salesforcedx-apex/CHANGELOG.md
+          skip-on-empty: ${{ github.event_name == 'push' || inputs.releaseType == 'auto' }}
+          skip-tag: false
+          pre-changelog-generation: packages/salesforcedx-apex/scripts/apexNodeVersionHook.cjs
+      - name: Create GitHub Release
+        if: steps.changelog.outputs.skipped == 'false'
+        uses: ncipollo/release-action@b7eabc95ff50cbeeedec83973935c8f306dfcd0b
+        with:
+          tag: ${{ steps.changelog.outputs.tag }}
+          body: ${{ steps.changelog.outputs.clean_changelog }}
+          token: ${{ secrets.IDEE_GH_TOKEN }}
+          skipIfReleaseExists: true
+      - id: release-tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GENERATED_TAG: ${{ steps.changelog.outputs.tag }}
+        run: echo "tag=${INPUT_TAG:-$GENERATED_TAG}" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: create-release
+    if: needs.create-release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.create-release.outputs.tag }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ needs.create-release.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Verify release tag
+        run: |
+          git merge-base --is-ancestor HEAD origin/develop
+          version=$(node -p 'require("./packages/salesforcedx-apex/package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$version" != 9.* ]]
+          test "$RELEASE_TAG" = "apex-node-v$version"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @salesforce/apex-node lint
+      - run: pnpm --filter @salesforce/apex-node test
+      - name: Pack and smoke-test from the public registry
+        run: |
+          pnpm --dir packages/salesforcedx-apex pack --pack-destination "$RUNNER_TEMP"
+          tarball="$RUNNER_TEMP/salesforce-${RELEASE_TAG/-v/-}.tgz"
+          smoke=$(mktemp -d)
+          cd "$smoke"
+          npm install --registry=https://registry.npmjs.org "$tarball"
+          node -e 'require("@salesforce/apex-node")'
+          node --input-type=module -e 'await import("@salesforce/apex-node/effect")'
+          echo "APEX_NODE_TARBALL=$tarball" >> "$GITHUB_ENV"
+      - name: Publish with npm trusted publishing
+        run: |
+          npm install --global npm@latest
+          npm publish "$APEX_NODE_TARBALL" --access public --tag latest

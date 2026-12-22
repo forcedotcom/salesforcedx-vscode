@@ -30,7 +30,7 @@ try {
       directory: v4,
       packedPackages: [
         packServicesPackage(packageRoot, v4, 'apex.tgz'),
-        packServicesPackage(join(root, 'packages/salesforcedx-utils'), v4, 'utils.tgz')
+        packServicesPackage(join(root, 'packages/salesforcedx-vscode-i18n'), v4, 'i18n.tgz')
       ]
     }
   ];
@@ -83,6 +83,7 @@ try {
   writeFileSync(
     fullEntry,
     "import { FileOutput, FileOutputError, writeResultFiles } from '@salesforce/apex-node/effect';\n" +
+      "import { Message } from '@salesforce/vscode-i18n';\n" +
       "import * as Effect from 'effect/Effect';\n" +
       "import * as Stream from 'effect/Stream';\n" +
       'const files = new Map();\n' +
@@ -101,7 +102,8 @@ try {
       'const write = (result, outputDirConfig) => writeResultFiles(result, outputDirConfig).pipe(\n' +
       '  Effect.provideService(FileOutput, fileOutput), Effect.result, Effect.runPromise\n' +
       ');\n' +
-      'globalThis.apexNodeApi = { files, write };\n'
+      "const localized = new Message({ example: '%i %f %s %% %d' }).localize('example', 1.7, 2.5, 'ok');\n" +
+      'globalThis.apexNodeApi = { files, write, localized };\n'
   );
   const fullBundle = await build({
     ...commonConfigBrowser,
@@ -121,6 +123,7 @@ try {
   };
   runInNewContext(fullBundle.outputFiles[0].text, browser);
   const api = browser.apexNodeApi;
+  assert.equal(api.localized, '1 2.5 ok % %d');
   const successful = await api.write(
     { testRunId: '707000000000001AAA' },
     { dirPath: '/reports', fileInfos: [{ filename: 'extra.txt', content: 'résultats 🦊\r\n' }] }

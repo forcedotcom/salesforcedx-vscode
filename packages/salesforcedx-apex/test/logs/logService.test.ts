@@ -16,15 +16,13 @@ import { LogService } from '../../src/logs/logService';
 import * as path from 'node:path';
 import { type LogResult } from '../../src/logs/types';
 
-type LogQueryResult = {
-  records: Schema.Codec.Encoded<typeof ApexLogRecordSchema>[];
-  done: true;
-  totalSize: number;
-};
+type LogQueryResult = Awaited<ReturnType<Connection['tooling']['query']>>;
 
-const logRecords: Schema.Codec.Encoded<typeof ApexLogRecordSchema>[] = [
+const logRecords = [
   {
     Id: '07L000000000001AAA',
+    attributes: { type: 'ApexLog', url: '/services/data/v66.0/tooling/sobjects/ApexLog/07L000000000001AAA' },
+    LogUserId: '0053t000007OxppAAC',
     Application: 'Unknown',
     DurationMilliseconds: 75,
     Location: 'Unknown',
@@ -53,7 +51,7 @@ const logRecords: Schema.Codec.Encoded<typeof ApexLogRecordSchema>[] = [
     StartTime: '2020-10-13T05:39:43.000+0000',
     Status: 'Successful'
   }
-];
+] satisfies Schema.Codec.Encoded<typeof ApexLogRecordSchema>[];
 
 const rawLogResult: LogQueryResult = {
   done: true,
@@ -61,6 +59,8 @@ const rawLogResult: LogQueryResult = {
   records: [
     {
       Id: '07L000000000001AAA',
+      attributes: { type: 'ApexLog', url: '/services/data/v66.0/tooling/sobjects/ApexLog/07L000000000001AAA' },
+      LogUserId: '0053t000007OxppAAC',
       Application: 'Unknown',
       DurationMilliseconds: 75,
       Location: 'Unknown',

@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ReportLineEnding } from './lineEnding';
 import type { ApexCodeCoverage, ApexCodeCoverageAggregate } from '../effect/schema/wire/coverage';
+import type { ReportLineEnding } from './lineEnding';
 import * as libCoverage from 'istanbul-lib-coverage';
 import { splitLines } from '../utils/splitLines';
 
@@ -41,7 +41,7 @@ export const createCoverageMap = (
         ...uncoveredLines.map(line => [Number(line).toString(10), 0])
       ]),
       statementMap: Object.fromEntries(
-        [...coveredLines, ...uncoveredLines].sort().map(line => [
+        [...coveredLines, ...uncoveredLines].toSorted().map(line => [
           Number(line).toString(10),
           {
             start: { line, column: startOfSource(sourceLines[line - 1]) },

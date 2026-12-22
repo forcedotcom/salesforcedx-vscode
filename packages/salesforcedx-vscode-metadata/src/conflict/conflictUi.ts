@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ConflictTreeState } from './conflictTreeProvider';
 import type { DiffFilePair } from '../shared/diff/diffTypes';
+import type { ConflictTreeState } from './conflictTreeProvider';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';

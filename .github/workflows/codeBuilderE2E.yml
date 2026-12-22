@@ -73,7 +73,7 @@ jobs:
     # (we want the full pass/fail picture); max-parallel bounds concurrent scratch orgs against the
     # dev hub. Grouping packages into fewer jobs later is a one-line matrix edit — the orchestrator's
     # --only already accepts a comma-separated list.
-    name: code-builder-e2e (${{ matrix.package }})
+    name: ${{ matrix.packageLabel }}·cb
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -94,6 +94,37 @@ jobs:
           - salesforcedx-vscode-services
           - salesforcedx-vscode-soql
           - salesforcedx-vscode-visualforce
+        include:
+          - package: salesforcedx-vscode-core
+            packageLabel: core
+          - package: salesforcedx-vscode-apex
+            packageLabel: apex
+          - package: salesforcedx-vscode-apex-debugger
+            packageLabel: apexDebugger
+          - package: salesforcedx-vscode-apex-log
+            packageLabel: apexLog
+          - package: salesforcedx-vscode-apex-oas
+            packageLabel: apexOas
+          - package: salesforcedx-vscode-apex-replay-debugger
+            packageLabel: apexReplayDebugger
+          - package: salesforcedx-vscode-apex-testing
+            packageLabel: apexTesting
+          - package: salesforcedx-vscode-lightning
+            packageLabel: aura
+          - package: salesforcedx-vscode-lwc
+            packageLabel: lwc
+          - package: salesforcedx-vscode-metadata
+            packageLabel: metadata
+          - package: salesforcedx-vscode-org
+            packageLabel: org
+          - package: salesforcedx-vscode-org-browser
+            packageLabel: orgBrowser
+          - package: salesforcedx-vscode-services
+            packageLabel: services
+          - package: salesforcedx-vscode-soql
+            packageLabel: soql
+          - package: salesforcedx-vscode-visualforce
+            packageLabel: visualforce
     runs-on: ubuntu-latest
     # Multi-shape packages run several full container cycles in one job (apex-log = 4 phases:
     # dx-project + no-project + multi-package + no-org; metadata = 3; apex-testing = 2), each a

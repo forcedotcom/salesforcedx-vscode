@@ -26,7 +26,7 @@ import {
   executeCommandWithCommandPalette,
   setupConsoleMonitoring,
   setupNetworkMonitoring,
-  startVideoRecording,
+  recordTestSteps,
   validateNoCriticalErrors,
   verifyCommandExists,
   waitForNotification,
@@ -54,12 +54,7 @@ test('Stop Apex Debugger Session: reports none found when no active session exis
     await waitForWorkspaceReady(page);
   });
 
-  const videoName = [testInfo.project.name, ...testInfo.titlePath, 'stop-session', `retry-${testInfo.retry}`]
-    .join('-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '');
-  const stopRecording = await startVideoRecording(page, testInfo, videoName);
-  try {
+  await recordTestSteps(page, testInfo, 'stop-session', async () => {
     await test.step('verify command exists and run it', async () => {
       await verifyCommandExists(page, packageNls.debugger_stop_text, 30_000);
       await executeCommandWithCommandPalette(page, packageNls.debugger_stop_text);
@@ -70,7 +65,5 @@ test('Stop Apex Debugger Session: reports none found when no active session exis
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
-  } finally {
-    await stopRecording();
-  }
+  });
 });

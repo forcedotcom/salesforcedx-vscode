@@ -16,7 +16,8 @@ import { parityFileInfos, parityFormats, parityResults, parityScenarios } from '
 
 // Snapshot of writeResultFiles output as written by @salesforce/apex-node@9.1.13, byte for byte.
 // Known intentional differences from 9.1.13 (current behavior is what's snapshotted):
-// - JUnit escapes the testsuite hostname attribute (9.1.13 wrote it raw, producing invalid XML).
+// - JUnit escapes the testsuite hostname and summary property attributes (9.1.13 wrote them raw).
+// - JUnit emits coverage properties from the first per-class coverage record on each testcase that has one.
 // - TAP splits stack traces on any newline form (9.1.13 split on os.EOL only, leaving \r\n on POSIX).
 // - Plain-text reports preserve literal test names and coverage labels (9.1.13 applied Markdown and HTML escaping).
 // The "large" scenario stores size + sha256 to keep the snapshot small.
@@ -55,7 +56,7 @@ describe('writeResultFiles - upstream apex-node 9.1.13 parity', () => {
         ).pipe(Effect.provide(NodeFileOutputLayer))
       );
 
-      const files = (await readdir(dirPath)).sort();
+      const files = (await readdir(dirPath)).toSorted();
       expect(files).toMatchSnapshot('file names');
 
       for (const file of files) {

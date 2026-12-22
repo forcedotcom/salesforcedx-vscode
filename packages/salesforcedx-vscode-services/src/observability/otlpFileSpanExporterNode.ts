@@ -6,7 +6,7 @@
  */
 /* eslint-disable no-restricted-imports -- Node-only exporter, not used in web bundle */
 import { type ExportResult, ExportResultCode } from '@opentelemetry/core';
-import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { type ReadableSpan, type SpanExporter } from '@opentelemetry/sdk-trace';
 import { Global } from '@salesforce/core/global';
 import * as DateTime from 'effect/DateTime';
 import { appendFileSync, mkdirSync } from 'node:fs';

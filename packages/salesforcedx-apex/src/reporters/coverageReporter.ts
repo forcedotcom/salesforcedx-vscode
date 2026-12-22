@@ -16,6 +16,7 @@ import * as path from 'node:path';
 import { globSync } from 'tinyglobby';
 import { generateCoverageReports, IstanbulReports } from '../effect/coverageReports';
 import { ApexReportError, causeMessage } from '../effect/errors';
+import { ApexCodeCoveragePageSchema } from '../effect/schema/wire/coverage';
 import { nls } from '../i18n';
 import { type ApexCodeCoverage, type ApexCodeCoverageAggregate } from '../tests/apiTypes';
 import { type CoverageSource } from './coverageMap';
@@ -25,7 +26,7 @@ const resolveSources = (
   coverage: ApexCodeCoverageAggregate | ApexCodeCoverage,
   sourceDir: string
 ): Readonly<Record<string, CoverageSource>> => {
-  const pathsToFiles = globSync('**/*.{cls,trigger}', { cwd: sourceDir, expandDirectories: false }).sort(
+  const pathsToFiles = globSync('**/*.{cls,trigger}', { cwd: sourceDir, expandDirectories: false }).toSorted(
     (left, right) => left.split('/').length - right.split('/').length
   );
   return Object.fromEntries(
@@ -55,10 +56,14 @@ export class CoverageReporter {
   public generateReports(): void {
     try {
       fs.statSync(this.reportDir);
-      generateCoverageReports(this.coverage, resolveSources(this.coverage, this.sourceDir), {
-        ...this.options,
-        lineEnding: os.EOL === '\r\n' ? '\r\n' : '\n'
-      }).pipe(
+      generateCoverageReports(
+        Schema.decodeUnknownSync(ApexCodeCoveragePageSchema)(this.coverage),
+        resolveSources(this.coverage, this.sourceDir),
+        {
+          ...this.options,
+          lineEnding: os.EOL === '\r\n' ? '\r\n' : '\n'
+        }
+      ).pipe(
         Effect.provideService(IstanbulReports, {
           createContext: options => libReport.createContext({ ...options, dir: this.reportDir }),
           createReport: reports.create

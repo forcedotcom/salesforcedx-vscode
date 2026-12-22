@@ -41,6 +41,11 @@ await Promise.all([
     target: 'es2022',
     mainFields: ['browser', 'module', 'main'],
     external: [],
+    // The Aura worker uses Lightning LSP common and localized diagnostic messages.
+    alias: {
+      'node:path': commonConfigBrowser.alias['node:path'],
+      'node:util': commonConfigBrowser.alias['node:util']
+    },
     entryPoints: ['../salesforcedx-aura-language-server/out/src/browser.js'],
     outfile: 'dist/web/auraServer.js'
   })

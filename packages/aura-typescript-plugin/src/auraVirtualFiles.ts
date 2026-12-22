@@ -188,7 +188,7 @@ export const attachAuraVirtualFiles = Effect.fn('Aura.attachAuraVirtualFiles')(f
   });
   const current = () => Ref.getUnsafe(virtualFiles);
   const find = (file: string) => current().find(entry => entry.fileName === file);
-  const owns = (file: string) => HashSet.has(Ref.getUnsafe(knownVirtualFileNames), file);
+  const owns = (file: string) => Ref.getUnsafe(knownVirtualFileNames).pipe(HashSet.has(file));
   host.getScriptFileNames = () => [
     ...original.getScriptFileNames(),
     ...(Ref.getUnsafe(includeVirtualFiles) ? runSync(sync()).map(entry => entry.fileName) : [])

@@ -12,10 +12,10 @@ import {
   createApexClass,
   ensureOutputPanelOpen,
   selectOutputChannel,
-  waitForOutputChannelText
+  waitForOutputChannelText,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { DEPLOY_TIMEOUT, RETRIEVE_TIMEOUT } from '../../../constants';
-import { recordMetadataFlow } from '../../utils/recordMetadataFlow';
 
 // Conflicts project timeout is shorter than retrieve then deploy.
 test.setTimeout(RETRIEVE_TIMEOUT + DEPLOY_TIMEOUT);
@@ -38,7 +38,7 @@ test('status bar click retrieves then deploys', async ({ page, helperProject, st
     }
   });
 
-  await recordMetadataFlow(page, testInfo, 'retrieve-deploy-from-status-bar', async () => {
+  await recordTestSteps(page, testInfo, 'retrieve-deploy-from-status-bar', async () => {
     await test.step('click retrieves when remote > 0, local 0, conflicts 0', async () => {
       await ensureOutputPanelOpen(page);
       await selectOutputChannel(page, 'Salesforce Metadata', 60_000);

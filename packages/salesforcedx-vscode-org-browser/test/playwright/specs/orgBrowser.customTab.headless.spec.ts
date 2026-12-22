@@ -5,23 +5,43 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import { test } from '../fixtures';
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { Org } from '@salesforce/core';
 import { clickRetrieveButton, OrgBrowserPage } from '../pages/orgBrowserPage';
 import {
   closeWelcomeTabs,
   createDreamhouseOrg,
+  DREAMHOUSE_ORG_ALIAS,
+  ensureOutputPanelOpen,
   ensureSecondarySideBarHidden,
   TAB,
   upsertScratchOrgAuthFieldsToSettings,
   waitForVSCodeWorkbench
 } from '@salesforce/playwright-vscode-ext';
-import { overwriteAndWaitForCompletion, retrieveAndHandleOverwrite } from '../pages/notifications';
+import { overwriteAndWaitForCompletion, waitForSuccessfulRetrieve } from '../pages/notifications';
 import { RETRIEVE_TIMEOUT_MS } from '../constants';
+
+const BROKER_TAB_FULL_NAME = 'Broker__c';
+const OVERWRITE_CUSTOM_TABS = /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomTab\s*\?/i;
+const outputPanel = (page: Page) => page.locator('[id="workbench.panel.output"]');
+
+const clearRetrieveOutput = async (page: Page): Promise<void> => {
+  await page.getByRole('toolbar', { name: 'Output actions' }).getByRole('button', { name: 'Clear Output' }).click();
+  await expect(outputPanel(page).locator('.view-lines')).toHaveText(/^\s*$/);
+};
 
 test.setTimeout(RETRIEVE_TIMEOUT_MS);
 
 test.beforeEach(async ({ page }) => {
   const createResult = await createDreamhouseOrg();
+  await test.step(`verify seed: CustomTab ${BROKER_TAB_FULL_NAME} in ${DREAMHOUSE_ORG_ALIAS}`, async () => {
+    const org = await Org.create({ aliasOrUsername: DREAMHOUSE_ORG_ALIAS });
+    const tabs = await org.getConnection(createResult.instanceApiVersion).metadata.list({ type: 'CustomTab' });
+    expect(
+      tabs.map(tab => tab.fullName),
+      `Scratch org ${DREAMHOUSE_ORG_ALIAS} is missing CustomTab ${BROKER_TAB_FULL_NAME}`
+    ).toContain(BROKER_TAB_FULL_NAME);
+  });
   await waitForVSCodeWorkbench(page);
   await closeWelcomeTabs(page);
   const orgBrowserPage = new OrgBrowserPage(page);
@@ -33,6 +53,11 @@ test('Org Browser - CustomTab retrieval: custom-tab headless: retrieve Broker__c
   const orgBrowserPage = new OrgBrowserPage(page);
 
   await recordFlow('retrieve-tab', async () => {
+    await test.step('open Output before retrieving', async () => {
+      // Retrieving one item can focus its editor and dismiss a command palette in flight.
+      await ensureOutputPanelOpen(page);
+    });
+
     await test.step('open Org Browser', async () => {
       await orgBrowserPage.openOrgBrowser();
     });
@@ -49,7 +74,7 @@ test('Org Browser - CustomTab retrieval: custom-tab headless: retrieve Broker__c
 
     const brokerItem = await test.step('expand CustomTab and locate Broker__c', async () => {
       await orgBrowserPage.expandFolder('CustomTab');
-      const item = await orgBrowserPage.getMetadataItem('CustomTab', 'Broker__c');
+      const item = await orgBrowserPage.getMetadataItem('CustomTab', BROKER_TAB_FULL_NAME);
       await item.hover();
       // Wait for toolbar buttons before checking the item structure
       await expect(
@@ -63,61 +88,56 @@ test('Org Browser - CustomTab retrieval: custom-tab headless: retrieve Broker__c
       return item;
     });
 
-    await test.step('trigger retrieval and observe progress', async () => {
-      const clicked = await retrieveAndHandleOverwrite(
-        page,
-        () => clickRetrieveButton(brokerItem),
-        /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomTab\s*\?/i,
-        RETRIEVE_TIMEOUT_MS
-      );
-      expect(clicked).toBe(true);
+    await test.step('retrieve Broker__c and verify retrieve status', async () => {
+      await clickRetrieveButton(brokerItem);
+      await waitForSuccessfulRetrieve(page, RETRIEVE_TIMEOUT_MS);
     });
 
-    await test.step('wait for editor file to open (completion signal)', async () => {
-      await orgBrowserPage.waitForFileToOpenInEditor(RETRIEVE_TIMEOUT_MS);
-    });
-
-    await test.step('verify editor is visible', async () => {
-      const editorPart = page.locator('#workbench\\.parts\\.editor');
-      await expect(editorPart).toBeVisible();
-      const anyEditorTab = page.locator(TAB).first();
-      await expect(anyEditorTab).toBeVisible();
-      const brokerTab = page.getByRole('tab', { name: /Broker__c/i }).first();
-      await expect(brokerTab).toBeVisible();
+    await test.step('verify the retrieved file opened in the editor', async () => {
+      const brokerTab = page.getByRole('tab', { name: `${BROKER_TAB_FULL_NAME}.tab-meta.xml` }).first();
+      await expect(brokerTab).toBeVisible({ timeout: RETRIEVE_TIMEOUT_MS });
       // Expected structure: tab element that is selected, with accessible name containing "Broker__c.tab-meta.xml"
       await expect(brokerTab).toHaveRole('tab');
       await expect(brokerTab).toHaveAttribute('aria-selected', 'true');
       await expect(brokerTab).toHaveAccessibleName(/Broker__c\.tab-meta\.xml/);
     });
 
-    await test.step('visual assertion: Broker__c shows filled circle', async () => {
-      await expect(brokerItem.locator('div.custom-view-tree-node-item-icon')).toContainClass('codicon-pass-filled');
+    const localBrokerItem = await test.step('verify tree refresh: Broker__c is marked present locally', async () => {
+      // Resizing Output to read the log can scroll the virtualized tree away from this row.
+      await orgBrowserPage.findMetadataType('CustomTab');
+      const item = await orgBrowserPage.getMetadataItem('CustomTab', BROKER_TAB_FULL_NAME);
+      await expect(item.locator('div.custom-view-tree-node-item-icon')).toContainClass('codicon-pass-filled');
       // Expected structure: treeitem at level 2 with toolbar containing Retrieve Metadata button
-      await expect(brokerItem).toHaveRole('treeitem');
-      await expect(brokerItem).toHaveAttribute('aria-level', '2');
-      await expect(brokerItem.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
+      await expect(item).toHaveRole('treeitem');
+      await expect(item).toHaveAttribute('aria-level', '2');
+      await item.hover();
+      await expect(item.locator('[aria-label="Retrieve Metadata"]')).toBeVisible();
+      return item;
     });
 
-    await test.step('override confirmation for a single file', async () => {
+    await test.step('confirm Broker__c overwrite and verify retrieve status', async () => {
       await overwriteAndWaitForCompletion(
         page,
-        () => clickRetrieveButton(brokerItem),
-        /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomTab\s*\?/i,
-        RETRIEVE_TIMEOUT_MS
+        () => clickRetrieveButton(localBrokerItem),
+        OVERWRITE_CUSTOM_TABS,
+        RETRIEVE_TIMEOUT_MS,
+        clearRetrieveOutput
       );
     });
 
-    await test.step('download all customTabs from the type-level retrieve icon', async () => {
-      const originalTabTexts = await page.locator(TAB).allTextContents();
+    const originalTabTexts = await page.locator(TAB).allTextContents();
+    await test.step('confirm type-level CustomTab overwrite and verify retrieve status', async () => {
       const typeLocator = await orgBrowserPage.findMetadataType('CustomTab');
       await overwriteAndWaitForCompletion(
         page,
         () => clickRetrieveButton(typeLocator),
-        /Overwrite\s+local\s+files\s+for\s+\d+\s+CustomTab\s*\?/i,
-        RETRIEVE_TIMEOUT_MS
+        OVERWRITE_CUSTOM_TABS,
+        RETRIEVE_TIMEOUT_MS,
+        clearRetrieveOutput
       );
+    });
 
-      // we didn't open any additional files on a "retrieve all"
+    await test.step('verify type-level retrieve opened no additional files', async () => {
       expect(await page.locator(TAB).allTextContents()).toEqual(originalTabTexts);
     });
   });

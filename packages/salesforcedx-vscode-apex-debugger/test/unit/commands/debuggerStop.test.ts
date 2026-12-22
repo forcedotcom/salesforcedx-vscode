@@ -7,8 +7,10 @@
 
 import type { Mock as VitestMock } from 'vitest';
 import { AuthInfo, Connection } from '@salesforce/core';
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import * as effectExtUtils from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as Layer from 'effect/Layer';
 import {
@@ -28,7 +30,8 @@ vi.mock('@salesforce/core', () => ({
   Connection: { create: vi.fn() }
 }));
 
-type QueryResult = { records: { Id: string }[] };
+const SessionPageSchema = QueryEnvelope(Schema.Struct({ Id: Schema.String }));
+type QueryResult = typeof SessionPageSchema.Encoded;
 
 const getProgressLocation = vi.fn(() => Effect.succeed(15 /* vscode.ProgressLocation.Notification */));
 const showSuccessNotification = vi.fn(() => Effect.void);
@@ -126,9 +129,14 @@ const run = (
     >
   );
 
-const runFlipped = (conn: ToolingConnection | undefined, queryImpl: () => Promise<QueryResult>) =>
+const runFlipped = (
+  conn: ToolingConnection | undefined,
+  queryImpl: () => Promise<QueryResult>,
+  isvSid?: string,
+  isvUrl?: string
+) =>
   Effect.runPromise(
-    debuggerStop().pipe(Effect.provide(providerLayer(conn, queryImpl)), Effect.flip) as Effect.Effect<
+    debuggerStop().pipe(Effect.provide(providerLayer(conn, queryImpl, isvSid, isvUrl)), Effect.flip) as Effect.Effect<
       unknown,
       never,
       never
@@ -145,7 +153,7 @@ describe('debuggerStop', () => {
 
   it('shows "none found" and does NOT update when the query returns 0 records', async () => {
     const { conn, toolingQuery, update } = makeConnection();
-    await run(conn, () => Promise.resolve({ records: [] }));
+    await run(conn, () => Promise.resolve({ done: true, totalSize: 0, records: [] }));
     expect(query).toHaveBeenCalledWith({
       soql: "SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active' LIMIT 1",
       tooling: true
@@ -161,7 +169,7 @@ describe('debuggerStop', () => {
 
   it('detaches the session and shows the success toast when the query returns a record', async () => {
     const { conn, toolingQuery, sobject, update } = makeConnection();
-    await run(conn, () => Promise.resolve({ records: [{ Id: '07aXX0000000001' }] }));
+    await run(conn, () => Promise.resolve({ done: true, totalSize: 1, records: [{ Id: '07aXX0000000001' }] }));
     expect(toolingQuery).not.toHaveBeenCalled();
     expect(sobject).toHaveBeenCalledWith('ApexDebuggerSession');
     expect(update).toHaveBeenCalledTimes(1);
@@ -182,9 +190,27 @@ describe('debuggerStop', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('rejects an invalid ISV query page before updating a session', async () => {
+    const invalidPage = { done: false, totalSize: 1, records: [{ Id: '07aXX0000000002' }] };
+    expect(Schema.is(SessionPageSchema)(invalidPage)).toBe(false);
+    const { conn, update } = makeConnection(() => Promise.resolve(invalidPage as unknown as QueryResult));
+    (AuthInfo.create as VitestMock).mockResolvedValue({});
+    (Connection.create as VitestMock).mockResolvedValue(conn);
+
+    const error = await runFlipped(
+      conn,
+      () => Promise.reject(new Error('QueryService should not be used for ISV')),
+      'fakeSessionId',
+      'https://na1.salesforce.com'
+    );
+
+    expect(error).toMatchObject({ _tag: 'DebuggerSessionQueryError' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('builds an ISV connection from org-isv-debugger-sid/url when present instead of using target-org', async () => {
     const { conn, toolingQuery, sobject, update } = makeConnection(() =>
-      Promise.resolve({ records: [{ Id: '07aXX0000000002' }] })
+      Promise.resolve({ done: true, totalSize: 1, records: [{ Id: '07aXX0000000002' }] })
     );
     const mockAuthInfo = {};
     (AuthInfo.create as VitestMock).mockResolvedValue(mockAuthInfo);

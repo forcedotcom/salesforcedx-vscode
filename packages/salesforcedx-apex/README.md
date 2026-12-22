@@ -16,10 +16,30 @@ Note: Please report any issues via the [Issues tab](https://github.com/forcedotc
 - `@salesforce/apex-node/effect` is the primary API for new Effect operations, schemas, and errors.
 - `@salesforce/apex-node/effect/node` provides `NodeFileOutputLayer` for Effect consumers on Node.
 
-### Migrating removed exports
+## Migrating from the published 9.x API to the monorepo major
 
-- Replace `MarkdownTextFormatTransformer` with `formatMarkdownTextReport` for a string or `formatMarkdownTextReportStream` for chunks.
-- Replace `TestService.buildSuite` and `TestService.getTestsInSuite` with the `/effect` operations. To fetch membership by suite name, resolve the ID with `retrieveSuiteId` first. The Effect membership type is `TestSuiteMembership`.
+The root remains the Promise/class entry point for CLI and Node tools. Keep importing `ExecuteService`, `TestService`, `LogService`, `CancellationTokenSource`, and `CoverageReporter` from `@salesforce/apex-node`. Do not convert a working class call to Effect just to change the package version. The new package has an explicit exports map: import from the root or the documented Effect entry points, not from `lib/src`, `out/src`, or another internal path.
+
+### Imports and values
+
+- Move `ApexTestRunResultStatus` and `TestRunIdResult` imports from `@salesforce/apex-node/lib/src/tests/types.js` to the root. They are types, not runtime objects.
+- Use `ApexTestOutcome` instead of `ApexTestResultOutcome` for individual tests, and use string values such as `'Pass'` and `'Fail'`. A run summary uses `ApexTestRunResultStatus` instead (for example, `'Passed'` or `'Failed'`). Check each old enum member's **value**, not its key, when replacing it. `TestLevel` and `ResultFormat` are also types: use values such as `'RunLocalTests'` and `'junit'` instead of `TestLevel.RunLocalTests` and `ResultFormat.junit`.
+- Use `ApexTestProgressReporter` for a test progress callback object. The asynchronous test facade still calls `progress.report(value)`; you do not need to change the argument order.
+- Align the consumer's `@salesforce/core` version with the library's before passing a `Connection` to a service. Handle optional or nullable result fields explicitly; for example, a log record may not have `LogUser` or a non-null `LogUser.Name`.
+
+### Class calls, reporters, and files
+
+| Published API | Monorepo API |
+| --- | --- |
+| `ExecuteService.executeAnonymous({ apexCode, ... })` | Read files or stdin in the caller and pass `{ apexCode }`. Both APIs accept `debugLevel` and `debugCategories`; a nonempty category list wins. Omitting both sends `DEBUGONLY`. |
+| `HumanReporter`, `TapReporter`, `JUnitReporter` and the TAP/JUnit transformers | Use the root formatters `formatHuman(result, detailedCoverage, concise?, showCategory?)`, `formatTap(result, epilog?)`, and `formatJUnit(result, detailedCoverage?)`. Consume the returned text directly and keep terminal printing and CLI exit codes in the caller. |
+| `MarkdownTextFormatTransformer` | Use `formatMarkdownTextReport(result, options)` from `/effect`, then run the Effect at the caller's boundary. Its options include `format`, `sortOrder`, and `codeCoverage`. |
+| `TestService.buildSuite` and `TestService.getTestsInSuite` | Use `/effect` `buildSuite(connection, suiteName, testClasses)` and `getTestsInSuite(connection, suiteId)`. The membership type is `TestSuiteMembership`. To look up a suite by name, call `retrieveSuiteId` and handle the missing ID before fetching members. |
+| Standalone `writeResultFiles` / `writeAsyncResultsToFile` root functions | Use `TestService.writeResultFiles(result, outputDirConfig, codeCoverage?, reportOptions?)`. Put report formats in `resultFormats` and extra files in `fileInfos` on `outputDirConfig`. Report options go in the fourth argument, not the coverage position. |
+
+`TestService.buildSyncPayload` and `TestService.buildAsyncPayload` still accept positional arguments on the class. Narrow the synchronous payload's level to `'RunSpecifiedTests'` before calling; do not cast a general `TestLevel` to it. If deliberately moving payload calls to `/effect`, pass the selected connection and a named options object. For example, `service.buildAsyncPayload(level, tests, classes, suites, category, skipCoverage)` becomes `buildAsyncPayload(connection, { testLevel: level, tests, classNames: classes, suiteNames: suites, category, skipCodeCoverage: skipCoverage })` and returns an Effect, not a Promise.
+
+Install the actual candidate tarball in the consumer checkout and run the consumer's compile/typecheck before changing its release dependency. Check existing behavior as well as compilation, especially where argument types did not change but flags, defaults, or output may have changed. Step-by-step instructions are in the [migration guide](docs/migration-guide.md). See the [consumer compatibility record](https://github.com/forcedotcom/salesforcedx-vscode/blob/develop/packages/salesforcedx-apex/docs/consumer-compatibility.md) for the release gate.
 
 ## Using the Effect API
 
@@ -100,9 +120,11 @@ The Effect API returns a success-only outcome. Compilation and runtime failures 
 
 ### Logs
 
-`listLogs(connection, options?)` retrieves every matching Tooling API log page in descending start-time order. Options filter by `userId` or `userIds`, operation substring, inclusive start time, and cursor. Both it and `getLogRecords(connection, numberOfLogs?)` return `ApexLogRecord`; `getLogRecords` preserves the CLI's positive-count validation and 25-record cap. `LogService.getLogRecords` returns the same records (`LogRecord` aliases `ApexLogRecord`), without filling missing fields with defaults. Optional nullable Tooling API fields decode to optional fields; callers must handle absent values. `getLogBody(connection, logId)` retrieves a body using a validated `ApexLogId`.
+`listLogs(connection, options?)` retrieves every matching Tooling API log page in descending start-time order by default. Options filter by `userId` or `userIds`, operation substring, inclusive `startTimeAfter` and `startTimeBefore`, and cursor. Both it and `getLogRecords(connection, numberOfLogs?)` return `ApexLogRecord` with the original timestamp. `getLogRecords` preserves the CLI's positive-count validation and 25-record cap. For display, call `logService.getLogRecords(numberOfLogs, { localStartTime: true })` to format `StartTime` as ISO 8601 with the machine's local time-zone offset. Optional nullable Tooling API fields decode to optional fields. `getLogBody(connection, logId)` retrieves a body using a validated `ApexLogId`.
 
-`getLogs(connection, options, writeLog?)` retrieves bodies selected by `options.logId` or `options.numberOfLogs`. When supplied, `writeLog(fileName, body)` is the host-provided Effect operation used to write each body; no filesystem implementation is built into the Effect API.
+Both `LogService.getLogs(options)` and the Effect `getLogs(connection, options, writeLog?)` accept `dateRange: { startTimeAfter, startTimeBefore }` instead of `logId` or `numberOfLogs`. Both timestamps are inclusive ISO 8601 bounds; all matching logs are retrieved without the 25-record cap. Use `outputDir` with the class to write buffered bodies, or pass the Effect API a `writeLog(fileName, body)` operation.
+
+To pipe log bodies without buffering them, use `logService.getLogs({ dateRange, stream: true })` (also works with ID or count selection). Each result has a `logId` and a Node `logStream`. Reading the stream starts the body request; stream errors include download failures. The caller owns the destination when using streams.
 
 `streamLogs(connection, options)` collects immediately and then on the supplied Effect schedule. `pollOptions(index)` returns `Option.none()` to skip a poll or `Option.some(filters)` to query; `filterLogs` selects records before body retrieval. The stream emits `Log`, `QueryError`, and `BodyError` events, continuing after request failures. Consumers own window gating, trace flags, org changes, deduplication, storage, and interruption.
 
@@ -133,7 +155,7 @@ Failed tests remain in `result.tests` with a failed summary, not on the Effect e
 
 Both ID-filtered operations batch at 500 IDs and retrieve every Tooling query page. Request failures use `ApexOperationError`; malformed responses use `ApexResponseDecodeError`. Interruption stops further retrieval, but cannot cancel a request already submitted through the connection.
 
-Coverage schemas are exported from `./effect`. The existing root coverage types derive from those schemas without changing their fields, string IDs, mutable arrays, optional per-test coverage, or percentage rounding. Existing `TestService` consumers continue to use the Promise adapter; test execution, reporting, and coverage decorations are unchanged.
+Coverage schemas are exported from `./effect` and use the shared `QueryEnvelope`; unfinished pages require `nextRecordsUrl`, and page records are readonly. Org-wide coverage normalizes numeric or numeric-string percentages. Existing `TestService` consumers continue to use the Promise adapter; test execution, reporting, and coverage decorations are unchanged.
 
 ### Asynchronous test execution
 

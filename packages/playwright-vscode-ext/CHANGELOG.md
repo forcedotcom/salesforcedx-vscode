@@ -1,3 +1,12 @@
+# [1.10.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/playwright-vscode-ext-v1.9.0...playwright-vscode-ext-v1.10.0) (2026-12-16)
+
+
+### Features
+
+* **apex:** migrate OAS and replay debugger to Apex LS - W-24703759 ([#8766](https://github.com/forcedotcom/salesforcedx-vscode/issues/8766)) ([55a548c](https://github.com/forcedotcom/salesforcedx-vscode/commit/55a548cc9211d823a99cf54b2ae393f16d60b379)), closes [#8826](https://github.com/forcedotcom/salesforcedx-vscode/issues/8826)
+
+
+
 # [1.9.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/playwright-vscode-ext-v1.8.0...playwright-vscode-ext-v1.9.0) (2026-12-02)
 
 

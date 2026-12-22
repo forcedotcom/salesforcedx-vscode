@@ -1,0 +1,1 @@
+<aura:interface description="QA contract documentation"><aura:attribute name="entry" type="String"/></aura:interface>

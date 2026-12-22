@@ -11,7 +11,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 
 const multipleCoverageAggregate = {
-  done: true,
+  done: true as const,
   totalSize: 4,
   records: [
     {

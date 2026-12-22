@@ -16,7 +16,8 @@ import type { RecordedSpan } from './testUtils/recordingTracer';
 // each createLanguageServer opens exactly one client span; a restart ends the prior one and opens a
 // new one; onTelemetry writes attrs onto the current live span. Prefixed `mock*` for mock hoisting.
 const mockRecordedSpans: RecordedSpan[] = [];
-let mockHoverCapability = 'enabled';
+let mockCapabilities: Record<string, 'enabled' | 'disabled'>;
+let mockSoqlExtensionInstalled = false;
 
 const clientSpans = (): RecordedSpan[] => mockRecordedSpans.filter(s => s.name === 'apex.lsp.client');
 
@@ -26,13 +27,7 @@ vi.mock('../../src/services/runtime', async () => {
   return createRecordingRuntimeMock(() => mockRecordedSpans, {
     provideExtensionProvider: true,
     settingsGetValue: (_section: string, key: string, defaultValue?: unknown) =>
-      succeed(
-        key === 'advanced.capabilities.hover'
-          ? mockHoverCapability
-          : key === 'advanced.capabilities.documentSymbols'
-            ? 'disabled'
-            : defaultValue
-      )
+      succeed(mockCapabilities[key] ?? defaultValue)
   });
 });
 
@@ -69,7 +64,13 @@ describe('languageServer client span', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRecordedSpans.length = 0;
-    mockHoverCapability = 'enabled';
+    mockCapabilities = {
+      'advanced.capabilities.hover': 'enabled',
+      'advanced.capabilities.completions': 'enabled',
+      'advanced.capabilities.documentSymbols': 'disabled',
+      'advanced.capabilities.codeLenses': 'enabled'
+    };
+    mockSoqlExtensionInstalled = false;
     capturedOnTelemetry = undefined;
     // resetMocks:true wipes module-scope implementations before each test — re-establish them here.
     (resolveRequirements as VitestMock).mockReturnValue(Effect.succeed({ java_home: '/mock/java', java_memory: 4096 }));
@@ -93,10 +94,21 @@ describe('languageServer client span', () => {
         ? {
             isActive: true,
             exports: {
-              v2: { services: { SettingsService } }
+              v2: {
+                services: {
+                  SettingsService,
+                  ConnectionService: { use: () => Effect.succeed({ getAuthInfoFields: () => ({}) }) },
+                  ProjectService: {
+                    use: () =>
+                      Effect.succeed({ getSfProjectJson: () => ({ getContents: () => ({ namespace: 'ns' }) }) })
+                  }
+                }
+              }
             }
           }
-        : undefined
+        : id === 'salesforce.salesforcedx-vscode-soql' && mockSoqlExtensionInstalled
+          ? {}
+          : undefined
     );
   });
 
@@ -169,6 +181,56 @@ describe('languageServer client span', () => {
     expect(next).toHaveBeenCalledWith(uri, [withoutSource, withSource]);
   });
 
+  it.each(['', '.delegate'])('updates Apex Run CodeLens titles as coverage changes (suffix "%s")', async suffix => {
+    await runCreateLanguageServer(mockContext);
+    const { middleware } = vi.mocked(ApexLanguageClient).mock.calls[0][3];
+    const provide = middleware?.provideCodeLenses;
+    if (!provide) throw new Error('Missing CodeLens middleware');
+
+    const range = new vscode.Range(0, 0, 0, 1);
+    const next = () => [
+      new vscode.CodeLens(range, {
+        command: `sf.apex.test.class.run${suffix}`,
+        title: 'Run All Tests',
+        arguments: ['ns.Demo']
+      }),
+      new vscode.CodeLens(range, {
+        command: `sf.apex.test.method.run${suffix}`,
+        title: 'Run Test',
+        arguments: ['ns.Demo.check']
+      }),
+      new vscode.CodeLens(range, {
+        command: 'sf.apex.test.method.debug',
+        title: 'Debug Test',
+        arguments: ['ns.Demo.check']
+      })
+    ];
+    for (const enabled of [false, true, false]) {
+      vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
+        ...vscode.workspace.getConfiguration(),
+        get: vi.fn().mockReturnValue(enabled)
+      });
+      const lenses = await provide({} as vscode.TextDocument, {} as vscode.CancellationToken, next);
+      expect(vscode.workspace.getConfiguration().get).toHaveBeenCalledWith(
+        'salesforcedx-vscode-apex-testing.retrieve-test-code-coverage',
+        false
+      );
+      expect(lenses?.map(lens => lens.command)).toEqual([
+        {
+          command: `sf.apex.test.class.run${suffix}`,
+          title: enabled ? 'Run All Tests with Coverage' : 'Run All Tests',
+          arguments: ['Demo']
+        },
+        {
+          command: `sf.apex.test.method.run${suffix}`,
+          title: enabled ? 'Run with Coverage' : 'Run Test',
+          arguments: ['Demo.check']
+        },
+        { command: 'sf.apex.test.method.debug', title: 'Debug Test', arguments: ['Demo.check'] }
+      ]);
+    }
+  });
+
   it('suppresses document symbols when its setting is disabled', async () => {
     await runCreateLanguageServer(mockContext);
     const clientOptions = (ApexLanguageClient as unknown as VitestMock).mock.calls[0][3] as {
@@ -181,7 +243,7 @@ describe('languageServer client span', () => {
   });
 
   it('suppresses hover when its setting is disabled', async () => {
-    mockHoverCapability = 'disabled';
+    mockCapabilities['advanced.capabilities.hover'] = 'disabled';
 
     await runCreateLanguageServer(mockContext);
     const clientOptions = (ApexLanguageClient as unknown as VitestMock).mock.calls[0][3] as {
@@ -189,5 +251,27 @@ describe('languageServer client span', () => {
     };
 
     expect(clientOptions.middleware.provideHover?.()).toBeNull();
+  });
+
+  it('suppresses code lenses when its setting is disabled', async () => {
+    mockCapabilities['advanced.capabilities.codeLenses'] = 'disabled';
+    await runCreateLanguageServer(mockContext);
+    const clientOptions = (ApexLanguageClient as unknown as VitestMock).mock.calls[0][3] as {
+      middleware: { provideCodeLenses?: () => null };
+    };
+
+    expect(clientOptions.middleware.provideCodeLenses?.()).toBeNull();
+  });
+
+  it('suppresses completions when its setting is disabled and embedded SOQL is installed', async () => {
+    mockCapabilities['advanced.capabilities.completions'] = 'disabled';
+    mockSoqlExtensionInstalled = true;
+
+    await runCreateLanguageServer(mockContext);
+    const clientOptions = (ApexLanguageClient as unknown as VitestMock).mock.calls[0][3] as {
+      middleware: { provideCompletionItem?: () => null };
+    };
+
+    expect(clientOptions.middleware.provideCompletionItem?.()).toBeNull();
   });
 });

@@ -14,6 +14,7 @@ import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { messages } from '../../../src/messages/i18n';
 import { showRunOutcomeNotification } from '../../../src/utils/notificationHelpers';
+import { trackApexTestResultsVisibility } from '../../../src/views/apexTestResultsVisibility';
 
 const showSuccessNotification = vi.fn((..._a: unknown[]) => Effect.void);
 const showErrorWithActions = vi.fn((..._a: unknown[]) => Effect.void);
@@ -39,18 +40,16 @@ const notify = (
   result: TestResult | undefined,
   { uri = reportUri, format = 'markdown' }: { uri?: URI | null; format?: 'markdown' | 'text' } = {}
 ) =>
-  Effect.runPromise(
-    Effect.provide(
-      showRunOutcomeNotification(
-        messages.apex_test_run_text,
-        'SFDX: Run Apex Tests',
-        result,
-        uri ?? undefined,
-        format
-      ) as Effect.Effect<void, unknown, ExtensionProviderService>,
-      ExtProviderLayer
-    )
-  );
+  (
+    showRunOutcomeNotification(
+      messages.apex_test_run_text,
+      'SFDX: Run Apex Tests',
+      result,
+      uri ?? undefined,
+      format,
+      'current'
+    ) as Effect.Effect<void, unknown, ExtensionProviderService>
+  ).pipe(Effect.provide(ExtProviderLayer), Effect.runPromise);
 
 /** The actions passed to the most recent showErrorWithActions call. */
 const errorActions = () => showErrorWithActions.mock.lastCall?.[1] as { label: string; run: () => unknown }[];
@@ -110,5 +109,50 @@ describe('showRunOutcomeNotification', () => {
     expect(showSuccessNotification).not.toHaveBeenCalled();
     expect(showErrorWithActions).not.toHaveBeenCalled();
     expect(showErrorMessage).toHaveBeenCalledWith('SFDX: Run Apex Tests failed to run');
+  });
+
+  it('notifies about failures while a historical run is displayed', async () => {
+    const dispose = trackApexTestResultsVisibility({ visible: true }, () => 'older');
+    try {
+      await notify(resultWith('Failed', 1));
+      expect(showErrorWithActions).toHaveBeenCalledOnce();
+      expect(errorActions()).toEqual([{ label: 'Open Report', run: expect.any(Function) }]);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('uses a visible desktop results panel and falls back to the toast when it hides', async () => {
+    const view = { visible: true };
+    const dispose = trackApexTestResultsVisibility(view, () => 'current');
+    try {
+      await notify(resultWith('Passed'));
+      await notify(resultWith('Failed', 1));
+      await notify(undefined);
+      expect(showSuccessNotification).not.toHaveBeenCalled();
+      expect(showErrorWithActions).not.toHaveBeenCalled();
+      expect(showErrorMessage).toHaveBeenCalledExactlyOnceWith('SFDX: Run Apex Tests failed to run');
+
+      view.visible = false;
+      await notify(resultWith('Failed', 1));
+      expect(errorActions()).toEqual([{ label: 'Open Report', run: expect.any(Function) }]);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('falls back to notifications in Web Console when Apex Test Runs stays hidden', async () => {
+    const original = vscode.env.appName;
+    Object.assign(vscode.env, { appName: 'Web Console' });
+    try {
+      await notify(resultWith('Passed'));
+      await notify(resultWith('Failed', 1));
+      await notify(undefined);
+    } finally {
+      Object.assign(vscode.env, { appName: original });
+    }
+    expect(showSuccessNotification).toHaveBeenCalledTimes(1);
+    expect(showErrorWithActions).toHaveBeenCalledTimes(1);
+    expect(showErrorMessage).toHaveBeenCalledExactlyOnceWith('SFDX: Run Apex Tests failed to run');
   });
 });

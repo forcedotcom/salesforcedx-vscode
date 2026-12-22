@@ -32,5 +32,13 @@ const browserBuild = await build({
 await writeFile('dist/node-metafile.json', JSON.stringify(nodeBuild.metafile, null, 2));
 await writeFile('dist/browser-metafile.json', JSON.stringify(browserBuild.metafile, null, 2));
 
+await build({
+  entryPoints: ['./out/src/views/webview/results.js'],
+  outfile: './dist/webviews/apex-test-results.js',
+  platform: 'browser',
+  bundle: true,
+  minify: commonConfigBrowser.minify
+});
+
 // Anti-regression: fail the bundle if the web closure leaks a non-allowlisted node builtin.
 await assertWebSafe('dist/browser-metafile.json');

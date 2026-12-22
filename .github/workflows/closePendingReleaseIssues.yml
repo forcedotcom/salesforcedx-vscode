@@ -21,57 +21,29 @@ jobs:
         with:
           ref: develop
 
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          node-version: 24
+          install: 'false'
+      - uses: ./.github/actions/pnpmInstallWithRetries
+      - name: Compile octokit-effect
+        run: pnpm --filter @salesforce/octokit-effect compile
+
       # Not read from package.json: develop's version reflects the *next* nightly
       # baseline (bumped by bump-develop-nightly-minor after this same release), not
       # the version that was just published. The latest non-prerelease GitHub release
       # is the version this workflow run is actually about, since this only fires
       # right after publishVSCode.yml completes that exact transition.
-      - name: Extract version from the latest release
-        id: version
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG=$(gh release list --repo "${{ github.repository }}" --exclude-pre-releases --exclude-drafts --limit 1 --json tagName -q '.[0].tagName')
-          VERSION="${TAG#v}"
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "::error::Invalid version extracted from latest release tag '$TAG'"
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Parse issues and discussions from changelog
+      - name: Find the latest stable release and its changelog references
         id: parse
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          # Extract the changelog section for this version (between its heading and the next one).
-          # Root CHANGELOG.md, not packages/salesforcedx-vscode/CHANGELOG.md: publishVSCode.yml's
-          # fold-changelog job has already folded every pre-release this stable contains into one
-          # `# <version>` section there, whereas the package file holds only the latest promoted
-          # pre-release's delta. `( |$)` keeps e.g. 68.4.1 from matching 68.4.10 in the full history.
-          CHANGELOG_SECTION=$(awk "
-            /^# ${VERSION}( |$)/{found=1; next}
-            found && /^# [0-9]/{exit}
-            found{print}
-          " CHANGELOG.md)
-
-          if [[ -z "$CHANGELOG_SECTION" ]]; then
-            echo "::warning::No changelog section found for version ${VERSION}"
-          fi
-
-          ISSUE_NUMBERS=$(echo "$CHANGELOG_SECTION" | grep -oP 'issues/\K[0-9]+' | sort -u | tr '\n' ' ')
-          DISCUSSION_NUMBERS=$(echo "$CHANGELOG_SECTION" | grep -oP 'discussions/\K[0-9]+' | sort -u | tr '\n' ' ')
-
-          echo "Issues referenced in changelog: ${ISSUE_NUMBERS:-none}"
-          echo "Discussions referenced in changelog: ${DISCUSSION_NUMBERS:-none}"
-
-          echo "issues=${ISSUE_NUMBERS}" >> "$GITHUB_OUTPUT"
-          echo "discussions=${DISCUSSION_NUMBERS}" >> "$GITHUB_OUTPUT"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/pendingReleaseReferences.mts
 
       - name: Comment on and close issues from changelog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.parse.outputs.version }}
           ISSUE_NUMBERS: ${{ steps.parse.outputs.issues }}
         run: |
           for ISSUE in $ISSUE_NUMBERS; do
@@ -94,7 +66,7 @@ jobs:
       - name: Comment on and close discussions from changelog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.parse.outputs.version }}
           DISCUSSION_NUMBERS: ${{ steps.parse.outputs.discussions }}
           REPO_OWNER: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.event.repository.name }}

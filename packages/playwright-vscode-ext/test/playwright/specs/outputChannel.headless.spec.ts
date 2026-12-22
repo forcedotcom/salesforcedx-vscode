@@ -6,6 +6,7 @@
  */
 
 import { expect, type Page } from '@playwright/test';
+import { createDesktopTest } from '../../../src/fixtures/createDesktopTest';
 import {
   ensureOutputPanelOpen,
   selectOutputChannel,
@@ -16,7 +17,14 @@ import {
 import { waitForVSCodeWorkbench, closeWelcomeTabs, isDesktop } from '../../../src/utils/helpers';
 import { ensureSecondarySideBarHidden } from '../../../src/utils/workflows';
 import { EDITOR } from '../../../src/utils/locators';
-import { test } from '../fixtures/index';
+import { test as sharedTest } from '../fixtures/index';
+
+const test = isDesktop()
+  ? createDesktopTest({
+      fixturesDir: `${__dirname}/../fixtures`,
+      testExtensionPaths: ['test/playwright/fixtureExtensions/outputChannel']
+    })
+  : sharedTest;
 
 const OUTPUT_PANEL_ID = '[id="workbench.panel.output"]';
 const outputPanelViewLines = (page: Page) => page.locator(OUTPUT_PANEL_ID).locator(`${EDITOR} .view-lines`);
@@ -74,21 +82,15 @@ test.describe('Output Channel', () => {
   test('fails on a channel marker even when the same line contains the expected text', async ({ page }) => {
     const desktop = isDesktop();
     const testPage = desktop ? page : await page.context().newPage();
+    const markerLine = 'Ended SFDX: Run Apex Tests[UnknownException] other side closed';
     if (desktop) {
-      // Electron cannot create another page or use document.write (TrustedHTML). Add a line to the visible panel.
-      await ensureOutputPanelOpen(testPage);
-      await selectOutputChannel(testPage, 'Window');
-      await testPage.getByRole('button', { name: 'Maximize Panel' }).click();
-      await outputPanelViewLines(testPage).evaluate(element => {
-        const line = document.createElement('div');
-        line.textContent = 'Ended SFDX: Run Apex Tests[UnknownException] other side closed';
-        element.appendChild(line);
-      });
+      // Select fixture output backed by a real model; Monaco can discard manually inserted DOM lines on rerender.
+      await selectOutputChannel(testPage, 'Playwright Output Fixture');
     } else {
       await testPage.setContent(`
         <div id="workbench.panel.output">
           <div class="monaco-editor">
-            <div class="view-lines" tabindex="0">Ended SFDX: Run Apex Tests[UnknownException] other side closed</div>
+            <div class="view-lines" tabindex="0">${markerLine}</div>
           </div>
         </div>
         <input aria-label="Filter (e.g. text)" />
@@ -101,7 +103,9 @@ test.describe('Output Channel', () => {
         timeout: 5000,
         failIfChannelIncludes: ['UnknownException', 'other side closed']
       })
-    ).rejects.toThrow(/other side closed/);
+    ).rejects.toThrow(
+      `Output channel included UnknownException, other side closed. Last visible content: ${markerLine}`
+    );
     if (!desktop) await testPage.close();
   });
 

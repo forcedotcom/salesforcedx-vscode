@@ -5,6 +5,7 @@
   "description": "Internationalization (i18n) library for Salesforce VS Code extensions",
   "author": "Salesforce",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "repository": {
     "type": "git",
     "url": "https://github.com/forcedotcom/salesforcedx-vscode"
@@ -18,6 +19,7 @@
   "exports": {
     ".": {
       "types": "./out/src/index.d.ts",
+      "browser": "./dist/web/index.mjs",
       "import": "./dist/esm/index.mjs",
       "require": "./out/src/index.js",
       "default": "./out/src/index.js"
@@ -34,6 +36,7 @@
     "out/src/**/*.d.ts",
     "out/src/**/*.d.ts.map",
     "dist/esm/**/*.mjs",
+    "dist/web/**/*.mjs",
     "LICENSE.txt",
     "README.md"
   ],
@@ -44,7 +47,8 @@
     "node": ">=22.0.0"
   },
   "devDependencies": {
-    "@types/node": "^22.15.1"
+    "@types/node": "^22.15.1",
+    "node-inspect-extracted": "3.3.6"
   },
   "scripts": {
     "compile": "wireit",
@@ -63,7 +67,10 @@
         "tsconfig.json",
         "tsconfig.esm.json",
         "esbuild.esm.config.mjs",
+        "scripts/formatBrowser.mjs",
         "../../scripts/bundling/node.mjs",
+        "../../scripts/bundling/process-global.js",
+        "../../scripts/bundling/process-polyfill.js",
         "../../tsconfig.common.json",
         "package.json"
       ],

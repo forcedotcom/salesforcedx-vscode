@@ -27,7 +27,8 @@ import {
   waitForSpanRows,
   waitForVSCodeWorkbench,
   NOTIFICATION_LIST_ITEM,
-  type SpanRow
+  type SpanRow,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { isString } from 'effect/Predicate';
 import * as fs from 'node:fs/promises';
@@ -36,7 +37,6 @@ import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { messages } from '../../../src/messages/i18n';
 import { desktopTest as test } from '../fixtures/desktopFixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // every key an `sf ` exec should carry once telemetry is off (the fixture sets telemetry.telemetryLevel: 'off')
 const GATHERED_ENV_KEYS = ['SF_LOG_LEVEL', 'SF_DISABLE_TELEMETRY', 'SF_JSON_TO_STDOUT', 'FORCE_COLOR', 'SFDX_TOOL'];
@@ -94,7 +94,7 @@ const nowNanos = (): bigint => BigInt(Date.now()) * 1_000_000n;
       await verifyCommandExists(page, packageNls.project_info_text, 120_000);
     });
 
-    await recordMetadataFlow(page, testInfo, 'verify-cli-env', async () => {
+    await recordTestSteps(page, testInfo, 'verify-cli-env', async () => {
       await test.step('run Generate Project Info', async () => {
         await executeCommandWithCommandPalette(page, packageNls.project_info_text);
         const notification = page

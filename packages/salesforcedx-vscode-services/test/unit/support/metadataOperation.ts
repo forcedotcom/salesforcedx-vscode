@@ -34,6 +34,8 @@ import { MetadataDeployServiceLayer } from '../../../src/core/metadataDeployServ
 import { MetadataOperationMessages } from '../../../src/core/metadataOperationMessages.js';
 import { OrgCatalogMessages } from '../../../src/orgCatalog/orgCatalogMessages.js';
 import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
+import { nativeHomedir, snapshotSfHome } from './fixtureHome.mjs';
+import { isolateSdkHome } from './isolateSdkHome.js';
 import { installVscodeFs } from './vscodeFs.js';
 
 const createConnection = Connection.create.bind(Connection);
@@ -76,40 +78,60 @@ const graph = Layer.mergeAll(
   )
 );
 
-/** Actual Node SDK graph and disk, with only VS Code hosting and Salesforce transport supplied by the test. */
-export const createMetadataOperationTest = async ({
-  tracksSource = false,
-  withApexClass = true,
-  sourceMembers = []
-}: {
+const username = 'operation@example.com';
+type FixtureOptions = {
   tracksSource?: boolean;
   withApexClass?: boolean;
   sourceMembers?: readonly Record<string, unknown>[];
-} = {}): Promise<{
-  runtime: ManagedRuntime.ManagedRuntime<Layer.Success<typeof graph>, Layer.Error<typeof graph>>;
-  connection: Connection;
-  components: ComponentSet;
-  root: URI;
-  classes: URI;
-  source: URI;
-  orgId: OrgId;
-  requestCancel: () => void;
-  listenerDisposals: () => number;
-  dispose: () => Promise<void>;
-}> => {
+};
+
+/** Actual Node SDK graph and disk, with only VS Code hosting and Salesforce transport supplied by the test. */
+export const createMetadataOperationTest = async (options: FixtureOptions = {}) => {
+  const checkOriginalHome = await snapshotSfHome(nativeHomedir(), [username]);
+  const directory = await FsPromises.mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'v4-metadata-operation-'));
+  const runtime = ManagedRuntime.make(graph);
+  const dispose = async () => {
+    try {
+      await runtime.dispose();
+    } finally {
+      try {
+        await StateAggregator.clearInstanceAsync();
+        SfProject.clearInstances();
+      } finally {
+        vi.restoreAllMocks();
+        coreFs.setFs(originalFs);
+        vi.unstubAllEnvs();
+        try {
+          await checkOriginalHome();
+        } finally {
+          await FsPromises.rm(directory, { recursive: true, force: true });
+        }
+      }
+    }
+  };
+  try {
+    return { ...(await setup(directory, runtime, options)), dispose };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
+};
+
+const setup = async (
+  directory: string,
+  runtime: ManagedRuntime.ManagedRuntime<Layer.Success<typeof graph>, Layer.Error<typeof graph>>,
+  { tracksSource = false, withApexClass = true, sourceMembers = [] }: FixtureOptions
+) => {
   vi.stubEnv('FORCE_MEMFS', 'false');
   vi.stubEnv('ESBUILD_PLATFORM', 'node');
   vi.stubEnv('SF_USE_GENERIC_UNIX_KEYCHAIN', 'true');
   coreFs.setFs(coreFs.getVirtualFs());
   SfProject.clearInstances();
   installVscodeFs(FsPromises);
-  const directory = await FsPromises.mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'v4-metadata-operation-'));
   const root = URI.file(directory);
   const fs = coreFs.fs.promises;
-  const home = Utils.joinPath(root, 'home').fsPath;
-  // Core's CommonJS keychain uses real os.homedir (USERPROFILE on Windows), not the ESM test mock.
-  vi.stubEnv('HOME', home);
-  vi.stubEnv('USERPROFILE', home);
+  const assertHome = isolateSdkHome(join(root.fsPath, 'home'));
+  assertHome();
   await StateAggregator.clearInstanceAsync();
   const classes = Utils.joinPath(root, 'force-app', 'main', 'default', 'classes');
   const source = Utils.joinPath(classes, 'Remote.cls');
@@ -130,15 +152,16 @@ export const createMetadataOperationTest = async ({
       sourceApiVersion: '67.0'
     })
   );
-  const config = '{"target-org":"operation@example.com","org-api-version":"67.0"}';
+  const config = JSON.stringify({ 'target-org': username, 'org-api-version': '67.0' });
   for (const folder of [Utils.joinPath(root, '.sf').fsPath, Global.SF_DIR, Global.SFDX_DIR]) {
     await fs.mkdir(folder, { recursive: true });
     await fs.writeFile(join(folder, 'config.json'), config);
   }
   await fs.writeFile(join(Global.SFDX_DIR, 'alias.json'), '{"orgs":{}}');
+  assertHome();
   const auth = await AuthInfo.create({
     accessTokenOptions: {
-      username: 'operation@example.com',
+      username,
       orgId,
       accessToken: 'fixture-secret',
       instanceUrl: 'https://fixture.example',
@@ -149,13 +172,14 @@ export const createMetadataOperationTest = async ({
     }
   });
   auth.update({ refreshToken: 'fixture-refresh-secret', tracksSource });
+  assertHome();
   await auth.save();
   const settings: Record<string, unknown> = {
     instanceUrl: 'https://fixture.example',
     accessToken: 'fixture-secret',
     apiVersion: '67.0',
     sessionContext: {
-      username: 'operation@example.com',
+      username,
       orgId,
       userId: '005000000000001',
       namespacePrefix: '',
@@ -223,7 +247,6 @@ export const createMetadataOperationTest = async ({
       )
     )
   );
-  const runtime = ManagedRuntime.make(graph);
   const connection = await runtime.runPromise(ConnectionService.use(service => service.getConnection()));
   // Source tracking reads the asynchronously enriched capability, as it did before migration.
   await runtime.runPromise(
@@ -236,7 +259,7 @@ export const createMetadataOperationTest = async ({
       )
     )
   );
-  const components = await runtime.runPromise(
+  const components: ComponentSet = await runtime.runPromise(
     withApexClass
       ? ComponentSetService.use(service => service.getComponentSetFromUris([source]))
       : MetadataRetrieveService.use(service => service.buildComponentSet([{ type: 'ApexClass', fullName: 'Remote' }]))
@@ -253,18 +276,6 @@ export const createMetadataOperationTest = async ({
       cancelRequested = true;
       cancelListener?.();
     },
-    listenerDisposals: () => listenerDisposals,
-    dispose: async () => {
-      try {
-        await runtime.dispose();
-      } finally {
-        await StateAggregator.clearInstanceAsync();
-        SfProject.clearInstances();
-        vi.restoreAllMocks();
-        coreFs.setFs(originalFs);
-        vi.unstubAllEnvs();
-        await FsPromises.rm(directory, { recursive: true, force: true });
-      }
-    }
+    listenerDisposals: () => listenerDisposals
   };
 };

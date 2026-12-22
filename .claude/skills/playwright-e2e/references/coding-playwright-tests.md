@@ -18,8 +18,7 @@ Use video for automatic test evidence; keep assertions as the pass/fail checks.
 
 1. Disable competing full-session video: `use.video: 'off'` in web/container configs; `recordVideo: false` in `createDesktopTest`. Keep traces enabled; shared configs already disable runner and trace screenshots.
 2. Complete fixture setup before recording: workbench/workspace readiness and fixture-specific preparation.
-3. Call `startVideoRecording(page, testInfo)` from `@salesforce/playwright-vscode-ext` immediately before yielding to the test with `await use()`.
-4. Wrap `await use()` in `try/finally`; await the returned `stopRecording()` in `finally`. It attempts to finalize and attach the video on pass or failure, before cleanup, page closure, or Electron teardown. If no frame arrives within 10 seconds, it throws before stopping or attaching.
+3. Await `recordTestSteps(page, testInfo, label, flow)` from `@salesforce/playwright-vscode-ext`; use `() => use(value)` for a fixture. Keep cleanup outside the callback so finalization and attachment precede cleanup and page teardown.
 
 Fixture example: [playwright-vscode-ext — Recording after setup](../../../../packages/playwright-vscode-ext/README.md#recording-after-setup).
 
@@ -210,6 +209,13 @@ await clickCodeLens(page, 'Debug'); // or run debug command
 ```
 
 Use `ensureOutputPanelOpen(page)` to prepare output during setup; close before each debug trigger to prevent interference.
+
+### Replay Debugger continuation
+
+- Prepare replay source, workspace settings, and deployments before VS Code opens. Do not wait for a made-up full-workspace Apex LS ingestion state.
+- A replay test must declare every expected intermediate breakpoint stop with a scenario-specific assertion (normally a call-stack frame). Do not probe with repeated Continue calls or treat a timeout as evidence that a session finished.
+- Use `continueDebugSession(page, expectedStops)` from `@salesforce/playwright-vscode-ext`; pass `[]` when the initial pause should continue directly to session termination.
+- Desktop tests use a Continue shortcut seeded in their per-test temporary `--user-data-dir` before VS Code starts. It targets `workbench.action.debug.continue`, is not F5, and never modifies the developer's VS Code profile. The helper may wait for the visible Continue action to be enabled as a debug-service readiness signal, but it must dispatch the shortcut without clicking or focusing that control.
 
 **Commands with active editor context:** Commands gated by active-editor `when` clauses (e.g., `SFDX: Deploy This Source to Org`, `generateManifest` with no explorer selection) silently fail if the editor isn't focused. Output-panel operations (`ensureOutputPanelOpen`, `selectOutputChannel`, `clearOutputChannel`) shift focus away from the editor, so commands that need it must re-focus the editor first:
 

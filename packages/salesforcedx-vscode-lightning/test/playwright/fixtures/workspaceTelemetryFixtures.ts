@@ -11,15 +11,15 @@ import {
   closeWelcomeTabs,
   createDesktopTest,
   ensureSecondarySideBarHidden,
-  startVideoRecording,
+  recordTestSteps,
   waitForVSCodeWorkbench,
   waitForWorkspaceReady
 } from '@salesforce/playwright-vscode-ext';
-import { randomUUID } from 'node:crypto';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
+import * as Random from 'effect/Random';
 
-export const WORKSPACE_TELEMETRY_TAG = `workspace-handler-${randomUUID()}`;
+export const WORKSPACE_TELEMETRY_TAG = `workspace-handler-${Effect.runSync(Random.nextInt).toString(16)}`;
 
 const baseTest = createDesktopTest({
   fixturesDir: __dirname,
@@ -50,12 +50,6 @@ export const workspaceTelemetryTest = baseTest.extend({
     (yield* Effect.promise(() => closeWelcomeTabs(page)));
     (yield* Effect.promise(() => ensureSecondarySideBarHidden(page)));
     (yield* Effect.promise(() => waitForWorkspaceReady(page)));
-    const videoName = [testInfo.project.name, ...testInfo.titlePath, 'workspace-telemetry', `retry-${testInfo.retry}`]
-      .join('-')
-      .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-      .replaceAll(/^-+|-+$/g, '');
-    yield* Effect.acquireUseRelease(Effect.promise(() => startVideoRecording(page, testInfo, videoName)), () => Effect.gen(function* () {
-      (yield* Effect.promise(() => use(page)));
-    }), stopRecording => Effect.promise(stopRecording));
+    yield* Effect.promise(() => recordTestSteps(page, testInfo, 'workspace-telemetry', () => use(page)));
    }))
 });

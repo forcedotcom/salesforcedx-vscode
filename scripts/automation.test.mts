@@ -32,7 +32,6 @@ const rootScripts = [
   'parseExtensionNames',
   'parsePackageJson',
   'prependReleaseChangelog',
-  'publishVsix',
   'releasePackageSelection',
   'repoRoot',
   'updateReleaseVersions',
@@ -196,10 +195,10 @@ describe('converted automation', () => {
       }
       copyScripts(...scriptLists[0]);
       const packages = {
-        extension: { version: '1.0.0', scripts: { 'vscode:publish': 'publish' }, description: 'keep me' },
+        extension: { version: '1.0.0', scripts: { 'vscode:package': 'package' }, description: 'keep me' },
         library: { version: '1.0.0', publishConfig: { access: 'public' } },
         private: { version: '1.0.0', private: true, publishConfig: { access: 'public' } },
-        independent: { version: '1.0.0', versionedIndependently: true, scripts: { 'vscode:publish': 'publish' } }
+        independent: { version: '1.0.0', versionedIndependently: true, scripts: { 'vscode:package': 'package' } }
       };
       Object.entries(packages).forEach(([name, contents]) =>
         write(`packages/${name}/package.json`, JSON.stringify(contents))
@@ -232,47 +231,10 @@ describe('converted automation', () => {
   );
 
   it('returns failure when the lockfile refresh fails', () => {
-    write('packages/extension/package.json', JSON.stringify({ scripts: { 'vscode:publish': 'publish' } }));
+    write('packages/extension/package.json', JSON.stringify({ scripts: { 'vscode:package': 'package' } }));
     const result = run('scripts/updateReleaseVersions.mts', ['2.0.0'], command('pnpm', 'process.exit(1);'));
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Error updating pnpm-lock.yaml');
-  });
-
-  it('publishes the version-matched VSIX through the CLI', () => {
-    copyScripts('scripts/publishVsix.mts', 'scripts/parsePackageJson.mts', 'scripts/loggerUtil.mts');
-    write('package.json', JSON.stringify({ version: '1.2.3' }));
-    write('example-1.2.3.vsix', 'vsix');
-    write('example-1.2.2.vsix', 'old');
-    const env = command(
-      'vsce',
-      "require('node:fs').writeFileSync('publish-command.json', JSON.stringify(process.argv.slice(2)));"
-    );
-    const result = run(file('scripts/publishVsix.mts'), [], { ...env, VSCE_PERSONAL_ACCESS_TOKEN: 'fixture-token' });
-    expect(result.status).toBe(0);
-    expect(JSON.parse(fs.readFileSync(file('publish-command.json'), 'utf8'))).toEqual([
-      'publish',
-      '--pat',
-      'fixture-token',
-      '--packagePath',
-      'example-1.2.3.vsix'
-    ]);
-  });
-
-  it.each(['{}', '{"version":123}', '[]', 'null', '{'])('rejects invalid publishing metadata %s', contents => {
-    copyScripts('scripts/publishVsix.mts', 'scripts/parsePackageJson.mts', 'scripts/loggerUtil.mts');
-    write('package.json', contents);
-    const missingVersion = run(file('scripts/publishVsix.mts'));
-    expect(missingVersion.status).toBe(1);
-    expect(missingVersion.stdout).toContain('No version found in package.json');
-  });
-
-  it('fails publishing when no matching VSIX exists or the CLI fails', () => {
-    copyScripts('scripts/publishVsix.mts', 'scripts/parsePackageJson.mts', 'scripts/loggerUtil.mts');
-    write('package.json', JSON.stringify({ version: '1.2.3' }));
-    const env = command('vsce', 'process.exit(1);');
-    expect(run(file('scripts/publishVsix.mts'), [], env).status).toBe(1);
-    write('example-1.2.3.vsix', 'vsix');
-    expect(run(file('scripts/publishVsix.mts'), [], env).status).toBe(1);
   });
 
   it('extracts sorted unique extension names, including prereleases', () => {
@@ -342,7 +304,10 @@ describe('converted automation', () => {
       'packages/salesforcedx-vscode-soql/src/soql-builder-ui/index.ts',
       '.github/actions/example/src/index.ts'
     ];
-    [...removed, ...preserved].forEach(name => write(name, name));
+    [...removed, ...preserved.filter(name => name !== 'packages/standard/package.json')].forEach(name =>
+      write(name, name)
+    );
+    write('packages/standard/package.json', '{}');
     const result = spawnSync(process.execPath, [file('scripts/cleanBuildArtifacts.mts')], {
       cwd: file('packages/standard'),
       encoding: 'utf8',
@@ -351,7 +316,10 @@ describe('converted automation', () => {
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     removed.forEach(name => expect(fs.existsSync(file(name)), name).toBe(false));
-    preserved.forEach(name => expect(fs.readFileSync(file(name), 'utf8'), name).toBe(name));
+    preserved
+      .filter(name => name !== 'packages/standard/package.json')
+      .forEach(name => expect(fs.readFileSync(file(name), 'utf8'), name).toBe(name));
+    expect(JSON.parse(fs.readFileSync(file('packages/standard/package.json'), 'utf8'))).toEqual({});
   });
 
   it('discovers publishable VS Code extensions with the main bundle first, then alphabetical', () => {

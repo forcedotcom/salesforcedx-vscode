@@ -44,7 +44,7 @@ const aliases = await runtime.runPromise(
 );
 const files = await runtime.runPromise(FsService.use(service => service.findFiles('**/*.cls')));
 const foreignSchemaAccepted = Schema.decodeUnknownSync(caller.ForeignIdSchema)('005000000000001') === '005000000000001';
-if (!foreignSchemaAccepted) throw new Error('Effect 4.1.4 must decode a schema from an independently installed copy');
+if (!foreignSchemaAccepted) throw new Error('Effect must decode a schema from an independently installed copy');
 const originalRead = workspace.fs.readFile;
 workspace.fs.readFile = uri => uri.path === '/fixture/caller.json'
   ? Promise.resolve(new TextEncoder().encode('{"Id":"005000000000001","Username":"Caller"}')) : originalRead(uri);

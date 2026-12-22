@@ -22,8 +22,7 @@ import {
   validateNoCriticalErrors,
   verifyCommandExists,
   verifyNoTestRunInProgress,
-  waitForOutputChannelPredicate,
-  waitForRunApexTestsProgressNotificationGone
+  waitForOutputChannelPredicate
 } from '@salesforce/playwright-vscode-ext';
 
 import type { Page } from '@playwright/test';
@@ -31,7 +30,7 @@ import packageNls from '../../../package.nls.json';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT } from '../constants';
 import { CMD_TOGGLE_MAXIMIZED_PANEL } from '../helpers/testExplorerHelpers';
-import { waitForApexRunOutputLine } from '../helpers/waitForApexRunOutputLine';
+import { openCompletedApexRunOutput, waitForApexRunOutputLine } from '../helpers/waitForApexRunOutputLine';
 
 const waitForSingleClassPass = async (page: Page, testClassName: string) => {
   await waitForApexRunOutputLine(page, testClassName);
@@ -105,9 +104,7 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
     });
 
     await test.step('verify single-class test execution output', async () => {
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
+      await openCompletedApexRunOutput(page);
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
       await waitForSingleClassPass(page, testClassName);
       await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
@@ -123,9 +120,7 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
       // Single-class palette run set sf:has_cached_test_class; the Re-Run Last Class command's when-clause is gated on it.
       await verifyCommandExists(page, packageNls.apex_test_last_class_run_text);
       await executeCommandWithCommandPalette(page, packageNls.apex_test_last_class_run_text);
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
+      await openCompletedApexRunOutput(page);
       await waitForSingleClassPass(page, testClassName);
       await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
       await verifyNoTestRunInProgress(page);
@@ -141,9 +136,7 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
     });
 
     await test.step('verify run-all test execution output', async () => {
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-      await ensureOutputPanelOpen(page);
-      await selectOutputChannel(page, 'Apex Testing');
+      await openCompletedApexRunOutput(page);
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
       await waitForApexRunOutputLine(page, '=== Test Summary');
       await waitForApexRunOutputLine(page, testClassName);

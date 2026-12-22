@@ -6,6 +6,7 @@
  */
 
 import {
+  BreakpointEvent,
   DebugSession,
   Event,
   InitializedEvent,
@@ -24,12 +25,25 @@ import * as Predicate from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { EOL } from 'node:os';
-import { breakpointUtil } from '../breakpoints';
+import {
+  canSetLineBreakpoint,
+  createBreakpointMappings,
+  emptyBreakpointMappings,
+  replaceBreakpointMappingsForUri,
+  returnLinesForLoggingFromBreakpointArgs,
+  type BreakpointMappings
+} from '../breakpoints/breakpointUtil';
 import { SEND_METRIC_GENERAL_EVENT, SEND_METRIC_ERROR_EVENT, SEND_METRIC_LAUNCH_EVENT } from '../constants';
 import { HeapDumpService } from '../core/heapDumpService';
 import { LogContext } from '../core/logContext';
 import { nls } from '../messages';
-import { SourceUriMappingSchema, type TraceCategory, type Step, type LaunchRequestArguments } from './types';
+import {
+  LineBreakpointInfoSchema,
+  SourceUriMappingSchema,
+  type TraceCategory,
+  type Step,
+  type LaunchRequestArguments
+} from './types';
 import { ScopeContainer } from './variableContainer';
 
 const TRACE_ALL = 'all';
@@ -46,6 +60,15 @@ export class ApexReplayDebug extends LoggingDebugSession {
   protected traceAll = false;
   private initializedResponse!: DebugProtocol.InitializeResponse;
   protected breakpoints: Map<string, number[]> = new Map();
+  protected requestedBreakpoints: Map<string, number[]> = new Map();
+  protected breakpointIds: Map<string, number> = new Map();
+  protected breakpointSources: Map<string, DebugProtocol.Source> = new Map();
+  private nextBreakpointId = 1;
+  protected breakpointMappings: BreakpointMappings = emptyBreakpointMappings();
+
+  public getBreakpointMappings(): BreakpointMappings {
+    return this.breakpointMappings;
+  }
 
   constructor() {
     super('apex-replay-debug-adapter.log');
@@ -92,7 +115,7 @@ export class ApexReplayDebug extends LoggingDebugSession {
     let lineBreakpointInfoAvailable = false;
     if (args?.lineBreakpointInfo) {
       lineBreakpointInfoAvailable = true;
-      breakpointUtil.createMappingsFromLineBreakpointInfo(args.lineBreakpointInfo);
+      this.breakpointMappings = createBreakpointMappings(args.lineBreakpointInfo);
       delete args.lineBreakpointInfo;
     }
     response.success = false;
@@ -400,20 +423,28 @@ export class ApexReplayDebug extends LoggingDebugSession {
         TRACE_CATEGORY_BREAKPOINTS,
         `setBreakPointsRequest: path=${
           args.source.path
-        } uri=${uri} lines=${breakpointUtil.returnLinesForLoggingFromBreakpointArgs(args.breakpoints)}`
+        } uri=${uri} lines=${returnLinesForLoggingFromBreakpointArgs(args.breakpoints)}`
       );
       this.breakpoints.set(uri, []);
+      this.breakpointSources.set(uri, args.source);
+      this.requestedBreakpoints.set(
+        uri,
+        args.breakpoints.map(bp => this.convertClientLineToDebugger(bp.line))
+      );
       const isAnonApex = args.source.path?.endsWith('.apex') ?? false;
       for (const bp of args.breakpoints) {
-        const isVerified =
-          isAnonApex || breakpointUtil.canSetLineBreakpoint(uri, this.convertClientLineToDebugger(bp.line));
+        const debuggerLine = this.convertClientLineToDebugger(bp.line);
+        const breakpointId = this.nextBreakpointId++;
+        this.breakpointIds.set(`${uri}:${debuggerLine}`, breakpointId);
+        const isVerified = isAnonApex || canSetLineBreakpoint(this.breakpointMappings, uri, debuggerLine);
         response.body.breakpoints.push({
+          id: breakpointId,
           verified: isVerified,
           source: args.source,
           line: bp.line
         });
         if (isVerified) {
-          this.breakpoints.get(uri)!.push(this.convertClientLineToDebugger(bp.line));
+          this.breakpoints.get(uri)!.push(debuggerLine);
         } else {
           // Report an error metric when a breakpoint fails to verify
           this.sendEvent(
@@ -448,6 +479,40 @@ export class ApexReplayDebug extends LoggingDebugSession {
     this.sendResponse(response);
   }
 
+  protected customRequest(command: string, response: DebugProtocol.Response, args: unknown): void {
+    if (command === 'apexReplayDebugger/updateLineBreakpointInfo' && isLineBreakpointInfoUpdate(args)) {
+      this.breakpointMappings = replaceBreakpointMappingsForUri(
+        this.breakpointMappings,
+        args.uri,
+        args.lineBreakpointInfo ?? []
+      );
+      const requestedLines = this.requestedBreakpoints.get(args.uri) ?? [];
+      const previousVerifiedLines = new Set(this.breakpoints.get(args.uri));
+      const verifiedLines = requestedLines.filter(line =>
+        canSetLineBreakpoint(this.breakpointMappings, args.uri, line)
+      );
+      this.breakpoints.set(args.uri, verifiedLines);
+      for (const line of requestedLines) {
+        if (previousVerifiedLines.has(line) !== verifiedLines.includes(line)) {
+          const id = this.breakpointIds.get(`${args.uri}:${line}`);
+          const source = this.breakpointSources.get(args.uri);
+          if (id !== undefined && source) {
+            this.sendEvent(
+              new BreakpointEvent('changed', {
+                id,
+                verified: verifiedLines.includes(line),
+                source,
+                line: this.convertDebuggerLineToClient(line)
+              })
+            );
+          }
+        }
+      }
+    }
+    response.success = true;
+    this.sendResponse(response);
+  }
+
   public log(traceCategory: TraceCategory, message: string) {
     if (this.trace && (this.traceAll || this.trace.includes(traceCategory))) {
       this.printToDebugConsole(`${process.pid}: ${message}`);
@@ -476,5 +541,16 @@ export class ApexReplayDebug extends LoggingDebugSession {
     this.printToDebugConsole(msg, sourceFile, sourceLine, 'stderr');
   }
 }
+
+const isLineBreakpointInfoUpdate = (
+  args: unknown
+): args is { readonly uri: string; readonly lineBreakpointInfo: LaunchRequestArguments['lineBreakpointInfo'] } =>
+  typeof args === 'object' &&
+  args !== null &&
+  'uri' in args &&
+  typeof args.uri === 'string' &&
+  'lineBreakpointInfo' in args &&
+  Array.isArray(args.lineBreakpointInfo) &&
+  args.lineBreakpointInfo.every(Schema.is(LineBreakpointInfoSchema));
 
 DebugSession.run(ApexReplayDebug);

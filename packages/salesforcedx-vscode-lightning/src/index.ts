@@ -29,6 +29,7 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { type ExtensionContext, workspace } from 'vscode';
 import { DidChangeConfigurationNotification } from 'vscode-languageserver-protocol/browser';
 import { URI } from 'vscode-uri';
+import { affectsAuraDiscovery, affectsAuraIndex } from './auraFileChanges';
 import AuraLspStatusBarItem from './auraLspStatusBarItem';
 import { registerAuraAutoInsert } from './autoInsert';
 import { createAuraAppCommand } from './commands/createAuraApp';
@@ -91,7 +92,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   );
   if (mode === 'off' || (workspace.workspaceFolders?.length ?? 0) === 0) return;
   // Build-time platform literal, not runtime environment configuration (including in the callbacks below).
-  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  // @effect-diagnostics-next-line processEnvInEffect:off
   if (process.env.ESBUILD_PLATFORM === 'web' && !globalThis.crossOriginIsolated) {
     yield* channel.appendToChannel(
       'Full Aura JavaScript project diagnostics require a cross-origin-isolated web host. Hover and navigation remain available through the built-in TypeScript partial-semantic server.'
@@ -100,7 +101,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   const projectWide =
     workspace.getConfiguration().get<boolean>('js/ts.tsserver.web.projectWideIntellisense.enabled') ??
     workspace.getConfiguration().get<boolean>('typescript.tsserver.web.projectWideIntellisense.enabled');
-  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  // @effect-diagnostics-next-line processEnvInEffect:off
   if (process.env.ESBUILD_PLATFORM === 'web' && globalThis.crossOriginIsolated && projectWide === false) {
     yield* channel.appendToChannel(
       'Full Aura JavaScript project diagnostics require web project-wide IntelliSense. Hover and navigation remain available through the built-in TypeScript partial-semantic server.'
@@ -118,15 +119,16 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     ),
     subscription => Effect.sync(() => subscription.dispose())
   ).pipe(Scope.provide(scope));
-  // @effect-diagnostics-next-line effect/processEnvInEffect:off
+  // @effect-diagnostics-next-line processEnvInEffect:off
   const { projects, refresh: refreshProjects } = yield* createAuraProjectRefresh(
     URI.from(context.extensionUri),
+    // @effect-diagnostics-next-line processEnvInEffect:off
     process.env.ESBUILD_PLATFORM === 'web'
   ).pipe(Scope.provide(scope));
   const projectSetup = yield* SubscriptionRef.get(projects);
   yield* Deferred.succeed(refreshReady, refreshProjects);
   yield* Effect.addFinalizer(() =>
-    // @effect-diagnostics-next-line effect/processEnv:off
+    // @effect-diagnostics-next-line processEnv:off
     configureAuraPlugin([], process.env.ESBUILD_PLATFORM === 'web').pipe(
       Effect.tapError(error => channel.appendToChannel(`Aura TypeScript plugin cleanup failed: ${String(error)}`)),
       Effect.ignore
@@ -134,10 +136,8 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
   ).pipe(Scope.provide(scope));
   // Subscribe before starting the client; SubscriptionRef replays the newest discovery after startup.
   yield* Stream.fromSubscription(pendingChanges).pipe(
-    Stream.filter(
-      event =>
-        event.type !== 'change' ||
-        /(?:sfdx-project\.json|[jt]sconfig\.json|\.(?:cmp|app|intf|evt|design|auradoc|tokens|js))$/.test(event.uri.path)
+    Stream.filterEffect(event =>
+      SubscriptionRef.get(projects).pipe(Effect.map(snapshot => affectsAuraDiscovery(snapshot)(event)))
     ),
     Stream.debounce('500 millis'),
     Stream.runForEach(() => refreshProjects),
@@ -160,16 +160,29 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lightnin
     yield* Effect.tryPromise(() => client.start());
     yield* registerAuraAutoInsert(client);
     yield* SubscriptionRef.changes(projects).pipe(
+      Stream.map(updated => updated.auraNamespaceRoots),
+      Stream.prepend([latest.auraNamespaceRoots]),
+      Stream.changesWith(
+        (previous, current) =>
+          previous.length === current.length &&
+          previous.every(
+            (root, index) => root.uri === current[index]?.uri && root.namespace === current[index]?.namespace
+          )
+      ),
+      Stream.drop(1),
       Stream.runForEach(updated =>
         Effect.tryPromise(() =>
           client.sendNotification(DidChangeConfigurationNotification.type, {
-            settings: { auraNamespaceRoots: updated.auraNamespaceRoots }
+            settings: { auraNamespaceRoots: updated }
           })
         )
       ),
       Effect.forkIn(clientScope)
     );
     yield* Stream.fromPubSub(changes).pipe(
+      Stream.filterEffect(event =>
+        SubscriptionRef.get(projects).pipe(Effect.map(snapshot => affectsAuraIndex(snapshot)(event)))
+      ),
       Stream.tap(event =>
         Effect.tryPromise(() =>
           client.sendNotification('workspace/didChangeWatchedFiles', {

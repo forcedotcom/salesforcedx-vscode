@@ -21,15 +21,18 @@ import {
   setupNetworkMonitoring,
   validateNoCriticalErrors,
   verifyCommandExists,
-  verifyNoTestRunInProgress,
-  waitForRunApexTestsProgressNotificationGone
+  verifyNoTestRunInProgress
 } from '@salesforce/playwright-vscode-ext';
 
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT } from '../constants';
 import { CMD_TOGGLE_MAXIMIZED_PANEL } from '../helpers/testExplorerHelpers';
-import { waitForApexMethodPassLine, waitForApexRunOutputLine } from '../helpers/waitForApexRunOutputLine';
+import {
+  openCompletedApexRunOutput,
+  waitForApexMethodPassLine,
+  waitForApexRunOutputLine
+} from '../helpers/waitForApexRunOutputLine';
 
 test.beforeEach(async ({ page }) => {
   if (isContainer) {
@@ -78,9 +81,7 @@ test.beforeEach(async ({ page }) => {
       });
 
       await test.step('verify Run All Tests output', async () => {
-        await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Apex Testing');
+        await openCompletedApexRunOutput(page);
         await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
         await waitForApexRunOutputLine(page, '=== Test Summary');
         await waitForApexRunOutputLine(page, 'Outcome              Passed');
@@ -99,9 +100,7 @@ test.beforeEach(async ({ page }) => {
       });
 
       await test.step('verify Run Test (single method) output', async () => {
-        await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Apex Testing');
+        await openCompletedApexRunOutput(page);
         await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
         await waitForApexRunOutputLine(page, '=== Test Summary');
         await waitForApexRunOutputLine(page, 'Outcome              Passed');
@@ -132,9 +131,7 @@ test.beforeEach(async ({ page }) => {
       });
 
       await test.step('verify Re-Run Last Run Apex Test Class output', async () => {
-        await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Apex Testing');
+        await openCompletedApexRunOutput(page);
         await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
         await waitForApexRunOutputLine(page, '=== Test Summary');
         await waitForApexRunOutputLine(page, 'Outcome              Passed');
@@ -155,9 +152,7 @@ test.beforeEach(async ({ page }) => {
       });
 
       await test.step('verify Re-Run Last Run Apex Test Method output', async () => {
-        await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
-        await ensureOutputPanelOpen(page);
-        await selectOutputChannel(page, 'Apex Testing');
+        await openCompletedApexRunOutput(page);
         await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
         await waitForApexRunOutputLine(page, '=== Test Summary');
         await waitForApexRunOutputLine(page, 'Outcome              Passed');

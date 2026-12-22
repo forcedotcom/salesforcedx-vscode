@@ -31,14 +31,14 @@ import {
   clearOutputChannel,
   waitForOutputChannelText,
   ensureSecondarySideBarHidden,
-  resetContainerWorkbench
+  resetContainerWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes this test created, deleted from the project and org after it (pass
 // or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -84,7 +84,7 @@ test('Project Deploy Start: deploys source to org', async ({ page }, testInfo) =
     await clearOutputChannel(page);
   });
 
-  await recordMetadataFlow(page, testInfo, 'deploy-project', async () => {
+  await recordTestSteps(page, testInfo, 'deploy-project', async () => {
     await test.step('deploy to org', async () => {
       // The container uses the ignore-conflicts variant (see file header): the shared boot org can already
       // differ remotely from other specs' local changes, which would stall the plain push on the

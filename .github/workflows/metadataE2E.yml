@@ -35,6 +35,7 @@ concurrency:
 
 jobs:
   e2e-web:
+    name: metadata·web
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -58,11 +59,19 @@ jobs:
           results-dir: test-results/web
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-desktop:
+    name: metadata·${{ matrix.osLabel }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [ macos-latest, ubuntu-latest, windows-latest ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
 
     env:
@@ -88,6 +97,7 @@ jobs:
           results-dir: test-results/desktop
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-conflicts-web:
+    name: metadata·web·conflicts
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -111,11 +121,19 @@ jobs:
           results-dir: test-results/web-conflicts
           node-version: ${{ vars.NODE_VERSION || 'lts/*' }}
   e2e-conflicts-desktop:
+    name: metadata·${{ matrix.osLabel }}·conflicts
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
         os: [ macos-latest, ubuntu-latest, windows-latest ]
+        include:
+          - os: macos-latest
+            osLabel: mac
+          - os: ubuntu-latest
+            osLabel: linux
+          - os: windows-latest
+            osLabel: win
       fail-fast: false
 
     env:

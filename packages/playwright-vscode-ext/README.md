@@ -43,21 +43,16 @@ See the [package source](https://github.com/forcedotcom/salesforcedx-vscode/tree
 
 Shared configs disable runner and trace screenshots; explicit `saveScreenshot` calls still work.
 
-For fixture-controlled video, set `use.video: 'off'` in web/container configs and pass `recordVideo: false` to `createDesktopTest`. Shared trace configs already disable screenshots, avoiding a competing screencast. Start recording after setup, then finalize and attach the video before teardown, including on test failure:
+For flow recordings, set `use.video: 'off'` in web/container configs and pass `recordVideo: false` to `createDesktopTest`. Call `recordTestSteps` after setup and workbench readiness. It names, finalizes, and attaches the video before returning, including when the flow fails. For a fixture that records the test body:
 
 ```typescript
-import { startVideoRecording } from '@salesforce/playwright-vscode-ext';
+import { recordTestSteps } from '@salesforce/playwright-vscode-ext';
 
 const test = platformTest.extend<{ recording: void }>({
   recording: [
     async ({ page }, use, testInfo) => {
       await setup(page);
-      const stopRecording = await startVideoRecording(page, testInfo);
-      try {
-        await use();
-      } finally {
-        await stopRecording();
-      }
+      await recordTestSteps(page, testInfo, 'flow', () => use());
     },
     { auto: true }
   ]

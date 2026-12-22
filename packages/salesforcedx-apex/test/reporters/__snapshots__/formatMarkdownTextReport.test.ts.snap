@@ -135,7 +135,7 @@ exports[`formatMarkdownTextReport > code coverage display > should not markdown-
 <td style="padding: 8px;">lco1.LCOUtilsTest</td>
 <td style="padding: 8px;">✅ Pass</td>
 <td style="padding: 8px; font-weight: bold; color: #d32f2f;">2%</td>
-<td style="padding: 8px; font-weight: bold; color: #d32f2f;">86ms</td>
+<td style="padding: 8px;">86ms</td>
 </tr>
 </tbody>
 </table>
@@ -892,7 +892,7 @@ exports[`formatMarkdownTextReport > threshold warnings > should flag tests below
 <td style="padding: 8px;">AccountServiceTest</td>
 <td style="padding: 8px;">✅ Pass</td>
 <td style="padding: 8px; font-weight: bold; color: #d32f2f;">10%</td>
-<td style="padding: 8px; font-weight: bold; color: #d32f2f;">86ms</td>
+<td style="padding: 8px;">86ms</td>
 </tr>
 </tbody>
 </table>

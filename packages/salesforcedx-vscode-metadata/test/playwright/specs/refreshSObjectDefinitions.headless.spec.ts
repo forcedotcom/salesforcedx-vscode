@@ -50,13 +50,13 @@ import {
   execAsync,
   MINIMAL_ORG_ALIAS,
   resetContainerWorkbench,
-  switchDefaultOrgViaPicker
+  switchDefaultOrgViaPicker,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedDreamhouseTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 const GENERIC_ERROR = 'An error has occurred';
 
@@ -156,7 +156,7 @@ test('Refresh SObject Definitions: Custom, Standard, All via output channel', as
       });
     }
 
-    await recordMetadataFlow(page, testInfo, 'refresh-sobject-definitions', async () => {
+    await recordTestSteps(page, testInfo, 'refresh-sobject-definitions', async () => {
       await test.step('Refresh SObject Definitions for Custom SObjects', async () => {
         await runRefreshAndVerify(
           page,
@@ -237,7 +237,7 @@ failureTest(
       fs.mkdirSync(toolsDir, { recursive: true });
       fs.chmodSync(toolsDir, 0o555);
 
-      await recordMetadataFlow(page, testInfo, 'show-refresh-permission-error', async () => {
+      await recordTestSteps(page, testInfo, 'show-refresh-permission-error', async () => {
         await test.step('refresh with a read-only output directory', async () => {
           await clearOutputChannel(page);
           await page.locator(WORKBENCH).click();

@@ -159,8 +159,13 @@ export const MetadataRetrieveServiceLayer = Layer.effect(
       const project = yield* projects.getSfProject();
       const access = yield* registry.getRegistryAccess();
       if (setComponentSetProperties) yield* componentsService.setComponentSetProperties(components);
-      if ((yield* tracking.hasTracking(org.orgId)) && !options?.ignoreConflicts)
-        yield* tracking.checkConflicts(org.orgId);
+      if ((yield* tracking.hasTracking(org.orgId)) && !options?.ignoreConflicts) {
+        // Apex classes and triggers don't include child metadata components.
+        const isApexSourceOnly =
+          components.size > 0 &&
+          [...components].every(({ type }) => type.name === 'ApexClass' || type.name === 'ApexTrigger');
+        yield* tracking.checkConflicts(org.orgId, isApexSourceOnly ? components : undefined);
+      }
       yield* orgs.validate(org);
       const result = yield* performRetrieve(
         {

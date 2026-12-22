@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { LogCategoryLevelSchema, LogCategorySchema, LogTypeSchema } from '../out/src/effect/schema/logging.js';
 import type {
   ApexCodeCoverage,
   ApexCodeCoverageAggregate,
@@ -26,10 +27,14 @@ import type {
   AsyncTestConfiguration,
   CodeCoverageResult,
   CommonOptions,
+  DebugCategory,
   ExecuteAnonymousResponse,
+  LogCategory,
+  LogCategoryLevel,
   LogLevel,
   LogRecord,
   LogResult,
+  LogType,
   OutputDirConfig,
   PerClassCoverage,
   ResultFormat,
@@ -41,6 +46,7 @@ import type {
   TestResultRaw,
   TestRunIdResult
 } from '../out/src/index.js';
+import * as WireId from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -86,11 +92,8 @@ import {
   ExecuteAnonymousOutcomeSchema,
   type BuildSyncPayloadOptions
 } from '../out/src/effect/index.js';
-import {
-  ApexClassIdsSchema,
-  ApexTestQueueItemId,
-  ApexTestSuiteIdsSchema
-} from '../out/src/effect/schema/salesforceId.js';
+import { ApexLogDateRangeSchema } from '../out/src/effect/schema/logs.js';
+import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../out/src/effect/schema/salesforceId.js';
 import { ApexTestRunResultStatusSchema, TestCategorySchema, TestLevelSchema } from '../out/src/effect/testTypes.js';
 
 // JSON omits absent fields; V4's optional() JSON codec would instead admit null.
@@ -106,9 +109,9 @@ const CommonOptionsSchema = Schema.Struct({
   loglevel: optional(LogLevelSchema)
 }).annotate({ identifier: 'CommonOptions' });
 
-const ApexExecuteOptionsSchema = Schema.Struct({
-  apexCode: Schema.String
-}).annotate({ identifier: 'ApexExecuteOptions' });
+type DebugCategorySchema = typeof ExecuteAnonymousOptionsSchema.fields.debugCategories.schema.value;
+
+const ApexExecuteOptionsSchema = ExecuteAnonymousOptionsSchema.annotate({ identifier: 'ApexExecuteOptions' });
 
 const ExecuteAnonymousResponseSchema = Schema.Struct({
   compiled: Schema.Boolean,
@@ -122,15 +125,18 @@ const ApexLogGetOptionsSchema = Schema.Struct({
   loglevel: optional(LogLevelSchema),
   numberOfLogs: optional(Schema.Finite),
   logId: optional(ApexLogId),
+  dateRange: optional(ApexLogDateRangeSchema),
   outputDir: optional(Schema.String)
 }).annotate({ identifier: 'ApexLogGetOptions' });
 
+const ToolingAttributes = optional(Schema.Record(Schema.String, Schema.Unknown));
 const LogUserSchema = Schema.Struct({
-  attributes: optional(Schema.Record(Schema.String, Schema.Unknown)),
+  attributes: ToolingAttributes,
   Name: optional(Schema.NullOr(Schema.String))
 });
 const LogRecordSchema = Schema.Struct({
   Id: ApexLogId,
+  attributes: ToolingAttributes,
   Application: optional(Schema.NullOr(Schema.String)),
   DurationMilliseconds: optional(Schema.NullOr(Schema.Number)),
   Location: optional(Schema.NullOr(Schema.String)),
@@ -195,7 +201,7 @@ const ApexTestQueueItemStatusSchema = Schema.Literals([
 ]).annotate({ identifier: 'ApexTestQueueItemStatus' });
 
 const ApexTestQueueItemRecordSchema = Schema.Struct({
-  Id: ApexTestQueueItemId,
+  Id: WireId.ApexTestQueueItemId,
   Status: ApexTestQueueItemStatusSchema,
   ApexClassId: Schema.NullOr(ApexClassId),
   TestRunResultId: Schema.optional(SalesforceId)
@@ -242,10 +248,11 @@ const ApexTestProgressValueSchema = Schema.Union([
 ]).annotate({ identifier: 'ApexTestProgressValue' });
 
 const PublicApiSchema = Schema.Union([
-  ApexCodeCoverageSchema,
-  ApexCodeCoverageAggregateSchema,
-  ApexCodeCoverageAggregateRecordSchema,
-  ApexCodeCoverageRecordSchema,
+  // The public JSON contract describes the decoded results.
+  Schema.toType(ApexCodeCoverageSchema),
+  Schema.toType(ApexCodeCoverageAggregateSchema),
+  Schema.toType(ApexCodeCoverageAggregateRecordSchema),
+  Schema.toType(ApexCodeCoverageRecordSchema),
   ApexDiagnosticSchema,
   ApexExecuteOptionsSchema,
   ApexLogGetOptionsSchema,
@@ -295,9 +302,7 @@ const PublicApiSchema = Schema.Union([
   ExecuteAnonymousOptionsSchema,
   Schema.Struct({
     ...ExecuteAnonymousOutcomeSchema.fields,
-    line: Schema.Finite,
-    column: Schema.Finite,
-    logBody: optional(Schema.String)
+    logBody: optional(ExecuteAnonymousOutcomeSchema.fields.logBody.schema.members[0])
   }).annotate({
     identifier: 'ExecuteAnonymousOutcome'
   }),
@@ -368,10 +373,14 @@ type PublicContractChecks = {
   AsyncTestConfiguration: Matches<AsyncTestConfiguration, typeof AsyncTestConfigurationSchema>;
   CodeCoverageResult: Matches<CodeCoverageResult, typeof CodeCoverageResultSchema>;
   CommonOptions: Matches<CommonOptions, typeof CommonOptionsSchema>;
+  DebugCategory: Matches<DebugCategory, DebugCategorySchema>;
   ExecuteAnonymousResponse: Matches<ExecuteAnonymousResponse, typeof ExecuteAnonymousResponseSchema>;
+  LogCategory: Matches<LogCategory, typeof LogCategorySchema>;
+  LogCategoryLevel: Matches<LogCategoryLevel, typeof LogCategoryLevelSchema>;
   LogLevel: Matches<LogLevel, typeof LogLevelSchema>;
   LogRecord: Matches<LogRecord, typeof LogRecordSchema>;
   LogResult: Matches<LogResult, typeof LogResultSchema>;
+  LogType: Matches<LogType, typeof LogTypeSchema>;
   OutputDirConfig: Matches<OutputDirConfig, typeof OutputDirConfigSchema>;
   PerClassCoverage: Matches<PerClassCoverage, typeof PerClassCoverageSchema>;
   ResultFormat: Matches<ResultFormat, typeof ResultFormatSchema>;
@@ -392,8 +401,73 @@ void publicContractChecks;
 
 const schemaPath = join(import.meta.dirname, '..', 'schemas', 'public-api.schema.json');
 
+// ID patterns live only in this generated contract; runtime schemas delegate validation to the shared wire schemas.
+const wirePattern = (wire: Schema.Schema<string>): string => {
+  const sources: string[] = [];
+  for (const check of wire.ast.checks ?? []) {
+    const filters = 'checks' in check ? check.checks : [check];
+    for (const filter of filters) {
+      const payload = filter.annotations?.representation?.payload;
+      if (payload !== null && typeof payload === 'object' && !Array.isArray(payload)) {
+        const source = Object.entries(payload).find(([key]) => key === 'source')?.[1];
+        if (typeof source === 'string') sources.push(source);
+      }
+    }
+  }
+  const pattern = sources.at(-1);
+  if (pattern === undefined) throw new Error('Shared Salesforce ID schema has no pattern annotation');
+  return pattern;
+};
+const csvPattern = (wire: Schema.Schema<string>): string => {
+  const inner = wirePattern(wire).replace(/^\^/, '').replace(/\$$/, '');
+  return `^${inner}(?:,${inner})*$`;
+};
+const idPatterns: Record<string, Schema.Schema<string>> = {
+  ApexClassId: WireId.ApexClassId,
+  ApexTriggerId: WireId.ApexTriggerId,
+  ApexLogId: WireId.ApexLogId,
+  AsyncApexJobId: WireId.AsyncApexJobId,
+  ApexTestQueueItemId: WireId.ApexTestQueueItemId,
+  SalesforceId: WireId.SalesforceId,
+  ApexTestResultId: WireId.ApexTestResultId,
+  FlowTestResultId: WireId.FlowTestResultId,
+  FlowVersionId: WireId.FlowVersionId,
+  ApexTestSuiteId: WireId.ApexTestSuiteId,
+  OrgId: WireId.OrgId,
+  UserId: WireId.UserId,
+  DebugLevelId: WireId.DebugLevelId,
+  TraceFlagId: WireId.TraceFlagId
+};
+const listPatterns: Record<string, Schema.Schema<string>> = {
+  classids: WireId.ApexClassId,
+  suiteids: WireId.ApexTestSuiteId
+};
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const applyListPatterns = (node: unknown): void => {
+  if (Array.isArray(node)) {
+    node.forEach(applyListPatterns);
+    return;
+  }
+  if (!isRecord(node)) return;
+  for (const [key, value] of Object.entries(node)) {
+    const wire = listPatterns[key];
+    if (wire !== undefined && isRecord(value)) {
+      const target = Array.isArray(value['anyOf']) && isRecord(value['anyOf'][0]) ? value['anyOf'][0] : value;
+      target['pattern'] = csvPattern(wire);
+    }
+    applyListPatterns(value);
+  }
+};
+
 try {
   const document = Schema.toJsonSchemaDocument(PublicApiSchema, { onExcessProperty: 'error' });
+  for (const [name, definition] of Object.entries(document.definitions)) {
+    const wire = idPatterns[name.replace(/_\d+$/u, '')];
+    if (wire !== undefined && isRecord(definition)) definition['pattern'] = wirePattern(wire);
+  }
+  applyListPatterns(document.definitions);
+  applyListPatterns(document.schema);
   // Keep the existing Draft-07 envelope and $defs reference paths for downstream validators.
   const generatedSchema = await Prettier.format(
     JSON.stringify({

@@ -72,7 +72,7 @@ const tooling = {
       totalSize: pages.flat().length,
       records: pages[0],
       done: pages.length === 1,
-      nextRecordsUrl: pages.length === 1 ? undefined : '/page/1'
+      ...(pages.length === 1 ? {} : { nextRecordsUrl: '/page/1' })
     };
   },
   queryMore: async (next: string) => {
@@ -83,7 +83,7 @@ const tooling = {
       totalSize: pages.flat().length,
       records: pages[index],
       done: index === pages.length - 1,
-      nextRecordsUrl: index === pages.length - 1 ? undefined : `/page/${index + 1}`
+      ...(index === pages.length - 1 ? {} : { nextRecordsUrl: `/page/${index + 1}` })
     };
   }
 };

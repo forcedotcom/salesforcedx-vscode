@@ -8,19 +8,23 @@
 import { expect } from '@playwright/test';
 import {
   clearFilter,
+  closeAllEditors,
   createAndDeployApexTestClass,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   focusAndTypeInFilter,
+  hasTitle,
   recordTestSteps,
   setupNonTrackingOrgAndAuth,
+  upsertSettings,
   verifyCommandExists,
-  verifyNoTestRunInProgress
+  verifyNoTestRunInProgress,
+  webviewActiveFrame
 } from '@salesforce/playwright-vscode-ext';
 import { sharedTest as test } from '../fixtures';
 import { TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT } from '../constants';
 import {
-  TEST_RESULTS_TAB,
+  openCompletedTestResults,
   TEST_RESULTS_PANEL,
   TEST_RESULT_MESSAGES_TREE,
   TEST_RESULT_MESSAGE_CONTENT,
@@ -37,6 +41,10 @@ test('Test Explorer streams completed methods before final failure diagnostics',
   await test.step('deploy slow passing methods and one failing method', async () => {
     await setupNonTrackingOrgAndAuth(page);
     await ensureSecondarySideBarHidden(page);
+    await upsertSettings(page, {
+      'salesforcedx-vscode-apex-testing.openApexTestRuns': 'always',
+      'testing.automaticallyOpenTestResults': 'neverOpen'
+    });
     // Slow methods keep the run active after the first passing method completes.
     // Each method stays below Apex's per-test CPU limit; no Playwright timing sleeps.
     await createAndDeployApexTestClass(
@@ -61,6 +69,7 @@ test('Test Explorer streams completed methods before final failure diagnostics',
 
   await recordTestSteps(page, testInfo, 'stream-test-results', async () => {
     await test.step('observe a passed method while the class run remains active', async () => {
+      await closeAllEditors(page);
       const panel = await openTestExplorerAndDiscover(page);
       await focusAndTypeInFilter(page, testClassName);
       const classRow = findTestExplorerItem(panel, testClassName);
@@ -71,6 +80,14 @@ test('Test Explorer streams completed methods before final failure diagnostics',
         'org-wide method is visible before running'
       ).toBeVisible();
       await clickTreeItemAction(classRow, 'Run Test');
+      const view = await webviewActiveFrame(page, hasTitle('Apex Test Runs'));
+      await expect(view.getByRole('progressbar')).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+      await expect(view.locator('.live-run-spinner')).toBeVisible();
+      await expect(view.getByRole('button', { name: 'View Report' })).toBeHidden();
+      const pending = view.getByRole('row').filter({ hasText: 'Awaiting result' }).first();
+      await pending.getByRole('button', { name: new RegExp(testClassName) }).click();
+      await expect(page.getByRole('tab', { name: new RegExp(`${testClassName}\\.cls`), selected: true })).toBeVisible();
+      await expect(view.getByRole('progressbar')).toBeVisible();
       // Apex does not guarantee method order; any passing method must appear before the terminal snapshot.
       await expect(
         panel
@@ -80,11 +97,18 @@ test('Test Explorer streams completed methods before final failure diagnostics',
         'a completed method updates before the terminal snapshot'
       ).toBeVisible({ timeout: 60_000 });
       await verifyCommandExists(page, 'Test: Cancel Test Run');
+      await expect(view.getByRole('progressbar')).toBeVisible();
+      await view.getByPlaceholder('Filter results').fill('keepsRunActive');
+      await expect(view.getByRole('button', { name: 'View Report' })).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+      await expect(view.getByRole('progressbar')).toBeHidden();
+      await expect(view.locator('.live-run-spinner')).toBeHidden();
+      await expect(view.getByPlaceholder('Filter results')).toHaveValue('keepsRunActive');
+      await view.getByPlaceholder('Filter results').clear();
       await clearFilter(page);
     });
 
     await test.step('verify the authoritative failure, clickable source location, and run completion', async () => {
-      await page.locator(TEST_RESULTS_TAB).click();
+      await openCompletedTestResults(page);
       const panel = page.locator(TEST_RESULTS_PANEL);
       const results = panel.locator(TEST_RESULT_MESSAGES_TREE);
       const message = results.getByRole('treeitem', { name: /Assertion Failed: authoritative live failure/ });
@@ -109,6 +133,59 @@ test('Test Explorer streams completed methods before final failure diagnostics',
         page.locator('.statusbar-item').filter({ hasText: /Ln 6, Col 1/ }),
         'failure links to the assertion line'
       ).toBeVisible();
+    });
+
+    await test.step('show pass and fail icons in the full-width Apex Test Runs panel', async () => {
+      await page.locator('a.action-label[aria-label="Apex Test Runs"]').click();
+      const panel = page.locator('[id="workbench.view.extension.sf-apex-test-results"]');
+      await expect(panel).toBeVisible();
+      const view = await webviewActiveFrame(page, hasTitle('Apex Test Runs'));
+      const failure = view.getByRole('row').filter({ hasText: `${testClassName}.failsWithSourceLocation` });
+      await expect(failure.getByRole('button', { name: /^Failed/ })).toBeVisible();
+      await expect(failure.locator('.result-icon')).toHaveCSS('mask-image', /codicons\/error\.svg/);
+      const pass = view.getByRole('row').filter({ hasText: `${testClassName}.keepsRunActive1` });
+      await expect(pass.getByText('Passed', { exact: true })).toBeVisible();
+      await expect(pass.locator('.result-icon')).toHaveCSS('mask-image', /codicons\/pass\.svg/);
+      await expect(view.getByRole('button', { name: 'View Report' })).toBeVisible();
+      const copyReport = view.getByRole('button', { name: 'Copy Report' });
+      await expect(copyReport.locator('.copy-icon')).toHaveCSS('mask-image', /slds\/copy\.svg/);
+      await copyReport.press('Enter');
+      await expect(view.getByText('Report copied', { exact: true })).toBeVisible();
+      const recentRuns = view.getByRole('combobox', { name: 'Recent Runs' });
+      await recentRuns.press('Space');
+      await expect(view.getByRole('option', { name: /^Latest Run/ })).toBeVisible();
+      await recentRuns.press('Escape');
+      const editCoverage = view.getByRole('button', { name: 'Edit coverage threshold setting' });
+      const editRuntime = view.getByRole('button', { name: 'Edit runtime threshold setting' });
+      await expect(editCoverage).toBeHidden();
+      await expect(editRuntime).toBeHidden();
+      await expect(view.getByRole('tooltip')).toBeHidden();
+      const filterHelp = view.getByRole('button', { name: 'About filtering results' });
+      await view.getByPlaceholder('Filter results').press('Tab');
+      await expect(filterHelp).toBeFocused();
+      await expect(view.getByRole('tooltip')).toHaveText('Filter test names, covered components, or failure messages');
+      await filterHelp.press('Escape');
+      await expect(view.getByRole('tooltip')).toBeHidden();
+      const coverageHelp = view.getByRole('button', { name: 'About class coverage' });
+      await coverageHelp.focus();
+      await expect(view.getByRole('tooltip')).toContainText('Green at 75% or higher');
+      await expect(view.getByRole('tooltip')).toContainText('number of classes and triggers below the threshold');
+      await coverageHelp.press('Tab');
+      await expect(editCoverage).toBeFocused();
+      await editCoverage.press('Escape');
+      await expect(coverageHelp).toBeFocused();
+      await expect(view.getByRole('tooltip')).toBeHidden();
+      const runtimeHelp = view.getByRole('button', { name: 'About the runtime threshold' });
+      await runtimeHelp.focus();
+      await expect(view.getByRole('tooltip')).toHaveText('Runtime turns red above 5,000 ms.');
+      await expect(editRuntime).toBeVisible();
+      await runtimeHelp.press('Escape');
+      await expect(view.getByRole('tooltip')).toBeHidden();
+      const [panelBounds, tableBounds] = await Promise.all([
+        panel.boundingBox(),
+        view.getByRole('table').boundingBox()
+      ]);
+      expect(tableBounds?.width ?? 0).toBeGreaterThan((panelBounds?.width ?? 0) - 40);
     });
   });
 });

@@ -5,9 +5,14 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { PerTestFlowCoverage } from '../effect/schema/flowCoverage.js' with { 'resolution-mode': 'import' };
 import type { SyncTestConfigurationSchema } from '../effect/schema/testPayloads.js' with {
   'resolution-mode': 'import'
 };
+import type { ApexCodeCoverageAggregateSchema, ApexCodeCoverageSchema } from '../effect/schema/wire/coverage.js' with {
+  'resolution-mode': 'import'
+};
+import type { ApexTestRunResultStatusSchema } from '../effect/testTypes.js' with { 'resolution-mode': 'import' };
 import type { ApexDiagnostic } from '../utils/types';
 import type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
 
@@ -145,7 +150,7 @@ type SyncTestSuccess = {
   time: number;
 };
 
-export type SyncTestFailure = {
+type SyncTestFailure = {
   id: string;
   message?: string | null;
   methodName: string;
@@ -225,21 +230,7 @@ export type ApexTestResultRecord = {
   TestTimestamp?: string;
 };
 
-export type ApexTestResult = {
-  done: boolean;
-  category?: TestCategory;
-  totalSize: number;
-  records: ApexTestResultRecord[];
-};
-
-export type ApexTestRunResultStatus =
-  | 'Queued'
-  | 'Processing'
-  | 'Aborted'
-  | 'Passed'
-  | 'Failed'
-  | 'Completed'
-  | 'Skipped';
+export type ApexTestRunResultStatus = typeof ApexTestRunResultStatusSchema.Type;
 
 export type ApexTestRunResult = {
   /**
@@ -378,6 +369,8 @@ export type ApexTestResultData = {
    * The category of the test (Apex or Flow)
    */
   category?: TestCategory;
+  /** Coverage recorded for this Flow test and Flow version. */
+  flowCoverage?: PerTestFlowCoverage;
 };
 
 export type ApexTestResultDataRaw = ApexTestResultData & {
@@ -449,6 +442,8 @@ export type TestResultRaw = {
     testRunId?: string;
     userId?: string;
     testRunCoverage?: string;
+    /** Covered elements and paths across the Flow versions run. */
+    flowTestRunCoverage?: string;
     orgWideCoverage?: string;
     totalLines?: number;
     coveredLines?: number;
@@ -472,11 +467,7 @@ export type ApexCodeCoverageRecord = {
   };
 };
 
-export type ApexCodeCoverage = {
-  done: boolean;
-  totalSize: number;
-  records: ApexCodeCoverageRecord[];
-};
+export type ApexCodeCoverage = typeof ApexCodeCoverageSchema.Encoded;
 
 export type PerClassCoverage = {
   apexClassOrTriggerName: string;
@@ -502,17 +493,7 @@ export type ApexCodeCoverageAggregateRecord = {
   };
 };
 
-export type ApexCodeCoverageAggregate = {
-  done: boolean;
-  totalSize: number;
-  records: ApexCodeCoverageAggregateRecord[];
-};
-
-export type ApexOrgWideCoverage = {
-  done: boolean;
-  totalSize: number;
-  records: { PercentCovered: string }[];
-};
+export type ApexCodeCoverageAggregate = typeof ApexCodeCoverageAggregateSchema.Encoded;
 
 export type NamespaceInfo = {
   installedNs: boolean;

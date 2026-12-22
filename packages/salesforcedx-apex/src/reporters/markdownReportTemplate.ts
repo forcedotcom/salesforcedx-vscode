@@ -25,7 +25,8 @@ interface TestTableRow {
   outcomeEmoji: string;
   coverage?: string;
   runtime: string;
-  hasWarning: boolean;
+  isSlow: boolean;
+  hasLowCoverage: boolean;
 }
 
 interface CoverageTableRow {

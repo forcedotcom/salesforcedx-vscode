@@ -10,12 +10,13 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { ChannelService, ConnectionService, SettingsService } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
-import { executeQueryPlan, formatQueryPlanResults, QueryPlanResponse } from '../../../src/commands/queryPlan';
+import { QueryExplainResult } from '@salesforce/effect-schemas/api/smallRest';
+import { executeQueryPlan, formatQueryPlanResults } from '../../../src/commands/queryPlan';
 import { formatErrorMessage } from '../../../src/commands/queryUtils';
 import { nls } from '../../../src/messages';
 import { prepareQuery } from '../../../src/prepareQuery';
 
-const decode = Schema.decodeUnknownSync(QueryPlanResponse);
+const decode = Schema.decodeUnknownSync(QueryExplainResult);
 const settingsService = {
   getValue: (_section: string, _key: string, defaultValue?: unknown) => Effect.succeed(defaultValue),
   getValueOrElse: (_section: string, _key: string, defaultValue: unknown) => Effect.succeed(defaultValue)
@@ -39,7 +40,6 @@ const rawPlan = (notes: (typeof rawNote)[]) => ({
 
 describe('formatQueryPlanResults', () => {
   it('deduplicates identical notes across plans', () => {
-    // Decode through the schema so notes carry Equal/Hash traits (via Schema.Data)
     const response = decode({ plans: [rawPlan([rawNote]), rawPlan([{ ...rawNote }])] });
     const result = formatQueryPlanResults(response);
 
@@ -63,14 +63,14 @@ describe('formatQueryPlanResults', () => {
   });
 
   it('returns no-plans message for empty plans', () => {
-    const result = formatQueryPlanResults({ plans: [] });
+    const result = formatQueryPlanResults(decode({ plans: [] }));
     expect(result).toBe(nls.localize('query_plan_no_plans'));
   });
 });
 
 describe('executeQueryPlan', () => {
   const setup = (request: VitestMock) => {
-    const show = vi.fn();
+    const show = vi.fn<() => void>();
     const appendToChannel = vi.fn((_msg: string) => Effect.void);
     const channelService = {
       appendToChannel,
@@ -96,6 +96,31 @@ describe('executeQueryPlan', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([
+    { response: {}, path: '["plans"]' },
+    { response: { plans: null }, path: '["plans"]' },
+    { response: { plans: [{ ...rawPlan([]), cardinality: '0' }] }, path: '["plans"][0]["cardinality"]' },
+    {
+      response: { plans: [{ ...rawPlan([]), notes: [{ ...rawNote, fields: [1] }] }] },
+      path: '["plans"][0]["notes"][0]["fields"][0]'
+    }
+  ])('reports malformed query plans at $path without rendering', async ({ response, path }) => {
+    const { show, appendToChannel, channelService, connectionService } = setup(vi.fn().mockResolvedValue(response));
+    await Effect.runPromise(
+      executeQueryPlan('SELECT Id FROM Account').pipe(
+        Effect.provideService(ChannelService, channelService),
+        Effect.provideService(ConnectionService, connectionService),
+        Effect.provideService(SettingsService, settingsService)
+      )
+    );
+    expect(appendToChannel.mock.calls).toEqual([
+      [nls.localize('query_plan_running', nls.localize('REST_API'))],
+      [expect.stringContaining(nls.localize('data_query_error_message', ''))]
+    ]);
+    expect(appendToChannel).toHaveBeenLastCalledWith(expect.stringContaining(path));
+    expect(show).toHaveBeenCalledTimes(1);
   });
 
   it('routes a request rejection through catchAllCause and shows channel once via ensuring', async () => {

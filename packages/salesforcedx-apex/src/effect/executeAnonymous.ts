@@ -5,17 +5,22 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { DebugCategory, LogType } from '../execute/types.js';
 import type { HttpRequest } from '@jsforce/jsforce-node';
 import type { Connection } from '@salesforce/core';
-import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Effect from 'effect/Effect';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { executeAnonymousAction } from '../execute/constants.js';
 import { encodeBody } from '../execute/utils.js';
 import { messages } from '../i18n/i18n.js';
-import { ApexCompileError, ApexRuntimeError } from './errors.js';
+import { ApexCompileError, ApexRuntimeError, causeMessage } from './errors.js';
 import { ApexOperationError, ApexRequestError, ApexResponseDecodeError, InvalidSessionError } from './schema/errors.js';
+import {
+  ExecuteAnonymousOptionsSchema,
+  type ExecuteAnonymousOptions,
+  type ExecuteAnonymousOutcome
+} from './schema/executeAnonymous.js';
 import {
   executionResultSchema,
   invalidSessionErrorSchema,
@@ -28,30 +33,21 @@ import {
 const operation = 'executeAnonymous';
 const optionalLogBody = (logBody: string | undefined) => (isUndefined(logBody) ? {} : { logBody });
 
-/** Apex source selected by the caller; file and terminal input belong to the host. */
-export const ExecuteAnonymousOptionsSchema = Schema.Struct({ apexCode: Schema.String }).annotate({
-  identifier: 'ExecuteAnonymousOptions'
-});
-export type ExecuteAnonymousOptions = typeof ExecuteAnonymousOptionsSchema.Type;
-
-/** Successful anonymous Apex execution returned by the SOAP endpoint. */
-export const ExecuteAnonymousOutcomeSchema = Schema.Struct({
-  compiled: Schema.Literal(true),
-  success: Schema.Literal(true),
-  logBody: Schema.optional(Schema.String)
-}).annotate({ identifier: 'ExecuteAnonymousOutcome' });
-export type ExecuteAnonymousOutcome = typeof ExecuteAnonymousOutcomeSchema.Type;
-
-const operationError = (cause: unknown, message = getErrorMessage(cause)): ApexOperationError =>
-  new ApexOperationError({ operation, message, cause: getErrorMessage(cause) });
+const operationError = (cause: unknown, message = causeMessage(cause)): ApexOperationError =>
+  new ApexOperationError({ operation, message, cause: causeMessage(cause) });
 
 // Tooling REST would require separate trace-flag, execution, and log-retrieval calls.
-const buildRequest = (connection: Connection, code: string): HttpRequest => {
+const buildRequest = (
+  connection: Connection,
+  code: string,
+  debugLevel?: LogType,
+  debugCategories?: readonly DebugCategory[]
+): HttpRequest => {
   const accessToken = connection.accessToken ?? '';
   return {
     method: 'POST',
     url: `${connection.instanceUrl}/services/Soap/s/${connection.version}/${accessToken.split('!')[0]}`,
-    body: encodeBody(accessToken, code),
+    body: encodeBody(accessToken, code, debugLevel, debugCategories),
     headers: { 'content-type': 'text/xml', soapaction: executeAnonymousAction }
   };
 };
@@ -68,7 +64,7 @@ const parseResponse = (response: unknown) =>
         new ApexResponseDecodeError({
           operation,
           message: 'Invalid execute anonymous SOAP response',
-          cause: getErrorMessage(cause)
+          cause: causeMessage(cause)
         })
       )
     )
@@ -80,7 +76,7 @@ const refineExecutionResult = Effect.fn('Apex.refineExecutionResult')(function* 
   if (!result.compiled) {
     return yield* new ApexCompileError({
       operation,
-      message: result.compileProblem || 'Anonymous Apex failed to compile.',
+      message: result.compileProblem?.length ? result.compileProblem : 'Anonymous Apex failed to compile.',
       line: result.line,
       column: result.column,
       compileProblem: result.compileProblem,
@@ -90,7 +86,9 @@ const refineExecutionResult = Effect.fn('Apex.refineExecutionResult')(function* 
   if (!result.success) {
     return yield* new ApexRuntimeError({
       operation,
-      message: result.exceptionMessage || 'Anonymous Apex threw an unhandled exception.',
+      message: result.exceptionMessage?.length
+        ? result.exceptionMessage
+        : 'Anonymous Apex threw an unhandled exception.',
       line: result.line,
       column: result.column,
       exceptionMessage: result.exceptionMessage,
@@ -99,19 +97,24 @@ const refineExecutionResult = Effect.fn('Apex.refineExecutionResult')(function* 
     });
   }
   return {
-    compiled: true as const,
-    success: true as const,
+    compiled: true,
+    success: true,
     ...optionalLogBody(result.logBody)
-  };
+  } satisfies ExecuteAnonymousOutcome;
 });
 
-const sendRequest = (connection: Connection, code: string) =>
+const sendRequest = (
+  connection: Connection,
+  code: string,
+  debugLevel?: LogType,
+  debugCategories?: readonly DebugCategory[]
+) =>
   Effect.tryPromise({
-    try: () => connection.request<unknown>(buildRequest(connection, code)),
+    try: () => connection.request<unknown>(buildRequest(connection, code, debugLevel, debugCategories)),
     catch: cause =>
       Schema.is(invalidSessionErrorSchema)(cause)
-        ? new InvalidSessionError({ message: getErrorMessage(cause) })
-        : new ApexRequestError({ message: getErrorMessage(cause) })
+        ? new InvalidSessionError({ message: causeMessage(cause) })
+        : new ApexRequestError({ message: causeMessage(cause) })
   });
 
 /** Executes anonymous Apex and exposes compilation/runtime failures as typed errors. */
@@ -119,16 +122,16 @@ export const executeAnonymous = Effect.fn('Apex.executeAnonymous')(function* (
   connection: Connection,
   options: ExecuteAnonymousOptions
 ) {
-  const { apexCode } = yield* Schema.decodeUnknownEffect(ExecuteAnonymousOptionsSchema)(options).pipe(
-    Effect.catchTag('SchemaError', cause => Effect.fail(operationError(cause, messages.optionExecAnonError)))
-  );
-  return yield* sendRequest(connection, apexCode).pipe(
+  const { apexCode, debugLevel, debugCategories } = yield* Schema.decodeUnknownEffect(ExecuteAnonymousOptionsSchema)(
+    options
+  ).pipe(Effect.catchTag('SchemaError', cause => Effect.fail(operationError(cause, messages.optionExecAnonError))));
+  return yield* sendRequest(connection, apexCode, debugLevel, debugCategories).pipe(
     // Only the first SOAP session fault triggers refresh. Rebuild the request after the token changes.
     Effect.catchTag('InvalidSessionError', () =>
       Effect.tryPromise({
         try: () => connection.request({ url: connection.baseUrl(), method: 'GET' }),
         catch: refreshCause => operationError(refreshCause)
-      }).pipe(Effect.flatMap(() => sendRequest(connection, apexCode)))
+      }).pipe(Effect.flatMap(() => sendRequest(connection, apexCode, debugLevel, debugCategories)))
     ),
     Effect.catchTag('InvalidSessionError', error =>
       Effect.fail(operationError(error.message, messages.authForAnonymousApexFailed))

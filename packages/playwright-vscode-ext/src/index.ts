@@ -53,6 +53,8 @@ export {
 
 export { focusMonacoInput } from './utils/focusMonacoInput';
 
+export { DEBUG_CONTINUE_COMMAND, DEBUG_CONTINUE_KEYBINDING, DEBUG_CONTINUE_SHORTCUT } from './utils/debugKeybindings';
+
 export { readJsonlFiles, parseJsonlLines } from './utils/jsonl';
 
 export {
@@ -113,6 +115,7 @@ export type { OpenCommandPaletteOptions } from './pages/commands';
 
 export {
   focusOnFilesExplorer,
+  revealActiveFileInExplorer,
   newUntitledTextFile,
   saveFile,
   clearAllNotifications,
@@ -179,6 +182,7 @@ export {
   getVariableRow,
   expandNestedVariable,
   continueDebugSession,
+  continuePausedDebugSession,
   stopDebugSession,
   activateEditorTab
 } from './pages/debug';
@@ -208,7 +212,7 @@ export { resetContainerWorkbench } from './pages/containerWorkbench';
 // Shared
 export { recordTestSteps } from './shared/recordTestSteps';
 export { saveScreenshot } from './shared/screenshotUtils';
-export { startVideoRecording } from './shared/videoUtils';
+export { getVideoName, startVideoRecording } from './shared/videoUtils';
 
 // Fixtures
 export { createEmptyTestWorkspace, createTestWorkspace } from './fixtures/desktopWorkspace';
@@ -232,6 +236,7 @@ export { openAnonymousApexScript } from './utils/apexScript';
 // Config factories
 export { createWebConfig } from './config/createWebConfig';
 export { createDesktopConfig } from './config/createDesktopConfig';
+export { downloadDesktopVSCode } from './config/desktopVSCode';
 export { createContainerConfig } from './config/createContainerConfig';
 
 // Code Builder e2e — content/version gate + Manifest (see docs/plans/code-builder-e2e-toolkit.md)

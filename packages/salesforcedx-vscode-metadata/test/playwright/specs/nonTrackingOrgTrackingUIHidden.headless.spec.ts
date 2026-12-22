@@ -42,12 +42,12 @@ import {
   MINIMAL_ORG_ALIAS,
   resetContainerWorkbench,
   switchDefaultOrgViaPicker,
-  verifyCommandExists
+  verifyCommandExists,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedNonTrackingTest as test } from '../fixtures';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 /** Resolve an org's username from the host CLI (the label the in-container picker shows for an unaliased org). */
 const resolveOrgUsername = async (alias: string): Promise<string> => {
@@ -126,7 +126,7 @@ if (isContainer) {
         });
       }
 
-      await recordMetadataFlow(page, testInfo, 'verify-tracking-ui-hidden', async () => {
+      await recordTestSteps(page, testInfo, 'verify-tracking-ui-hidden', async () => {
         await test.step('verify status bar widget does not appear', async () => {
           const statusBarPage = new SourceTrackingStatusBarPage(page);
           // The status bar should not appear for a non-tracking default. In the container the widget was

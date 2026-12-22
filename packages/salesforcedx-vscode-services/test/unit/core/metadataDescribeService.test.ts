@@ -179,7 +179,11 @@ it('coalesces structural type/folder keys; cache peeks never load; TTL, retry, s
       ['Alpha', 'Zed']
     ]);
     expect(list).toHaveBeenCalledTimes(1);
-    expect(Option.isSome(await runtime.runPromise(service.listMetadataCached('ApexClass')))).toBe(true);
+    const getConnectionForOrg = vi.spyOn(await runtime.runPromise(ConnectionService), 'getConnectionForOrg');
+    expect(Option.isSome(await runtime.runPromise(service.listMetadataCached('ApexClass', undefined, orgId)))).toBe(
+      true
+    );
+    expect(getConnectionForOrg).not.toHaveBeenCalled();
     const state = await runtime.runPromise(OrgCatalogState);
     expect(
       (await runtime.runPromise(state.getMetadataListing(orgId, 'ApexClass')))?.components.map(value => value.fullName)

@@ -6,6 +6,12 @@
  */
 
 import type { Connection } from '@salesforce/core';
+import {
+  ApexTestSuiteId,
+  SalesforceId,
+  type ApexTestSuiteId as ApexTestSuiteIdType,
+  type ApexClassId
+} from '@salesforce/effect-schemas/ids';
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
@@ -16,12 +22,6 @@ import * as Schema from 'effect/Schema';
 import { messages } from '../i18n/i18n.js';
 import { createRecord, queryRecords } from './records.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
-import {
-  ApexTestSuiteId,
-  SalesforceId,
-  type ApexTestSuiteId as ApexTestSuiteIdType,
-  type ApexClassId
-} from './schema/salesforceId.js';
 import { TestSuiteMembershipSchema } from './schema/testSuites.js';
 import {
   ApexClassIdQueryResponseSchema,
@@ -155,21 +155,22 @@ export const getApexClassIds = Effect.fn('Apex.getApexClassIds')(function* (
   return yield* Effect.forEach(
     testClasses,
     testClass => {
-      const { name, namespace } = Match.value(parseDottedName(testClass)).pipe(
-        Match.tag('UnqualifiedName', ({ name }) => ({ name, namespace: undefined })),
-        Match.tag('QualifiedName', ({ namespace, name, suffix }) => ({
-          name: [name, ...suffix].join('.'),
-          namespace
-        })),
-        Match.exhaustive
+      const { name: className, namespace: namespacePrefix } = Match.value(parseDottedName(testClass)).pipe(
+        Match.tagsExhaustive({
+          UnqualifiedName: ({ name }) => ({ name, namespace: undefined }),
+          QualifiedName: ({ namespace, name, suffix }) => ({
+            name: [name, ...suffix].join('.'),
+            namespace
+          })
+        })
       );
-      const namespaceFilter = isNotUndefined(namespace)
-        ? `NamespacePrefix = '${quote(namespace)}'`
+      const namespaceFilter = isNotUndefined(namespacePrefix)
+        ? `NamespacePrefix = '${quote(namespacePrefix)}'`
         : "(NamespacePrefix = null OR NamespacePrefix = '')";
       return queryRecords({
         connection,
         operation: 'buildSuite',
-        soql: `SELECT Id FROM ApexClass WHERE Name = '${quote(name)}' AND ${namespaceFilter} LIMIT 1`,
+        soql: `SELECT Id FROM ApexClass WHERE Name = '${quote(className)}' AND ${namespaceFilter} LIMIT 1`,
         record: ApexClassIdQueryResponseSchema,
         tooling: true
       }).pipe(

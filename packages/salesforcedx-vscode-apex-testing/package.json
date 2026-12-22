@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.6",
+  "version": "68.23.6",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -28,18 +29,21 @@
     "Other"
   ],
   "dependencies": {
+    "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
-    "effect": "^4.1.4",
+    "@vscode-elements/elements": "^2.5.1",
+    "effect": "^4.2.1",
+    "lit": "3.3.3",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
   },
   "devDependencies": {
-    "@salesforce/apex-node": "workspace:*",
     "@salesforce/core": "^9.6.0",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
+    "@types/jsdom": "^27.0.0",
     "salesforcedx-vscode-services": "workspace:*"
   },
   "extensionDependencies": [
@@ -66,7 +70,6 @@
     "test:e2e": "wireit",
     "vscode:package": "wireit",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "compile": "wireit",
     "lint": "wireit",
     "check:circular-deps": "wireit",
@@ -542,21 +545,40 @@
   },
   "activationEvents": [
     "workspaceContains:sfdx-project.json",
+    "onLanguage:apex",
+    "onLanguage:apex-anon",
     "onFileSystem:memfs",
     "onFileSystem:apex-testing"
   ],
   "main": "./dist/index.mjs",
   "browser": "./dist/web/index.js",
-  "types": "./out/src/index.d.ts",
   "contributes": {
     "viewsContainers": {
-      "activitybar": []
+      "panel": [
+        {
+          "id": "sf-apex-test-results",
+          "title": "%apex_test_latest_results_view_name%",
+          "icon": "$(beaker)"
+        }
+      ]
     },
     "views": {
-      "test": []
+      "sf-apex-test-results": [
+        {
+          "type": "webview",
+          "id": "sf.apex.test.runResults",
+          "name": "%apex_test_latest_results_view_name%",
+          "when": "sf:project_opened && sf:has_target_org"
+        }
+      ]
     },
     "menus": {
-      "view/title": [],
+      "view/title": [
+        {
+          "command": "sf.apex.test.results.clear",
+          "when": "view == sf.apex.test.runResults"
+        }
+      ],
       "view/item/context": [],
       "testing/test/context": [],
       "explorer/context": [],
@@ -570,7 +592,15 @@
           "when": "false"
         },
         {
+          "command": "sf.apex.test.class.run.delegate",
+          "when": "false"
+        },
+        {
           "command": "sf.apex.test.method.run",
+          "when": "false"
+        },
+        {
+          "command": "sf.apex.test.method.run.delegate",
           "when": "false"
         },
         {
@@ -641,7 +671,15 @@
         "title": "%apex_test_class_run_text%"
       },
       {
+        "command": "sf.apex.test.class.run.delegate",
+        "title": "%apex_test_class_run_text%"
+      },
+      {
         "command": "sf.apex.test.method.run",
+        "title": "%apex_test_method_run_text%"
+      },
+      {
+        "command": "sf.apex.test.method.run.delegate",
         "title": "%apex_test_method_run_text%"
       },
       {
@@ -768,6 +806,23 @@
           "type": "boolean",
           "default": false,
           "description": "%apex_test_run_concise%"
+        },
+        "salesforcedx-vscode-apex-testing.openApexTestRuns": {
+          "type": "string",
+          "enum": [
+            "default",
+            "always",
+            "onFailure",
+            "never"
+          ],
+          "default": "default",
+          "description": "%apex_test_open_results_description%",
+          "enumDescriptions": [
+            "%apex_test_open_results_default%",
+            "%apex_test_open_results_always%",
+            "%apex_test_open_results_on_failure%",
+            "%apex_test_open_results_never%"
+          ]
         },
         "salesforcedx-vscode-apex-testing.outputFormat": {
           "type": "string",

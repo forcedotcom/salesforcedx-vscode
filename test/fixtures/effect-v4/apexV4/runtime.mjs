@@ -53,4 +53,18 @@ for (const logBody of [undefined, '', 'LOG']) {
     ...(logBody === undefined ? {} : { logBody })
   });
 }
+
+const testRunId = '707000000000001';
+const testOptions = { testLevel: 'RunSpecifiedTests', suiteids: '05F000000000001' };
+const testService = new TestService({
+  tooling: {
+    _baseUrl: () => '/services/data/v67.0/tooling',
+    request: async ({ url, body }) => {
+      assert.equal(url, '/services/data/v67.0/tooling/runTestsAsynchronous');
+      assert.deepEqual(JSON.parse(body), testOptions);
+      return testRunId;
+    }
+  }
+});
+assert.deepEqual(await testService.runTestAsynchronous(testOptions, false, true), { testRunId });
 console.log('PASS packed native Apex CJS/ESM root and V4 operation');

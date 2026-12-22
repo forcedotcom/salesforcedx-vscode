@@ -3,7 +3,7 @@
 Run `pnpm test:effect-v4-compat` from repository root. Also runs in root `test` / pre-push / CI.
 
 - Provider and consumer each install their own locked **3.22.4** (`npm ci`), the patched V3 version used by the bridge. No shared/symlinked node_modules; checks physical resolution.
-- V4 host independently installs `effect`, `@effect/platform-node`, `@effect/opentelemetry` **4.1.4**; verifies each resolves the same major/version. First-party production packages use the same reviewed V4 version.
+- V4 host independently installs `effect`, `@effect/platform-node`, `@effect/opentelemetry` at the reviewed version from `config/effect-version-boundaries.json`; verifies each resolves that exact version.
 - Frozen V3 accessor/Context/Layer/ref/alias/config protocol plus Debug Log Analyzer's `ApexLogService` and `FsService.safeWriteFile` calls compile and run across installations. These contract fixtures do not claim real Salesforce auth; production adapters use the existing V4 service graph.
 - V4 positive `Context.Service`/Layer program typechecks and bundles for Node and browser. V3 bundles retain both independent installations and exclude V4. Bundles execute under Node; real browser/desktop E2E runs in GitHub CI.
 - V4 negative inputs must report `floatingEffect`, `anyUnknownInErrorContext` and `runEffectInsideEffect`; repository diagnostic wrapper must exit 1. Intentional negative files are not application source.
@@ -20,7 +20,7 @@ IAC/core compile fixture exercises the actual core exports' Channel/Workspace/Co
 
 The unversioned declaration exposes the audited Connection/Alias/Config operations, target-org ref, prebuilt Context/Layer, Apex-log read methods and `FsService.safeWriteFile`. Controls reject internal schema/error exports, unused service members and runtime use of the API type. The runtime root exports only `ICONS`.
 
-This caught two real failures: an unpublished sibling declaration import (`TS2307`) and incompatible V3 declaration identities caused by ranged Effect/platform versions. Legacy declarations are now bundled and validated; the legacy Effect ecosystem versions stay pinned independently of V4. No `--no-check` or other gate bypass.
+The Services tarball installs without the private V3 helper. The root `SdkLayerFor` still composes with V3 Effects and configures telemetry; its public `Layer<never>` type promises no SDK services. The private runtime bridge checks the real resource and span export. `/v2` still uses native V4 OpenTelemetry and ordinary V4 Effect.
 
 When the packed public artifact changes, regenerate its consumer lock intentionally with `node scripts/test-packed-services.mjs --update-lock`; this still installs and typechecks the package. Normal CI uses `npm ci`, never updates the lock. This does not claim support for untested V3 minors.
 
@@ -43,13 +43,13 @@ versions/hashes while npm updates dependencies required by a changed public
 manifest. Normal CI still rejects manifest/lock dependency drift before `npm ci`.
 
 The private compatibility package generates a selected declaration bundle from the
-provenance-recorded full V3 snapshot in its V3 scope. The public build rewrites only
-Effect module specifiers to `effect-v3`, then strictly checks the final artifact.
-The published subset contains no private-package or V3 companion-library imports.
+provenance-recorded full V3 snapshot in its V3 scope. The public build rewrites
+Effect specifiers to `effect-v3`, then strictly checks the final artifact. No emitted
+declaration imports the private compatibility or telemetry packages.
 Full internal V3 ABI probes use the existing private compatibility package. V4 keys
 remain canonical; neither public endpoint constructs a live graph.
 
-Two independent physical Effect 4.1.4 copies are installed in the packed fixture.
+Two independent physical Effect v4 copies are installed in the packed fixture.
 The foundation gate verifies that V4 can decode a schema created by the other copy.
 V2 queries accept context-free record schemas. The provider validates the canonical
 envelope and decodes each page, including with a foreign same-version V4 schema.

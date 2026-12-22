@@ -7,6 +7,9 @@
 
 import {
   type OrgId,
+  type OrgMetadataCatalogApexComponentId,
+  InactiveOrgOperationError,
+  type OrgSObjectDescription,
   OrgMetadataCatalog,
   NoTargetOrgConfiguredError,
   ConnectionService,
@@ -45,6 +48,7 @@ import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { ConnectionHost } from '../core/connectionHost.js';
 import { makePreventOrgChanges } from '../core/targetOrgGuard.js';
+import { makeApexSourceById } from './apexSourceById.js';
 import {
   ApexSourceTypeSchema,
   apexSourceSoqlWhere,
@@ -127,6 +131,22 @@ const makeOrgMetadataCatalog = Effect.gen(function* () {
         })
       )
     );
+  });
+
+  const resolveApexSourceById = yield* makeApexSourceById;
+  const resolveApexComponentById = Effect.fn('OrgMetadataCatalog.resolveApexComponentById')(function* (
+    component: OrgMetadataCatalogApexComponentId,
+    expectedOrgId: OrgId
+  ) {
+    const orgId = yield* getActiveOrgId();
+    if (orgId.slice(0, 15) !== expectedOrgId.slice(0, 15)) {
+      return yield* new InactiveOrgOperationError({
+        expectedOrgId,
+        observedOrgId: orgId,
+        message: host.messages.orgChanged(expectedOrgId)
+      });
+    }
+    return yield* resolveApexSourceById(component, orgId);
   });
 
   const queryApexSource = Effect.fn('OrgMetadataCatalog.queryApexSource')(function* (
@@ -412,7 +432,7 @@ const makeOrgMetadataCatalog = Effect.gen(function* () {
                 return [...component, { _tag: 'not-found' as const, reference, resultKind: 'sobject' as const }];
               }
               const transformed = yield* transmogrifier.toMinimalSObject(rawSObject);
-              const sobjectDescription = {
+              const sobjectDescription: OrgSObjectDescription = {
                 ...transformed,
                 orgId,
                 observedAt,
@@ -456,6 +476,7 @@ const makeOrgMetadataCatalog = Effect.gen(function* () {
     getChildren,
     getEntries,
     hasTypeInventory,
+    resolveApexComponentById,
     resolveComponents
   } as const;
 });

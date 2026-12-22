@@ -168,7 +168,7 @@ export const registerWorkspaceReadFileHandler = (
         Effect.sync(() => {
           const message = getMessageFromError(e);
           const error = isNonEmpty(message) ? message : 'Unknown stat error';
-          log.appendLine(`[stat] error uri=${URI.revive(params.uri).toString()}: ${error}`);
+          log.appendLine(`[stat] error uri=${URI.revive(params.uri).toString()}: ${message}`);
           return { error, errorCode: fileSystemErrorCode(e) };
         })
       ),

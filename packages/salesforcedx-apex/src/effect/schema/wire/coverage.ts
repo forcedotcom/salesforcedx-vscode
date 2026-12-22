@@ -5,6 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
+import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Schema from 'effect/Schema';
 import {
   ApexClassOrTriggerIdSchema,
@@ -12,25 +14,26 @@ import {
   CoverageLinesSchema,
   CoveragePercentSchema
 } from '../coverage.js';
-import { ApexClassIdString } from '../salesforceId.js';
 
-const ApexClassOrTriggerSchema = Schema.Struct({ Id: ApexClassOrTriggerIdSchema, Name: Schema.String });
+const ApexClassOrTriggerSchema = Schema.Struct({
+  Id: ApexClassOrTriggerIdSchema,
+  Name: Schema.String
+});
 
 export const ApexCodeCoverageRecordSchema = Schema.Struct({
   ApexClassOrTrigger: ApexClassOrTriggerSchema,
-  ApexTestClassId: ApexClassIdString,
+  ApexTestClassId: ApexClassId,
   TestMethodName: Schema.String,
   NumLinesCovered: CoverageLineCountSchema,
   NumLinesUncovered: CoverageLineCountSchema,
+  // The shared coverage detail accepts arbitrary numbers; line numbers must be positive integers.
   Coverage: Schema.optional(CoverageLinesSchema)
 }).annotate({ identifier: 'ApexCodeCoverageRecord' });
 export type ApexCodeCoverageRecord = typeof ApexCodeCoverageRecordSchema.Type;
 
-export const ApexCodeCoverageSchema = Schema.Struct({
-  done: Schema.Boolean,
-  totalSize: Schema.Number,
-  records: Schema.Array(ApexCodeCoverageRecordSchema).pipe(Schema.mutable)
-}).annotate({ identifier: 'ApexCodeCoverage' });
+export const ApexCodeCoverageSchema = QueryEnvelope(ApexCodeCoverageRecordSchema).annotate({
+  identifier: 'ApexCodeCoverage'
+});
 export type ApexCodeCoverage = typeof ApexCodeCoverageSchema.Type;
 
 export const ApexCodeCoverageAggregateRecordSchema = Schema.Struct({
@@ -41,20 +44,17 @@ export const ApexCodeCoverageAggregateRecordSchema = Schema.Struct({
 }).annotate({ identifier: 'ApexCodeCoverageAggregateRecord' });
 export type ApexCodeCoverageAggregateRecord = typeof ApexCodeCoverageAggregateRecordSchema.Type;
 
-export const ApexCodeCoverageAggregateSchema = Schema.Struct({
-  done: Schema.Boolean,
-  totalSize: Schema.Number,
-  records: Schema.Array(ApexCodeCoverageAggregateRecordSchema).pipe(Schema.mutable)
-}).annotate({ identifier: 'ApexCodeCoverageAggregate' });
-export type ApexCodeCoverageAggregate = typeof ApexCodeCoverageAggregateSchema.Type;
+export const ApexCodeCoverageAggregateSchema = QueryEnvelope(ApexCodeCoverageAggregateRecordSchema).annotate({
+  identifier: 'ApexCodeCoverageAggregate'
+});
 
-export const ApexOrgWideCoverageSchema = Schema.Struct({
-  done: Schema.Boolean,
-  totalSize: Schema.Number,
-  records: Schema.Struct({ PercentCovered: Schema.String }).pipe(Schema.Array, Schema.mutable)
-}).annotate({ identifier: 'ApexOrgWideCoverage' });
-export type ApexOrgWideCoverage = typeof ApexOrgWideCoverageSchema.Type;
+export const ApexCodeCoveragePageSchema = Schema.Union([ApexCodeCoverageSchema, ApexCodeCoverageAggregateSchema]);
+export type ApexCodeCoverageAggregate = typeof ApexCodeCoverageAggregateSchema.Type;
 
 export const ApexOrgWideCoverageQueryRecordSchema = Schema.Struct({
   PercentCovered: CoveragePercentSchema
 }).annotate({ identifier: 'ApexOrgWideCoverageRecord' });
+export const ApexOrgWideCoverageSchema = QueryEnvelope(ApexOrgWideCoverageQueryRecordSchema).annotate({
+  identifier: 'ApexOrgWideCoverage'
+});
+export type ApexOrgWideCoverage = typeof ApexOrgWideCoverageSchema.Type;

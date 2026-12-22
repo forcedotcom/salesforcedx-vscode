@@ -58,7 +58,8 @@ export class SourceTrackingService extends Context.Service<
       expectedOrgId?: OrgId
     ) => Effect.Effect<Awaited<ReturnType<SourceTracking['getConflicts']>>, SourceTrackingOperationError>;
     readonly checkConflicts: (
-      expectedOrgId?: OrgId
+      expectedOrgId?: OrgId,
+      components?: ComponentSet
     ) => Effect.Effect<void, SourceTrackingOperationError | SourceTrackingConflictError>;
     readonly maybeUpdateTrackingFromRetrieve: (
       result: RetrieveResult,

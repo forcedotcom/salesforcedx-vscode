@@ -6,6 +6,8 @@
  */
 
 import type { Connection } from '@salesforce/core';
+import { selectDebugLevel } from '@salesforce/effect-schemas/api/toolingRest';
+import { DebugLevelId, TraceFlagId } from '@salesforce/effect-schemas/ids';
 import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
@@ -15,7 +17,7 @@ import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { createRecord, deleteRecord, queryRecords, updateRecord } from './records.js';
-import { DebugLevelId, TraceFlagId, type TraceFlagEntityId } from './schema/salesforceId.js';
+import { type TraceFlagEntityId } from './schema/salesforceId.js';
 import {
   DebugLevelRecordSchema,
   TraceFlagForEntitySchema,
@@ -75,31 +77,44 @@ export const findDebugLevel = Effect.fn('Apex.findDebugLevel')((connection: Conn
   }).pipe(Effect.map(records => Arr.head(records).pipe(Option.map(record => record.Id))))
 );
 
-export const createDebugLevel = Effect.fn('Apex.createDebugLevel')(
-  (connection: Connection, payload: CreateDebugLevel) =>
-    createRecord({
-      connection,
-      operation: 'createDebugLevel',
-      type: 'DebugLevel',
-      fields: payload,
-      idSchema: DebugLevelId
-    }).pipe(
-      Effect.uninterruptible,
-      Effect.map(record => record.id)
-    )
-);
+/** DataAccess exists only in API 63+; omit fields the connection's API version does not support. */
+const debugLevelWriteFields = (connection: Connection, fields: object, includeDataAccess: boolean) => {
+  const supported = new Set(
+    Object.keys(selectDebugLevel(Number.parseFloat(connection.getApiVersion?.() ?? '')).fields)
+  );
+  return Object.fromEntries(
+    Object.entries(fields).filter(([key]) => supported.has(key) && (includeDataAccess || key !== 'DataAccess'))
+  );
+};
 
-export const updateDebugLevel = Effect.fn('Apex.updateDebugLevel')(
-  (connection: Connection, debugLevelId: DebugLevelId, payload: UpdateDebugLevel) =>
-    updateRecord({
-      connection,
-      operation: 'updateDebugLevel',
-      type: 'DebugLevel',
-      recordId: debugLevelId,
-      fields: payload,
-      idSchema: DebugLevelId
-    }).pipe(Effect.uninterruptible)
-);
+export const createDebugLevel = Effect.fn('Apex.createDebugLevel')(function* (
+  connection: Connection,
+  payload: CreateDebugLevel
+) {
+  const record = yield* createRecord({
+    connection,
+    operation: 'createDebugLevel',
+    type: 'DebugLevel',
+    fields: debugLevelWriteFields(connection, payload, true),
+    idSchema: DebugLevelId
+  }).pipe(Effect.uninterruptible);
+  return record.id;
+});
+
+export const updateDebugLevel = Effect.fn('Apex.updateDebugLevel')(function* (
+  connection: Connection,
+  debugLevelId: DebugLevelId,
+  payload: UpdateDebugLevel
+) {
+  return yield* updateRecord({
+    connection,
+    operation: 'updateDebugLevel',
+    type: 'DebugLevel',
+    recordId: debugLevelId,
+    fields: debugLevelWriteFields(connection, payload, false),
+    idSchema: DebugLevelId
+  }).pipe(Effect.uninterruptible);
+});
 
 export const deleteDebugLevel = Effect.fn('Apex.deleteDebugLevel')(
   (connection: Connection, debugLevelId: DebugLevelId) =>

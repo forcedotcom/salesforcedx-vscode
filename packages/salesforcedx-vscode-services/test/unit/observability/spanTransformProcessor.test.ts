@@ -7,14 +7,10 @@
 
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import * as os from 'node:os';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { ExportResultCode } from '@opentelemetry/core';
-import type { SpanExporter } from '@opentelemetry/sdk-trace-base';
-import {
-  isInternalUser,
-  setSpanCreationIdentity,
-  SpanTransformProcessor
-} from '../../../src/observability/spanTransformProcessor';
+import { TracerProvider, type SpanExporter } from '@opentelemetry/sdk-trace';
+import { isInternalUser } from '../../../src/observability/spanAttributesNode';
+import { setSpanCreationIdentity, SpanTransformProcessor } from '../../../src/observability/spanTransformProcessor';
 
 describe('isInternalUser', () => {
   let hostnameSpy: VitestMockInstance;
@@ -83,7 +79,7 @@ it('exports queued spans with creation identity using native processor forceFlus
     exporter: { export: exportSpans, shutdown: () => Promise.resolve() },
     getIdentitySnapshot: () => ({ webUserId: 'creation-user', telemetryClassification: 'unknown' })
   });
-  const provider = new NodeTracerProvider({ spanProcessors: [processor] });
+  const provider = new TracerProvider({ spanProcessors: [processor] });
   try {
     provider.getTracer('queued-export').startSpan('queued').end();
     expect(exportSpans).not.toHaveBeenCalled();
@@ -106,7 +102,7 @@ it('retains native processor rejection for a failed queued export callback', asy
     },
     getIdentitySnapshot: () => ({ telemetryClassification: 'unknown' })
   });
-  const provider = new NodeTracerProvider({ spanProcessors: [processor] });
+  const provider = new TracerProvider({ spanProcessors: [processor] });
   try {
     provider.getTracer('failed-export').startSpan('failed').end();
     await expect(processor.forceFlush()).rejects.toBe(error);

@@ -14,11 +14,11 @@ import {
   clearOutputChannel,
   ensureOutputPanelOpen,
   selectOutputChannel,
-  upsertSettings
+  upsertSettings,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { expect } from '@playwright/test';
 import { DEPLOY_TIMEOUT } from '../../../constants';
-import { recordMetadataFlow } from '../../utils/recordMetadataFlow';
 
 test.describe('Disabled Conflict Detection', () => {
   test.beforeEach(async () => {
@@ -53,7 +53,7 @@ test.describe('Disabled Conflict Detection', () => {
       await editOpenFile(page, 'local v2 modification');
     });
 
-    await recordMetadataFlow(page, testInfo, 'reenable-detection', async () => {
+    await recordTestSteps(page, testInfo, 'reenable-detection', async () => {
       await test.step('4. Verify status bar shows disabled state', async () => {
         // Status bar should show disabled state - use a direct locator since the page object
         // expects the arrow-down/arrow-up pattern which won't match disabled state
@@ -107,7 +107,7 @@ test.describe('Disabled Conflict Detection', () => {
       await editOpenFile(page, 'local modification');
     });
 
-    await recordMetadataFlow(page, testInfo, 'deploy-disabled', async () => {
+    await recordTestSteps(page, testInfo, 'deploy-disabled', async () => {
       await test.step('Deploy should succeed without conflict modal', async () => {
         // Remove the baseline success line so this assertion must observe the new deployment.
         await ensureOutputPanelOpen(page);

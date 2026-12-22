@@ -160,13 +160,16 @@ describe('Aura project setup through extension services', () => {
         const fixture = createWorkspace();
         fixture.isSalesforceProject.mockReturnValue(Effect.succeed(false));
         fixture.findFiles.mockReturnValue(Effect.succeed([]));
-        expect(yield* fixture.run()).toEqual({
+        expect(yield* fixture.run()).toMatchObject({
           auraNamespaceRootUris: [],
           auraNamespaceRoots: [],
           workspaceType: 'UNKNOWN'
         });
         Object.defineProperty(workspace, 'workspaceFolders', { value: undefined, configurable: true });
         expect(yield* fixture.run()).toEqual({
+          workspaceFolderUris: [],
+          packageDirectoryUris: [],
+          auraBundleUris: [],
           auraNamespaceRootUris: [],
           auraNamespaceRoots: [],
           workspaceType: 'UNKNOWN'

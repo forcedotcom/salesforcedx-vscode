@@ -29,8 +29,8 @@ export const preventOrgChanges = <A, E, R>(command: Effect.Effect<A, E, R>) =>
  * OrgBrowserRetrieveService (which needs only ExtensionProviderService, present in the shared build).
  */
 export const buildAllServicesLayer = (context: ExtensionContext) =>
-  Layer.unwrap(
-    Effect.map(getServicesApi, api =>
+  getServicesApi.pipe(
+    Effect.map(api =>
       Layer.mergeAll(
         buildSharedServicesLayer(context, 'Salesforce Org Browser'),
         OrgBrowserRetrieveServiceLayer,
@@ -40,7 +40,8 @@ export const buildAllServicesLayer = (context: ExtensionContext) =>
           'Salesforce: Org Browser Notifications'
         )
       )
-    )
+    ),
+    Layer.unwrap
   );
 
 // eslint-disable-next-line functional/no-let
@@ -61,7 +62,8 @@ type OrgBrowserRuntime = ManagedRuntime.ManagedRuntime<
 >;
 // eslint-disable-next-line functional/no-let
 let _orgBrowserRuntime: OrgBrowserRuntime | undefined;
-export const getOrgBrowserRuntime = () => (_orgBrowserRuntime ??= ManagedRuntime.make(AllServicesLayer));
+export const getOrgBrowserRuntime = (): OrgBrowserRuntime =>
+  (_orgBrowserRuntime ??= ManagedRuntime.make(AllServicesLayer));
 
 export const disposeOrgBrowserRuntime = async (): Promise<void> => {
   if (_orgBrowserRuntime) {

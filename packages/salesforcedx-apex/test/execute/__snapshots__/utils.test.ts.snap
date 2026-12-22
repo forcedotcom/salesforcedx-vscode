@@ -9,11 +9,7 @@ xmlns:apex="http://soap.sforce.com/2006/08/apex">
         <cmd:SessionHeader>
             <cmd:sessionId>0000000000x189</cmd:sessionId>
         </cmd:SessionHeader>
-        <apex:DebuggingHeader>
-            <apex:categories><apex:category>Apex_code</apex:category><apex:level>Finest</apex:level></apex:categories>
-            <apex:categories><apex:category>Visualforce</apex:category><apex:level>Finer</apex:level></apex:categories>
-            <apex:categories><apex:category>Apex_profiling</apex:category><apex:level>Info</apex:level></apex:categories>
-        </apex:DebuggingHeader>
+        <apex:DebuggingHeader><apex:debugLevel>DEBUGONLY</apex:debugLevel></apex:DebuggingHeader>
     </env:Header>
     <env:Body>
         <executeAnonymous xmlns="http://soap.sforce.com/2006/08/apex">
@@ -33,11 +29,7 @@ xmlns:apex="http://soap.sforce.com/2006/08/apex">
         <cmd:SessionHeader>
             <cmd:sessionId>0000000000x189</cmd:sessionId>
         </cmd:SessionHeader>
-        <apex:DebuggingHeader>
-            <apex:categories><apex:category>Apex_code</apex:category><apex:level>Finest</apex:level></apex:categories>
-            <apex:categories><apex:category>Visualforce</apex:category><apex:level>Finer</apex:level></apex:categories>
-            <apex:categories><apex:category>Apex_profiling</apex:category><apex:level>Info</apex:level></apex:categories>
-        </apex:DebuggingHeader>
+        <apex:DebuggingHeader><apex:debugLevel>DEBUGONLY</apex:debugLevel></apex:DebuggingHeader>
     </env:Header>
     <env:Body>
         <executeAnonymous xmlns="http://soap.sforce.com/2006/08/apex">

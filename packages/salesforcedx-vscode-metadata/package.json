@@ -15,12 +15,13 @@
     "color": "#ECECEC",
     "theme": "light"
   },
-  "version": "68.19.6",
+  "version": "68.23.6",
   "publisher": "salesforce",
   "o11yUploadEndpoint": "https://794testsite.my.site.com/byolwr/webruntime/log/metrics",
   "enableO11y": "true",
   "productFeatureId": "aJCEE0000000mLm4AI",
   "license": "BSD-3-Clause",
+  "sideEffects": false,
   "engines": {
     "vscode": "^1.129.0"
   },
@@ -29,8 +30,8 @@
   ],
   "dependencies": {
     "@salesforce/effect-ext-utils": "workspace:*",
-    "@salesforce/templates": "^66.21.3",
-    "effect": "^4.1.4",
+    "@salesforce/templates": "^67.0.0",
+    "effect": "^4.2.1",
     "@salesforce/vscode-i18n": "workspace:*",
     "vscode-uri": "^3.1.0",
     "@salesforce/vscode-services": "*"
@@ -62,7 +63,6 @@
     "test:e2e": "wireit",
     "vscode:package": "wireit",
     "vscode:sha256": "node ../../scripts/generateSha256.mts >> ../../SHA256",
-    "vscode:publish": "node ../../scripts/publishVsix.mts",
     "check:circular-deps": "wireit",
     "compile": "wireit",
     "lint": "wireit",
@@ -752,15 +752,15 @@
         },
         {
           "command": "sf.metadata.project.deploy.start",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.project.deploy.start.ignore.conflicts",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.project.retrieve.start",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.view.all.changes",
@@ -804,7 +804,7 @@
         },
         {
           "command": "sf.metadata.project.retrieve.start.ignore.conflicts",
-          "when": "sf:target_org_has_change_tracking"
+          "when": "sf:project_opened && sf:target_org_has_change_tracking"
         },
         {
           "command": "sf.metadata.retrieve.source.path",

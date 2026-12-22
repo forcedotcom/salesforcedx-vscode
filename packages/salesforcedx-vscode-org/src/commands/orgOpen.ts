@@ -106,8 +106,9 @@ export const orgOpenCommand = Effect.fn('orgOpenCommand')(function* () {
   });
 
   yield* Match.type<OrgOpenResponse>().pipe(
-    Match.tag('OrgOpenSuccess', handleOrgOpenSuccess),
-    Match.tag('OrgOpenFailure', handleOrgOpenFailure),
-    Match.exhaustive
+    Match.tagsExhaustive({
+      OrgOpenSuccess: handleOrgOpenSuccess,
+      OrgOpenFailure: handleOrgOpenFailure
+    })
   )(response);
 });

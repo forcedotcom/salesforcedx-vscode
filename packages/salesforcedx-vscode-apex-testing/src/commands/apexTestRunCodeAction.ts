@@ -27,16 +27,22 @@ import { getZeroBasedRange } from './range';
 // Tests" executionName from getRunCommandContext (pre-existing behavior), so one command key covers all.
 const COMMAND: ProgressAndSuccessCommandKey = messages.apex_test_run_text;
 
-class WorkspaceFolderError extends Schema.TaggedError<WorkspaceFolderError>()('WorkspaceFolderError', {
-  message: Schema.String
-}) {}
+class WorkspaceFolderError extends Schema.TaggedError<WorkspaceFolderError, { readonly brand: unique symbol }>()(
+  'WorkspaceFolderError',
+  {
+    message: Schema.String
+  }
+) {}
 
 const toWorkspaceFolderError = () => new WorkspaceFolderError({ message: nls.localize('cannot_determine_workspace') });
 
 // raised when a `last.*` re-run is invoked but nothing has been cached yet
-class NoCachedTestError extends Schema.TaggedError<NoCachedTestError>()('NoCachedTestError', {
-  message: Schema.String
-}) {}
+class NoCachedTestError extends Schema.TaggedError<NoCachedTestError, { readonly brand: unique symbol }>()(
+  'NoCachedTestError',
+  {
+    message: Schema.String
+  }
+) {}
 
 /** Run the given test class/method names, write diagnostics, and notify. */
 const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (tests: string[]) {
@@ -51,7 +57,7 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
     getTempFolder()
   );
 
-  const { result, reportUri, outputFormat } = yield* promptService.withCancellableProgressReporting(
+  const { result, reportUri, outputFormat, executionId } = yield* promptService.withCancellableProgressReporting(
     executionName,
     progressLocation
   )(progress =>
@@ -68,11 +74,12 @@ const apexTestRunCodeAction = Effect.fn('apexTestRunCodeAction.run')(function* (
     )
   );
 
-  yield* channelService.showChannel;
   if (isNotUndefined(result)) {
     yield* handleDiagnostics(result);
+  } else {
+    yield* channelService.showChannel;
   }
-  yield* showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat);
+  yield* showRunOutcomeNotification(COMMAND, executionName, result, reportUri, outputFormat, executionId);
 });
 
 const handleDiagnostics = Effect.fn('apexTestRunCodeAction.handleDiagnostics')(function* (result: TestResult) {
@@ -161,10 +168,6 @@ export const apexDebugClassRunCodeActionDelegate = (testClass: string) => {
   });
 };
 
-export const apexTestClassRunCodeActionDelegate = (testClass: string) => {
-  void vscode.commands.executeCommand('sf.apex.test.class.run', testClass);
-};
-
 // invokes apex test run on all tests in a class; caches the class for later re-run
 export const apexTestClassRunCodeAction = Effect.fn('apexTestClassRunCodeAction')(function* (testClass: string) {
   yield* ApexTestRunCacheService.use(service => service.setCachedClassTestParam(testClass));
@@ -185,10 +188,6 @@ export const apexTestLastClassRunCodeAction = Effect.fn('apexTestLastClassRunCod
 
 //   T E S T   M E T H O D
 
-// redirects to run-test-method cmd
-export const apexTestMethodRunCodeActionDelegate = (testMethod: string) => {
-  void vscode.commands.executeCommand('sf.apex.test.method.run', testMethod);
-};
 export const apexDebugMethodRunCodeActionDelegate = (testMethod: string) => {
   void vscode.commands.executeCommand('sf.test.view.debugSingleTest', {
     name: testMethod

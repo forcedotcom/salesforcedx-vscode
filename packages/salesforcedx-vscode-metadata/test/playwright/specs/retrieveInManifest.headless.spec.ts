@@ -36,7 +36,8 @@ import {
   upsertScratchOrgAuthFieldsToSettings,
   validateNoCriticalErrors,
   waitForOutputChannelText,
-  waitForVSCodeWorkbench
+  waitForVSCodeWorkbench,
+  recordTestSteps
 } from '@salesforce/playwright-vscode-ext';
 import { SourceTrackingStatusBarPage } from '../pages/sourceTrackingStatusBarPage';
 import { messages } from '../../../src/messages/i18n';
@@ -44,7 +45,6 @@ import packageNls from '../../../package.nls.json';
 import { DEPLOY_TIMEOUT, RETRIEVE_TIMEOUT } from '../../constants';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { cleanupContainerApexClasses, cleanupContainerFiles } from '../utils/containerCleanup';
-import { recordMetadataFlow } from '../utils/recordMetadataFlow';
 
 // Container-only: throwaway classes (deleted from the project and org) and generated manifests this test
 // created, removed after it (pass or fail) so they don't pile up on the shared workbench — see utils/containerCleanup.
@@ -128,7 +128,7 @@ test('Retrieve In Manifest: retrieves via all entry points', async ({ page }, te
     await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: DEPLOY_TIMEOUT });
   });
 
-  await recordMetadataFlow(page, testInfo, 'retrieve-manifest', async () => {
+  await recordTestSteps(page, testInfo, 'retrieve-manifest', async () => {
     await test.step('1. Editor context menu', async () => {
       await clearMetadataOutput();
       await manifestEditor.click();

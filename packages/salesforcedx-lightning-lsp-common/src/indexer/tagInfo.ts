@@ -6,7 +6,7 @@
  */
 import { type Location } from 'vscode-languageserver';
 import { type ClassMember } from '../decorators';
-import { type AttributeInfo } from './attributeInfo';
+import { attributeMarkdown, type AttributeInfo } from './attributeInfo';
 
 type TagType = 'STANDARD' | 'SYSTEM' | 'CUSTOM';
 
@@ -26,8 +26,9 @@ export type TagInfo = {
 
 // Utility function to get hover information
 export const getHover = (tagInfo: TagInfo, hideComponentLibraryLink?: boolean): string | null => {
-  const link = hideComponentLibraryLink || tagInfo.type === 'CUSTOM' ? '' : `${getComponentLibraryLink(tagInfo)}\n`;
-  const attributes = tagInfo.attributes.map(info => `${getAttributeMarkdown(info)}\n`).join('');
+  const link =
+    hideComponentLibraryLink || tagInfo.type === 'CUSTOM' ? '' : `${getComponentLibraryLink(tagInfo.name)}\n`;
+  const attributes = tagInfo.attributes.map(info => `${attributeMarkdown(info)}\n`).join('');
   const methods = tagInfo.methods?.filter(m => m.decorator === 'api') ?? [];
   const methodsMarkdown =
     methods.length > 0
@@ -37,25 +38,8 @@ export const getHover = (tagInfo: TagInfo, hideComponentLibraryLink?: boolean): 
 };
 
 // Utility function to get component library link
-const getComponentLibraryLink = (tagInfo: TagInfo): string | null =>
-  `[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/${tagInfo.name})`;
-
-// Utility function to get attribute markdown
-const getAttributeMarkdown = (attribute: AttributeInfo): string => {
-  if (attribute.name && attribute.type && attribute.documentation) {
-    return `* **${attribute.name}**: *${attribute.type}* ${attribute.documentation}`;
-  }
-
-  if (attribute.name && attribute.type) {
-    return `* **${attribute.name}**: *${attribute.type}*`;
-  }
-
-  if (attribute.name) {
-    return `* **${attribute.name}**`;
-  }
-
-  return '';
-};
+export const getComponentLibraryLink = (name: TagInfo['name']): string =>
+  `[View in Component Library](https://developer.salesforce.com/docs/component-library/bundle/${name})`;
 
 // Utility function to get method markdown
 const getMethodMarkdown = (method: ClassMember): string => {
