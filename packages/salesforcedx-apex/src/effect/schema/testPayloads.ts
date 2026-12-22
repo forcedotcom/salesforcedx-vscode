@@ -72,7 +72,7 @@ export const SyncTestConfigurationSchema = Schema.Struct({
   tests: Schema.optional(SyncTestItemsSchema),
   /** The only supported synchronous test level is RunSpecifiedTests. */
   testLevel: Schema.optional(syncTestLevelSchema),
-  /** Stop scheduling tests after this many failures; 0 stops after any failure. */
+  /** Maximum tolerated Apex test failures; 0 stops after the first failure. */
   maxFailedTests: Schema.optional(
     Schema.Int.check(
       Schema.isGreaterThanOrEqualTo(0, { message: 'maxFailedTests must be an integer from 0 to 1,000,000' }),
@@ -100,16 +100,18 @@ export const SyncTestConfigurationSchema = Schema.Struct({
   )
 );
 
-const testSelectionFields = {
+const testPayloadOptionsFields = {
   tests: Schema.optional(Schema.String),
   classNames: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.String)
+  category: Schema.optional(Schema.String),
+  skipCodeCoverage: Schema.optional(Schema.Boolean),
+  /** Maximum tolerated Apex test failures; 0 stops after the first failure. */
+  maxFailedTests: SyncTestConfigurationSchema.fields.maxFailedTests
 };
 
 export const BuildSyncPayloadOptionsSchema = Schema.Struct({
   testLevel: syncTestLevelSchema,
-  ...testSelectionFields,
-  skipCodeCoverage: Schema.optional(Schema.Boolean)
+  ...testPayloadOptionsFields
 }).check(
   Schema.makeFilter(
     ({ tests, classNames, category }) => (tests || classNames || category ? undefined : messages.payloadErr),
@@ -123,8 +125,7 @@ export type BuildSyncPayloadOptions = typeof BuildSyncPayloadOptionsSchema.Type;
 
 export const BuildAsyncPayloadOptionsSchema = Schema.Struct({
   testLevel: TestLevelSchema,
-  ...testSelectionFields,
-  skipCodeCoverage: Schema.optional(Schema.Boolean),
+  ...testPayloadOptionsFields,
   suiteNames: Schema.optional(Schema.String)
 }).annotate({ identifier: 'BuildAsyncPayloadOptions' });
 export type BuildAsyncPayloadOptions = typeof BuildAsyncPayloadOptionsSchema.Type;

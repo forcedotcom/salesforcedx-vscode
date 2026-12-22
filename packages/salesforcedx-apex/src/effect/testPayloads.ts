@@ -18,6 +18,7 @@ import { ApexOperationError } from './schema/errors.js';
 import {
   type BuildAsyncPayloadOptions,
   type BuildSyncPayloadOptions,
+  BuildAsyncPayloadOptionsSchema,
   BuildSyncPayloadOptionsSchema,
   SyncTestConfigurationSchema
 } from './schema/testPayloads.js';
@@ -86,6 +87,7 @@ export const buildSyncPayload = Effect.fn('Apex.buildSyncPayload')(
       tests,
       classNames,
       category,
+      maxFailedTests,
       skipCodeCoverage = false
     } = yield* Schema.decodeUnknownEffect(BuildSyncPayloadOptionsSchema)(options);
     const payload = tests
@@ -99,7 +101,10 @@ export const buildSyncPayload = Effect.fn('Apex.buildSyncPayload')(
               skipCodeCoverage
             }
           : { testLevel, ...(category && { category: category.split(',') }), skipCodeCoverage };
-    return yield* Schema.decodeUnknownEffect(SyncTestConfigurationSchema)(payload);
+    return yield* Schema.decodeUnknownEffect(SyncTestConfigurationSchema)({
+      ...payload,
+      ...(isNotUndefined(maxFailedTests) && { maxFailedTests })
+    });
   },
   Effect.catchTag('SchemaError', cause =>
     Effect.fail(new ApexOperationError({ operation: 'buildSyncPayload', message: cause.message }))
@@ -111,13 +116,19 @@ export const buildAsyncPayload = Effect.fn('Apex.buildAsyncPayload')(function* (
   connection: Connection,
   options: BuildAsyncPayloadOptions
 ) {
-  const { testLevel, tests, classNames, suiteNames, category, skipCodeCoverage = false } = options;
-  if (tests) return yield* buildTestPayload(connection, tests, skipCodeCoverage);
-  if (classNames) return classPayload(classNames, skipCodeCoverage, Boolean(category));
-  return {
-    suiteNames,
+  const {
     testLevel,
-    ...(category && { category: category.split(',') }),
-    skipCodeCoverage
-  } satisfies AsyncTestConfiguration;
+    tests,
+    classNames,
+    suiteNames,
+    category,
+    maxFailedTests,
+    skipCodeCoverage = false
+  } = yield* Schema.decodeUnknownEffect(BuildAsyncPayloadOptionsSchema)(options);
+  const payload: AsyncTestConfiguration | AsyncTestArrayConfiguration = tests
+    ? yield* buildTestPayload(connection, tests, skipCodeCoverage)
+    : classNames
+      ? classPayload(classNames, skipCodeCoverage, Boolean(category))
+      : { suiteNames, testLevel, ...(category && { category: category.split(',') }), skipCodeCoverage };
+  return { ...payload, ...(isNotUndefined(maxFailedTests) && { maxFailedTests }) };
 });
