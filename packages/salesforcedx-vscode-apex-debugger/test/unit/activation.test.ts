@@ -6,21 +6,31 @@
  */
 
 import type { Mock as VitestMock } from 'vitest';
-import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
-import { EXCEPTION_BREAKPOINT_BREAK_MODE_ALWAYS } from '@salesforce/salesforcedx-apex-debugger';
-import * as Effect from 'effect/Effect';
-import * as Exit from 'effect/Exit';
-import * as Layer from 'effect/Layer';
+import { closeExtensionScope, ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { EXCEPTION_BREAKPOINT_BREAK_MODE_ALWAYS, HOTSWAP_REQUEST } from '@salesforce/salesforcedx-apex-debugger';
 import {
+  FileChangePubSub,
   NotificationModeService,
   PromptService,
   UserCancellationError,
+  type FileChangeEvent,
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
+import * as PubSub from 'effect/PubSub';
 import * as vscode from 'vscode';
-import { activateEffect, getExceptionBreakpointCache, type ExceptionBreakpointItem } from '../../src/index';
+import { URI } from 'vscode-uri';
+import {
+  activateEffect,
+  deactivateEffect,
+  getExceptionBreakpointCache,
+  type ExceptionBreakpointItem
+} from '../../src/index';
 
 const registerCommandWithRuntime = vi.fn();
+const fileChanges = Effect.runSync(PubSub.unbounded<FileChangeEvent>());
 const promptService = {
   considerUndefinedAsCancellation: <T>(value: T | undefined) =>
     value === undefined ? Effect.fail(new UserCancellationError({ message: 'User canceled' })) : Effect.succeed(value)
@@ -36,6 +46,7 @@ const extensionProviderLayer = () =>
       getServicesApi: Effect.succeed({
         v2: {
           services: {
+            FileChangePubSub,
             PromptService,
             registerCommandWithRuntime: () => registerCommandWithRuntime,
             NotificationModeService
@@ -43,6 +54,7 @@ const extensionProviderLayer = () =>
         }
       } as unknown as SalesforceVSCodeServicesApiV2)
     } as unknown as ExtensionProviderService['Service']),
+    Layer.succeed(FileChangePubSub, fileChanges),
     Layer.succeed(PromptService, promptService),
     Layer.succeed(NotificationModeService, notificationMode)
   );
@@ -97,12 +109,9 @@ describe('activateEffect', () => {
         }
       }
     });
-    (vscode.workspace.createFileSystemWatcher as VitestMock).mockReturnValue({
-      onDidChange: vi.fn(),
-      onDidCreate: vi.fn(),
-      onDidDelete: vi.fn()
-    });
   });
+
+  afterEach(() => Effect.runPromise(closeExtensionScope()));
 
   it('registers the Effect-based commands', async () => {
     await runActivate();
@@ -110,6 +119,40 @@ describe('activateEffect', () => {
     expect(registerCommandWithRuntime).toHaveBeenCalledWith('sf.debug.exception.breakpoint', expect.anything());
     expect(registerCommandWithRuntime).toHaveBeenCalledWith('sf.debugger.stop', expect.anything());
     expect(registerCommandWithRuntime).toHaveBeenCalledWith('sf.debug.isv.bootstrap', expect.anything());
+  });
+
+  describe('workspace file events', () => {
+    const customRequest = vi.fn().mockResolvedValue(undefined);
+    const publishFileChanges = (type: FileChangeEvent['type'], ...names: string[]) =>
+      PubSub.publishAll(
+        fileChanges,
+        names.map(name => ({ type, uri: URI.file(`/project/${name}`) }))
+      ).pipe(Effect.andThen(Effect.yieldNow), Effect.runPromise);
+
+    beforeEach(() => {
+      Object.defineProperty(vscode.debug, 'activeDebugSession', { value: { customRequest } });
+    });
+
+    it.each(['create', 'change', 'delete'] as const)('only notifies for Apex source on %s', async type => {
+      await runActivate();
+
+      await publishFileChanges(type, 'Example.cls-meta.xml', 'Example.trigger-meta.xml', 'Example.js');
+      expect(customRequest).not.toHaveBeenCalled();
+
+      await publishFileChanges(type, 'Example.cls', 'Example.trigger');
+      expect(customRequest.mock.calls).toEqual([[HOTSWAP_REQUEST], [HOTSWAP_REQUEST]]);
+    });
+
+    it('stops notifying the active session on deactivation', async () => {
+      await runActivate();
+      await publishFileChanges('change', 'Example.cls');
+      expect(customRequest).toHaveBeenCalledExactlyOnceWith(HOTSWAP_REQUEST);
+
+      await Effect.runPromise(deactivateEffect());
+      await publishFileChanges('change', 'Example.cls');
+
+      expect(customRequest).toHaveBeenCalledExactlyOnceWith(HOTSWAP_REQUEST);
+    });
   });
 
   it('fails with UserCancellationError when exception selection is dismissed', async () => {
