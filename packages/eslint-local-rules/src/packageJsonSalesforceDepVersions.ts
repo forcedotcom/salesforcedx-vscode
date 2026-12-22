@@ -10,11 +10,14 @@ import type { Rule } from 'eslint';
 
 import { findNodeAtPath } from './jsonAstUtils';
 
+const pinnedSalesforceExceptions = new Set(['@salesforce/apex', '@salesforce/label', '@salesforce/schema']);
+
 export const packageJsonSalesforceDepVersions: Rule.RuleModule = {
   meta: {
     type: 'problem',
     docs: {
-      description: 'Require caret ranges (^) for external @salesforce/* dependencies in root and workspace manifests'
+      description:
+        'Require caret ranges (^) for external @salesforce/* dependencies in root and workspace manifests and @lwc/* dependencies in workspace manifests'
     },
     schema: [],
     messages: {
@@ -25,7 +28,7 @@ export const packageJsonSalesforceDepVersions: Rule.RuleModule = {
     const filename = context.filename.replaceAll('\\', '/');
     const isRootPackageJson =
       filename === 'package.json' || filename === `${context.cwd.replaceAll('\\', '/')}/package.json`;
-    if (!isRootPackageJson && !filename.match(/packages\/[^/]+\/package\.json$/)) {
+    if (!isRootPackageJson && !/(?:^|\/)packages\/[^/]+\/package\.json$/.test(filename)) {
       return {};
     }
 
@@ -47,12 +50,15 @@ export const packageJsonSalesforceDepVersions: Rule.RuleModule = {
           for (const member of obj.members) {
             const dep = member.name.type === 'String' ? member.name.value : undefined;
             const version = member.value.type === 'String' ? member.value.value : undefined;
-            // Exempt: lwc-language-server tests require these to stay pinned (packageDependencies.test.ts)
-            const pinnedExceptions = new Set(['@salesforce/apex', '@salesforce/label', '@salesforce/schema']);
-            if (!dep?.startsWith('@salesforce/') || version === undefined || pinnedExceptions.has(dep)) {
+            if (dep === undefined || version === undefined || version.startsWith('^')) {
               continue;
             }
-            if (!version.startsWith('^') && !['*', 'workspace:*', 'workspace:^', 'workspace:~'].includes(version)) {
+            const requiresCaret =
+              (!isRootPackageJson && dep.startsWith('@lwc/')) ||
+              (dep.startsWith('@salesforce/') &&
+                !pinnedSalesforceExceptions.has(dep) &&
+                !['*', 'workspace:*', 'workspace:^', 'workspace:~'].includes(version));
+            if (requiresCaret) {
               context.report({
                 node: member.value as unknown as Rule.Node,
                 messageId: 'pinnedVersion',

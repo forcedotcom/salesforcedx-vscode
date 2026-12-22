@@ -863,7 +863,7 @@ importers:
         version: 3.2.0
     devDependencies:
       '@lwc/engine-dom':
-        specifier: 8.26.2
+        specifier: ^8.26.2
         version: 8.26.2
       '@types/ejs':
         specifier: ^3.1.5
@@ -881,16 +881,16 @@ importers:
   packages/salesforcedx-lwc-language-server:
     dependencies:
       '@lwc/compiler':
-        specifier: 9.3.4
+        specifier: ^9.3.4
         version: 9.3.4(supports-color@8.1.1)
       '@lwc/errors':
-        specifier: 9.0.3
+        specifier: ^9.0.3
         version: 9.0.3
       '@lwc/metadata':
-        specifier: 13.3.30
+        specifier: ^13.3.30
         version: 13.3.30(@lwc/errors@9.0.3)(@lwc/template-compiler@9.3.4)(supports-color@8.1.1)
       '@lwc/template-compiler':
-        specifier: 9.3.4
+        specifier: ^9.3.4
         version: 9.3.4
       '@salesforce/apex':
         specifier: ^0.0.21
@@ -1780,7 +1780,7 @@ importers:
         specifier: ^9.1.1
         version: 9.1.2
       '@lwc/wire-service':
-        specifier: 2.50.0
+        specifier: ^2.50.0
         version: 2.50.0
       '@rollup/plugin-alias':
         specifier: ^6.0.0
