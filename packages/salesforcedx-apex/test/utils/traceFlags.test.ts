@@ -8,9 +8,43 @@
 import type { SinonStub } from 'sinon';
 import { AuthInfo, ConfigAggregator, Connection } from '@salesforce/core';
 import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
-import { fail } from 'node:assert';
-import { ensureTraceFlags } from '../../src/utils/traceFlags';
+import { DebugLevelId, TraceFlagId } from '@salesforce/effect-schemas/ids';
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+import { fail, ok } from 'node:assert';
 import { nls } from '../../src/i18n';
+import { LogService } from '../../src/logs/logService';
+import { ensureTraceFlags, namedTraceFlagWrite } from '../../src/utils/traceFlags';
+
+describe('namedTraceFlagWrite', () => {
+  const debugLevelId = Schema.decodeUnknownSync(DebugLevelId)('7dl000000000002');
+  const existing = {
+    Id: Schema.decodeUnknownSync(TraceFlagId)('7tf000000000001'),
+    DebugLevelId: Schema.decodeUnknownSync(DebugLevelId)('7dl000000000001'),
+    ExpirationDate: '2026-12-22T12:00:00.000Z'
+  };
+
+  it('chooses no write when the named debug level is missing', () => {
+    expect(namedTraceFlagWrite(Option.some(existing))(Option.none())).toEqual(Option.none());
+  });
+
+  it('creates a flag with the named debug level when no flag exists', () => {
+    expect(namedTraceFlagWrite(Option.none())(Option.some(debugLevelId))).toEqual(
+      Option.some({ _tag: 'CreateTraceFlag', debugLevelId })
+    );
+  });
+
+  it('chooses the named level and carries forward the expiration for an existing flag', () => {
+    expect(namedTraceFlagWrite(Option.some(existing))(Option.some(debugLevelId))).toEqual(
+      Option.some({
+        _tag: 'UpdateTraceFlag',
+        traceFlagId: existing.Id,
+        debugLevelId,
+        expirationDate: existing.ExpirationDate
+      })
+    );
+  });
+});
 
 describe('Trace Flags', () => {
   const $$ = new TestContext();
@@ -268,7 +302,7 @@ describe('Trace Flags', () => {
       const create = $$.SANDBOX.stub(mockConnection.tooling, 'create');
       const remove = $$.SANDBOX.stub(mockConnection.tooling, 'delete');
 
-      expect(await ensureTraceFlags(mockConnection, 'IgnoredForExistingFlag')).toBe(true);
+      expect(await ensureTraceFlags(mockConnection)).toBe(true);
       expect(query.firstCall.args[0]).toContain('ORDER BY CreatedDate DESC LIMIT 1');
       expect(update.firstCall.args).toEqual([
         'DebugLevel',
@@ -285,6 +319,39 @@ describe('Trace Flags', () => {
       expect(remove.called).toBe(false);
     }
   );
+
+  it('renews an existing flag with the requested debug level without updating debug levels', async () => {
+    const expirationDate = new Date(Date.now() + 3_600_000).toISOString();
+    const traceFlagId = '7tf000000000001';
+    const requestedDebugLevelId = '7dl000000000002';
+    const { match } = $$.SANDBOX;
+    const request = $$.SANDBOX.stub($$, 'fakeConnectionRequest').callsFake(async input => {
+      throw new Error(`Unexpected Salesforce request: ${JSON.stringify(input)}`);
+    });
+    request.withArgs(match('/query?q=')).resolves({ done: true, totalSize: 1, records: [{ Id: USER_ID }] });
+    request.withArgs(match({ method: 'GET', url: match(encodeURIComponent('FROM TraceFlag')) })).resolves({
+      done: true,
+      totalSize: 1,
+      records: [{ Id: traceFlagId, DebugLevelId: '7dl000000000001', ExpirationDate: expirationDate }]
+    });
+    request
+      .withArgs(match({ method: 'GET', url: match(encodeURIComponent("DeveloperName = 'SFDX_Logging'")) }))
+      .resolves({ done: true, totalSize: 1, records: [{ Id: requestedDebugLevelId }] });
+    const update = request
+      .withArgs(match({ method: 'PATCH', url: match(`/tooling/sobjects/TraceFlag/${traceFlagId}`) }))
+      .resolves({ success: true, id: traceFlagId, errors: [] });
+
+    await new LogService(mockConnection).prepareTraceFlag('SFDX_Logging');
+
+    expect(update.callCount).toBe(1);
+    const [patch] = update.firstCall.args;
+    ok(typeof patch === 'object' && patch !== null && 'body' in patch && typeof patch.body === 'string');
+    expect(JSON.parse(patch.body)).toEqual({
+      DebugLevelId: requestedDebugLevelId,
+      ExpirationDate: expirationDate,
+      StartDate: expect.any(String)
+    });
+  });
 
   it('uses an explicitly named debug level for a new flag without changing its categories', async () => {
     $$.SANDBOX.stub($$, 'fakeConnectionRequest').resolves({ done: true, totalSize: 1, records: [{ Id: USER_ID }] });
