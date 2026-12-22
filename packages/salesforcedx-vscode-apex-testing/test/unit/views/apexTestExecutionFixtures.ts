@@ -19,6 +19,9 @@ vi.mock('../../../src/views/testController', () => ({
 
 export let activeTestService: ReturnType<typeof makeTestService>;
 
+export const mockDiscoverTests = vi.fn<() => Effect.Effect<{ classes: ToolingTestClass[] }>>();
+vi.mock('../../../src/testDiscovery/testDiscovery', () => ({ discoverTests: () => mockDiscoverTests() }));
+
 export const mockUpdateTestRunResults = vi.fn();
 vi.mock('../../../src/utils/testResultProcessor', async () => {
   const actual = await vi.importActual<typeof TestResultProcessor>('../../../src/utils/testResultProcessor');
@@ -65,6 +68,7 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Data from 'effect/Data';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
@@ -85,8 +89,10 @@ import {
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import { ApexTestRunCacheService } from '../../../src/testRunCache/apexTestRunCacheService';
+import { PackageResolutionService } from '../../../src/testDiscovery/packageResolution';
+import type { ToolingTestClass } from '../../../src/testDiscovery/schemas';
 import { ApexTestExecutionService, type ExecutionContext } from '../../../src/views/apexTestExecutionService';
-import { ApexTestTreeService } from '../../../src/views/apexTestTreeService';
+import { ApexTestTreeService, type TreeMutationContext } from '../../../src/views/apexTestTreeService';
 
 export class TestServiceError extends Data.TaggedError('TestServiceError')<{ readonly message: string }> {}
 
@@ -123,6 +129,7 @@ const mockFsService = {
 };
 // Mirror the prior settings-mock defaults through the SettingsService accessor.
 export const settingsValues: Record<string, unknown> = {
+  'restore-previous-results': false,
   'retrieve-test-code-coverage': false,
   'test-run-concise': false,
   outputFormat: 'text',
@@ -149,6 +156,7 @@ const ExtProviderLayer = Layer.succeed(ExtensionProviderService, {
 
 const ServiceValuesLayer = Layer.mergeAll(
   Layer.succeed(ApexTestService, {
+    retrieveAllSuites: () => Effect.succeed([]),
     getTestsInSuite: () => Effect.succeed([]),
     buildAsyncPayload: (...args: Parameters<typeof activeTestService.buildAsyncPayload>) =>
       activeTestService.buildAsyncPayload(...args),
@@ -175,7 +183,16 @@ const ServiceValuesLayer = Layer.mergeAll(
     getConnection: () => Effect.succeed({})
   } as unknown as ConnectionService['Service']),
   Layer.succeed(QueryService, { query: () => Effect.succeed({ totalSize: 0, records: Stream.empty }) } as never),
-  Layer.succeed(OrgMetadataCatalog, {} as never),
+  Layer.succeed(OrgMetadataCatalog, {
+    resolveComponents: (references: readonly { fullName: string }[]) =>
+      Effect.succeed(
+        references.map(({ fullName }) => ({
+          preferredUri: URI.file(`/project/${fullName}.cls`),
+          presence: 'both'
+        }))
+      )
+  } as unknown as OrgMetadataCatalog['Service']),
+  Layer.succeed(PackageResolutionService, { resolve: () => Effect.succeed(new Map()) }),
   Layer.effect(
     TargetOrgRef,
     SubscriptionRef.make<typeof DefaultOrgInfoSchema.Type>({
@@ -213,14 +230,38 @@ export const executionService = {
   onResultFileCreate: (...args: Parameters<ApexTestExecutionService['Service']['onResultFileCreate']>) =>
     ApexTestExecutionService.use(service => service.onResultFileCreate(...args))
 };
-export const treeService = {
-  getMethodItems: () => ApexTestTreeService.use(service => service.getMethodItems())
-};
+export const discoverClasses = (ctx: TreeMutationContext, classes: ToolingTestClass[]) =>
+  ApexTestTreeService.use(tree =>
+    Effect.sync(() => mockDiscoverTests.mockReturnValue(Effect.succeed({ classes }))).pipe(
+      Effect.andThen(
+        tree.discover({
+          ...ctx,
+          sessionStartTime: Date.now(),
+          clearTree: () => ctx.controller.items.replace([]),
+          updateTestResults: () => Promise.resolve()
+        })
+      )
+    )
+  );
+
+export const toolingTestClass = (name: string, methods: string[], namespace?: string): ToolingTestClass => ({
+  name,
+  id: Option.none(),
+  namespacePrefix: Option.fromNullishOr(namespace),
+  testMethods: methods.map((method, index) => ({ name: method, line: index + 1, column: 1 }))
+});
 
 const tag = (id: string): vscode.TestTag => ({ id }) as vscode.TestTag;
 export const inWorkspaceTag = tag('in-workspace');
 export const orgOnlyTag = tag('org-only');
 export const staleTag = tag('stale');
+export const makeTreeContext = (controller: vscode.TestController): TreeMutationContext => ({
+  controller,
+  suiteTag: undefined,
+  inWorkspaceTag,
+  orgOnlyTag,
+  staleTag
+});
 
 type FakeItemOpts = { tags?: vscode.TestTag[]; children?: vscode.TestItem[] };
 export const fakeItem = (id: string, label: string, opts: FakeItemOpts = {}): vscode.TestItem => {

@@ -82,6 +82,7 @@ import {
   type TreeMutationContext
 } from '../../../src/views/apexTestTreeService';
 import { PackageResolutionService } from '../../../src/testDiscovery/packageResolution';
+import { makeTestController, richTestItem } from './testExplorerFixtures';
 
 // Controllable restore-previous-results value surfaced through the mock SettingsService (replaces the old
 // vi.mock('../../../src/settings') target).
@@ -195,10 +196,9 @@ const run = <A, E, R>(effect: Effect.Effect<A, E, ApexTestTreeServiceTag | R>) =
   );
 
 const treeService = {
-  getClassItems: () => ApexTestTreeServiceTag.use(service => service.getClassItems()),
-  getMethodItems: () => ApexTestTreeServiceTag.use(service => service.getMethodItems()),
+  findClass: (name: string) =>
+    ApexTestTreeServiceTag.use(service => service.withTestItems(items => items.findClass(name))),
   getSuiteItems: () => ApexTestTreeServiceTag.use(service => service.getSuiteItems()),
-  getClassToParentItem: () => ApexTestTreeServiceTag.use(service => service.getClassToParentItem()),
   getSuiteToClasses: () => ApexTestTreeServiceTag.use(service => service.getSuiteToClasses()),
   reset: () => ApexTestTreeServiceTag.use(service => service.reset()),
   discover: (context: DiscoveryContext) => ApexTestTreeServiceTag.use(service => service.discover(context)),
@@ -212,44 +212,8 @@ const treeService = {
 
 const fakeTestItem = (id: string): vscode.TestItem => ({ id, label: id }) as unknown as vscode.TestItem;
 
-// A TestItem whose children collection is a live Map (add/delete/replace/forEach/size), so the moved
-// tree-mutation methods (addClassToTree/diffClassMethods/removeClassFromTree) can be exercised end-to-end.
-const richTestItem = (id: string, label = id, uri?: URI): vscode.TestItem => {
-  const kids = new Map<string, vscode.TestItem>();
-  const children = {
-    add: (item: vscode.TestItem) => kids.set(item.id, item),
-    delete: (childId: string) => kids.delete(childId),
-    replace: (items: vscode.TestItem[]) => {
-      kids.clear();
-      items.forEach(i => kids.set(i.id, i));
-    },
-    forEach: (cb: (item: vscode.TestItem) => void) => kids.forEach(cb),
-    get size() {
-      return kids.size;
-    },
-    // Real TestItemCollection is Iterable<[id, TestItem]> (vscode.d.ts)
-    [Symbol.iterator]: () => kids.entries()
-  } as unknown as vscode.TestItemCollection;
-  return { id, label, uri, tags: undefined, children } as unknown as vscode.TestItem;
-};
-
-// TreeMutationContext whose controller.items is a live Map-backed collection + createTestItem builds
-// richTestItems. invalidateTestResults is a spy so callers can assert it fired.
 const makeMutationContext = (overrides: Partial<TreeMutationContext> = {}) => {
-  const topItems = new Map<string, vscode.TestItem>();
-  const invalidateTestResults = vi.fn();
-  const controller = {
-    items: {
-      add: (item: vscode.TestItem) => topItems.set(item.id, item),
-      delete: (id: string) => topItems.delete(id),
-      forEach: (cb: (item: vscode.TestItem) => void) => topItems.forEach(cb),
-      get size() {
-        return topItems.size;
-      }
-    },
-    createTestItem: (id: string, label: string, uri?: URI) => richTestItem(id, label, uri),
-    invalidateTestResults
-  } as unknown as vscode.TestController;
+  const { controller, topItems, invalidateTestResults } = makeTestController();
   const ctx: TreeMutationContext = {
     controller,
     suiteTag: undefined,
@@ -308,22 +272,19 @@ describe('ApexTestTreeService', () => {
   });
 
   describe('reset', () => {
-    it('clears all tree maps in place (stable object identity for shared holders)', async () => {
+    it('clears the discovered class lookup', async () => {
+      const { ctx } = makeMutationContext();
+      mockDiscoverTests.mockReturnValue(Effect.succeed({ classes: [toolingClass('A', ['testA'])] }));
       await run(
         Effect.gen(function* () {
-          const before = yield* treeService.getClassItems();
-          before.set('A', fakeTestItem('class:A'));
+          yield* treeService.discover(makeContext(ctx));
+          expect(yield* treeService.findClass('A')).toBeDefined();
           yield* treeService.reset();
-          const after = yield* treeService.getClassItems();
-          // same Map object (identity preserved) and emptied
-          expect(after).toBe(before);
-          expect(after.size).toBe(0);
+          expect(yield* treeService.findClass('A')).toBeUndefined();
         })
       );
     });
   });
-
-  // getter live-Ref behavior is already exercised by the reset test (mutate via getX, assert identity).
 
   describe('discover dedup', () => {
     it('runs the body once when two callers overlap; the second awaits the same in-flight run', async () => {
@@ -562,8 +523,7 @@ describe('ApexTestTreeService', () => {
       await run(
         Effect.gen(function* () {
           yield* treeService.incrementalUpdate(ctx, new Map([['NewClass', 'created']]), false);
-          const classItems = yield* treeService.getClassItems();
-          expect(classItems.has('NewClass')).toBe(true);
+          expect(yield* treeService.findClass('NewClass')).toBeDefined();
         })
       );
       // A namespace node was created under controller.items for the added class.
@@ -586,38 +546,22 @@ describe('ApexTestTreeService', () => {
     it('replaces an org-only class when download creates its local source', async () => {
       withTooling();
       const localUri = URI.file('/workspace/classes/FooTest.cls');
-      mockClassNameToUri.set('FooTest', localUri);
       const inWorkspaceTag = { id: 'in-workspace' } as vscode.TestTag;
       const { ctx, topItems } = makeMutationContext({ inWorkspaceTag });
-      const namespaceItem = richTestItem('namespace:local', '(Local Namespace)');
-      const packageItem = richTestItem('package:local:unpackaged', '(Unpackaged Metadata)');
-      const orgOnlyClass = richTestItem(
-        'class:FooTest',
-        'FooTest',
-        URI.parse('sf-org-metadata:/orgs/org123/ApexClass/FooTest.cls')
-      );
-      orgOnlyClass.children.add(richTestItem('method:FooTest.testNothing', 'testNothing', orgOnlyClass.uri));
-      packageItem.children.add(orgOnlyClass);
-      namespaceItem.children.add(packageItem);
-      ctx.controller.items.add(namespaceItem);
       mockDiscoverTests.mockReturnValue(Effect.succeed({ classes: [toolingClass('FooTest', ['testNothing'])] }));
 
       await run(
         Effect.gen(function* () {
-          const classItems = yield* treeService.getClassItems();
-          const methodItems = yield* treeService.getMethodItems();
-          const classToParent = yield* treeService.getClassToParentItem();
-          classItems.set('FooTest', orgOnlyClass);
-          methodItems.set('FooTest.testNothing', [...orgOnlyClass.children][0][1]);
-          classToParent.set('FooTest', packageItem);
-
+          yield* treeService.discover(makeContext(ctx));
+          const orgOnlyClass = yield* treeService.findClass('FooTest');
+          mockClassNameToUri.set('FooTest', localUri);
           yield* treeService.incrementalUpdate(ctx, new Map([['FooTest', 'created']]), false);
 
-          const replacement = classItems.get('FooTest');
+          const replacement = yield* treeService.findClass('FooTest');
           expect(replacement).not.toBe(orgOnlyClass);
           expect(replacement?.uri).toBe(localUri);
           expect(replacement?.tags).toEqual([inWorkspaceTag]);
-          expect(methodItems.get('FooTest.testNothing')?.uri).toBe(localUri);
+          expect(replacement?.children.get('method:FooTest.testNothing')?.uri).toBe(localUri);
         })
       );
 
@@ -637,35 +581,23 @@ describe('ApexTestTreeService', () => {
       const orgOnlyTag = { id: 'org-only' } as vscode.TestTag;
       const inWorkspaceTag = { id: 'in-workspace' } as vscode.TestTag;
       const { ctx } = makeMutationContext({ inWorkspaceTag, orgOnlyTag });
-      const namespaceItem = richTestItem('namespace:local', '(Local Namespace)');
-      const packageItem = richTestItem('package:local:unpackaged', '(Unpackaged Metadata)');
-      const localClass = richTestItem('class:FooTest', 'FooTest', localUri);
-      localClass.tags = [inWorkspaceTag];
-      const localMethod = richTestItem('method:FooTest.testNothing', 'testNothing', localUri);
-      localMethod.tags = [inWorkspaceTag];
-      localClass.children.add(localMethod);
-      packageItem.children.add(localClass);
-      namespaceItem.children.add(packageItem);
-      ctx.controller.items.add(namespaceItem);
+      mockClassNameToUri.set('FooTest', localUri);
       mockDiscoverTests.mockReturnValue(Effect.succeed({ classes: [toolingClass('FooTest', ['testNothing'])] }));
 
       await run(
         Effect.gen(function* () {
-          const classItems = yield* treeService.getClassItems();
-          const methodItems = yield* treeService.getMethodItems();
-          const classToParent = yield* treeService.getClassToParentItem();
-          classItems.set('FooTest', localClass);
-          methodItems.set('FooTest.testNothing', localMethod);
-          classToParent.set('FooTest', packageItem);
-
+          yield* treeService.discover(makeContext(ctx));
+          const localClass = yield* treeService.findClass('FooTest');
+          mockClassNameToUri.delete('FooTest');
           yield* treeService.incrementalUpdate(ctx, new Map([['FooTest', 'workspacePresence']]), false);
 
-          const replacement = classItems.get('FooTest');
+          const replacement = yield* treeService.findClass('FooTest');
           expect(replacement).not.toBe(localClass);
           expect(replacement?.uri).toEqual(remoteUri);
           expect(replacement?.tags).toEqual([orgOnlyTag]);
-          expect(methodItems.get('FooTest.testNothing')?.uri).toEqual(remoteUri);
-          expect(methodItems.get('FooTest.testNothing')?.tags).toEqual([orgOnlyTag]);
+          const method = replacement?.children.get('method:FooTest.testNothing');
+          expect(method?.uri).toEqual(remoteUri);
+          expect(method?.tags).toEqual([orgOnlyTag]);
         })
       );
     });
@@ -673,67 +605,52 @@ describe('ApexTestTreeService', () => {
     it('diffs a changed class using discovery positions', async () => {
       withTooling();
       const { ctx, invalidateTestResults } = makeMutationContext();
-      // Seed an existing class with one retained and one removed method.
-      const existingClass = richTestItem('class:MyClass', 'MyClass');
-      const retainedMethod = richTestItem('method:MyClass.retained', 'retained');
-      existingClass.children.add(retainedMethod);
-      existingClass.children.add(richTestItem('method:MyClass.old', 'old'));
-      mockDiscoverTests.mockReturnValue(
-        Effect.succeed({
-          classes: [
-            {
-              id: Option.some('01p_MyClass'),
-              name: 'MyClass',
-              namespacePrefix: Option.none(),
-              testMethods: [
-                { name: 'fresh', line: 20, column: 6 },
-                { name: 'retained', line: 10, column: 3 }
-              ]
-            }
-          ]
-        })
-      );
+      mockDiscoverTests
+        .mockReturnValueOnce(Effect.succeed({ classes: [toolingClass('MyClass', ['retained', 'old'])] }))
+        .mockReturnValueOnce(
+          Effect.succeed({
+            classes: [
+              {
+                id: Option.some('01p_MyClass'),
+                name: 'MyClass',
+                namespacePrefix: Option.none(),
+                testMethods: [
+                  { name: 'fresh', line: 20, column: 6 },
+                  { name: 'retained', line: 10, column: 3 }
+                ]
+              }
+            ]
+          })
+        );
 
       await run(
         Effect.gen(function* () {
-          const classItems = yield* treeService.getClassItems();
-          classItems.set('MyClass', existingClass);
-          const methodItems = yield* treeService.getMethodItems();
-          methodItems.set('method:MyClass.retained', retainedMethod);
-          methodItems.set('method:MyClass.old', richTestItem('method:MyClass.old', 'old'));
+          yield* treeService.discover(makeContext(ctx));
+          const existingClass = (yield* treeService.findClass('MyClass'))!;
+          const retainedMethod = existingClass.children.get('method:MyClass.retained');
 
           yield* treeService.incrementalUpdate(ctx, new Map([['MyClass', 'changed']]), false);
 
-          expect(methodItems.has('method:MyClass.old')).toBe(false);
-          expect(methodItems.has('method:MyClass.fresh')).toBe(true);
-          expect(retainedMethod.range?.start).toEqual(new vscode.Position(9, 2));
-          expect(methodItems.get('method:MyClass.fresh')?.range?.start).toEqual(new vscode.Position(19, 5));
+          expect(existingClass.children.get('method:MyClass.retained')).toBe(retainedMethod);
+          expect(retainedMethod?.range?.start).toEqual(new vscode.Position(9, 2));
+          expect(existingClass.children.get('method:MyClass.fresh')?.range?.start).toEqual(new vscode.Position(19, 5));
           expect([...existingClass.children].map(([, item]) => item.label)).toEqual(['retained', 'fresh']);
+          expect(invalidateTestResults).toHaveBeenCalledWith(existingClass);
         })
       );
-      expect(invalidateTestResults).toHaveBeenCalledWith(existingClass);
     });
 
     it('removes a deleted class and prunes empty ancestor nodes', async () => {
       const { ctx, topItems } = makeMutationContext();
-      // Namespace > package > class tree; deleting the class should prune package + namespace.
-      const namespaceItem = richTestItem('ns:default', 'default');
-      const packageItem = richTestItem('default/pkg', 'pkg');
-      const classItem = richTestItem('class:Doomed', 'Doomed');
-      packageItem.children.add(classItem);
-      namespaceItem.children.add(packageItem);
-      ctx.controller.items.add(namespaceItem);
+      mockDiscoverTests.mockReturnValue(Effect.succeed({ classes: [toolingClass('Doomed', ['testA'])] }));
 
       await run(
         Effect.gen(function* () {
-          const classItems = yield* treeService.getClassItems();
-          classItems.set('Doomed', classItem);
-          const classToParent = yield* treeService.getClassToParentItem();
-          classToParent.set('Doomed', packageItem);
-
+          yield* treeService.discover(makeContext(ctx));
+          expect(topItems.size).toBe(1);
           yield* treeService.incrementalUpdate(ctx, new Map([['Doomed', 'deleted']]), false);
 
-          expect(classItems.has('Doomed')).toBe(false);
+          expect(yield* treeService.findClass('Doomed')).toBeUndefined();
         })
       );
       // Package emptied -> namespace emptied -> namespace pruned from controller.items.
@@ -748,8 +665,7 @@ describe('ApexTestTreeService', () => {
       await run(
         Effect.gen(function* () {
           yield* treeService.incrementalUpdate(ctx, new Map([['NewClass', 'created']]), false);
-          const classItems = yield* treeService.getClassItems();
-          expect(classItems.has('NewClass')).toBe(false);
+          expect(yield* treeService.findClass('NewClass')).toBeUndefined();
         })
       );
     });
@@ -815,8 +731,7 @@ describe('ApexTestTreeService', () => {
           yield* Deferred.succeed(releaseSuites, undefined);
           yield* Deferred.succeed(releaseDiscovery, undefined);
           yield* Fiber.join(update);
-          const classItems = yield* treeService.getClassItems();
-          expect(classItems.has('NewClass')).toBe(true);
+          expect(yield* treeService.findClass('NewClass')).toBeDefined();
         })
       );
 
@@ -910,7 +825,33 @@ describe('ApexTestTreeService', () => {
       const now = Date.now();
       const u = { path: '/r/test-result.json', toString: () => '/r/test-result.json' } as unknown as URI;
       mockGetTestResultsFolder.mockReturnValue(Effect.succeed({ toString: () => 'dir' } as unknown as URI));
-      const resultJson = JSON.stringify({ tests: [{ apexClass: { fullName: 'MyClass' }, methodName: 'testA' }] });
+      const resultJson = JSON.stringify({
+        summary: {
+          orgId: '00D3t000001vIruEAE',
+          outcome: 'Passed',
+          testsRan: 1,
+          passing: 1,
+          failing: 0,
+          skipped: 0,
+          passRate: '100%',
+          failRate: '0%',
+          skipRate: '0%',
+          testStartTime: new Date(now - 1000).toISOString(),
+          testExecutionTimeInMs: 0,
+          testTotalTimeInMs: 0,
+          commandTimeInMs: 0,
+          hostname: 'localhost'
+        },
+        tests: [
+          {
+            apexClass: { name: 'MyClass', namespacePrefix: 'pkg', fullName: 'pkg.MyClass' },
+            methodName: 'testA',
+            fullName: 'pkg.MyClass.testA',
+            outcome: 'Pass',
+            runTime: 0
+          }
+        ]
+      });
       const fsService = {
         readDirectory: () => Effect.succeed([u]),
         stat: () => Effect.succeed({ mtime: now - 1000 }),
@@ -923,7 +864,12 @@ describe('ApexTestTreeService', () => {
 
       // sessionStartTime after the file mtime => the parsed method is treated as pre-session (stale).
       const applied: string[] = [];
+      const { ctx: mutationContext, invalidateTestResults } = makeMutationContext();
+      mockDiscoverTests.mockReturnValue(
+        Effect.succeed({ classes: [toolingClass('MyClass', ['testA'], '01p_ns', Option.some('pkg'))] })
+      );
       const ctx = makeContext({
+        ...mutationContext,
         sessionStartTime: now,
         updateTestResults: (uri: URI) => {
           applied.push(uri.path);
@@ -933,7 +879,15 @@ describe('ApexTestTreeService', () => {
 
       await Effect.runPromise(
         Effect.provide(
-          treeService.restorePreviousResults(ctx) as Effect.Effect<void, never, ApexTestTreeServiceTag>,
+          Effect.gen(function* () {
+            yield* treeService.discover(ctx);
+            const item = (yield* treeService.findClass('pkg.MyClass'))!;
+            const method = item.children.get('method:pkg.MyClass.testA');
+            expect(method?.tags).toContain(ctx.staleTag);
+            expect(item.tags).toContain(ctx.staleTag);
+            expect(invalidateTestResults).toHaveBeenCalledWith(method);
+            expect(invalidateTestResults).toHaveBeenCalledWith(item);
+          }) as Effect.Effect<void, never, ApexTestTreeServiceTag>,
           layerWithFs
         )
       );

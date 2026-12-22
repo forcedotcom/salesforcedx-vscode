@@ -10,7 +10,26 @@ import type { TestResult } from '@salesforce/vscode-services/v2';
 import type * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { FAIL_RESULT, PASS_RESULT, SKIP_RESULT } from '../../../src/constants';
-import { parseStackTrace, updateTestRunResults } from '../../../src/utils/testResultProcessor';
+import { parseStackTrace, updateTestRunResults as applyTestRunResults } from '../../../src/utils/testResultProcessor';
+
+const updateTestRunResults = ({
+  methodItems,
+  classItems,
+  ...params
+}: Omit<Parameters<typeof applyTestRunResults>[0], 'testItems'> & {
+  methodItems: ReadonlyMap<string, vscode.TestItem>;
+  classItems: ReadonlyMap<string, vscode.TestItem>;
+}) =>
+  applyTestRunResults({
+    ...params,
+    testItems: {
+      findResultItem: ({ apexClass, methodName }) => {
+        const className = apexClass.namespacePrefix ? `${apexClass.namespacePrefix}.${apexClass.name}` : apexClass.name;
+        return methodName === undefined ? classItems.get(className) : methodItems.get(`${className}.${methodName}`);
+      },
+      getClasses: () => classItems.values()
+    }
+  });
 
 describe('testResultProcessor', () => {
   const createMockTestItem = (id: string, label: string, uri?: URI, children?: vscode.TestItem[]): vscode.TestItem => {
@@ -66,7 +85,7 @@ describe('testResultProcessor', () => {
       expect(values[0].uri).toBe(mockUri);
       expect(!!values[0].uri).toBe(true);
 
-      const result = parseStackTrace(stackTrace, classItems);
+      const result = parseStackTrace(stackTrace, classItems.values());
 
       expect(result).toBeDefined();
       expect(result?.uri).toBe(mockUri);
@@ -78,7 +97,7 @@ describe('testResultProcessor', () => {
       const stackTrace = 'MyTestClass.testMethod: some error';
       const classItems = new Map();
 
-      const result = parseStackTrace(stackTrace, classItems);
+      const result = parseStackTrace(stackTrace, classItems.values());
 
       expect(result).toBeUndefined();
     });
@@ -87,7 +106,7 @@ describe('testResultProcessor', () => {
       const stackTrace = 'Some error at line 42';
       const classItems = new Map();
 
-      const result = parseStackTrace(stackTrace, classItems);
+      const result = parseStackTrace(stackTrace, classItems.values());
 
       expect(result).toBeUndefined();
     });
@@ -96,7 +115,7 @@ describe('testResultProcessor', () => {
       const stackTrace = 'UnknownClass.testMethod: line 42, column 1';
       const classItems = new Map();
 
-      const result = parseStackTrace(stackTrace, classItems);
+      const result = parseStackTrace(stackTrace, classItems.values());
 
       expect(result).toBeUndefined();
     });
@@ -108,7 +127,7 @@ describe('testResultProcessor', () => {
       const classItem = createMockTestItem('class:MyTestClass', 'MyTestClass', mockUri);
       const classItems = new Map([['MyTestClass', classItem]]);
 
-      const result = parseStackTrace(stackTrace, classItems);
+      const result = parseStackTrace(stackTrace, classItems.values());
 
       // Should find the class by matching the class name without namespace
       expect(result).toBeDefined();
@@ -124,7 +143,7 @@ describe('testResultProcessor', () => {
       const classItem = createMockTestItem('class:namespace.MyTestClass', 'namespace.MyTestClass', mockUri);
       const classItems = new Map([['namespace.MyTestClass', classItem]]);
 
-      const result = parseStackTrace(stackTrace, classItems);
+      const result = parseStackTrace(stackTrace, classItems.values());
 
       // Should find the class by matching the full namespace.className
       expect(result).toBeDefined();
@@ -139,7 +158,7 @@ describe('testResultProcessor', () => {
       const classItem = createMockTestItem('class:MyTestClass', 'MyTestClass', mockUri);
       const classItems = new Map([['MyTestClass', classItem]]);
 
-      const result = parseStackTrace(stackTrace, classItems);
+      const result = parseStackTrace(stackTrace, classItems.values());
 
       expect(result).toBeDefined();
       // Should use first line number (42 - 1 = 41, 0-based)

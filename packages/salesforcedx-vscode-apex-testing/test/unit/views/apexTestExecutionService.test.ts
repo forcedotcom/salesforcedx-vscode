@@ -21,7 +21,10 @@ import {
   runEff,
   runExit,
   executionService,
-  treeService,
+  discoverClasses,
+  mockDiscoverTests,
+  toolingTestClass,
+  makeTreeContext,
   inWorkspaceTag,
   orgOnlyTag,
   staleTag,
@@ -48,12 +51,12 @@ import { URI } from 'vscode-uri';
 import { nls } from '../../../src/messages';
 import { ApexTestExecutionService } from '../../../src/views/apexTestExecutionService';
 import { ApexTestTreeService } from '../../../src/views/apexTestTreeService';
+import { makeTestController } from './testExplorerFixtures';
 
 describe('ApexTestExecutionService', () => {
   describe('executeTests', () => {
     it('keeps provisional failures running, then publishes one authoritative failure and source location', async () => {
-      const method = fakeItem('method:MyClass.testA', 'testA');
-      const classItem = { ...fakeItem('class:MyClass', 'MyClass'), uri: URI.file('/project/MyClass.cls') };
+      const { controller } = makeTestController();
       const { run, started } = fakeRun();
       const snapshot = Schema.decodeSync(TestResultSchema)({
         ...makeTestResult({ testsRan: 1, failing: 1, outcome: 'Failed' }),
@@ -79,6 +82,9 @@ describe('ApexTestExecutionService', () => {
       });
       await runEff(
         Effect.gen(function* () {
+          yield* discoverClasses(makeTreeContext(controller), [toolingTestClass('MyClass', ['testA'])]);
+          const tree = yield* ApexTestTreeService;
+          const method = (yield* tree.withTestItems(items => items.findResultItem(snapshot.tests[0])))!;
           const progressApplied = yield* Deferred.make<undefined>();
           const finish = yield* Deferred.make<void>();
           setTestService(
@@ -109,8 +115,6 @@ describe('ApexTestExecutionService', () => {
               )
             })
           );
-          (yield* ApexTestTreeService.use(service => service.getMethodItems())).set('MyClass.testA', method);
-          (yield* ApexTestTreeService.use(service => service.getClassItems())).set('MyClass', classItem);
           const fiber = yield* executionService
             .executeTests({
               outputDir: URI.file('/tmp'),
@@ -141,11 +145,11 @@ describe('ApexTestExecutionService', () => {
         })
       );
       expect(run.failed).toHaveBeenCalledExactlyOnceWith(
-        method,
+        expect.objectContaining({ id: 'method:MyClass.testA' }),
         expect.objectContaining({
           message: 'authoritative failure\n\nClass.MyClass.testA: line 7, column 1',
           location: expect.objectContaining({
-            uri: classItem.uri,
+            uri: URI.file('/project/MyClass.cls'),
             range: expect.objectContaining({ start: expect.objectContaining({ line: 6 }) })
           })
         }),
@@ -354,24 +358,115 @@ describe('ApexTestExecutionService', () => {
       expect(mockUpdateTestRunResults).not.toHaveBeenCalled();
     });
 
-    it('clears the stale tag from the run methods', async () => {
-      const method = fakeItem('method:MyClass.testA', 'testA', { tags: [inWorkspaceTag, staleTag] });
+    it('selects and applies results only to live methods after discovery, edits, and class deletion', async () => {
+      const { controller, createTestRun } = makeTestController();
+      const ctx = makeTreeContext(controller);
       const { run } = fakeRun();
+      const detachedRun = fakeRun();
+      createTestRun.mockReturnValue(detachedRun.run);
+      const editedClasses = [toolingTestClass('MyClass', ['retained', 'fresh'], 'pkg')];
+      const snapshot = Schema.decodeSync(TestResultSchema)({
+        ...makeTestResult({ testsRan: 3, passing: 3 }),
+        tests: [
+          {
+            apexClass: { name: 'MyClass', namespacePrefix: 'pkg', fullName: 'pkg.MyClass' },
+            methodName: 'fresh',
+            fullName: 'pkg.MyClass.fresh',
+            outcome: 'Pass',
+            runTime: 10
+          },
+          {
+            apexClass: { name: 'MyClass', namespacePrefix: 'pkg', fullName: 'pkg.MyClass' },
+            methodName: 'old',
+            fullName: 'pkg.MyClass.old',
+            outcome: 'Pass',
+            runTime: 20
+          },
+          {
+            apexClass: { name: 'Doomed', fullName: 'Doomed' },
+            methodName: 'testA',
+            fullName: 'Doomed.testA',
+            outcome: 'Pass',
+            runTime: 30
+          }
+        ]
+      });
+      setTestService(
+        makeTestService({
+          runTestAsynchronous: vi.fn().mockReturnValue(
+            Effect.succeed({
+              stream: Stream.make(
+                { _tag: 'Progress' as const, status: 'Processing', classesCompleted: 1, classesEnqueued: 2, snapshot },
+                { _tag: 'Result' as const, result: { status: 'Completed' }, snapshot }
+              )
+            })
+          )
+        })
+      );
       await runEff(
         Effect.gen(function* () {
-          const methods = yield* treeService.getMethodItems();
-          methods.set('MyClass.testA', method);
+          yield* discoverClasses(ctx, [
+            toolingTestClass('MyClass', ['retained', 'old'], 'pkg'),
+            toolingTestClass('Doomed', ['testA'])
+          ]);
+          const tree = yield* ApexTestTreeService;
+          const { editedClass, deletedClass, old, doomedMethod } = yield* tree.withTestItems(
+            ({ findClass, findResultItem }) => ({
+              editedClass: findClass('pkg.MyClass')!,
+              deletedClass: findClass('Doomed')!,
+              old: findResultItem(snapshot.tests[1])!,
+              doomedMethod: findResultItem(snapshot.tests[2])
+            })
+          );
+          expect(old).toBe(editedClass.children.get('method:pkg.MyClass.old'));
+          expect(doomedMethod).toBe(deletedClass.children.get('method:Doomed.testA'));
+
+          mockDiscoverTests.mockReturnValue(Effect.succeed({ classes: editedClasses }));
+          yield* tree.incrementalUpdate(
+            ctx,
+            new Map([
+              ['pkg.MyClass', 'changed'],
+              ['Doomed', 'deleted']
+            ]),
+            false
+          );
+          // A subsequent edit marks the newly discovered method stale too.
+          yield* tree.incrementalUpdate(ctx, new Map([['pkg.MyClass', 'changed']]), false);
+
+          const fresh = editedClass.children.get('method:pkg.MyClass.fresh')!;
+          expect(fresh.tags).toEqual([inWorkspaceTag, staleTag]);
+          yield* tree.withTestItems(({ findResultItem }) => {
+            expect(findResultItem(snapshot.tests[0])).toBe(fresh);
+            expect(findResultItem(snapshot.tests[1])).toBeUndefined();
+            expect(findResultItem(snapshot.tests[2])).toBeUndefined();
+          });
+          expect(yield* tree.selectStaleMethods([editedClass, old, deletedClass], 'in-workspace')).toEqual([
+            editedClass.children.get('method:pkg.MyClass.retained'),
+            fresh
+          ]);
+
+          readFile.mockReturnValueOnce(Effect.succeed(JSON.stringify(snapshot)));
+          yield* ApexTestExecutionService.use(service =>
+            service.updateTestResults(ctx, URI.file('/tmp/test-result.json'))
+          );
+          expect(detachedRun.run.passed).toHaveBeenCalledExactlyOnceWith(fresh, 10);
+          expect(detachedRun.end).toHaveBeenCalledOnce();
+
+          vi.mocked(run.passed).mockImplementation(item => {
+            expect(item).toBe(fresh);
+            expect(item.tags).toEqual([inWorkspaceTag]);
+          });
           yield* executionService.executeTests({
             outputDir: URI.file('/tmp'),
             codeCoverage: false,
             token: cancellationToken,
             run,
-            testsToRun: [method],
-            runAllTestsInOrg: false
+            testsToRun: [],
+            runAllTestsInOrg: true
           });
+          expect(run.passed).toHaveBeenCalledTimes(2);
         })
       );
-      expect(method.tags?.some(t => t.id === 'stale')).toBe(false);
     });
 
     it('surfaces payload construction failures as PayloadBuildError', async () => {
