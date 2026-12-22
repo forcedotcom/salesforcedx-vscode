@@ -20,8 +20,11 @@ import {
   type ClassMemberPropertyValue,
   type Location as InternalLocation
 } from '@salesforce/salesforcedx-lightning-lsp-common';
+import * as Match from 'effect/Match';
 import * as Order from 'effect/Order';
 import { isNotNull, isNotUndefined } from 'effect/Predicate';
+import * as Record from 'effect/Record';
+import * as Result from 'effect/Result';
 import {
   type Metadata as InternalMetadata,
   type ModuleExports as InternalModuleExports,
@@ -99,6 +102,16 @@ const dataPropertyToPropValue = (
   return externalToInternalPropValue(decoratorType, extDataProp.initialValue);
 };
 
+const scalarValuePatterns = [
+  { type: 'Boolean' },
+  { type: 'ImportedValue' },
+  { type: 'Null' },
+  { type: 'Number' },
+  { type: 'String' },
+  { type: 'Undefined' },
+  { type: 'Unresolved' }
+] as const;
+
 /**
  * This function exposes metadata related to the initialized values of decorated
  * properties. The implementation of old metadata for these initial values is
@@ -108,106 +121,67 @@ const dataPropertyToPropValue = (
 const externalToInternalPropValue = (
   decoratorType: DecoratorValType | undefined,
   initialValue: Value
-): ClassMemberPropertyValue | undefined => {
-  switch (initialValue.type) {
-    case 'Array':
+): ClassMemberPropertyValue | undefined =>
+  Match.value(initialValue).pipe(
+    Match.withReturnType<ClassMemberPropertyValue | undefined>(),
+    Match.when({ type: 'Array' }, ({ value }) =>
       // Only @api includes arrays in class property metadata.
-      return decoratorType !== 'api'
+      decoratorType !== 'api'
         ? undefined
         : {
             type: 'array',
-            value: initialValue.value.map(el => externalToInternalPropValue(decoratorType, el)).filter(isNotUndefined)
-          };
-
-    case 'Object':
+            value: value.map(el => externalToInternalPropValue(decoratorType, el)).filter(isNotUndefined)
+          }
+    ),
+    Match.when({ type: 'Object' }, ({ value }) => ({
+      type: 'object',
       // Keep object keys even when the corresponding value is omitted by the decorator rules.
-      return {
-        type: 'object',
-        value: Object.fromEntries(
-          Object.entries(initialValue.value).map(([key, val]) => [key, externalToInternalPropValue(decoratorType, val)])
-        )
-      };
+      value: Object.fromEntries(
+        Object.entries(value).map(([key, val]) => [key, externalToInternalPropValue(decoratorType, val)])
+      )
+    })),
+    Match.whenOr(...scalarValuePatterns, value => externalToInternalScalarValue(decoratorType, value)),
+    Match.exhaustive
+  );
 
-    default:
-      return externalToInternalScalarValue(decoratorType, initialValue);
-  }
-};
-
-const wireParamToPropValue = (initialValue: Value): WireStaticValue | undefined => {
-  switch (initialValue.type) {
-    case 'Array':
-      return {
-        type: 'array',
-        value: initialValue.value.map(el => (el.type === 'ImportedValue' ? undefined : el.value))
-      };
-    case 'Object':
-      return { type: 'unresolved', value: undefined };
-    default:
-      return externalToInternalScalarValue('wire', initialValue, true);
-  }
-};
+const wireParamToPropValue = (initialValue: Value): WireStaticValue | undefined =>
+  Match.value(initialValue).pipe(
+    Match.withReturnType<WireStaticValue | undefined>(),
+    Match.when({ type: 'Array' }, ({ value }) => ({
+      type: 'array',
+      value: value.map(el => (el.type === 'ImportedValue' ? undefined : el.value))
+    })),
+    Match.when({ type: 'Object' }, () => ({ type: 'unresolved', value: undefined })),
+    Match.whenOr(...scalarValuePatterns, value => externalToInternalScalarValue('wire', value, true)),
+    Match.exhaustive
+  );
 
 const externalToInternalScalarValue = (
   decoratorType: DecoratorValType | undefined,
   initialValue: Exclude<Value, { type: 'Array' | 'Object' }>,
   isWireParam = false
-): ScalarPropertyValue | undefined => {
-  switch (initialValue.type) {
-    case 'Boolean':
-      return {
-        type: 'boolean',
-        value: initialValue.value
-      };
-
-    case 'ImportedValue':
-      // There does not appear to be a corresponding case in old metadata, so
-      // we'll treat it as unresolved.
-      return {
-        type: 'unresolved',
-        value: undefined
-      };
-
-    case 'Null':
-      return {
-        type: 'null',
-        value: null
-      };
-
-    case 'Number':
+): ScalarPropertyValue | undefined =>
+  Match.value(initialValue).pipe(
+    Match.withReturnType<ScalarPropertyValue | undefined>(),
+    Match.when({ type: 'Boolean' }, ({ value }) => ({ type: 'boolean', value })),
+    // Old metadata has no corresponding case for imported values.
+    Match.whenOr({ type: 'ImportedValue' }, { type: 'Unresolved' }, () => ({ type: 'unresolved', value: undefined })),
+    Match.when({ type: 'Null' }, () => ({ type: 'null', value: null })),
+    Match.when({ type: 'Number' }, ({ value }) =>
       // Only @api and static @wire parameters include numbers.
-      return decoratorType !== 'api' && !isWireParam
-        ? undefined
-        : {
-            type: 'number',
-            value: initialValue.value
-          };
-
-    case 'String':
+      decoratorType !== 'api' && !isWireParam ? undefined : { type: 'number', value }
+    ),
+    Match.when({ type: 'String' }, ({ value }) =>
       // @track omits string values.
-      return decoratorType === 'track'
-        ? undefined
-        : {
-            type: 'string',
-            value: initialValue.value
-          };
-
-    case 'Undefined':
+      decoratorType === 'track' ? undefined : { type: 'string', value }
+    ),
+    Match.when({ type: 'Undefined' }, () =>
       // Who knows why the old metadata treats @api differently from @wire
       // and @track here...
-      return decoratorType !== 'api'
-        ? undefined
-        : {
-            type: 'unresolved',
-            value: undefined
-          };
-
-    case 'Unresolved':
-      return {
-        type: 'unresolved',
-        value: undefined
-      };
-  }
-};
+      decoratorType !== 'api' ? undefined : { type: 'unresolved', value: undefined }
+    ),
+    Match.exhaustive
+  );
 
 /**
  * This transforms information about class properties from the old to the
@@ -322,10 +296,8 @@ const getWireParams = (decorator: WireDecorator) => {
   let staticObj: WireDecoratorTarget['static'] = {};
   let params: Record<string, string> = {};
   if (decorator.adapterConfig) {
-    staticObj = Object.fromEntries(
-      Object.entries(decorator.adapterConfig.static)
-        .map(([key, staticParam]) => [key, wireParamToPropValue(staticParam.value)] as const)
-        .filter((entry): entry is readonly [string, WireStaticValue] => isNotUndefined(entry[1]))
+    staticObj = Record.filterMap(decorator.adapterConfig.static, ({ value }) =>
+      Result.fromNullishOr(wireParamToPropValue(value), () => undefined)
     );
     params = Object.fromEntries(
       Object.entries(decorator.adapterConfig.reactive).map(([key, { classProperty }]) => [key, classProperty])
