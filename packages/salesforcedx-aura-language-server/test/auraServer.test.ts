@@ -50,11 +50,11 @@ import { registerAuraMarkupServer } from '../src/auraServer';
 import type { AuraMarkupConfiguration } from '../src/configuration';
 import { HTML_AUTO_INSERT_REQUEST, type HtmlAutoInsertParams } from '../src/htmlAutoInsert';
 
-type Tag = { name: string; type: string; attributes: { name: string }[] };
 const root = 'memfs://host/project';
 const namespaceRoot = `${root}/custom-package`;
 const configuration: AuraMarkupConfiguration = { auraNamespaceRoots: [{ uri: namespaceRoot, namespace: 'c' }] };
 const componentUri = `${root}/custom-package/main/default/aura/Hello/Hello.cmp`;
+const probeUri = `${namespaceRoot}/Query.design`;
 const markup =
   '<aura:component description="Custom documentation">\n<aura:attribute name="title" type="String" description="Title documentation"/>\n😀 {!v.title}<lightning:button label="{!v.title}" onclick="{!c.save}"/>\n</aura:component>';
 const initialFiles = (): Map<string, string> =>
@@ -78,8 +78,6 @@ const withServer =
     use: (server: {
       client: ReturnType<typeof createProtocolConnection>;
       ready: Deferred.Deferred<void>;
-      tags: Queue.Queue<Tag>;
-      deleted: Queue.Queue<string>;
       diagnostics: Queue.Queue<PublishDiagnosticsParams>;
       reads: Queue.Queue<string>;
       workspaceRequestUris: Queue.Queue<string>;
@@ -98,8 +96,6 @@ const withServer =
         const connection = createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient));
         const client = createProtocolConnection(new StreamMessageReader(toClient), new StreamMessageWriter(toServer));
         const ready = yield* Deferred.make<void>();
-        const tags = yield* Queue.unbounded<Tag>();
-        const deleted = yield* Queue.unbounded<string>();
         const diagnostics = yield* Queue.unbounded<PublishDiagnosticsParams>();
         const reads = yield* Queue.unbounded<string>();
         const workspaceRequestUris = yield* Queue.unbounded<string>();
@@ -121,10 +117,6 @@ const withServer =
           };
         });
         client.onNotification('custom/auraServerReady', () => Deferred.succeed(ready, undefined).pipe(runSync));
-        client.onNotification('salesforce/tagAdded', (params: { taginfo: Tag }) => {
-          if (params.taginfo.type === 'CUSTOM') Queue.offer(tags, params.taginfo).pipe(runSync);
-        });
-        client.onNotification('salesforce/tagDeleted', (name: string) => Queue.offer(deleted, name).pipe(runSync));
         client.onNotification(PublishDiagnosticsNotification.type, params =>
           Queue.offer(diagnostics, params).pipe(runSync)
         );
@@ -174,8 +166,6 @@ const withServer =
         return yield* use({
           client,
           ready,
-          tags,
-          deleted,
           diagnostics,
           reads,
           workspaceRequestUris,
@@ -190,7 +180,6 @@ const start = Effect.fn('Test.start')(function* (server: Parameters<Parameters<R
   const result = yield* server.initialize;
   yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
   yield* Deferred.await(server.ready);
-  yield* Queue.clear(server.tags);
   return result;
 });
 const open = (client: ReturnType<typeof createProtocolConnection>, uri: string, text: string) =>
@@ -199,6 +188,10 @@ const open = (client: ReturnType<typeof createProtocolConnection>, uri: string, 
       textDocument: { uri, text, version: 1, languageId: 'aura' }
     })
   );
+const requestDefinition = (client: ReturnType<typeof createProtocolConnection>) => (uri: string, character: number) =>
+  client.sendRequest(DefinitionRequest.type, { textDocument: { uri }, position: { line: 0, character } });
+const requestCompletion = (client: ReturnType<typeof createProtocolConnection>) => (uri: string, character: number) =>
+  client.sendRequest(CompletionRequest.type, { textDocument: { uri }, position: { line: 0, character } });
 
 describe('Aura markup over real JSON-RPC streams', () => {
   it('warns about an extraction defect and still indexes neighboring files', () =>
@@ -216,7 +209,10 @@ describe('Aura markup over real JSON-RPC streams', () => {
           expect(yield* Queue.take(server.warnings)).toMatch(
             /Could not index Aura component .*TooDeep\.cmp: RangeError/
           );
-          expect([...(yield* Queue.clear(server.tags))]).toMatchObject([{ name: 'c:Hello' }]);
+          yield* open(server.client, probeUri, '<c:Hello/>');
+          expect(yield* Effect.promise(() => requestDefinition(server.client)(probeUri, 4))).toMatchObject({
+            uri: componentUri
+          });
         })
       )
     ));
@@ -236,39 +232,23 @@ describe('Aura markup over real JSON-RPC streams', () => {
             })
           );
           expect(yield* Queue.take(server.warnings)).toContain('Expected an absolute hierarchical directory URI');
-          expect(yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'))).toContain(
-            'c:Hello'
-          );
-          const definition = () =>
-            Effect.promise(() =>
-              server.client.sendRequest(DefinitionRequest.type, {
-                textDocument: { uri },
-                position: { line: 0, character: 4 }
-              })
-            );
-          expect(yield* definition()).toMatchObject({ uri: componentUri });
-          const completion = yield* Effect.promise(() =>
-            server.client.sendRequest(CompletionRequest.type, {
-              textDocument: { uri },
-              position: { line: 0, character: 3 }
-            })
-          );
+          const definition = () => requestDefinition(server.client)(uri, 4);
+          expect(yield* Effect.promise(definition)).toMatchObject({ uri: componentUri });
+          const completion = yield* Effect.promise(() => requestCompletion(server.client)(uri, 3));
           expect(completion).toMatchObject({
             items: expect.arrayContaining([expect.objectContaining({ label: 'c:Hello' })])
           });
           expect([...(yield* Queue.clear(server.workspaceRequestUris))]).toEqual([]);
-          expect([...(yield* Queue.clear(server.deleted))]).toEqual([]);
           yield* Effect.promise(() =>
             server.client.sendNotification(DidChangeConfigurationNotification.type, {
               settings: { auraNamespaceRoots: [] }
             })
           );
-          expect(yield* Queue.take(server.deleted)).toBe('c:Hello');
+          yield* Effect.promise(() => expect.poll(definition).toBeNull());
           yield* Effect.promise(() =>
             server.client.sendNotification(DidChangeConfigurationNotification.type, { settings: configuration })
           );
-          expect(yield* Queue.take(server.tags)).toMatchObject({ name: 'c:Hello' });
-          expect(yield* definition()).toMatchObject({ uri: componentUri });
+          yield* Effect.promise(() => expect.poll(definition).toMatchObject({ uri: componentUri }));
         })
       )
     ));
@@ -290,7 +270,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
           expect(yield* Queue.take(server.warnings)).toContain('Aura configuration');
           yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
           yield* Effect.promise(() =>
-            expect(server.client.sendRequest('salesforce/listComponents')).rejects.toMatchObject({ code: -32_803 })
+            expect(requestCompletion(server.client)(componentUri, 1)).rejects.toMatchObject({ code: -32_803 })
           );
           expect(yield* Deferred.isDone(server.ready)).toBe(false);
           expect([...(yield* Queue.clear(server.workspaceRequestUris))]).toEqual([]);
@@ -436,9 +416,10 @@ describe('Aura markup over real JSON-RPC streams', () => {
               uri: firstUri,
               diagnostics: [expect.objectContaining({ source: 'Aura CSS' })]
             });
-            expect(
-              yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'))
-            ).toContain('c:Hello');
+            yield* open(server.client, probeUri, '<c:Hello/>');
+            expect(yield* Effect.promise(() => requestDefinition(server.client)(probeUri, 4))).toMatchObject({
+              uri: componentUri
+            });
             expect([...(yield* Queue.clear(server.warnings))]).toEqual([]);
           })
         );
@@ -542,7 +523,6 @@ describe('Aura markup over real JSON-RPC streams', () => {
           yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
           yield* Deferred.await(server.ready);
           expect([...(yield* Queue.clear(server.reads))]).toEqual([]);
-          expect([...(yield* Queue.clear(server.tags))]).toEqual([]);
           yield* open(server.client, componentUri, markup);
           const doc = TextDocument.create(componentUri, 'aura', 1, markup);
           const definition = yield* Effect.promise(() =>
@@ -559,9 +539,8 @@ describe('Aura markup over real JSON-RPC streams', () => {
             })
           );
           expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(hover)).toContain('button');
-          expect(
-            yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'))
-          ).not.toContain('c:Hello');
+          yield* open(server.client, probeUri, '<c:Hello/>');
+          expect(yield* Effect.promise(() => requestDefinition(server.client)(probeUri, 4))).toBeNull();
         })
       )
     ));
@@ -595,9 +574,6 @@ describe('Aura markup over real JSON-RPC streams', () => {
             yield* Effect.promise(() => server.client.sendRequest('test/barrier'));
             yield* Deferred.succeed(release, undefined);
             yield* Deferred.await(server.ready);
-            expect(
-              yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'))
-            ).not.toContain('c:Hello');
             expect(yield* Queue.take(server.diagnostics)).toMatchObject({ version: 2, diagnostics: [] });
             yield* Effect.promise(() =>
               server.client.sendNotification(DidChangeTextDocumentNotification.type, {
@@ -606,7 +582,8 @@ describe('Aura markup over real JSON-RPC streams', () => {
               })
             );
             expect(yield* Queue.take(server.diagnostics)).toMatchObject({ version: 3, diagnostics: [] });
-            expect([...(yield* Queue.clear(server.tags))]).toEqual([]);
+            yield* open(server.client, probeUri, '<c:Hello/>');
+            expect(yield* Effect.promise(() => requestDefinition(server.client)(probeUri, 4))).toBeNull();
           })
         );
       })
@@ -628,7 +605,6 @@ describe('Aura markup over real JSON-RPC streams', () => {
               '<aura:component implements="force:hasRecordId,  c:namedEntry , flexipage:availableForAllPageTypes">😀<c:Hello title="c:Hello"></c:Hello></aura:component>';
             const doc = TextDocument.create(queryUri, 'aura', 1, text);
             yield* open(server.client, queryUri, text);
-            yield* Queue.take(server.tags);
             const definitionAt = (offset: number) =>
               Effect.promise(() =>
                 server.client.sendRequest(DefinitionRequest.type, {
@@ -692,22 +668,22 @@ describe('Aura markup over real JSON-RPC streams', () => {
         )(
           Effect.fn('Test.configuration')(function* (server) {
             yield* start(server);
-            const list = () => Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
-            expect(yield* list()).toContain('aura:CoreCard');
+            yield* open(server.client, probeUri, '<aura:CoreCard/>');
+            const definition = () => requestDefinition(server.client)(probeUri, 8);
+            expect(yield* Effect.promise(definition)).toMatchObject({ uri: coreUri });
             expect([...(yield* Queue.clear(server.reads))].some(uri => uri.endsWith('sfdx-project.json'))).toBe(false);
             yield* open(server.client, coreUri, '<aura:component/>');
-            yield* Queue.take(server.tags);
             yield* Effect.promise(() =>
               server.client.sendNotification(DidChangeConfigurationNotification.type, {
                 settings: { auraNamespaceRoots: [{ uri: coreRoot, namespace: '' }] }
               })
             );
             expect(yield* Queue.take(server.warnings)).toContain('Aura configuration');
-            expect(yield* list()).toContain('aura:CoreCard');
+            expect(yield* Effect.promise(definition)).toMatchObject({ uri: coreUri });
             yield* Effect.promise(() =>
               server.client.sendNotification(DidChangeConfigurationNotification.type, { settings: configuration })
             );
-            expect(yield* Queue.take(server.deleted)).toBe('aura:CoreCard');
+            yield* Effect.promise(() => expect.poll(definition).toBeNull());
             yield* Effect.promise(() =>
               server.client.sendNotification(DidChangeTextDocumentNotification.type, {
                 textDocument: { uri: coreUri, version: 2 },
@@ -716,7 +692,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
                 ]
               })
             );
-            expect(yield* list()).not.toContain('aura:CoreCard');
+            expect(yield* Effect.promise(definition)).toBeNull();
             expect([...(yield* Queue.clear(server.reads))].some(uri => uri.endsWith('sfdx-project.json'))).toBe(false);
           })
         );
@@ -748,7 +724,6 @@ describe('Aura markup over real JSON-RPC streams', () => {
             const text = '<aura:component implements="c:Card"><c:Card/></aura:component>';
             const doc = TextDocument.create(uri, 'aura', 1, text);
             yield* open(server.client, uri, text);
-            yield* Queue.take(server.tags);
             const definitionAt = (offset: number) =>
               Effect.promise(() =>
                 server.client.sendRequest(DefinitionRequest.type, {
@@ -1397,7 +1372,7 @@ describe('Aura markup over real JSON-RPC streams', () => {
       )
     ));
 
-  it('skips incomplete live attributes and serializes optional text without placeholders', () =>
+  it('completes named top-level attributes with their available type and documentation', () =>
     Effect.runPromise(
       Effect.gen(function* () {
         const files = initialFiles();
@@ -1406,26 +1381,26 @@ describe('Aura markup over real JSON-RPC streams', () => {
         files.set(componentUri, text);
         yield* withServer(files)(
           Effect.fn('Test.attributeIngestion')(function* (server) {
-            yield* server.initialize;
-            yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
-            yield* Deferred.await(server.ready);
-            const tag = yield* Queue.take(server.tags);
-            expect(tag.attributes).toEqual([
-              { name: 'onlyName', location: expect.any(Object) },
-              { name: 'typed', type: 'String', location: expect.any(Object) },
-              { name: 'documented', documentation: 'Docs', location: expect.any(Object) },
-              { name: 'full', type: 'String', documentation: '  Docs  ', location: expect.any(Object) }
-            ]);
-            const list = yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
-            expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(tag.attributes)).not.toContain(
-              '"documentation":""'
-            );
-            expect(list).not.toContain('"type":""');
-            expect(list).not.toContain('"_id":"Option"');
-            expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
-              'c:Hello',
-              expect.objectContaining({ attributes: tag.attributes })
-            ]);
+            yield* start(server);
+            yield* open(server.client, probeUri, '<c:Hello ');
+            const completion = yield* Effect.promise(() => requestCompletion(server.client)(probeUri, 9));
+            expect(completion).toMatchObject({
+              items: expect.arrayContaining([
+                expect.objectContaining({ label: 'onlyName' }),
+                expect.objectContaining({ label: 'typed', documentation: { kind: 'markdown', value: '*String*' } }),
+                expect.objectContaining({ label: 'documented', documentation: { kind: 'markdown', value: 'Docs' } }),
+                expect.objectContaining({
+                  label: 'full',
+                  documentation: { kind: 'markdown', value: '*String*   Docs  ' }
+                })
+              ])
+            });
+            expect(completion).not.toMatchObject({
+              items: expect.arrayContaining([expect.objectContaining({ label: 'nested' })])
+            });
+            expect(completion).not.toMatchObject({
+              items: expect.arrayContaining([expect.objectContaining({ label: '' })])
+            });
           })
         );
       })
@@ -1478,10 +1453,11 @@ describe('Aura markup over real JSON-RPC streams', () => {
               changes: [{ uri: componentUri, type: FileChangeType.Changed }]
             })
           );
-          expect(yield* Queue.take(server.tags)).toMatchObject({ name: 'c:Hello' });
-          const list = yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
-          expect(list).toContain('c:Hello');
           yield* Deferred.await(server.ready);
+          yield* open(server.client, probeUri, '<c:Hello/>');
+          expect(yield* Effect.promise(() => requestDefinition(server.client)(probeUri, 4))).toMatchObject({
+            uri: componentUri
+          });
         })
       )
     ));
@@ -1502,16 +1478,12 @@ describe('Aura markup over real JSON-RPC streams', () => {
             yield* Effect.promise(() => server.client.sendNotification(InitializedNotification.type, {}));
             yield* Deferred.await(entered);
             expect(yield* Deferred.isDone(server.ready)).toBe(false);
-            const pendingList = server.client.sendRequest<string>('salesforce/listComponents');
+            yield* open(server.client, probeUri, '<c:Hello/>');
+            const pendingDefinition = requestDefinition(server.client)(probeUri, 4);
+            yield* Effect.promise(() => server.client.sendRequest('test/barrier'));
             yield* Deferred.succeed(release, undefined);
             yield* Deferred.await(server.ready);
-            const tag = yield* Queue.take(server.tags);
-            expect(tag).toMatchObject({ name: 'c:Hello', attributes: [{ name: 'title' }] });
-            const list = yield* Effect.promise(() => pendingList);
-            expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
-              'c:Hello',
-              expect.objectContaining({ file: componentUri })
-            ]);
+            expect(yield* Effect.promise(() => pendingDefinition)).toMatchObject({ uri: componentUri });
           })
         );
       })
@@ -1527,7 +1499,6 @@ describe('Aura markup over real JSON-RPC streams', () => {
           expect(result).not.toHaveProperty('capabilities.typeDefinitionProvider');
           expect(result).not.toHaveProperty('capabilities.completionProvider.resolveProvider');
           yield* open(server.client, componentUri, markup);
-          yield* Queue.take(server.tags);
           const doc = TextDocument.create(componentUri, 'html', 1, markup);
           const hover = yield* Effect.promise(() =>
             server.client.sendRequest(HoverRequest.type, {
@@ -1565,7 +1536,6 @@ describe('Aura markup over real JSON-RPC streams', () => {
           expect(controller).toMatchObject({ uri: componentUri.replace('.cmp', 'Controller.js') });
           const queryUri = `${root}/custom-package/aura/Query/Query.cmp`;
           yield* open(server.client, queryUri, '<c:');
-          yield* Queue.take(server.tags);
           const completion = yield* Effect.promise(() =>
             server.client.sendRequest(CompletionRequest.type, {
               textDocument: { uri: queryUri },
@@ -1586,7 +1556,6 @@ describe('Aura markup over real JSON-RPC streams', () => {
               contentChanges: [{ text: '<c:Hello title="value"/>' }]
             })
           );
-          yield* Queue.take(server.tags);
           const customHover = yield* Effect.promise(() =>
             server.client.sendRequest(HoverRequest.type, {
               textDocument: { uri: queryUri },
@@ -1613,31 +1582,42 @@ describe('Aura markup over real JSON-RPC streams', () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const files = initialFiles();
-        yield* withServer(files)(
+        yield* withServer(files, configuration, undefined, () => [])(
           Effect.fn('Test.buffers')(function* (server) {
             yield* start(server);
+            yield* open(server.client, probeUri, '<c:Hello />');
+            yield* Queue.take(server.diagnostics);
+            const attributes = () => requestCompletion(server.client)(probeUri, 9);
+            const unsaved = { items: expect.arrayContaining([expect.objectContaining({ label: 'unsaved' })]) };
             yield* open(server.client, componentUri, markup.replaceAll('title', 'unsaved'));
-            expect(yield* Queue.take(server.tags)).toMatchObject({ attributes: [{ name: 'unsaved' }] });
+            yield* Queue.take(server.diagnostics);
+            expect(yield* Effect.promise(attributes)).toMatchObject(unsaved);
+            yield* Queue.clear(server.settingsRequests);
             files.set(componentUri, markup.replaceAll('title', 'disk'));
             yield* Effect.promise(() =>
               server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
                 changes: [{ uri: componentUri, type: 2 }]
               })
             );
-            expect(yield* Queue.take(server.tags)).toMatchObject({ attributes: [{ name: 'unsaved' }] });
+            // The refresh requests diagnostic settings only after the index update has finished.
+            yield* Queue.take(server.settingsRequests);
+            expect(yield* Effect.promise(attributes)).toMatchObject(unsaved);
             yield* Effect.promise(() =>
               server.client.sendNotification(DidCloseTextDocumentNotification.type, {
                 textDocument: { uri: componentUri }
               })
             );
-            expect(yield* Queue.take(server.tags)).toMatchObject({ attributes: [{ name: 'disk' }] });
+            yield* Queue.take(server.diagnostics);
+            expect(yield* Effect.promise(attributes)).toMatchObject({
+              items: expect.arrayContaining([expect.objectContaining({ label: 'disk' })])
+            });
             files.delete(componentUri);
             yield* Effect.promise(() =>
               server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
                 changes: [{ uri: componentUri.slice(0, componentUri.lastIndexOf('/')), type: 3 }]
               })
             );
-            expect(yield* Queue.take(server.deleted)).toBe('c:Hello');
+            yield* Effect.promise(() => expect.poll(() => requestDefinition(server.client)(probeUri, 4)).toBeNull());
           })
         );
       })
@@ -1648,6 +1628,8 @@ describe('Aura markup over real JSON-RPC streams', () => {
       withServer()(
         Effect.fn('Test.closeStatFailure')(function* (server) {
           yield* start(server);
+          yield* open(server.client, probeUri, '<c:Hello />');
+          yield* Queue.take(server.diagnostics);
           const openEdited = () => open(server.client, componentUri, markup.replaceAll('title', 'unsaved'));
           const close = () =>
             Effect.promise(() =>
@@ -1656,7 +1638,6 @@ describe('Aura markup over real JSON-RPC streams', () => {
               })
             );
           yield* openEdited();
-          expect(yield* Queue.take(server.tags)).toMatchObject({ attributes: [{ name: 'unsaved' }] });
           yield* Queue.take(server.diagnostics);
           yield* Queue.clear(server.workspaceRequestUris);
           server.client.onRequest('workspace/stat', () => ({ error: 'Permission denied', errorCode: 'NoPermissions' }));
@@ -1664,19 +1645,16 @@ describe('Aura markup over real JSON-RPC streams', () => {
           expect(yield* Queue.take(server.diagnostics)).toMatchObject({ uri: componentUri, diagnostics: [] });
           expect([...(yield* Queue.clear(server.warnings))]).toEqual([`${componentUri}: Permission denied`]);
           expect([...(yield* Queue.clear(server.workspaceRequestUris))]).toEqual([]);
-          expect([...(yield* Queue.clear(server.tags))]).toEqual([]);
-          expect([...(yield* Queue.clear(server.deleted))]).toEqual([]);
-          const list = yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
-          expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
-            'c:Hello',
-            expect.objectContaining({ attributes: [expect.objectContaining({ name: 'unsaved' })] })
-          ]);
+          expect(yield* Effect.promise(() => requestCompletion(server.client)(probeUri, 9))).toMatchObject({
+            items: expect.arrayContaining([expect.objectContaining({ label: 'unsaved' })])
+          });
 
           yield* openEdited();
           yield* Queue.take(server.diagnostics);
           server.client.onRequest('workspace/stat', () => ({ error: 'File not found', errorCode: 'FileNotFound' }));
           yield* close();
-          expect(yield* Queue.take(server.deleted)).toBe('c:Hello');
+          yield* Queue.take(server.diagnostics);
+          expect(yield* Effect.promise(() => requestDefinition(server.client)(probeUri, 4))).toBeNull();
         })
       )
     ));
@@ -1694,13 +1672,17 @@ describe('Aura markup over real JSON-RPC streams', () => {
         })(
           Effect.fn('Test.discovery')(function* (server) {
             yield* start(server);
-            files.set(`${secondRoot}/module/components/company/Card/Card.cmp`, '<aura:component/>');
+            const cardUri = `${secondRoot}/module/components/company/Card/Card.cmp`;
+            files.set(cardUri, '<aura:component/>');
+            yield* open(server.client, probeUri, '<company:Card/>');
             yield* Effect.promise(() =>
               server.client.sendNotification(DidChangeWatchedFilesNotification.type, {
                 changes: [{ uri: `${secondRoot}/module/components`, type: 1 }]
               })
             );
-            expect(yield* Queue.take(server.tags)).toMatchObject({ name: 'company:Card' });
+            yield* Effect.promise(() =>
+              expect.poll(() => requestDefinition(server.client)(probeUri, 10)).toMatchObject({ uri: cardUri })
+            );
           })
         );
       })
@@ -1711,6 +1693,8 @@ describe('Aura markup over real JSON-RPC streams', () => {
       withServer(initialFiles(), { auraNamespaceRoots: [] })(
         Effect.fn('Test.workspaceFolders')(function* (server) {
           yield* start(server);
+          yield* open(server.client, probeUri, '<c:Hello/>');
+          const definition = () => requestDefinition(server.client)(probeUri, 4);
           const folder = { uri: root, name: 'project' };
           yield* Effect.promise(() =>
             server.client.sendNotification(DidChangeWorkspaceFoldersNotification.type, {
@@ -1720,15 +1704,16 @@ describe('Aura markup over real JSON-RPC streams', () => {
           yield* Effect.promise(() =>
             server.client.sendNotification(DidChangeConfigurationNotification.type, { settings: configuration })
           );
-          expect(yield* Queue.take(server.tags)).toMatchObject({ name: 'c:Hello' });
+          yield* Effect.promise(() => expect.poll(definition).toMatchObject({ uri: componentUri }));
+          yield* Queue.take(server.diagnostics);
           yield* open(server.client, componentUri, markup);
-          yield* Queue.take(server.tags);
+          yield* Queue.take(server.diagnostics);
           yield* Effect.promise(() =>
             server.client.sendNotification(DidChangeConfigurationNotification.type, {
               settings: { auraNamespaceRoots: [] }
             })
           );
-          expect(yield* Queue.take(server.deleted)).toBe('c:Hello');
+          yield* Effect.promise(() => expect.poll(definition).toBeNull());
         })
       )
     ));
@@ -1809,19 +1794,20 @@ describe('Aura markup over real JSON-RPC streams', () => {
             yield* Deferred.await(entered);
             files.set(componentUri, markup.replaceAll('title', 'disk'));
             yield* open(server.client, componentUri, markup.replaceAll('title', 'unsaved'));
-            yield* open(server.client, `${root}/custom-package/aura/Unsaved/Unsaved.cmp`, '<aura:component/>');
+            const unsavedUri = `${namespaceRoot}/aura/Unsaved/Unsaved.cmp`;
+            yield* open(server.client, unsavedUri, '<aura:component/>');
             yield* Effect.promise(() => server.client.sendRequest('test/barrier'));
             yield* Deferred.succeed(release, undefined);
             yield* Deferred.await(server.ready);
-            const list = yield* Effect.promise(() => server.client.sendRequest<string>('salesforce/listComponents'));
-            expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
-              'c:Unsaved',
-              expect.objectContaining({ name: 'c:Unsaved' })
-            ]);
-            expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(list)).toContainEqual([
-              'c:Hello',
-              expect.objectContaining({ attributes: [expect.objectContaining({ name: 'unsaved' })] })
-            ]);
+            yield* open(server.client, probeUri, '<c:Unsaved/>');
+            expect(yield* Effect.promise(() => requestDefinition(server.client)(probeUri, 4))).toMatchObject({
+              uri: unsavedUri
+            });
+            const designUri = componentUri.replace('.cmp', '.design');
+            yield* open(server.client, designUri, '<c:Hello ');
+            expect(yield* Effect.promise(() => requestCompletion(server.client)(designUri, 9))).toMatchObject({
+              items: expect.arrayContaining([expect.objectContaining({ label: 'unsaved' })])
+            });
           })
         );
       })

@@ -108,9 +108,8 @@ const auraAttributeNameLocation =
   };
 const componentMarkupFile = (uri: string): boolean => /\.(cmp|app|evt|intf)$/i.test(URI.parse(uri).path);
 const markupFile = (uri: string): boolean => /\.(cmp|app|evt|intf|design|auradoc|tokens)$/i.test(URI.parse(uri).path);
-const staticTags = attributeCatalog;
 const builtinTags = HashMap.fromIterable<string, TagInfo>(
-  Object.entries(staticTags).map(([name, tag]) => [
+  Object.entries(attributeCatalog).map(([name, tag]) => [
     name,
     decodeTagInfo({
       name,
@@ -150,16 +149,6 @@ const auraMarkupServerLayer = (connection: Connection) =>
         revision: 0
       });
       const readIndex = Ref.get(markupIndex);
-      const allTags = (customTagsByUri: HashMap.HashMap<string, CustomTag>) =>
-        HashMap.union(
-          builtinTags,
-          customTagsByUri.pipe(
-            HashMap.values,
-            Array.fromIterable,
-            Array.map(tag => [tag.name, tag] as const),
-            HashMap.fromIterable
-          )
-        );
       const ready = yield* Deferred.make<void, WorkspaceReadError>();
       const scope = yield* Effect.scope;
       const serial = yield* Semaphore.make(1);
@@ -247,23 +236,8 @@ const auraMarkupServerLayer = (connection: Connection) =>
         };
       const configuredTags = (snapshot: Effect.Success<typeof readIndex>) =>
         snapshot.customTagsByUri.pipe(HashMap.filter(tag => auraTagNameForUri(snapshot)(tag.file) === tag.name));
-      const removeCustomTag = Effect.fn('Aura.removeCustomTag')(function* (uri: string) {
-        const previous = yield* Ref.modify(markupIndex, value => [
-          HashMap.get(value.customTagsByUri, uri),
-          { ...value, customTagsByUri: HashMap.remove(value.customTagsByUri, uri) }
-        ]);
-        if (Option.isNone(previous)) return;
-        const remaining = (yield* Ref.get(markupIndex)).customTagsByUri.pipe(
-          allTags,
-          HashMap.get(previous.value.name),
-          Option.getOrUndefined
-        );
-        yield* Effect.promise(() =>
-          isUndefined(remaining)
-            ? connection.sendNotification('salesforce/tagDeleted', previous.value.name)
-            : connection.sendNotification('salesforce/tagAdded', { taginfo: remaining })
-        );
-      });
+      const removeCustomTag = (uri: string) =>
+        Ref.update(markupIndex, value => ({ ...value, customTagsByUri: HashMap.remove(value.customTagsByUri, uri) }));
       const extractCustomTag = (name: string, doc: TextDocument): CustomTag => {
         const uri = doc.uri;
         const all = markupNodes(html.parseHTMLDocument(doc).roots);
@@ -327,7 +301,6 @@ const auraMarkupServerLayer = (connection: Connection) =>
           ...value,
           customTagsByUri: HashMap.set(value.customTagsByUri, uri, tag.value)
         }));
-        yield* Effect.promise(() => connection.sendNotification('salesforce/tagAdded', { taginfo: tag.value }));
       });
       const load = Effect.fn('Aura.load')(function* (uri: string) {
         const snapshot = yield* Ref.get(markupIndex);
@@ -565,17 +538,7 @@ const auraMarkupServerLayer = (connection: Connection) =>
       });
       connection.onInitialized(() =>
         scheduleServerUpdate(
-          Effect.promise(() => connection.sendNotification('salesforce/indexingStarted')).pipe(
-            Effect.andThen(Effect.promise(() => connection.sendNotification('salesforce/tagsCleared'))),
-            Effect.andThen(
-              Effect.forEach(
-                builtinTags.pipe(HashMap.values),
-                taginfo => Effect.promise(() => connection.sendNotification('salesforce/tagAdded', { taginfo })),
-                { discard: true }
-              )
-            ),
-            Effect.andThen(refresh)
-          )
+          Effect.promise(() => connection.sendNotification('salesforce/indexingStarted')).pipe(Effect.andThen(refresh))
         )
       );
       // This epoch belongs to the component index/validation dependencies, not every document version.
@@ -713,31 +676,6 @@ const auraMarkupServerLayer = (connection: Connection) =>
           )
         );
       });
-      connection.onRequest('salesforce/listComponents', () =>
-        Deferred.await(ready).pipe(
-          Effect.andThen(Ref.get(markupIndex)),
-          Effect.map(snapshot => JSON.stringify([...allTags(configuredTags(snapshot))])),
-          run()
-        )
-      );
-      connection.onRequest('salesforce/listNamespaces', () =>
-        Deferred.await(ready).pipe(
-          Effect.andThen(Ref.get(markupIndex)),
-          Effect.map(snapshot =>
-            JSON.stringify([
-              ...HashSet.fromIterable(
-                [
-                  ...Object.keys(staticTags),
-                  ...configuredTags(snapshot)
-                    .pipe(HashMap.values, Array.fromIterable)
-                    .map(tag => tag.name)
-                ].map(name => name.split(':')[0])
-              )
-            ])
-          ),
-          run()
-        )
-      );
       connection.onCompletion((params, token) =>
         Deferred.await(ready).pipe(
           Effect.andThen(Ref.get(markupIndex)),
