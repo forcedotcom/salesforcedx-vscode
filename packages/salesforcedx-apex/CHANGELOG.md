@@ -1,3 +1,10 @@
+## [10.1.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/apex-node-v10.0.0...apex-node-v10.1.0) (2026-12-22)
+
+
+### Features
+
+* **apex:** 24 LogService enhancements: date-range, locale START TIME, stream getLogs - W-23060116 ([#8858](https://github.com/forcedotcom/salesforcedx-vscode/issues/8858)) ([84d4a6e](https://github.com/forcedotcom/salesforcedx-vscode/commit/84d4a6e280cdd84cd51b751baf9e8a8fc097a45a))
+
 # 10.0.0 (2026-12-18)
 
 `@salesforce/apex-node` 10.0.0 is the first release from the Salesforce VS Code monorepo. See the [9.x → 10.0.0 migration guide](https://github.com/forcedotcom/salesforcedx-vscode/blob/apex-node-v10.0.0/packages/salesforcedx-apex/docs/migration-guide.md).
