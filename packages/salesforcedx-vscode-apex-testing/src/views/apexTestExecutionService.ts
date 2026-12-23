@@ -52,9 +52,7 @@ import { ApexTestTreeService, type TreeMutationContext } from './apexTestTreeSer
 /** How the run profile constrains an implicit "run all" (no explicit test selection). */
 export type ApexTestRunScope = 'workspace-first' | 'all-org' | 'stale-workspace' | 'stale-org';
 
-/** Per-invocation runtime data (params, not service deps). Tree maps + suiteToClasses come from
- * ApexTestTreeService accessors; suite resolution delegates to ApexTestTreeService.resolveSuiteChildren.
- * Apex execution and file output come from the shared services API. */
+/** Per-invocation Test Explorer controller and location tags. */
 export type ExecutionContext = {
   controller: vscode.TestController;
   orgOnlyTag: vscode.TestTag | undefined;
@@ -322,24 +320,24 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     yield* publishResult(resultContent);
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const settings = yield* api.v2.services.SettingsService;
-    const [methodItems, classItems, codeCoverage, concise] = yield* Effect.all([
-      ApexTestTreeService.use(service => service.getMethodItems()),
-      ApexTestTreeService.use(service => service.getClassItems()),
+    const tree = yield* ApexTestTreeService;
+    const [codeCoverage, concise] = yield* Effect.all([
       settings.getValueOrElse(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, false),
       settings.getValueOrElse(APEX_TESTING_SECTION, 'test-run-concise', false)
     ]);
     const humanOutput = yield* formatTestOutput(resultContent, codeCoverage, concise);
     const run = yield* Effect.sync(() => ctx.controller.createTestRun(new vscode.TestRunRequest()));
-    yield* Effect.sync(() =>
-      updateTestRunResults({
-        result: resultContent,
-        run,
-        testsToRun: [],
-        methodItems,
-        classItems,
-        humanOutput
-      })
-    ).pipe(Effect.ensuring(Effect.sync(() => run.end())));
+    yield* tree
+      .withTestItems(testItems =>
+        updateTestRunResults({
+          result: resultContent,
+          run,
+          testsToRun: [],
+          testItems,
+          humanOutput
+        })
+      )
+      .pipe(Effect.ensuring(Effect.sync(() => run.end())));
   });
 
   /**
@@ -381,10 +379,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
   }: StreamTestRunParams) {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const testService = yield* api.v2.services.ApexTestService;
-    const [methodItems, classItems] = yield* Effect.all([
-      ApexTestTreeService.use(service => service.getMethodItems()),
-      ApexTestTreeService.use(service => service.getClassItems())
-    ]);
+    const tree = yield* ApexTestTreeService;
     const previousClassesCompleted = yield* Ref.make(0);
     const cancelled = Effect.callback<never>(resume => {
       const tokens = token ? [run.token, token] : [run.token];
@@ -423,23 +418,25 @@ const makeApexTestExecutionService = Effect.gen(function* () {
                   }
                 }
                 // Clear stale descriptions before VS Code snapshots them in run.passed().
-                yield* ApexTestTreeService.use(service =>
-                  service.clearStaleTags([
-                    ...(isTagged('Result')(event) ? testsToRun : []),
-                    ...event.snapshot.tests.map(test => methodItems.get(test.fullName)).filter(isNotUndefined)
-                  ])
-                );
                 const provisional = isTagged('Progress')(event);
+                yield* tree
+                  .withTestItems(({ findResultItem }) => [
+                    ...(provisional ? [] : testsToRun),
+                    ...event.snapshot.tests
+                      .filter(test => test.methodName !== undefined)
+                      .map(findResultItem)
+                      .filter(isNotUndefined)
+                  ])
+                  .pipe(Effect.flatMap(tree.clearStaleTags));
                 const humanOutput = provisional
                   ? undefined
                   : yield* formatTestOutput(event.snapshot, codeCoverage, concise);
-                yield* Effect.sync(() =>
+                yield* tree.withTestItems(testItems =>
                   updateTestRunResults({
                     result: event.snapshot,
                     run,
                     testsToRun,
-                    methodItems,
-                    classItems,
+                    testItems,
                     provisional,
                     humanOutput
                   })
@@ -709,10 +706,10 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     isDebug: boolean,
     runScope: ApexTestRunScope
   ) {
-    const suiteItems = yield* ApexTestTreeService.use(service => service.getSuiteItems());
-    const methodItems = yield* ApexTestTreeService.use(service => service.getMethodItems());
+    const tree = yield* ApexTestTreeService;
+    const suiteItems = yield* tree.getSuiteItems();
     // Live Ref-backed Map: resolveSuiteChildren mutates it in place, so this snapshot stays current.
-    const suiteToClasses = yield* ApexTestTreeService.use(service => service.getSuiteToClasses());
+    const suiteToClasses = yield* tree.getSuiteToClasses();
     const run = yield* Effect.sync(() => ctx.controller.createTestRun(request));
 
     yield* cacheSingleSelection(request, isDebug);
@@ -748,10 +745,8 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     // Stale profiles: expand all items to methods, keep only those with stale + matching location tag.
     const staleScopedTests =
       runScope === 'stale-workspace' || runScope === 'stale-org'
-        ? narrowToStaleMethods(
+        ? yield* tree.selectStaleMethods(
             workspaceScopedTests,
-            methodItems,
-            suiteToClasses,
             runScope === 'stale-workspace' ? 'in-workspace' : 'org-only'
           )
         : workspaceScopedTests;
@@ -761,9 +756,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
 
     // Expand suites to their methods when running all tests (so multiple suites can run via method names).
     const expandedTests = isImplicitFullRun
-      ? yield* ApexTestTreeService.use(service => service.getClassItems()).pipe(
-          Effect.flatMap(classItems => expandSuitesToMethods(staleScopedTests, ctx, suiteToClasses, classItems))
-        )
+      ? yield* expandSuitesToMethods(staleScopedTests, ctx, suiteToClasses, tree.withTestItems)
       : staleScopedTests;
 
     // Suite expansion pulls methods from live class items and can reintroduce filter-hidden tests.
@@ -844,47 +837,6 @@ const erroredAll = (run: vscode.TestRun, tests: vscode.TestItem[], message: stri
     tests.forEach(test => run.errored(test, new vscode.TestMessage(message)));
   });
 
-/** Class names a selected item covers: itself for a class, its member classes for a suite, none for a method. */
-const coveredClassNames = (test: vscode.TestItem, suiteToClasses: Map<string, Set<string>>): string[] => {
-  if (isClass(test.id)) {
-    const cn = extractClassName(test.id);
-    return cn ? [cn] : [];
-  }
-  if (isSuite(test.id)) {
-    const suiteName = extractSuiteName(test.id);
-    const suiteClasses = suiteName ? suiteToClasses.get(suiteName) : undefined;
-    return suiteClasses ? [...suiteClasses] : [];
-  }
-  return [];
-};
-
-/**
- * Stale-profile narrowing (pure): expand each selection to its methods and keep only those that are both
- * stale and match the profile's location tag ('in-workspace' for stale-workspace, 'org-only' for stale-org).
- */
-const narrowToStaleMethods = (
-  testsToRun: vscode.TestItem[],
-  methodItems: Map<string, vscode.TestItem>,
-  suiteToClasses: Map<string, Set<string>>,
-  requiredLocationTag: 'in-workspace' | 'org-only'
-): vscode.TestItem[] => {
-  const isStaleAndMatchesLocation = (item: vscode.TestItem): boolean =>
-    !!(item.tags?.some(t => t.id === 'stale') && item.tags?.some(t => t.id === requiredLocationTag));
-  const methodEntries = [...methodItems];
-  return testsToRun.flatMap(test =>
-    isMethod(test.id)
-      ? isStaleAndMatchesLocation(test)
-        ? [test]
-        : []
-      : coveredClassNames(test, suiteToClasses).flatMap(className => {
-          const classPrefix = `${className}.`;
-          return methodEntries.flatMap(([methodId, methodItem]) =>
-            methodId.startsWith(classPrefix) && isStaleAndMatchesLocation(methodItem) ? [methodItem] : []
-          );
-        })
-  );
-};
-
 /** TreeMutationContext for suite resolution (controller + tags; no staleTag/suiteTag needed). */
 const toTreeMutationContext = (ctx: ExecutionContext): TreeMutationContext => ({
   controller: ctx.controller,
@@ -930,7 +882,7 @@ const expandSuitesToMethods = Effect.fn('ApexTestExecutionService.expandSuitesTo
   testsToRun: vscode.TestItem[],
   ctx: ExecutionContext,
   suiteToClasses: Map<string, Set<string>>,
-  classItems: Map<string, vscode.TestItem>
+  withTestItems: ApexTestTreeService['Service']['withTestItems']
 ) {
   const expandedNested = yield* Effect.forEach(
     testsToRun,
@@ -945,10 +897,12 @@ const expandSuitesToMethods = Effect.fn('ApexTestExecutionService.expandSuitesTo
         }
         const classNames = suiteToClasses.get(suiteName);
         return classNames && classNames.size > 0
-          ? [...classNames].flatMap(className => {
-              const classItem = classItems.get(className);
-              return classItem ? Array.from(classItem.children, ([, item]) => item) : [];
-            })
+          ? yield* withTestItems(({ findClass }) =>
+              [...classNames].flatMap(className => {
+                const classItem = findClass(className);
+                return classItem ? Array.from(classItem.children, ([, item]) => item) : [];
+              })
+            )
           : [test];
       }),
     { concurrency: 1 }

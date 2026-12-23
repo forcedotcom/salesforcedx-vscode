@@ -204,6 +204,11 @@ test('Trace Flags CRUD: open, create/delete current user trace flag, create/edit
       await statusBar.hover();
       await tooltip.getByRole('link', { name: messages.trace_flag_tooltip_stop, exact: true }).click();
       await waitForTraceFlagStatusBar(page, /No Tracing/);
+      await openTraceFlagsAndExpectContent(page, '"DEVELOPER_LOG": []');
+      // The status bar updates before VS Code replaces the virtual document's old CodeLens commands.
+      await expect(page.getByRole('button', { name: messages.trace_flag_codelens_create, exact: true })).toBeVisible({
+        timeout: 30_000
+      });
     });
 
     await test.step('edit an existing debug level without an active trace flag and verify refreshed JSON', async () => {

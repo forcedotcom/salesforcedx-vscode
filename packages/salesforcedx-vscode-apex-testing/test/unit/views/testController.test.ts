@@ -344,24 +344,14 @@ const makeTestResult = (tests: TestResult['tests'] = []): TestResult =>
     }
   });
 
-// The tree maps live in ApexTestTreeService Refs; read the live Map through the mock runtime (same path
-// the production module accessors use) to seed test state.
-const treeMap = (key: 'getSuiteItems' | 'getClassItems' | 'getMethodItems'): Map<string, vscode.TestItem> => {
-  const runSync = extensionProvider.getApexTestingRuntime().runSync;
-  switch (key) {
-    case 'getSuiteItems':
-      return runSync(ApexTestTreeService.use(service => service.getSuiteItems()));
-    case 'getClassItems':
-      return runSync(ApexTestTreeService.use(service => service.getClassItems()));
-    case 'getMethodItems':
-      return runSync(ApexTestTreeService.use(service => service.getMethodItems()));
-  }
-};
+const suiteItems = () =>
+  extensionProvider.getApexTestingRuntime().runSync(ApexTestTreeService.use(service => service.getSuiteItems()));
 
 // Mock vscode.tests API
 const mockTestController = {
   items: {
     add: vi.fn(),
+    get: vi.fn(),
     delete: vi.fn(),
     replace: vi.fn(),
     forEach: vi.fn(),
@@ -812,6 +802,7 @@ describe('ApexTestController', () => {
           canResolveChildren: false,
           children: {
             add: vi.fn(),
+            get: vi.fn(),
             values: vi.fn().mockReturnValue([]),
             size: 0
           } as unknown as vscode.TestItemCollection
@@ -856,6 +847,7 @@ describe('ApexTestController', () => {
             canResolveChildren: false,
             children: {
               add: vi.fn(),
+              get: vi.fn(),
               values: vi.fn().mockReturnValue([]),
               size: 0
             } as unknown as vscode.TestItemCollection
@@ -1279,7 +1271,7 @@ describe('ApexTestController', () => {
         children: { replace: vi.fn(), size: 1 } as unknown as vscode.TestItemCollection
       } as unknown as vscode.TestItem;
 
-      treeMap('getSuiteItems').set('MySuite', suiteItem);
+      suiteItems().set('MySuite', suiteItem);
 
       await controller.incrementalUpdate(changes, true);
 

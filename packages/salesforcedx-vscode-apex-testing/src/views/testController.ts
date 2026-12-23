@@ -241,7 +241,7 @@ export class ApexTestController {
   private clearTestItems(): void {
     void vscode.commands.executeCommand('testing.clearTestResults');
     this.controller.items.replace([]);
-    // The suite/class/method/classToParent/suiteToClasses maps live in the tree service; reset clears them in place.
+    // Clear the Test Explorer projection and suite membership alongside the visible tree.
     getApexTestingRuntime().runSync(ApexTestTreeService.use(service => service.reset()));
   }
 
