@@ -8,6 +8,7 @@ import { defineConfig } from '@playwright/test';
 import { createWebConfig } from '@salesforce/playwright-vscode-ext';
 
 const serializedSpecs = [
+  '**/traceFlagExpiry.headless.spec.ts',
   '**/traceFlagsCrud.headless.spec.ts',
   '**/traceFlagsForOtherUser.headless.spec.ts',
   '**/logRetrieval.headless.spec.ts',

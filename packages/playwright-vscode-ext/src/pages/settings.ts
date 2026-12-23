@@ -32,6 +32,7 @@ import { WORKBENCH, SETTINGS_SEARCH_INPUT, EDITOR_WITH_URI, QUICK_INPUT_WIDGET }
 import { executeCommandWithCommandPalette } from './commands';
 
 const settingsLocator = (page: Page): Locator => page.locator(SETTINGS_SEARCH_INPUT.join(','));
+type SettingsScope = 'User' | 'Workspace';
 
 const decodeSettings = Schema.decodeUnknownResult(Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown)));
 
@@ -48,7 +49,7 @@ export const parseSettingsJson = (document: string): Record<string, unknown> =>
     )
   );
 
-export const openSettingsUI = async (page: Page): Promise<void> => {
+export const openSettingsUI = async (page: Page, scope: SettingsScope = 'Workspace'): Promise<void> => {
   await closeWelcomeTabs(page);
   await page.locator(WORKBENCH).click({ timeout: 60_000 });
   // Use keyboard shortcut instead of command palette (more reliable)
@@ -56,14 +57,13 @@ export const openSettingsUI = async (page: Page): Promise<void> => {
   const shortcut = isMacDesktop() ? 'Meta+,' : 'Control+,';
   await page.keyboard.press(shortcut);
   await settingsLocator(page).first().waitFor({ timeout: 3000 });
-  // Always switch to Workspace settings tab. Use exact match: a non-exact name substring-matches editor tabs
-  // for files whose name contains "Workspace" (e.g. InWorkspaceClass*.cls), causing a strict-mode violation.
-  const workspaceTab = page.getByRole('tab', { name: 'Workspace', exact: true });
+  // Exact match avoids matching editor tabs for files whose names contain the scope.
+  const settingsTab = page.getByRole('tab', { name: scope, exact: true });
   await expect(async () => {
-    if ((await workspaceTab.getAttribute('aria-selected', { timeout: 1000 })) !== 'true') {
-      await workspaceTab.click({ timeout: 1000 });
+    if ((await settingsTab.getAttribute('aria-selected', { timeout: 1000 })) !== 'true') {
+      await settingsTab.click({ timeout: 1000 });
     }
-    await expect(workspaceTab).toHaveAttribute('aria-selected', 'true', { timeout: 500 });
+    await expect(settingsTab).toHaveAttribute('aria-selected', 'true', { timeout: 500 });
   }).toPass({ timeout: 5000 });
 };
 
@@ -89,14 +89,18 @@ export const upsertScratchOrgAuthFieldsToSettings = async (
   if (waitForProject) {
     await waitForProject();
   }
-  // JSON-editor saves do not fire onDidChangeConfiguration in VS Code Web, so write the session metadata object
-  // first, then the three auth settings through the Settings UI, which triggers the auth watcher.
-  await upsertSettings(page, {
-    [`${CODE_BUILDER_WEB_SECTION}.${SESSION_CONTEXT_KEY}`]: authFields.sessionContext,
-    [`${CODE_BUILDER_WEB_SECTION}.${INSTANCE_URL_KEY}`]: authFields.instanceUrl,
-    [`${CODE_BUILDER_WEB_SECTION}.${ACCESS_TOKEN_KEY}`]: authFields.accessToken,
-    [`${CODE_BUILDER_WEB_SECTION}.${API_VERSION_KEY}`]: authFields.instanceApiVersion ?? '64.0'
-  });
+  // Keep all auth fields in User settings. Write the scalar fields through the Settings UI
+  // after the session metadata so the auth watcher receives the configuration changes.
+  await upsertSettings(
+    page,
+    {
+      [`${CODE_BUILDER_WEB_SECTION}.${SESSION_CONTEXT_KEY}`]: authFields.sessionContext,
+      [`${CODE_BUILDER_WEB_SECTION}.${INSTANCE_URL_KEY}`]: authFields.instanceUrl,
+      [`${CODE_BUILDER_WEB_SECTION}.${ACCESS_TOKEN_KEY}`]: authFields.accessToken,
+      [`${CODE_BUILDER_WEB_SECTION}.${API_VERSION_KEY}`]: authFields.instanceApiVersion ?? '64.0'
+    },
+    'User'
+  );
 };
 
 const performSearch =
@@ -114,13 +118,14 @@ const performSearch =
     await expect(searchText).toHaveText(query, { timeout: 2000 });
   };
 
-/** Upsert settings using Settings (UI) search and fill of each id.
+/** Upsert scalar settings in the selected Settings UI scope.
  * For checkbox settings, pass "true" or "false" as the value.
- * Object settings are replaced through VS Code's JSON editor without replacing other settings.
+ * Object settings are written to User Settings (JSON) without replacing other settings.
  */
 export const upsertSettings = async (
   page: Page,
-  settings: Record<string, string | Record<string, unknown>>
+  settings: Record<string, string | Record<string, unknown>>,
+  scope: SettingsScope = 'Workspace'
 ): Promise<void> => {
   const objectSettings = Object.entries(settings).filter(([, value]) => typeof value === 'object');
   if (objectSettings.length > 0) {
@@ -167,7 +172,7 @@ export const upsertSettings = async (
     await page.waitForTimeout(500);
     const saveError = page.getByText(/Unable to write into .*settings/i);
     if (await saveError.isVisible().catch(() => false)) {
-      throw new Error('VS Code rejected the workspace settings JSON update.');
+      throw new Error('VS Code rejected the user settings JSON update.');
     }
     await page.keyboard.press('Control+W');
     await executeCommandWithCommandPalette(page, 'Preferences: Open User Settings (JSON)');
@@ -191,7 +196,7 @@ export const upsertSettings = async (
   const scalarSettings = Object.entries(settings).filter(([, value]) => typeof value !== 'object');
   if (scalarSettings.length === 0) return;
 
-  await openSettingsUI(page);
+  await openSettingsUI(page, scope);
   const debugAria = getEnvironmentVariable('E2E_ARIA_DEBUG') === '1';
 
   for (const [id, value] of scalarSettings) {
@@ -212,7 +217,7 @@ export const upsertSettings = async (
     // ≥ 1.113: replace(/[\.\/]/g, '_') — ALL dots replaced
     //          e.g. "a.b.c" → "searchResultModel_a_b_c"
     // Use an OR selector so this works across VS Code versions.
-    // Use .last() when duplicates exist (User + Workspace): we're on Workspace tab, so Workspace row is last
+    // The active settings search result is last when VS Code keeps duplicate rows mounted.
     const allDotsId = `searchResultModel_${id.replaceAll('.', '_')}`;
     const firstDotId = `searchResultModel_${id.replace('.', '_')}`;
     const dataIdSelector =
@@ -299,10 +304,16 @@ export const upsertSettings = async (
 
         const inputElement = textboxCount > 0 ? roleTextbox : roleSpinbutton;
         await inputElement.waitFor({ timeout: 30_000 });
+        const configuredRow = row.and(page.locator('.is-configured'));
+        const isNewOverride = !(await configuredRow.isVisible()) && (await inputElement.inputValue()) !== value;
         await inputElement.click({ timeout: 5000 });
         // fill() clears and types (reliable for both textbox and spinbutton; select-all + type can miss on desktop)
         await inputElement.fill(value);
         await inputElement.blur();
+        // VS Code debounces text updates across settings. A new input value alone doesn't mean it was saved.
+        if (isNewOverride) {
+          await configuredRow.waitFor({ state: 'visible', timeout: 10_000 });
+        }
         await expect(inputElement).toHaveValue(value, { timeout: 10_000 });
       }
     }
