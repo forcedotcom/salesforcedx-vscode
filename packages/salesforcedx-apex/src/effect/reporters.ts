@@ -22,6 +22,7 @@ export type HumanReporterOptions = {
   detailedCoverage?: boolean;
   concise?: boolean;
   showCategory?: boolean;
+  color?: boolean;
   lineEnding?: ReportLineEnding;
 };
 
@@ -55,7 +56,13 @@ const formatStream = (format: 'tap' | 'junit', createChunks: () => Stream.Stream
 export const formatHumanReport = Effect.fn('Apex.formatHumanReport')(
   (testResult: TestResult, options: HumanReporterOptions = {}) =>
     formatReport('human', () => {
-      const report = formatHuman(testResult, options.detailedCoverage ?? false, options.concise, options.showCategory);
+      const report = formatHuman(
+        testResult,
+        options.detailedCoverage ?? false,
+        options.concise,
+        options.showCategory,
+        options.color
+      );
       return options.lineEnding ? report.replaceAll(/\r\n|\r|\n/g, options.lineEnding) : report;
     })
 );

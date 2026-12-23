@@ -5,44 +5,61 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { isNonEmpty } from 'effect/String';
 import { nls } from '../i18n/index.js';
 import { type ApexTestResultData, type CodeCoverageResult, type TestResult } from '../tests/apiTypes.js';
 import { createTable, type Row } from '../utils/table.js';
-import { formatTestTable } from './testTable.js';
+import { getCoveragePercentage } from './markdownTextReporter.js';
+import { formatTestTable, type TestTableOptions } from './testTable.js';
 
 const UNCOVERED_LINES_ARRAY_LIMIT = 5;
+const COVERAGE_THRESHOLD_PERCENT = 75;
+const RED = '31';
+const GREEN = '32';
+const YELLOW = '33';
+const outcomeColors = { Pass: GREEN, Fail: RED, CompileFail: RED, Skip: undefined } as const;
 
 export const formatHuman = (
   testResult: TestResult,
   detailedCoverage: boolean,
   concise: boolean = false,
-  showCategory: boolean = false
-): string =>
-  [
-    ...(!testResult.codecoverage || !detailedCoverage
-      ? [formatTestResults(testResult.tests, concise, showCategory)]
-      : []),
-    ...(testResult.codecoverage && detailedCoverage ? [formatDetailedCoverage(testResult, concise, showCategory)] : []),
-    ...(testResult.codecoverage && !concise ? [formatCodeCoverage(testResult.codecoverage)] : []),
+  showCategory: boolean = false,
+  color = false
+): string => {
+  const options = { showCategory, detailedCoverage: detailedCoverage && !!testResult.codecoverage, color };
+  const failedTests = testResult.tests.filter(test => test.outcome === 'Fail' || test.outcome === 'CompileFail');
+  return [
+    ...(concise ? [] : [formatTestResults(testResult.tests, testResultsHeader(testResult.summary, options), options)]),
+    ...(testResult.codecoverage && !concise ? [formatCodeCoverage(testResult.codecoverage, color)] : []),
     ...(testResult.setup && !concise ? [formatSetup(testResult)] : []),
-    formatSummary(testResult)
-  ].join((globalThis.process?.platform === 'win32' ? '\r\n' : '\n').repeat(2));
+    formatSummary(testResult.summary, color),
+    formatTestResults(failedTests, nls.localize('failedTestsHeader'), options)
+  ]
+    .filter(isNonEmpty)
+    .join((globalThis.process?.platform === 'win32' ? '\r\n' : '\n').repeat(2));
+};
 
-const formatSummary = (testResult: TestResult): string => {
+const formatSummary = (summary: TestResult['summary'], color: boolean): string => {
   const summaryRowArray: Row[] = [
-    { name: nls.localize('outcome'), value: testResult.summary.outcome },
-    { name: nls.localize('testsRan'), value: String(testResult.summary.testsRan) },
-    { name: nls.localize('passRate'), value: testResult.summary.passRate },
-    { name: nls.localize('failRate'), value: testResult.summary.failRate },
-    { name: nls.localize('skipRate'), value: testResult.summary.skipRate },
-    ...(testResult.summary.testRunId ? [{ name: nls.localize('testRunId'), value: testResult.summary.testRunId }] : []),
-    { name: nls.localize('testSetupTime'), value: `${testResult.summary.testSetupTimeInMs || 0} ms` },
-    { name: nls.localize('testExecutionTime'), value: `${testResult.summary.testExecutionTimeInMs} ms` },
-    { name: nls.localize('testTotalTime'), value: `${testResult.summary.testTotalTimeInMs} ms` },
-    { name: nls.localize('orgId'), value: testResult.summary.orgId },
-    ...(testResult.summary.username ? [{ name: nls.localize('username'), value: testResult.summary.username }] : []),
-    ...(testResult.summary.orgWideCoverage
-      ? [{ name: nls.localize('orgWideCoverage'), value: String(testResult.summary.orgWideCoverage) }]
+    { name: nls.localize('outcome'), value: summary.outcome },
+    { name: nls.localize('testsRan'), value: summary.testsRan },
+    {
+      name: nls.localize('testsPassed'),
+      value: { text: `${summary.passing} (${summary.passRate})`, ansiStyle: GREEN }
+    },
+    { name: nls.localize('testsFailed'), value: { text: `${summary.failing} (${summary.failRate})`, ansiStyle: RED } },
+    {
+      name: nls.localize('testsSkipped'),
+      value: { text: `${summary.skipped} (${summary.skipRate})`, ansiStyle: YELLOW }
+    },
+    ...(summary.testRunId ? [{ name: nls.localize('testRunId'), value: summary.testRunId }] : []),
+    { name: nls.localize('testSetupTime'), value: `${summary.testSetupTimeInMs || 0} ms` },
+    { name: nls.localize('testExecutionTime'), value: `${summary.testExecutionTimeInMs} ms` },
+    { name: nls.localize('testTotalTime'), value: `${summary.testTotalTimeInMs} ms` },
+    { name: nls.localize('orgId'), value: summary.orgId },
+    ...(summary.username ? [{ name: nls.localize('username'), value: summary.username }] : []),
+    ...(summary.orgWideCoverage
+      ? [{ name: nls.localize('orgWideCoverage'), value: formatCoverage(summary.orgWideCoverage) }]
       : [])
   ];
 
@@ -52,22 +69,36 @@ const formatSummary = (testResult: TestResult): string => {
       { key: 'name', label: nls.localize('nameColHeader') },
       { key: 'value', label: nls.localize('valueColHeader') }
     ],
-    nls.localize('testSummaryHeader')
+    nls.localize('testSummaryHeader'),
+    color
   );
 };
 
-const formatTestResults = (tests: ApexTestResultData[], concise: boolean, showCategory: boolean): string => {
-  const testRowArray: Row[] = tests
-    .filter(elem => !concise || elem.outcome === 'Fail' || elem.outcome === 'CompileFail')
-    .map(elem => ({
-      name: elem.fullName,
-      ...(showCategory && { category: elem.category }),
-      outcome: elem.outcome,
-      msg: buildMsg(elem),
-      runtime: elem.outcome !== 'Fail' ? `${elem.runTime}` : ''
-    }));
+const formatTestResults = (tests: ApexTestResultData[], title: string, options: TestTableOptions): string => {
+  const rows = tests.flatMap(test => {
+    const ansiColor = outcomeColors[test.outcome];
+    const row = {
+      name: [test.fullName, test.message, test.stackTrace].filter(Boolean).join('\n'),
+      category: test.category ?? '',
+      outcome: ansiColor ? { text: ` ${test.outcome} `, ansiStyle: `1;7;${ansiColor}` } : test.outcome,
+      runtime: options.detailedCoverage || test.outcome !== 'Fail' ? String(test.runTime) : ''
+    };
+    return options.detailedCoverage && test.perClassCoverage?.length
+      ? test.perClassCoverage.map(coverage => ({
+          ...row,
+          coveredClassName: coverage.apexClassOrTriggerName,
+          coveredClassPercentage: formatCoverage(coverage.percentage)
+        }))
+      : [row];
+  });
+  return formatTestTable(rows, title, options);
+};
 
-  return formatTestTable(testRowArray, nls.localize('testResultsHeader'), showCategory);
+const testResultsHeader = (summary: TestResult['summary'], options: TestTableOptions): string => {
+  if (!options.detailedCoverage) return nls.localize('testResultsHeader');
+  return summary.testRunId
+    ? nls.localize('detailedCodeCovHeader', summary.testRunId)
+    : nls.localize('detailedCodeCovHeaderNoRunId');
 };
 
 const formatSetup = (testResult: TestResult): string => {
@@ -91,36 +122,15 @@ const formatSetup = (testResult: TestResult): string => {
   return '';
 };
 
-const formatDetailedCoverage = (testResult: TestResult, concise: boolean, showCategory: boolean): string => {
-  const header = testResult.summary.testRunId
-    ? nls.localize('detailedCodeCovHeader', testResult.summary.testRunId)
-    : nls.localize('detailedCodeCovHeaderNoRunId');
-  const testRowArray: Row[] = testResult.tests
-    .filter(elem => !concise || elem.outcome === 'Fail' || elem.outcome === 'CompileFail')
-    .flatMap(elem => {
-      const base = {
-        name: elem.fullName,
-        ...(showCategory && { category: elem.category }),
-        outcome: elem.outcome,
-        msg: buildMsg(elem),
-        runtime: `${elem.runTime}`
-      };
-      return elem.perClassCoverage
-        ? elem.perClassCoverage.map(perClassCov => ({
-            ...base,
-            coveredClassName: perClassCov.apexClassOrTriggerName,
-            coveredClassPercentage: perClassCov.percentage
-          }))
-        : [{ ...base, coveredClassName: '', coveredClassPercentage: '' }];
-    });
-
-  return formatTestTable(testRowArray, header, showCategory, true);
+const formatCoverage = (text: string): Row[string] => {
+  const percentage = getCoveragePercentage(text);
+  return percentage === null ? text : { text, ansiStyle: percentage >= COVERAGE_THRESHOLD_PERCENT ? GREEN : RED };
 };
 
-const formatCodeCoverage = (codeCoverages: CodeCoverageResult[]): string => {
+const formatCodeCoverage = (codeCoverages: CodeCoverageResult[], color: boolean): string => {
   const codeCovRowArray: Row[] = codeCoverages.map(elem => ({
     name: elem.name,
-    percent: elem.percentage,
+    percent: formatCoverage(elem.percentage),
     uncoveredLines: formatUncoveredLines(elem.uncoveredLines)
   }));
 
@@ -131,12 +141,10 @@ const formatCodeCoverage = (codeCoverages: CodeCoverageResult[]): string => {
       { key: 'percent', label: nls.localize('percentColHeader') },
       { key: 'uncoveredLines', label: nls.localize('uncoveredLinesColHeader') }
     ],
-    nls.localize('codeCovHeader')
+    nls.localize('codeCovHeader'),
+    color
   );
 };
-
-const buildMsg = (elem: ApexTestResultData): string =>
-  elem.stackTrace ? `${elem.message}\n${elem.stackTrace}` : (elem.message ?? '');
 
 const formatUncoveredLines = (uncoveredLines: number[]): string =>
   uncoveredLines.length === 0

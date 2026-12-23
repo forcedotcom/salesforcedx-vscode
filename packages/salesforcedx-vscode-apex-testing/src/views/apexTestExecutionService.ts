@@ -152,7 +152,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     if (vscode.env.appName === 'Web Console') return undefined;
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     const output = yield* api.v2.services.ApexTestService.use(service =>
-      service.formatHumanReport(result, { detailedCoverage, concise })
+      service.formatHumanReport(result, { detailedCoverage, concise, color: false })
     );
     const { testsRan, passing, failing } = result.summary;
     return output || `Test execution completed. Tests ran: ${testsRan}, Passed: ${passing}, Failed: ${failing}`;

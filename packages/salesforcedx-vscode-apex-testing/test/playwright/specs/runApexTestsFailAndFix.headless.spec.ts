@@ -142,6 +142,21 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       await waitForApexRunOutputLine(page, 'incorrect ticker symbol: Expected: CRM, Actual: SFDC');
       // Restore panel before continuing
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      const summaryHeader = '=== Test Summary';
+      const failedTestsHeader = '=== Failed Tests';
+      const method = `${testClassName}.should_create_account`;
+      // Filter the virtualized output so the headings and the failed row are rendered together.
+      const filter = page.getByRole('textbox', { name: /Filter \(e\.g\./ }).first();
+      await filter.fill([summaryHeader, failedTestsHeader, method].join(','));
+      await filter.press('Enter');
+      const outputLines = page.getByRole('document', { name: /^Apex Testing - Output/ }).locator('.view-line');
+      await expect(outputLines).toContainText([
+        summaryHeader,
+        failedTestsHeader,
+        new RegExp(`^\\s*Fail\\s+${method.replaceAll('.', '\\.')}\\b`)
+      ]);
+      await filter.clear();
+      await filter.press('Enter');
       await clearOutputChannel(page);
       await verifyNoTestRunInProgress(page);
     });
@@ -199,7 +214,7 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       // snapshots cover the section title.
       await waitForApexRunOutputLine(page, 'Outcome              Passed');
       await waitForApexRunOutputLine(page, 'Tests Ran            1');
-      await waitForApexRunOutputLine(page, 'Pass Rate            100%');
+      await waitForApexRunOutputLine(page, 'Passed               1 (100%)');
       await waitForApexMethodPassLine(page, `${testClassName}.should_create_account`);
       await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
       await verifyNoTestRunInProgress(page);

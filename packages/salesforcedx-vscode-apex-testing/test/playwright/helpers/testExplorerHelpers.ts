@@ -117,16 +117,11 @@ export const openTestExplorerAndDiscover = async (page: Page): Promise<Locator> 
   return panel;
 };
 
-/**
- * Runs all tests via the command palette and waits until the Test Results panel
- * shows a pass-rate summary and the TestRun has ended. The Test Results panel shows "Pass Rate" / "Tests Ran"
- * statistics once a run completes; the prior `/passed|Passed/i` text match never
- * matched (only aria-labels carry "(Passed)") and caused the test to hang to timeout.
- */
+/** Runs all tests via the command palette and waits for the summary and the end of the TestRun. */
 export const runAllTestsAndWaitForCompletion = async (page: Page, timeout: number): Promise<void> => {
   await executeCommandWithCommandPalette(page, CMD_RUN_ALL_TESTS);
   await openCompletedTestResults(page);
-  await expect(page.getByText(/Pass Rate/i)).toBeVisible({ timeout });
+  await expect(page.getByText(/Passed\s+\d+ \(\d+%\)/)).toBeVisible({ timeout });
   try {
     await verifyNoTestRunInProgress(page);
   } catch (err) {
