@@ -133,13 +133,11 @@ export const getPackageKeysOrdered = (nsKey: string, packageKeys: string[]): str
     : packageKeys;
 
 /**
- * Type guard: ensures list is non-empty and first entry has non-empty entries,
- * so getPackageLabelAndId's classEntriesList[0].entries[0] is safe.
+ * Type guard: ensures the class list is non-empty so getPackageLabelAndId can read its first entry.
  */
 const isNonEmptyClassEntriesList = (
   list: readonly ClassEntry[] | undefined
-): list is Array.NonEmptyReadonlyArray<ClassEntry> =>
-  isNotUndefined(list) && Array.isReadonlyArrayNonEmpty(list) && Array.isReadonlyArrayNonEmpty(list[0].entries);
+): list is Array.NonEmptyReadonlyArray<ClassEntry> => isNotUndefined(list) && Array.isReadonlyArrayNonEmpty(list);
 
 /**
  * Resolves package info for an Option-wrapped class id against the id→package map.
