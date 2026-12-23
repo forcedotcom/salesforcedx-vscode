@@ -9,14 +9,15 @@ import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import { FAIL_RESULT, PASS_RESULT, SKIP_RESULT } from '../constants';
 import { nls } from '../messages';
-import { getTestName, isClass, isMethod, isSuite } from './testItemUtils';
+import { createResultLookup, type TestExplorerItems } from '../views/orgTestItems';
+import { getTestName, isClass, isSuite } from './testItemUtils';
 
 /**
  * Parses a stack trace string and returns a Location if the class and line number can be determined
  */
 export const parseStackTrace = (
   stackTrace: string,
-  classItems: Map<string, vscode.TestItem>
+  classItems: Iterable<vscode.TestItem>
 ): vscode.Location | undefined => {
   // Try to parse line number from stack trace
   const lineMatch = stackTrace.match(/line (\d+)/);
@@ -28,10 +29,10 @@ export const parseStackTrace = (
     if (fileMatch) {
       const fullClassName = fileMatch[1]; // e.g., "namespace.MyTestClass" or "MyTestClass"
 
-      const items = Array.from(classItems.values());
+      const items = Array.from(classItems);
       // Try to find the class item by matching the full class name (with namespace);
       // if not found, fall back to matching just the last part (class name without namespace).
-      // This handles cases where the classItems map only has the class name without namespace.
+      // Test Explorer class labels usually omit the namespace.
       const classNameWithoutNamespace = fullClassName.includes('.') ? fullClassName.split('.').pop() : undefined;
       const classItem =
         items.find(item => item.label === fullClassName) ??
@@ -52,27 +53,14 @@ export const updateTestRunResults = (params: {
   result: TestResult;
   run: vscode.TestRun;
   testsToRun: vscode.TestItem[];
-  methodItems: Map<string, vscode.TestItem>;
-  classItems: Map<string, vscode.TestItem>;
+  testItems: Pick<TestExplorerItems, 'findResultItem' | 'getClasses'>;
   humanOutput?: string;
   provisional?: boolean;
 }): void => {
-  const { result, run, testsToRun, methodItems, classItems, humanOutput, provisional = false } = params;
+  const { result, run, testsToRun, testItems, humanOutput, provisional = false } = params;
   humanOutput?.split(/\r?\n/).forEach(line => run.appendOutput(`${line}\r\n`));
 
-  // Recursively collect all method items under suites/classes as [testName, item] pairs
-  const collectMethods = (item: vscode.TestItem): (readonly [string, vscode.TestItem])[] =>
-    isMethod(item.id)
-      ? [[getTestName(item), item] as const]
-      : [...item.children].flatMap(([, child]) => collectMethods(child));
-
-  // Build a map of test names to test items from all available items so we can match results even
-  // if the suite wasn't expanded. testsToRun entries come last so they win over methodItems on
-  // duplicate keys (preserving the original insertion order's precedence).
-  const testMap = new Map<string, vscode.TestItem>([
-    ...[...methodItems.values()].map(methodItem => [getTestName(methodItem), methodItem] as const),
-    ...testsToRun.flatMap(collectMethods)
-  ]);
+  const findResult = createResultLookup(testsToRun, testItems.findResultItem);
 
   // Track results per class for proper aggregation
   const classResults = new Map<
@@ -82,11 +70,7 @@ export const updateTestRunResults = (params: {
 
   // Update results from TestResult
   result.tests.forEach(testResult => {
-    const { name, namespacePrefix } = testResult.apexClass;
-    const apexClassName = namespacePrefix ? `${namespacePrefix}.${name}` : name;
-    const fullTestName = testResult.methodName ? `${apexClassName}.${testResult.methodName}` : apexClassName;
-
-    const testItem = testResult.methodName === undefined ? classItems.get(apexClassName) : testMap.get(fullTestName);
+    const { className: apexClassName, item: testItem } = findResult(testResult);
     if (testItem) {
       const outcomeStr = testResult.outcome.toString();
       const runTime = testResult.runTime ?? 0;
@@ -122,7 +106,7 @@ export const updateTestRunResults = (params: {
         // Set location for clickable link - this makes the stack trace line clickable in the Test Results panel
         // When you click on a failed test, the location appears as a clickable link
         if (stackTrace) {
-          const location = parseStackTrace(stackTrace, classItems);
+          const location = parseStackTrace(stackTrace, testItems.getClasses());
           if (location) {
             message.location = location;
           }
@@ -139,9 +123,7 @@ export const updateTestRunResults = (params: {
     } else {
       // Test result doesn't match any known test item
       // This can happen if the test was run as part of a suite but isn't in our tree
-      Effect.runSync(
-        Effect.logDebug(`Test result for ${fullTestName} doesn't match any test item`, { availableItems: testMap.size })
-      );
+      Effect.runSync(Effect.logDebug(`Test result for ${testResult.fullName} doesn't match any test item`));
     }
   });
 
