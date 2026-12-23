@@ -733,6 +733,7 @@
         "classNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "category": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "skipCodeCoverage": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
+        "maxFailedTests": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 1000000 }, { "type": "null" }] },
         "suiteNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
       },
       "required": ["testLevel"],
@@ -745,7 +746,8 @@
         "tests": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "classNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
         "category": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "skipCodeCoverage": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] }
+        "skipCodeCoverage": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
+        "maxFailedTests": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 1000000 }, { "type": "null" }] }
       },
       "required": ["testLevel"],
       "additionalProperties": false

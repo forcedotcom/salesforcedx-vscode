@@ -102,9 +102,10 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // Flow test results include optional per-test and run-level coverage (W-25373757).
 // Coverage page schemas use QueryEnvelope and require a continuation URL when done is false (W-25391099).
 // ApexLogGetOptions accepts a bounded date range (W-23060116).
+// Both test payload builders accept an optional Apex failure limit (W-23060123).
 assert.equal(
   publicApiSchemaHash(schema),
-  '110f84913a2585375b23d41b90f230aa3f1f8f1469560510d7adc25a8ecf6642',
+  '5674676b1e64b193a5f99f11608116fd128a110c2a6547c2907f0d28594a29cb',
   'Apex public JSON validation changed from the checked-in contract'
 );
 
