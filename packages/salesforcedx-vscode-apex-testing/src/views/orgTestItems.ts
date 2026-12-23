@@ -6,15 +6,25 @@
  */
 
 import type { ResolvedPackageInfo, ToolingTestClass } from '../testDiscovery/schemas';
+import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Array from 'effect/Array';
+import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
+import * as Ref from 'effect/Ref';
 import * as vscode from 'vscode';
 import type { URI } from 'vscode-uri';
 import { LOCAL_NAMESPACE_KEY, UNPACKAGED_PACKAGE_ID, UNPACKAGED_PACKAGE_KEY } from '../constants';
 import { nls } from '../messages';
-import { createClassId, createMethodId, createPackageId } from '../utils/testItemUtils';
+import {
+  createClassId,
+  createMethodId,
+  createNamespaceId,
+  createPackageId,
+  getTestName,
+  isMethod
+} from '../utils/testItemUtils';
 import { getFullClassName } from '../utils/toolingTestClassHelpers';
 
 /**
@@ -123,13 +133,11 @@ export const getPackageKeysOrdered = (nsKey: string, packageKeys: string[]): str
     : packageKeys;
 
 /**
- * Type guard: ensures list is non-empty and first entry has non-empty entries,
- * so getPackageLabelAndId's classEntriesList[0].entries[0] is safe.
+ * Type guard: ensures the class list is non-empty so getPackageLabelAndId can read its first entry.
  */
-export const isNonEmptyClassEntriesList = (
+const isNonEmptyClassEntriesList = (
   list: readonly ClassEntry[] | undefined
-): list is Array.NonEmptyReadonlyArray<ClassEntry> =>
-  isNotUndefined(list) && Array.isReadonlyArrayNonEmpty(list) && Array.isReadonlyArrayNonEmpty(list[0].entries);
+): list is Array.NonEmptyReadonlyArray<ClassEntry> => isNotUndefined(list) && Array.isReadonlyArrayNonEmpty(list);
 
 /**
  * Resolves package info for an Option-wrapped class id against the id→package map.
@@ -180,14 +188,26 @@ export const getPackageLabelAndId = (
   return { packageLabel, packageId: createPackageId(nsKey, pkgKey) };
 };
 
-/**
- * Context required to create class and method TestItems. Passed to createClassAndMethodsFactory.
- */
-type CreateClassAndMethodsContext = {
+export const getClassPlacements = (classes: ToolingTestClass[], classIdToPackage: Map<string, ResolvedPackageInfo>) => {
+  const structure = buildNamespacePackageStructure(classes, classIdToPackage);
+  return sortNamespaceKeys(structure).flatMap(namespaceKey => {
+    const packages = structure.get(namespaceKey)!;
+    return getPackageKeysOrdered(namespaceKey, [...packages.keys()]).flatMap(packageKey => {
+      const classesInPackage = packages.get(packageKey);
+      if (!isNonEmptyClassEntriesList(classesInPackage)) return [];
+      const { packageId, packageLabel } = getPackageLabelAndId(
+        namespaceKey,
+        packageKey,
+        classesInPackage,
+        classIdToPackage
+      );
+      return classesInPackage.map(entry => ({ ...entry, namespaceKey, packageId, packageLabel }));
+    });
+  });
+};
+
+type ClassItemContext = {
   controller: vscode.TestController;
-  classItems: Map<string, vscode.TestItem>;
-  methodItems: Map<string, vscode.TestItem>;
-  classResolutions: ReadonlyMap<string, ApexClassResolution>;
   orgOnlyTag: vscode.TestTag | undefined;
   inWorkspaceTag: vscode.TestTag | undefined;
 };
@@ -197,51 +217,176 @@ export type ApexClassResolution = {
   readonly inWorkspace: boolean;
 };
 
-export const getToolingTestMethodPosition = (
-  method: ToolingTestClass['testMethods'][number] | undefined
-): vscode.Position => new vscode.Position(Math.max(0, (method?.line ?? 1) - 1), Math.max(0, (method?.column ?? 1) - 1));
+const getLocationTag = (ctx: ClassItemContext, resolution: ApexClassResolution | undefined) =>
+  resolution?.inWorkspace ? ctx.inWorkspaceTag : (ctx.orgOnlyTag ?? ctx.inWorkspaceTag);
 
-/**
- * Returns a function that creates a class TestItem and its method TestItems, and registers them in the given maps.
- * Used when building the Test Explorer tree so run/debug can resolve class/method items by id.
- * classEntries must be non-empty so classEntries[0] is safe.
- */
-export const createClassAndMethodsFactory = (
-  ctx: CreateClassAndMethodsContext
-): ((fullClassName: string, classEntries: Array.NonEmptyReadonlyArray<ToolingTestClass>) => vscode.TestItem) => {
-  const { controller, classItems, methodItems, classResolutions, orgOnlyTag, inWorkspaceTag } = ctx;
+const getToolingTestMethodPosition = (method: ToolingTestClass['testMethods'][number] | undefined): vscode.Position =>
+  new vscode.Position(Math.max(0, (method?.line ?? 1) - 1), Math.max(0, (method?.column ?? 1) - 1));
 
-  return (fullClassName: string, classEntries: Array.NonEmptyReadonlyArray<ToolingTestClass>): vscode.TestItem => {
-    const baseClassName = classEntries[0].name;
-    const resolution = classResolutions.get(fullClassName);
-    const uri = resolution?.uri;
-    const isOrgOnly = !resolution?.inWorkspace;
+const getResultClassName = ({ apexClass: { name, namespacePrefix } }: TestResult['tests'][number]): string =>
+  namespacePrefix ? `${namespacePrefix}.${name}` : name;
 
-    const classItem = controller.createTestItem(createClassId(fullClassName), baseClassName, uri);
-    if (isOrgOnly && orgOnlyTag) {
-      classItem.tags = [orgOnlyTag];
-    } else if (inWorkspaceTag) {
-      classItem.tags = [inWorkspaceTag];
-    }
-    classItems.set(fullClassName, classItem);
+export const getResultItemId = (test: TestResult['tests'][number]): string =>
+  test.methodName === undefined
+    ? createClassId(getResultClassName(test))
+    : createMethodId(getResultClassName(test), test.methodName);
 
-    Array.dedupe(classEntries.flatMap(entry => (entry.testMethods ?? []).map(m => m.name))).forEach(methodName => {
-      const methodId = `${fullClassName}.${methodName}`;
-      const position = getToolingTestMethodPosition(classEntries[0].testMethods?.find(m => m.name === methodName));
-      const range = new vscode.Range(position, position);
-      const methodItem = controller.createTestItem(createMethodId(fullClassName, methodName), methodName, uri);
-      methodItem.range = range;
-      if (isOrgOnly && orgOnlyTag) {
-        methodItem.tags = [orgOnlyTag];
-      } else if (inWorkspaceTag) {
-        methodItem.tags = [inWorkspaceTag];
-      }
-      methodItems.set(methodId, methodItem);
-      classItem.children.add(methodItem);
-    });
-    return classItem;
+const createMethodItem = (
+  controller: vscode.TestController,
+  id: string,
+  name: string,
+  uri: URI | undefined,
+  tag: vscode.TestTag | undefined,
+  position: vscode.Position
+): vscode.TestItem => {
+  const item = controller.createTestItem(id, name, uri);
+  item.range = new vscode.Range(position, position);
+  if (tag) item.tags = [tag];
+  return item;
+};
+
+const findOrCreateContainer = (
+  controller: vscode.TestController,
+  collection: vscode.TestItemCollection,
+  id: string,
+  label: string
+): vscode.TestItem => {
+  const existing = collection.get(id);
+  if (existing) return existing;
+  const item = controller.createTestItem(id, label);
+  collection.add(item);
+  return item;
+};
+
+const removeClassItem = (controller: vscode.TestController, classItem: vscode.TestItem): void => {
+  const packageItem = classItem.parent;
+  if (!packageItem) return;
+  const namespaceItem = packageItem.parent;
+  packageItem.children.delete(classItem.id);
+  if (namespaceItem && packageItem.children.size === 0) {
+    namespaceItem.children.delete(packageItem.id);
+    if (namespaceItem.children.size === 0) controller.items.delete(namespaceItem.id);
+  }
+};
+
+const readTestItems = (classItems: ReadonlyMap<string, vscode.TestItem>) => {
+  const findClass = (fullClassName: string) => classItems.get(createClassId(fullClassName));
+  return {
+    findClass,
+    findResultItem: (test: TestResult['tests'][number]) => {
+      const classItem = findClass(getResultClassName(test));
+      return test.methodName === undefined ? classItem : classItem?.children.get(getResultItemId(test));
+    },
+    findMethodItem: (item: vscode.TestItem) =>
+      item.parent && findClass(getTestName(item.parent))?.children.get(item.id),
+    getClasses: (): Iterable<vscode.TestItem> => classItems.values()
   };
 };
+
+export type TestExplorerItems = ReturnType<typeof readTestItems>;
+
+const collectMethods = (item: vscode.TestItem): (readonly [string, vscode.TestItem])[] =>
+  isMethod(item.id) ? [[item.id, item]] : [...item.children].flatMap(([, child]) => collectMethods(child));
+
+/** Prefer the run's selected methods over current tree items with the same ID. */
+export const createResultLookup = (
+  testsToRun: readonly vscode.TestItem[],
+  findResultItem: TestExplorerItems['findResultItem']
+) => {
+  const selectedMethods = new Map(testsToRun.flatMap(collectMethods));
+  return (test: TestResult['tests'][number]) => ({
+    className: getResultClassName(test),
+    item: selectedMethods.get(getResultItemId(test)) ?? findResultItem(test)
+  });
+};
+
+/** The class index points into the native tree; each class's children are its method index. */
+export const makeTestExplorerProjection = Effect.gen(function* () {
+  const classItems = yield* Ref.make(new Map<string, vscode.TestItem>());
+  const withTestItems = <A>(use: (items: TestExplorerItems) => A) =>
+    Ref.get(classItems).pipe(Effect.map(items => use(readTestItems(items))));
+
+  const addClass = (
+    ctx: ClassItemContext,
+    { fullClassName, entries, namespaceKey, packageId, packageLabel }: ReturnType<typeof getClassPlacements>[number],
+    resolution: ApexClassResolution | undefined
+  ) =>
+    Ref.update(classItems, items => {
+      const uri = resolution?.uri;
+      const tag = getLocationTag(ctx, resolution);
+      const id = createClassId(fullClassName);
+      const classItem = ctx.controller.createTestItem(id, entries[0].name, uri);
+      if (tag) classItem.tags = [tag];
+
+      Array.dedupe(entries.flatMap(entry => (entry.testMethods ?? []).map(m => m.name))).forEach(methodName => {
+        const position = getToolingTestMethodPosition(entries[0].testMethods?.find(m => m.name === methodName));
+        classItem.children.add(
+          createMethodItem(ctx.controller, createMethodId(fullClassName, methodName), methodName, uri, tag, position)
+        );
+      });
+
+      const previous = items.get(id);
+      const namespaceItem = findOrCreateContainer(
+        ctx.controller,
+        ctx.controller.items,
+        createNamespaceId(namespaceKey),
+        getNamespaceDisplayLabel(namespaceKey)
+      );
+      const packageItem = findOrCreateContainer(ctx.controller, namespaceItem.children, packageId, packageLabel);
+      packageItem.children.add(classItem);
+      if (previous && previous.parent !== packageItem) removeClassItem(ctx.controller, previous);
+      return items.set(id, classItem);
+    });
+
+  const removeClass = (controller: vscode.TestController, fullClassName: string) =>
+    Ref.update(classItems, items => {
+      const classItem = items.get(createClassId(fullClassName));
+      if (classItem) {
+        removeClassItem(controller, classItem);
+        items.delete(classItem.id);
+      }
+      return items;
+    });
+
+  const updateMethods = (
+    ctx: ClassItemContext,
+    classItem: vscode.TestItem,
+    discoveredClass: ToolingTestClass,
+    resolution: ApexClassResolution | undefined
+  ): void => {
+    const fullClassName = getTestName(classItem);
+    const uri = resolution?.uri ?? classItem.uri;
+    const tag = getLocationTag(ctx, resolution);
+    // Tooling API is authoritative for which methods are tests. Keep retained items and order by source line.
+    const methods = new Map(
+      (discoveredClass.testMethods ?? []).map(method => [method.name, getToolingTestMethodPosition(method)])
+    );
+    classItem.children.replace(
+      [...methods]
+        .toSorted(([, a], [, b]) => a.line - b.line)
+        .map(([name, position]) => {
+          const id = createMethodId(fullClassName, name);
+          const item = classItem.children.get(id);
+          if (!item) return createMethodItem(ctx.controller, id, name, uri, tag, position);
+          item.range = new vscode.Range(position, position);
+          return item;
+        })
+    );
+
+    // Update class tags if workspace presence changed (URI is readonly on TestItem).
+    if (resolution?.inWorkspace && ctx.inWorkspaceTag && !classItem.tags.includes(ctx.inWorkspaceTag)) {
+      classItem.tags = [ctx.inWorkspaceTag];
+    }
+  };
+
+  return {
+    addClass,
+    removeClass,
+    updateMethods,
+    withTestItems,
+    clear: Ref.update(classItems, () => new Map())
+  };
+});
 
 /**
  * Returns the display label for a namespace node. Local namespace is localized; others use the key as-is.

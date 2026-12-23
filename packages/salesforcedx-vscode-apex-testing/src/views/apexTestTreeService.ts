@@ -14,7 +14,6 @@ import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
-import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
@@ -24,7 +23,7 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
 import { type URI } from 'vscode-uri';
-import { APEX_TESTING_SECTION, RESULT_MAX_AGE_MS, TEST_ID_PREFIXES } from '../constants';
+import { APEX_TESTING_SECTION, RESULT_MAX_AGE_MS } from '../constants';
 import { nls } from '../messages';
 import { PackageResolutionService } from '../testDiscovery/packageResolution';
 import { discoverTests } from '../testDiscovery/testDiscovery';
@@ -32,8 +31,6 @@ import { toUserFriendlyApexTestError } from '../utils/apexTestErrorMapper';
 import { getTestResultsFolder } from '../utils/pathHelpers';
 import { sortByMtimeAscending } from '../utils/sortHelpers';
 import {
-  createMethodId,
-  createNamespaceId,
   createSuiteClassId,
   createSuiteId,
   extractClassName,
@@ -45,15 +42,11 @@ import {
 import { getCatalogFullClassName, getFullClassName, isFlowTest } from '../utils/toolingTestClassHelpers';
 import {
   buildClassIdToNamespace,
-  buildNamespacePackageStructure,
   type ApexClassResolution,
-  createClassAndMethodsFactory,
-  getNamespaceDisplayLabel,
-  getPackageKeysOrdered,
-  getPackageLabelAndId,
-  getToolingTestMethodPosition,
-  isNonEmptyClassEntriesList,
-  sortNamespaceKeys
+  getClassPlacements,
+  getResultItemId,
+  makeTestExplorerProjection,
+  type TestExplorerItems
 } from './orgTestItems';
 
 /** Top-level discovery failure surfaced to the user. */
@@ -128,29 +121,6 @@ type RetrievedSuites = readonly TestSuite[];
 const STALE = 'stale';
 const isStale = (item: vscode.TestItem): boolean => !!item.tags?.some(t => t.id === STALE);
 
-/** Find an existing child in a TestItemCollection matching the predicate. */
-const findInCollection = (
-  collection: vscode.TestItemCollection,
-  predicate: (item: vscode.TestItem) => boolean
-): vscode.TestItem | undefined => {
-  const items: vscode.TestItem[] = [];
-  collection.forEach(item => items.push(item));
-  return items.find(predicate);
-};
-/** Find a child matching the predicate, or create one via `create`, add it to the collection, and return it. */
-const findOrCreateChild = (
-  collection: vscode.TestItemCollection,
-  predicate: (item: vscode.TestItem) => boolean,
-  create: () => vscode.TestItem
-): vscode.TestItem => {
-  const existing = findInCollection(collection, predicate);
-  if (existing) {
-    return existing;
-  }
-  const created = create();
-  collection.add(created);
-  return created;
-};
 /** Add the stale tag to an item if absent (idempotent). */
 const addStaleTag = (item: vscode.TestItem, staleTag: vscode.TestTag): void => {
   const existingTags = item.tags ?? [];
@@ -161,14 +131,17 @@ const addStaleTag = (item: vscode.TestItem, staleTag: vscode.TestTag): void => {
 const removeStaleTag = (item: vscode.TestItem): void => {
   item.tags = (item.tags ?? []).filter(t => t.id !== STALE);
 };
-/** A class owns a stale method when any method whose id is prefixed by `class.` is stale. */
-const classHasStaleMethod = (methodItems: Map<string, vscode.TestItem>, className: string): boolean =>
-  [...methodItems.entries()].some(([id, item]) => id.startsWith(`${className}.`) && isStale(item));
-/** A suite owns a stale class when any of its member classes is stale. */
-const suiteHasStaleClass = (classItems: Map<string, vscode.TestItem>, classNames: Set<string>): boolean =>
-  [...classNames].some(cn => {
-    const classItem = classItems.get(cn);
-    return classItem ? isStale(classItem) : false;
+const classHasStaleMethod = (item: vscode.TestItem): boolean =>
+  [...item.children].some(([, method]) => isStale(method));
+
+const suiteHasStaleClass = (
+  classNames: ReadonlySet<string> | undefined,
+  findClass: TestExplorerItems['findClass']
+): boolean =>
+  !!classNames &&
+  [...classNames].some(className => {
+    const item = findClass(className);
+    return item !== undefined && isStale(item);
   });
 
 /**
@@ -188,23 +161,14 @@ const notifyDiscoveryFailure = Effect.fn('ApexTestTreeService.notifyDiscoveryFai
 });
 
 /**
- * ApexTestTreeService — owns the test-item tree Refs (suite/class/method maps, class-to-parent map)
- * plus the discovery/restore coordination flags. The shell ApexTestController holds vscode lifecycle
- * objects (controller, tags) and passes them to service methods via DiscoveryContext (runtime data); the
- * service holds only the Refs that out-of-scope shell methods also read.
- *
- * The Refs hold mutable Map objects: discovery helpers (createClassAndMethodsFactory) mutate the map
- * in place, and the Ref keeps pointing at the same object, so no per-entry write-back is needed. reset
- * clears the Maps in place (same object identity).
+ * Coordinates discovery, result restoration, and suite membership. The Test Explorer projection owns class and method items.
  *
  * SettingsService / FsService / ConnectionService etc. are reached ambiently via api.v2.services; they are
  * NOT declared as hard Default dependencies (that would double-provision at runtime).
  */
 const makeApexTestTreeService = Effect.gen(function* () {
   const suiteItems = yield* Ref.make<Map<string, vscode.TestItem>>(new Map());
-  const classItems = yield* Ref.make<Map<string, vscode.TestItem>>(new Map());
-  const methodItems = yield* Ref.make<Map<string, vscode.TestItem>>(new Map());
-  const classToParentItem = yield* Ref.make<Map<string, vscode.TestItem>>(new Map());
+  const projection = yield* makeTestExplorerProjection;
   // 9th shared-state Ref: suite name → member class full names. Written by resolveSuiteChildren, read by
   // stale-tag propagation + the execution service's suite expansion. Was a shell Map field pre-WI-5.
   const suiteToClasses = yield* Ref.make<Map<string, Set<string>>>(new Map());
@@ -217,24 +181,9 @@ const makeApexTestTreeService = Effect.gen(function* () {
   // after the catch+notify, never rejects).
   const inFlightDiscovery = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(Option.none());
 
-  /** Read the current method-items map (async accessor for shell methods that can await). */
-  const getMethodItems = Effect.fn('ApexTestTreeService.getMethodItems')(function* () {
-    return yield* Ref.get(methodItems);
-  });
-
-  /** Read the current class-items map. */
-  const getClassItems = Effect.fn('ApexTestTreeService.getClassItems')(function* () {
-    return yield* Ref.get(classItems);
-  });
-
   /** Read the current suite-items map. */
   const getSuiteItems = Effect.fn('ApexTestTreeService.getSuiteItems')(function* () {
     return yield* Ref.get(suiteItems);
-  });
-
-  /** Read the current class-to-parent map. */
-  const getClassToParentItem = Effect.fn('ApexTestTreeService.getClassToParentItem')(function* () {
-    return yield* Ref.get(classToParentItem);
   });
 
   /** Read the current suite→classes map (member class full names per suite). */
@@ -250,115 +199,65 @@ const makeApexTestTreeService = Effect.gen(function* () {
     yield* Ref.update(suiteToClasses, map => map.set(suiteName, classNames));
   });
 
-  /**
-   * Clear all tree maps in place (shell clearTestItems delegates the moved-map clears here).
-   * Clears in place rather than swapping in fresh Maps so any holder of the map reference (the shell,
-   * during the 4.1→4.2 transition) keeps observing the same object.
-   */
   const reset = Effect.fn('ApexTestTreeService.reset')(function* () {
-    const maps = yield* Effect.all([
-      Ref.get(suiteItems),
-      Ref.get(classItems),
-      Ref.get(methodItems),
-      Ref.get(classToParentItem),
-      Ref.get(suiteToClasses)
-    ]);
-    yield* Effect.sync(() => maps.forEach(map => map.clear()));
+    const [suites, membership] = yield* Effect.all([Ref.get(suiteItems), Ref.get(suiteToClasses)]);
+    yield* projection.clear;
+    yield* Effect.sync(() => {
+      suites.clear();
+      membership.clear();
+    });
   });
 
-  /**
-   * Mark methods stale (all, or a given subset), then propagate the stale tag up to class and suite
-   * items that own a stale descendant. Restore path (pre-session results) and the shell delegate here.
-   */
-  const markStaleTags = Effect.fn('ApexTestTreeService.markStaleTags')(function* (
-    staleTag: vscode.TestTag | undefined,
-    staleMethodIds?: Set<string>
+  const methodsForSelection = (
+    tests: readonly vscode.TestItem[],
+    membership: ReadonlyMap<string, Set<string>>,
+    { findClass, findMethodItem }: TestExplorerItems
+  ) =>
+    tests.flatMap(test => {
+      if (isMethod(test.id)) {
+        const method = findMethodItem(test);
+        return method ? [method] : [];
+      }
+      const className = isClass(test.id) ? extractClassName(test.id) : undefined;
+      const suiteName = isSuite(test.id) ? extractSuiteName(test.id) : undefined;
+      const classNames = className ? [className] : suiteName ? [...(membership.get(suiteName) ?? [])] : [];
+      return classNames.flatMap(name => {
+        const item = findClass(name);
+        return item ? Array.from(item.children, ([, method]) => method) : [];
+      });
+    });
+
+  const selectStaleMethods = Effect.fn('ApexTestTreeService.selectStaleMethods')(function* (
+    tests: readonly vscode.TestItem[],
+    locationTag: 'in-workspace' | 'org-only'
   ) {
-    if (!staleTag) {
-      return;
-    }
-    const [currentMethods, currentClasses, currentSuites, currentSuiteToClasses] = yield* Effect.all([
-      Ref.get(methodItems),
-      Ref.get(classItems),
-      Ref.get(suiteItems),
-      Ref.get(suiteToClasses)
-    ]);
-    yield* Effect.sync(() => {
-      [...currentMethods]
-        .filter(([methodId]) => !staleMethodIds || staleMethodIds.has(methodId))
-        .forEach(([, methodItem]) => addStaleTag(methodItem, staleTag));
-      [...currentClasses]
-        .filter(([className]) => classHasStaleMethod(currentMethods, className))
-        .forEach(([, classItem]) => addStaleTag(classItem, staleTag));
-      [...currentSuites]
-        .filter(([suiteName]) => {
-          const classNames = currentSuiteToClasses.get(suiteName);
-          return !!classNames && suiteHasStaleClass(currentClasses, classNames);
-        })
-        .forEach(([, suiteItem]) => addStaleTag(suiteItem, staleTag));
-    });
-  });
-
-  /**
-   * Inverse of markStaleTags: clear the stale tag from the methods that just ran (expanded from the
-   * selected class/suite items), then clear it from parent class and suite items once none of their
-   * members remain stale. Called after a run from the execution service.
-   */
-  const clearStaleTags = Effect.fn('ApexTestTreeService.clearStaleTags')(function* (testsToRun: vscode.TestItem[]) {
-    const [currentMethods, currentClasses, currentSuites, currentSuiteToClasses] = yield* Effect.all([
-      Ref.get(methodItems),
-      Ref.get(classItems),
-      Ref.get(suiteItems),
-      Ref.get(suiteToClasses)
-    ]);
-    // Method map keys omit the method: prefix; expand each selection to its member method ids.
-    const methodIdsForClass = (className: string): string[] =>
-      [...currentMethods.keys()].filter(id => id.startsWith(`${className}.`));
-    const classNamesForTest = (test: vscode.TestItem): string[] =>
-      isClass(test.id)
-        ? [extractClassName(test.id)].filter((cn): cn is string => !!cn)
-        : isSuite(test.id)
-          ? [...(currentSuiteToClasses.get(extractSuiteName(test.id) ?? '') ?? [])]
-          : [];
-    const methodIdsForTest = (test: vscode.TestItem): string[] =>
-      isMethod(test.id)
-        ? [test.id.replace(TEST_ID_PREFIXES.METHOD, '')]
-        : classNamesForTest(test).flatMap(methodIdsForClass);
-
-    const runMethodIds = HashSet.fromIterable(testsToRun.flatMap(methodIdsForTest));
-    // Classes touched by a run method that actually exists in the tree (its parent's stale tag may clear).
-    const affectedClasses = HashSet.fromIterable(
-      [...runMethodIds].filter(id => currentMethods.has(id)).map(id => id.split('.')[0])
+    const membership = yield* Ref.get(suiteToClasses);
+    return yield* projection.withTestItems(items =>
+      methodsForSelection(tests, membership, items).filter(
+        item => isStale(item) && item.tags.some(t => t.id === locationTag)
+      )
     );
+  });
 
-    yield* Effect.sync(() => {
-      // Clear stale tags from methods that ran.
-      [...runMethodIds]
-        .flatMap(methodId => {
-          const methodItem = currentMethods.get(methodId);
-          return methodItem ? [methodItem] : [];
-        })
-        .forEach(removeStaleTag);
-      // Clear the stale tag from parent classes once no member method remains stale.
-      [...affectedClasses]
-        .flatMap(className => {
-          const classItem = currentClasses.get(className);
-          return classItem && !classHasStaleMethod(currentMethods, className) ? [classItem] : [];
-        })
-        .forEach(removeStaleTag);
-      // Clear the stale tag from suites once no member class remains stale.
-      [...currentSuites]
-        .filter(([suiteName]) => {
-          const classNames = currentSuiteToClasses.get(suiteName);
-          return !!classNames && !suiteHasStaleClass(currentClasses, classNames);
-        })
-        .forEach(([, suiteItem]) => removeStaleTag(suiteItem));
+  /** Clear stale tags for the methods that ran and parents with no remaining stale descendants. */
+  const clearStaleTags = Effect.fn('ApexTestTreeService.clearStaleTags')(function* (testsToRun: vscode.TestItem[]) {
+    const [suites, membership] = yield* Effect.all([Ref.get(suiteItems), Ref.get(suiteToClasses)]);
+    yield* projection.withTestItems(items => {
+      const methods = new Set(methodsForSelection(testsToRun, membership, items));
+      methods.forEach(removeStaleTag);
+      const classes = new Set([...methods].flatMap(method => (method.parent ? [method.parent] : [])));
+      classes.forEach(item => {
+        if (!classHasStaleMethod(item)) removeStaleTag(item);
+      });
+      suites.forEach((item, name) => {
+        const members = membership.get(name);
+        if (members && !suiteHasStaleClass(members, items.findClass)) removeStaleTag(item);
+      });
     });
   });
 
   /**
-   * Parse an on-disk test-result JSON file into the set of `Class.method` ids it contains. Read failures
-   * (missing/unparseable file) resolve to an empty set — a best-effort scan for the restore path.
+   * Read native method IDs from a stored result. Missing or invalid files contribute no IDs to restoration.
    */
   const getMethodIdsFromResultFile = Effect.fn('ApexTestTreeService.getMethodIdsFromResultFile')(function* (
     testResultUri: URI
@@ -369,11 +268,7 @@ const makeApexTestTreeService = Effect.gen(function* () {
     const resultContent = yield* api.v2.services.ApexTestService.use(service =>
       service.readTestResult(testResultUri)
     ).pipe(Effect.catch(() => Effect.void));
-    return new Set(
-      (resultContent === undefined ? [] : resultContent.tests).flatMap(test =>
-        test.apexClass?.fullName && test.methodName ? [`${test.apexClass.fullName}.${test.methodName}`] : []
-      )
-    );
+    return (resultContent?.tests ?? []).filter(test => test.methodName !== undefined).map(getResultItemId);
   });
 
   /**
@@ -485,50 +380,10 @@ const makeApexTestTreeService = Effect.gen(function* () {
       service.resolve(Arr.getSomes(apexClasses.map(cls => cls.id)), buildClassIdToNamespace(apexClasses))
     ).pipe(Effect.mapError(e => new PackageResolutionError({ message: getMessageFromError(e) })));
 
-    const structure = buildNamespacePackageStructure(apexClasses, classIdToPackage);
-    const currentClassItems = yield* Ref.get(classItems);
-    const currentMethodItems = yield* Ref.get(methodItems);
-    const currentClassToParent = yield* Ref.get(classToParentItem);
-    const createClassAndMethods = createClassAndMethodsFactory({
-      controller: ctx.controller,
-      classItems: currentClassItems,
-      methodItems: currentMethodItems,
-      classResolutions,
-      orgOnlyTag: ctx.orgOnlyTag,
-      inWorkspaceTag: ctx.inWorkspaceTag
-    });
-
-    // Create the namespace/package nodes (order-dependent) and collect a flat list of class-add ops.
-    // Flattening lets the cooperative yield run off a single index (no mutable counter).
-    const classOps = sortNamespaceKeys(structure).flatMap(nsKey => {
-      const pkMap = structure.get(nsKey);
-      if (!pkMap) {
-        return [];
-      }
-      const namespaceItem = ctx.controller.createTestItem(
-        createNamespaceId(nsKey),
-        getNamespaceDisplayLabel(nsKey),
-        undefined
-      );
-      const ops = getPackageKeysOrdered(nsKey, [...pkMap.keys()]).flatMap(pkgKey => {
-        const classEntriesList = pkMap.get(pkgKey);
-        if (!isNonEmptyClassEntriesList(classEntriesList)) {
-          return [];
-        }
-        const { packageLabel, packageId } = getPackageLabelAndId(nsKey, pkgKey, classEntriesList, classIdToPackage);
-        const packageItem = ctx.controller.createTestItem(packageId, packageLabel, undefined);
-        namespaceItem.children.add(packageItem);
-        return classEntriesList.map(({ fullClassName, entries }) => ({ packageItem, fullClassName, entries }));
-      });
-      ctx.controller.items.add(namespaceItem);
-      return ops;
-    });
-
-    yield* Effect.forEach(classOps, ({ packageItem, fullClassName, entries }, index) =>
-      Effect.sync(() => {
-        packageItem.children.add(createClassAndMethods(fullClassName, entries));
-        currentClassToParent.set(fullClassName, packageItem);
-      }).pipe(Effect.andThen((index + 1) % BATCH_SIZE === 0 ? Effect.yieldNow : Effect.void))
+    yield* Effect.forEach(getClassPlacements(apexClasses, classIdToPackage), (placement, index) =>
+      projection
+        .addClass(ctx, placement, classResolutions.get(placement.fullClassName))
+        .pipe(Effect.andThen((index + 1) % BATCH_SIZE === 0 ? Effect.yieldNow : Effect.void))
     );
   });
 
@@ -608,35 +463,26 @@ const makeApexTestTreeService = Effect.gen(function* () {
       { concurrency: 1, discard: true }
     );
 
-    // Only mark pre-session methods as stale
-    yield* markStaleTags(ctx.staleTag, staleMethodIds);
-
-    // Invalidate stale methods and classes where ALL methods are stale
-    const currentMethodItems = yield* Ref.get(methodItems);
-    const currentClassItems = yield* Ref.get(classItems);
-    // Classes owning an invalidated stale method (dedup); invalidate those whose every method is stale.
-    const affectedClasses = HashSet.fromIterable(
-      [...staleMethodIds].filter(id => currentMethodItems.has(id)).map(id => id.split('.')[0])
-    );
-    yield* Effect.sync(() => {
-      staleMethodIds.forEach(methodId => {
-        const methodItem = currentMethodItems.get(methodId);
-        if (methodItem) {
-          ctx.controller.invalidateTestResults(methodItem);
+    const [suites, membership] = yield* Effect.all([Ref.get(suiteItems), Ref.get(suiteToClasses)]);
+    yield* projection.withTestItems(({ getClasses, findClass }) => {
+      const staleTag = ctx.staleTag;
+      Array.from(getClasses()).forEach(item => {
+        const methods = Array.from(item.children, ([, method]) => method);
+        const staleMethods = methods.filter(method => staleMethodIds.has(method.id));
+        staleMethods.forEach(method => {
+          if (staleTag) addStaleTag(method, staleTag);
+          ctx.controller.invalidateTestResults(method);
+        });
+        if (staleMethods.length > 0 && staleMethods.length === methods.length) {
+          ctx.controller.invalidateTestResults(item);
         }
+        if (staleTag && classHasStaleMethod(item)) addStaleTag(item, staleTag);
       });
-      [...affectedClasses].forEach(className => {
-        const classPrefix = `${className}.`;
-        const allMethodsStale = [...currentMethodItems.entries()]
-          .filter(([id]) => id.startsWith(classPrefix))
-          .every(([id]) => staleMethodIds.has(id));
-        if (allMethodsStale) {
-          const classItem = currentClassItems.get(className);
-          if (classItem) {
-            ctx.controller.invalidateTestResults(classItem);
-          }
-        }
-      });
+      if (staleTag) {
+        suites.forEach((item, name) => {
+          if (suiteHasStaleClass(membership.get(name), findClass)) addStaleTag(item, staleTag);
+        });
+      }
     });
 
     // Most recent result's mtime (notification only); reuse the scan's mtime, no extra FsService.stat.
@@ -771,51 +617,6 @@ const makeApexTestTreeService = Effect.gen(function* () {
     yield* Ref.set(hasRestoredResults, false);
   });
 
-  // Walk up the tree removing empty package/namespace nodes. TestItems have no parent reference, so
-  // search controller.items. Pure vscode mutation (no Ref reads); kept as a plain helper.
-  const removeEmptyAncestors = (controller: vscode.TestController, item: vscode.TestItem): void => {
-    controller.items.forEach(namespaceItem => {
-      namespaceItem.children.forEach(packageItem => {
-        if (packageItem.id === item.id && packageItem.children.size === 0) {
-          namespaceItem.children.delete(packageItem.id);
-        }
-      });
-      if (namespaceItem.children.size === 0) {
-        controller.items.delete(namespaceItem.id);
-      }
-    });
-  };
-
-  /** Remove a class (and its methods) from the tree maps + its parent node, pruning empty ancestors. */
-  const removeClassFromTree = Effect.fn('ApexTestTreeService.removeClassFromTree')(function* (
-    ctx: TreeMutationContext,
-    fullClassName: string
-  ) {
-    const [currentClassItems, currentMethodItems, currentClassToParent] = yield* Effect.all([
-      Ref.get(classItems),
-      Ref.get(methodItems),
-      Ref.get(classToParentItem)
-    ]);
-    const classItem = currentClassItems.get(fullClassName);
-    if (!classItem) {
-      return;
-    }
-    yield* Effect.sync(() => {
-      classItem.children.forEach(methodItem => {
-        currentMethodItems.delete(methodItem.id);
-      });
-      const parentItem = currentClassToParent.get(fullClassName);
-      if (parentItem) {
-        parentItem.children.delete(classItem.id);
-        if (parentItem.children.size === 0) {
-          removeEmptyAncestors(ctx.controller, parentItem);
-        }
-      }
-      currentClassItems.delete(fullClassName);
-      currentClassToParent.delete(fullClassName);
-    });
-  });
-
   /** Add a newly-discovered class to the tree under its namespace/package, resolving package membership. */
   const addClassToTree = Effect.fn('ApexTestTreeService.addClassToTree')(function* (
     ctx: TreeMutationContext,
@@ -827,123 +628,11 @@ const makeApexTestTreeService = Effect.gen(function* () {
       service.resolve(classIds, buildClassIdToNamespace([cls]))
     ).pipe(Effect.mapError(e => new PackageResolutionError({ message: getMessageFromError(e) })));
 
-    const [currentClassItems, currentMethodItems, currentClassToParent] = yield* Effect.all([
-      Ref.get(classItems),
-      Ref.get(methodItems),
-      Ref.get(classToParentItem)
-    ]);
-    const structure = buildNamespacePackageStructure([cls], classIdToPackage);
-    const createClassAndMethods = createClassAndMethodsFactory({
-      controller: ctx.controller,
-      classItems: currentClassItems,
-      methodItems: currentMethodItems,
-      classResolutions,
-      orgOnlyTag: ctx.orgOnlyTag,
-      inWorkspaceTag: ctx.inWorkspaceTag
-    });
-
-    yield* Effect.sync(() => {
-      structure.forEach((pkMap, nsKey) => {
-        pkMap.forEach((classEntriesList, pkgKey) => {
-          if (!isNonEmptyClassEntriesList(classEntriesList)) {
-            return;
-          }
-          const { packageLabel, packageId } = getPackageLabelAndId(nsKey, pkgKey, classEntriesList, classIdToPackage);
-          classEntriesList.forEach(({ fullClassName: fcn, entries }) => {
-            const nsId = createNamespaceId(nsKey);
-            const namespaceItem = findOrCreateChild(
-              ctx.controller.items,
-              item => item.id === nsId,
-              () => ctx.controller.createTestItem(nsId, getNamespaceDisplayLabel(nsKey), undefined)
-            );
-
-            const packageItem = findOrCreateChild(
-              namespaceItem.children,
-              item => item.id === packageId,
-              () => ctx.controller.createTestItem(packageId, packageLabel, undefined)
-            );
-
-            const classItem = createClassAndMethods(fcn, entries);
-            packageItem.children.add(classItem);
-            currentClassToParent.set(fcn, packageItem);
-          });
-        });
-      });
-    });
-  });
-
-  /** Diff an existing class's method items against a fresh discovery (add/remove/reorder + reposition). */
-  const diffClassMethods = Effect.fn('ApexTestTreeService.diffClassMethods')(function* (
-    ctx: TreeMutationContext,
-    fullClassName: string,
-    classItem: vscode.TestItem,
-    discoveredClass: ToolingTestClass,
-    classResolutions: ReadonlyMap<string, ApexClassResolution>
-  ) {
-    // Tooling API is authoritative for which methods are test methods (@isTest)
-    const discoveredMethodNames = new Set((discoveredClass.testMethods ?? []).map(m => m.name));
-
-    const resolution = classResolutions.get(fullClassName);
-    const localUri = resolution?.inWorkspace ? resolution.uri : undefined;
-    const uri = resolution?.uri ?? classItem.uri;
-    const isOrgOnly = !resolution?.inWorkspace;
-
-    const methodPositions = new Map(
-      (discoveredClass.testMethods ?? []).map(method => [method.name, getToolingTestMethodPosition(method)] as const)
+    yield* Effect.forEach(
+      getClassPlacements([cls], classIdToPackage),
+      placement => projection.addClass(ctx, placement, classResolutions.get(placement.fullClassName)),
+      { discard: true }
     );
-    const currentMethodItems = yield* Ref.get(methodItems);
-    yield* Effect.sync(() => {
-      const existingMethodsByName = new Map<string, vscode.TestItem>(
-        [...classItem.children].flatMap(([, child]) => (isMethod(child.id) ? [[child.label, child] as const] : []))
-      );
-
-      // Remove methods no longer in discovery
-      existingMethodsByName.forEach((methodItem, methodName) => {
-        if (!discoveredMethodNames.has(methodName)) {
-          currentMethodItems.delete(methodItem.id);
-          existingMethodsByName.delete(methodName);
-        }
-      });
-
-      // Sort method names by resolved position
-      const sortedMethodNames = [...discoveredMethodNames].toSorted((a, b) => {
-        const posA = methodPositions.get(a);
-        const posB = methodPositions.get(b);
-        return (posA?.line ?? 0) - (posB?.line ?? 0);
-      });
-
-      // Build ordered children list
-      const orderedChildren = sortedMethodNames.map(methodName => {
-        const existing = existingMethodsByName.get(methodName);
-        if (existing) {
-          const existingPos = methodPositions.get(methodName);
-          if (existingPos) {
-            existing.range = new vscode.Range(existingPos, existingPos);
-          }
-          return existing;
-        }
-        const methodId = createMethodId(fullClassName, methodName);
-        const position = methodPositions.get(methodName) ?? new vscode.Position(0, 0);
-        const range = new vscode.Range(position, position);
-        const methodItem = ctx.controller.createTestItem(methodId, methodName, uri);
-        methodItem.range = range;
-        if (isOrgOnly && ctx.orgOnlyTag) {
-          methodItem.tags = [ctx.orgOnlyTag];
-        } else if (ctx.inWorkspaceTag) {
-          methodItem.tags = [ctx.inWorkspaceTag];
-        }
-        currentMethodItems.set(methodId, methodItem);
-        return methodItem;
-      });
-
-      // Replace all children in source order
-      classItem.children.replace(orderedChildren);
-
-      // Update class tags if workspace presence changed (URI is readonly on TestItem)
-      if (localUri && ctx.inWorkspaceTag && !classItem.tags?.includes(ctx.inWorkspaceTag)) {
-        classItem.tags = [ctx.inWorkspaceTag];
-      }
-    });
   });
 
   /** Apply the created/changed diff from a fresh discovery to the existing tree (add/diff/remove class). */
@@ -957,13 +646,12 @@ const makeApexTestTreeService = Effect.gen(function* () {
 
     const classResolutions = yield* resolveApexClasses(apexClasses);
 
-    const currentClassItems = yield* Ref.get(classItems);
     yield* Effect.forEach(
       [...changes],
       ([fullName, changeType]) =>
         Effect.gen(function* () {
           const discoveredClass = discoveryMap.get(fullName);
-          const existingClassItem = currentClassItems.get(fullName);
+          const existingClassItem = yield* projection.withTestItems(({ findClass }) => findClass(fullName));
 
           if (
             changeType === 'created' ||
@@ -971,27 +659,20 @@ const makeApexTestTreeService = Effect.gen(function* () {
             (!existingClassItem && discoveredClass)
           ) {
             if (discoveredClass) {
-              if (existingClassItem) {
-                yield* removeClassFromTree(ctx, fullName);
-              }
               yield* addClassToTree(ctx, discoveredClass, classResolutions);
             }
           } else if (changeType === 'changed' && existingClassItem && discoveredClass) {
             // Always apply stale tags for filtering (remove active tags)
             yield* Effect.sync(() => {
-              existingClassItem.children.forEach(methodItem => {
-                const existingTags = methodItem.tags ?? [];
-                if (!existingTags.some(t => t.id === STALE) && ctx.staleTag) {
-                  methodItem.tags = [...existingTags, ctx.staleTag];
-                }
-              });
+              const staleTag = ctx.staleTag;
+              if (staleTag) existingClassItem.children.forEach(methodItem => addStaleTag(methodItem, staleTag));
               // Invalidate existing results before diffing (so new methods aren't marked stale)
               ctx.controller.invalidateTestResults(existingClassItem);
+              projection.updateMethods(ctx, existingClassItem, discoveredClass, classResolutions.get(fullName));
             });
-            yield* diffClassMethods(ctx, fullName, existingClassItem, discoveredClass, classResolutions);
           } else if (existingClassItem && !discoveredClass) {
             // Class no longer in discovery (e.g. @isTest removed) — remove it
-            yield* removeClassFromTree(ctx, fullName);
+            yield* projection.removeClass(ctx.controller, fullName);
           }
         }),
       { concurrency: 1, discard: true }
@@ -1012,7 +693,7 @@ const makeApexTestTreeService = Effect.gen(function* () {
     // Handle deletions immediately (no API call needed)
     return Effect.forEach(
       [...changes].filter(([, changeType]) => changeType === 'deleted'),
-      ([fullName]) => removeClassFromTree(ctx, fullName),
+      ([fullName]) => projection.removeClass(ctx.controller, fullName),
       { concurrency: 1, discard: true }
     ).pipe(
       Effect.andThen(
@@ -1101,14 +782,13 @@ const makeApexTestTreeService = Effect.gen(function* () {
       return;
     }
 
-    const currentClassItems = yield* Ref.get(classItems);
     // Store the mapping of suite to classes (full class names for lookup)
     yield* setSuiteClasses(suiteName, new Set(classNames));
 
-    yield* Effect.sync(() => {
+    yield* projection.withTestItems(({ findClass }) => {
       // Add class items as children of the suite (placeholders; actual class items live under namespace/package)
       classNames.forEach(className => {
-        const existingClassItem = currentClassItems.get(className);
+        const existingClassItem = findClass(className);
         const classItem = ctx.controller.createTestItem(
           createSuiteClassId(suiteName, className),
           className,
@@ -1143,12 +823,10 @@ const makeApexTestTreeService = Effect.gen(function* () {
     // and the discovery sub-steps (retrieveSuites/writeSuiteItems/populateTestItemsFromOrg) stay private so callers
     // cannot bypass discover()'s single-shot dedup or mutate tree state directly.
     isRestoringResults,
-    getMethodItems,
-    getClassItems,
+    withTestItems: projection.withTestItems,
     getSuiteItems,
-    getClassToParentItem,
     getSuiteToClasses,
-    markStaleTags,
+    selectStaleMethods,
     clearStaleTags,
     reset,
     clearRestoredResults,
