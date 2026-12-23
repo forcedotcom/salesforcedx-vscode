@@ -89,18 +89,16 @@ export const upsertScratchOrgAuthFieldsToSettings = async (
   if (waitForProject) {
     await waitForProject();
   }
-  // Keep all auth fields in User settings. Write the scalar fields through the Settings UI
-  // after the session metadata so the auth watcher receives the configuration changes.
-  await upsertSettings(
-    page,
-    {
-      [`${CODE_BUILDER_WEB_SECTION}.${SESSION_CONTEXT_KEY}`]: authFields.sessionContext,
-      [`${CODE_BUILDER_WEB_SECTION}.${INSTANCE_URL_KEY}`]: authFields.instanceUrl,
-      [`${CODE_BUILDER_WEB_SECTION}.${ACCESS_TOKEN_KEY}`]: authFields.accessToken,
-      [`${CODE_BUILDER_WEB_SECTION}.${API_VERSION_KEY}`]: authFields.instanceApiVersion ?? '64.0'
-    },
-    'User'
-  );
+  const sessionContextId = `${CODE_BUILDER_WEB_SECTION}.${SESSION_CONTEXT_KEY}`;
+  const scalarSettings = {
+    [`${CODE_BUILDER_WEB_SECTION}.${INSTANCE_URL_KEY}`]: authFields.instanceUrl,
+    [`${CODE_BUILDER_WEB_SECTION}.${ACCESS_TOKEN_KEY}`]: authFields.accessToken,
+    [`${CODE_BUILDER_WEB_SECTION}.${API_VERSION_KEY}`]: authFields.instanceApiVersion ?? '64.0'
+  };
+  await upsertSettings(page, { [sessionContextId]: authFields.sessionContext }, 'User');
+  // Remove Workspace overrides before the scalar writes trigger the auth watcher.
+  await resetWorkspaceSettings(page, [sessionContextId, ...Object.keys(scalarSettings)]);
+  await upsertSettings(page, scalarSettings, 'User');
 };
 
 const performSearch =
@@ -114,9 +112,34 @@ const performSearch =
     await focusMonacoInput(searchMonaco);
     await page.keyboard.press('Backspace');
     await expect(searchText).toHaveText('', { timeout: 2000 });
-    await page.keyboard.insertText(query);
-    await expect(searchText).toHaveText(query, { timeout: 2000 });
+    if (query) {
+      await page.keyboard.insertText(query);
+      await expect(searchText).toHaveText(query, { timeout: 2000 });
+    }
   };
+
+const settingRow = (page: Page, id: string): Locator => {
+  // VS Code 1.113+ replaces all dots in the data-id; older versions replace only the first.
+  const allDotsId = `searchResultModel_${id.replaceAll('.', '_')}`;
+  const firstDotId = `searchResultModel_${id.replace('.', '_')}`;
+  // The active search result is last when VS Code keeps duplicate rows mounted.
+  return page.locator(`[data-id="${allDotsId}"], [data-id="${firstDotId}"]`).last();
+};
+
+const resetWorkspaceSettings = async (page: Page, ids: string[]): Promise<void> => {
+  await openSettingsUI(page, 'Workspace');
+  for (const id of ids) {
+    await performSearch(page)(id);
+    const row = settingRow(page, id);
+    await row.waitFor({ state: 'visible', timeout: 30_000 });
+    if (await row.and(page.locator('.is-configured')).isVisible()) {
+      await row.getByRole('button', { name: /^More Actions/ }).click();
+      await page.getByRole('menuitem', { name: 'Reset Setting', exact: true }).click();
+      await expect(row).not.toHaveClass(/\bis-configured\b/, { timeout: 10_000 });
+    }
+  }
+  await closeSettingsTab(page);
+};
 
 /** Upsert scalar settings in the selected Settings UI scope.
  * For checkbox settings, pass "true" or "false" as the value.
@@ -211,23 +234,10 @@ export const upsertSettings = async (
 
     await performSearch(page)(id);
 
-    // VS Code sanitizeId(key) builds the data-id, but the behavior changed in 1.113:
-    // < 1.113: replace(/[\.\/]/, '_') — only the FIRST dot replaced
-    //          e.g. "a.b.c" → "searchResultModel_a_b.c"
-    // ≥ 1.113: replace(/[\.\/]/g, '_') — ALL dots replaced
-    //          e.g. "a.b.c" → "searchResultModel_a_b_c"
-    // Use an OR selector so this works across VS Code versions.
-    // The active settings search result is last when VS Code keeps duplicate rows mounted.
-    const allDotsId = `searchResultModel_${id.replaceAll('.', '_')}`;
-    const firstDotId = `searchResultModel_${id.replace('.', '_')}`;
-    const dataIdSelector =
-      allDotsId === firstDotId ? `[data-id="${allDotsId}"]` : `[data-id="${allDotsId}"], [data-id="${firstDotId}"]`;
-    const row = page.locator(dataIdSelector).last();
+    const row = settingRow(page, id);
 
     if (debugAria) {
-      Console.log(`[upsertSettings] using deterministic locator for ${id}: selector="${dataIdSelector}"`).pipe(
-        Effect.runSync
-      );
+      Console.log(`[upsertSettings] using deterministic locator for ${id}: ${row.toString()}`).pipe(Effect.runSync);
       // Capture HTML to debug selector issues - look for settings results
       try {
         const settingsBody = page.locator('.settings-body, .settings-tree-container, [class*="settings"]').first();
@@ -304,17 +314,22 @@ export const upsertSettings = async (
 
         const inputElement = textboxCount > 0 ? roleTextbox : roleSpinbutton;
         await inputElement.waitFor({ timeout: 30_000 });
-        const configuredRow = row.and(page.locator('.is-configured'));
-        const isNewOverride = !(await configuredRow.isVisible()) && (await inputElement.inputValue()) !== value;
-        await inputElement.click({ timeout: 5000 });
-        // fill() clears and types (reliable for both textbox and spinbutton; select-all + type can miss on desktop)
-        await inputElement.fill(value);
-        await inputElement.blur();
-        // VS Code debounces text updates across settings. A new input value alone doesn't mean it was saved.
-        if (isNewOverride) {
-          await configuredRow.waitFor({ state: 'visible', timeout: 10_000 });
+        if ((await inputElement.inputValue()) !== value) {
+          await inputElement.fill(value);
+          await inputElement.blur();
+          // VS Code debounces writes across text settings. Read a fresh result from configuration before the next edit.
+          await expect
+            .poll(
+              async () => {
+                await performSearch(page)('');
+                await row.waitFor({ state: 'hidden', timeout: 5000 });
+                await performSearch(page)(id);
+                return (await inputElement.inputValue({ timeout: 5000 })) === value;
+              },
+              { message: `Wait for ${scope} setting ${id} to persist`, timeout: 10_000 }
+            )
+            .toBe(true);
         }
-        await expect(inputElement).toHaveValue(value, { timeout: 10_000 });
       }
     }
 
