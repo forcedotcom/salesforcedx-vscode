@@ -103,8 +103,7 @@ export const parseTestSelection = (test: string): TestSelection =>
 
 /** Resolves namespace-versus-method candidates using the org's namespace records. */
 export const resolveTestSelection =
-  (namespaceInfos: Effect.Effect<readonly NamespaceInfo[]>) =>
-  (selection: TestSelection): Effect.Effect<ResolvedTestSelection> =>
+  (namespaceInfos: Effect.Effect<readonly NamespaceInfo[]>) => (selection: TestSelection) =>
     Match.value(selection).pipe(
       Match.tagsExhaustive({
         AmbiguousApex: ({ namespace, classCandidate, methodCandidate }) =>
@@ -124,11 +123,11 @@ export const resolveTestSelection =
               })
             )
           ),
-        ApexClassId: selection => Effect.succeed(selection),
-        ApexClass: selection => Effect.succeed(selection),
-        ApexMethod: selection => Effect.succeed(selection),
-        FlowClass: selection => Effect.succeed(selection),
-        FlowMethod: selection => Effect.succeed(selection)
+        ApexClassId: Effect.succeed,
+        ApexClass: Effect.succeed,
+        ApexMethod: Effect.succeed,
+        FlowClass: Effect.succeed,
+        FlowMethod: Effect.succeed
       })
     );
 

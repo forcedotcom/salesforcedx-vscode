@@ -22,10 +22,7 @@ const runCoverage = async <A>(
   const result = await operation.pipe(Effect.result, Effect.runPromise);
   // Preserve plain Promise rejection messages rather than exposing a FiberFailure prefix to CLI callers.
   if (Result.isFailure(result)) {
-    const message = result.failure.message.includes('CoverageLineCount')
-      ? 'Coverage line counts must be non-negative integers'
-      : result.failure.message;
-    throw new Error(message);
+    throw new Error(result.failure.message);
   }
   return result.success;
 };

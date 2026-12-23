@@ -43,6 +43,10 @@ These run locally and in Github Actions using Playwright.
 
 See [.claude/skills/playwright-e2e/SKILL.md](../.claude/skills/playwright-e2e/SKILL.md) for guidelines on writing, running, and debugging Playwright tests.
 
+Playwright desktop and drivable-vscode share VS Code downloads across worktrees in `~/.cache/salesforce-vscode-test`.
+Set `PLAYWRIGHT_VSCODE_CACHE_PATH` to an absolute path outside your checkout to use a different cache.
+VSIX caches stay in each worktree under `.vscode-test`; user-data directories are created per session.
+
 pros
 
 - fast

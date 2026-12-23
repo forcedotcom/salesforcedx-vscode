@@ -91,6 +91,7 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // class-level failures, and optional ApexTestRunResult references on queue items.
 // Holding is a queue-item status only; run statuses match the Tooling literals.
 // Progress statuses are Tooling statuses; computed Passed/Skipped outcomes belong only to results.
+// Formatted results preserve Preparing when the snapshot already has passing tests.
 // LogUser.attributes retains the develop contract's arbitrary values, not only strings.
 // LogRecord.attributes exposes the top-level Tooling metadata with the same value contract.
 // TestLevel matches the five Tooling literals; TestCategory is now a root type.
@@ -98,9 +99,13 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // ApexExecuteOptions/ExecuteAnonymousOptions gain optional debugLevel/debugCategories (W-24126996).
 // DebugCategory categories gain Data_access from @salesforce/effect-schemas apex LogCategory (W-24126996).
 // ExecuteAnonymousOutcome describes success without SOAP line/column sentinels.
+// Flow test results include optional per-test and run-level coverage (W-25373757).
+// Coverage page schemas use QueryEnvelope and require a continuation URL when done is false (W-25391099).
+// ApexLogGetOptions accepts a bounded date range (W-23060116).
+// Both test payload builders accept an optional Apex failure limit (W-23060123).
 assert.equal(
   publicApiSchemaHash(schema),
-  '8a8de6eeaeac362c759394372ab369f14835a2ba583b132ae1478641b372b9c6',
+  '5674676b1e64b193a5f99f11608116fd128a110c2a6547c2907f0d28594a29cb',
   'Apex public JSON validation changed from the checked-in contract'
 );
 
@@ -119,8 +124,36 @@ const connection = {
 };
 assert.deepEqual(await Effect.runPromise(getLogRecords(connection)), [toolingLog]);
 assert.deepEqual(await new LogService(connection).getLogRecords(), [toolingLog]);
+process.env.TZ = 'America/Los_Angeles';
+assert.deepEqual(await new LogService(connection).getLogRecords(undefined, { localStartTime: true }), [
+  { ...toolingLog, StartTime: '2026-10-23T05:00:00.000-07:00' }
+]);
 assert.deepEqual(await Effect.runPromise(listLogs(connection)), [toolingLog]);
 assert.deepEqual(
   await streamLogs(connection, { schedule: Schedule.recurs(0) }).pipe(Stream.runCollect, Effect.runPromise),
   [{ _tag: 'Log', log: toolingLog, body: 'body' }]
+);
+
+const secondLog = { ...toolingLog, Id: '07L000000000002AAA' };
+const rangeService = new LogService({
+  tooling: {
+    query: async soql => {
+      assert.match(
+        soql,
+        /WHERE StartTime >= 2026-10-23T11:00:00.000Z AND StartTime <= 2026-10-23T12:00:00.000Z ORDER BY StartTime DESC, Id DESC$/
+      );
+      return { done: false, totalSize: 2, records: [toolingLog], nextRecordsUrl: '/next' };
+    },
+    queryMore: async url => {
+      assert.equal(url, '/next');
+      return { done: true, totalSize: 2, records: [secondLog] };
+    }
+  },
+  request: async ({ url }) => url
+});
+assert.deepEqual(
+  await rangeService.getLogs({
+    dateRange: { startTimeAfter: '2026-10-23T04:00:00-07:00', startTimeBefore: toolingLog.StartTime }
+  }),
+  [toolingLog, secondLog].map(({ Id }) => ({ log: `/tooling/sobjects/ApexLog/${Id}/Body` }))
 );

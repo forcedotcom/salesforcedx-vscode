@@ -9,8 +9,6 @@ import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Option from 'effect/Option';
 
-export const MILLISECONDS_PER_MINUTE = 60_000;
-
 export function getCurrentTime(): number {
   return DateTime.nowUnsafe().pipe(DateTime.toEpochMillis);
 }

@@ -23,18 +23,13 @@ import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { FileType } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import {
-  type ApexTestRun,
-  readRecentTestRuns,
-  refreshSelection,
-  testRunKey
-} from '../../../src/views/apexTestRunHistory';
+import { readRecentTestRuns, mergeRecentRuns, testRunKey } from '../../../src/views/apexTestRunHistory';
 
 const directory = URI.parse('memfs:/workspace/.sfdx/tools/testresults/apex/00D3t000001vIruEAE');
-const orgId = Schema.decodeUnknownSync(OrgId)('00D3t000001vIruEAE');
+const orgId = Schema.decodeSync(OrgId)('00D3t000001vIruEAE');
 const runId = (index: number) => `70700000000${String(index).padStart(4, '0')}`;
 const makeRun = (index: number, org: string = orgId) =>
-  Schema.decodeUnknownSync(TestResultSchema)({
+  Schema.decodeSync(TestResultSchema)({
     summary: {
       failRate: '0%',
       testsRan: 1,
@@ -71,7 +66,7 @@ const files = [
 const readDirectoryWithTypes = vi.fn(() => Effect.succeed(files));
 const readTestResult = vi.fn((uri: URI) => {
   const result = [...saved, otherOrg].find((_, index) => json(index + 1).path === uri.path);
-  return result ? Effect.succeed(result) : Effect.fail(new Error('Invalid result'));
+  return result ? Effect.succeed(result) : Effect.fail('Invalid result');
 });
 
 const layer = Layer.mergeAll(
@@ -94,19 +89,13 @@ const layer = Layer.mergeAll(
     stat: (uri: URI) => Effect.succeed({ mtime: files.findIndex(entry => entry.uri.path === uri.path) })
   } as unknown as FsService['Service'])
 );
-const recentRuns = (latest?: ApexTestRun) =>
-  readRecentTestRuns(orgId.slice(0, 15), latest).pipe(Effect.provide(layer), Effect.runPromise);
+const recentRuns = () => readRecentTestRuns(orgId.slice(0, 15)).pipe(Effect.provide(layer), Effect.runPromise);
 
 describe('Recent Apex test runs', () => {
-  it('keeps a selection only while the latest and selected runs remain in history', () => {
-    const selected = { result: makeRun(1) };
-    const latest = { result: makeRun(2) };
-    const previous = [latest, selected];
-    const refreshed = { ...selected };
-    expect(refreshSelection(previous, [latest, refreshed], selected)).toBe(refreshed);
-    expect(refreshSelection(previous, [], selected)).toBeUndefined();
-    expect(refreshSelection(previous, [latest], selected)).toBeUndefined();
-    expect(refreshSelection(previous, [{ result: makeRun(3) }, ...previous], selected)).toBeUndefined();
+  it('deduplicates saved runs and keeps the live identity when runs finish out of order', () => {
+    const older = { result: makeRun(1), executionId: 'live-1' };
+    const newer = { result: makeRun(2), executionId: 'live-2' };
+    expect(mergeRecentRuns([{ result: older.result }], [newer, older])).toEqual([newer, older]);
   });
 
   it('offers the 10 most recent usable runs for the active org with their matching reports', async () => {
@@ -125,10 +114,11 @@ describe('Recent Apex test runs', () => {
 
   it('includes a just-completed run and deduplicates it when its result file exists', async () => {
     const latest = { result: makeRun(15) };
-    const runs = await recentRuns(latest);
+    const disk = await recentRuns();
+    const runs = mergeRecentRuns(disk, [latest]);
     expect(runs).toHaveLength(10);
     expect(runs[0].result).toBe(latest.result);
-    const savedLatest = await recentRuns({ result: saved[11] });
+    const savedLatest = mergeRecentRuns(disk, [{ result: saved[11] }]);
     expect(savedLatest.filter(run => testRunKey(run) === runId(12))).toHaveLength(1);
   });
 });

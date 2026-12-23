@@ -9,7 +9,7 @@
 import type { WorkerFixtures, TestFixtures } from './desktopFixtureTypes';
 import { test as base, _electron as electron, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
-import { downloadAndUnzipVSCode, resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
+import { resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
 import * as Console from 'effect/Console';
 import * as Data from 'effect/Data';
 import * as Duration from 'effect/Duration';
@@ -20,6 +20,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { downloadDesktopVSCode } from '../config/desktopVSCode';
 import { DEBUG_CONTINUE_COMMAND, DEBUG_CONTINUE_KEYBINDING } from '../utils/debugKeybindings';
 import { getEnvironmentVariable } from '../utils/environment';
 import { filterErrors, isWindowsDesktop } from '../utils/helpers';
@@ -212,14 +213,9 @@ export const createDesktopTest = (options: CreateDesktopTestOptions) => {
   const packageDir = path.basename(path.resolve(fixturesDir, '..', '..', '..'));
 
   const test = base.extend<TestFixtures, WorkerFixtures>({
-    // Download VS Code once per worker (cached at repo root .vscode-test/)
     vscodeExecutable: [
       async ({}, use): Promise<void> => {
-        const repoRoot = resolveRepoRoot(fixturesDir);
-        const cachePath = path.join(repoRoot, '.vscode-test');
-        const version = getEnvironmentVariable('PLAYWRIGHT_VSCODE_VERSION');
-        const executablePath = await downloadAndUnzipVSCode({ version, cachePath });
-        await use(executablePath);
+        await use(await downloadDesktopVSCode());
       },
       { scope: 'worker' }
     ],

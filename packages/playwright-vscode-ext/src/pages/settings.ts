@@ -59,8 +59,12 @@ export const openSettingsUI = async (page: Page): Promise<void> => {
   // Always switch to Workspace settings tab. Use exact match: a non-exact name substring-matches editor tabs
   // for files whose name contains "Workspace" (e.g. InWorkspaceClass*.cls), causing a strict-mode violation.
   const workspaceTab = page.getByRole('tab', { name: 'Workspace', exact: true });
-  await workspaceTab.click();
-  await expect(workspaceTab).toHaveAttribute('aria-selected', 'true', { timeout: 3000 });
+  await expect(async () => {
+    if ((await workspaceTab.getAttribute('aria-selected', { timeout: 1000 })) !== 'true') {
+      await workspaceTab.click({ timeout: 1000 });
+    }
+    await expect(workspaceTab).toHaveAttribute('aria-selected', 'true', { timeout: 500 });
+  }).toPass({ timeout: 5000 });
 };
 
 /** used for web, where auth fields need to be set to simulate what we'll receive from Core iframe.
@@ -98,25 +102,16 @@ export const upsertScratchOrgAuthFieldsToSettings = async (
 const performSearch =
   (page: Page) =>
   async (query: string): Promise<void> => {
-    // Reset search by selecting all and clearing
     const searchMonaco = settingsLocator(page).first();
-    await searchMonaco.waitFor({ timeout: 3000 });
-    await searchMonaco.click();
-    // seems to be necessary to avoid clearing the setting instead of the search box.
-    // TODO: figure out what to actually wait for (ex: can I tell if it's focused?)
-    await page.waitForTimeout(200);
-    // Triple-click on Monaco editor to select all text (more reliable than Control+A)
-    await searchMonaco.click({ clickCount: 3 });
-    await page.waitForTimeout(100);
-    // Clear using Backspace after selecting all
+    // Monaco's native EditContext leaves the textarea empty; the rendered line contains the query in both input modes.
+    const searchText = searchMonaco.locator('.view-line');
+    // Triple-click selects the whole search line without a platform-specific shortcut.
+    await searchMonaco.click({ clickCount: 3, timeout: 3000 });
+    await focusMonacoInput(searchMonaco);
     await page.keyboard.press('Backspace');
-    // Wait to ensure the backspace completes and search box is cleared
-    await page.waitForTimeout(200);
-    // Verify the search box is empty by checking the textarea value
-    const textarea = searchMonaco.locator('textarea').first();
-    await expect(textarea).toHaveValue('', { timeout: 2000 });
-    // Type the new query
-    await page.keyboard.type(query);
+    await expect(searchText).toHaveText('', { timeout: 2000 });
+    await page.keyboard.insertText(query);
+    await expect(searchText).toHaveText(query, { timeout: 2000 });
   };
 
 /** Upsert settings using Settings (UI) search and fill of each id.
@@ -209,13 +204,7 @@ export const upsertSettings = async (
       } catch {}
     }
 
-    await settingsLocator(page).first().waitFor({ timeout: 3000 });
-
-    // First try an exact search by full id (section.key)
     await performSearch(page)(id);
-
-    // Wait for search results to appear - wait for any search result element to indicate search completed
-    await page.locator('[data-id^="searchResultModel_"]').first().waitFor({ state: 'attached', timeout: 15_000 });
 
     // VS Code sanitizeId(key) builds the data-id, but the behavior changed in 1.113:
     // < 1.113: replace(/[\.\/]/, '_') — only the FIRST dot replaced

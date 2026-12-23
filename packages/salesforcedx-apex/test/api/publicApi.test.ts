@@ -43,7 +43,7 @@ describe('@salesforce/apex-node public API', () => {
   });
 
   it('exports the target major-version runtime symbols', () => {
-    expect(Object.keys(publicApi).sort()).toEqual([
+    expect(Object.keys(publicApi).toSorted()).toEqual([
       'CancellationTokenSource',
       'CoverageReporter',
       'DefaultReportOptions',
@@ -61,7 +61,7 @@ describe('@salesforce/apex-node public API', () => {
   });
 
   it('exports the Effect foundation from its isolated entry point', () => {
-    expect(Object.keys(effectApi).sort()).toEqual([
+    expect(Object.keys(effectApi).toSorted()).toEqual([
       'AggregateCodeCoverageResultSchema',
       'ApexClassId',
       'ApexCodeCoverageAggregateRecordSchema',
@@ -121,7 +121,6 @@ describe('@salesforce/apex-node public API', () => {
       'OrgId',
       'PartialResultFilesError',
       'PerClassCoverageSchema',
-      'QueryPageSchema',
       'SalesforceId',
       'SyncTestConfigurationSchema',
       'SyncTestResultSchema',

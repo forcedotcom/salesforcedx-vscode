@@ -7,20 +7,23 @@
 
 import type { TestResultRaw } from '../tests/apiTypes.js';
 import type { Connection } from '@salesforce/core';
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
+import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as SchemaAST from 'effect/SchemaAST';
+import type * as SchemaIssue from 'effect/SchemaIssue';
 import * as Stream from 'effect/Stream';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
 import { type AggregateCodeCoverageResult, type PerClassCoverage } from './coverageSchemas.js';
 import { causeMessage } from './errors.js';
-import { type ApexClassOrTriggerIdSchema } from './schema/coverage.js';
+import { coverageLineCountMessage, type ApexClassOrTriggerIdSchema } from './schema/coverage.js';
 import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
-import { QueryPageSchema } from './schema/queryPage.js';
 import {
   ApexCodeCoverageAggregateRecordSchema,
   ApexCodeCoverageRecordSchema,
@@ -34,6 +37,17 @@ const perClassQuery =
 const aggregateQuery =
   'SELECT ApexClassOrTrigger.Id, ApexClassOrTrigger.Name, NumLinesCovered, NumLinesUncovered, Coverage FROM ApexCodeCoverageAggregate';
 
+const hasCoverageLineCountTypeIssue = (schemaIssue: SchemaIssue.Issue): boolean =>
+  Match.value(schemaIssue).pipe(
+    Match.tag('InvalidType', ({ ast }) => SchemaAST.resolveIdentifier(ast) === 'CoverageLineCount'),
+    Match.tag('Pointer', ({ issue }) => hasCoverageLineCountTypeIssue(issue)),
+    Match.tag('Composite', ({ issues }) => issues.some(hasCoverageLineCountTypeIssue)),
+    Match.tag('Encoding', ({ issue }) => hasCoverageLineCountTypeIssue(issue)),
+    Match.tag('Filter', ({ issue }) => hasCoverageLineCountTypeIssue(issue)),
+    Match.tag('AnyOf', ({ issues }) => issues.some(hasCoverageLineCountTypeIssue)),
+    Match.orElse(() => false)
+  );
+
 const createQueries = <Id extends string>(query: string, ids: ReadonlySet<Id>): string[] =>
   Array.from(Iterable.chunksOf(ids, QUERY_RECORD_LIMIT), chunk =>
     query.replace('%s', () => chunk.map(id => `'${id.replaceAll("'", "\\'")}'`).join(','))
@@ -45,7 +59,7 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
   recordSchema: S,
   operation: string
 ) => {
-  const pageSchema = QueryPageSchema(recordSchema);
+  const pageSchema = QueryEnvelope(Schema.Unknown.pipe(Schema.decodeTo(recordSchema)));
   const initialNextRecordsUrl: string | undefined = undefined;
   return Stream.paginate<string | undefined, S['Type'], ApexOperationError | ApexResponseDecodeError, never>(
     initialNextRecordsUrl,
@@ -63,7 +77,9 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
           Effect.fail(
             new ApexResponseDecodeError({
               operation,
-              message: cause.message,
+              message: hasCoverageLineCountTypeIssue(cause.issue)
+                ? `${coverageLineCountMessage}\n${cause.message}`
+                : cause.message,
               cause: causeMessage(cause)
             })
           )
@@ -157,7 +173,8 @@ export const getAggregateCodeCoverage = Effect.fn('Apex.getAggregateCodeCoverage
 /** Adds per-test, aggregate, and org-wide coverage to a test result. */
 export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
   connection: Connection,
-  result: TestResultRaw
+  result: TestResultRaw,
+  beforeAggregate: Effect.Effect<void> = Effect.void
 ) {
   if (isFlowOnlyRun(result.tests)) return result;
   const perClass = yield* getPerClassCodeCoverage(
@@ -170,17 +187,18 @@ export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
       )
     )
   );
-  const tests = result.tests.map(test => {
-    const coverage =
-      test.category === 'Flow' || test.methodName === undefined
-        ? undefined
-        : perClass.get(`${test.apexClass.id}-${test.methodName}`);
+  const coverageByTest = result.tests.map(test =>
+    test.category === 'Flow' || test.methodName === undefined
+      ? undefined
+      : perClass.get(`${test.apexClass.id}-${test.methodName}`)
+  );
+  const tests = result.tests.map((test, index) => {
+    const coverage = coverageByTest[index];
     return coverage ? { ...test, perClassCoverage: coverage } : test;
   });
-  const aggregate = yield* getAggregateCodeCoverage(
-    connection,
-    new Set([...perClass.values()].flatMap(items => items.map(item => item.apexClassOrTriggerId)))
-  );
+  const coveredIds = coverageByTest.flatMap(items => items?.map(item => item.apexClassOrTriggerId) ?? []);
+  yield* beforeAggregate;
+  const aggregate = yield* getAggregateCodeCoverage(connection, new Set(coveredIds));
   return {
     ...result,
     tests,

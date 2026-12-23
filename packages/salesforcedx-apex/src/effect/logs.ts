@@ -10,7 +10,7 @@ import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
-import { isNotUndefined, isNumber, isString, isUndefined } from 'effect/Predicate';
+import { isNotUndefined, isNumber, isReadonlyObject, isString, isUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import type * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
@@ -27,7 +27,7 @@ import {
   type DecodedListLogsOptions,
   type EffectApexLogGetOptions,
   type ListLogsOptions,
-  type LogStreamEvent as LogStreamEventShape
+  type LogStreamEvent
 } from './schema/logs.js';
 import { ApexLogPageSchema, type ApexLogListItem, type ApexLogRecord } from './schema/wire/logs.js';
 
@@ -47,15 +47,20 @@ const buildListLogsQuery = (options?: DecodedListLogsOptions): string => {
   const operationCondition = options?.operationContains
     ? `Operation LIKE '%${options.operationContains.replaceAll("'", "''")}%'`
     : undefined;
-  const startTimeCondition = options?.startTimeAfter
+  const afterCondition = options?.startTimeAfter
     ? `StartTime >= ${toSoqlTimestamp(options.startTimeAfter)}`
+    : undefined;
+  const beforeCondition = options?.startTimeBefore
+    ? `StartTime <= ${toSoqlTimestamp(options.startTimeBefore)}`
     : undefined;
   const cursorCondition = options?.cursor
     ? isUndefined(options.cursor.id)
       ? `StartTime >= ${toSoqlTimestamp(options.cursor.startTime)}`
       : `(StartTime > ${toSoqlTimestamp(options.cursor.startTime)} OR (StartTime = ${toSoqlTimestamp(options.cursor.startTime)} AND Id > '${options.cursor.id.replaceAll("'", "''")}'))`
     : undefined;
-  const conditions = [userIdCondition, operationCondition, startTimeCondition, cursorCondition].filter(isNotUndefined);
+  const conditions = [userIdCondition, operationCondition, afterCondition, beforeCondition, cursorCondition].filter(
+    isNotUndefined
+  );
   const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
   const orderBy = options?.orderBy ?? (options?.cursor ? 'ASC' : 'DESC');
   const limit = isUndefined(options?.limit) ? '' : ` LIMIT ${options.limit}`;
@@ -104,12 +109,14 @@ export const getLogRecords = Effect.fn('Apex.getLogRecords')(function* (connecti
   return yield* collectLogs(connection, options);
 });
 
+export const logBodyPath = (logId: ApexLogListItem['Id']) => `/tooling/sobjects/ApexLog/${logId}/Body`;
+
 export const getLogBody = Effect.fn('Apex.getLogBody')((connection: Connection, logId: ApexLogListItem['Id']) =>
   Effect.tryPromise({
     try: () =>
       connection.request({
         method: 'GET',
-        url: `/tooling/sobjects/ApexLog/${logId}/Body`
+        url: logBodyPath(logId)
       }),
     catch: cause =>
       new ApexLogBodyFetchError({ message: `Failed to fetch ApexLog body: ${causeMessage(cause)}`, cause })
@@ -119,14 +126,10 @@ export const getLogBody = Effect.fn('Apex.getLogBody')((connection: Connection, 
 /** Writes the body through a host-provided Effect implementation. */
 export type ApexLogWriter<E = never, R = never> = (fileName: string, body: string) => Effect.Effect<string, E, R>;
 
-/** Retrieves selected logs and optionally writes each body through the caller's writer. */
-export const getLogs = Effect.fn('Apex.getLogs')(function* <E = never, R = never>(
-  connection: Connection,
-  options: EffectApexLogGetOptions,
-  writeLog?: ApexLogWriter<E, R>
-) {
+export const getLogIds = Effect.fn('Apex.getLogIds')(function* (connection: Connection, options: unknown) {
   const decoded = yield* Schema.decodeUnknownEffect(EffectApexLogGetOptionsSchema)(options).pipe(
     Effect.mapError(cause => {
+      if (!isReadonlyObject(options) || isNotUndefined(options.dateRange)) return operationError('getLogs', cause);
       if (isUndefined(options.logId) && isUndefined(options.numberOfLogs)) {
         return operationError('getLogs', options, nls.localize('missingInfoLogError'));
       }
@@ -135,23 +138,40 @@ export const getLogs = Effect.fn('Apex.getLogs')(function* <E = never, R = never
         : operationError('getLogs', cause);
     })
   );
-  const logIds = yield* isNumber(decoded.numberOfLogs)
-    ? getLogRecords(connection, decoded.numberOfLogs).pipe(Effect.map(records => records.map(record => record.Id)))
-    : Effect.succeed(decoded.logId === undefined ? [] : [decoded.logId]);
+  if (decoded.dateRange !== undefined) {
+    return yield* listLogs(connection, decoded.dateRange).pipe(Effect.map(records => records.map(record => record.Id)));
+  }
+  if (decoded.numberOfLogs !== undefined) {
+    return yield* getLogRecords(connection, decoded.numberOfLogs).pipe(
+      Effect.map(records => records.map(record => record.Id))
+    );
+  }
+  return [decoded.logId];
+});
+
+export const getLogsByIds = Effect.fn('Apex.getLogsByIds')(function* <E, R>(
+  connection: Connection,
+  logIds: readonly ApexLogListItem['Id'][],
+  writeLog?: ApexLogWriter<E, R>
+) {
   const logs: ApexLogResult[] = yield* Effect.forEach(
     logIds,
     logId => getLogBody(connection, logId).pipe(Effect.map(log => ({ logId, log }))),
-    { concurrency: 'unbounded' }
+    { concurrency: MAX_NUM_LOGS }
   );
   if (isUndefined(writeLog)) return logs;
   return yield* Effect.forEach(
     logs,
     ({ logId, log }) => writeLog(`${logId}.log`, log).pipe(Effect.map(logPath => ({ logId, log, logPath }))),
-    { concurrency: 'unbounded' }
+    { concurrency: MAX_NUM_LOGS }
   );
 });
 
-export type LogStreamEvent = LogStreamEventShape;
+/** Retrieves selected logs and optionally writes each body through the caller's writer. */
+export const getLogs = Effect.fn('Apex.getLogs')(
+  <E = never, R = never>(connection: Connection, options: EffectApexLogGetOptions, writeLog?: ApexLogWriter<E, R>) =>
+    getLogIds(connection, options).pipe(Effect.flatMap(logIds => getLogsByIds(connection, logIds, writeLog)))
+);
 
 export type StreamLogsOptions<R = never, ScheduleOutput = unknown> = {
   /** Receives the void poll result; the caller-defined schedule output is ignored. */
@@ -171,7 +191,7 @@ const pollLogs = <R, ScheduleOutput>(
   connection: Connection,
   options: StreamLogsOptions<R, ScheduleOutput>,
   filters: ListLogsOptions
-): Stream.Stream<LogStreamEvent, never, R> => {
+) => {
   const orderedFilters = { ...filters, orderBy: filters.orderBy ?? 'ASC' };
   return Stream.unwrap(streamLogPages(connection, orderedFilters)).pipe(
     Stream.mapEffect(logs => (isUndefined(options.filterLogs) ? Effect.succeed(logs) : options.filterLogs(logs))),
@@ -192,10 +212,7 @@ const pollLogs = <R, ScheduleOutput>(
 };
 
 /** Polls immediately, then on schedule. Request failures are events so later polls and bodies still run. */
-export const streamLogs = <R, ScheduleOutput>(
-  connection: Connection,
-  options: StreamLogsOptions<R, ScheduleOutput>
-): Stream.Stream<LogStreamEvent, never, R> =>
+export const streamLogs = <R, ScheduleOutput>(connection: Connection, options: StreamLogsOptions<R, ScheduleOutput>) =>
   Stream.fromEffectSchedule(Effect.void, options.schedule).pipe(
     Stream.zipWithIndex,
     Stream.mapEffect(([, index]) => options.pollOptions?.(index) ?? Effect.succeed(Option.some({}))),

@@ -6,14 +6,12 @@
  */
 
 import { ApexTestQueueItem, ApexTestRunResult, ApexTestRunResultStatus } from '@salesforce/effect-schemas/api/apexRest';
+import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import { ApexClassId, ApexTestQueueItemId, SalesforceId, UserId } from '@salesforce/effect-schemas/ids';
-import * as Effect from 'effect/Effect';
-import { isNull } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as SchemaGetter from 'effect/SchemaGetter';
-import { TestCategorySchema } from '../../testTypes.js';
+import { ApexTestRunResultStatusSchema, TestCategorySchema } from '../../testTypes.js';
 import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../salesforceId.js';
-import { optionalToolingField } from '../toolingFields.js';
+import { NullableNumberWithDefaultZero, optionalToolingField } from '../toolingFields.js';
 
 const testLevelSchema = Schema.Literals(['RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests']);
 export const AsyncTestRunStatusSchema = ApexTestRunResultStatus;
@@ -48,35 +46,47 @@ export const AsyncTestOptionsSchema = Schema.Struct({
 }).annotate({ identifier: 'AsyncTestOptions' });
 export type AsyncTestOptions = typeof AsyncTestOptionsSchema.Type;
 
+export const AsyncTestIdListsSchema = Schema.Struct({
+  classids: AsyncTestOptionsSchema.fields.classids,
+  suiteids: AsyncTestOptionsSchema.fields.suiteids
+});
+
+// The Promise API exposes the selected fields, including nulls and omitted fields from Tooling.
+export const TestRunSummaryRecordSchema = Schema.Struct({
+  Status: ApexTestRunResultStatusSchema,
+  AsyncApexJobId: Schema.optional(ApexTestRunResult.fields.AsyncApexJobId),
+  ClassesCompleted: Schema.optional(ApexTestRunResult.fields.ClassesCompleted),
+  ClassesEnqueued: Schema.optional(ApexTestRunResult.fields.ClassesEnqueued),
+  MethodsEnqueued: Schema.optional(ApexTestRunResult.fields.MethodsEnqueued),
+  StartTime: Schema.optional(ApexTestRunResult.fields.StartTime),
+  EndTime: Schema.optional(ApexTestRunResult.fields.EndTime),
+  TestTime: Schema.optional(ApexTestRunResult.fields.TestTime),
+  TestSetupTime: Schema.optional(ApexTestRunResult.fields.TestSetupTime),
+  UserId: UserId.pipe(Schema.NullOr, Schema.optional)
+});
+
 const ApexTestRunSummarySchema = Schema.Struct({
   Status: AsyncTestRunStatusSchema,
-  ClassesCompleted: ApexTestRunResult.fields.ClassesCompleted.pipe(
-    Schema.decodeTo(Schema.Finite, {
-      decode: SchemaGetter.transform(value => (isNull(value) ? 0 : value)),
-      encode: SchemaGetter.transform(value => value)
-    }),
-    Schema.withDecodingDefaultType(Effect.succeed(0))
-  ),
+  ClassesCompleted: NullableNumberWithDefaultZero,
   ClassesEnqueued: Schema.Int
 }).annotate({ identifier: 'ApexTestRunSummary' });
-export const summariesSchema = Schema.Struct({ records: Schema.Tuple([ApexTestRunSummarySchema]) });
+// Progress polling projects a single run summary from the response.
+const singleSummary = Schema.Tuple([ApexTestRunSummarySchema]);
+export const summariesSchema = QueryEnvelope(ApexTestRunSummarySchema).mapMembers(([terminal, continuing]) => [
+  terminal.mapFields(fields => ({ ...fields, records: singleSummary })),
+  continuing.mapFields(fields => ({ ...fields, records: singleSummary }))
+]);
 
-const queueRecordSchema = Schema.Struct({
+export const QueueStatusRecordSchema = Schema.Struct({
   Id: ApexTestQueueItemId,
   Status: ApexTestQueueItem.fields.Status
 });
 
 export const ApexTestQueueItemRecordSchema = Schema.Struct({
-  ...queueRecordSchema.fields,
+  ...QueueStatusRecordSchema.fields,
   ApexClassId: Schema.NullOr(ApexClassId),
   // ApexTestRunResult reference, not the AsyncApexJob run ID.
   TestRunResultId: optionalToolingField(SalesforceId)
 }).annotate({ identifier: 'ApexTestQueueItemRecord' });
-
-const queueRecordsSchema = Schema.Array(queueRecordSchema);
-export const queueSchema = Schema.Union([
-  Schema.Struct({ done: Schema.Literal(true), records: queueRecordsSchema }),
-  Schema.Struct({ done: Schema.Literal(false), records: queueRecordsSchema, nextRecordsUrl: Schema.String })
-]);
 
 export const updateResultsSchema = Schema.Array(Schema.Struct({ success: Schema.Boolean }));

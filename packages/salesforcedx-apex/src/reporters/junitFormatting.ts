@@ -10,7 +10,7 @@ import { isEmpty } from 'effect/String';
 import { type TestResult } from '../tests/apiTypes.js';
 import { formatStartTime, msToSecond } from '../utils/dateUtil';
 import { escapeXml, xmlCdata } from './escaping.js';
-import { junitCoverageProperties } from './junitCoverageProperties.js';
+import { junitCoverageProperties, junitTestCaseCoverageProperties } from './junitCoverageProperties.js';
 
 // cli currently has spaces in multiples of four for junit format
 const tab = '    ';
@@ -18,7 +18,7 @@ const timeProperties = new Set(['testExecutionTimeInMs', 'testTotalTimeInMs', 'c
 // properties not in cli junit spec
 const skippedProperties = new Set(['skipRate', 'totalLines', 'linesCovered']);
 
-export const formatJUnitProperties = (summary: TestResult['summary'], coverage?: TestResult['codecoverage']): string =>
+const formatJUnitProperties = (summary: TestResult['summary'], coverage?: TestResult['codecoverage']): string =>
   `${tab}${tab}<properties>\n${Object.entries(summary)
     .filter(([key, value]) => !isNullish(value) && !(isString(value) && isEmpty(value)) && !skippedProperties.has(key))
     .map(([key, value]) => {
@@ -34,14 +34,15 @@ export const formatJUnitProperties = (summary: TestResult['summary'], coverage?:
     })
     .join('')}${Array.from(junitCoverageProperties(coverage, tab.repeat(3))).join('')}${tab}${tab}</properties>\n`;
 
-export const formatJUnitTestCases = (tests: TestResult['tests']): string =>
+const formatJUnitTestCases = (tests: TestResult['tests']): string =>
   tests
     .map(test => {
+      const properties = Array.from(junitTestCaseCoverageProperties(test.perClassCoverage, tab)).join('');
       const failure =
         test.outcome === 'Fail' || test.outcome === 'CompileFail'
           ? `${tab}${tab}${tab}<failure message="${escapeXml(test.message ?? '')}">${test.stackTrace ? xmlCdata(test.stackTrace) : ''}</failure>\n`
           : '';
-      return `${tab}${tab}<testcase name="${escapeXml(test.methodName ?? test.apexClass.fullName)}" classname="${escapeXml(String(test.apexClass.fullName))}" time="${msToSecond(test.runTime)}">\n${failure}${tab}${tab}</testcase>\n`;
+      return `${tab}${tab}<testcase name="${escapeXml(test.methodName ?? test.apexClass.fullName)}" classname="${escapeXml(String(test.apexClass.fullName))}" time="${msToSecond(test.runTime)}">\n${properties}${failure}${tab}${tab}</testcase>\n`;
     })
     .join('');
 

@@ -96,18 +96,16 @@ it('preserves attributes and nested values for Schema.Unknown', async () => {
   ).toEqual([record]);
 });
 
-it.each([{ totalSize: 0 }, { totalSize: 0, done: true, records: [] }])(
-  'decodes an empty REST result %j',
-  async body => {
-    const { layer, acquire, request } = fixture(body);
-    const result = await Effect.runPromise(acquire.pipe(Effect.provide(layer)));
-    expect(result.totalSize).toBe(0);
-    expect(await Effect.runPromise(Stream.runCollect(result.records))).toEqual([]);
-    expect(request).toHaveBeenCalledExactlyOnceWith(queryPath);
-  }
-);
+it('decodes an empty REST result', async () => {
+  const { layer, acquire, request } = fixture({ totalSize: 0, done: true, records: [] });
+  const result = await Effect.runPromise(acquire.pipe(Effect.provide(layer)));
+  expect(result.totalSize).toBe(0);
+  expect(await Effect.runPromise(Stream.runCollect(result.records))).toEqual([]);
+  expect(request).toHaveBeenCalledExactlyOnceWith(queryPath);
+});
 
 const malformed = [
+  { totalSize: 0 },
   { totalSize: 14 },
   { totalSize: 0, done: false },
   { totalSize: 0, done: true, nextRecordsUrl, records: [] },

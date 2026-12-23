@@ -11,7 +11,6 @@ import { MockTestOrgData, TestContext } from '@salesforce/core/testSetup';
 import { CodeCoverage } from '../../src/tests/codeCoverage';
 import {
   type ApexCodeCoverageAggregate,
-  type ApexOrgWideCoverage,
   type ApexCodeCoverage,
   type ApexCodeCoverageRecord,
   type ApexCodeCoverageAggregateRecord
@@ -41,10 +40,10 @@ describe('Get code coverage results', () => {
       totalSize: 1,
       records: [
         {
-          PercentCovered: '33'
+          PercentCovered: 33
         }
       ]
-    } as ApexOrgWideCoverage);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
     const codeCov = new CodeCoverage(mockConnection);
 
     const orgWideCoverageResult = await codeCov.getOrgWideCoverage();
@@ -56,7 +55,7 @@ describe('Get code coverage results', () => {
       done: true,
       totalSize: 0,
       records: []
-    } as ApexOrgWideCoverage);
+    } as unknown as Awaited<ReturnType<typeof mockConnection.tooling.query>>);
     const codeCov = new CodeCoverage(mockConnection);
 
     const orgWideCoverageResult = await codeCov.getOrgWideCoverage();

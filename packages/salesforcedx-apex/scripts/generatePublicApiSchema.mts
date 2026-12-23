@@ -92,6 +92,7 @@ import {
   ExecuteAnonymousOutcomeSchema,
   type BuildSyncPayloadOptions
 } from '../out/src/effect/index.js';
+import { ApexLogDateRangeSchema } from '../out/src/effect/schema/logs.js';
 import { ApexClassIdsSchema, ApexTestSuiteIdsSchema } from '../out/src/effect/schema/salesforceId.js';
 import { ApexTestRunResultStatusSchema, TestCategorySchema, TestLevelSchema } from '../out/src/effect/testTypes.js';
 
@@ -124,6 +125,7 @@ const ApexLogGetOptionsSchema = Schema.Struct({
   loglevel: optional(LogLevelSchema),
   numberOfLogs: optional(Schema.Finite),
   logId: optional(ApexLogId),
+  dateRange: optional(ApexLogDateRangeSchema),
   outputDir: optional(Schema.String)
 }).annotate({ identifier: 'ApexLogGetOptions' });
 
@@ -429,6 +431,7 @@ const idPatterns: Record<string, Schema.Schema<string>> = {
   SalesforceId: WireId.SalesforceId,
   ApexTestResultId: WireId.ApexTestResultId,
   FlowTestResultId: WireId.FlowTestResultId,
+  FlowVersionId: WireId.FlowVersionId,
   ApexTestSuiteId: WireId.ApexTestSuiteId,
   OrgId: WireId.OrgId,
   UserId: WireId.UserId,

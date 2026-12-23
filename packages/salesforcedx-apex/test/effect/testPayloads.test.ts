@@ -55,7 +55,7 @@ describe('Effect payload namespace resolution', () => {
     'uses InstalledSubscriberPackage when PackageLicense is inaccessible (%#)',
     async mode => {
       const request = $$.SANDBOX.stub($$, 'fakeConnectionRequest');
-      request.withArgs(organizationQuery).resolves({ totalSize: 0 });
+      request.withArgs(organizationQuery).resolves({ totalSize: 0, done: true, records: [] });
       request.withArgs(packageLicenseQuery).rejects(new Error('No PackageLicense access'));
       const toolingQuery = $$.SANDBOX.stub(connection.tooling, 'query').resolves({
         done: true,

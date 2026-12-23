@@ -5,18 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import * as Console from 'effect/Console';
-import * as Effect from 'effect/Effect';
+import { createNls } from '@salesforce/vscode-i18n';
 import { messages } from './i18n';
-import { Localization, Message } from './localization';
 
-function loadMessageBundle(): Message {
-  try {
-    return new Message(messages);
-  } catch (e) {
-    Console.error('Cannot find messages in i18n module').pipe(Effect.runSync);
-    throw e;
-  }
-}
-
-export const nls = new Localization(loadMessageBundle());
+export const nls = createNls({ instanceName: '@salesforce/apex-node', messages });

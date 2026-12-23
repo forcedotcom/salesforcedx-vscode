@@ -330,6 +330,17 @@ exports[`writeResultFiles - Snapshot Tests > should produce consistent comprehen
             <property name="userId" value="005000000000000AAA"/>
         </properties>
         <testcase name="testSnapshotMethod1" classname="SnapshotTestClass1" time="0.75">
+            <properties>
+                <property name="apexClassOrTriggerName" value="SnapshotTestClass1"/>
+                <property name="apexClassOrTriggerId" value="01p000000000001AAA"/>
+                <property name="apexTestClassId" value="01p000000000002AAA"/>
+                <property name="apexTestMethodName" value="testSnapshotMethod1"/>
+                <property name="numLinesCovered" value="8"/>
+                <property name="numLinesUncovered" value="2"/>
+                <property name="percentage" value="80%"/>
+                <property name="coveredLines" value="1,2,3,4,5,6,7,8"/>
+                <property name="uncoveredLines" value="9,10"/>
+            </properties>
         </testcase>
         <testcase name="testSnapshotMethod2" classname="TestNamespace.SnapshotTestClass2" time="0.45">
             <failure message="Snapshot test failed with detailed error message"><![CDATA[System.AssertException: Snapshot test assertion failed]]></failure>

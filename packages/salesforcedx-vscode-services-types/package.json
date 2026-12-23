@@ -1,6 +1,6 @@
 {
   "name": "@salesforce/vscode-services",
-  "version": "68.23.0",
+  "version": "68.23.6",
   "description": "TypeScript type definitions for Salesforce VS Code Services extension API",
   "author": "Salesforce",
   "license": "BSD-3-Clause",
@@ -132,7 +132,7 @@
     }
   },
   "dependencies": {
-    "@salesforce/apex-node": "*",
+    "@salesforce/apex-node": "workspace:*",
     "@effect/opentelemetry": "^4.2.1",
     "@azure/monitor-opentelemetry-exporter": "^1.0.0-beta.48",
     "@jsforce/jsforce-node": "^3.13.1",
@@ -143,6 +143,7 @@
     "@opentelemetry/sdk-metrics": "3.1.2",
     "@opentelemetry/sdk-trace": "3.1.2",
     "@salesforce/core": "^9.6.0",
+    "@salesforce/effect-schemas": "^1.1.0",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
     "@salesforce/source-tracking": "^8.1.16",
     "@salesforce/templates": "^67.0.0",

@@ -30,6 +30,11 @@ export class ApexOperationError extends Schema.TaggedError<ApexOperationError>()
   OperationErrorFields
 ) {}
 
+export class ApexTestRunCancelledError extends Schema.TaggedError<ApexTestRunCancelledError>()(
+  'ApexTestRunCancelledError',
+  { message: Schema.String }
+) {}
+
 /** An Apex operation received a response that did not match its public schema. */
 export class ApexResponseDecodeError extends Schema.TaggedError<ApexResponseDecodeError>()(
   'ApexResponseDecodeError',

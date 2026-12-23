@@ -18,7 +18,7 @@ export const buildTapResults = (testResult: TestResult) =>
     outcome: test.outcome === 'Pass' ? 'ok' : 'not ok'
   }));
 
-export const formatTapResults = (results: ReturnType<typeof buildTapResults>): string =>
+const formatTapResults = (results: ReturnType<typeof buildTapResults>): string =>
   results
     .map(test => `${test.outcome} ${test.testNumber} ${test.description}\n${formatComments(test.diagnostics)}`)
     .join('');

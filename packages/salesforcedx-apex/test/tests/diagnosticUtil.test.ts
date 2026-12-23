@@ -13,7 +13,7 @@ describe('Format Test Errors', () => {
     const invalidApexMsg = "nestedException:\n\t sObject type 'ApexClass' is not supported.";
     const invalidApexErr = new Error(invalidApexMsg);
     const formattedApex = formatTestErrors(invalidApexErr);
-    expect(formattedApex.message).toContain(nls.localize('invalidsObjectErr', ['ApexClass', invalidApexMsg]));
+    expect(formattedApex.message).toContain(nls.localize('invalidsObjectErr', 'ApexClass', invalidApexMsg));
   });
 
   it('should return unchanged error if not of type invalid permissions', async () => {
@@ -31,7 +31,7 @@ describe('Format Test Errors', () => {
     invalidPkgErr.name = 'INVALIDTYPE';
     invalidPkgErr.stack = 'STACKTRACE';
     const formattedPkg = formatTestErrors(invalidPkgErr);
-    expect(formattedPkg.message).toContain(nls.localize('invalidsObjectErr', ['PackageLicense', invalidPkgMsg]));
+    expect(formattedPkg.message).toContain(nls.localize('invalidsObjectErr', 'PackageLicense', invalidPkgMsg));
     expect(formattedPkg.name).toBe(invalidPkgErr.name);
     expect(formattedPkg.stack).toBe(invalidPkgErr.stack);
   });

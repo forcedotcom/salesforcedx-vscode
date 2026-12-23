@@ -8,7 +8,7 @@
 // not going to change anything since this is going away
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 
-import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { closeExtensionScope, ExtensionProviderService, getExtensionScope } from '@salesforce/effect-ext-utils';
 import {
   DEBUGGER_TYPE,
   EXCEPTION_BREAKPOINT_BREAK_MODE_ALWAYS,
@@ -28,6 +28,7 @@ import {
 import type { DebugProtocol } from '@vscode/debugprotocol';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
 import { DebugConfigurationProvider } from './adapter/debugConfigurationProvider';
 import { debuggerStop } from './commands/debuggerStop';
@@ -185,20 +186,6 @@ export const updateExceptionBreakpointCache = (selectedException: ExceptionBreak
 
 export const getExceptionBreakpointCache = (): Map<string, ExceptionBreakpointItem> => cachedExceptionBreakpoints;
 
-const registerFileWatchers = (): vscode.Disposable => {
-  const clsWatcher = vscode.workspace.createFileSystemWatcher('**/*.cls');
-
-  clsWatcher.onDidChange(() => notifyDebuggerSessionFileChanged());
-  clsWatcher.onDidCreate(() => notifyDebuggerSessionFileChanged());
-  clsWatcher.onDidDelete(() => notifyDebuggerSessionFileChanged());
-  const trgWatcher = vscode.workspace.createFileSystemWatcher('**/*.trigger');
-  trgWatcher.onDidChange(() => notifyDebuggerSessionFileChanged());
-  trgWatcher.onDidCreate(() => notifyDebuggerSessionFileChanged());
-  trgWatcher.onDidDelete(() => notifyDebuggerSessionFileChanged());
-
-  return vscode.Disposable.from(clsWatcher, trgWatcher);
-};
-
 const notifyDebuggerSessionFileChanged = (): void => {
   if (vscode.debug.activeDebugSession) {
     vscode.debug.activeDebugSession.customRequest(HOTSWAP_REQUEST);
@@ -252,10 +239,8 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-deb
   yield* Effect.sync(() => {
     const debuggerHandlers = registerDebuggerHandlers();
     const debugHandlers = registerDebugHandlers();
-    const fileWatchers = registerFileWatchers();
     extensionContext.subscriptions.push(
       debuggerHandlers,
-      fileWatchers,
       debugHandlers,
       vscode.debug.registerDebugConfigurationProvider('apex', new DebugConfigurationProvider())
     );
@@ -265,10 +250,17 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-deb
   yield* registerCommand('sf.debug.exception.breakpoint', configureExceptionBreakpoint);
   yield* registerCommand('sf.debugger.stop', debuggerStop);
   yield* registerCommand('sf.debug.isv.bootstrap', isvDebugBootstrap);
+
+  yield* Stream.fromPubSub(yield* api.v2.services.FileChangePubSub).pipe(
+    Stream.filter(({ uri }) => uri.path.endsWith('.cls') || uri.path.endsWith('.trigger')),
+    Stream.runForEach(() => Effect.sync(notifyDebuggerSessionFileChanged)),
+    Effect.forkIn(yield* getExtensionScope(), { startImmediately: true })
+  );
 });
 
 export const deactivate = async (): Promise<void> => getRuntime().runPromise(deactivateEffect());
 
 export const deactivateEffect = Effect.fn('deactivation:salesforcedx-vscode-apex-debugger')(function* () {
+  yield* closeExtensionScope();
   yield* Effect.log('Apex Debugger Extension Deactivated');
 });

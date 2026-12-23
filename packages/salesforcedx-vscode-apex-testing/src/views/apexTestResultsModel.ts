@@ -40,6 +40,13 @@ const stackFramePattern = /^(Class|Trigger)\.([\w.]+): line (\d+), column (\d+)\
 
 const toMetadataName = (name: string, namespace?: string | null) => (namespace ? `${namespace}__${name}` : name);
 
+const testSource = (fullName: string): ResultSource => ({ kind: 'test', reference: { type: 'ApexClass', fullName } });
+
+export const pendingTestSource = (method: string) => {
+  const [first, second, third] = method.split('.');
+  return testSource(third ? toMetadataName(second, first) : first);
+};
+
 const failureSource = (testClassName: string, stackTrace: string, message?: string): ResultSource | undefined => {
   const frame = stackTrace.match(stackFramePattern);
   if (!frame) return undefined;
@@ -112,7 +119,6 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
     .map(test => {
       const { name, namespacePrefix } = test.apexClass;
       const fullName = toMetadataName(name, namespacePrefix);
-      const source: ResultSource = { kind: 'test', reference: { type: 'ApexClass', fullName } };
       return {
         name: test.fullName,
         outcome: test.outcome,
@@ -120,7 +126,7 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         runtime: formatDuration(test.runTime),
         isSlow: test.runTime > performanceThresholdMs,
         message: test.message,
-        source,
+        source: testSource(fullName),
         failure:
           isFailure(test.outcome) && test.stackTrace
             ? failureSource(fullName, test.stackTrace, test.message ?? undefined)
