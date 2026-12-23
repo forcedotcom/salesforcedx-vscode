@@ -7,8 +7,10 @@
 
 import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as HashSet from 'effect/HashSet';
-import { isNotUndefined } from 'effect/Predicate';
+import * as Option from 'effect/Option';
+import { isNotNull, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as SchemaGetter from 'effect/SchemaGetter';
 import { messages } from '../../i18n/i18n.js';
 import { TestLevelSchema } from '../testTypes.js';
 
@@ -123,9 +125,24 @@ export const BuildSyncPayloadOptionsSchema = Schema.Struct({
 );
 export type BuildSyncPayloadOptions = typeof BuildSyncPayloadOptionsSchema.Type;
 
+// Published async inputs allow null for selectors and coverage; treat it like an omitted option.
+const optionalAsyncField = <S extends Schema.Top>(schema: S) =>
+  schema.pipe(
+    Schema.NullOr,
+    Schema.optional,
+    Schema.decodeTo(schema.pipe(Schema.toType, Schema.optional), {
+      decode: SchemaGetter.transformOptional(Option.filter(isNotNull)),
+      encode: SchemaGetter.passthrough()
+    })
+  );
+
 export const BuildAsyncPayloadOptionsSchema = Schema.Struct({
   testLevel: TestLevelSchema,
-  ...testPayloadOptionsFields,
-  suiteNames: Schema.optional(Schema.String)
+  tests: optionalAsyncField(Schema.String),
+  classNames: optionalAsyncField(Schema.String),
+  category: optionalAsyncField(Schema.String),
+  skipCodeCoverage: optionalAsyncField(Schema.Boolean),
+  maxFailedTests: testPayloadOptionsFields.maxFailedTests,
+  suiteNames: optionalAsyncField(Schema.String)
 }).annotate({ identifier: 'BuildAsyncPayloadOptions' });
-export type BuildAsyncPayloadOptions = typeof BuildAsyncPayloadOptionsSchema.Type;
+export type BuildAsyncPayloadOptions = typeof BuildAsyncPayloadOptionsSchema.Encoded;

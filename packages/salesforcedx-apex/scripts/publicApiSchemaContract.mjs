@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import * as Effect from 'effect/Effect';
 import * as Schedule from 'effect/Schedule';
 import * as Stream from 'effect/Stream';
-import { getLogRecords, listLogs, streamLogs } from '../out/src/effect/index.js';
+import { buildAsyncPayload, getLogRecords, listLogs, streamLogs } from '../out/src/effect/index.js';
 import { LogService } from '../out/src/index.js';
 
 const compare = (left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right));
@@ -105,7 +105,7 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // Both test payload builders accept an optional Apex failure limit (W-23060123).
 assert.equal(
   publicApiSchemaHash(schema),
-  '5674676b1e64b193a5f99f11608116fd128a110c2a6547c2907f0d28594a29cb',
+  'af628cec0f53e0d85e81b61e432da9a8db902ddfe5fa55fd5e060e35c4e3de5c',
   'Apex public JSON validation changed from the checked-in contract'
 );
 
@@ -122,6 +122,25 @@ const connection = {
   tooling: { query: async () => ({ done: true, totalSize: 1, records: [toolingLog] }) },
   request: async () => 'body'
 };
+assert.deepEqual(
+  await Effect.runPromise(
+    buildAsyncPayload(connection, {
+      testLevel: 'RunSpecifiedTests',
+      tests: null,
+      classNames: 'ExampleTest',
+      category: null,
+      skipCodeCoverage: null,
+      maxFailedTests: 0
+    })
+  ),
+  { tests: [{ className: 'ExampleTest' }], testLevel: 'RunSpecifiedTests', skipCodeCoverage: false, maxFailedTests: 0 }
+);
+assert.deepEqual(
+  await Effect.runPromise(
+    buildAsyncPayload(connection, { testLevel: 'RunLocalTests', classNames: null, suiteNames: null })
+  ),
+  await Effect.runPromise(buildAsyncPayload(connection, { testLevel: 'RunLocalTests' }))
+);
 assert.deepEqual(await Effect.runPromise(getLogRecords(connection)), [toolingLog]);
 assert.deepEqual(await new LogService(connection).getLogRecords(), [toolingLog]);
 process.env.TZ = 'America/Los_Angeles';
