@@ -149,10 +149,19 @@ export class TestService {
      * Specifies whether to opt out of collecting code coverage information during the test run ("true") or to collect code coverage information ("false").
      * @default false
      */
-    skipCodeCoverage = false
+    skipCodeCoverage = false,
+    /** Maximum tolerated Apex test failures; 0 stops after the first failure. */
+    maxFailedTests?: SyncTestConfiguration['maxFailedTests']
   ): Promise<SyncTestConfiguration> {
     return runTestServiceOperation(
-      buildSyncPayload(this.connection, { testLevel, tests, classNames: classnames, category, skipCodeCoverage })
+      buildSyncPayload(this.connection, {
+        testLevel,
+        tests,
+        classNames: classnames,
+        category,
+        skipCodeCoverage,
+        maxFailedTests
+      })
     );
   }
 
@@ -172,10 +181,20 @@ export class TestService {
      * Specifies whether to opt out of collecting code coverage information during the test run ("true") or to collect code coverage information ("false").
      * @default false
      */
-    skipCodeCoverage = false
+    skipCodeCoverage = false,
+    /** Maximum tolerated Apex test failures; 0 stops after the first failure. */
+    maxFailedTests?: AsyncTestConfiguration['maxFailedTests']
   ): Promise<AsyncTestConfiguration | AsyncTestArrayConfiguration> {
     return runTestServiceOperation(
-      buildAsyncPayload(this.connection, { testLevel, tests, classNames, suiteNames, category, skipCodeCoverage })
+      buildAsyncPayload(this.connection, {
+        testLevel,
+        tests,
+        classNames,
+        suiteNames,
+        category,
+        skipCodeCoverage,
+        maxFailedTests
+      })
     );
   }
 }
