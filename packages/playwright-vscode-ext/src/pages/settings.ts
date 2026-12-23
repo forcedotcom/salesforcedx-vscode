@@ -299,10 +299,16 @@ export const upsertSettings = async (
 
         const inputElement = textboxCount > 0 ? roleTextbox : roleSpinbutton;
         await inputElement.waitFor({ timeout: 30_000 });
+        const settingPreviouslyEmpty = (await inputElement.inputValue()) === '';
         await inputElement.click({ timeout: 5000 });
         // fill() clears and types (reliable for both textbox and spinbutton; select-all + type can miss on desktop)
         await inputElement.fill(value);
         await inputElement.blur();
+        // VS Code debounces text setting writes. Keep the row open until it reflects the saved value so
+        // searching for the next setting can't replace the pending write (e.g. when entering web auth).
+        if (settingPreviouslyEmpty && value !== '') {
+          await row.and(page.locator('.is-configured')).waitFor({ timeout: 10_000 });
+        }
         await expect(inputElement).toHaveValue(value, { timeout: 10_000 });
       }
     }

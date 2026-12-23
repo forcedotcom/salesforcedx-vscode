@@ -21,25 +21,18 @@ import {
   setupNetworkMonitoring,
   validateNoCriticalErrors,
   verifyCommandExists,
-  verifyNoTestRunInProgress,
-  waitForOutputChannelPredicate
+  verifyNoTestRunInProgress
 } from '@salesforce/playwright-vscode-ext';
 
-import type { Page } from '@playwright/test';
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT } from '../constants';
-import { CMD_TOGGLE_MAXIMIZED_PANEL } from '../helpers/testExplorerHelpers';
-import { openCompletedApexRunOutput, waitForApexRunOutputLine } from '../helpers/waitForApexRunOutputLine';
+import {
+  openCompletedApexRunOutput,
+  waitForApexMethodPassLine,
+  waitForApexRunOutputLine
+} from '../helpers/waitForApexRunOutputLine';
 
-const waitForSingleClassPass = async (page: Page, testClassName: string) => {
-  await waitForApexRunOutputLine(page, testClassName);
-  await waitForOutputChannelPredicate(page, {
-    predicate: lines =>
-      lines.some(line => /CommandPaletteTestClass1\d+\.testMethod1\s+Pass/.test(line.textContent ?? '')),
-    message: `Expected ${testClassName}.testMethod1 to pass`
-  });
-};
 test.beforeEach(async ({ page }) => {
   if (isContainer) {
     await resetContainerWorkbench(page);
@@ -105,15 +98,10 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
 
     await test.step('verify single-class test execution output', async () => {
       await openCompletedApexRunOutput(page);
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await waitForSingleClassPass(page, testClassName);
+      await waitForApexMethodPassLine(page, `${testClassName}.testMethod1`);
       await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
       await verifyNoTestRunInProgress(page);
       await clearOutputChannel(page);
-      if (isContainer) {
-        // Restore panel before next step
-        await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      }
     });
 
     await test.step('re-run last class populated by the single-class palette run', async () => {
@@ -121,7 +109,7 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
       await verifyCommandExists(page, packageNls.apex_test_last_class_run_text);
       await executeCommandWithCommandPalette(page, packageNls.apex_test_last_class_run_text);
       await openCompletedApexRunOutput(page);
-      await waitForSingleClassPass(page, testClassName);
+      await waitForApexMethodPassLine(page, `${testClassName}.testMethod1`);
       await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
       await verifyNoTestRunInProgress(page);
       await clearOutputChannel(page);
@@ -137,7 +125,6 @@ test('Run Apex Tests via Command Palette: run all, then run single class', async
 
     await test.step('verify run-all test execution output', async () => {
       await openCompletedApexRunOutput(page);
-      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
       await waitForApexRunOutputLine(page, '=== Test Summary');
       await waitForApexRunOutputLine(page, testClassName);
       await waitForApexRunOutputLine(page, testClassName2);

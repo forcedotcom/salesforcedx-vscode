@@ -138,8 +138,11 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       await ensureOutputPanelOpen(page);
       await selectOutputChannel(page, 'Apex Testing');
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
-      await waitForApexRunOutputLine(page, 'System.AssertException: Assertion Failed:');
-      await waitForApexRunOutputLine(page, 'incorrect ticker symbol: Expected: CRM, Actual: SFDC');
+      await waitForApexRunOutputLine(
+        page,
+        'incorrect ticker symbol',
+        /System\.AssertException: Assertion Failed:\s*incorrect ticker symbol: Expected: CRM, Actual:\s*SFDC/
+      );
       // Restore panel before continuing
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
       const summaryHeader = '=== Test Summary';
@@ -149,12 +152,11 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       const filter = page.getByRole('textbox', { name: /Filter \(e\.g\./ }).first();
       await filter.fill([summaryHeader, failedTestsHeader, method].join(','));
       await filter.press('Enter');
-      const outputLines = page.getByRole('document', { name: /^Apex Testing - Output/ }).locator('.view-line');
-      await expect(outputLines).toContainText([
-        summaryHeader,
-        failedTestsHeader,
-        new RegExp(`^\\s*Fail\\s+${method.replaceAll('.', '\\.')}\\b`)
-      ]);
+      const output = page.getByRole('document', { name: /^Apex Testing - Output/ }).locator('.view-lines');
+      // Monaco uses non-breaking spaces and can wrap the method name after the dot.
+      const headings = [summaryHeader, failedTestsHeader].map(header => header.replaceAll(' ', '\\s')).join('.*');
+      const failedRow = `\\bFail\\s+${method.replace('.', '\\.\\s*')}\\b`;
+      await expect(output).toContainText(new RegExp(`${headings}.*${failedRow}`, 's'));
       await filter.clear();
       await filter.press('Enter');
       await clearOutputChannel(page);
