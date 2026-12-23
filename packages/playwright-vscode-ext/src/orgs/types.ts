@@ -24,7 +24,7 @@ export type OrgAuthResult = Required<Pick<AuthFields, 'instanceUrl' | 'accessTok
 
 type OrgDisplayFields = {
   instanceUrl: string;
-  apiVersion: string;
+  apiVersion?: string;
   username: string;
   // Liveness signals from `sf org display --json`. Optional because non-scratch orgs / older CLIs may
   // omit them; a dead scratch org (Deleted/expired) still returns a stale cached token, so these are

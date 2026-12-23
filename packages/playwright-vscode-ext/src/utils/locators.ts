@@ -14,6 +14,8 @@ export const EDITOR = '.monaco-editor';
 /** Monaco editor with a file URI data attribute */
 export const EDITOR_WITH_URI = `${EDITOR}[data-uri]`;
 
+export const MONACO_INPUT = '.native-edit-context, textarea.inputarea';
+
 /** Editor with unsaved changes */
 export const DIRTY_EDITOR = `${EDITOR}.dirty`;
 

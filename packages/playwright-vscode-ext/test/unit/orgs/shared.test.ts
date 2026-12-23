@@ -102,8 +102,30 @@ it('reports a missing access token when the CLI returns a null result', async ()
   );
 
   await expect(getOrgAuthFields('testOrg')).rejects.toThrow(
-    'Org testOrg did not return an instance URL, API version, and access token.'
+    'Org testOrg did not return an instance URL and access token.'
   );
+});
+
+it('uses the fixture project API version when CLI display omits apiVersion', async () => {
+  vi.mocked(execAsync).mockImplementation(command =>
+    Promise.resolve({
+      stdout: JSON.stringify(
+        command.includes('show-access-token')
+          ? { result: { accessToken: 'test-token' } }
+          : command.includes('display user')
+            ? { result: { id: '005000000000001', orgId: '00D000000000001' } }
+            : { result: { username: 'test@example.com', instanceUrl: 'https://example.my.salesforce.com' } }
+      ),
+      stderr: ''
+    })
+  );
+  vi.mocked(AuthInfo.create).mockResolvedValue({
+    getFields: () => ({ username: 'test@example.com', orgId: '00D000000000001', instanceApiVersion: undefined })
+  } as Awaited<ReturnType<typeof AuthInfo.create>>);
+
+  const result = await getOrgAuthFields('testOrg');
+
+  expect(result.instanceApiVersion).toBe('64.0');
 });
 
 it('reports the CLI user id in session context when AuthInfo has no user id', async () => {
