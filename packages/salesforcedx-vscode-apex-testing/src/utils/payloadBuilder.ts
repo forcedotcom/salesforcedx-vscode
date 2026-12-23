@@ -7,7 +7,7 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { AsyncTestOptions } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import { isTruthy } from 'effect/Predicate';
+import { isNotUndefined, isTruthy } from 'effect/Predicate';
 import type * as vscode from 'vscode';
 import { nls } from '../messages';
 import { PayloadBuildError, SuiteNameUnresolvedError } from './apexTestExecutionErrors';
@@ -43,9 +43,9 @@ export const buildTestPayload = Effect.fn('buildTestPayload')(function* (
     testService
       .buildAsyncPayload({
         testLevel: 'RunSpecifiedTests',
-        tests: options.methods,
-        classNames: options.className,
-        suiteNames: options.suiteName,
+        ...(isNotUndefined(options.methods) && { tests: options.methods }),
+        ...(isNotUndefined(options.className) && { classNames: options.className }),
+        ...(isNotUndefined(options.suiteName) && { suiteNames: options.suiteName }),
         skipCodeCoverage
       })
       .pipe(Effect.mapError(payloadBuildError));

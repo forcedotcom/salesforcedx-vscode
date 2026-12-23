@@ -7,10 +7,8 @@
 
 import { ApexClassId } from '@salesforce/effect-schemas/ids';
 import * as HashSet from 'effect/HashSet';
-import * as Option from 'effect/Option';
-import { isNotNull, isNotUndefined } from 'effect/Predicate';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import * as SchemaGetter from 'effect/SchemaGetter';
 import { messages } from '../../i18n/i18n.js';
 import { TestLevelSchema } from '../testTypes.js';
 
@@ -103,10 +101,10 @@ export const SyncTestConfigurationSchema = Schema.Struct({
 );
 
 const testPayloadOptionsFields = {
-  tests: Schema.optional(Schema.String),
-  classNames: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.String),
-  skipCodeCoverage: Schema.optional(Schema.Boolean),
+  tests: Schema.optionalKey(Schema.String),
+  classNames: Schema.optionalKey(Schema.String),
+  category: Schema.optionalKey(Schema.String),
+  skipCodeCoverage: Schema.optionalKey(Schema.Boolean),
   /** Maximum tolerated Apex test failures; 0 stops after the first failure. */
   maxFailedTests: SyncTestConfigurationSchema.fields.maxFailedTests
 };
@@ -125,24 +123,9 @@ export const BuildSyncPayloadOptionsSchema = Schema.Struct({
 );
 export type BuildSyncPayloadOptions = typeof BuildSyncPayloadOptionsSchema.Type;
 
-// Published async inputs allow null for selectors and coverage; treat it like an omitted option.
-const optionalAsyncField = <S extends Schema.Top>(schema: S) =>
-  schema.pipe(
-    Schema.NullOr,
-    Schema.optional,
-    Schema.decodeTo(schema.pipe(Schema.toType, Schema.optional), {
-      decode: SchemaGetter.transformOptional(Option.filter(isNotNull)),
-      encode: SchemaGetter.passthrough()
-    })
-  );
-
 export const BuildAsyncPayloadOptionsSchema = Schema.Struct({
   testLevel: TestLevelSchema,
-  tests: optionalAsyncField(Schema.String),
-  classNames: optionalAsyncField(Schema.String),
-  category: optionalAsyncField(Schema.String),
-  skipCodeCoverage: optionalAsyncField(Schema.Boolean),
-  maxFailedTests: testPayloadOptionsFields.maxFailedTests,
-  suiteNames: optionalAsyncField(Schema.String)
+  ...testPayloadOptionsFields,
+  suiteNames: Schema.optionalKey(Schema.String)
 }).annotate({ identifier: 'BuildAsyncPayloadOptions' });
-export type BuildAsyncPayloadOptions = typeof BuildAsyncPayloadOptionsSchema.Encoded;
+export type BuildAsyncPayloadOptions = typeof BuildAsyncPayloadOptionsSchema.Type;

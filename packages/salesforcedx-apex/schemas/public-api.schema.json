@@ -729,12 +729,12 @@
       "type": "object",
       "properties": {
         "testLevel": { "$ref": "#/$defs/TestLevel_1" },
-        "tests": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "classNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "category": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "skipCodeCoverage": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
+        "tests": { "type": "string" },
+        "classNames": { "type": "string" },
+        "category": { "type": "string" },
+        "skipCodeCoverage": { "type": "boolean" },
         "maxFailedTests": { "type": "integer", "minimum": 0, "maximum": 1000000 },
-        "suiteNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+        "suiteNames": { "type": "string" }
       },
       "required": ["testLevel"],
       "additionalProperties": false
@@ -743,10 +743,10 @@
       "type": "object",
       "properties": {
         "testLevel": { "type": "string", "enum": ["RunSpecifiedTests"] },
-        "tests": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "classNames": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "category": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-        "skipCodeCoverage": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
+        "tests": { "type": "string" },
+        "classNames": { "type": "string" },
+        "category": { "type": "string" },
+        "skipCodeCoverage": { "type": "boolean" },
         "maxFailedTests": { "type": "integer", "minimum": 0, "maximum": 1000000 }
       },
       "required": ["testLevel"],

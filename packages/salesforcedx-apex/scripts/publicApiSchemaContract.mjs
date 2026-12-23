@@ -73,6 +73,9 @@ export const publicApiSchemaHash = schema =>
 
 const schema = JSON.parse(readFileSync(new URL('../schemas/public-api.schema.json', import.meta.url), 'utf8'));
 const { ApexExecuteOptions, ExecuteAnonymousOptions, ExecuteAnonymousOutcome } = schema.$defs;
+const allowsNull = field =>
+  field.type === 'null' || field.anyOf?.some(allowsNull) === true || field.oneOf?.some(allowsNull) === true;
+
 assert.deepEqual(normalizeSchema(ApexExecuteOptions, schema), normalizeSchema(ExecuteAnonymousOptions, schema));
 assert.deepEqual(ExecuteAnonymousOutcome, {
   type: 'object',
@@ -105,9 +108,18 @@ assert.deepEqual(ExecuteAnonymousOutcome, {
 // Both test payload builders accept an optional Apex failure limit (W-23060123).
 assert.equal(
   publicApiSchemaHash(schema),
-  'af628cec0f53e0d85e81b61e432da9a8db902ddfe5fa55fd5e060e35c4e3de5c',
+  '786e96626cd5f0728a6e7ca3acc9324b04a5e9caf2c1c85d1ec2fda996c2af63',
   'Apex public JSON validation changed from the checked-in contract'
 );
+for (const [definition, fields] of [
+  [
+    schema.$defs.BuildAsyncPayloadOptions,
+    ['tests', 'classNames', 'category', 'skipCodeCoverage', 'maxFailedTests', 'suiteNames']
+  ],
+  [schema.$defs.BuildSyncPayloadOptions, ['tests', 'classNames', 'category', 'skipCodeCoverage', 'maxFailedTests']]
+]) {
+  for (const field of fields) assert.equal(allowsNull(definition.properties[field]), false, `${field} must omit null`);
+}
 
 const toolingLog = {
   Id: '07L000000000001AAA',
@@ -122,25 +134,9 @@ const connection = {
   tooling: { query: async () => ({ done: true, totalSize: 1, records: [toolingLog] }) },
   request: async () => 'body'
 };
-assert.deepEqual(
-  await Effect.runPromise(
-    buildAsyncPayload(connection, {
-      testLevel: 'RunSpecifiedTests',
-      tests: null,
-      classNames: 'ExampleTest',
-      category: null,
-      skipCodeCoverage: null,
-      maxFailedTests: 0
-    })
-  ),
-  { tests: [{ className: 'ExampleTest' }], testLevel: 'RunSpecifiedTests', skipCodeCoverage: false, maxFailedTests: 0 }
-);
-assert.deepEqual(
-  await Effect.runPromise(
-    buildAsyncPayload(connection, { testLevel: 'RunLocalTests', classNames: null, suiteNames: null })
-  ),
-  await Effect.runPromise(buildAsyncPayload(connection, { testLevel: 'RunLocalTests' }))
-);
+for (const field of ['tests', 'classNames', 'category', 'skipCodeCoverage', 'maxFailedTests', 'suiteNames']) {
+  await assert.rejects(Effect.runPromise(buildAsyncPayload(connection, { testLevel: 'RunLocalTests', [field]: null })));
+}
 assert.deepEqual(await Effect.runPromise(getLogRecords(connection)), [toolingLog]);
 assert.deepEqual(await new LogService(connection).getLogRecords(), [toolingLog]);
 process.env.TZ = 'America/Los_Angeles';
