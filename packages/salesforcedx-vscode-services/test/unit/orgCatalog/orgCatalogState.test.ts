@@ -14,6 +14,7 @@ import * as TestClock from 'effect/testing/TestClock';
 import type * as FsPromises from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
+import { ProjectServiceLayer } from '../../../src/core/projectService.js';
 import { FsServiceLayer } from '../../../src/vscode/fsService.js';
 import type {
   MetadataListingObservation,
@@ -31,6 +32,7 @@ import { installVscodeFs } from '../support/vscodeFs.js';
 const originalFs = coreFs.fs;
 const orgId = Schema.decodeUnknownSync(OrgId)('00D000000000001');
 const otherOrgId = Schema.decodeUnknownSync(OrgId)('00D000000000002');
+const projectJson = JSON.stringify({ packageDirectories: [{ path: 'force-app', default: true }] });
 const observation = (xmlName: string): MetadataTypeObservation => ({
   xmlName,
   directoryName: xmlName.toLowerCase(),
@@ -40,6 +42,7 @@ const observation = (xmlName: string): MetadataTypeObservation => ({
   observedAt: '2026-10-30T00:00:00.000Z'
 });
 const storeGraph = OrgMetadataCatalogStoreLayer.pipe(
+  Layer.provideMerge(ProjectServiceLayer),
   Layer.provideMerge(Layer.mergeAll(FsServiceLayer, WorkspaceServiceLayer)),
   Layer.provide(Layer.succeed(WebFileSystemProvider, { get: () => undefined }))
 );
@@ -50,6 +53,7 @@ beforeEach(async () => {
   coreFs.setFs(coreFs.getVirtualFs());
   installVscodeFs(coreFs.fs.promises as typeof FsPromises);
   await coreFs.fs.promises.mkdir('/v4-state', { recursive: true });
+  await coreFs.fs.promises.writeFile('/v4-state/sfdx-project.json', projectJson);
   Object.defineProperty(vscode.workspace, 'workspaceFolders', {
     configurable: true,
     value: [{ uri: URI.parse('memfs:/v4-state'), name: 'state', index: 0 }]
@@ -260,6 +264,51 @@ it('flushes one change at the existing debounce deadline without needing a secon
   } finally {
     await runtime.dispose();
   }
+});
+
+describe('outside a Salesforce project', () => {
+  const directory = '/not-a-salesforce-project';
+  beforeEach(async () => {
+    await coreFs.fs.promises.rm(directory, { recursive: true, force: true });
+    await coreFs.fs.promises.mkdir(directory, { recursive: true });
+    Object.defineProperty(vscode.workspace, 'workspaceFolders', {
+      configurable: true,
+      value: [{ uri: URI.parse(`memfs:${directory}`), name: 'other', index: 0 }]
+    });
+  });
+
+  it('keeps the catalog in memory without creating a .sf folder', async () => {
+    const runtime = ManagedRuntime.make(graph);
+    try {
+      const state = await runtime.runPromise(OrgCatalogState);
+      await runtime.runPromise(state.setMetadataTypes(orgId, [observation('ApexClass')]));
+      await runtime.runPromise(state.persistOrg(orgId));
+      await runtime.runPromise(state.queuePersist(orgId));
+      await runtime.runPromise(state.flushOrg(orgId));
+      await runtime.runPromise(state.queuePersist(orgId));
+      expect((await runtime.runPromise(state.getMetadataTypes(orgId)))?.[0]?.xmlName).toBe('ApexClass');
+    } finally {
+      // Disposal flushes dirty orgs too, so assert afterwards.
+      await runtime.dispose();
+    }
+    expect(await coreFs.fs.promises.readdir(directory)).toEqual([]);
+  });
+
+  it('starts persisting once the folder becomes a Salesforce project', async () => {
+    const runtime = ManagedRuntime.make(graph);
+    try {
+      const state = await runtime.runPromise(OrgCatalogState);
+      const store = await runtime.runPromise(OrgMetadataCatalogStore);
+      await runtime.runPromise(state.setMetadataTypes(orgId, [observation('ApexClass')]));
+      await runtime.runPromise(state.persistOrg(orgId));
+      expect(await runtime.runPromise(store.load(orgId))).toBeUndefined();
+      await coreFs.fs.promises.writeFile(`${directory}/sfdx-project.json`, projectJson);
+      await runtime.runPromise(state.persistOrg(orgId));
+      expect((await runtime.runPromise(store.load(orgId)))?.metadataTypes[0]?.xmlName).toBe('ApexClass');
+    } finally {
+      await runtime.dispose();
+    }
+  });
 });
 
 it('settles an in-flight save then flushes newer dirty changes before disposal returns', async () => {
