@@ -7,8 +7,6 @@
 
 import {
   createDesktopTest,
-  executeCommandWithCommandPalette,
-  QUICK_INPUT_WIDGET,
   startVideoRecording,
   verifyCommandDoesNotExist,
   verifyCommandExists,
@@ -24,18 +22,15 @@ const test = createDesktopTest({
   recordVideo: false
 });
 
-test('adding sfdx-project.json to an open folder enables project commands without reloading', async ({
+test('adding and removing sfdx-project.json updates project commands without reloading', async ({
   page,
   workspaceDir
 }, testInfo) => {
   await waitForVSCodeWorkbench(page);
   const stopRecording = await startVideoRecording(page, testInfo);
   try {
-    await test.step('activate Services through a project-template consumer', async () => {
+    await test.step('verify project commands are unavailable in a non-project folder', async () => {
       await verifyCommandDoesNotExist(page, packageNls.project_info_text);
-      await executeCommandWithCommandPalette(page, packageNls.project_generate_text);
-      await page.locator(QUICK_INPUT_WIDGET).waitFor({ state: 'visible' });
-      await page.keyboard.press('Escape');
     });
 
     await test.step('add the project manifest and verify project commands appear', async () => {
