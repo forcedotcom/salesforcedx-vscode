@@ -16,7 +16,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { URI } from 'vscode-uri';
+import { URI, Utils } from 'vscode-uri';
 import { FsServiceLayer } from '../../../src/vscode/fsService.js';
 import {
   OrgMetadataCatalogStore,
@@ -46,7 +46,7 @@ const graph = OrgMetadataCatalogStoreLayer.pipe(
   Layer.provideMerge(Layer.mergeAll(FsServiceLayer, WorkspaceServiceLayer)),
   Layer.provide(Layer.succeed(WebFileSystemProvider, { get: () => undefined }))
 );
-const setup = async (backend: 'node' | 'memfs') => {
+const setup = async (backend: 'node' | 'memfs', hasProject = true) => {
   vi.stubEnv('FORCE_MEMFS', backend === 'memfs' ? 'true' : 'false');
   vi.stubEnv('ESBUILD_PLATFORM', backend === 'memfs' ? 'web' : 'node');
   coreFs.setFs(coreFs.getVirtualFs());
@@ -59,6 +59,9 @@ const setup = async (backend: 'node' | 'memfs') => {
   if (backend === 'node') directories.push(directory);
   else await coreFs.fs.promises.mkdir(directory, { recursive: true });
   const uri = backend === 'node' ? URI.file(directory) : URI.parse(`memfs:${directory}`);
+  const manifest = Utils.joinPath(uri, 'sfdx-project.json');
+  if (hasProject) await vscode.workspace.fs.writeFile(manifest, new TextEncoder().encode('{}'));
+  else await vscode.workspace.fs.delete(manifest).then(undefined, () => undefined);
   Object.defineProperty(vscode.workspace, 'workspaceFolders', {
     configurable: true,
     value: [{ uri, name: 'catalog', index: 0 }]
@@ -79,7 +82,8 @@ it.each(['node', 'memfs'] as const)(
     try {
       const store = await runtime.runPromise(OrgMetadataCatalogStore);
       expect(await runtime.runPromise(store.load(a))).toBeUndefined();
-      const uri = await runtime.runPromise(store.save(snapshot()));
+      await runtime.runPromise(store.save(snapshot()));
+      const uri = await runtime.runPromise(store.getSnapshotUri(a));
       expect(await runtime.runPromise(store.load(a))).toEqual(snapshot());
       await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify(snapshot(b))));
       expect(await runtime.runPromise(store.load(a).pipe(Effect.flip))).toMatchObject({
@@ -91,11 +95,44 @@ it.each(['node', 'memfs'] as const)(
   }
 );
 
+it.each(['node', 'memfs'] as const)(
+  'does not write catalog state in a non-SFDX %s workspace and starts persisting when its project is added',
+  async backend => {
+    const runtime = await setup(backend, false);
+    try {
+      const store = await runtime.runPromise(OrgMetadataCatalogStore);
+      const uri = await runtime.runPromise(store.getSnapshotUri(a));
+      const manifest = Utils.joinPath(vscode.workspace.workspaceFolders![0].uri, 'sfdx-project.json');
+      vi.mocked(vscode.workspace.fs.writeFile).mockClear();
+      await runtime.runPromise(store.save(snapshot()));
+      expect(vscode.workspace.fs.createDirectory).not.toHaveBeenCalled();
+      expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+      expect(vscode.workspace.fs.rename).not.toHaveBeenCalled();
+
+      await vscode.workspace.fs.writeFile(manifest, new TextEncoder().encode('{}'));
+      await runtime.runPromise(store.save(snapshot()));
+      expect(await runtime.runPromise(store.load(a))).toEqual(snapshot());
+      expect(
+        vi
+          .mocked(vscode.workspace.fs.rename)
+          .mock.calls.map(([from, to, options]) => [from.toString(), to.toString(), options])
+      ).toEqual([[`${uri.toString()}.__staging__`, uri.toString(), { overwrite: true }]]);
+
+      await vscode.workspace.fs.delete(manifest);
+      await runtime.runPromise(store.save(snapshot(a, 2)));
+      expect((await runtime.runPromise(store.load(a)))?.generation).toBe(1);
+    } finally {
+      await runtime.dispose();
+    }
+  }
+);
+
 it('migrates version1 snapshots without fabricating metadata type/listing observations', async () => {
   const runtime = await setup('memfs');
   try {
     const store = await runtime.runPromise(OrgMetadataCatalogStore);
-    const uri = await runtime.runPromise(store.save(snapshot()));
+    await runtime.runPromise(store.save(snapshot()));
+    const uri = await runtime.runPromise(store.getSnapshotUri(a));
     const { metadataTypes: _types, metadataListings: _listings, ...v1 } = snapshot();
     await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify({ ...v1, version: 1 })));
     expect(await runtime.runPromise(store.load(a))).toEqual(snapshot());
@@ -108,7 +145,8 @@ it('leaves the previous snapshot intact when atomic replacement fails and remove
   const runtime = await setup('memfs');
   try {
     const store = await runtime.runPromise(OrgMetadataCatalogStore);
-    const uri = await runtime.runPromise(store.save(snapshot()));
+    await runtime.runPromise(store.save(snapshot()));
+    const uri = await runtime.runPromise(store.getSnapshotUri(a));
     vi.mocked(vscode.workspace.fs.rename).mockRejectedValueOnce(new Error('rename blocked'));
     expect(await runtime.runPromise(store.save(snapshot(a, 2)).pipe(Effect.flip))).toMatchObject({
       _tag: 'FsServiceError'

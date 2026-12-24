@@ -147,6 +147,10 @@ const makeOrgMetadataCatalogStore = Effect.gen(function* () {
   const save = Effect.fn('OrgMetadataCatalogStore.save')((snapshot: OrgMetadataCatalogSnapshot) =>
     savePermit.withPermit(
       Effect.gen(function* () {
+        // Consumers may activate Services outside a Salesforce project, with a global target org.
+        // Check at write time so adding/removing the manifest takes effect without a reload.
+        const info = yield* workspace.getWorkspaceInfo();
+        if (info.isEmpty || !(yield* fs.fileOrFolderExists(Utils.joinPath(info.uri, 'sfdx-project.json')))) return;
         const uri = yield* getSnapshotUri(snapshot.orgId);
         const staging = URI.parse(`${uri.toString()}.__staging__`);
         const encoded = yield* Schema.encodeEffect(Snapshot)(snapshot);
