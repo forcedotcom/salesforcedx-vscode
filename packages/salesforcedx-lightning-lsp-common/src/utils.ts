@@ -7,7 +7,7 @@
 
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import { isNotUndefined } from 'effect/Predicate';
+import { isNotUndefined, isObject } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import { basename, extname, join, type ParsedPath, parse as parsePath, relative, resolve, sep } from 'node:path';
 import { type FileEvent, FileChangeType } from 'vscode-languageserver';
@@ -26,10 +26,6 @@ export type SfdxTsConfig = {
 };
 
 export type TsConfigPaths = Record<string, string[]>;
-
-// Type guard for Record<string, unknown>
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const toResolvedPath = (uri: string): string => {
   const parsed = URI.parse(uri);
@@ -116,7 +112,7 @@ const parseJsoncSync = (text: string): Record<string, unknown> => {
     .replaceAll(/\/\*[\s\S]*?\*\//g, '')
     .replaceAll(/,(\s*[}\]])/g, '$1');
   const parsed = Result.try((): unknown => JSON.parse(cleaned)).pipe(Result.getOrUndefined);
-  return isRecord(parsed) ? parsed : {};
+  return isObject(parsed) ? parsed : {};
 };
 
 export const readJsonSync = (file: string, fileSystemAccessor: LspFileSystemAccessor): Promise<SfdxTsConfig> =>
