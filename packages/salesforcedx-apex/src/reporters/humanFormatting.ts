@@ -19,13 +19,21 @@ const GREEN = '32';
 const YELLOW = '33';
 const outcomeColors = { Pass: GREEN, Fail: RED, CompileFail: RED, Skip: undefined } as const;
 
-export const formatHuman = (
-  testResult: TestResult,
-  detailedCoverage: boolean,
-  concise: boolean = false,
-  showCategory: boolean = false,
+export type HumanFormatOptions = {
+  testResult: TestResult;
+  detailedCoverage: boolean;
+  concise?: boolean;
+  showCategory?: boolean;
+  color?: boolean;
+};
+
+export const formatHuman = ({
+  testResult,
+  detailedCoverage,
+  concise = false,
+  showCategory = false,
   color = false
-): string => {
+}: HumanFormatOptions): string => {
   const options = { showCategory, detailedCoverage: detailedCoverage && !!testResult.codecoverage, color };
   const failedTests = testResult.tests.filter(test => test.outcome === 'Fail' || test.outcome === 'CompileFail');
   return [

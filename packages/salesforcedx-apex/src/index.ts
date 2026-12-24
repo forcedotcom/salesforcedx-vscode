@@ -10,6 +10,7 @@ export { LogService } from './logs/logService';
 export { formatJUnit } from './reporters/junitFormatting';
 export { formatTap } from './reporters/tapFormatting';
 export { formatHuman } from './reporters/humanFormatting';
+export type { HumanFormatOptions } from './reporters/humanFormatting';
 export { CoverageReporter } from './reporters/coverageReporter';
 export { DefaultReportOptions, DefaultWatermarks } from './reporters/coverageOptions';
 export { CancellationTokenSource } from './tests/cancellation';

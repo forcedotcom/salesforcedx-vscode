@@ -15,14 +15,11 @@ import * as Stream from 'effect/Stream';
 import { formatJUnitChunks } from '../reporters/formatJUnit.js';
 import { formatMarkdownTextChunks } from '../reporters/formatMarkdownText.js';
 import { formatTapChunks } from '../reporters/formatTap.js';
-import { formatHuman } from '../reporters/humanFormatting.js';
+import { formatHuman, type HumanFormatOptions } from '../reporters/humanFormatting.js';
 import { ApexReportError, causeMessage } from './errors.js';
 
-export type HumanReporterOptions = {
+export type HumanReporterOptions = Omit<HumanFormatOptions, 'testResult' | 'detailedCoverage'> & {
   detailedCoverage?: boolean;
-  concise?: boolean;
-  showCategory?: boolean;
-  color?: boolean;
   lineEnding?: ReportLineEnding;
 };
 
@@ -56,13 +53,13 @@ const formatStream = (format: 'tap' | 'junit', createChunks: () => Stream.Stream
 export const formatHumanReport = Effect.fn('Apex.formatHumanReport')(
   (testResult: TestResult, options: HumanReporterOptions = {}) =>
     formatReport('human', () => {
-      const report = formatHuman(
+      const report = formatHuman({
         testResult,
-        options.detailedCoverage ?? false,
-        options.concise,
-        options.showCategory,
-        options.color
-      );
+        detailedCoverage: options.detailedCoverage ?? false,
+        concise: options.concise,
+        showCategory: options.showCategory,
+        color: options.color
+      });
       return options.lineEnding ? report.replaceAll(/\r\n|\r|\n/g, options.lineEnding) : report;
     })
 );

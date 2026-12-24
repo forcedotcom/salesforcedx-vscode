@@ -22,42 +22,63 @@ const expectSnapshot = (output: string): void => {
 };
 
 describe('Human Formatting Tests', () => {
-  it('formats test failures', () => expectSnapshot(formatHuman(testResults, false)));
+  it('formats test failures', () => expectSnapshot(formatHuman({ testResult: testResults, detailedCoverage: false })));
 
-  it('formats passing tests', () => expectSnapshot(formatHuman(successResult, false)));
+  it('formats passing tests', () =>
+    expectSnapshot(formatHuman({ testResult: successResult, detailedCoverage: false })));
 
-  it('formats code coverage', () => expectSnapshot(formatHuman(coverageResult, false)));
+  it('formats code coverage', () =>
+    expectSnapshot(formatHuman({ testResult: coverageResult, detailedCoverage: false })));
 
-  it('formats setup methods', () => expectSnapshot(formatHuman(setupResult, false)));
+  it('formats setup methods', () => expectSnapshot(formatHuman({ testResult: setupResult, detailedCoverage: false })));
 
-  it('omits setup details when there are no setup methods', () => expectSnapshot(formatHuman(successResult, false)));
+  it('omits setup details when there are no setup methods', () =>
+    expectSnapshot(formatHuman({ testResult: successResult, detailedCoverage: false })));
 
-  it('omits setup details in concise mode', () => expectSnapshot(formatHuman(setupResult, false, true)));
+  it('omits setup details in concise mode', () =>
+    expectSnapshot(formatHuman({ testResult: setupResult, detailedCoverage: false, concise: true })));
 
-  it('formats detailed coverage', () => expectSnapshot(formatHuman(coverageResult, true)));
+  it('formats detailed coverage', () =>
+    expectSnapshot(formatHuman({ testResult: coverageResult, detailedCoverage: true })));
 
-  it('formats failures with detailed coverage', () => expectSnapshot(formatHuman(coverageFailResult, true)));
+  it('formats failures with detailed coverage', () =>
+    expectSnapshot(formatHuman({ testResult: coverageFailResult, detailedCoverage: true })));
 
-  it('omits passing tests in concise mode', () => expectSnapshot(formatHuman(testResults, false, true)));
+  it('omits passing tests in concise mode', () =>
+    expectSnapshot(formatHuman({ testResult: testResults, detailedCoverage: false, concise: true })));
 
-  it('omits overall coverage in concise mode', () => expectSnapshot(formatHuman(coverageFailResult, true, true)));
+  it('omits overall coverage in concise mode', () =>
+    expectSnapshot(formatHuman({ testResult: coverageFailResult, detailedCoverage: true, concise: true })));
 
   // Tests for showCategory functionality
   it('shows test categories when enabled', () =>
-    expectSnapshot(formatHuman(testResultsWithCategory, false, false, true)));
+    expectSnapshot(formatHuman({ testResult: testResultsWithCategory, detailedCoverage: false, showCategory: true })));
 
   it('omits test categories when disabled', () =>
-    expectSnapshot(formatHuman(testResultsWithCategory, false, false, false)));
+    expectSnapshot(formatHuman({ testResult: testResultsWithCategory, detailedCoverage: false, showCategory: false })));
 
   it('shows categories in detailed coverage when enabled', () =>
-    expectSnapshot(formatHuman(coverageResultWithCategory, true, false, true)));
+    expectSnapshot(
+      formatHuman({ testResult: coverageResultWithCategory, detailedCoverage: true, showCategory: true })
+    ));
 
   it('omits categories in detailed coverage when disabled', () =>
-    expectSnapshot(formatHuman(coverageResultWithCategory, true, false, false)));
+    expectSnapshot(
+      formatHuman({ testResult: coverageResultWithCategory, detailedCoverage: true, showCategory: false })
+    ));
 
   it('shows categories in concise mode when enabled', () =>
-    expectSnapshot(formatHuman(testResultsWithCategory, false, true, true)));
+    expectSnapshot(
+      formatHuman({ testResult: testResultsWithCategory, detailedCoverage: false, concise: true, showCategory: true })
+    ));
 
   it('shows categories in concise detailed coverage', () =>
-    expectSnapshot(formatHuman(coverageFailResultWithCategory, true, true, true)));
+    expectSnapshot(
+      formatHuman({
+        testResult: coverageFailResultWithCategory,
+        detailedCoverage: true,
+        concise: true,
+        showCategory: true
+      })
+    ));
 });
