@@ -11,6 +11,7 @@ import {
   MetadataDescribeService,
   OrgId,
   OrgMetadataCatalogChangePubSub,
+  ProjectService,
   type DescribeSObjectResult
 } from '@salesforce/vscode-services/v2';
 import * as Duration from 'effect/Duration';
@@ -63,7 +64,10 @@ const base = Layer.mergeAll(foundationalLayers, ChannelServiceLayer).pipe(
   Layer.provideMerge(Layer.merge(host, Layer.succeed(WebFileSystemProvider, { get: () => undefined })))
 );
 const connectionGraph = ConnectionServiceLayer.pipe(Layer.provideMerge(base));
-const stateGraph = OrgCatalogStateLayer.pipe(Layer.provideMerge(OrgMetadataCatalogStoreLayer));
+const stateGraph = OrgCatalogStateLayer.pipe(
+  Layer.provideMerge(OrgMetadataCatalogStoreLayer),
+  Layer.provide(Layer.mock(ProjectService, { isSalesforceProject: () => Effect.succeed(true) }))
+);
 const recorderGraph = OrgMetadataCatalogRecorderLayer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(

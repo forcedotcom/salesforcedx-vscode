@@ -19,7 +19,8 @@ import {
   type OrgId,
   type OrgSObjectDescription,
   type OrgSObjectSummary,
-  OrgMetadataComponentReference
+  OrgMetadataComponentReference,
+  ProjectService
 } from '@salesforce/vscode-services/v2';
 
 import * as Arr from 'effect/Array';
@@ -117,6 +118,7 @@ const toPersistedInventory = (xmlName: string, value: TypeInventory): PersistedT
 
 const makeOrgCatalogState = Effect.gen(function* () {
   const catalogStore = yield* OrgMetadataCatalogStore;
+  const projectService = yield* ProjectService;
   const inventoryCache = yield* Ref.make<InventoryCache>(HashMap.empty());
   const hierarchyGenerations = yield* Ref.make<HashMap.HashMap<string, number>>(HashMap.empty());
   const persistedInventoryCache = yield* Ref.make<PersistedInventoryCache>(HashMap.empty());
@@ -136,6 +138,10 @@ const makeOrgCatalogState = Effect.gen(function* () {
   const dirtyOrgIds = yield* Ref.make<HashSet.HashSet<OrgId>>(HashSet.empty());
 
   const persistOrg = Effect.fn('OrgCatalogState.persistOrg')(function* (orgId: OrgId) {
+    // Checkpoints live in the workspace's .sf folder; outside a Salesforce project the catalog stays in memory.
+    const isSalesforceProject = yield* projectService.isSalesforceProject();
+    yield* Effect.annotateCurrentSpan({ orgId, isSalesforceProject });
+    if (!isSalesforceProject) return;
     const [
       loadedInventory,
       restoredInventory,

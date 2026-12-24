@@ -8,7 +8,7 @@ delete remain explicit mutation services that publish successful outcomes to the
 
 Editor documents retain the `sf-org-metadata:` identity needed by VS Code and language tooling, but remote source bodies are stored in revision-addressed snapshots. The catalog reuses current snapshots, retains a bounded number of recent revisions, protects revisions used by open documents, partitions all observations and artifacts by org, and emits deduplicated, targeted change notifications.
 
-Reusable catalog observations are also checkpointed as a schema-versioned, atomically published per-org snapshot. A catalog instance lazily hydrates metadata inventory, SObject, and source-tracking slices from the active org's checkpoint; workspace presence and all runtime coordination state are recomputed rather than restored, and invalid or unwritable checkpoints never fail catalog reads.
+Reusable catalog observations are also checkpointed as a schema-versioned, atomically published per-org snapshot. A catalog instance lazily hydrates metadata inventory, SObject, and source-tracking slices from the active org's checkpoint; workspace presence and all runtime coordination state are recomputed rather than restored, and invalid or unwritable checkpoints never fail catalog reads. Checkpoints are written only when the workspace is a Salesforce project; elsewhere the catalog stays in memory.
 
 ## Considered Options
 
