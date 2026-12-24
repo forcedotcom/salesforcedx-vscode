@@ -211,8 +211,7 @@ export const getModulesDirs = async (
   }
 };
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Preserve the exported interface for declaration merging.
-export interface BaseWorkspaceContextOptions {
+export type BaseWorkspaceContextOptions = {
   /**
    * URI of the extension's typings resource directory (e.g.
    * `vscode.Uri.joinPath(context.extensionUri, 'resources', 'sfdx', 'typings').toString()`).
@@ -221,7 +220,7 @@ export interface BaseWorkspaceContextOptions {
    * Works in both desktop (file://) and web (vscode-extension://) VS Code.
    */
   sfdxTypingsDir?: string;
-}
+};
 
 /**
  * Holds information and utility methods for a workspace

@@ -19,17 +19,13 @@ import { isPackageJson, type PackageJson } from './types/packageJson';
 
 const RESOURCES_DIR = 'resources';
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Preserve the exported interface for declaration merging.
-export interface SfdxTsConfig {
+export type SfdxTsConfig = {
   compilerOptions?: {
     paths?: TsConfigPaths;
   };
-}
+};
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- Preserve the exported interface for declaration merging.
-export interface TsConfigPaths {
-  [key: string]: string[];
-}
+export type TsConfigPaths = Record<string, string[]>;
 
 // Type guard for Record<string, unknown>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
