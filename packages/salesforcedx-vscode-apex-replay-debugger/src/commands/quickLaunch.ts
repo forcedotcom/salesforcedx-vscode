@@ -11,6 +11,7 @@ import * as Arr from 'effect/Array';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
@@ -82,8 +83,8 @@ export const runSyncTests = Effect.fn('ApexReplayDebugger.runSyncTests')(functio
   const result = yield* apexTestService
     .buildSyncPayload({
       testLevel: 'RunSpecifiedTests',
-      tests,
-      classNames: tests ? undefined : className,
+      ...(isNotUndefined(tests) && { tests }),
+      ...(!tests && { classNames: className }),
       skipCodeCoverage: !retrieveCodeCoverage
     })
     .pipe(Effect.flatMap(payload => apexTestService.runTestSynchronous(payload, true)));
