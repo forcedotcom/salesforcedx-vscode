@@ -7,15 +7,17 @@
 
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import { isNotUndefined, isObject } from 'effect/Predicate';
 import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 import { basename, extname, join, type ParsedPath, parse as parsePath, relative, resolve, sep } from 'node:path';
 import { type FileEvent, FileChangeType } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { type BaseWorkspaceContext } from './baseContext';
 import { type LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
-import { isPackageJson, type PackageJson } from './types/packageJson';
+import { type PackageJson, PackageJsonSchema } from './types/packageJson';
 
 const RESOURCES_DIR = 'resources';
 
@@ -140,15 +142,13 @@ type ReadFileFs =
 const getContent = (fs: ReadFileFs, path: string): Promise<string | undefined> =>
   'readFileContent' in fs ? fs.readFileContent(path) : fs.getFileContent(path);
 
+const decodePackageJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.StructWithRest(PackageJsonSchema, [Schema.Record(Schema.String, Schema.Unknown)]))
+);
+
 /** Reads and parses the package.json at the given root directory. Returns `undefined` if not found, unparseable, or not a valid PackageJson shape. */
-export const readPackageJson = async (root: string, fs: ReadFileFs): Promise<PackageJson | undefined> => {
-  const content = await getContent(fs, join(root, 'package.json'));
-  if (!content) {
-    return undefined;
-  }
-  const parsed = Result.try((): unknown => JSON.parse(content)).pipe(Result.getOrUndefined);
-  return isPackageJson(parsed) ? parsed : undefined;
-};
+export const readPackageJson = async (root: string, fs: ReadFileFs): Promise<PackageJson | undefined> =>
+  decodePackageJson(await getContent(fs, join(root, 'package.json'))).pipe(Option.getOrUndefined);
 
 /**
  * Extracts the actual JSON content from a JSON import.

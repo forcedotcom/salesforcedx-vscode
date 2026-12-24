@@ -70,7 +70,6 @@ export {
 // Re-export from file system providers
 export { LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
 export type { DirectoryEntry, FileStat, WorkspaceConfig } from './types/fileSystemTypes';
-export { isPackageJson } from './types/packageJson';
 export type { PackageJson } from './types/packageJson';
 
 // Re-export TypeScript configuration templates
