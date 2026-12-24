@@ -57,8 +57,8 @@ export const getOrgAuthFields = async (orgAlias: string): Promise<OrgAuthResult>
     JSON.parse((await execAsync(`sf org auth show-access-token -o ${orgAlias} --json`, { env })).stdout)
   );
 
-  if (!displayResponse.result.instanceUrl || !displayResponse.result.apiVersion || !tokenResponse.result?.accessToken) {
-    throw new Error(`Org ${orgAlias} did not return an instance URL, API version, and access token.`);
+  if (!displayResponse.result.instanceUrl || !tokenResponse.result?.accessToken) {
+    throw new Error(`Org ${orgAlias} did not return an instance URL and access token.`);
   }
 
   const userResponse = JSON.parse(
@@ -70,7 +70,7 @@ export const getOrgAuthFields = async (orgAlias: string): Promise<OrgAuthResult>
   return {
     accessToken: tokenResponse.result.accessToken,
     instanceUrl: displayResponse.result.instanceUrl,
-    instanceApiVersion: displayResponse.result.apiVersion,
+    instanceApiVersion: displayResponse.result.apiVersion ?? authFields.instanceApiVersion ?? '64.0',
     sessionContext: {
       username,
       orgId: orgId ?? userResponse.result.orgId,
