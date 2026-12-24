@@ -77,7 +77,17 @@ const COMPLETION_NOTIFICATION_PATTERN = /successfully ran|completed with \d+ fai
 
 const runAccountServiceTestViaPalette = async (page: Page, testClassName: string): Promise<void> => {
   await executeCommandWithCommandPalette(page, packageNls.apex_test_run_text);
-  await selectQuickInputOptionByTyping(page, testClassName);
+  await selectQuickInputOptionByTyping(page, testClassName, { quickInputTimeout: 60_000, optionTimeout: 30_000 });
+};
+
+const waitForApexTestRunToComplete = async (page: Page): Promise<void> => {
+  const runProgress = page
+    .locator(NOTIFICATION_LIST_ITEM)
+    .filter({ hasText: /SFDX: Run Apex Tests/ })
+    .filter({ has: page.getByRole('button', { name: 'Cancel' }) });
+  await expect(runProgress).toBeVisible({ timeout: 30_000 });
+  await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+  await verifyNoTestRunInProgress(page, TEST_RUN_TIMEOUT);
 };
 
 test.beforeEach(async ({ page }) => {
@@ -127,14 +137,14 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
     });
 
     await test.step('verify failing test output', async () => {
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+      await waitForApexTestRunToComplete(page);
+
       const results = await webviewActiveFrame(page, hasContent('apex-test-results'));
       const row = results.getByRole('row').filter({ hasText: `${testClassName}.should_create_account` });
       await expect(row.getByText('Failed', { exact: true })).toBeVisible();
       await expect(
         page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: COMPLETION_NOTIFICATION_PATTERN })
       ).toHaveCount(0);
-
       await ensureOutputPanelOpen(page);
       await selectOutputChannel(page, 'Apex Testing');
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
@@ -194,7 +204,7 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
     });
 
     await test.step('open the passing run report from Apex Test Runs', async () => {
-      await waitForRunApexTestsProgressNotificationGone(page, { timeout: TEST_RUN_TIMEOUT });
+      await waitForApexTestRunToComplete(page);
       const results = await webviewActiveFrame(page, hasContent('apex-test-results'));
       const row = results.getByRole('row').filter({ hasText: `${testClassName}.should_create_account` });
       await expect(row.getByText('Passed', { exact: true })).toBeVisible();
@@ -222,7 +232,6 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       await verifyNoTestRunInProgress(page);
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
     });
-
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
 });

@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { createMinimalOrg } from '../orgs/minimalScratchOrgSetup';
 import { createLogoutTestOrg, createNonTrackingOrg } from '../orgs/nonTrackingScratchOrgSetup';
 import { executeCommandWithCommandPalette, verifyCommandExists } from '../pages/commands';
@@ -35,12 +35,39 @@ import {
   waitForVSCodeWorkbench,
   waitForQuickInputFirstOption
 } from './helpers';
-import { DIRTY_EDITOR, EDITOR_WITH_URI, NOTIFICATION_LIST_ITEM, QUICK_INPUT_WIDGET, WORKBENCH } from './locators';
+import {
+  DIRTY_EDITOR,
+  EDITOR_WITH_URI,
+  MONACO_INPUT,
+  NOTIFICATION_LIST_ITEM,
+  QUICK_INPUT_WIDGET,
+  WORKBENCH
+} from './locators';
 import { activeQuickInputWidget, waitForActiveQuickInputTextField } from './quickInput';
-import { disableMonacoAutoClosing, ensureSecondarySideBarHidden } from './workflows';
+import { ensureSecondarySideBarHidden } from './workflows';
 
 /** Default timeout for deploy to complete (10 minutes, matches metadata deploy tests). */
 const DEFAULT_DEPLOY_COMPLETE_TIMEOUT_MS = 600_000;
+
+/** Read the whole unsaved document, including lines outside Monaco's rendered viewport. */
+const readEditorText = async (page: Page, editor: Locator): Promise<string | undefined> => {
+  await selectAll(page);
+  const input = editor.locator(MONACO_INPUT);
+  await expect(input).toBeFocused();
+  return input.evaluate(element => {
+    // Monaco writes the selection to the event's DataTransfer without touching the system clipboard.
+    const clipboardData = new DataTransfer();
+    element.dispatchEvent(new ClipboardEvent('copy', { clipboardData, cancelable: true }));
+    const metadata = clipboardData.getData('vscode-editor-data');
+    if (!metadata) return undefined;
+
+    const text = clipboardData.getData('text/plain').replaceAll('\r\n', '\n');
+    const { isFromEmptySelection } = JSON.parse(metadata) as { isFromEmptySelection: boolean };
+    // Copy with no selection can return the current line plus a synthetic newline.
+    // After Select All, accept that only when the line itself is empty.
+    return isFromEmptySelection ? (text === '\n' ? '' : undefined) : text;
+  });
+};
 
 /**
  * Creates a new untitled file with contents.
@@ -122,8 +149,6 @@ export const createApexClass = async (page: Page, className: string, content?: s
   if (content !== undefined && content.length > 0) {
     // Close secondary sidebar (Chat/Agent) so keystrokes go to the editor, not the chat input
     await ensureSecondarySideBarHidden(page);
-    await disableMonacoAutoClosing(page);
-
     // Click activates this editor group so Select All hits this file, not Output or the Test Explorer filter.
     // Do not focus again after Select All — a second focus collapses the selection.
     await editor.click();
@@ -133,16 +158,18 @@ export const createApexClass = async (page: Page, className: string, content?: s
     // Select all (template) via command palette so it runs in the active editor (keyboard shortcut can miss on web)
     await selectAll(page);
     await page.keyboard.press('Delete');
-    // insertText, not type: per-key typing drops characters on Windows and deploys invalid Apex.
-    await page.keyboard.insertText(content);
-    // Monaco renders only visible lines; reveal the first-line marker after inserting a long class.
+    expect(await readEditorText(page, editor), `${fileName} template should be empty after deletion`).toBe('');
+
+    // Paste the body as one edit so Monaco does not auto-indent each newline as typed input.
+    await editor.locator(MONACO_INPUT).evaluate((element, text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+    }, content);
+    expect(await readEditorText(page, editor), `${fileName} should match the full Apex body before saving`).toBe(
+      content.replaceAll('\r\n', '\n')
+    );
     await page.keyboard.press('Control+Home');
-    const marker =
-      content
-        .split('\n')
-        .map(line => line.trim())
-        .find(line => line.length > 0 && !line.startsWith('public with sharing class ') && line !== '}') ?? content;
-    await expect(editor.locator('.view-lines')).toContainText(marker);
 
     // Save so the file is persisted and can be deployed / discovered by the test controller
     await saveFile(page);
@@ -348,7 +375,7 @@ export const openFileByName = async (page: Page, fileName: string): Promise<void
 /**
  * Replace the entire contents of `lineNumber` (1-based) in the active editor with `newText` and save.
  * Uses `Go to Line/Column...` palette command to position the caret, then selects the line via
- * `Home` + `Shift+End` and types the replacement.
+ * `Home` + `Shift+End` and inserts the replacement.
  */
 export const replaceLineInOpenFile = async (page: Page, lineNumber: number, newText: string): Promise<void> => {
   const editor = page.locator(`${EDITOR_WITH_URI}:not([data-uri^="testing:"]):not([data-uri^="output-"])`).first();
@@ -369,8 +396,12 @@ export const replaceLineInOpenFile = async (page: Page, lineNumber: number, newT
   await page.keyboard.press('Home');
   await page.keyboard.press('Shift+End');
   await page.keyboard.press('Delete');
-  await page.keyboard.type(newText);
+  await page.keyboard.insertText(newText);
 
+  const text = await readEditorText(page, editor);
+  expect(text?.split('\n')[lineNumber - 1], `Line ${lineNumber} should match the replacement before saving`).toBe(
+    newText
+  );
   await saveFile(page);
   await expect(page.locator(DIRTY_EDITOR).first()).not.toBeVisible({ timeout: 5000 });
 };
