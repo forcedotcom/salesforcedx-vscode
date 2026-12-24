@@ -228,6 +228,9 @@ importers:
       '@effect/tsgo':
         specifier: 0.76.2
         version: 0.76.2
+      '@effect/vitest':
+        specifier: 4.2.1
+        version: 4.2.1(effect@4.2.1)(vitest@5.0.1)
       '@eslint/json':
         specifier: ^0.14.0
         version: 0.14.0
@@ -2650,6 +2653,12 @@ packages:
   '@effect/tsgo@0.76.2':
     resolution: {integrity: sha512-IzF38vGxb71R1kAHDkYlQKxgVDtA0DbFJQI5sj9DG2tW6KSSy2lCNa8wHojw9NfBGaMCqLT3vIAhkX10kNuHRg==}
     hasBin: true
+
+  '@effect/vitest@4.2.1':
+    resolution: {integrity: sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg==}
+    peerDependencies:
+      effect: ^4.2.1
+      vitest: '>=5.0.0 <6.0.0'
 
   '@emnapi/core@1.11.2':
     resolution: {integrity: sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA==}
@@ -13124,6 +13133,11 @@ snapshots:
       '@effect/tsgo-linux-x64': 0.76.2
       '@effect/tsgo-win32-arm64': 0.76.2
       '@effect/tsgo-win32-x64': 0.76.2
+
+  '@effect/vitest@4.2.1(effect@4.2.1)(vitest@5.0.1)':
+    dependencies:
+      effect: 4.2.1
+      vitest: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(@vitest/coverage-v8@5.0.1)(jsdom@27.0.1(supports-color@8.1.1))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.22.4)(yaml@2.9.1))
 
   '@emnapi/core@1.11.2':
     dependencies:

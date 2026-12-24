@@ -5,11 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { makeMethods } from '@effect/vitest';
+import { closeExtensionScope, ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as PubSub from 'effect/PubSub';
-import type * as Scope from 'effect/Scope';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as TestClock from 'effect/testing/TestClock';
 import {
@@ -19,16 +19,19 @@ import {
   type DefaultOrgInfo,
   type OrgMetadataCatalogChange
 } from '@salesforce/vscode-services/v2';
+import { it as vitestIt } from 'vitest';
 import { URI } from 'vscode-uri';
 import { initializeTestDiscovery } from '../../../src/watchers/testDiscovery';
 import { type getTestController } from '../../../src/views/testController';
+
+const it = makeMethods(vitestIt);
 
 vi.mock('../../../src/views/testController', () => ({
   getTestController: vi.fn()
 }));
 
 /**
- * The watcher subscribes to `TargetOrgRef.changes` and is forked into the test scope.
+ * The watcher subscribes to `TargetOrgRef.changes` in the extension scope, closed after each test.
  * `SubscriptionRef.changes` emits the current value as element 0, so subscribing fires the initial
  * org once. Drive transitions with `SubscriptionRef.set` (NOT a PubSub). After each set, advance the
  * `TestClock` so the forked fiber drains deterministically before asserting.
@@ -68,6 +71,7 @@ const setupHarness = Effect.fn('setupHarness')(function* (initial: DefaultOrgInf
   const catalogChangesLayer = Layer.succeed(OrgMetadataCatalogChangePubSub, catalogChanges);
   const targetOrgLayer = Layer.succeed(TargetOrgRef, targetOrgRef);
 
+  yield* Effect.addFinalizer(() => closeExtensionScope());
   yield* Effect.forkScoped(
     initializeTestDiscovery(testController).pipe(
       Effect.provide(Layer.mergeAll(extensionProviderLayer, channelLayer, catalogChangesLayer, targetOrgLayer))
@@ -89,204 +93,193 @@ const setupHarness = Effect.fn('setupHarness')(function* (initial: DefaultOrgInf
 // No debounce in the watcher; advance virtual time to let the forked fiber process the latest emission.
 const settle = TestClock.adjust('1 milli');
 
-const runTest = <A>(effect: Effect.Effect<A, unknown, Scope.Scope>) =>
-  Effect.runPromise(Effect.scoped(Effect.provide(effect, TestClock.layer())));
-
 describe('initializeTestDiscovery', () => {
-  it('does not discover or update tests before discovery is requested', () =>
-    runTest(
-      Effect.gen(function* () {
-        const { targetOrgRef, catalogChanges, refresh, incrementalUpdate, requestDiscovery } = yield* setupHarness(
-          { orgId: '00D000000000001' as DefaultOrgInfo['orgId'] },
-          false
-        );
-        yield* settle;
-        expect(refresh).not.toHaveBeenCalled();
+  it.effect('does not discover or update tests before discovery is requested', ({ expect }) =>
+    Effect.gen(function* () {
+      const { targetOrgRef, catalogChanges, refresh, incrementalUpdate, requestDiscovery } = yield* setupHarness(
+        { orgId: '00D000000000001' as DefaultOrgInfo['orgId'] },
+        false
+      );
+      yield* settle;
+      expect(refresh).not.toHaveBeenCalled();
 
-        yield* PubSub.publish(catalogChanges, {
-          kind: 'workspace',
-          events: [{ type: 'create', uri: URI.file('/workspace/force-app/main/default/classes/MyTest.cls') }]
-        });
-        yield* settle;
-        expect(incrementalUpdate).not.toHaveBeenCalled();
+      yield* PubSub.publish(catalogChanges, {
+        kind: 'workspace',
+        events: [{ type: 'create', uri: URI.file('/workspace/force-app/main/default/classes/MyTest.cls') }]
+      });
+      yield* settle;
+      expect(incrementalUpdate).not.toHaveBeenCalled();
 
-        requestDiscovery();
-        yield* SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000002' as DefaultOrgInfo['orgId'] });
-        yield* settle;
-        expect(refresh).toHaveBeenCalledTimes(1);
-      })
-    ));
+      requestDiscovery();
+      yield* SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000002' as DefaultOrgInfo['orgId'] });
+      yield* settle;
+      expect(refresh).toHaveBeenCalledTimes(1);
+    })
+  );
 
-  it('refreshes once for the initial org', () =>
-    runTest(
-      Effect.gen(function* () {
-        const { refresh, clearAllTestItems } = yield* setupHarness({
-          orgId: '00D000000000001' as DefaultOrgInfo['orgId']
-        });
-        yield* settle;
+  it.effect('refreshes once for the initial org', ({ expect }) =>
+    Effect.gen(function* () {
+      const { refresh, clearAllTestItems } = yield* setupHarness({
+        orgId: '00D000000000001' as DefaultOrgInfo['orgId']
+      });
+      yield* settle;
 
-        expect(refresh).toHaveBeenCalledTimes(1);
-        expect(clearAllTestItems).not.toHaveBeenCalled();
-      })
-    ));
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(clearAllTestItems).not.toHaveBeenCalled();
+    })
+  );
 
-  it('clears the tree when the org transitions to undefined', () =>
-    runTest(
-      Effect.gen(function* () {
-        const { targetOrgRef, refresh, clearAllTestItems } = yield* setupHarness({
-          orgId: '00D000000000001' as DefaultOrgInfo['orgId']
-        });
-        yield* settle;
-        expect(refresh).toHaveBeenCalledTimes(1);
+  it.effect('clears the tree when the org transitions to undefined', ({ expect }) =>
+    Effect.gen(function* () {
+      const { targetOrgRef, refresh, clearAllTestItems } = yield* setupHarness({
+        orgId: '00D000000000001' as DefaultOrgInfo['orgId']
+      });
+      yield* settle;
+      expect(refresh).toHaveBeenCalledTimes(1);
 
-        yield* SubscriptionRef.set(targetOrgRef, {});
-        yield* settle;
+      yield* SubscriptionRef.set(targetOrgRef, {});
+      yield* settle;
 
-        expect(clearAllTestItems).toHaveBeenCalledTimes(1);
-        expect(refresh).toHaveBeenCalledTimes(1);
-      })
-    ));
+      expect(clearAllTestItems).toHaveBeenCalledTimes(1);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    })
+  );
 
-  it('refreshes again when the org returns after being undefined', () =>
-    runTest(
-      Effect.gen(function* () {
-        const { targetOrgRef, refresh, clearAllTestItems } = yield* setupHarness({});
-        yield* settle;
-        // element-0 snapshot is undefined: clears once on subscribe, no refresh yet
-        expect(refresh).not.toHaveBeenCalled();
-        expect(clearAllTestItems).toHaveBeenCalledTimes(1);
+  it.effect('refreshes again when the org returns after being undefined', ({ expect }) =>
+    Effect.gen(function* () {
+      const { targetOrgRef, refresh, clearAllTestItems } = yield* setupHarness({});
+      yield* settle;
+      // element-0 snapshot is undefined: clears once on subscribe, no refresh yet
+      expect(refresh).not.toHaveBeenCalled();
+      expect(clearAllTestItems).toHaveBeenCalledTimes(1);
 
-        yield* SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000001' as DefaultOrgInfo['orgId'] });
-        yield* settle;
-        expect(refresh).toHaveBeenCalledTimes(1);
+      yield* SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000001' as DefaultOrgInfo['orgId'] });
+      yield* settle;
+      expect(refresh).toHaveBeenCalledTimes(1);
 
-        yield* SubscriptionRef.set(targetOrgRef, {});
-        yield* settle;
-        expect(clearAllTestItems).toHaveBeenCalledTimes(2);
+      yield* SubscriptionRef.set(targetOrgRef, {});
+      yield* settle;
+      expect(clearAllTestItems).toHaveBeenCalledTimes(2);
 
-        yield* SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000001' as DefaultOrgInfo['orgId'] });
-        yield* settle;
-        expect(refresh).toHaveBeenCalledTimes(2);
-      })
-    ));
+      yield* SubscriptionRef.set(targetOrgRef, { orgId: '00D000000000001' as DefaultOrgInfo['orgId'] });
+      yield* settle;
+      expect(refresh).toHaveBeenCalledTimes(2);
+    })
+  );
 
-  it('incrementally updates when an Apex class is created or deleted in the workspace', () =>
-    runTest(
-      Effect.gen(function* () {
-        const { catalogChanges, refresh, incrementalUpdate } = yield* setupHarness({
-          orgId: '00D000000000001' as DefaultOrgInfo['orgId']
-        });
-        yield* settle;
-        expect(refresh).toHaveBeenCalledTimes(1);
+  it.effect('incrementally updates when an Apex class is created or deleted in the workspace', ({ expect }) =>
+    Effect.gen(function* () {
+      const { catalogChanges, refresh, incrementalUpdate } = yield* setupHarness({
+        orgId: '00D000000000001' as DefaultOrgInfo['orgId']
+      });
+      yield* settle;
+      expect(refresh).toHaveBeenCalledTimes(1);
 
-        yield* PubSub.publish(catalogChanges, {
-          kind: 'workspace',
-          events: [
-            {
-              type: 'delete',
-              uri: URI.file('/workspace/force-app/main/default/classes/MyTest.cls')
-            }
-          ]
-        });
-        yield* settle;
+      yield* PubSub.publish(catalogChanges, {
+        kind: 'workspace',
+        events: [
+          {
+            type: 'delete',
+            uri: URI.file('/workspace/force-app/main/default/classes/MyTest.cls')
+          }
+        ]
+      });
+      yield* settle;
 
-        expect(refresh).toHaveBeenCalledTimes(1);
-        expect(incrementalUpdate).toHaveBeenCalledTimes(1);
-        expect(incrementalUpdate).toHaveBeenCalledWith(new Map([['MyTest', 'workspacePresence']]), false);
-      })
-    ));
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(incrementalUpdate).toHaveBeenCalledTimes(1);
+      expect(incrementalUpdate).toHaveBeenCalledWith(new Map([['MyTest', 'workspacePresence']]), false);
+    })
+  );
 
-  it('coalesces relevant workspace events into one targeted update', () =>
-    runTest(
-      Effect.gen(function* () {
-        const { catalogChanges, incrementalUpdate } = yield* setupHarness({
-          orgId: '00D000000000001' as DefaultOrgInfo['orgId']
-        });
-        yield* settle;
+  it.effect('coalesces relevant workspace events into one targeted update', ({ expect }) =>
+    Effect.gen(function* () {
+      const { catalogChanges, incrementalUpdate } = yield* setupHarness({
+        orgId: '00D000000000001' as DefaultOrgInfo['orgId']
+      });
+      yield* settle;
 
-        yield* PubSub.publish(catalogChanges, {
-          kind: 'workspace',
-          events: [
-            {
-              type: 'create',
-              uri: URI.file('/workspace/force-app/main/default/classes/FooTest.cls')
-            },
-            {
-              type: 'create',
-              uri: URI.file('/workspace/force-app/main/default/classes/FooTest.cls-meta.xml')
-            },
-            {
-              type: 'delete',
-              uri: URI.file('/workspace/force-app/main/default/classes/OldTest.cls')
-            }
-          ]
-        });
-        yield* settle;
+      yield* PubSub.publish(catalogChanges, {
+        kind: 'workspace',
+        events: [
+          {
+            type: 'create',
+            uri: URI.file('/workspace/force-app/main/default/classes/FooTest.cls')
+          },
+          {
+            type: 'create',
+            uri: URI.file('/workspace/force-app/main/default/classes/FooTest.cls-meta.xml')
+          },
+          {
+            type: 'delete',
+            uri: URI.file('/workspace/force-app/main/default/classes/OldTest.cls')
+          }
+        ]
+      });
+      yield* settle;
 
-        expect(incrementalUpdate).toHaveBeenCalledTimes(1);
-        expect(incrementalUpdate).toHaveBeenCalledWith(
-          new Map([
-            ['FooTest', 'workspacePresence'],
-            ['OldTest', 'workspacePresence']
-          ]),
-          false
-        );
-      })
-    ));
+      expect(incrementalUpdate).toHaveBeenCalledTimes(1);
+      expect(incrementalUpdate).toHaveBeenCalledWith(
+        new Map([
+          ['FooTest', 'workspacePresence'],
+          ['OldTest', 'workspacePresence']
+        ]),
+        false
+      );
+    })
+  );
 
-  it('reconciles Apex class presence when only its sidecar notification is observed', () =>
-    runTest(
-      Effect.gen(function* () {
-        const { catalogChanges, incrementalUpdate } = yield* setupHarness({
-          orgId: '00D000000000001' as DefaultOrgInfo['orgId']
-        });
-        yield* settle;
+  it.effect('reconciles Apex class presence when only its sidecar notification is observed', ({ expect }) =>
+    Effect.gen(function* () {
+      const { catalogChanges, incrementalUpdate } = yield* setupHarness({
+        orgId: '00D000000000001' as DefaultOrgInfo['orgId']
+      });
+      yield* settle;
 
-        yield* PubSub.publish(catalogChanges, {
-          kind: 'workspace',
-          events: [
-            {
-              type: 'delete',
-              uri: URI.file('/workspace/force-app/main/default/classes/MyTest.cls-meta.xml')
-            }
-          ]
-        });
-        yield* settle;
+      yield* PubSub.publish(catalogChanges, {
+        kind: 'workspace',
+        events: [
+          {
+            type: 'delete',
+            uri: URI.file('/workspace/force-app/main/default/classes/MyTest.cls-meta.xml')
+          }
+        ]
+      });
+      yield* settle;
 
-        expect(incrementalUpdate).toHaveBeenCalledWith(new Map([['MyTest', 'workspacePresence']]), false);
-      })
-    ));
+      expect(incrementalUpdate).toHaveBeenCalledWith(new Map([['MyTest', 'workspacePresence']]), false);
+    })
+  );
 
-  it('does not update for workspace changes that cannot alter Apex class presence', () =>
-    runTest(
-      Effect.gen(function* () {
-        const { catalogChanges, refresh, incrementalUpdate } = yield* setupHarness({
-          orgId: '00D000000000001' as DefaultOrgInfo['orgId']
-        });
-        yield* settle;
+  it.effect('does not update for workspace changes that cannot alter Apex class presence', ({ expect }) =>
+    Effect.gen(function* () {
+      const { catalogChanges, refresh, incrementalUpdate } = yield* setupHarness({
+        orgId: '00D000000000001' as DefaultOrgInfo['orgId']
+      });
+      yield* settle;
 
-        yield* PubSub.publish(catalogChanges, {
-          kind: 'workspace',
-          events: [
-            {
-              type: 'change',
-              uri: URI.file('/workspace/force-app/main/default/classes/MyTest.cls')
-            }
-          ]
-        });
-        yield* PubSub.publish(catalogChanges, {
-          kind: 'workspace',
-          events: [
-            {
-              type: 'delete',
-              uri: URI.file('/workspace/force-app/main/default/objects/Account.object-meta.xml')
-            }
-          ]
-        });
-        yield* settle;
+      yield* PubSub.publish(catalogChanges, {
+        kind: 'workspace',
+        events: [
+          {
+            type: 'change',
+            uri: URI.file('/workspace/force-app/main/default/classes/MyTest.cls')
+          }
+        ]
+      });
+      yield* PubSub.publish(catalogChanges, {
+        kind: 'workspace',
+        events: [
+          {
+            type: 'delete',
+            uri: URI.file('/workspace/force-app/main/default/objects/Account.object-meta.xml')
+          }
+        ]
+      });
+      yield* settle;
 
-        expect(refresh).toHaveBeenCalledTimes(1);
-        expect(incrementalUpdate).not.toHaveBeenCalled();
-      })
-    ));
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(incrementalUpdate).not.toHaveBeenCalled();
+    })
+  );
 });

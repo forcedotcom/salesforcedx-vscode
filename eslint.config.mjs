@@ -745,6 +745,14 @@ export default [
     }
   },
   {
+    files: [
+      'packages/salesforcedx-vscode-apex-testing/test/unit/watchers/{apexMetadataChangeWatcher,testDiscovery}.test.ts'
+    ],
+    rules: {
+      'vitest/no-standalone-expect': ['error', { additionalTestBlockFunctions: ['it.effect'] }]
+    }
+  },
+  {
     // Playwright tests run in the test-runner/browser, not the extension host, so the
     // `vscode` module is absent and a runtime import fails. Scoped to playwright-only
     // dirs (jest/unit tests in the block above legitimately import vscode at runtime).
