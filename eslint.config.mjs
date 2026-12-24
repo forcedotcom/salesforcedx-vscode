@@ -936,6 +936,42 @@ export default [
     }
   },
   {
+    // Temporary opt-in for packages with no unsuppressed class-methods-use-this findings.
+    files: [
+      'packages/aura-typescript-plugin/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/drivable-vscode/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/effect-ext-utils/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/effect-octokit/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/eslint-local-rules/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/opencode-decisions/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/playwright-vscode-ext/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-apex/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-aura-language-server/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-lightning-lsp-common/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-utils/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-visualforce-language-server/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-log/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-oas/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-testing/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-lightning/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-metadata/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-org/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-org-browser/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-services/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-services-types/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-services-v3-compat/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-soql/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-visualforce/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/soql-common/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/soql-model/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/vscode-services-effect-v3/**/*.{js,cjs,mjs,ts,cts,mts}'
+    ],
+    rules: {
+      'class-methods-use-this': 'error'
+    }
+  },
+  {
     // @ExportTaggedError is only for suppressing knip false-positives in packages that don't export errors externally.
     // salesforcedx-vscode-services exports errors for consumption by other packages — knip already sees them as used.
     files: ['packages/salesforcedx-vscode-services/**/*.{ts,mts}'],
