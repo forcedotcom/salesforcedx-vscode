@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { makeMethods } from '@effect/vitest';
+import { it } from '@effect/vitest';
 import { closeExtensionScope, ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -19,12 +19,9 @@ import {
   type DefaultOrgInfo,
   type OrgMetadataCatalogChange
 } from '@salesforce/vscode-services/v2';
-import { test } from 'vitest';
 import { URI } from 'vscode-uri';
 import { initializeTestDiscovery } from '../../../src/watchers/testDiscovery';
 import { type getTestController } from '../../../src/views/testController';
-
-const it = makeMethods(test);
 
 vi.mock('../../../src/views/testController', () => ({
   getTestController: vi.fn()

@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { makeMethods } from '@effect/vitest';
+import { it } from '@effect/vitest';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -18,11 +18,8 @@ import {
   type MetadataChangeEvent as MetadataChangeEventType,
   type MetadataOperationEvent as MetadataOperationEventType
 } from '@salesforce/vscode-services/v2';
-import { test } from 'vitest';
 import { URI } from 'vscode-uri';
 import { setupApexMetadataChangeWatcher } from '../../../src/watchers/apexMetadataChangeWatcher';
-
-const it = makeMethods(test);
 
 const APEX_TEST_CONTENT = '@isTest\npublic class MyTest {}';
 const NON_TEST_CONTENT = 'public class MyClass {}';

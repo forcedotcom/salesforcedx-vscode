@@ -53,6 +53,11 @@ export default defineConfig({
     include: ['**/unit/**/*.{spec,test}.{ts,tsx}'],
     setupFiles: vitestSetupFiles,
     reporters: ['default'],
+    server: {
+      deps: {
+        inline: ['@effect/vitest']
+      }
+    },
     deps: {
       optimizer: {
         ssr: {
