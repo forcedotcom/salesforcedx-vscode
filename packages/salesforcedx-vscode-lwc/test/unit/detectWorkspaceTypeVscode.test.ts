@@ -5,19 +5,19 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { detectWorkspaceHelper } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Effect from 'effect/Effect';
 import * as path from 'node:path';
 import { FileType, workspace, type FileStat } from 'vscode';
 import { URI } from 'vscode-uri';
-import type { WorkspaceFileSystem, WorkspaceType } from '../src/shared';
 
-const mockDetectWorkspaceHelper = vi.fn<(_path: string, _context: WorkspaceFileSystem) => Promise<WorkspaceType>>();
-vi.mock(import('../src/shared'), async importOriginal => ({
+const mockDetectWorkspaceHelper = vi.fn<typeof detectWorkspaceHelper>();
+vi.mock(import('@salesforce/salesforcedx-lightning-lsp-common'), async importOriginal => ({
   ...(await importOriginal()),
-  detectWorkspaceHelper: (...args: [string, WorkspaceFileSystem]) => mockDetectWorkspaceHelper(...args)
+  detectWorkspaceHelper: (...args: Parameters<typeof detectWorkspaceHelper>) => mockDetectWorkspaceHelper(...args)
 }));
 
-import { detectWorkspaceType } from '../src/detectWorkspaceTypeVscode';
+import { detectWorkspaceType } from '../../src/detectWorkspaceTypeVscode';
 
 const run = (workspaceRoots: string[]) => Effect.runPromise(detectWorkspaceType(workspaceRoots));
 

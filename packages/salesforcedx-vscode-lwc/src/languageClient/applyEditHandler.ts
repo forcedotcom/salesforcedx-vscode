@@ -6,14 +6,12 @@
  */
 
 /**
- * Handles workspace/applyEdit from the LWC or Aura language server by writing
+ * Handles workspace/applyEdit from the LWC language server by writing
  * file content via vscode.workspace.fs instead of applying edits in the IDE.
  * This avoids opening or focusing documents when the server creates/updates files
  * (e.g. create component, updateFileContent). Uses the same underlying API as
  * FsService in salesforcedx-vscode-services (workspace.fs), so behavior is
  * consistent with file:// and memfs:// workspaces.
- *
- * Used by both salesforcedx-vscode-lwc and salesforcedx-vscode-lightning (Aura).
  */
 import { getMessageFromError } from '@salesforce/effect-ext-utils';
 import { workspace } from 'vscode';
@@ -24,8 +22,6 @@ import {
   type TextDocumentEdit
 } from 'vscode-languageserver-protocol';
 import { URI, Utils } from 'vscode-uri';
-
-export { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
 
 const isTextDocumentEdit = (change: unknown): change is TextDocumentEdit => TDE.is(change);
 

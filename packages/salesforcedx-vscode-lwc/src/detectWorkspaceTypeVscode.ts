@@ -4,11 +4,11 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { detectWorkspaceHelper, type WorkspaceFileSystem } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import { FileType, workspace } from 'vscode';
 import { URI, Utils } from 'vscode-uri';
-import { detectWorkspaceHelper, type WorkspaceFileSystem } from './shared';
 
 /** Resolve path to URI, preserving workspace folder URI scheme if possible. */
 const toUri = (filePath: string): URI => {

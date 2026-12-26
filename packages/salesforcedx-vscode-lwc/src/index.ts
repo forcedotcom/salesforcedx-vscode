@@ -18,7 +18,6 @@ import {
   LWC_SERVER_READY_NOTIFICATION,
   type WorkspaceType
 } from '@salesforce/salesforcedx-lightning-lsp-common';
-import { detectWorkspaceType } from '@salesforce/salesforcedx-lightning-lsp-common/detectWorkspaceTypeVscode';
 import { registerWorkspaceReadFileHandler } from '@salesforce/salesforcedx-lightning-lsp-common/workspaceReadFileHandler';
 
 import * as Duration from 'effect/Duration';
@@ -33,6 +32,7 @@ import { channelAdapter } from './channel';
 import { createLwcCommand } from './commands/createLwc';
 import { renameLwcCommand } from './commands/renameLwc';
 import { log } from './constants';
+import { detectWorkspaceType } from './detectWorkspaceTypeVscode';
 import { createLanguageClient } from './languageClient';
 import LwcLspStatusBarItem from './lwcLspStatusBarItem';
 import { nls } from './messages';

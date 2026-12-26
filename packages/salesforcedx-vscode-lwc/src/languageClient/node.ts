@@ -6,16 +6,14 @@
  */
 
 import {
-  ApplyWorkspaceEditRequest,
-  handleApplyEditWithFs
-} from '@salesforce/salesforcedx-lightning-lsp-common/applyEditHandler';
-import {
   LanguageClient,
   type LanguageClientOptions,
   type ServerOptions,
   TransportKind
 } from 'vscode-languageclient/node';
+import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
 import type { URI } from 'vscode-uri';
+import { handleApplyEditWithFs } from './applyEditHandler';
 import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
 
 export const createLanguageClient = (

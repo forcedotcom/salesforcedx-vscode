@@ -29,7 +29,6 @@
       "entry": [
         "src/index.ts",
         "src/workspaceReadFileHandler.ts",
-        "src/applyEditHandler.ts",
         "src/providers/lspFileSystemAccessor.ts",
         "src/testSupport/testUtils.ts",
         "src/testSupport/mockWorkspaceFindFiles.ts"
