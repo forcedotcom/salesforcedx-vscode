@@ -28,6 +28,7 @@
     "@effect/language-service": "^0.87.5",
     "@effect/platform-node": "^4.2.1",
     "@effect/tsgo": "0.76.2",
+    "@effect/vitest": "4.2.1",
     "@eslint/json": "^0.14.0",
     "@html-eslint/eslint-plugin": "0.59.0",
     "@html-eslint/parser": "0.59.0",
