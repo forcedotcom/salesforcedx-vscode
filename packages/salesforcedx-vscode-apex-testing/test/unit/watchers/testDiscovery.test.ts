@@ -19,12 +19,12 @@ import {
   type DefaultOrgInfo,
   type OrgMetadataCatalogChange
 } from '@salesforce/vscode-services/v2';
-import { it as vitestIt } from 'vitest';
+import { test } from 'vitest';
 import { URI } from 'vscode-uri';
 import { initializeTestDiscovery } from '../../../src/watchers/testDiscovery';
 import { type getTestController } from '../../../src/views/testController';
 
-const it = makeMethods(vitestIt);
+const it = makeMethods(test);
 
 vi.mock('../../../src/views/testController', () => ({
   getTestController: vi.fn()

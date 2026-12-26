@@ -18,11 +18,11 @@ import {
   type MetadataChangeEvent as MetadataChangeEventType,
   type MetadataOperationEvent as MetadataOperationEventType
 } from '@salesforce/vscode-services/v2';
-import { it as vitestIt } from 'vitest';
+import { test } from 'vitest';
 import { URI } from 'vscode-uri';
 import { setupApexMetadataChangeWatcher } from '../../../src/watchers/apexMetadataChangeWatcher';
 
-const it = makeMethods(vitestIt);
+const it = makeMethods(test);
 
 const APEX_TEST_CONTENT = '@isTest\npublic class MyTest {}';
 const NON_TEST_CONTENT = 'public class MyClass {}';
