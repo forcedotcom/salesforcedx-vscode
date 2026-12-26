@@ -101,10 +101,10 @@ export const SyncTestConfigurationSchema = Schema.Struct({
 );
 
 const testPayloadOptionsFields = {
-  tests: Schema.optional(Schema.String),
-  classNames: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.String),
-  skipCodeCoverage: Schema.optional(Schema.Boolean),
+  tests: Schema.optionalKey(Schema.String),
+  classNames: Schema.optionalKey(Schema.String),
+  category: Schema.optionalKey(Schema.String),
+  skipCodeCoverage: Schema.optionalKey(Schema.Boolean),
   /** Maximum tolerated Apex test failures; 0 stops after the first failure. */
   maxFailedTests: SyncTestConfigurationSchema.fields.maxFailedTests
 };
@@ -126,6 +126,6 @@ export type BuildSyncPayloadOptions = typeof BuildSyncPayloadOptionsSchema.Type;
 export const BuildAsyncPayloadOptionsSchema = Schema.Struct({
   testLevel: TestLevelSchema,
   ...testPayloadOptionsFields,
-  suiteNames: Schema.optional(Schema.String)
+  suiteNames: Schema.optionalKey(Schema.String)
 }).annotate({ identifier: 'BuildAsyncPayloadOptions' });
 export type BuildAsyncPayloadOptions = typeof BuildAsyncPayloadOptionsSchema.Type;
