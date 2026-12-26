@@ -104,13 +104,14 @@ import { formatHuman, formatJUnit, formatTap } from '@salesforce/apex-node';
 // before: new JUnitReporter().format(testResult)
 // after:
 const junitXml = formatJUnit(testResult);
-const humanText = formatHuman(testResult, detailedCoverage, concise, showCategory);
+const humanText = formatHuman({ testResult, detailedCoverage, concise, showCategory, color });
 const tapText = formatTap(testResult, epilog);
 ```
 
-Signatures: `formatHuman(result, detailedCoverage, concise?, showCategory?)`
-(`detailedCoverage` is a required boolean), `formatTap(result, epilog?)`,
-`formatJUnit(result, detailedCoverage?)`.
+`formatHuman` takes one object with `testResult` and `detailedCoverage`
+(required), and optional `concise`, `showCategory`, and `color` fields.
+`formatTap(result, epilog?)` and `formatJUnit(result, detailedCoverage?)`
+keep their existing signatures.
 
 For Effect consumers, `formatHumanReport`, `formatTapReport`, and
 `formatJUnitReport` from `@salesforce/apex-node/effect` return the same

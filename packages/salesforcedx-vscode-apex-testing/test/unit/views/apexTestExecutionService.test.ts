@@ -157,7 +157,8 @@ describe('ApexTestExecutionService', () => {
       );
       expect(activeTestService.formatHumanReport).toHaveBeenCalledWith(finalSnapshot, {
         detailedCoverage: true,
-        concise: false
+        concise: false,
+        color: false
       });
       expect(run.appendOutput).toHaveBeenCalledWith('Formatted test report\r\n');
     });

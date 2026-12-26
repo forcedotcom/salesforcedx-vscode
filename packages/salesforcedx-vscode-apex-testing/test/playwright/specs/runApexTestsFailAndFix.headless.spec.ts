@@ -35,6 +35,8 @@ import {
 import packageNls from '../../../package.nls.json';
 import { isContainer, sharedTest as test } from '../fixtures';
 import { TEST_RUN_TIMEOUT, TEST_SETUP_TIMEOUT } from '../constants';
+import { CMD_TOGGLE_MAXIMIZED_PANEL } from '../helpers/testExplorerHelpers';
+import { waitForApexMethodPassLine, waitForApexRunOutputLine } from '../helpers/waitForApexRunOutputLine';
 
 const ACCOUNT_SERVICE_CONTENT = [
   'public with sharing class AccountService {',
@@ -143,6 +145,32 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       await expect(
         page.locator(NOTIFICATION_LIST_ITEM).filter({ hasText: COMPLETION_NOTIFICATION_PATTERN })
       ).toHaveCount(0);
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      await waitForApexRunOutputLine(
+        page,
+        'incorrect ticker symbol',
+        /System\.AssertException: Assertion Failed:\s*incorrect ticker symbol: Expected: CRM, Actual:\s*SFDC/
+      );
+      // Restore panel before continuing
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      const summaryHeader = '=== Test Summary';
+      const failedTestsHeader = '=== Failed Tests';
+      const method = `${testClassName}.should_create_account`;
+      // Filter the virtualized output so the headings and the failed row are rendered together.
+      const filter = page.getByRole('textbox', { name: /Filter \(e\.g\./ }).first();
+      await filter.fill([summaryHeader, failedTestsHeader, method].join(','));
+      await filter.press('Enter');
+      const output = page.getByRole('document', { name: /^Apex Testing - Output/ }).locator('.view-lines');
+      // Monaco uses non-breaking spaces and can wrap the method name after the dot.
+      const headings = [summaryHeader, failedTestsHeader].map(header => header.replaceAll(' ', '\\s')).join('.*');
+      const failedRow = `\\bFail\\s+${method.replace('.', '\\.\\s*')}\\b`;
+      await expect(output).toContainText(new RegExp(`${headings}.*${failedRow}`, 's'));
+      await filter.clear();
+      await filter.press('Enter');
+      await clearOutputChannel(page);
+      await verifyNoTestRunInProgress(page);
     });
 
     await test.step('clear Salesforce Metadata channel before redeploy', async () => {
@@ -190,6 +218,20 @@ test('Run Apex Tests: fail then fix via deploy and redeploy', async ({ page }, t
       });
     });
 
+    await test.step('verify passing run output channel content', async () => {
+      await ensureOutputPanelOpen(page);
+      await selectOutputChannel(page, 'Apex Testing');
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+      // The output panel virtualizes older lines; assert the summary values below, while the Apex formatter unit
+      // snapshots cover the section title.
+      await waitForApexRunOutputLine(page, 'Outcome              Passed');
+      await waitForApexRunOutputLine(page, 'Tests Ran            1');
+      await waitForApexRunOutputLine(page, 'Passed               1 (100%)');
+      await waitForApexMethodPassLine(page, `${testClassName}.should_create_account`);
+      await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
+      await verifyNoTestRunInProgress(page);
+      await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
+    });
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);
   });
 });

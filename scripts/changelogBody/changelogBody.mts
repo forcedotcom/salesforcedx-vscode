@@ -11,6 +11,7 @@ import { Array as Arr, Effect, Exit, HashMap, HashSet, Layer, Logger, Option, Sc
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 import { isNotUndefined, isUndefined } from 'effect/Predicate';
+import * as String from 'effect/String';
 import { posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { commandOutput } from '../commandOutput.mts';
@@ -23,6 +24,7 @@ const repoName = 'salesforcedx-vscode';
 const repo = `${owner}/${repoName}`;
 const keptTypes = ['feat', 'fix', 'perf'] as const;
 const sectionNames = ['Added', 'Fixed', 'Changed', 'Under the Hood'] as const;
+const apexNodeScopes = HashSet.fromIterable(['apex', 'apex-node']);
 
 const Fact = Schema.Struct({
   sha: Schema.String,
@@ -69,7 +71,7 @@ const git = Effect.fn('changelogBody.git')(function* (cwd: string, args: readonl
 });
 
 const revParse = Effect.fn('changelogBody.revParse')(function* (cwd: string, ref: string) {
-  return yield* git(cwd, ['rev-parse', '--verify', `${ref}^{commit}`]).pipe(Effect.map(stdout => stdout.trim()));
+  return yield* git(cwd, ['rev-parse', '--verify', `${ref}^{commit}`]).pipe(Effect.map(String.trim));
 });
 
 const excludedPackages = HashSet.fromIterable([
@@ -152,15 +154,17 @@ const packageSet = (files: readonly string[]) => {
     : collapsed;
 };
 
-const parseSubject = (subject: string) =>
+export const parseSubject = (subject: string) =>
   Option.gen(function* () {
-    const typed = /^([a-zA-Z]+)(?:\([^)]*\))?!?:\s*([\s\S]*)$/.exec(subject);
+    const typed = /^([a-zA-Z]+)(?:\(([^)]*)\))?!?:\s*([\s\S]*)$/.exec(subject);
     const typeName = yield* Option.fromUndefinedOr(typed?.[1]);
-    const rest = yield* Option.fromUndefinedOr(typed?.[2]);
+    const rest = yield* Option.fromUndefinedOr(typed?.[3]);
     const pr = yield* Option.fromUndefinedOr(/\(#(\d+)\)\s*$/.exec(rest)?.[1]);
     const type = yield* Arr.findFirst(keptTypes, candidate => candidate === typeName.toLowerCase());
+    const scope = typed?.[2];
     return {
       type,
+      scope,
       pr: Number(pr),
       message: rest
         .replace(/\(#\d+\)\s*$/, '')
@@ -168,6 +172,9 @@ const parseSubject = (subject: string) =>
         .trim()
     };
   });
+
+export const shouldIncludeInVscodeReleaseNotes = (scope: string | undefined) =>
+  !HashSet.has(apexNodeScopes, scope ?? '');
 
 const numbersIn = (text: string, kind: 'issues' | 'discussions') =>
   Arr.getSomes(
@@ -219,7 +226,10 @@ const loadCommit = Effect.fn('changelogBody.loadCommit')(function* (cwd: string,
     Effect.flatMap(parsed =>
       Option.match(parsed, {
         onNone: () => Effect.succeed(Option.none<Fact>()),
-        onSome: commit => loadKeptCommit(cwd, sha, commit)
+        onSome: commit =>
+          shouldIncludeInVscodeReleaseNotes(commit.scope)
+            ? loadKeptCommit(cwd, sha, commit)
+            : Effect.succeed(Option.none<Fact>())
       })
     )
   );

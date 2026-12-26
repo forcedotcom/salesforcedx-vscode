@@ -86,7 +86,7 @@ test.beforeEach(async ({ page }) => {
         await waitForApexRunOutputLine(page, '=== Test Summary');
         await waitForApexRunOutputLine(page, 'Outcome              Passed');
         await waitForApexRunOutputLine(page, 'Tests Ran            1');
-        await waitForApexRunOutputLine(page, 'Pass Rate            100%');
+        await waitForApexRunOutputLine(page, 'Passed               1 (100%)');
         await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
         await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
         await verifyNoTestRunInProgress(page);
@@ -105,7 +105,7 @@ test.beforeEach(async ({ page }) => {
         await waitForApexRunOutputLine(page, '=== Test Summary');
         await waitForApexRunOutputLine(page, 'Outcome              Passed');
         await waitForApexRunOutputLine(page, 'Tests Ran            1');
-        await waitForApexRunOutputLine(page, 'Pass Rate            100%');
+        await waitForApexRunOutputLine(page, 'Passed               1 (100%)');
         await waitForApexMethodPassLine(page, `${testClassName}.validateSayHello`);
         await waitForApexRunOutputLine(page, 'Ended SFDX: Run Apex Tests');
         await verifyNoTestRunInProgress(page);

@@ -5,10 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { isNonEmpty, isString } from 'effect/String';
+import { isNonEmpty } from 'effect/String';
+
+type Cell = string | number | boolean | { text: string; ansiStyle: string };
 
 export type Row = {
-  [column: string]: string | number | boolean;
+  [column: string]: Cell;
 };
 
 export type Column = {
@@ -21,7 +23,7 @@ const COLUMN_FILLER = ' ';
 const HEADER_FILLER = '─';
 
 /** Creates a formatted table from rows and columns. */
-export const createTable = (rows: Row[], cols: Column[], title?: string): string => {
+export const createTable = (rows: Row[], cols: Column[], title?: string, color = false): string => {
   const maxColWidths = calculateMaxColumnWidths(rows, cols);
 
   const columnsToDisplay = cols.filter(col => maxColWidths.has(col.key));
@@ -36,7 +38,7 @@ export const createTable = (rows: Row[], cols: Column[], title?: string): string
     title ? `=== ${title}` : '',
     headerRow,
     headerSeparatorRow,
-    ...rows.map(row => createTableRow(row, cols, maxColWidths))
+    ...rows.map(row => createTableRow(row, columnsToDisplay, maxColWidths, color))
   ]
     .filter(isNonEmpty)
     .concat(['']) // empty row for spacing
@@ -48,28 +50,28 @@ const fillColumn = (label: string, width: number, filler: string): string => lab
 const calculateMaxColumnWidths = (rows: Row[], cols: Column[]): Map<string, number> =>
   new Map(cols.map(col => [col.key, calculateMaxColumnWidth(rows, col)]));
 
-const longestCellWidth = (cell: string): number => Math.max(...cell.split('\n').map(line => line.length));
+const cellLines = (cell: Cell | undefined): string[] =>
+  (typeof cell === 'object' ? cell.text : String(cell ?? '')).split(/\r\n|\r|\n/);
 
 const calculateMaxColumnWidth = (rows: Row[], col: Column): number =>
   Math.max(
     (col.label || col.key).length,
-    ...rows
-      .map(row => row[col.key] ?? undefined)
-      .filter(isString)
-      .filter(isNonEmpty)
-      .map(longestCellWidth)
+    ...rows.map(row => Math.max(...cellLines(row[col.key]).map(line => line.length)))
   );
 
-const createTableRow = (row: Row, cols: Column[], maxColWidths: Map<string, number>): string => {
-  const columnsToDisplay = cols.filter(col => maxColWidths.has(col.key));
-  const allCellLines = columnsToDisplay.map(col => String(row[col.key] ?? '').split('\n'));
+const createTableRow = (row: Row, cols: Column[], maxColWidths: Map<string, number>, color: boolean): string => {
+  const allCellLines = cols.map(col => cellLines(row[col.key]));
   const maxLines = Math.max(...allCellLines.map(lines => lines.length), 1);
   return Array.from({ length: maxLines }, (_, lineIndex) =>
-    columnsToDisplay
+    cols
       .map((col, colIndex) => {
         const cellWidth = maxColWidths.get(col.key)!;
         const line = allCellLines[colIndex][lineIndex] ?? '';
-        return fillColumn(line, cellWidth, COLUMN_FILLER);
+        const padded = fillColumn(line, cellWidth, COLUMN_FILLER);
+        const cell = row[col.key];
+        return color && typeof cell === 'object' && isNonEmpty(line)
+          ? `\x1b[${cell.ansiStyle}m${line}\x1b[0m${padded.slice(line.length)}`
+          : padded;
       })
       .join(COLUMN_SEPARATOR)
   ).join('\n');
