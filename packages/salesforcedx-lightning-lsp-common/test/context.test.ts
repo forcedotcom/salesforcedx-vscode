@@ -39,7 +39,7 @@ import {
   FILE_STAT,
   DIR_STAT
 } from '../src/testSupport/testUtils';
-import { WorkspaceContext } from '../src/testSupport/workspaceContext';
+import { WorkspaceContext } from './support/workspaceContext';
 
 const buildContentMap = (root: string, structure: Record<string, string>): Map<string, string> => {
   const map = new Map<string, string>();
@@ -240,9 +240,6 @@ describe('WorkspaceContext', () => {
 
     expect(await sfdxFileSystemAccessor.fileExists(jsconfigPathUtils)).toBe(true);
     await context.configureProject();
-
-    const { sfdxPackageDirsPattern } = await context.initSfdxProjectConfigCache();
-    expect(sfdxPackageDirsPattern).toBe('{force-app,utils,registered-empty-folder}');
 
     // verify newly created jsconfig.json
     const jsconfigForceAppContent = Buffer.from(

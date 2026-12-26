@@ -6,8 +6,8 @@
  */
 
 import * as path from 'node:path';
-import { type LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
-import { normalizePath } from './utils';
+import { type LspFileSystemAccessor } from '../../src/providers/lspFileSystemAccessor';
+import { normalizePath } from '../../src/utils';
 
 /**
  * Check if a directory contains module roots

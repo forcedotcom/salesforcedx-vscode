@@ -33,7 +33,6 @@ type SfdxPackageDirectoryConfig = {
 
 type SfdxProjectConfig = {
   packageDirectories: SfdxPackageDirectoryConfig[];
-  sfdxPackageDirsPattern: string;
 };
 
 const isSfdxPackageDirectoryConfig = (value: unknown): value is SfdxPackageDirectoryConfig => {
@@ -70,8 +69,7 @@ export const areJsonValuesEqual = (a: unknown, b: unknown): boolean => {
 
 /** Default config when sfdx-project.json is missing or unreadable (e.g. workspace/readFile not yet handled by client). */
 const DEFAULT_SFDX_PROJECT_CONFIG: SfdxProjectConfig = {
-  packageDirectories: [],
-  sfdxPackageDirsPattern: ''
+  packageDirectories: []
 };
 
 class ProjectConfigError extends Schema.TaggedError<ProjectConfigError>()('ProjectConfigError', {
@@ -91,17 +89,11 @@ const readSfdxProjectConfig = async (
 
   return Effect.try({ try: (): unknown => JSON.parse(configText), catch: getMessageFromError }).pipe(
     Effect.filterOrFail(isObject, () => nls.localize('invalid_config_format_message')),
-    Effect.map(config => {
-      const packageDirectories = Array.isArray(config.packageDirectories)
+    Effect.map(config => ({
+      packageDirectories: Array.isArray(config.packageDirectories)
         ? config.packageDirectories.filter(isSfdxPackageDirectoryConfig)
-        : [];
-      const sfdxPackageDirsPattern = packageDirectories.map((pkg: SfdxPackageDirectoryConfig) => pkg.path).join(',');
-      return {
-        ...config,
-        packageDirectories,
-        sfdxPackageDirsPattern: `{${sfdxPackageDirsPattern}}`
-      };
-    }),
+        : []
+    })),
     Effect.mapError(
       message =>
         new ProjectConfigError({

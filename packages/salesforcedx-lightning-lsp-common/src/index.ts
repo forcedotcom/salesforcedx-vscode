@@ -38,7 +38,6 @@ export type { AttributeInfo, DecoratorType, MemberType } from './indexer/attribu
 
 // Re-export from other modules
 export { Logger } from './logger';
-export { findLwcNamespaceRoots } from './namespaceUtils';
 
 // Re-export from decorators
 export type {

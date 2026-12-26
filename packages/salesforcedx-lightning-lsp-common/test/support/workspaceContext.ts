@@ -8,8 +8,8 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
-import { BaseWorkspaceContext } from '../baseContext';
-import { findLwcNamespaceRoots } from '../namespaceUtils';
+import { BaseWorkspaceContext } from '../../src/baseContext';
+import { findLwcNamespaceRoots } from './namespaceUtils';
 
 export class WorkspaceContext extends BaseWorkspaceContext {
   /**
