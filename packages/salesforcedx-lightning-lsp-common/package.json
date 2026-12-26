@@ -21,11 +21,6 @@
       "import": "./out/src/index.js",
       "require": "./out/src/index.js"
     },
-    "./workspaceLoader": {
-      "types": "./out/src/workspaceLoader.d.ts",
-      "import": "./out/src/workspaceLoader.js",
-      "require": "./out/src/workspaceLoader.js"
-    },
     "./workspaceReadFileHandler": {
       "types": "./out/src/workspaceReadFileHandler.d.ts",
       "import": "./out/src/workspaceReadFileHandler.js",
@@ -40,16 +35,6 @@
       "types": "./out/src/providers/lspFileSystemAccessor.d.ts",
       "import": "./out/src/providers/lspFileSystemAccessor.js",
       "require": "./out/src/providers/lspFileSystemAccessor.js"
-    },
-    "./applyEditHandler": {
-      "types": "./out/src/applyEditHandler.d.ts",
-      "import": "./out/src/applyEditHandler.js",
-      "require": "./out/src/applyEditHandler.js"
-    },
-    "./detectWorkspaceTypeVscode": {
-      "types": "./out/src/detectWorkspaceTypeVscode.d.ts",
-      "import": "./out/src/detectWorkspaceTypeVscode.js",
-      "require": "./out/src/detectWorkspaceTypeVscode.js"
     }
   },
   "license": "BSD-3-Clause",

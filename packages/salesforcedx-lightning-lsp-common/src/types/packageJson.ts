@@ -5,32 +5,16 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { isString } from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 
 /** Minimal package.json shape covering workspace detection and dependency validation. */
-export interface PackageJson {
-  name?: string;
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-  /** LWC config or flag – present signals STANDARD_LWC workspace */
-  lwc?: unknown;
-  /** npm/yarn workspaces field – present signals MONOREPO workspace */
-  workspaces?: unknown;
-}
+export const PackageJsonSchema = Schema.Struct({
+  name: Schema.optionalKey(Schema.String),
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  // Workspace detection checks truthiness, not the shape of these fields.
+  lwc: Schema.optionalKey(Schema.Unknown),
+  workspaces: Schema.optionalKey(Schema.Unknown)
+});
 
-const isStringRecord = (value: unknown): value is Record<string, string> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(isString);
-
-/** Type guard – returns true when `value` conforms to the PackageJson shape. */
-export const isPackageJson = (value: unknown): value is PackageJson => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  if ('name' in value && !isString(value.name)) {
-    return false;
-  }
-  if ('dependencies' in value && !isStringRecord(value.dependencies)) {
-    return false;
-  }
-  return !('devDependencies' in value) || isStringRecord(value.devDependencies);
-};
+export type PackageJson = Schema.Schema.Type<typeof PackageJsonSchema>;

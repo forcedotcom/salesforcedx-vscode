@@ -13,7 +13,7 @@ import { LspFileSystemAccessor } from '../src/providers/lspFileSystemAccessor';
 import { type PackageJson } from '../src/types/packageJson';
 import * as utils from '../src/utils';
 import { type NormalizedPath } from '../src/utils';
-import { WorkspaceContext } from '../src/testSupport/workspaceContext';
+import { WorkspaceContext } from './support/workspaceContext';
 
 describe('utils', () => {
   it('isLWCRootDirectoryChange', () => {

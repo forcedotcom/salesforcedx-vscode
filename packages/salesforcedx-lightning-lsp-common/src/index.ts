@@ -13,37 +13,31 @@ export {
   pathStartsWith,
   getExtension,
   getBasename,
-  getSfdxResource,
   memoize,
   readJsonSync,
   writeJson,
   readPackageJson,
-  extractJsonFromImport,
   normalizePath,
   nameFromFile,
-  nameFromDirectory,
-  componentFromFile,
-  componentFromDirectory
+  nameFromDirectory
 } from './utils';
 export type { SfdxTsConfig, TsConfigPaths, NormalizedPath } from './utils';
 
 // Re-export from base-context
 export { BaseWorkspaceContext, AURA_EXTENSIONS, getModulesDirs, updateForceIgnoreFile } from './baseContext';
-export type { BaseWorkspaceContextOptions, Indexer } from './baseContext';
+export type { BaseWorkspaceContextOptions } from './baseContext';
 
 // Re-export from shared
 export { isLWC, getSfdxProjectFile, detectWorkspaceHelper } from './shared';
 export type { WorkspaceType, WorkspaceFileSystem } from './shared';
 
 // Re-export from indexer
-export { getComponentLibraryLink, getHover } from './indexer/tagInfo';
-export type { TagInfo } from './indexer/tagInfo';
+export { getComponentLibraryLink } from './indexer/tagInfo';
 export { attributeMarkdown } from './indexer/attributeInfo';
 export type { AttributeInfo, DecoratorType, MemberType } from './indexer/attributeInfo';
 
 // Re-export from other modules
 export { Logger } from './logger';
-export { findLwcNamespaceRoots } from './namespaceUtils';
 
 // Re-export from decorators
 export type {
@@ -69,8 +63,7 @@ export {
 
 // Re-export from file system providers
 export { LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
-export type { DirectoryEntry, FileStat, WorkspaceConfig } from './types/fileSystemTypes';
-export { isPackageJson } from './types/packageJson';
+export type { DirectoryEntry, FileStat } from './types/fileSystemTypes';
 export type { PackageJson } from './types/packageJson';
 
 // Re-export TypeScript configuration templates

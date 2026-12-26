@@ -9,7 +9,7 @@ import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as path from 'node:path';
-import { isPackageJson } from './types/packageJson';
+import { readPackageJson } from './utils';
 
 const SFDX_PROJECT = 'sfdx-project.json';
 
@@ -53,36 +53,25 @@ export const detectWorkspaceHelper = async (root: string, fs: WorkspaceFileSyste
     return 'STANDARD_LWC';
   }
 
-  const packageJsonContent = await fs.readFileContent(path.join(root, 'package.json'));
-  if (packageJsonContent) {
-    try {
-      const parsed: unknown = JSON.parse(packageJsonContent);
-      const packageInfo = isPackageJson(parsed) ? parsed : undefined;
-      if (packageInfo) {
-        const allDeps = [
-          ...Object.keys(packageInfo.dependencies ?? {}),
-          ...Object.keys(packageInfo.devDependencies ?? {})
-        ];
-        if (allDeps.some(k => k.startsWith('@lwc/') || k === 'lwc')) {
-          return 'STANDARD_LWC';
-        }
-        if (packageInfo.lwc) {
-          return 'STANDARD_LWC';
-        }
-        if (packageInfo.workspaces) {
-          return 'MONOREPO';
-        }
-        if (await fs.fileExists(path.join(root, 'lerna.json'))) {
-          return 'MONOREPO';
-        }
-        return 'STANDARD';
-      }
-    } catch (e) {
-      Console.error(`Error encountered while trying to detect workspace type: ${getMessageFromError(e)}`).pipe(
-        Effect.runSync
-      );
-    }
+  const packageInfo = await readPackageJson(root, fs);
+  if (!packageInfo) {
+    return 'UNKNOWN';
   }
 
-  return 'UNKNOWN';
+  const allDeps = [...Object.keys(packageInfo.dependencies ?? {}), ...Object.keys(packageInfo.devDependencies ?? {})];
+  if (packageInfo.lwc || allDeps.some(k => k.startsWith('@lwc/') || k === 'lwc')) {
+    return 'STANDARD_LWC';
+  }
+  if (packageInfo.workspaces) {
+    return 'MONOREPO';
+  }
+  return Effect.tryPromise(() => fs.fileExists(path.join(root, 'lerna.json'))).pipe(
+    Effect.map(exists => (exists ? ('MONOREPO' as const) : ('STANDARD' as const))),
+    Effect.catchTag('UnknownError', ({ cause }) =>
+      Console.error(`Error encountered while trying to detect workspace type: ${getMessageFromError(cause)}`).pipe(
+        Effect.as('UNKNOWN' as const)
+      )
+    ),
+    Effect.runPromise
+  );
 };

@@ -39,7 +39,7 @@ import {
   FILE_STAT,
   DIR_STAT
 } from '../src/testSupport/testUtils';
-import { WorkspaceContext } from '../src/testSupport/workspaceContext';
+import { WorkspaceContext } from './support/workspaceContext';
 
 const buildContentMap = (root: string, structure: Record<string, string>): Map<string, string> => {
   const map = new Map<string, string>();
@@ -241,9 +241,6 @@ describe('WorkspaceContext', () => {
     expect(await sfdxFileSystemAccessor.fileExists(jsconfigPathUtils)).toBe(true);
     await context.configureProject();
 
-    const { sfdxPackageDirsPattern } = await context.initSfdxProjectConfigCache();
-    expect(sfdxPackageDirsPattern).toBe('{force-app,utils,registered-empty-folder}');
-
     // verify newly created jsconfig.json
     const jsconfigForceAppContent = Buffer.from(
       (await sfdxFileSystemAccessor.getFileContent(jsconfigPathForceApp)) ?? ''
@@ -386,7 +383,6 @@ describe('WorkspaceContext', () => {
     await verifyJsconfigCore(coreProjectFileSystemAccessor, jsconfigPath);
     await verifyTypingsCore(coreProjectFileSystemAccessor);
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     const settings = JSON.parse(
       Buffer.from((await coreProjectFileSystemAccessor.getFileContent(settingsPath)) ?? '').toString('utf8')
     );

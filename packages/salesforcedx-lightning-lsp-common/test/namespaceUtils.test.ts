@@ -13,9 +13,9 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
-import { findLwcNamespaceRoots } from '../src/namespaceUtils';
 import { LspFileSystemAccessor } from '../src/providers/lspFileSystemAccessor';
 import { normalizePath, type NormalizedPath } from '../src/utils';
+import { findLwcNamespaceRoots } from './support/namespaceUtils';
 
 describe('findNamespaceRoots', () => {
   let tempDir: string;

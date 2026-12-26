@@ -6,14 +6,12 @@
  */
 
 import { getMessageFromError } from '@salesforce/effect-ext-utils';
-import {
-  ApplyWorkspaceEditRequest,
-  handleApplyEditWithFs
-} from '@salesforce/salesforcedx-lightning-lsp-common/applyEditHandler';
 import { window, workspace } from 'vscode';
 import { LanguageClient, type LanguageClientOptions, RevealOutputChannelOn } from 'vscode-languageclient/browser';
+import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
 import type { URI } from 'vscode-uri';
 import { appendToChannel } from '../channel';
+import { handleApplyEditWithFs } from './applyEditHandler';
 import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
 
 export const createLanguageClient = (

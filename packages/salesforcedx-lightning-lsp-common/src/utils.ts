@@ -7,30 +7,25 @@
 
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
-import { isNotUndefined } from 'effect/Predicate';
+import * as Option from 'effect/Option';
+import { isNotUndefined, isObject } from 'effect/Predicate';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 import { basename, extname, join, type ParsedPath, parse as parsePath, relative, resolve, sep } from 'node:path';
 import { type FileEvent, FileChangeType } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { type BaseWorkspaceContext } from './baseContext';
 import { type LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
-import { isPackageJson, type PackageJson } from './types/packageJson';
+import { type PackageJson, PackageJsonSchema } from './types/packageJson';
 
-const RESOURCES_DIR = 'resources';
-
-export interface SfdxTsConfig {
+export type SfdxTsConfig = {
   compilerOptions?: {
     paths?: TsConfigPaths;
   };
-}
+};
 
-export interface TsConfigPaths {
-  [key: string]: string[];
-}
-
-// Type guard for Record<string, unknown>
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+export type TsConfigPaths = Record<string, string[]>;
 
 export const toResolvedPath = (uri: string): string => {
   const parsed = URI.parse(uri);
@@ -49,14 +44,8 @@ const isLWCRootDirectory = (context: BaseWorkspaceContext, uri: string): boolean
   return false;
 };
 
-export const isLWCRootDirectoryCreated = (context: BaseWorkspaceContext, changes: FileEvent[]): boolean => {
-  for (const event of changes) {
-    if (event.type === FileChangeType.Created && isLWCRootDirectory(context, event.uri)) {
-      return true;
-    }
-  }
-  return false;
-};
+export const isLWCRootDirectoryCreated = (context: BaseWorkspaceContext, changes: FileEvent[]): boolean =>
+  changes.some(event => event.type === FileChangeType.Created && isLWCRootDirectory(context, event.uri));
 
 const unixify = (filePath: string): string => filePath.replaceAll('\\', '/');
 
@@ -101,10 +90,8 @@ export const getBasename = (textDocument: TextDocument): string => {
   return filePath ? basename(filePath, ext) : '';
 };
 
-export const getSfdxResource = (dirName: string, resourceName: string): string =>
-  join(dirName, RESOURCES_DIR, 'sfdx', resourceName);
-
 export const memoize = <T>(fn: () => T): (() => T) => {
+  // eslint-disable-next-line functional/no-let -- Memoization retains the first defined result across calls, including in-flight Promises.
   let cache: T | undefined;
   return (): T => {
     if (isNotUndefined(cache)) {
@@ -117,30 +104,22 @@ export const memoize = <T>(fn: () => T): (() => T) => {
 
 /** Parse JSONC (JSON with comments) synchronously without ESM dynamic import. Used so Jest on Windows (Node 24) does not hit ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG. */
 const parseJsoncSync = (text: string): Record<string, unknown> => {
-  let cleaned = text;
-  cleaned = cleaned.replaceAll(/\/\/.*$/gm, '');
-  cleaned = cleaned.replaceAll(/\/\*[\s\S]*?\*\//g, '');
-  cleaned = cleaned.replaceAll(/,(\s*[}\]])/g, '$1');
-  try {
-    const parsed: unknown = JSON.parse(cleaned);
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
+  const cleaned = text
+    .replaceAll(/\/\/.*$/gm, '')
+    .replaceAll(/\/\*[\s\S]*?\*\//g, '')
+    .replaceAll(/,(\s*[}\]])/g, '$1');
+  const parsed = Result.try((): unknown => JSON.parse(cleaned)).pipe(Result.getOrUndefined);
+  return isObject(parsed) ? parsed : {};
 };
 
-export const readJsonSync = async (file: string, fileSystemAccessor: LspFileSystemAccessor): Promise<SfdxTsConfig> => {
-  try {
-    const content = await fileSystemAccessor.getFileContent(`${file}`);
-    if (!content) {
-      return {};
-    }
-    return parseJsoncSync(content);
-  } catch (err) {
-    Console.log(`onIndexCustomComponents(LOTS): Error reading jsconfig ${file}`, err).pipe(Effect.runSync);
-    return {};
-  }
-};
+export const readJsonSync = (file: string, fileSystemAccessor: LspFileSystemAccessor): Promise<SfdxTsConfig> =>
+  Effect.tryPromise(() => fileSystemAccessor.getFileContent(file)).pipe(
+    Effect.map(content => (content ? parseJsoncSync(content) : {})),
+    Effect.catch(({ cause }) =>
+      Console.log(`onIndexCustomComponents(LOTS): Error reading jsconfig ${file}`, cause).pipe(Effect.as({}))
+    ),
+    Effect.runPromise
+  );
 
 export const writeJson = async (
   file: string,
@@ -158,64 +137,18 @@ type ReadFileFs =
 const getContent = (fs: ReadFileFs, path: string): Promise<string | undefined> =>
   'readFileContent' in fs ? fs.readFileContent(path) : fs.getFileContent(path);
 
+const decodePackageJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.StructWithRest(PackageJsonSchema, [Schema.Record(Schema.String, Schema.Unknown)]))
+);
+
 /** Reads and parses the package.json at the given root directory. Returns `undefined` if not found, unparseable, or not a valid PackageJson shape. */
-export const readPackageJson = async (root: string, fs: ReadFileFs): Promise<PackageJson | undefined> => {
-  const content = await getContent(fs, join(root, 'package.json'));
-  if (!content) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(content);
-    return isPackageJson(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-/**
- * Extracts the actual JSON content from a JSON import.
- * TypeScript treats JSON imports as default exports, but runtime may wrap them differently.
- * This function handles both cases: when the JSON is in `.default` or directly on the import.
- *
- * For namespace imports (`import * as json`), the structure can be:
- * - `{ default: {...json...}, ...json... }` - both default and spread properties
- * - `{ default: {...json...} }` - only default property
- * - `{ ...json... }` - only spread properties (no default)
- *
- * We prefer `.default` if it exists and is an object, otherwise use the namespace itself.
- */
-export const extractJsonFromImport = <T = unknown>(jsonImport: unknown): T => {
-  if (!jsonImport || typeof jsonImport !== 'object' || jsonImport === null || Array.isArray(jsonImport)) {
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return jsonImport as T;
-  }
-
-  // Check if it has a 'default' property that is an object (not an array)
-  // Use type assertion to access default property safely
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  const jsonImportObj = jsonImport as { default?: unknown };
-  const defaultProp = jsonImportObj.default;
-
-  if (defaultProp && typeof defaultProp === 'object' && defaultProp !== null && !Array.isArray(defaultProp)) {
-    // Prefer the default property if it exists and is a valid object
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return defaultProp as T;
-  }
-
-  // Otherwise, return the import itself (it's the JSON directly, possibly with spread properties)
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return jsonImport as T;
-};
+export const readPackageJson = async (root: string, fs: ReadFileFs): Promise<PackageJson | undefined> =>
+  decodePackageJson(await getContent(fs, join(root, 'package.json'))).pipe(Option.getOrUndefined);
 
 // TODO investigate more why this happens
-const splitPath = (filePath: ParsedPath): string[] => {
-  let pathElements = filePath.dir.split(sep);
-  // Somehow on windows paths are occassionally using forward slash
-  if (sep === '\\' && !filePath.dir.includes('\\')) {
-    pathElements = filePath.dir.split('/');
-  }
-  return pathElements;
-};
+const splitPath = (filePath: ParsedPath): string[] =>
+  // Windows paths sometimes use forward slashes.
+  filePath.dir.split(sep === '\\' && !filePath.dir.includes('\\') ? '/' : sep);
 
 /**
  * Extracts a component name from a file path.
@@ -260,28 +193,3 @@ export const nameFromDirectory = (
   const filePath = parsePath(file);
   return sfdxProject ? converter('c', filePath.name) : converter(splitPath(filePath).pop() ?? '', filePath.name);
 };
-
-const componentName = (namespace: string, tag: string): string => `${namespace}:${tag}`;
-
-/**
- * Extracts a component name in "namespace:component" format from a file path.
- * For SFDX projects, uses namespace 'c'. For non-SFDX, extracts namespace from path.
- * Returns null if the file name doesn't match the parent directory name.
- *
- * @param file - The file path
- * @param sfdxProject - Whether this is an SFDX project
- * @returns The component name in "namespace:component" format or null if extraction fails
- */
-export const componentFromFile = (file: string, sfdxProject: boolean): string | null =>
-  nameFromFile(file, sfdxProject, componentName);
-
-/**
- * Extracts a component name in "namespace:component" format from a directory path.
- * For SFDX projects, uses namespace 'c'. For non-SFDX, extracts namespace from path.
- *
- * @param file - The directory path
- * @param sfdxProject - Whether this is an SFDX project
- * @returns The component name in "namespace:component" format
- */
-export const componentFromDirectory = (file: string, sfdxProject: boolean): string =>
-  nameFromDirectory(file, sfdxProject, componentName);
