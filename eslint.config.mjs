@@ -753,6 +753,15 @@ export default [
     }
   },
   {
+    files: ['packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgCatalog{Inventory,State}.test.ts'],
+    rules: {
+      'vitest/no-standalone-expect': [
+        'error',
+        { additionalTestBlockFunctions: ['effectTest.effect', 'effectTest.effect.each'] }
+      ]
+    }
+  },
+  {
     // Playwright tests run in the test-runner/browser, not the extension host, so the
     // `vscode` module is absent and a runtime import fails. Scoped to playwright-only
     // dirs (jest/unit tests in the block above legitimately import vscode at runtime).
