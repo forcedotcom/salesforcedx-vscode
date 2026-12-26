@@ -21,11 +21,6 @@
       "import": "./out/src/index.js",
       "require": "./out/src/index.js"
     },
-    "./workspaceLoader": {
-      "types": "./out/src/workspaceLoader.d.ts",
-      "import": "./out/src/workspaceLoader.js",
-      "require": "./out/src/workspaceLoader.js"
-    },
     "./workspaceReadFileHandler": {
       "types": "./out/src/workspaceReadFileHandler.d.ts",
       "import": "./out/src/workspaceReadFileHandler.js",

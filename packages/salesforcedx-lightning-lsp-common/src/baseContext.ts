@@ -36,11 +36,6 @@ type SfdxProjectConfig = {
   sfdxPackageDirsPattern: string;
 };
 
-export type Indexer = {
-  configureAndIndex: () => Promise<void>;
-  resetIndex: () => void;
-};
-
 const isSfdxPackageDirectoryConfig = (value: unknown): value is SfdxPackageDirectoryConfig => {
   if (!isObject(value)) return false;
   return 'path' in value && isString(value.path);

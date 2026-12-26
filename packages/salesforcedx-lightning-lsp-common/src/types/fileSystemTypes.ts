@@ -24,18 +24,3 @@ export type FileStat = {
   size: number;
   exists: boolean;
 };
-
-export type WorkspaceConfig = {
-  /** Workspace root URI */
-  rootUri: string;
-  /** Workspace type (SFDX, CORE_ALL, etc.) */
-  workspaceType: string;
-  /** Package directories for SFDX projects */
-  packageDirectories?: string[];
-  /** TypeScript configuration */
-  tsConfig?: unknown;
-  /** JavaScript configuration */
-  jsConfig?: unknown;
-  /** Force ignore patterns */
-  forceIgnore?: string[];
-};

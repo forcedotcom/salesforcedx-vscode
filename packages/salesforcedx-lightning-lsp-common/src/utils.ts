@@ -19,8 +19,6 @@ import { type BaseWorkspaceContext } from './baseContext';
 import { type LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
 import { type PackageJson, PackageJsonSchema } from './types/packageJson';
 
-const RESOURCES_DIR = 'resources';
-
 export type SfdxTsConfig = {
   compilerOptions?: {
     paths?: TsConfigPaths;
@@ -92,9 +90,6 @@ export const getBasename = (textDocument: TextDocument): string => {
   return filePath ? basename(filePath, ext) : '';
 };
 
-export const getSfdxResource = (dirName: string, resourceName: string): string =>
-  join(dirName, RESOURCES_DIR, 'sfdx', resourceName);
-
 export const memoize = <T>(fn: () => T): (() => T) => {
   // eslint-disable-next-line functional/no-let -- Memoization retains the first defined result across calls, including in-flight Promises.
   let cache: T | undefined;
@@ -150,41 +145,6 @@ const decodePackageJson = Schema.decodeUnknownOption(
 export const readPackageJson = async (root: string, fs: ReadFileFs): Promise<PackageJson | undefined> =>
   decodePackageJson(await getContent(fs, join(root, 'package.json'))).pipe(Option.getOrUndefined);
 
-/**
- * Extracts the actual JSON content from a JSON import.
- * TypeScript treats JSON imports as default exports, but runtime may wrap them differently.
- * This function handles both cases: when the JSON is in `.default` or directly on the import.
- *
- * For namespace imports (`import * as json`), the structure can be:
- * - `{ default: {...json...}, ...json... }` - both default and spread properties
- * - `{ default: {...json...} }` - only default property
- * - `{ ...json... }` - only spread properties (no default)
- *
- * We prefer `.default` if it exists and is an object, otherwise use the namespace itself.
- */
-export const extractJsonFromImport = <T = unknown>(jsonImport: unknown): T => {
-  if (!jsonImport || typeof jsonImport !== 'object' || jsonImport === null || Array.isArray(jsonImport)) {
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return jsonImport as T;
-  }
-
-  // Check if it has a 'default' property that is an object (not an array)
-  // Use type assertion to access default property safely
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  const jsonImportObj = jsonImport as { default?: unknown };
-  const defaultProp = jsonImportObj.default;
-
-  if (defaultProp && typeof defaultProp === 'object' && defaultProp !== null && !Array.isArray(defaultProp)) {
-    // Prefer the default property if it exists and is a valid object
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return defaultProp as T;
-  }
-
-  // Otherwise, return the import itself (it's the JSON directly, possibly with spread properties)
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  return jsonImport as T;
-};
-
 // TODO investigate more why this happens
 const splitPath = (filePath: ParsedPath): string[] =>
   // Windows paths sometimes use forward slashes.
@@ -233,28 +193,3 @@ export const nameFromDirectory = (
   const filePath = parsePath(file);
   return sfdxProject ? converter('c', filePath.name) : converter(splitPath(filePath).pop() ?? '', filePath.name);
 };
-
-const componentName = (namespace: string, tag: string): string => `${namespace}:${tag}`;
-
-/**
- * Extracts a component name in "namespace:component" format from a file path.
- * For SFDX projects, uses namespace 'c'. For non-SFDX, extracts namespace from path.
- * Returns null if the file name doesn't match the parent directory name.
- *
- * @param file - The file path
- * @param sfdxProject - Whether this is an SFDX project
- * @returns The component name in "namespace:component" format or null if extraction fails
- */
-export const componentFromFile = (file: string, sfdxProject: boolean): string | null =>
-  nameFromFile(file, sfdxProject, componentName);
-
-/**
- * Extracts a component name in "namespace:component" format from a directory path.
- * For SFDX projects, uses namespace 'c'. For non-SFDX, extracts namespace from path.
- *
- * @param file - The directory path
- * @param sfdxProject - Whether this is an SFDX project
- * @returns The component name in "namespace:component" format
- */
-export const componentFromDirectory = (file: string, sfdxProject: boolean): string =>
-  nameFromDirectory(file, sfdxProject, componentName);
