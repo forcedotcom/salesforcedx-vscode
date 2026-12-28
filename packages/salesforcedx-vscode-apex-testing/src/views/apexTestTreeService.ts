@@ -623,7 +623,7 @@ const makeApexTestTreeService = Effect.gen(function* () {
     cls: ToolingTestClass,
     classResolutions: ReadonlyMap<string, ApexClassResolution>
   ) {
-    const classIds = Option.match(cls.id, { onNone: () => [], onSome: id => [id] });
+    const classIds = Option.toArray(cls.id);
     const classIdToPackage = yield* PackageResolutionService.use(service =>
       service.resolve(classIds, buildClassIdToNamespace([cls]))
     ).pipe(Effect.mapError(e => new PackageResolutionError({ message: getMessageFromError(e) })));
