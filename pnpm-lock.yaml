@@ -1135,9 +1135,6 @@ importers:
       effect:
         specifier: ^4.2.2
         version: 4.2.2
-      fast-xml-parser:
-        specifier: ^5.12.1
-        version: 5.12.1
       jsonpath-plus:
         specifier: 10.4.0
         version: 10.4.0
