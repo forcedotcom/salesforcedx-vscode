@@ -5,37 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Arr from 'effect/Array';
+import * as Effect from 'effect/Effect';
+import { Xml } from 'effect/encoding';
+import { isString } from 'effect/Predicate';
+import * as Stream from 'effect/Stream';
 import * as path from 'node:path';
-import * as xml2js from 'xml2js';
-
-/** One `<labels>` block from CustomLabels.labels-meta.xml (xml2js shape with explicitArray: false). */
-interface CustomLabelBlock {
-  fullName: string;
-}
-
-interface CustomLabelsXml {
-  CustomLabels?: {
-    labels?: CustomLabelBlock | CustomLabelBlock[];
-  };
-}
-
-const isCustomLabelsXml = (value: unknown): value is CustomLabelsXml => {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  if (!('CustomLabels' in value)) {
-    return true;
-  }
-  const cl = value.CustomLabels;
-  if (typeof cl !== 'object' || cl === null) {
-    return false;
-  }
-  if (!('labels' in cl)) {
-    return true;
-  }
-  const labels = cl.labels;
-  return typeof labels === 'object' && labels !== null;
-};
 
 const metaRegex = new RegExp(/(?<name>[\w.-]+)\.(?<type>\w.+)-meta$/);
 
@@ -96,15 +70,21 @@ export const fromMeta = (metaFilename: string): Typing => {
 };
 
 // Utility function to generate declarations from custom labels
-export const declarationsFromCustomLabels = async (xmlDocument: string | Buffer): Promise<string> => {
-  const parsed: unknown = await new xml2js.Parser({ explicitArray: false }).parseStringPromise(xmlDocument);
-  if (!isCustomLabelsXml(parsed) || !parsed.CustomLabels?.labels) {
-    return '';
+export const declarationsFromCustomLabels = (xmlDocument: string | Buffer): Promise<string> => {
+  // Preserve support for leading whitespace before the XML declaration.
+  const xml = xmlDocument.toString().trimStart();
+  if (xml.length === 0) {
+    return Promise.resolve('');
   }
-  const labelsNode = parsed.CustomLabels.labels;
-  return Arr.ensure(labelsNode)
-    .map(label => declaration('customLabel', label.fullName))
-    .join('\n');
+
+  return Stream.make(xml).pipe(
+    Stream.pipeThroughChannel(Xml.decodeString({ namespaces: 'strict' })),
+    Stream.pipeThroughChannel(Xml.elements(['{*}CustomLabels', '{*}labels', '{*}fullName'])),
+    Stream.map(({ children }) => declaration('customLabel', Arr.filter(children, isString).join(''))),
+    Stream.intersperse('\n'),
+    Stream.mkString,
+    Effect.runPromise
+  );
 };
 
 // Utility function to get declaration for a Typing object
