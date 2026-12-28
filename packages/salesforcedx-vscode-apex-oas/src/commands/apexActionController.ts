@@ -79,8 +79,7 @@ export const createApexAction = Effect.fn('ApexOas.Command.createApexAction')(fu
       // Step 8: Process the OAS document
       yield* report(nls.localize('generating_oas_progress_processing'));
       const result = yield* processOasDocument(parseOASDocFromJson(openApiDocument), {
-        eligibleMethodNames: qualification.methods.map(method => method.name),
-        isRevalidation: false
+        eligibleMethodNames: qualification.methods.map(method => method.name)
       });
 
       // Step 9: Write OpenAPI Document to File

@@ -9,39 +9,41 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import { JSONPath } from 'jsonpath-plus';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
-import { parse as yamlParse } from 'yaml';
+import { parse as yamlParse, stringify } from 'yaml';
 import { type ProcessorInputOutput } from './oas/documentProcessorPipeline/processorStep';
+import { getEmbeddedSchemaPosition } from './oas/embeddedSchemaPosition';
 import { OasDiagnosticsService } from './services/oasDiagnosticsService';
 
 /**
  * Creates problem tab entries for an OAS document.
  * @param {string} fullPath - The full path to the OAS document.
  * @param {ProcessorInputOutput} processedOasResult - The processed OAS result.
- * @param {boolean} isESRDecomposed - Whether the ESR is decomposed.
+ * @param registrationXml - The XML source when the YAML is embedded in a registration.
  */
 export const createProblemTabEntriesForOasDocument = Effect.fn('ApexOas.Diagnostics.createProblemTabEntries')(
-  function* (fullPath: string, processedOasResult: ProcessorInputOutput, isESRDecomposed: boolean) {
+  function* (fullPath: string, processedOasResult: ProcessorInputOutput, registrationXml?: string) {
     const uri = URI.file(fullPath);
-
-    const adjustErrors = processedOasResult.errors.map(result => {
-      // Embedded YAML starts at the schema element in the generated ESR XML.
-      const lineAdjustment = isESRDecomposed ? 0 : 4;
-      const startCharacterAdjustment = isESRDecomposed ? 0 : 11;
-      const range = new vscode.Range(
-        result.range.start.line + lineAdjustment,
-        result.range.start.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0),
-        result.range.end.line + lineAdjustment,
-        result.range.end.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0)
-      );
-      return new vscode.Diagnostic(range, result.message, result.severity);
-    });
-
     const mulesoftExtension = vscode.extensions.getExtension('salesforce.mule-dx-agentforce-api-component');
     yield* OasDiagnosticsService.use(service => service.replace(uri, []));
     if (!mulesoftExtension?.isActive) {
+      const toXmlPosition =
+        registrationXml !== undefined && processedOasResult.errors.length > 0
+          ? yield* getEmbeddedSchemaPosition(registrationXml)
+          : undefined;
+      const adjustErrors = processedOasResult.errors.map(result => {
+        if (!toXmlPosition) return result;
+        const start = toXmlPosition(result.range.start);
+        const end = result.range.isEmpty ? start : toXmlPosition(result.range.end, true);
+        return new vscode.Diagnostic(
+          new vscode.Range(start.line, start.character, end.line, end.character),
+          result.message,
+          result.severity
+        );
+      });
       yield* OasDiagnosticsService.use(service => service.replace(uri, adjustErrors));
     }
   }
@@ -75,6 +77,33 @@ export const parseOASDocFromJson = (doc: string): OpenAPIV3.Document => JSON.par
  * @returns {OpenAPIV3.Document} - The parsed OAS document.
  */
 export const parseOASDocFromYaml = (doc: string): OpenAPIV3.Document => yamlParse(doc) as OpenAPIV3.Document;
+
+/** Cleans descriptions and serializes the YAML written to an External Service Registration. */
+export const stringifyEsrSchemaYaml = (doc: OpenAPIV3.Document): string => {
+  const cleaned = structuredClone(doc);
+  const descriptionPaths = [
+    '$.info.description',
+    '$.paths[*][*].description',
+    '$.paths[*].description',
+    '$.paths[*][*].responses[*].description',
+    '$.paths[*][*].parameters[*].description',
+    '$.paths[*][*].requestBody.description',
+    '$.components.schemas[*].description'
+  ];
+  descriptionPaths.forEach(jsonPath => {
+    const items = JSONPath<{ description: string }[]>({ path: jsonPath, json: cleaned });
+    items.forEach(item => {
+      if (item && typeof item === 'object' && item.description) {
+        item.description = item.description
+          .replaceAll(/\r\n?/g, '\n')
+          .replaceAll(/\n\s*\n/g, '\n')
+          .replaceAll(/[ \t]+/g, ' ')
+          .trim();
+      }
+    });
+  });
+  return stringify(cleaned, null, { singleQuote: false, doubleQuotedAsJSON: false, lineWidth: 80 });
+};
 
 /**
  * Summarizes diagnostics by severity.

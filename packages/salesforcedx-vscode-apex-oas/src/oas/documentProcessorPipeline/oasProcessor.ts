@@ -15,7 +15,7 @@ import { reconcileDuplicateSemanticPathsStep } from './reconcileDuplicateSemanti
 
 type ProcessOasDocumentOptions = {
   eligibleMethodNames?: readonly string[];
-  isRevalidation?: boolean;
+  sourceYaml?: string;
 };
 
 export const processOasDocument = Effect.fn('ApexOas.Process.run')(function* (
@@ -28,11 +28,11 @@ export const processOasDocument = Effect.fn('ApexOas.Process.run')(function* (
     eligibleMethodNames: options?.eligibleMethodNames
   }).pipe(
     Effect.tap(() => Effect.logDebug({ event: 'pipelineInput', document })),
-    Effect.flatMap(io => (options?.isRevalidation === true ? Effect.succeed(io) : propertyCorrectionStep(io))),
+    Effect.flatMap(io => (options?.sourceYaml === undefined ? propertyCorrectionStep(io) : Effect.succeed(io))),
     Effect.flatMap(reconcileDuplicateSemanticPathsStep),
     Effect.flatMap(methodValidationStep),
-    Effect.flatMap(oasValidationStep),
     Effect.flatMap(oasReorderStep),
+    Effect.flatMap(io => oasValidationStep(io, options?.sourceYaml)),
     Effect.tap(output => Effect.logDebug({ event: 'pipelineOutput', output }))
   );
 });
