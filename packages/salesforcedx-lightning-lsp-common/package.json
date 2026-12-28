@@ -122,7 +122,7 @@
   },
   "dependencies": {
     "@salesforce/effect-ext-utils": "workspace:*",
-    "effect": "^4.2.1",
+    "effect": "^4.2.2",
     "ejs": "^3.1.10",
     "minimatch": "^11.0.10",
     "tiny-jsonc": "^1.0.2",

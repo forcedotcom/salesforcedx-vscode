@@ -26,8 +26,11 @@ describe('parseSettingsJson', () => {
     expect(() => parseSettingsJson('{\n  "enabled": }')).toThrow(/settings\.json: .*line 2, column 14/);
   });
 
-  it.each(['{"enabled": true,}', '{"paths": ["src",]}'])('rejects trailing commas in %s', document => {
-    expect(() => parseSettingsJson(document)).toThrow('Invalid JSONC');
+  it.each([
+    ['{"enabled": true,}', { enabled: true }],
+    ['{"paths": ["src",]}', { paths: ['src'] }]
+  ])('accepts trailing commas in %s', (document, settings) => {
+    expect(parseSettingsJson(document)).toEqual(settings);
   });
 
   it('accepts one leading BOM', () => {

@@ -238,7 +238,7 @@
   "dependencies": {
     "@salesforce/soql-model": "*",
     "@vscode-elements/elements": "^2.5.1",
-    "effect": "^4.2.1",
+    "effect": "^4.2.2",
     "lit": "3.3.3"
   }
 }

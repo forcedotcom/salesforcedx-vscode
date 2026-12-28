@@ -11,7 +11,7 @@
     "@salesforce/apex-node": "file:./apex.tgz",
     "@salesforce/vscode-i18n": "file:./i18n.tgz",
     "@types/node": "24.19.2",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "node": "22.19.0",
     "typescript": "6.0.3"
   }
