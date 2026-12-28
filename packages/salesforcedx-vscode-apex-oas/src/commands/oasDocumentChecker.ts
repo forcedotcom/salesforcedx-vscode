@@ -6,59 +6,54 @@
  */
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
-import { isString } from 'effect/Predicate';
+import * as Xml from 'effect/encoding/Xml';
 import * as Schema from 'effect/Schema';
-import { XMLParser } from 'fast-xml-parser';
 import * as path from 'node:path';
 import type { URI } from 'vscode-uri';
 import { OasValidationFailed } from '../errors';
 import { messages } from '../messages/i18n';
 import { nls } from '../messages/nls';
 import { processOasDocument } from '../oas/documentProcessorPipeline/oasProcessor';
-import { ExternalServiceRegistrationXml } from '../oas/schemas';
+import { externalServiceRegistrationElementName, RegistrationProviderType } from '../oas/schemas';
 import { checkIfESRIsDecomposed, createProblemTabEntriesForOasDocument, parseOASDocFromYaml } from '../oasUtils';
 import { type SuccessOnlyCommandKey } from '../utils/notificationMode';
 
 const COMMAND: SuccessOnlyCommandKey = messages.validate_oas_document;
 
-const ensureValidRegistrationProviderType = Effect.fn('ApexOas.OasChecker.ensureValidRegistrationProviderType')(
-  function* (xmlFilePath: string) {
-    const api = yield* (yield* ExtensionProviderService).getServicesApi;
-    yield* api.v2.services.FsService.use(service => service.readFile(xmlFilePath)).pipe(
-      Effect.flatMap(xmlContent => Effect.try(() => new XMLParser().parse(xmlContent))),
-      Effect.flatMap(Schema.decodeUnknownEffect(ExternalServiceRegistrationXml)),
-      Effect.mapError(() => new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') }))
-    );
-  }
-);
+const invalidRegistration = () =>
+  new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') });
 
-/**
- * Reads the OAS document from disk. For .xml files, extracts the embedded `schema` field;
- * for other (yaml) files, returns the file contents directly.
- */
-const extractOpenApiDocument = Effect.fn('ApexOas.OasChecker.extractOpenApiDocument')(function* (fullPath: string) {
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  const content = yield* api.v2.services.FsService.use(service => service.readFile(fullPath));
-  if (!fullPath.endsWith('.xml')) return content;
-  const jsonObj = new XMLParser().parse(content);
-  const schema: unknown = jsonObj.ExternalServiceRegistration?.schema;
-  return isString(schema) ? schema : undefined;
-});
+const readTextField = (root: Xml.Element, name: string): string | undefined => {
+  const [field, duplicate] = Xml.children(root, name);
+  return field && !duplicate && Xml.children(field, '*').length === 0 ? Xml.text(field) : undefined;
+};
 
-/**
- * Checks if the file path is eligible for OAS validation, failing with OasValidationFailed when not.
- */
-const ensureFilePathEligible = Effect.fn('ApexOas.OasChecker.ensureFilePathEligible')(function* (fullPath: string) {
-  if (!(fullPath.endsWith('.yaml') || fullPath.endsWith('.externalServiceRegistration-meta.xml'))) {
-    return yield* new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') });
-  }
-  const xmlFilePath = fullPath.endsWith('.xml')
+const readOpenApiDocument = Effect.fn('ApexOas.OasChecker.readOpenApiDocument')(function* (fullPath: string) {
+  const isEmbedded = fullPath.endsWith('.externalServiceRegistration-meta.xml');
+  if (!isEmbedded && !fullPath.endsWith('.yaml')) return yield* invalidRegistration();
+
+  const xmlFilePath = isEmbedded
     ? fullPath
     : path.join(
         path.dirname(fullPath),
         `${path.basename(fullPath).split('.')[0]}.externalServiceRegistration-meta.xml`
       );
-  yield* ensureValidRegistrationProviderType(xmlFilePath);
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const fsService = yield* api.v2.services.FsService;
+  const registration = yield* fsService.readFile(xmlFilePath).pipe(
+    Effect.flatMap(content => Effect.fromResult(Xml.parse(content))),
+    Effect.mapError(invalidRegistration),
+    Effect.filterOrFail(
+      root =>
+        root.name === externalServiceRegistrationElementName &&
+        Schema.is(RegistrationProviderType)(readTextField(root, 'registrationProviderType')?.trim()),
+      invalidRegistration
+    )
+  );
+  if (!isEmbedded) return yield* fsService.readFile(fullPath);
+
+  const schema = readTextField(registration, 'schema');
+  return schema?.trim() ? schema : undefined;
 });
 
 /**
@@ -68,7 +63,7 @@ export const validateOpenApiDocument = Effect.fn('ApexOas.Command.validateOpenAp
   sourceUri: URI | URI[]
 ) {
   if (Array.isArray(sourceUri)) {
-    return yield* new OasValidationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') });
+    return yield* invalidRegistration();
   }
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const notificationMode = yield* api.v2.services.NotificationModeService;
@@ -79,11 +74,7 @@ export const validateOpenApiDocument = Effect.fn('ApexOas.Command.validateOpenAp
         Effect.catchTag('NoActiveEditorError', () => Effect.succeed(''))
       );
 
-  // Step 1: Validate eligibility
-  yield* ensureFilePathEligible(fullPath);
-
-  // Step 2: Extract openAPI document if embedded inside xml
-  const openApiDocument = yield* extractOpenApiDocument(fullPath);
+  const openApiDocument = yield* readOpenApiDocument(fullPath);
 
   if (!openApiDocument) {
     return yield* new OasValidationFailed({ message: nls.localize('no_oas_doc_in_file') });

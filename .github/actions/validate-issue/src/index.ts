@@ -15,10 +15,10 @@ import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Match from 'effect/Match';
 import { isNotNullish, isNotUndefined, isNull, isString } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
+import * as SemVer from 'effect/SemVer';
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import * as semver from 'semver';
 import { isAnyVersionValid } from './nodeVersions';
 
 const SkipIssueRoute = Schema.TaggedStruct('Skip', {});
@@ -273,7 +273,9 @@ const run = () =>
         const extensionsLatest = getLatestExtensionsVersion();
         yield* Effect.log('Latest extension version', { version: extensionsLatest });
 
-        const oneSatisfies = extensionsVersions.some(version => semver.gte(version, extensionsLatest));
+        const oneSatisfies = extensionsVersions.some(version =>
+          SemVer.isGreaterThanOrEqualTo(SemVer.parseUnsafe(version), SemVer.parseUnsafe(extensionsLatest))
+        );
 
         if (!oneSatisfies) {
           const oldExtensions = getFile('../messages/old-extensions.md', {
@@ -305,7 +307,10 @@ const run = () =>
       const vscodeMinVersion =
         vscodeVersions.length > 0 ? yield* getMinimumVSCodeVersion() : undefined;
       const vscodeValid =
-        isNotUndefined(vscodeMinVersion) && vscodeVersions.some(version => semver.gte(version, vscodeMinVersion));
+        isNotUndefined(vscodeMinVersion) &&
+        vscodeVersions.some(version =>
+          SemVer.isGreaterThanOrEqualTo(SemVer.parseUnsafe(version), SemVer.parseUnsafe(vscodeMinVersion))
+        );
 
       yield* Effect.log('VS Code versions found', { versions: vscodeVersions });
 
@@ -407,7 +412,11 @@ const run = () =>
       yield* Effect.log('CLI versions found', { sfVersions, sfdxVersions, nodeVersions });
 
       const cliVersionsPresent = sfVersions.length > 0 || sfdxVersions.length > 0;
-      const sfVersionsValid = sfVersions.length === 0 || sfVersions.some(version => semver.gte(version, '2.0.0'));
+      const sfVersionsValid =
+        sfVersions.length === 0 ||
+        sfVersions.some(version =>
+          SemVer.isGreaterThanOrEqualTo(SemVer.parseUnsafe(version), SemVer.parseUnsafe('2.0.0'))
+        );
       const sfdxVersionIsUnsupported =
         sfdxVersions.length > 0 &&
         !sfVersions.some(version => version.startsWith('2.'));

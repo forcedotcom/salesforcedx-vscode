@@ -7,9 +7,11 @@
 import type { Mock as VitestMock } from 'vitest';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import * as Xml from 'effect/encoding/Xml';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
-import { XMLParser } from 'fast-xml-parser';
+import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
 import * as path from 'node:path';
 import type { OpenAPIV3 } from 'openapi-types';
 import {
@@ -22,6 +24,7 @@ import {
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
+import { parse as parseYaml } from 'yaml';
 import { nls } from '../../../src/messages/nls';
 import type { ProcessorInputOutput } from '../../../src/oas/documentProcessorPipeline/processorStep';
 import { OasDiagnosticsService } from '../../../src/services/oasDiagnosticsService';
@@ -29,7 +32,6 @@ import { OasUiService } from '../../../src/services/oasUiService';
 import {
   buildESRXml,
   buildESRYaml,
-  createESRObject,
   type EsrContext,
   extractInfoProperties,
   type FullPath,
@@ -41,6 +43,21 @@ import {
 } from '../../../src/oas/externalServiceRegistrationManager';
 
 const fakeWorkspace = path.join('test', 'workspace');
+const esrPath = '/path/to/Test.externalServiceRegistration-meta.xml';
+const yamlPath = '/path/to/Test.yaml';
+const existingRegistrationXml = `<?xml version="1.0" encoding="UTF-8"?>
+<ExternalServiceRegistration xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:ext="urn:example" ext:key="a &amp; b">
+  <description language="en">existing &amp; unchanged</description>
+  <label>Existing label</label>
+  <status>Complete</status>
+  <ext:setting mode="custom">001<ext:detail code="02"/> true</ext:setting>
+  <ext:setting mode="other">002</ext:setting>
+  <operations><name>oldOperation</name><active>false</active></operations>
+  <registrationProviderType>ApexRest</registrationProviderType>
+</ExternalServiceRegistration>`;
+
+const readText = (root: Xml.Element, name: string) =>
+  Xml.child(root, name).pipe(Option.map(Xml.text), Option.getOrUndefined);
 
 const buildExtensionProviderLayer = (registryAccess: any) =>
   Layer.mergeAll(
@@ -99,29 +116,26 @@ const buildFsService = (overrides: Partial<FsService['Service']>): Partial<FsSer
   ...overrides
 });
 
-const runGenerateAndGetFailure = (isESRDecomposed: boolean, fsService: Partial<FsService['Service']>) => {
+const generateRegistration = (isESRDecomposed: boolean, fsService: Partial<FsService['Service']>) => {
   const layer = Layer.succeed(ExtensionProviderService, {
     getServicesApi: Effect.succeed({
       v2: { services: { FsService } }
     } as unknown as SalesforceVSCodeServicesApiV2)
   } as unknown as ExtensionProviderService['Service']);
-  return Effect.runPromise(
-    generateEsrMD(isESRDecomposed, processedOasResult, [
-      '/path/to/Test.externalServiceRegistration-meta.xml',
-      '/path/to/Test.externalServiceRegistration-meta.xml'
-    ]).pipe(
-      Effect.provide(layer),
-      Effect.provideService(FsService, fsService as FsService['Service']),
-      Effect.provideService(OasDiagnosticsService, { replace: () => Effect.void }),
-      Effect.provideService(OasUiService, {
-        chooseExistingEsrAction: () => Effect.succeed('Overwrite'),
-        openDiff: () => Effect.void,
-        withSteppedProgress: () => () => Effect.void
-      } as OasUiService['Service']),
-      Effect.flip
-    )
+  return generateEsrMD(isESRDecomposed, processedOasResult, [esrPath, esrPath]).pipe(
+    Effect.provide(layer),
+    Effect.provideService(FsService, fsService as FsService['Service']),
+    Effect.provideService(OasDiagnosticsService, { replace: () => Effect.void }),
+    Effect.provideService(OasUiService, {
+      chooseExistingEsrAction: () => Effect.succeed('Overwrite'),
+      openDiff: () => Effect.void,
+      withSteppedProgress: () => () => Effect.void
+    } as OasUiService['Service'])
   );
 };
+
+const runGenerateAndGetFailure = (isESRDecomposed: boolean, fsService: Partial<FsService['Service']>) =>
+  generateRegistration(isESRDecomposed, fsService).pipe(Effect.flip, Effect.runPromise);
 
 const buildFsServiceError = (operation: string, filePath: string) => {
   const cause = new Error(`${operation} failed`);
@@ -224,77 +238,53 @@ describe('externalServiceRegistrationManager', () => {
     });
   });
 
-  describe('createESRObject', () => {
-    it('embeds the schema in composed mode', () => {
-      const result = createESRObject(buildCtx(), 'desc', 'TestClass', 'safeSpec', []);
-      expect(result.ExternalServiceRegistration).toMatchObject({
-        description: 'desc',
-        label: 'TestClass',
-        schema: 'safeSpec',
-        schemaType: 'OpenApi3',
-        registrationProviderAsset: 'TestClass',
-        registrationProviderType: 'AuraEnabled'
-      });
-    });
-
-    it('omits schema in decomposed mode', () => {
-      const result = createESRObject(buildCtx({ isESRDecomposed: true }), 'desc', 'TestClass', 'safeSpec', []);
-      expect(result.ExternalServiceRegistration).not.toHaveProperty('schema');
-    });
-  });
-
   describe('buildESRXml', () => {
     const runBuild = (ctx: EsrContext, existing: string | undefined) =>
-      Effect.runPromise(buildESRXml(ctx, existing) as Effect.Effect<string, never, never>);
+      Effect.runPromise(buildESRXml(ctx, existing) as Effect.Effect<string, Xml.XmlError, never>);
 
-    it('produces XML with the OAS metadata for new files', async () => {
+    it('writes the registration metadata and round-trips embedded YAML with XML characters', async () => {
+      const oasSpec = {
+        ...baseOasSpec,
+        info: { ...baseOasSpec.info, title: 'Pets & <friends> &amp; "quoted"' },
+        'x-example': 'first line\n  <second> & last\n\n'
+      };
       const ctx = buildCtx({
-        newPath: '/path/to/test.externalServiceRegistration-meta.xml',
-        originalPath: '/path/to/test.externalServiceRegistration-meta.xml',
-        overwrite: true
+        newPath: esrPath,
+        oasSpec
       });
-      const result = await runBuild(ctx, undefined);
-      const parser = new XMLParser({ ignoreAttributes: false });
-      const parsed = parser.parse(result);
-      expect(parsed.ExternalServiceRegistration.label).toBe('test');
-      expect(parsed.ExternalServiceRegistration.description).toBe('oas description');
-      expect(parsed.ExternalServiceRegistration.registrationProviderType).toBe('AuraEnabled');
+      const registration = Result.getOrThrow(Xml.parse(await runBuild(ctx, undefined)));
+      expect(registration.name).toBe('ExternalServiceRegistration');
+      expect(registration.attributes).toEqual({ xmlns: 'http://soap.sforce.com/2006/04/metadata' });
+      expect(readText(registration, 'label')).toBe('Test');
+      expect(readText(registration, 'description')).toBe('oas description');
+      expect(readText(registration, 'schemaType')).toBe('OpenApi3');
+      expect(readText(registration, 'schemaUploadFileExtension')).toBe('yaml');
+      expect(readText(registration, 'schemaUploadFileName')).toBe('test_openapi');
+      expect(readText(registration, 'registrationProviderAsset')).toBe('Test');
+      expect(readText(registration, 'registrationProviderType')).toBe('AuraEnabled');
+      expect(parseYaml(readText(registration, 'schema')!)).toEqual(oasSpec);
     });
 
-    it('adds operations when merging into existing XML', async () => {
-      const existingXml = `<?xml version="1.0" encoding="UTF-8"?>
-<ExternalServiceRegistration xmlns="http://soap.sforce.com/2006/04/metadata">
-  <description>existing</description>
-  <label>TestClass</label>
-  <schema>existing schema</schema>
-</ExternalServiceRegistration>`;
-      const ctx = buildCtx({
-        newPath: '/path/to/test.externalServiceRegistration-meta.xml',
-        originalPath: '/path/to/test.externalServiceRegistration-meta.xml',
-        overwrite: true
-      });
-      const result = await runBuild(ctx, existingXml);
-      const parser = new XMLParser({ ignoreAttributes: false });
-      const parsed = parser.parse(result);
-      expect(parsed.ExternalServiceRegistration.operations).toEqual({ name: 'getPets', active: true });
-    });
-
-    it('preserves the existing schema when present', async () => {
-      const existingXml = `<?xml version="1.0" encoding="UTF-8"?>
-<ExternalServiceRegistration xmlns="http://soap.sforce.com/2006/04/metadata">
-  <description>existing</description>
-  <label>TestClass</label>
-  <schema>existing schema</schema>
-</ExternalServiceRegistration>`;
-      const ctx = buildCtx({
-        newPath: '/path/to/test.externalServiceRegistration-meta.xml',
-        originalPath: '/path/to/test.externalServiceRegistration-meta.xml',
-        overwrite: true
-      });
-      const result = await runBuild(ctx, existingXml);
-      const parser = new XMLParser({ ignoreAttributes: false });
-      const parsed = parser.parse(result);
-      expect(parsed.ExternalServiceRegistration.description).toBe('existing');
+    it('replaces embedded YAML and operations while preserving other XML fields and attributes', async () => {
+      const existingXml = existingRegistrationXml.replace(
+        '<status>',
+        '<schema encoding="yaml">old schema</schema>\n  <status>'
+      );
+      const before = Result.getOrThrow(Xml.parse(existingXml));
+      const after = Result.getOrThrow(Xml.parse(await runBuild(buildCtx({ newPath: esrPath }), existingXml)));
+      const unrelatedFields = (root: Xml.Element) =>
+        Xml.children(root, '*').filter(child => child.name !== 'schema' && child.name !== 'operations');
+      expect(after.attributes).toEqual(before.attributes);
+      expect(unrelatedFields(after)).toEqual(unrelatedFields(before));
+      expect(Xml.children(after, '*').map(child => child.name)).toEqual(
+        Xml.children(before, '*').map(child => child.name)
+      );
+      const [schema] = Xml.children(after, 'schema');
+      expect(schema.attributes).toEqual({ encoding: 'yaml' });
+      expect(parseYaml(Xml.text(schema))).toEqual(baseOasSpec);
+      expect(
+        Xml.children(after, 'operations').map(operation => [readText(operation, 'name'), readText(operation, 'active')])
+      ).toEqual([['getPets', 'true']]);
     });
 
     it('strips merge timestamp suffix from className', async () => {
@@ -302,10 +292,8 @@ describe('externalServiceRegistrationManager', () => {
         newPath: '/ws/esr_files_for_merge/MyClass_01012025_120000.externalServiceRegistration-meta.xml',
         originalPath: '/ws/esr/MyClass.externalServiceRegistration-meta.xml'
       });
-      const result = await runBuild(ctx, undefined);
-      const parser = new XMLParser({ ignoreAttributes: false });
-      const parsed = parser.parse(result);
-      expect(parsed.ExternalServiceRegistration.label).toBe('MyClass');
+      const registration = Result.getOrThrow(Xml.parse(await runBuild(ctx, undefined)));
+      expect(readText(registration, 'label')).toBe('MyClass');
     });
   });
 
@@ -328,8 +316,33 @@ describe('externalServiceRegistrationManager', () => {
   });
 
   describe('generateEsrMD', () => {
-    const esrPath = '/path/to/Test.externalServiceRegistration-meta.xml';
-    const yamlPath = '/path/to/Test.yaml';
+    it.each([false, true])('writes decomposed XML and YAML (existing registration: %s)', async exists => {
+      const writeFile = vi.fn<FsService['Service']['writeFile']>(() => Effect.void);
+      await generateRegistration(
+        true,
+        buildFsService({
+          fileOrFolderExists: () => Effect.succeed(exists),
+          readFile: () => Effect.succeed(existingRegistrationXml),
+          writeFile,
+          showTextDocument: () => Effect.succeed({} as vscode.TextEditor)
+        })
+      ).pipe(Effect.runPromise);
+
+      const written = new Map(writeFile.mock.calls);
+      const after = Result.getOrThrow(Xml.parse(written.get(esrPath)!));
+      expect(parseYaml(written.get(yamlPath)!)).toEqual(baseOasSpec);
+      expect(Xml.children(after, 'schema')).toEqual([]);
+      if (exists) {
+        const before = Result.getOrThrow(Xml.parse(existingRegistrationXml));
+        const unrelatedFields = (root: Xml.Element) =>
+          Xml.children(root, '*').filter(child => child.name !== 'operations');
+        expect(after.attributes).toEqual(before.attributes);
+        expect(unrelatedFields(after)).toEqual(unrelatedFields(before));
+      } else {
+        expect(readText(after, 'label')).toBe('Test');
+        expect(readText(after, 'registrationProviderType')).toBe('AuraEnabled');
+      }
+    });
 
     it('preserves FsServiceError from reading an existing ESR', async () => {
       const error = buildFsServiceError('readFile', esrPath);
