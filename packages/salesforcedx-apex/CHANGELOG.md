@@ -1,3 +1,10 @@
+## [10.2.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/apex-node-v10.1.0...apex-node-v10.2.0) (2026-12-28)
+
+
+### Features
+
+* **apex-node:** Colorized human test report - W-23060124 ([#8867](https://github.com/forcedotcom/salesforcedx-vscode/issues/8867)) ([6ce0230](https://github.com/forcedotcom/salesforcedx-vscode/commit/6ce02304d32f121cf84fa979b9185e64726c5a61))
+
 ## [10.1.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/apex-node-v10.0.0...apex-node-v10.1.0) (2026-12-22)
 
 
