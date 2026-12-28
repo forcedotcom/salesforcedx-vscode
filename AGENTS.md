@@ -6,8 +6,8 @@
 - Before editing, inventory existing package APIs and schemas; reuse them first, and add new ones only for a demonstrated gap.
 - Never bypass Git hooks or use `--no-verify`.
 - Do not set environment variables intended to skip quality gates.
-- When committing, allow the repository's configured pre-commit workflow to run normally.
-- Treat repository-owned scripts, linters, type checking, tests, and diagnostics as authoritative.
+- Verify through Wireit-backed `pnpm <script>` from the repo root, or `pnpm --filter <package> <script>` for scoped checks. Invoke ESLint, Vitest, or TypeScript directly only to diagnose a specific failure, never as a substitute for the Wireit check.
+- Fix known check failures and inspect the staged diff before committing. Let the configured pre-commit workflow run normally.
 - Do not weaken or disable quality rules merely to make checks pass.
 - Use narrowly justified suppressions only where the underlying API boundary genuinely requires one.
 - Preserve unrelated user changes.
