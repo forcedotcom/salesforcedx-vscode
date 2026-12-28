@@ -36,6 +36,7 @@
     "access": "public"
   },
   "scripts": {
+    "check:effect-diagnostics": "wireit",
     "compile": "wireit",
     "test": "wireit",
     "test:compile": "wireit",
@@ -43,6 +44,19 @@
     "clean": "shx rm -rf out dist .wireit .eslintcache .circular-deps.json"
   },
   "wireit": {
+    "check:effect-diagnostics": {
+      "command": "node ../../scripts/effect-diagnostics.mjs . test/tsconfig.json",
+      "dependencies": [
+        "compile"
+      ],
+      "files": [
+        "../../config/effect-diagnostics.json",
+        "../../scripts/effect-diagnostics.mjs",
+        "test/**/*.ts",
+        "test/tsconfig.json"
+      ],
+      "output": []
+    },
     "compile": {
       "command": "tsc --pretty",
       "clean": "if-file-deleted",
@@ -143,8 +157,7 @@
   "devDependencies": {
     "@types/eslint": "^9.0.0",
     "@types/estree": "^1.0.0",
-    "@types/semver": "7.5.8",
     "@typescript-eslint/rule-tester": "^8.75.0",
-    "semver": "^7.5.4"
+    "effect": "^4.2.1"
   }
 }

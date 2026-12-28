@@ -49,10 +49,10 @@ const FetchHttpClient = __importStar(require("effect/http/FetchHttpClient"));
 const Match = __importStar(require("effect/Match"));
 const Predicate_1 = require("effect/Predicate");
 const Schema = __importStar(require("effect/Schema"));
+const SemVer = __importStar(require("effect/SemVer"));
 const node_child_process_1 = require("node:child_process");
 const node_fs_1 = require("node:fs");
 const path = __importStar(require("node:path"));
-const semver = __importStar(require("semver"));
 const nodeVersions_1 = require("./nodeVersions");
 const SkipIssueRoute = Schema.TaggedStruct('Skip', {});
 const NewIssueRoute = Schema.TaggedStruct('NewIssue', {});
@@ -226,7 +226,7 @@ const run = () => Effect.gen(function* () {
         if (extensionsValid) {
             const extensionsLatest = getLatestExtensionsVersion();
             yield* Effect.log('Latest extension version', { version: extensionsLatest });
-            const oneSatisfies = extensionsVersions.some(version => semver.gte(version, extensionsLatest));
+            const oneSatisfies = extensionsVersions.some(version => SemVer.isGreaterThanOrEqualTo(SemVer.parseUnsafe(version), SemVer.parseUnsafe(extensionsLatest)));
             if (!oneSatisfies) {
                 const oldExtensions = getFile('../messages/old-extensions.md', {
                     THE_AUTHOR: author,
@@ -250,7 +250,8 @@ const run = () => Effect.gen(function* () {
         // Search all bodies and get an array of all versions found (first or second capture group)
         const vscodeVersions = bodyTexts.flatMap(bodyText => [...bodyText.matchAll(vscodeVersionRegex)].map(match => match[1] ?? match[2]));
         const vscodeMinVersion = vscodeVersions.length > 0 ? yield* getMinimumVSCodeVersion() : undefined;
-        const vscodeValid = (0, Predicate_1.isNotUndefined)(vscodeMinVersion) && vscodeVersions.some(version => semver.gte(version, vscodeMinVersion));
+        const vscodeValid = (0, Predicate_1.isNotUndefined)(vscodeMinVersion) &&
+            vscodeVersions.some(version => SemVer.isGreaterThanOrEqualTo(SemVer.parseUnsafe(version), SemVer.parseUnsafe(vscodeMinVersion)));
         yield* Effect.log('VS Code versions found', { versions: vscodeVersions });
         if (vscodeVersions.length > 0) {
             yield* Effect.log('Minimum VS Code version', { version: vscodeMinVersion });
@@ -327,7 +328,8 @@ const run = () => Effect.gen(function* () {
         const nodeVersions = bodyTexts.flatMap(bodyText => [...bodyText.matchAll(nodeVersionRegex)].map(match => match[1]));
         yield* Effect.log('CLI versions found', { sfVersions, sfdxVersions, nodeVersions });
         const cliVersionsPresent = sfVersions.length > 0 || sfdxVersions.length > 0;
-        const sfVersionsValid = sfVersions.length === 0 || sfVersions.some(version => semver.gte(version, '2.0.0'));
+        const sfVersionsValid = sfVersions.length === 0 ||
+            sfVersions.some(version => SemVer.isGreaterThanOrEqualTo(SemVer.parseUnsafe(version), SemVer.parseUnsafe('2.0.0')));
         const sfdxVersionIsUnsupported = sfdxVersions.length > 0 &&
             !sfVersions.some(version => version.startsWith('2.'));
         if (sfVersions.length > 0 && !sfVersionsValid) {
