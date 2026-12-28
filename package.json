@@ -754,7 +754,6 @@
         "check:effect-diagnostics:github-actions",
         "./packages/eslint-local-rules:check:effect-diagnostics",
         "./packages/eslint-local-rules:test",
-        "./packages/eslint-local-rules:check:effect-diagnostics",
         "./packages/salesforcedx-utils:check:effect-diagnostics",
         "./packages/soql-model:check:effect-diagnostics",
         "./packages/soql-builder-ui:check:effect-diagnostics",

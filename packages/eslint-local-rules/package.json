@@ -41,7 +41,6 @@
     "test": "wireit",
     "test:compile": "wireit",
     "lint": "wireit",
-    "check:effect-diagnostics": "wireit",
     "clean": "shx rm -rf out dist .wireit .eslintcache .circular-deps.json"
   },
   "wireit": {
@@ -138,17 +137,6 @@
         "package.nls.json"
       ],
       "output": []
-    },
-    "check:effect-diagnostics": {
-      "command": "node ../../scripts/effect-diagnostics.mjs .",
-      "dependencies": [
-        "compile"
-      ],
-      "files": [
-        "../../config/effect-diagnostics.json",
-        "../../scripts/effect-diagnostics.mjs"
-      ],
-      "output": []
     }
   },
   "keywords": [
@@ -170,7 +158,6 @@
   "devDependencies": {
     "@types/eslint": "^9.0.0",
     "@types/estree": "^1.0.0",
-    "@typescript-eslint/rule-tester": "^8.75.0",
-    "effect": "^4.2.1"
+    "@typescript-eslint/rule-tester": "^8.75.0"
   }
 }
