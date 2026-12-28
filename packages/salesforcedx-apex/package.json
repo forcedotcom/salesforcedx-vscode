@@ -3,7 +3,7 @@
   "description": "Salesforce JS library for Apex",
   "version": "10.2.0",
   "author": "Salesforce",
-  "bugs": "https://github.com/forcedotcom/salesforcedx-apex/issues",
+  "bugs": "https://github.com/forcedotcom/salesforcedx-vscode/issues",
   "main": "out/src/index.js",
   "types": "out/src/index.d.ts",
   "repository": {
@@ -57,7 +57,7 @@
     "prettier": "3.8.3",
     "sinon": "^17.0.1"
   },
-  "homepage": "https://github.com/forcedotcom/salesforcedx-apex",
+  "homepage": "https://github.com/forcedotcom/salesforcedx-vscode/tree/develop/packages/salesforcedx-apex#readme",
   "keywords": [
     "apex",
     "force",
