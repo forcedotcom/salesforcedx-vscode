@@ -6,7 +6,7 @@
 
 Typescript library to support the [Salesforce Extensions for VS Code](https://github.com/forcedotcom/salesforcedx-vscode/) and the [Apex Plugin for the Salesforce CLI](https://github.com/salesforcecli/plugin-apex).
 
-Note: Please report any issues via the [Issues tab](https://github.com/forcedotcom/salesforcedx-apex/issues).
+Starting with 10.0.0, `@salesforce/apex-node` is maintained in the Salesforce VS Code monorepo. Report library issues in [salesforcedx-vscode](https://github.com/forcedotcom/salesforcedx-vscode/issues).
 
 <br/>
 
