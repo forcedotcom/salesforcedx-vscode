@@ -41,7 +41,8 @@ const readOpenApiDocument = Effect.fn('ApexOas.OasChecker.readOpenApiDocument')(
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fsService = yield* api.v2.services.FsService;
   const registration = yield* fsService.readFile(xmlFilePath).pipe(
-    Effect.flatMap(content => Effect.fromResult(Xml.parse(content))),
+    Effect.map(Xml.parse),
+    Effect.flatMap(Effect.fromResult),
     Effect.mapError(invalidRegistration),
     Effect.filterOrFail(
       root =>

@@ -158,6 +158,6 @@
     "@types/eslint": "^9.0.0",
     "@types/estree": "^1.0.0",
     "@typescript-eslint/rule-tester": "^8.75.0",
-    "effect": "^4.2.1"
+    "effect": "^4.2.2"
   }
 }
