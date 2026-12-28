@@ -125,7 +125,11 @@ export const runApexTests = Effect.fn('runApexTests')(function* (options: ApexTe
   );
 
   const output = yield* api.v2.services.ApexTestService.use(service =>
-    service.formatHumanReport(result, { detailedCoverage: options.codeCoverage, concise: options.concise })
+    service.formatHumanReport(result, {
+      detailedCoverage: options.codeCoverage,
+      concise: options.concise,
+      color: false
+    })
   );
 
   // Generate and open test report

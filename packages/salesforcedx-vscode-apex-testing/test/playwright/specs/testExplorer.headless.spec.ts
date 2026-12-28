@@ -104,9 +104,7 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page },
       await executeCommandWithCommandPalette(page, CMD_TOGGLE_MAXIMIZED_PANEL);
       await expect(methodResult).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
       await expect(methodResult).toContainText(testClassName);
-      // Test Results panel renders "Pass Rate" / "Tests Ran" once the run completes.
-      // (Tree items have aria-label "(Passed)" but no visible "passed" text.)
-      await expect(page.getByText(/Pass Rate/i)).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(/Passed\s+\d+ \(\d+%\)/)).toBeVisible({ timeout: 60_000 });
       // Results render before the TestRun ends; the run must also end without the user touching the toast.
       await verifyNoTestRunInProgress(page);
 
@@ -135,8 +133,7 @@ test('Apex Tests via Test Explorer: run all, verify discovery', async ({ page },
 
       await openCompletedTestResults(page);
 
-      // Test Results panel re-renders Pass Rate after the new run completes.
-      await expect(page.getByText(/Pass Rate/i)).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
+      await expect(page.getByText(/Passed\s+\d+ \(\d+%\)/)).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
       await expect(methodResult).toBeVisible({ timeout: TEST_RUN_TIMEOUT });
       await expect(methodResult).toContainText(testClassName);
 

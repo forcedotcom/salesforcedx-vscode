@@ -21,18 +21,18 @@ export const openCompletedApexRunOutput = async (page: Page): Promise<void> => {
 };
 
 /** Check every post-run Apex Testing line for socket-close failures, not just the summary. */
-export const waitForApexRunOutputLine = (page: Page, expectedText: string): Promise<void> =>
-  waitForOutputChannelText(page, { expectedText, timeout: 60_000, failIfChannelIncludes: APEX_RUN_CHANNEL_FAILURES });
-
-/**
- * Wait for a per-method result row showing `Pass`. With coverage retrieval on, the row carries a
- * "class being tested" column between name and outcome, so that column is optional and the column
- * gaps are matched as any whitespace rather than literally.
- */
-export const waitForApexMethodPassLine = (page: Page, qualifiedMethodName: string): Promise<void> =>
+export const waitForApexRunOutputLine = (page: Page, expectedText: string, expectedPattern?: RegExp): Promise<void> =>
   waitForOutputChannelText(page, {
-    expectedText: qualifiedMethodName,
-    expectedPattern: new RegExp(`${qualifiedMethodName.replaceAll('.', '\\.')}\\s+(?:\\S+\\s+)?Pass\\b`),
+    expectedText,
+    expectedPattern,
     timeout: 60_000,
     failIfChannelIncludes: APEX_RUN_CHANNEL_FAILURES
   });
+
+/** Wait for a per-method result row with `Pass` in the first column. */
+export const waitForApexMethodPassLine = (page: Page, qualifiedMethodName: string): Promise<void> =>
+  waitForApexRunOutputLine(
+    page,
+    qualifiedMethodName,
+    new RegExp(`\\bPass[^\\S\\r\\n]+${qualifiedMethodName.replaceAll('.', '\\.')}\\b`)
+  );
