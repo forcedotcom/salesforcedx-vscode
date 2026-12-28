@@ -12,10 +12,8 @@ import { isNotUndefined, isObject } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { basename, extname, join, type ParsedPath, parse as parsePath, relative, resolve, sep } from 'node:path';
-import { type FileEvent, FileChangeType } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { type BaseWorkspaceContext } from './baseContext';
 import { type LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
 import { type PackageJson, PackageJsonSchema } from './types/packageJson';
 
@@ -35,17 +33,6 @@ export const toResolvedPath = (uri: string): string => {
   const pathToResolve = parsed.scheme === 'file' ? parsed.fsPath : parsed.scheme ? parsed.path : uri;
   return resolve(pathToResolve);
 };
-
-const isLWCRootDirectory = (context: BaseWorkspaceContext, uri: string): boolean => {
-  if (context.type === 'SFDX') {
-    const file = toResolvedPath(uri);
-    return file.endsWith('lwc');
-  }
-  return false;
-};
-
-export const isLWCRootDirectoryCreated = (context: BaseWorkspaceContext, changes: FileEvent[]): boolean =>
-  changes.some(event => event.type === FileChangeType.Created && isLWCRootDirectory(context, event.uri));
 
 const unixify = (filePath: string): string => filePath.replaceAll('\\', '/');
 

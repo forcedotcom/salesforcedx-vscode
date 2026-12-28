@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2026, salesforce.com, inc.
+ * All rights reserved.
+ * Licensed under the BSD 3-Clause license.
+ * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
+ */
+
 export const settingsCore = {
   'files.exclude': {
     '**/.git': true,
@@ -20,7 +27,7 @@ export const settingsCore = {
     '**/target/**': true,
     '**/bin/**': true
   },
-  'perforce.maxBuffer': 10485760,
+  'perforce.maxBuffer': 10_485_760,
   'perforce.editOnFileSave': true,
   'perforce.editOnFileModified': true,
   'perforce.addOnFileCreate': true,

@@ -8,7 +8,6 @@ export const LIGHTNING_SETTINGS_SECTION = 'salesforcedx-vscode-lightning';
 
 export {
   toResolvedPath,
-  isLWCRootDirectoryCreated,
   relativePath,
   pathStartsWith,
   getExtension,
@@ -22,10 +21,6 @@ export {
   nameFromDirectory
 } from './utils';
 export type { SfdxTsConfig, TsConfigPaths, NormalizedPath } from './utils';
-
-// Re-export from base-context
-export { BaseWorkspaceContext, AURA_EXTENSIONS, getModulesDirs, updateForceIgnoreFile } from './baseContext';
-export type { BaseWorkspaceContextOptions } from './baseContext';
 
 // Re-export from shared
 export { isLWC, getSfdxProjectFile, detectWorkspaceHelper } from './shared';
@@ -65,9 +60,6 @@ export {
 export { LspFileSystemAccessor } from './providers/lspFileSystemAccessor';
 export type { DirectoryEntry, FileStat } from './types/fileSystemTypes';
 export type { PackageJson } from './types/packageJson';
-
-// Re-export TypeScript configuration templates
-export { baseTsConfigJson, tsConfigTemplateJson } from './resources/sfdx/tsconfig';
 
 /**
  * Custom LSP notification sent by the LWC server when delayed initialization
