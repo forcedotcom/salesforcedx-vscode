@@ -34,6 +34,8 @@ const localPlugin = { processors: localProcessors, rules: localRules };
 
 const currentYear = new Date().getFullYear();
 const apexNodeEffectFiles = 'packages/salesforcedx-apex/src/effect/**/*.ts';
+const lwcLanguageServerEffectFiles =
+  'packages/salesforcedx-lwc-language-server/src/{baseServer,componentIndexer,context/lwcContext,javascript/typeMapping,tag,typing}.ts';
 
 const noHrtime = {
   selector: "MemberExpression[object.name='process'][property.name='hrtime']",
@@ -623,6 +625,7 @@ export default [
       'packages/aura-typescript-plugin/**/*.{ts,mts}',
       'scripts/aura/*.{mts,ts}',
       'packages/salesforcedx-aura-language-server/**/*.{ts,mts}',
+      lwcLanguageServerEffectFiles,
       'packages/effect-octokit/**/*.ts',
       'packages/salesforcedx-lightning-lsp-common/**/*.ts',
       'packages/salesforcedx-vscode-apex/**/*.ts',
@@ -829,6 +832,7 @@ export default [
       'packages/salesforcedx-vscode-apex-testing/**/*.ts',
       'packages/salesforcedx-vscode-lightning/**/*.{ts,mts}',
       'packages/salesforcedx-aura-language-server/**/*.{ts,mts}',
+      lwcLanguageServerEffectFiles,
       'packages/aura-typescript-plugin/**/*.{ts,mts}',
       'scripts/aura/*.{mts,ts}',
       'packages/salesforcedx-lightning-lsp-common/**/*.ts',

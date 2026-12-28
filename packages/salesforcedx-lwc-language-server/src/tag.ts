@@ -14,8 +14,11 @@ import {
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { camelCase, paramCase } from 'change-case';
 import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
+import { identity } from 'effect/Function';
 import * as Option from 'effect/Option';
-
+import { isError } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import * as path from 'node:path';
 import { Location, Position, Range } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
@@ -68,33 +71,26 @@ const methodDoc = (method: ClassMember): string => {
   return '';
 };
 
+const currentDate = () => DateTime.nowUnsafe().pipe(DateTime.toDateUtc);
+
+const getFileUpdatedAt = (file: string, fileSystemAccessor: LspFileSystemAccessor) =>
+  Effect.tryPromise(async () => {
+    const stat = await fileSystemAccessor.getFileStat(`file://${file}`);
+    return stat ? DateTime.makeUnsafe(stat.mtime).pipe(DateTime.toDateUtc) : currentDate();
+  }).pipe(Effect.orElseSucceed(currentDate), Effect.runPromise);
+
 // Utility function to create Tag
 export const createTag = async (attributes: TagAttrs, fileSystemAccessor?: LspFileSystemAccessor): Promise<Tag> => {
   const file = attributes.file!;
   const metadata = attributes.metadata ?? { decorators: [], exports: [] };
-
-  let updatedAt: Date;
-
-  if (attributes.updatedAt) {
-    const suppliedUpdatedAt = attributes.updatedAt;
-    updatedAt = DateTime.make(suppliedUpdatedAt).pipe(
-      Option.match({
-        onNone: () => suppliedUpdatedAt,
-        onSome: DateTime.toDateUtc
-      })
-    );
-  } else if (file && fileSystemAccessor) {
-    try {
-      // file is already normalized, and getFileStat normalizes internally
-      const stat = await fileSystemAccessor.getFileStat(`file://${file}`);
-      updatedAt = (stat ? DateTime.makeUnsafe(stat.mtime) : DateTime.nowUnsafe()).pipe(DateTime.toDateUtc);
-    } catch {
-      // If file doesn't exist or can't be read, use current date
-      updatedAt = DateTime.nowUnsafe().pipe(DateTime.toDateUtc);
-    }
-  } else {
-    updatedAt = DateTime.nowUnsafe().pipe(DateTime.toDateUtc);
-  }
+  const suppliedUpdatedAt = attributes.updatedAt;
+  const updatedAt = suppliedUpdatedAt
+    ? DateTime.make(suppliedUpdatedAt).pipe(
+        Option.match({ onNone: () => suppliedUpdatedAt, onSome: DateTime.toDateUtc })
+      )
+    : file && fileSystemAccessor
+      ? await getFileUpdatedAt(file, fileSystemAccessor)
+      : currentDate();
 
   return {
     file,
@@ -127,22 +123,20 @@ export const getLwcTypingsName = (tag: Tag): string => `c/${getTagName(tag)}`;
 export const getTagUri = (tag: Tag, fileSystemAccessor?: LspFileSystemAccessor): string => {
   if (fileSystemAccessor) {
     const normalizedPath = normalizePath(tag.file);
-    try {
-      return fileSystemAccessor.getFileUriForPath(normalizedPath);
-    } catch (error) {
-      Logger.error(`[getTagUri] Error in getFileUriForPath: ${getErrorMessage(error)}`, error);
-      throw error;
-    }
+    return Result.try({ try: () => fileSystemAccessor.getFileUriForPath(normalizedPath), catch: identity }).pipe(
+      Result.getOrThrowWith(error => {
+        Logger.error(`[getTagUri] Error in getFileUriForPath: ${getErrorMessage(error)}`, error);
+        return error;
+      })
+    );
   }
 
-  try {
-    const resolvedPath = path.resolve(tag.file);
-    const uri = URI.file(resolvedPath).toString();
-    return uri;
-  } catch (error) {
-    Logger.error(`[getTagUri] Error creating URI.file: ${getErrorMessage(error)}`, error);
-    throw error;
-  }
+  return Result.try({ try: () => URI.file(path.resolve(tag.file)).toString(), catch: identity }).pipe(
+    Result.getOrThrowWith(error => {
+      Logger.error(`[getTagUri] Error creating URI.file: ${getErrorMessage(error)}`, error);
+      return error;
+    })
+  );
 };
 
 // Utility function to get all attributes
@@ -205,34 +199,34 @@ export const getAllLocations = async (tag: Tag, fileSystemAccessor: LspFileSyste
   // Normalize dir because path.parse() returns backslashes on Windows
   const normalizedDir = normalizePath(dir);
 
-  const convertFileToLocation = (file: string): Location => {
-    try {
-      // Use fileSystemAccessor to get the correct URI scheme (memfs:// or file://)
-      const uri = fileSystemAccessor.getFileUriForPath(normalizePath(file));
-      const position = Position.create(0, 0);
-      const range = Range.create(position, position);
-      const location = Location.create(uri, range);
-      return location;
-    } catch (error) {
-      Logger.error(`[getAllLocations] Error converting file to location: ${file} - ${getErrorMessage(error)}`, error);
-      throw error;
-    }
-  };
+  const convertFileToLocation = (file: string): Location =>
+    Result.try({
+      try: () => {
+        // Use fileSystemAccessor to get the correct URI scheme (memfs:// or file://)
+        const uri = fileSystemAccessor.getFileUriForPath(normalizePath(file));
+        const position = Position.create(0, 0);
+        return Location.create(uri, Range.create(position, position));
+      },
+      catch: identity
+    }).pipe(
+      Result.getOrThrowWith(error => {
+        Logger.error(`[getAllLocations] Error converting file to location: ${file} - ${getErrorMessage(error)}`, error);
+        return error;
+      })
+    );
 
   // Match files like name.html or name.css
   const filteredFiles = await findFilesInDirectory(normalizedDir, name, fileSystemAccessor);
 
   const locations = filteredFiles.map(convertFileToLocation);
 
-  try {
-    const tagLocation = getTagLocation(tag, fileSystemAccessor);
-    locations.unshift(tagLocation);
-  } catch (error) {
-    Logger.error(`[getAllLocations] Error getting tag location: ${getErrorMessage(error)}`, error);
-    throw error;
-  }
-
-  return locations;
+  const tagLocation = Result.try({ try: () => getTagLocation(tag, fileSystemAccessor), catch: identity }).pipe(
+    Result.getOrThrowWith(error => {
+      Logger.error(`[getAllLocations] Error getting tag location: ${getErrorMessage(error)}`, error);
+      return error;
+    })
+  );
+  return [tagLocation, ...locations];
 };
 
 // Utility function to find attribute by name
@@ -255,20 +249,20 @@ export const getClassMemberLocation = (
   name: string,
   fileSystemAccessor?: LspFileSystemAccessor
 ): Location | null => {
-  const classMember = findClassMember(tag, name);
-  if (!classMember?.loc) {
+  const loc = findClassMember(tag, name)?.loc;
+  if (!loc) {
     return null;
   }
 
-  try {
-    const tagUri = getTagUri(tag, fileSystemAccessor);
-    const range = toVSCodeRange(classMember.loc);
-    const location = Location.create(tagUri, range);
-    return location;
-  } catch (error) {
-    Logger.error(`[getClassMemberLocation] Error creating location: ${getErrorMessage(error)}`, error);
-    throw error;
-  }
+  return Result.try({
+    try: () => Location.create(getTagUri(tag, fileSystemAccessor), toVSCodeRange(loc)),
+    catch: identity
+  }).pipe(
+    Result.getOrThrowWith(error => {
+      Logger.error(`[getClassMemberLocation] Error creating location: ${getErrorMessage(error)}`, error);
+      return error;
+    })
+  );
 };
 
 // Utility function to get tag description
@@ -308,18 +302,7 @@ export const updateTagMetadata = async (
   tag._allAttributes = null;
   tag._methods = null;
   tag._properties = null;
-  if (fileSystemAccessor) {
-    try {
-      // tag.file is already normalized, and getFileStat normalizes internally
-      const stat = await fileSystemAccessor.getFileStat(`file://${tag.file}`);
-      tag.updatedAt = (stat ? DateTime.makeUnsafe(stat.mtime) : DateTime.nowUnsafe()).pipe(DateTime.toDateUtc);
-    } catch {
-      // If file doesn't exist or can't be read, use current date
-      tag.updatedAt = DateTime.nowUnsafe().pipe(DateTime.toDateUtc);
-    }
-  } else {
-    tag.updatedAt = DateTime.nowUnsafe().pipe(DateTime.toDateUtc);
-  }
+  tag.updatedAt = fileSystemAccessor ? await getFileUpdatedAt(tag.file, fileSystemAccessor) : currentDate();
 };
 
 // Standalone function to create tag from file (replaces static fromFile method)
@@ -334,20 +317,14 @@ export const createTagFromFile = async (
   const filePath = path.parse(file);
   const fileName = filePath.base;
 
-  try {
+  return Effect.tryPromise(async () => {
     // file is already normalized (comes from entry.path), and getFileContent normalizes internally
     // Try both with and without file:// prefix
-    let content = await fileSystemAccessor.getFileContent(file);
-    if (!content) {
-      const fileWithPrefix = file.startsWith('file://') ? file : `file://${file}`;
-      content = await fileSystemAccessor.getFileContent(fileWithPrefix);
-    }
-    if (!content) {
-      return null;
-    }
-    const data = content;
-
-    if (!(data.includes('from "lwc"') || data.includes("from 'lwc'"))) {
+    const originalContent = await fileSystemAccessor.getFileContent(file);
+    const data =
+      (originalContent === '' ? undefined : originalContent) ??
+      (await fileSystemAccessor.getFileContent(file.startsWith('file://') ? file : `file://${file}`));
+    if (!(data?.includes('from "lwc"') || data?.includes("from 'lwc'"))) {
       return null;
     }
 
@@ -360,18 +337,22 @@ export const createTagFromFile = async (
       return null;
     }
 
-    const tag = await createTag({ file, metadata, updatedAt });
-    return tag;
-  } catch (e) {
-    const errorMessage = getErrorMessage(e);
-    const errorStack = e instanceof Error ? e.stack : 'No stack trace available';
-    Logger.error(`[createTagFromFile] Error creating tag from file ${file}:`);
-    Logger.error(`[createTagFromFile] Error message: ${errorMessage}`);
-    Logger.error(`[createTagFromFile] Error stack: ${errorStack}`);
-    if (e instanceof Error && e.cause) {
-      const causeMessage = getErrorMessage(e.cause);
-      Logger.error(`[createTagFromFile] Error cause: ${causeMessage}`);
-    }
-    return null;
-  }
+    return createTag({ file, metadata, updatedAt });
+  }).pipe(
+    Effect.catch(({ cause: e }) =>
+      Effect.sync(() => {
+        const errorMessage = getErrorMessage(e);
+        const errorStack = isError(e) ? e.stack : 'No stack trace available';
+        Logger.error(`[createTagFromFile] Error creating tag from file ${file}:`);
+        Logger.error(`[createTagFromFile] Error message: ${errorMessage}`);
+        Logger.error(`[createTagFromFile] Error stack: ${errorStack}`);
+        if (isError(e) && e.cause) {
+          const causeMessage = getErrorMessage(e.cause);
+          Logger.error(`[createTagFromFile] Error cause: ${causeMessage}`);
+        }
+        return null;
+      })
+    ),
+    Effect.runPromise
+  );
 };

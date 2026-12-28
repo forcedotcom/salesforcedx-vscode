@@ -20,9 +20,11 @@ import {
   type WorkspaceType
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Arr from 'effect/Array';
+import { UnknownError } from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
+import * as Option from 'effect/Option';
 import { isError, isObject, isString, isUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
@@ -350,16 +352,16 @@ export class LWCWorkspaceContext {
         // Scoping the search per package prevents picking up unregistered folders that happen to
         // contain an lwc/ directory.
         const config = await this.initSfdxProjectConfigCache();
-        for (const root of this.workspaceRoots) {
-          for (const pkg of config.packageDirectories) {
-            const pkgRoot = normalizePath(path.join(root, pkg.path));
+        const packageRoots = this.workspaceRoots.flatMap(root =>
+          config.packageDirectories.map(pkg => normalizePath(path.join(root, pkg.path)))
+        );
+        // eslint-disable-next-line functional/no-loop-statements -- Finish both searches in one package before starting the next.
+        for (const pkgRoot of packageRoots) {
+          const lwcFiles = await this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot);
+          roots.lwc.push(...namespaceDirs('lwc')(lwcFiles));
 
-            const lwcFiles = await this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot);
-            roots.lwc.push(...namespaceDirs('lwc')(lwcFiles));
-
-            const auraFiles = await this.fileSystemAccessor.findFilesWithGlobAsync('**/aura/**', pkgRoot);
-            roots.aura.push(...namespaceDirs('aura')(auraFiles));
-          }
+          const auraFiles = await this.fileSystemAccessor.findFilesWithGlobAsync('**/aura/**', pkgRoot);
+          roots.aura.push(...namespaceDirs('aura')(auraFiles));
         }
         return roots;
       }
@@ -409,7 +411,7 @@ export class LWCWorkspaceContext {
     const resolvedPath = toResolvedPath(document.uri);
     const file = normalizePath(resolvedPath);
 
-    for (const ws of this.workspaceRoots) {
+    const match = Arr.findFirst(this.workspaceRoots, ws => {
       // Normalize workspace root to ensure consistent format
       const normalizedWs = normalizePath(ws);
 
@@ -422,16 +424,10 @@ export class LWCWorkspaceContext {
           ? normalizePath(file.substring(1))
           : file;
 
-      const startsWith = pathStartsWith(normalizedFile, normalizedWs);
-
-      if (startsWith) {
-        // Pass the normalized file path to isFileInsideModulesRoots
-        // which expects paths in the same format as namespace roots
-        const result = await this.isFileInsideModulesRoots(normalizedFile);
-        return result;
-      }
-    }
-    return false;
+      return pathStartsWith(normalizedFile, normalizedWs) ? Option.some(normalizedFile) : Option.none();
+    });
+    // isFileInsideModulesRoots expects paths in the same format as namespace roots.
+    return Option.isSome(match) && this.isFileInsideModulesRoots(match.value);
   }
 
   public async isLWCJavascript(document: TextDocument): Promise<boolean> {
@@ -448,57 +444,62 @@ export class LWCWorkspaceContext {
   }
 
   public async configureProjectForTs(): Promise<void> {
-    try {
-      if (!this.connection) {
-        throw new Error('LSP connection not set. Cannot create files.');
-      }
-      // TODO: This should be moved into configureProject after dev preview
-      await this.writeTsconfigJson();
-    } catch (error) {
-      Logger.error('configureProjectForTs: Error occurred:', error);
-      throw error;
-    }
+    // TODO: This should be moved into configureProject after dev preview
+    const result = await Effect.suspend(() =>
+      this.connection
+        ? this.writeTsconfigJson()
+        : Effect.fail(new UnknownError(new Error('LSP connection not set. Cannot create files.')))
+    ).pipe(
+      Effect.tapError(error => Effect.sync(() => Logger.error('configureProjectForTs: Error occurred:', error.cause))),
+      Effect.result,
+      Effect.runPromise
+    );
+    Result.getOrThrowWith(result, error => error.cause);
   }
 
-  private async writeTsconfigJson(): Promise<void> {
+  private readonly writeTsconfigJson = Effect.fn('LWCWorkspaceContext.writeTsconfigJson')(function* (
+    this: LWCWorkspaceContext
+  ) {
     if (this.type !== 'SFDX') {
       return;
     }
     // Write tsconfig.sfdx.json first
-    const baseTsConfigPath = path.join(this.workspaceRoots[0], '.sfdx', 'tsconfig.sfdx.json');
+    const baseTsConfigPath = yield* Effect.try(() => path.join(this.workspaceRoots[0], '.sfdx', 'tsconfig.sfdx.json'));
 
-    try {
-      const baseTsConfig = JSON.stringify(baseTsConfigJson, null, 4);
-      await this.fileSystemAccessor.updateFileContent(baseTsConfigPath, baseTsConfig);
-    } catch (error) {
-      Logger.error('writeTsconfigJson: Error reading/writing base tsconfig:', error);
-      throw error;
-    }
+    yield* Effect.tryPromise(() =>
+      this.fileSystemAccessor.updateFileContent(baseTsConfigPath, JSON.stringify(baseTsConfigJson, null, 4))
+    ).pipe(
+      Effect.tapError(error =>
+        Effect.sync(() => Logger.error('writeTsconfigJson: Error reading/writing base tsconfig:', error.cause))
+      )
+    );
 
     // Write to the tsconfig.json in each module subdirectory
     const tsConfigTemplate = JSON.stringify(tsConfigTemplateJson, null, 4);
 
     const forceignore = path.join(this.workspaceRoots[0], '.forceignore');
     // TODO: We should only be looking through modules that have TS files
-    const modulesDirs = await getModulesDirs(
-      this.type,
-      this.workspaceRoots,
-      this.fileSystemAccessor,
-      this.initSfdxProjectConfigCache
+    const modulesDirs = yield* Effect.tryPromise(() =>
+      getModulesDirs(this.type, this.workspaceRoots, this.fileSystemAccessor, this.initSfdxProjectConfigCache)
     );
 
-    for (const modulesDir of modulesDirs) {
-      const tsConfigPath = path.join(modulesDir, 'tsconfig.json');
+    yield* Effect.forEach(
+      modulesDirs,
+      modulesDir =>
+        Effect.tryPromise(async () => {
+          const tsConfigPath = path.join(modulesDir, 'tsconfig.json');
 
-      // Check if tsconfig.json already exists to avoid overwriting user customizations
-      if (!(await this.fileSystemAccessor.fileExists(tsConfigPath))) {
-        const relativeWorkspaceRoot = relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0]);
-        const tsConfigContent = ejs.render(tsConfigTemplate, { project_root: relativeWorkspaceRoot });
-        await this.fileSystemAccessor.updateFileContent(tsConfigPath, tsConfigContent);
-      }
-      await updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor);
-    }
-  }
+          // Check if tsconfig.json already exists to avoid overwriting user customizations
+          if (!(await this.fileSystemAccessor.fileExists(tsConfigPath))) {
+            const relativeWorkspaceRoot = relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0]);
+            const tsConfigContent = ejs.render(tsConfigTemplate, { project_root: relativeWorkspaceRoot });
+            await this.fileSystemAccessor.updateFileContent(tsConfigPath, tsConfigContent);
+          }
+          await updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor);
+        }),
+      { discard: true }
+    );
+  });
 
   private async writeSettings(): Promise<void> {
     return Match.value(this.type).pipe(

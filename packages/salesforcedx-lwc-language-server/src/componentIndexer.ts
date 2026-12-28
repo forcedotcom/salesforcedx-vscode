@@ -16,8 +16,11 @@ import {
   type NormalizedPath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { snakeCase, camelCase } from 'change-case';
+import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
+import * as Effect from 'effect/Effect';
 import { isNotNull } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import * as path from 'node:path';
 import { type Connection, type DocumentUri } from 'vscode-languageserver';
 import { URI, Utils } from 'vscode-uri';
@@ -77,15 +80,8 @@ const expandBraces = (pattern: string): string[] => {
 
   const [fullMatch, alternatives] = braceMatch;
   const options = alternatives.split(',').map((opt: string) => opt.trim());
-  const results: string[] = [];
-
-  for (const option of options) {
-    const expanded = pattern.replace(fullMatch, option);
-    // Recursively expand any remaining braces
-    results.push(...expandBraces(expanded));
-  }
-
-  return results;
+  // Recursively expand any remaining braces
+  return options.flatMap(option => expandBraces(pattern.replace(fullMatch, option)));
 };
 
 /**
@@ -109,46 +105,28 @@ const findFilesWithGlob = async (
 
   const basePathLower = normalizedBasePath.toLowerCase();
   const basePathWithSlash = `${basePathLower}/`;
-  const results: Entry[] = [];
-
-  for (const fileUri of candidateUris) {
+  const workspaceUris = candidateUris.filter(fileUri => {
     const fileUriLower = fileUri.toLowerCase();
-    const startsWithCheck = fileUriLower.startsWith(basePathWithSlash) || fileUriLower === basePathLower;
-    if (!startsWithCheck) {
-      continue;
-    }
-
-    // Calculate relative path - if path.posix.relative fails (returns absolute path),
-    // manually compute it by removing the base path prefix
-    let relativePath = path.posix.relative(normalizedBasePath, fileUri);
-    const isAbsoluteRelative = path.posix.isAbsolute(relativePath);
-    if (isAbsoluteRelative) {
-      // path.posix.relative failed (e.g., drive letter mismatch on Windows)
-      // Since we've already verified the file is in the workspace via startsWith,
-      // manually compute the relative path by removing the base path prefix
-      if (fileUriLower.startsWith(basePathWithSlash)) {
-        relativePath = fileUri.substring(normalizedBasePath.length + 1);
-      } else if (fileUriLower === basePathLower) {
-        // File is the workspace root itself
-        relativePath = '.';
-      } else {
-        // Should not happen given the startsWith check above, but skip to be safe
-        continue;
-      }
-    }
-
+    return fileUriLower.startsWith(basePathWithSlash) || fileUriLower === basePathLower;
+  });
+  const results: Entry[] = [];
+  // eslint-disable-next-line functional/no-loop-statements -- Read file stats in order and stop on the first rejection.
+  for (const fileUri of workspaceUris) {
     const fileStat = await fileSystemAccessor.getFileStat(fileUri);
     results.push({
       path: fileUri,
-      stats: fileStat
-        ? {
-            mtime: DateTime.makeUnsafe(fileStat.mtime).pipe(DateTime.toDateUtc)
-          }
-        : undefined
+      stats: fileStat ? { mtime: DateTime.makeUnsafe(fileStat.mtime).pipe(DateTime.toDateUtc) } : undefined
     });
   }
-
   return results;
+};
+
+const toTsConfigComponentPath = (dir: string, name: string): string => {
+  // TypeScript's web server requires absolute paths. Prefix relative memfs paths, leaving Windows paths absolute.
+  const componentFilePath = normalizePath(path.join(dir, name));
+  return /^[A-Za-z]:[/\\]/.test(componentFilePath) || componentFilePath.startsWith('/')
+    ? componentFilePath
+    : normalizePath(`/${componentFilePath}`);
 };
 
 export default class ComponentIndexer {
@@ -198,7 +176,7 @@ export default class ComponentIndexer {
   }
 
   public findTagByName(query: string): Tag | null {
-    try {
+    return Result.try(() => {
       const matches = componentPrefixRegex.exec(query);
       if (!matches?.groups) {
         return this.tags.get(query) ?? null;
@@ -211,9 +189,7 @@ export default class ComponentIndexer {
         return this.tags.get(name) ?? this.tags.get(camelCase(name)) ?? null;
       }
       return this.tags.get(query) ?? null;
-    } catch {
-      return null;
-    }
+    }).pipe(Result.getOrElse(() => null));
   }
 
   public findTagByURI(uri: DocumentUri): Tag | null {
@@ -230,24 +206,36 @@ export default class ComponentIndexer {
   }
 
   private async loadTagsFromIndex(): Promise<void> {
-    try {
-      const indexPath: string = path.join(this.workspaceRoot, CUSTOM_COMPONENT_INDEX_FILE);
+    const fs = this.fileSystemAccessor;
+    const indexPath = path.join(this.workspaceRoot, CUSTOM_COMPONENT_INDEX_FILE);
+    const tags = this.tags;
+    await Effect.gen(function* () {
+      if (!(yield* Effect.tryPromise(() => fs.fileExists(indexPath)))) return;
+      const content = yield* Effect.tryPromise(() => fs.getFileContent(indexPath));
+      if (!content) return;
 
-      if (await this.fileSystemAccessor.fileExists(indexPath)) {
-        const content = await this.fileSystemAccessor.getFileContent(indexPath);
-        if (content) {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-          const index: TagAttrs[] = JSON.parse(content);
-          for (const data of index) {
-            const info = await createTag(data);
-            const tagName = getTagName(info);
-            this.tags.set(tagName, info);
-          }
-        }
-      }
-    } catch (err) {
-      Logger.error('[ComponentIndexer.loadTagsFromIndex] Error loading tags from index:', err);
-    }
+      const index: TagAttrs[] = yield* Effect.try(() => JSON.parse(content));
+      yield* Effect.forEach(
+        index,
+        data =>
+          Effect.tryPromise(async () => {
+            const tag = await createTag(data);
+            tags.set(getTagName(tag), tag);
+          }),
+        { discard: true }
+      );
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          Logger.error(
+            '[ComponentIndexer.loadTagsFromIndex] Error loading tags from index:',
+            Cause.isUnknownError(error) ? error.cause : error
+          );
+        })
+      ),
+      Effect.runPromise
+    );
   }
 
   public async persistCustomComponents(): Promise<void> {
@@ -267,34 +255,24 @@ export default class ComponentIndexer {
     const fileExists = await this.fileSystemAccessor.fileExists(sfdxTsConfigPath);
 
     if (fileExists) {
-      try {
+      await Effect.tryPromise(async () => {
         const sfdxTsConfig: SfdxTsConfig = await readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor);
-        sfdxTsConfig.compilerOptions = sfdxTsConfig.compilerOptions ?? { paths: {} };
-        sfdxTsConfig.compilerOptions.paths = sfdxTsConfig.compilerOptions.paths ?? {};
-        // Update TypeScript path mappings to include component file paths.
-        // This enables TypeScript to resolve LWC component imports (e.g., `c/myComponent`).
-        // The loop mutates the config object by reference - changes are persisted when writeJsonSync is called.
-        for (const filePath of filePaths) {
+        const compilerOptions = (sfdxTsConfig.compilerOptions ??= { paths: {} });
+        const configPaths = (compilerOptions.paths ??= {});
+        // Update TypeScript path mappings to resolve LWC component imports (e.g., `c/myComponent`).
+        filePaths.forEach(filePath => {
           const { dir, name: fileName } = path.parse(filePath);
-          const componentName = `c/${fileName}`;
-          let componentFilePath = normalizePath(path.join(dir, fileName));
-          // For memfs:// URIs, ensure paths have a leading slash so TypeScript web server can properly resolve them
-          // TypeScript web server needs absolute paths to convert to URIs for file watching
-          // Without a leading slash, paths like "dx-project/force-app/..." might be misinterpreted as schemes
-          // Windows absolute paths (e.g., "d:/path") should not get a leading slash added
-          const isWindowsAbsolute = /^[A-Za-z]:[/\\]/.test(componentFilePath);
-          if (!isWindowsAbsolute && !componentFilePath.startsWith('/') && !componentFilePath.startsWith('//')) {
-            componentFilePath = normalizePath(`/${componentFilePath}`);
-          }
-          const paths = (sfdxTsConfig.compilerOptions.paths[componentName] ??= []);
+          const componentFilePath = toTsConfigComponentPath(dir, fileName);
+          const paths = (configPaths[`c/${fileName}`] ??= []);
           if (!paths.includes(componentFilePath)) {
             paths.push(componentFilePath);
           }
-        }
+        });
         await writeJson(sfdxTsConfigPath, sfdxTsConfig, this.fileSystemAccessor);
-      } catch (err) {
-        Logger.error(err);
-      }
+      }).pipe(
+        Effect.catch(error => Effect.sync(() => Logger.error(error.cause))),
+        Effect.runPromise
+      );
     }
   }
 
@@ -308,10 +286,9 @@ export default class ComponentIndexer {
     const fileExists = await this.fileSystemAccessor.fileExists(sfdxTsConfigPath);
 
     if (fileExists) {
-      try {
+      await Effect.tryPromise(async () => {
         const content = await this.fileSystemAccessor.getFileContent(sfdxTsConfigPath);
         if (content) {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
           const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
           // The assumption here is that sfdxTsConfig will not be modified by the user as
           // it is located in the .sfdx directory.
@@ -321,9 +298,10 @@ export default class ComponentIndexer {
           // Update the actual tsconfig file
           await this.fileSystemAccessor.updateFileContent(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 2));
         }
-      } catch (err) {
-        Logger.error(err);
-      }
+      }).pipe(
+        Effect.catch(error => Effect.sync(() => Logger.error(error.cause))),
+        Effect.runPromise
+      );
     }
   }
 
@@ -342,27 +320,18 @@ export default class ComponentIndexer {
       const normalizedPackageDirs = normalizePath(packageDirsPattern);
       const sfdxPattern = `${normalizedPackageDirs}/**/*/lwc/**/*.{js,ts}`;
       const filePaths = await findFilesWithGlob(sfdxPattern, this.fileSystemAccessor, this.workspaceRoot);
-      for (const filePath of filePaths) {
+      filePaths.forEach(filePath => {
         const { dir, name: fileName } = path.parse(filePath.path);
         const folderName = path.basename(dir);
         if (folderName === fileName) {
           const componentName = `c/${fileName}`;
-          // Normalize path to ensure consistent forward slashes (path.join uses backslashes on Windows)
-          let componentFilePath = normalizePath(path.join(dir, fileName));
-          // For memfs:// URIs, ensure paths have a leading slash so TypeScript web server can properly resolve them
-          // TypeScript web server needs absolute paths to convert to URIs for file watching
-          // Without a leading slash, paths like "dx-project/force-app/..." might be misinterpreted as schemes
-          // Windows absolute paths (e.g., "d:/path") should not get a leading slash added
-          const isWindowsAbsolute = /^[A-Za-z]:[/\\]/.test(componentFilePath);
-          if (!isWindowsAbsolute && !componentFilePath.startsWith('/') && !componentFilePath.startsWith('//')) {
-            componentFilePath = normalizePath(`/${componentFilePath}`);
-          }
+          const componentFilePath = toTsConfigComponentPath(dir, fileName);
           files[componentName] = files[componentName] ?? [];
           if (!files[componentName].includes(componentFilePath)) {
             files[componentName].push(componentFilePath);
           }
         }
-      }
+      });
     }
     return files;
   }

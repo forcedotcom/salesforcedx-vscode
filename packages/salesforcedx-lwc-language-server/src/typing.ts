@@ -13,30 +13,26 @@ import * as path from 'node:path';
 
 const metaRegex = new RegExp(/(?<name>[\w.-]+)\.(?<type>\w.+)-meta$/);
 
-const declaration = (type: string, name: string): string => {
-  let modulePath: string;
+const getModulePath = (type: string, name: string): string => {
   switch (type) {
     case 'asset':
-      modulePath = `@salesforce/contentAssetUrl/${name}`;
-      break;
+      return `@salesforce/contentAssetUrl/${name}`;
     case 'resource':
-      modulePath = `@salesforce/resourceUrl/${name}`;
-      break;
+      return `@salesforce/resourceUrl/${name}`;
     case 'messageChannel':
-      modulePath = `@salesforce/messageChannel/${name}__c`;
-      break;
+      return `@salesforce/messageChannel/${name}__c`;
     case 'customLabel':
-      modulePath = `@salesforce/label/c.${name}`;
-      break;
+      return `@salesforce/label/c.${name}`;
     default:
+      // eslint-disable-next-line functional/no-throw-statements -- getDeclaration accepts a Typing from callers and rejects unsupported types synchronously.
       throw new Error(`${type} not supported`);
   }
+};
 
-  return `declare module "${modulePath}" {
+const declaration = (type: string, name: string): string => `declare module "${getModulePath(type, name)}" {
     var ${name}: string;
     export default ${name};
 }`;
-};
 
 // Type definition for Typing data structure
 export type Typing = {
@@ -52,6 +48,7 @@ const ALLOWED_TYPES: string[] = ['asset', 'resource', 'messageChannel', 'customL
 export const createTyping = (attributes: { type: string; name: string }): Typing => {
   if (!ALLOWED_TYPES.includes(attributes.type)) {
     const errorMessage: string = `Cannot create a Typing with "${attributes.type}" type. Must be one of [${ALLOWED_TYPES.toString()}]`;
+    // eslint-disable-next-line functional/no-throw-statements -- createTyping and fromMeta synchronously reject invalid metadata types.
     throw new Error(errorMessage);
   }
 

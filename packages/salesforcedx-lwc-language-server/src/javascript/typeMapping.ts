@@ -62,7 +62,7 @@ type DecoratorValType = (typeof decoratorTypeMap)[DecoratorKeyType];
  * the stripKeysWithUndefinedVals helper function removes any key/val pair where the
  * value is `undefined`.
  */
-const stripKeysWithUndefinedVals = <T extends Record<string, any>>(obj: T): T =>
+const stripKeysWithUndefinedVals = <T extends Record<string, unknown>>(obj: T): T =>
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined)) as T;
 
@@ -87,6 +87,7 @@ const externalToInternalLoc = (ext?: SourceLocation): InternalLocation | undefin
 
 const getDecorator = (decorators: LwcDecorator[], member: ClassProperty | ClassMethod): LwcDecorator | null => {
   if (decorators.length > 0 && decorators.length > 1) {
+    // eslint-disable-next-line functional/no-throw-statements -- The synchronous metadata adapter rejects unsupported decorator counts.
     throw new Error(`Unexpected number of decorators in ${member.name}: ${member.decorators.length}`);
   }
   return decorators[0] ?? null;
@@ -189,6 +190,7 @@ const externalToInternalScalarValue = (
  */
 const getMemberProperty = (propertyObj: ClassProperty): InternalClassMember | null => {
   if (propertyObj.decorators.length > 1) {
+    // eslint-disable-next-line functional/no-throw-statements -- The synchronous metadata adapter rejects unsupported decorator counts.
     throw new Error(`LWC language server does not support multiple decorators on property ${propertyObj.name}`);
   }
 
@@ -209,16 +211,10 @@ const getMemberProperty = (propertyObj: ClassProperty): InternalClassMember | nu
 
   // Note there can only be a getter or only a setter, both are not required.
   // Use the getter if available, or the setter if there is no getter.
-  let loc: SourceLocation | undefined;
-  if (propertyObj.propertyType === 'accessor') {
-    if (propertyObj.getter) {
-      loc = propertyObj.getter.location;
-    } else if (propertyObj.setter) {
-      loc = propertyObj.setter.location;
-    }
-  } else {
-    loc = propertyObj.dataProperty?.location;
-  }
+  const loc =
+    propertyObj.propertyType === 'accessor'
+      ? (propertyObj.getter ?? propertyObj.setter)?.location
+      : propertyObj.dataProperty?.location;
   return stripKeysWithUndefinedVals({
     name: propertyObj.name,
     type: 'property' as const,
@@ -235,6 +231,7 @@ const getMemberProperty = (propertyObj: ClassProperty): InternalClassMember | nu
  */
 const getMemberMethod = (methodObj: ClassMethod): InternalClassMember | null => {
   if (methodObj.decorators.length > 1) {
+    // eslint-disable-next-line functional/no-throw-statements -- The synchronous metadata adapter rejects unsupported decorator counts.
     throw new Error(`LWC language server does not support multiple decorators on method ${methodObj.name}`);
   }
 
@@ -336,10 +333,10 @@ const getDecoratedMethods = (
   const apiMethods: ApiDecoratorTarget[] = [];
   const methodLocs: Map<string, number> = new Map();
 
-  for (const method of methods) {
+  methods.forEach(method => {
     const decorator = getDecorator(method.decorators, method);
     if (!decorator) {
-      continue;
+      return;
     }
 
     // This information is later used to reorder the combination of
@@ -352,7 +349,7 @@ const getDecoratedMethods = (
     } else if (decorator.type === 'Wire') {
       wiredMethods.push(getDecoratedWiredMethod(method, decorator));
     }
-  }
+  });
 
   return {
     wiredMethods,
@@ -364,7 +361,7 @@ const getDecoratedMethods = (
 const getDecoratedApiProperty = (prop: ClassProperty): ApiDecoratorTarget =>
   stripKeysWithUndefinedVals({
     name: prop.name,
-    type: 'property',
+    type: 'property' as const,
     value: dataPropertyToPropValue('api', prop.dataProperty)
   });
 
@@ -421,10 +418,10 @@ const getDecoratedProperties = (
   const apiProperties: ApiDecoratorTarget[] = [];
   const propLocs: Map<string, number> = new Map();
 
-  for (const prop of properties) {
+  properties.forEach(prop => {
     const decorator = getDecorator(prop.decorators, prop);
     if (!decorator) {
-      continue;
+      return;
     }
 
     propLocs.set(prop.name, getPropLoc(prop) ?? 0);
@@ -436,7 +433,7 @@ const getDecoratedProperties = (
     } else if (decorator.type === 'Wire') {
       wiredProperties.push(getDecoratedWiredProperty(prop, decorator));
     }
-  }
+  });
 
   return {
     wiredProperties,
@@ -516,6 +513,7 @@ const getExports = (lwcExports: LwcExport[]): InternalModuleExports[] =>
         type: 'ExportDefaultDeclaration' as const
       };
     } else {
+      // eslint-disable-next-line functional/no-throw-statements -- The synchronous metadata adapter rejects unsupported export shapes.
       throw new Error('Unimplemented: no support for ExportAllDeclaration');
     }
   });
@@ -527,12 +525,12 @@ const getExports = (lwcExports: LwcExport[]): InternalModuleExports[] =>
  * LWC language server to analyze code in a user's IDE.
  */
 export const mapLwcMetadataToInternal = (lwcMeta: ScriptFile): InternalMetadata => {
-  let mainClassObj;
-  if (lwcMeta.mainClass) {
-    mainClassObj = lwcMeta.classes.find(classObj => classObj.id === lwcMeta.mainClass?.refId);
-  } else if (lwcMeta.classes.length === 1) {
-    mainClassObj = lwcMeta.classes[0];
-  }
+  const { mainClass, classes } = lwcMeta;
+  const mainClassObj = mainClass
+    ? classes.find(classObj => classObj.id === mainClass.refId)
+    : classes.length === 1
+      ? classes[0]
+      : undefined;
 
   // If we are unable to identify the main class object from the provided metadata,
   // it will not be possible calculate decorators, members, etc.
