@@ -745,6 +745,23 @@ export default [
     }
   },
   {
+    files: [
+      'packages/salesforcedx-vscode-apex-testing/test/unit/watchers/{apexMetadataChangeWatcher,testDiscovery}.test.ts'
+    ],
+    rules: {
+      'vitest/no-standalone-expect': ['error', { additionalTestBlockFunctions: ['it.effect'] }]
+    }
+  },
+  {
+    files: ['packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgCatalog{Inventory,State}.test.ts'],
+    rules: {
+      'vitest/no-standalone-expect': [
+        'error',
+        { additionalTestBlockFunctions: ['effectTest.effect', 'effectTest.effect.each'] }
+      ]
+    }
+  },
+  {
     // Playwright tests run in the test-runner/browser, not the extension host, so the
     // `vscode` module is absent and a runtime import fails. Scoped to playwright-only
     // dirs (jest/unit tests in the block above legitimately import vscode at runtime).
@@ -933,6 +950,42 @@ export default [
       'local/no-effect-service-accessor-calls': 'error',
       'local/no-effect-service-promise-return': 'error',
       'local/no-successive-annotate-current-span': 'error'
+    }
+  },
+  {
+    // Temporary opt-in for packages with no unsuppressed class-methods-use-this findings.
+    files: [
+      'packages/aura-typescript-plugin/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/drivable-vscode/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/effect-ext-utils/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/effect-octokit/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/eslint-local-rules/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/opencode-decisions/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/playwright-vscode-ext/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-apex/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-aura-language-server/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-lightning-lsp-common/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-utils/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-visualforce-language-server/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-log/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-oas/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-testing/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-lightning/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-metadata/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-org/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-org-browser/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-services/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-services-types/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-services-v3-compat/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-soql/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-visualforce/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/soql-common/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/soql-model/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/vscode-services-effect-v3/**/*.{js,cjs,mjs,ts,cts,mts}'
+    ],
+    rules: {
+      'class-methods-use-this': 'error'
     }
   },
   {

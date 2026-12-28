@@ -6,13 +6,14 @@
  */
 
 import { expect, type Locator } from '@playwright/test';
+import { MONACO_INPUT } from './locators';
 
 /**
  * DOM-focus the keystroke target: `div.native-edit-context` when `editor.editContext` is on, else `textarea.inputarea`.
  * View-lines cover it, so pointer focus misses.
  */
 export const focusMonacoInput = async (editor: Locator): Promise<void> => {
-  const input = editor.locator('.native-edit-context, textarea.inputarea');
+  const input = editor.locator(MONACO_INPUT);
   await input.evaluate(el => {
     el.focus();
   });

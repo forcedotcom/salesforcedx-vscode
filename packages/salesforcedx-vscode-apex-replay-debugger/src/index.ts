@@ -32,7 +32,12 @@ import { registerTestDebugCodeLensProducer } from './codelens/testDebugCodeLensP
 import { anonApexDebugCommand } from './commands/anonApexDebug';
 import { launchApexReplayDebuggerWithCurrentFileCommand } from './commands/launchApexReplayDebuggerWithCurrentFile';
 import { launchFromLogFile } from './commands/launchFromLogFile';
-import { debugSingleTestCommand, debugTestsCommand } from './commands/quickLaunch';
+import {
+  type DebugTestsArg,
+  debugSingleTestCommand,
+  debugTestsCommand,
+  reportDebugTestDefects
+} from './commands/quickLaunch';
 import {
   DEBUGGER_TYPE,
   LAST_OPENED_LOG_KEY,
@@ -151,8 +156,12 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-rep
   yield* registerCommand('sf.launch.apex.replay.debugger.with.current.file', () =>
     launchApexReplayDebuggerWithCurrentFileCommand(extensionContext)
   );
-  yield* registerCommand('sf.test.view.debugTests', debugTestsCommand);
-  yield* registerCommand('sf.test.view.debugSingleTest', debugSingleTestCommand);
+  yield* registerCommand('sf.test.view.debugTests', (arg: DebugTestsArg) =>
+    debugTestsCommand(arg).pipe(reportDebugTestDefects)
+  );
+  yield* registerCommand('sf.test.view.debugSingleTest', (test: Parameters<typeof debugSingleTestCommand>[0]) =>
+    debugSingleTestCommand(test).pipe(reportDebugTestDefects)
+  );
 
   const debugHandlers = registerDebugHandlers();
   const debugConfigProvider = vscode.debug.registerDebugConfigurationProvider(

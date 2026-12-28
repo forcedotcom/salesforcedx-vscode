@@ -216,18 +216,22 @@ const waitForOutputChannelTextCommon = async (
   }
 };
 
-/** Opens the Output panel (idempotent - safe to call if already open) */
+/** Opens and focuses the Output view (idempotent - safe to call if already active) */
 export const ensureOutputPanelOpen = async (page: Page): Promise<void> => {
   const panel = outputPanel(page);
+  const outputTab = page.getByRole('tab', { name: /^Output\b/ }).first();
 
   if (await panel.isVisible()) {
-    return;
+    const selected = await outputTab.getAttribute('aria-selected').catch(() => undefined);
+    if (selected === 'true') return;
   }
 
-  // An async command may focus an editor and dismiss the palette. Retry opening and executing together.
+  // The panel may be open with another view (e.g. Apex Test Runs) selected. Focus Output so its
+  // channel selector and content are mounted before callers inspect them.
   await focusOutput(page);
 
   await expect(panel).toBeVisible({ timeout: 10_000 });
+  await expect(outputTab).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
 };
 
 /** Returns the `value` attributes of dropdown options whose text or value matches channelName. */

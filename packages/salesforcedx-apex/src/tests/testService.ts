@@ -17,6 +17,7 @@ import { type Connection } from '@salesforce/core';
 import { type Duration } from '@salesforce/kit';
 import type { TestLevel } from '@salesforce/types/tooling';
 import * as Effect from 'effect/Effect';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import { CoreFileOutput } from '../effect/coreFileOutput';
 import { FileOutput } from '../effect/fileOutput';
@@ -156,11 +157,11 @@ export class TestService {
     return runTestServiceOperation(
       buildSyncPayload(this.connection, {
         testLevel,
-        tests,
-        classNames: classnames,
-        category,
+        ...(isNotUndefined(tests) && { tests }),
+        ...(isNotUndefined(classnames) && { classNames: classnames }),
+        ...(isNotUndefined(category) && { category }),
         skipCodeCoverage,
-        maxFailedTests
+        ...(isNotUndefined(maxFailedTests) && { maxFailedTests })
       })
     );
   }
@@ -188,12 +189,12 @@ export class TestService {
     return runTestServiceOperation(
       buildAsyncPayload(this.connection, {
         testLevel,
-        tests,
-        classNames,
-        suiteNames,
-        category,
+        ...(isNotUndefined(tests) && { tests }),
+        ...(isNotUndefined(classNames) && { classNames }),
+        ...(isNotUndefined(suiteNames) && { suiteNames }),
+        ...(isNotUndefined(category) && { category }),
         skipCodeCoverage,
-        maxFailedTests
+        ...(isNotUndefined(maxFailedTests) && { maxFailedTests })
       })
     );
   }
