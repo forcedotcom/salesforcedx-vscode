@@ -750,6 +750,7 @@ export default [
   },
   {
     files: [
+      'packages/salesforcedx-vscode-services/test/unit/core/{connectionService,defaultOrgRef,targetOrgGuard}.test.ts',
       'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgCatalog{Inventory,State}.test.ts',
       'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgMetadata{CatalogRecorder,CatalogStore,ShadowStore}.test.ts',
       'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgSemanticArtifactStore.test.ts'
@@ -757,7 +758,7 @@ export default [
     rules: {
       'vitest/no-standalone-expect': [
         'error',
-        { additionalTestBlockFunctions: ['effectTest.effect', 'effectTest.effect.each'] }
+        { additionalTestBlockFunctions: ['it.effect', 'effectTest.effect', 'effectTest.effect.each'] }
       ]
     }
   },
