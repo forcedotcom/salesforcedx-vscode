@@ -23,7 +23,7 @@ export {
 export type { SfdxTsConfig, TsConfigPaths, NormalizedPath } from './utils';
 
 // Re-export from shared
-export { isLWC, getSfdxProjectFile, detectWorkspaceHelper } from './shared';
+export { isLWC, getSfdxProjectFile, detectWorkspaceHelper, detectWorkspaceFromFiles } from './shared';
 export type { WorkspaceType, WorkspaceFileSystem } from './shared';
 
 // Re-export from indexer

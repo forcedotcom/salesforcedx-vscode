@@ -128,9 +128,12 @@ const decodePackageJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.StructWithRest(PackageJsonSchema, [Schema.Record(Schema.String, Schema.Unknown)]))
 );
 
+export const parsePackageJson = (content: string | undefined): PackageJson | undefined =>
+  decodePackageJson(content).pipe(Option.getOrUndefined);
+
 /** Reads and parses the package.json at the given root directory. Returns `undefined` if not found, unparseable, or not a valid PackageJson shape. */
 export const readPackageJson = async (root: string, fs: ReadFileFs): Promise<PackageJson | undefined> =>
-  decodePackageJson(await getContent(fs, join(root, 'package.json'))).pipe(Option.getOrUndefined);
+  parsePackageJson(await getContent(fs, join(root, 'package.json')));
 
 // TODO investigate more why this happens
 const splitPath = (filePath: ParsedPath): string[] =>

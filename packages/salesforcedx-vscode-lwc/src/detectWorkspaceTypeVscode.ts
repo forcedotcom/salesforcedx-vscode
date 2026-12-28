@@ -4,63 +4,42 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { detectWorkspaceHelper, type WorkspaceFileSystem } from '@salesforce/salesforcedx-lightning-lsp-common';
+import { detectWorkspaceFromFiles } from '@salesforce/salesforcedx-lightning-lsp-common';
+import type { FsService } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { FileType, workspace } from 'vscode';
-import { URI, Utils } from 'vscode-uri';
+import { isNonEmpty } from 'effect/String';
+import { FileType } from 'vscode';
+import { type URI, Utils } from 'vscode-uri';
 
-/** Resolve path to URI, preserving workspace folder URI scheme if possible. */
-const toUri = (filePath: string): URI => {
-  const relativePath = process.platform === 'win32' ? filePath.replaceAll('\\', '/') : filePath;
-  const fileUri = /^(?:[/\\]|[a-z]:[/\\])/i.test(filePath)
-    ? URI.file(filePath)
-    : Utils.resolvePath(URI.file(process.cwd()), relativePath);
-  const folder = workspace.workspaceFolders?.find(({ uri }) => {
-    const folderPath = uri.path.replace(/\/$/, '');
-    return (
-      (uri.scheme !== 'file' || uri.authority.toLowerCase() === fileUri.authority.toLowerCase()) &&
-      (fileUri.path === folderPath || fileUri.path.startsWith(`${folderPath}/`))
-    );
-  });
-  return folder && folder.uri.scheme !== 'file' ? folder.uri.with({ path: fileUri.path }) : fileUri;
-};
+type WorkspaceFs = Pick<FsService['Service'], 'stat' | 'readFile'>;
 
-/**
- * Checks if a file exists using VS Code workspace API.
- * In web mode, preserves the workspace folder's URI scheme (memfs, file, etc.)
- */
-const fileExists = (filePath: string): Promise<boolean> =>
-  Effect.tryPromise(() => workspace.fs.stat(toUri(filePath))).pipe(
-    Effect.map(stat => stat.type === FileType.File),
-    Effect.orElseSucceed(() => false),
-    Effect.runPromise
-  );
+// URI joins use POSIX paths, which would let `..` move above a drive or UNC share root.
+const isWindowsFileRoot = (uri: URI): boolean =>
+  uri.scheme === 'file' && (uri.authority ? /^\/[^/]+\/?$/.test(uri.path) : /^\/[a-z]:\/?$/i.test(uri.path));
 
-/**
- * Reads file content as string using VS Code workspace API.
- * In web mode, preserves the workspace folder's URI scheme (memfs, file, etc.)
- */
-const readFileContent = (filePath: string): Promise<string | undefined> =>
-  Effect.tryPromise(async () => Buffer.from(await workspace.fs.readFile(toUri(filePath))).toString('utf8')).pipe(
-    Effect.orElseSucceed(() => undefined),
-    Effect.runPromise
-  );
+/** Detects a single workspace root, or accepts multiple roots only if all are CORE_PARTIAL. */
+export const detectWorkspaceType = (workspaceRoots: readonly URI[], fs: WorkspaceFs) => {
+  const detect = (root: URI) =>
+    detectWorkspaceFromFiles({
+      fileExists: file =>
+        file.startsWith('../') && isWindowsFileRoot(root)
+          ? Effect.succeed(false)
+          : fs.stat(Utils.joinPath(root, file)).pipe(
+              Effect.map(stat => stat.type === FileType.File),
+              Effect.orElseSucceed(() => false)
+            ),
+      readFileContent: file => fs.readFile(Utils.joinPath(root, file)).pipe(Effect.orElseSucceed(() => undefined))
+    });
 
-const vsCodeFs: WorkspaceFileSystem = { fileExists, readFileContent };
-
-/**
- * @param workspaceRoots
- * @returns WorkspaceType, actively not supporting workspaces of mixed type
- */
-export const detectWorkspaceType = (workspaceRoots: string[]) => {
-  if (workspaceRoots.length === 0) {
+  const roots = workspaceRoots.filter(({ path }) => isNonEmpty(path));
+  if (roots.length === 0) {
     return Effect.succeed('UNKNOWN' as const);
   }
-  if (workspaceRoots.length === 1) {
-    return Effect.promise(() => detectWorkspaceHelper(workspaceRoots[0], vsCodeFs));
+  if (roots.length === 1) {
+    return detect(roots[0]);
   }
-  return Effect.findFirst(workspaceRoots, root =>
-    Effect.promise(() => detectWorkspaceHelper(root, vsCodeFs)).pipe(Effect.map(type => type !== 'CORE_PARTIAL'))
-  ).pipe(Effect.map(nonCoreRoot => (Option.isSome(nonCoreRoot) ? 'UNKNOWN' : 'CORE_PARTIAL')));
+  return Effect.findFirst(roots, root => detect(root).pipe(Effect.map(type => type !== 'CORE_PARTIAL'))).pipe(
+    Effect.map(nonCoreRoot => (Option.isSome(nonCoreRoot) ? 'UNKNOWN' : 'CORE_PARTIAL'))
+  );
 };

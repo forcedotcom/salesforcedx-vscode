@@ -92,12 +92,10 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(fu
     return;
   }
 
-  // Pass the workspace folder URIs to the language server
-
-  // Path-based detection (Node fs paths) can return UNKNOWN for virtual workspaces; confirm via ProjectService.
+  const fsService = yield* api.v2.services.FsService;
   const detected = yield* detectWorkspaceType(
-    // In web mode, fsPath might be undefined for non-file:// URIs
-    workspace.workspaceFolders.map(folder => folder.uri.fsPath ?? folder.uri.path).filter(Boolean)
+    workspace.workspaceFolders.map(folder => folder.uri),
+    fsService
   );
   const isSalesforceProject =
     detected === 'UNKNOWN'
@@ -158,7 +156,6 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(fu
 
   yield* channelSvc.appendToChannel(nls.localize('lwc_language_server_starting'));
   // Register workspace read file handler before start so the server can read files (e.g. sfdx-project.json) during initialize
-  const fsService = yield* api.v2.services.FsService;
   registerWorkspaceReadFileHandler(client, { fsService, runPromise: getRuntime().runPromise }, channelAdapter);
 
   yield* Effect.tryPromise({
