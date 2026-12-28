@@ -356,7 +356,7 @@ export const generateEsrMD = Effect.fn('ApexOas.Esr.generateEsrMD')(function* (
   yield* createProblemTabEntriesForOasDocument(
     ctx.isESRDecomposed ? replaceXmlToYaml(ctx.newPath) : ctx.newPath,
     processedOasResult,
-    ctx.isESRDecomposed
+    ctx.isESRDecomposed ? undefined : updatedContent
   );
 });
 

@@ -9,6 +9,9 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Xml from 'effect/encoding/Xml';
+import * as Option from 'effect/Option';
+import * as Stream from 'effect/Stream';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
@@ -16,34 +19,58 @@ import { parse as yamlParse } from 'yaml';
 import { type ProcessorInputOutput } from './oas/documentProcessorPipeline/processorStep';
 import { OasDiagnosticsService } from './services/oasDiagnosticsService';
 
-/**
- * Creates problem tab entries for an OAS document.
- * @param {string} fullPath - The full path to the OAS document.
- * @param {ProcessorInputOutput} processedOasResult - The processed OAS result.
- * @param {boolean} isESRDecomposed - Whether the ESR is decomposed.
- */
+const getEmbeddedYamlStart = Effect.fn('ApexOas.Diagnostics.getEmbeddedYamlStart')(function* (xml: string) {
+  const schema = yield* Stream.make(xml).pipe(
+    Stream.pipeThroughChannel(Xml.decodeString({ positions: true, maxTokenSize: Infinity })),
+    Stream.mapAccum(
+      () => 0,
+      (depth, event) => {
+        if (event._tag === 'StartElement') return [depth + 1, depth === 1 && event.name === 'schema' ? [event] : []];
+        return [event._tag === 'EndElement' ? depth - 1 : depth, []];
+      }
+    ),
+    Stream.runHead,
+    Effect.map(Option.getOrUndefined)
+  );
+  if (schema?.line === undefined || schema.column === undefined) return undefined;
+
+  const lines = xml.split(/\r\n?|\n/);
+  const [firstLine, ...remainingLines] = lines.slice(schema.line - 1);
+  // Locate the end of the opening tag, allowing quoted attribute values to contain '>'.
+  const openingTag = [firstLine.slice(schema.column - 1), ...remainingLines]
+    .join('\n')
+    .match(/^<schema(?:[^"'<>]|"[^"]*"|'[^']*')*>/)?.[0];
+  if (openingTag === undefined) return undefined;
+
+  const tagLines = openingTag.split('\n');
+  return tagLines.length === 1
+    ? new vscode.Position(schema.line - 1, schema.column - 1 + openingTag.length)
+    : new vscode.Position(schema.line + tagLines.length - 2, openingTag.length - openingTag.lastIndexOf('\n') - 1);
+});
+
+/** Creates Problems entries for standalone YAML or YAML embedded in an ESR. */
 export const createProblemTabEntriesForOasDocument = Effect.fn('ApexOas.Diagnostics.createProblemTabEntries')(
-  function* (fullPath: string, processedOasResult: ProcessorInputOutput, isESRDecomposed: boolean) {
+  function* (fullPath: string, processedOasResult: ProcessorInputOutput, embeddedXml?: string) {
     const uri = URI.file(fullPath);
+    const mulesoftExtension = vscode.extensions.getExtension('salesforce.mule-dx-agentforce-api-component');
+    yield* OasDiagnosticsService.use(service => service.replace(uri, []));
+    if (mulesoftExtension?.isActive || processedOasResult.errors.length === 0) return;
+
+    const yamlStart = embeddedXml === undefined ? undefined : yield* getEmbeddedYamlStart(embeddedXml);
+    const lineOffset = yamlStart?.line ?? 0;
+    const firstLineColumn = yamlStart?.character ?? 0;
 
     const adjustErrors = processedOasResult.errors.map(result => {
-      // Embedded YAML starts at the schema element in the generated ESR XML.
-      const lineAdjustment = isESRDecomposed ? 0 : 4;
-      const startCharacterAdjustment = isESRDecomposed ? 0 : 11;
+      const { start, end } = result.range;
       const range = new vscode.Range(
-        result.range.start.line + lineAdjustment,
-        result.range.start.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0),
-        result.range.end.line + lineAdjustment,
-        result.range.end.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0)
+        start.line + lineOffset,
+        start.character + (start.line === 0 ? firstLineColumn : 0),
+        end.line + lineOffset,
+        end.character + (end.line === 0 ? firstLineColumn : 0)
       );
       return new vscode.Diagnostic(range, result.message, result.severity);
     });
-
-    const mulesoftExtension = vscode.extensions.getExtension('salesforce.mule-dx-agentforce-api-component');
-    yield* OasDiagnosticsService.use(service => service.replace(uri, []));
-    if (!mulesoftExtension?.isActive) {
-      yield* OasDiagnosticsService.use(service => service.replace(uri, adjustErrors));
-    }
+    yield* OasDiagnosticsService.use(service => service.replace(uri, adjustErrors));
   }
 );
 
