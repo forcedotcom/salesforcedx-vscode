@@ -247,6 +247,8 @@ const ApexTestProgressValueSchema = Schema.Union([
   })
 ]).annotate({ identifier: 'ApexTestProgressValue' });
 
+const jsonMaxFailedTests = optional(SyncTestConfigurationSchema.fields.maxFailedTests.schema.members[0]);
+
 const PublicApiSchema = Schema.Union([
   // The public JSON contract describes the decoded results.
   Schema.toType(ApexCodeCoverageSchema),
@@ -295,8 +297,15 @@ const PublicApiSchema = Schema.Union([
   AsyncTestProgressSchema,
   AsyncTestResultSchema,
   AsyncTestRunEventSchema,
-  BuildAsyncPayloadOptionsSchema,
-  BuildSyncPayloadOptionsSchema,
+  // JSON generation already represents an optional value as nullable; avoid duplicate null alternatives.
+  Schema.toType(
+    BuildAsyncPayloadOptionsSchema.mapFields(fields => ({ ...fields, maxFailedTests: jsonMaxFailedTests })).annotate({
+      identifier: 'BuildAsyncPayloadOptions'
+    })
+  ),
+  BuildSyncPayloadOptionsSchema.mapFields(fields => ({ ...fields, maxFailedTests: jsonMaxFailedTests }), {
+    unsafePreserveChecks: true
+  }),
   CodeCoverageResultSchema,
   CommonOptionsSchema,
   ExecuteAnonymousOptionsSchema,

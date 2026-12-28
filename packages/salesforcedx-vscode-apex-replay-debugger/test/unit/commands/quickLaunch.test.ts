@@ -5,13 +5,34 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { TestResultSchema } from '@salesforce/apex-node/effect';
 import { ExtensionProviderService, type SalesforceVSCodeServicesApiV2 } from '@salesforce/effect-ext-utils';
-import { PromptService } from '@salesforce/vscode-services/v2';
+import {
+  ApexLogService,
+  ApexTestService,
+  FailedToCreateConnectionError,
+  FsService,
+  HashableUri,
+  NotificationModeService,
+  ProjectService,
+  PromptService
+} from '@salesforce/vscode-services/v2';
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 import type { Mock as VitestMock } from 'vitest';
 import * as vscode from 'vscode';
-import { withProgressReporting } from 'salesforcedx-vscode-services/out/src/vscode/prompts/promptProgress.js';
+import { URI } from 'vscode-uri';
+import {
+  withCancellableProgress,
+  withCancellableProgressReporting,
+  withProgress,
+  withProgressReporting
+} from 'salesforcedx-vscode-services/out/src/vscode/prompts/promptProgress.js';
 
+vi.mock('../../../src/channels', () => ({ writeToDebuggerOutputWindow: vi.fn() }));
 vi.mock('../../../src/commands/launchFromLogFile', () => ({ launchFromLogFile: vi.fn() }));
 vi.mock('vscode', async () => ({
   ...(await vi.importActual<typeof vscode>('vscode')),
@@ -19,10 +40,212 @@ vi.mock('vscode', async () => ({
 }));
 
 import { launchFromLogFile } from '../../../src/commands/launchFromLogFile';
-import { replayInOrder, showDebugTestOutcome, toDebugTargets } from '../../../src/commands/quickLaunch';
+import {
+  replayDebugTestRuns,
+  replayInOrder,
+  reportDebugTestDefects,
+  runSyncTests,
+  showDebugTestOutcome,
+  toDebugTargets,
+  withDebugTestProgress
+} from '../../../src/commands/quickLaunch';
 
 const showSuccessNotification = vi.fn((..._a: unknown[]) => Effect.void);
 const notificationMode = { showSuccessNotification } as unknown as Parameters<typeof showDebugTestOutcome>[0];
+
+const servicesApiLayer = (services: Partial<SalesforceVSCodeServicesApiV2['v2']['services']>) =>
+  Layer.succeed(ExtensionProviderService, {
+    getServicesApi: Effect.succeed({ v2: { services } } as unknown as SalesforceVSCodeServicesApiV2)
+  });
+
+const promptLayer = Layer.mock(PromptService, {
+  withCancellableProgress,
+  withCancellableProgressReporting,
+  withProgress,
+  withProgressReporting
+});
+
+const logId = '07L000000000001';
+const result = Schema.decodeSync(TestResultSchema)({
+  summary: {
+    orgId: '00D000000000001',
+    testsRan: 1,
+    outcome: 'Passed',
+    passing: 1,
+    failing: 0,
+    skipped: 0,
+    failRate: '0%',
+    passRate: '100%',
+    skipRate: '0%',
+    testStartTime: '2026-10-01T00:00:00Z',
+    testExecutionTimeInMs: 1,
+    testTotalTimeInMs: 1,
+    commandTimeInMs: 1,
+    hostname: 'https://example.my.salesforce.com'
+  },
+  tests: [
+    {
+      apexClass: { name: 'ExampleTest', fullName: 'ExampleTest' },
+      methodName: 'runTest',
+      fullName: 'ExampleTest.runTest',
+      outcome: 'Pass',
+      runTime: 1,
+      apexLogId: logId
+    }
+  ]
+});
+
+describe('runSyncTests', () => {
+  const outputDir = URI.file('/project/test-results');
+  const payload = { testLevel: 'RunSpecifiedTests', skipCodeCoverage: true } as const;
+  const buildSyncPayload = vi.fn<ApexTestService['Service']['buildSyncPayload']>();
+  const runTestSynchronous = vi.fn<ApexTestService['Service']['runTestSynchronous']>();
+  const writeResultFiles = vi.fn<ApexTestService['Service']['writeResultFiles']>();
+  const layer = Layer.mergeAll(
+    servicesApiLayer({ ApexTestService }),
+    Layer.mock(ApexTestService, { buildSyncPayload, runTestSynchronous, writeResultFiles })
+  );
+
+  beforeEach(() => {
+    buildSyncPayload.mockReturnValue(Effect.succeed(payload));
+    runTestSynchronous.mockReturnValue(Effect.succeed(result));
+    writeResultFiles.mockReturnValue(Effect.succeed([]));
+  });
+
+  it.each([
+    { name: 'a class', methodNames: undefined, classNames: 'ExampleTest', tests: undefined },
+    {
+      name: 'selected methods',
+      methodNames: ['runTest', 'otherTest'],
+      classNames: undefined,
+      tests: 'ExampleTest.runTest,ExampleTest.otherTest'
+    }
+  ])(
+    'runs $name synchronously with debug logging and saves the JSON results',
+    async ({ methodNames, classNames, tests }) => {
+      const run = await Effect.runPromise(
+        runSyncTests({ className: 'ExampleTest', methodNames }, false, outputDir).pipe(Effect.provide(layer))
+      );
+
+      expect(buildSyncPayload).toHaveBeenCalledWith({ ...payload, classNames, tests });
+      expect(runTestSynchronous).toHaveBeenCalledWith(payload, true);
+      expect(writeResultFiles).toHaveBeenCalledWith(
+        result,
+        outputDir,
+        { resultFormats: ['json'] },
+        { codeCoverage: false }
+      );
+      expect(run).toEqual({ label: 'ExampleTest', result });
+    }
+  );
+});
+
+describe('replayDebugTestRuns', () => {
+  const logUri = URI.file(`/project/logs/${logId}.log`);
+  const writeFile = vi.fn<FsService['Service']['writeFile']>();
+  const launch = vi.mocked(launchFromLogFile);
+  const layer = Layer.mergeAll(
+    servicesApiLayer({ ApexLogService, FsService, NotificationModeService, ProjectService, PromptService }),
+    promptLayer,
+    Layer.mock(ApexLogService, { getLogBody: () => Effect.succeed('debug log body') }),
+    Layer.mock(FsService, { HashableUri, createDirectory: () => Effect.void, writeFile }),
+    Layer.mock(NotificationModeService, { showSuccessNotification }),
+    Layer.mock(ProjectService, { getDebugLogsFolder: () => Effect.succeed(URI.file('/project/logs')) })
+  );
+  const replay = (tests: typeof result.tests = result.tests) =>
+    replayDebugTestRuns([{ label: 'ExampleTest', result: { ...result, tests } }]).pipe(Effect.provide(layer));
+
+  beforeEach(() => {
+    writeFile.mockReturnValue(Effect.void);
+    launch.mockReturnValue(Effect.succeed(true));
+    showSuccessNotification.mockReturnValue(Effect.void);
+  });
+
+  it('saves the log, launches it, and reports success', async () => {
+    await Effect.runPromise(replay());
+
+    expect(writeFile).toHaveBeenCalledWith(
+      expect.objectContaining({ scheme: logUri.scheme, path: logUri.path }),
+      'debug log body'
+    );
+    expect(launch).toHaveBeenCalledWith(logUri.fsPath, false);
+    expect(showSuccessNotification).toHaveBeenCalledWith(
+      'Debug Apex Test Class',
+      'Debug Test(s) successfully ran',
+      false
+    );
+    expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { tests: [], message: 'No test results found' },
+    { tests: [{ ...result.tests[0], apexLogId: undefined }], message: 'No debug log associated with test results' }
+  ])('reports "$message" without launching or showing success', async ({ tests, message }) => {
+    await Effect.runPromise(replay(tests));
+
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledExactlyOnceWith(message);
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+    expect(showSuccessNotification).not.toHaveBeenCalled();
+  });
+
+  it('reports a debugger launch defect at the command boundary without showing success', async () => {
+    launch.mockReturnValue(Effect.die(new Error('launch failed')));
+
+    await Effect.runPromise(replay().pipe(reportDebugTestDefects));
+
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledExactlyOnceWith(
+      'Debug Test(s) failed: Error: launch failed'
+    );
+    expect(showSuccessNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('withDebugTestProgress', () => {
+  const layer = Layer.mergeAll(
+    servicesApiLayer({ NotificationModeService, PromptService }),
+    Layer.mock(NotificationModeService, { getProgressLocation: () => Effect.succeed(vscode.ProgressLocation.Window) }),
+    promptLayer
+  );
+
+  beforeEach(() => {
+    vi.mocked(vscode.window.withProgress).mockImplementation(async (_options, task) =>
+      task({ report: vi.fn() }, new vscode.CancellationTokenSource().token)
+    );
+  });
+
+  it('reports progress and returns a localized typed failure to the command boundary', async () => {
+    const error = new FailedToCreateConnectionError({ message: 'connection failed' });
+
+    await expect(
+      Effect.runPromise(Effect.fail(error).pipe(withDebugTestProgress, Effect.provide(layer)))
+    ).rejects.toMatchObject({
+      _tag: 'DebugTestError',
+      message: 'Debug Test(s) failed: FailedToCreateConnectionError: connection failed'
+    });
+    expect(vscode.window.withProgress).toHaveBeenCalledWith(
+      { title: 'Running Debug Test(s)', location: vscode.ProgressLocation.Window, cancellable: false },
+      expect.any(Function)
+    );
+    expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+  });
+
+  it('preserves defects through progress', async () => {
+    const defect = new Error('launch failed');
+    const exit = await Effect.runPromiseExit(Effect.die(defect).pipe(withDebugTestProgress, Effect.provide(layer)));
+
+    expect(exit).toEqual(Exit.die(defect));
+  });
+
+  it('propagates interruption through progress and the defect reporter', async () => {
+    const exit = await Effect.runPromiseExit(
+      Effect.interrupt.pipe(withDebugTestProgress, reportDebugTestDefects, Effect.provide(layer))
+    );
+
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+  });
+});
 
 describe('showDebugTestOutcome', () => {
   beforeEach(() => {
@@ -63,16 +286,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 const runReplay = (logs: Parameters<typeof replayInOrder>[0]) =>
   Effect.runPromise(
-    replayInOrder(logs).pipe(
-      Effect.provideService(ExtensionProviderService, {
-        getServicesApi: Effect.succeed({
-          v2: { services: { PromptService } }
-        } as unknown as SalesforceVSCodeServicesApiV2)
-      }),
-      Effect.provideService(PromptService, {
-        withProgressReporting
-      } as PromptService['Service'])
-    )
+    replayInOrder(logs).pipe(Effect.provide(Layer.mergeAll(servicesApiLayer({ PromptService }), promptLayer)))
   );
 
 describe('replayInOrder', () => {
