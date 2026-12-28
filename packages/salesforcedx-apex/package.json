@@ -42,7 +42,7 @@
     "@salesforce/vscode-i18n": "workspace:^",
     "@types/istanbul-lib-report": "^3.0.3",
     "@types/istanbul-reports": "^3.0.4",
-    "effect": "^4.2.1",
+    "effect": "^4.2.2",
     "fast-glob": "^3.3.2",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-report": "^3.0.1",

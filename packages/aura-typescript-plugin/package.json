@@ -110,7 +110,7 @@
     }
   },
   "dependencies": {
-    "effect": "^4.2.1"
+    "effect": "^4.2.2"
   },
   "peerDependencies": {
     "typescript": ">=5.7 <7"

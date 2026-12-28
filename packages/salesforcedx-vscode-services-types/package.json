@@ -1,6 +1,6 @@
 {
   "name": "@salesforce/vscode-services",
-  "version": "68.25.1",
+  "version": "68.25.5",
   "description": "TypeScript type definitions for Salesforce VS Code Services extension API",
   "author": "Salesforce",
   "license": "BSD-3-Clause",
@@ -148,7 +148,7 @@
     "@salesforce/source-tracking": "^8.1.16",
     "@salesforce/templates": "^67.0.0",
     "@types/vscode": "^1.129.0",
-    "effect": "^4.2.1",
+    "effect": "^4.2.2",
     "effect-v3": "npm:effect@^3.22.4",
     "jsforce": "^3.13.1",
     "vscode-uri": "^3.1.0"

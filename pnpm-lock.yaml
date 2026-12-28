@@ -224,13 +224,13 @@ importers:
         version: 0.87.5
       '@effect/platform-node':
         specifier: ^4.2.1
-        version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.1))
+        version: 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@effect/tsgo':
         specifier: 0.76.2
         version: 0.76.2
       '@effect/vitest':
         specifier: 4.2.1
-        version: 4.2.1(effect@4.2.1)(vitest@5.0.1)
+        version: 4.2.1(effect@4.2.2)(vitest@5.0.1)
       '@eslint/json':
         specifier: ^0.14.0
         version: 0.14.0
@@ -358,8 +358,8 @@ importers:
         specifier: 9.5.1
         version: 9.5.1
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       esbuild:
         specifier: ^0.28.1
         version: 0.28.2
@@ -517,8 +517,8 @@ importers:
   packages/aura-typescript-plugin:
     dependencies:
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       typescript:
         specifier: '>=5.7 <7'
         version: 6.0.3
@@ -527,7 +527,7 @@ importers:
     dependencies:
       '@effect/platform-node':
         specifier: ^4.2.1
-        version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.1))
+        version: 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@modelcontextprotocol/sdk':
         specifier: 1.32.0
         version: 1.32.0(supports-color@8.1.1)(zod@4.6.7)
@@ -544,8 +544,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0(supports-color@8.1.1)
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
 
   packages/effect-ext-utils:
     dependencies:
@@ -556,8 +556,8 @@ importers:
         specifier: ^1.90.0
         version: 1.146.0
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -584,8 +584,8 @@ importers:
         specifier: ^16.0.0
         version: 16.0.0
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
 
   packages/eslint-local-rules:
     dependencies:
@@ -654,8 +654,8 @@ importers:
         specifier: ^0.0.81
         version: 0.0.81(bare-buffer@3.7.3)(supports-color@8.1.1)
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       proper-lockfile:
         specifier: ^4.1.2
         version: 4.1.2
@@ -668,13 +668,13 @@ importers:
     dependencies:
       '@effect/platform-node':
         specifier: 4.2.1
-        version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.1))
+        version: 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/core':
         specifier: 9.6.0
         version: 9.6.0
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.1)
+        version: 1.1.0(effect@4.2.2)
       '@salesforce/kit':
         specifier: ^4.0.0
         version: 4.0.10
@@ -691,8 +691,8 @@ importers:
         specifier: ^3.0.4
         version: 3.0.4
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       fast-glob:
         specifier: ^3.3.2
         version: 3.3.3
@@ -752,8 +752,8 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       faye:
         specifier: 1.4.1
         version: 1.4.1
@@ -789,8 +789,8 @@ importers:
         specifier: 1.68.0
         version: 1.68.0
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -811,8 +811,8 @@ importers:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       entities:
         specifier: ^6.0.1
         version: 6.0.1
@@ -838,8 +838,8 @@ importers:
         specifier: workspace:*
         version: link:../effect-ext-utils
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       ejs:
         specifier: ^3.1.10
         version: 3.1.10
@@ -923,8 +923,8 @@ importers:
         specifier: ^0.7.6
         version: 0.7.6
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       ejs:
         specifier: ^3.1.10
         version: 3.1.10
@@ -966,14 +966,14 @@ importers:
   packages/salesforcedx-utils:
     dependencies:
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
 
   packages/salesforcedx-visualforce-language-server:
     dependencies:
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -1016,8 +1016,8 @@ importers:
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       find-java-home:
         specifier: 1.2.2
         version: 1.2.2
@@ -1051,7 +1051,7 @@ importers:
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.1)
+        version: 1.1.0(effect@4.2.2)
       '@salesforce/salesforcedx-apex-debugger':
         specifier: workspace:*
         version: link:../salesforcedx-apex-debugger
@@ -1059,8 +1059,8 @@ importers:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       sanitize-filename:
         specifier: ^1.6.1
         version: 1.6.5
@@ -1091,7 +1091,7 @@ importers:
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.1)
+        version: 1.1.0(effect@4.2.2)
       '@salesforce/types':
         specifier: ^1.8.0
         version: 1.9.0
@@ -1102,8 +1102,8 @@ importers:
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -1145,8 +1145,8 @@ importers:
         specifier: 1.22.6
         version: 1.22.6(encoding@0.1.14)
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       fast-xml-parser:
         specifier: ^5.12.1
         version: 5.12.1
@@ -1191,8 +1191,8 @@ importers:
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       salesforcedx-vscode-apex-log:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-apex-log
@@ -1211,7 +1211,7 @@ importers:
         version: 9.6.0
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.1)
+        version: 1.1.0(effect@4.2.2)
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
         version: link:../playwright-vscode-ext
@@ -1246,8 +1246,8 @@ importers:
         specifier: ^2.5.1
         version: 2.5.1(@vscode/codicons@0.0.45)
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       lit:
         specifier: 3.3.3
         version: 3.3.3
@@ -1289,8 +1289,8 @@ importers:
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       fast-xml-parser:
         specifier: ^5.12.1
         version: 5.12.1
@@ -1337,8 +1337,8 @@ importers:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       vscode-languageclient:
         specifier: ^9.0.1
         version: 9.0.1
@@ -1371,8 +1371,8 @@ importers:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       jest-editor-support:
         specifier: 31.1.2
         version: 31.1.2(supports-color@8.1.1)
@@ -1429,8 +1429,8 @@ importers:
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -1463,8 +1463,8 @@ importers:
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       vscode-uri:
         specifier: ^3.0.8
         version: 3.2.0
@@ -1491,8 +1491,8 @@ importers:
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -1517,7 +1517,7 @@ importers:
         version: 1.0.0-beta.48(supports-color@8.1.1)
       '@effect/opentelemetry':
         specifier: ^4.2.1
-        version: 4.2.1(@opentelemetry/api@1.10.0)(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.1)
+        version: 4.2.1(@opentelemetry/api@1.10.0)(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.2)
       '@jsforce/jsforce-node':
         specifier: 3.13.1
         version: 3.13.1
@@ -1579,8 +1579,8 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       jsforce:
         specifier: ^3.13.1
         version: 3.13.4(@types/node@24.19.2)
@@ -1614,7 +1614,7 @@ importers:
         version: 1.0.0-beta.48(supports-color@8.1.1)
       '@effect/opentelemetry':
         specifier: ^4.2.1
-        version: 4.2.1(@opentelemetry/api@1.10.0)(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.1)
+        version: 4.2.1(@opentelemetry/api@1.10.0)(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.2)
       '@jsforce/jsforce-node':
         specifier: 3.13.1
         version: 3.13.1
@@ -1644,7 +1644,7 @@ importers:
         version: 9.6.0
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.1)
+        version: 1.1.0(effect@4.2.2)
       '@salesforce/source-deploy-retrieve':
         specifier: ^13.14.1
         version: 13.14.1(bare-buffer@3.7.3)(supports-color@8.1.1)
@@ -1658,8 +1658,8 @@ importers:
         specifier: ^1.129.0
         version: 1.146.0
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       effect-v3:
         specifier: npm:effect@^3.22.4
         version: effect@3.22.4
@@ -1729,7 +1729,7 @@ importers:
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.1)
+        version: 1.1.0(effect@4.2.2)
       '@salesforce/soql-builder-ui':
         specifier: workspace:*
         version: link:../soql-builder-ui
@@ -1755,8 +1755,8 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       papaparse:
         specifier: ^5.3.0
         version: 5.7.1
@@ -1840,8 +1840,8 @@ importers:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       vscode-css-languageservice:
         specifier: ^6.3.7
         version: 6.3.10
@@ -1877,8 +1877,8 @@ importers:
         specifier: ^2.5.1
         version: 2.5.1(@vscode/codicons@0.0.45)
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
       lit:
         specifier: 3.3.3
         version: 3.3.3
@@ -1926,8 +1926,8 @@ importers:
         specifier: ^0.5.0-alpha.3
         version: 0.5.0-alpha.4
       effect:
-        specifier: ^4.2.1
-        version: 4.2.1
+        specifier: ^4.2.2
+        version: 4.2.2
 
   packages/vscode-services-effect-v3:
     dependencies:
@@ -7143,8 +7143,8 @@ packages:
   effect@4.2.0:
     resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
 
-  effect@4.2.1:
-    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
+  effect@4.2.2:
+    resolution: {integrity: sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==}
 
   ejs@3.1.10:
     resolution: {integrity: sha512-UeJmFfOrAQS8OJWPZ4qtgHyWExa088/MtK5UEyoJGFH67cDEXkZSviOiKRCZ4Xij0zxI3JECgYs3oKx+AizQBA==}
@@ -13040,10 +13040,10 @@ snapshots:
       '@opentelemetry/semantic-conventions': 1.45.0
       effect: 3.22.4
 
-  '@effect/opentelemetry@4.2.1(@opentelemetry/api@1.10.0)(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.1)':
+  '@effect/opentelemetry@4.2.1(@opentelemetry/api@1.10.0)(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.2)':
     dependencies:
       '@opentelemetry/semantic-conventions': 1.45.0
-      effect: 4.2.1
+      effect: 4.2.2
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/resources': 3.1.2(@opentelemetry/api@1.10.0)
@@ -13060,10 +13060,10 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
+  '@effect/platform-node-shared@4.2.1(effect@4.2.2)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.2.1
+      effect: 4.2.2
       ws: 8.23.2
     transitivePeerDependencies:
       - bufferutil
@@ -13089,10 +13089,10 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.1))':
+  '@effect/platform-node@4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))':
     dependencies:
-      '@effect/platform-node-shared': 4.2.1(effect@4.2.1)
-      effect: 4.2.1
+      '@effect/platform-node-shared': 4.2.1(effect@4.2.2)
+      effect: 4.2.2
       redis: 6.4.0(@opentelemetry/api@1.9.1)
       undici: 8.14.1
     transitivePeerDependencies:
@@ -13137,9 +13137,9 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.76.2
       '@effect/tsgo-win32-x64': 0.76.2
 
-  '@effect/vitest@4.2.1(effect@4.2.1)(vitest@5.0.1)':
+  '@effect/vitest@4.2.1(effect@4.2.2)(vitest@5.0.1)':
     dependencies:
-      effect: 4.2.1
+      effect: 4.2.2
       vitest: 5.0.1(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(@vitest/coverage-v8@5.0.1)(jsdom@27.0.1(supports-color@8.1.1))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.22.4)(yaml@2.9.1))
 
   '@emnapi/core@1.11.2':
@@ -15221,9 +15221,9 @@ snapshots:
 
   '@salesforce/dev-config@4.3.3': {}
 
-  '@salesforce/effect-schemas@1.1.0(effect@4.2.1)':
+  '@salesforce/effect-schemas@1.1.0(effect@4.2.2)':
     dependencies:
-      effect: 4.2.1
+      effect: 4.2.2
 
   '@salesforce/eslint-config-lwc@4.1.2(59b702cef30d27dec3c638c495126e89)':
     dependencies:
@@ -18018,7 +18018,7 @@ snapshots:
 
   effect@4.2.0: {}
 
-  effect@4.2.1: {}
+  effect@4.2.2: {}
 
   ejs@3.1.10:
     dependencies:
