@@ -749,7 +749,11 @@ export default [
     }
   },
   {
-    files: ['packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgCatalog{Inventory,State}.test.ts'],
+    files: [
+      'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgCatalog{Inventory,State}.test.ts',
+      'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgMetadata{CatalogRecorder,CatalogStore,ShadowStore}.test.ts',
+      'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgSemanticArtifactStore.test.ts'
+    ],
     rules: {
       'vitest/no-standalone-expect': [
         'error',
