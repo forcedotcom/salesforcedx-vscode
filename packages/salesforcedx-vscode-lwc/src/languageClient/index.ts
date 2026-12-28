@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { WriteFile } from './applyEditHandler';
 import type { LwcInitializationOptions } from './clientOptions.js';
 import { URI, Utils } from 'vscode-uri';
 
@@ -13,6 +14,7 @@ import { URI, Utils } from 'vscode-uri';
 export const createLanguageClient = async (
   extensionUri: URI,
   initializationOptions: LwcInitializationOptions,
+  writeFile: WriteFile,
   packageDirectoryUris?: URI[]
 ) => {
   const base = URI.from(extensionUri);
@@ -21,10 +23,10 @@ export const createLanguageClient = async (
   if (process.env.ESBUILD_PLATFORM === 'web') {
     const serverPath = Utils.joinPath(base, 'dist', 'web', 'lwcServer.js').toString();
     const { createLanguageClient: createWebLanguageClient } = await import('./web.js');
-    return createWebLanguageClient(serverPath, initializationOptions, packageDirectoryUris);
+    return createWebLanguageClient(serverPath, initializationOptions, writeFile, packageDirectoryUris);
   } else {
     const serverPath = Utils.joinPath(base, 'dist', 'lwcServer.js').fsPath;
     const { createLanguageClient: createNodeLanguageClient } = await import('./node.js');
-    return createNodeLanguageClient(serverPath, initializationOptions, packageDirectoryUris);
+    return createNodeLanguageClient(serverPath, initializationOptions, writeFile, packageDirectoryUris);
   }
 };

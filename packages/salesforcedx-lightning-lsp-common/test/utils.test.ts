@@ -7,40 +7,12 @@
 import * as os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { type FileEvent, FileChangeType } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { LspFileSystemAccessor } from '../src/providers/lspFileSystemAccessor';
 import { type PackageJson } from '../src/types/packageJson';
 import * as utils from '../src/utils';
-import { type NormalizedPath } from '../src/utils';
-import { WorkspaceContext } from '../src/testSupport/workspaceContext';
 
 describe('utils', () => {
-  it('isLWCRootDirectoryChange', () => {
-    const noLwcFolderCreated: FileEvent = {
-      type: FileChangeType.Created,
-      uri: 'file:///Users/user/test/dir'
-    };
-    const noLwcFolderDeleted: FileEvent = {
-      type: FileChangeType.Deleted,
-      uri: 'file:///Users/user/test/dir'
-    };
-    const lwcFolderCreated: FileEvent = {
-      type: FileChangeType.Created,
-      uri: 'file:///Users/user/test/dir/lwc'
-    };
-    const lwcFolderDeleted: FileEvent = {
-      type: FileChangeType.Deleted,
-      uri: 'file:///Users/user/test/dir/lwc'
-    };
-    const ctxt = new WorkspaceContext('' as NormalizedPath, new LspFileSystemAccessor());
-    ctxt.type = 'SFDX';
-    expect(utils.isLWCRootDirectoryCreated(ctxt, [noLwcFolderCreated, noLwcFolderDeleted])).toBeFalsy();
-    expect(utils.isLWCRootDirectoryCreated(ctxt, [noLwcFolderCreated])).toBeFalsy();
-    expect(utils.isLWCRootDirectoryCreated(ctxt, [noLwcFolderCreated, lwcFolderCreated])).toBeTruthy();
-    expect(utils.isLWCRootDirectoryCreated(ctxt, [lwcFolderCreated, lwcFolderDeleted])).toBeTruthy();
-  });
-
   it('getExtension()', () => {
     const jsDocument = TextDocument.create('file:///hello_world.js', 'javascript', 0, '');
     expect(utils.getExtension(jsDocument)).toBe('.js');

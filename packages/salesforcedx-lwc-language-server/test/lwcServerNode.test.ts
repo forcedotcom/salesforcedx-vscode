@@ -7,8 +7,6 @@
 
 // Mock readJsonSync from the common package to avoid dynamic import issues with tiny-jsonc
 // vi.mock() doesn't intercept dynamic imports, so we need to mock readJsonSync directly
-// We need to mock both the package-level export AND the internal utils module
-// because baseContext.ts imports from './utils' directly (which resolves to out/src/utils.js)
 
 type SyncUtils = { normalizePath?: (path: string) => string };
 type SyncFileSystemProvider = { getFileContent?: (path: string) => string | undefined };
@@ -54,35 +52,14 @@ function createReadJsonSyncMockImplementation(actualUtils: SyncUtils) {
   };
 }
 
-// Mock the internal utils module (used by baseContext.ts via './utils')
-vi.mock(
-  '../../salesforcedx-lightning-lsp-common/out/src/utils',
-  async () => {
-    const actual = (await vi.importActual<SyncUtils>(
-      '../../salesforcedx-lightning-lsp-common/out/src/utils'
-    )) as SyncUtils;
-
-    return {
-      ...actual,
-      readJsonSync: vi.fn(createReadJsonSyncMockImplementation(actual))
-    };
-  },
-  { virtual: true }
-);
-
-// Also mock the package-level export (for direct imports from the package)
 // This is used by componentIndexer.ts which imports readJsonSync from the package
 vi.mock('@salesforce/salesforcedx-lightning-lsp-common', async () => {
   const actual = (await vi.importActual<typeof lightningLsp>(
     '@salesforce/salesforcedx-lightning-lsp-common'
   )) as Record<string, unknown>;
-  const actualUtils = (await vi.importActual<SyncUtils>(
-    '../../salesforcedx-lightning-lsp-common/out/src/utils'
-  )) as SyncUtils;
-
   const mocked = {
     ...actual,
-    readJsonSync: vi.fn(createReadJsonSyncMockImplementation(actualUtils))
+    readJsonSync: vi.fn(createReadJsonSyncMockImplementation(actual))
   };
 
   return mocked;
@@ -104,14 +81,6 @@ vi.mock('../src/resources/transformed-lwc-standard.json', () => {
   // JSON imports in TypeScript are treated as default exports
   return { default: content, ...content };
 });
-
-// Mock JSON imports from baseContext.ts - these are runtime require() calls in compiled code
-// moduleNameMapper doesn't apply to runtime require() calls within loaded modules - it only works for
-// static imports Jest resolves at the top level. So we need explicit mocks for these relative requires.
-
-// Mock relative imports - these need to match the exact paths Jest resolves when baseContext.js
-// executes require("./resources/..."). Since baseContext.js is in out/src/, the relative path
-// resolves to out/src/resources/... which we mock using paths relative to the test file.
 
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
@@ -465,13 +434,6 @@ describe('lwcServerNode', () => {
     it('creates a new instance', () => {
       expect(server.connection);
       expect(server.documents);
-    });
-  });
-
-  // Add a test to verify readJsonSync mock is being called
-  describe('readJsonSync mock verification', () => {
-    it('should track readJsonSync calls', async () => {
-      // This test just verifies the mock is set up - actual calls will be tracked in other tests
     });
   });
 
@@ -1214,6 +1176,21 @@ describe('lwcServerNode', () => {
       workspaceFolders: [{ uri: URI.file(SFDX_WORKSPACE_ROOT).toString(), name: SFDX_WORKSPACE_ROOT }],
       initializationOptions: { workspaceType: 'SFDX' }
     };
+
+    it('refreshes the component index when an LWC root directory is created', async () => {
+      const testServer = new Server();
+      testServer.fileSystemAccessor = sfdxFileSystemAccessor;
+      await testServer.onInitialize(initializeParams);
+      await setupServerForTest([], testServer);
+      testServer.componentIndexer.tags.clear();
+
+      await testServer.onDidChangeWatchedFiles({
+        changes: [{ uri: URI.file(path.dirname(path.dirname(jsFilename))).toString(), type: FileChangeType.Created }]
+      });
+
+      expect(testServer.componentIndexer.findTagByURI(jsUri)?.file).toBe(normalizePath(jsFilename));
+    });
+
     it('indexes a created JS bundle after namespace discovery cached no LWC roots', async () => {
       const testServer = new Server();
       testServer.fileSystemAccessor = sfdxFileSystemAccessor;

@@ -6,21 +6,20 @@
  */
 
 import {
-  ApplyWorkspaceEditRequest,
-  handleApplyEditWithFs
-} from '@salesforce/salesforcedx-lightning-lsp-common/applyEditHandler';
-import {
   LanguageClient,
   type LanguageClientOptions,
   type ServerOptions,
   TransportKind
 } from 'vscode-languageclient/node';
+import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
 import type { URI } from 'vscode-uri';
+import { handleApplyEditWithFs, type WriteFile } from './applyEditHandler';
 import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
 
 export const createLanguageClient = (
   serverPath: string,
   initializationOptions: LwcInitializationOptions,
+  writeFile: WriteFile,
   packageDirectoryUris?: URI[]
 ): LanguageClient => {
   // Setup the language server
@@ -43,8 +42,7 @@ export const createLanguageClient = (
 
   const client = new LanguageClient('lwcLanguageServer', 'LWC Language Server', serverOptions, clientOptions);
 
-  // Handle workspace/applyEdit by writing via workspace.fs (no IDE open);
-  client.onRequest(ApplyWorkspaceEditRequest.type, handleApplyEditWithFs);
+  client.onRequest(ApplyWorkspaceEditRequest.type, handleApplyEditWithFs(writeFile));
 
   return client;
 };

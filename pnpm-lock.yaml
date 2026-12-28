@@ -837,9 +837,6 @@ importers:
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
-      '@salesforce/vscode-i18n':
-        specifier: workspace:*
-        version: link:../salesforcedx-vscode-i18n
       effect:
         specifier: ^4.2.1
         version: 4.2.1
@@ -898,6 +895,9 @@ importers:
       '@salesforce/apex':
         specifier: ^0.0.21
         version: 0.0.21
+      '@salesforce/effect-ext-utils':
+        specifier: workspace:*
+        version: link:../effect-ext-utils
       '@salesforce/label':
         specifier: ^0.0.21
         version: 0.0.21
@@ -1385,6 +1385,9 @@ importers:
       vscode-languageclient:
         specifier: ^9.0.1
         version: 9.0.1
+      vscode-languageserver-protocol:
+        specifier: ^3.17.5
+        version: 3.17.5
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
