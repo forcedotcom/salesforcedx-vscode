@@ -631,7 +631,8 @@ export const GitHubLayer = Layer.effect(
   GitHub,
   Config.Redacted('IDEE_GH_TOKEN').pipe(
     Config.orElse(() => Config.Redacted('GITHUB_TOKEN')),
-    Effect.map(token => GitHub.of(makeGitHub(token)))
+    Effect.map(makeGitHub),
+    Effect.map(GitHub.of)
   )
 );
 

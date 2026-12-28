@@ -305,7 +305,7 @@ export const createResultLookup = (
 export const makeTestExplorerProjection = Effect.gen(function* () {
   const classItems = yield* Ref.make(new Map<string, vscode.TestItem>());
   const withTestItems = <A>(use: (items: TestExplorerItems) => A) =>
-    Ref.get(classItems).pipe(Effect.map(items => use(readTestItems(items))));
+    Ref.get(classItems).pipe(Effect.map(readTestItems), Effect.map(use));
 
   const addClass = (
     ctx: ClassItemContext,
