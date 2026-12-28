@@ -7,11 +7,8 @@
 
 import * as Schema from 'effect/Schema';
 
-export const ExternalServiceRegistrationXml = Schema.Struct({
-  ExternalServiceRegistration: Schema.Struct({
-    registrationProviderType: Schema.Literals(['Custom', 'ApexRest', 'AuraEnabled'])
-  })
-});
+export const externalServiceRegistrationElementName = 'ExternalServiceRegistration';
+export const RegistrationProviderType = Schema.Literals(['Custom', 'ApexRest', 'AuraEnabled']);
 
 export type ApexOASInfo = {
   description: string;

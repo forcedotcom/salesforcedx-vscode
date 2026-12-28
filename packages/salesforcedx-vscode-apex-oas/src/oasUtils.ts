@@ -27,7 +27,7 @@ export const createProblemTabEntriesForOasDocument = Effect.fn('ApexOas.Diagnost
     const uri = URI.file(fullPath);
 
     const adjustErrors = processedOasResult.errors.map(result => {
-      // if embedded inside of ESR.xml then position is hardcoded because of `apexActionController.createESRObject`
+      // Embedded YAML starts at the schema element in the generated ESR XML.
       const lineAdjustment = isESRDecomposed ? 0 : 4;
       const startCharacterAdjustment = isESRDecomposed ? 0 : 11;
       const range = new vscode.Range(
