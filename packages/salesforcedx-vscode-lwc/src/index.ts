@@ -10,7 +10,8 @@ import {
   closeExtensionScope,
   ExtensionProviderService,
   getExtensionScope,
-  getMessageFromError
+  getMessageFromError,
+  type SalesforceVSCodeServicesApiV2
 } from '@salesforce/effect-ext-utils';
 import {
   isLWC,
@@ -57,10 +58,19 @@ let initializationOptions: { workspaceType: WorkspaceType; sfdxTypingsDir: strin
 const createLanguageClientEffect = (
   extUri: URI,
   initOptions: { workspaceType: WorkspaceType; sfdxTypingsDir: string },
+  fsService: SalesforceVSCodeServicesApiV2['v2']['services']['FsService']['Service'],
   packageDirectoryUris?: URI[]
 ) =>
   Effect.tryPromise({
-    try: () => createLanguageClient(extUri, initOptions, packageDirectoryUris),
+    try: () => {
+      const runPromise = getRuntime().runPromise;
+      return createLanguageClient(
+        extUri,
+        initOptions,
+        (uri, content) => runPromise(fsService.safeWriteFile(uri, content)),
+        packageDirectoryUris
+      );
+    },
     catch: e => new LwcLanguageServerError({ message: getMessageFromError(e) })
   });
 
@@ -134,7 +144,12 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(fu
   extensionUri = extensionContext.extensionUri;
   initializationOptions = { workspaceType, sfdxTypingsDir };
 
-  const client = yield* createLanguageClientEffect(extensionUri, initializationOptions, packageDirectoryUris).pipe(
+  const client = yield* createLanguageClientEffect(
+    extensionUri,
+    initializationOptions,
+    fsService,
+    packageDirectoryUris
+  ).pipe(
     Effect.tapError(error =>
       channelSvc.appendToChannel(nls.localize('lwc_language_server_start_failed', getMessageFromError(error)))
     )
@@ -239,7 +254,12 @@ const watchSfProjectForLwcClient = Effect.fn('watchSfProjectForLwcClient')(funct
         });
 
         // Create and start a new client with updated package directories
-        const newClient = yield* createLanguageClientEffect(extensionUri, initializationOptions, packageDirectoryUris);
+        const newClient = yield* createLanguageClientEffect(
+          extensionUri,
+          initializationOptions,
+          fsService,
+          packageDirectoryUris
+        );
 
         // Register workspace read file handler before start
         registerWorkspaceReadFileHandler(newClient, { fsService, runPromise: getRuntime().runPromise }, channelAdapter);

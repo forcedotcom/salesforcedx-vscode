@@ -11,12 +11,13 @@ import { LanguageClient, type LanguageClientOptions, RevealOutputChannelOn } fro
 import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
 import type { URI } from 'vscode-uri';
 import { appendToChannel } from '../channel';
-import { handleApplyEditWithFs } from './applyEditHandler';
+import { handleApplyEditWithFs, type WriteFile } from './applyEditHandler';
 import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
 
 export const createLanguageClient = (
   serverPath: string,
   initializationOptions: LwcInitializationOptions,
+  writeFile: WriteFile,
   packageDirectoryUris?: URI[]
 ): LanguageClient => {
   // Browser mode: use web worker
@@ -74,8 +75,7 @@ export const createLanguageClient = (
   // Browser LanguageClient constructor: (id, name, clientOptions, worker)
   const client = new LanguageClient('lwcLanguageServer', 'LWC Language Server', clientOptions, worker);
 
-  // Handle workspace/applyEdit by writing via workspace.fs (no IDE open);
-  client.onRequest(ApplyWorkspaceEditRequest.type, handleApplyEditWithFs);
+  client.onRequest(ApplyWorkspaceEditRequest.type, handleApplyEditWithFs(writeFile));
 
   // Add event listeners to track client lifecycle
   client.onDidChangeState(event => {
