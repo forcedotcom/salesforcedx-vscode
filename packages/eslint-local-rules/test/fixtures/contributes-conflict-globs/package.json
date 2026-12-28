@@ -1,0 +1,7 @@
+{
+  "name": "contributes-conflict-globs-fixture",
+  "contributes": {
+    "debuggers": [{ "program": "./out/adapter.js" }],
+    "jsonValidation": [{ "url": "./.generated/.schema.map" }]
+  }
+}
