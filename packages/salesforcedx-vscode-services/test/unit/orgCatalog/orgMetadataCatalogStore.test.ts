@@ -4,31 +4,21 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import coreFs from '@salesforce/core/fs';
+import { it } from '@effect/vitest';
 import { OrgId } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
-import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Schema from 'effect/Schema';
-import type * as FsPromises from 'node:fs/promises';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
-import { FsServiceLayer } from '../../../src/vscode/fsService.js';
 import {
   OrgMetadataCatalogStore,
   OrgMetadataCatalogStoreLayer,
   type OrgMetadataCatalogSnapshot
 } from '../../../src/orgCatalog/orgMetadataCatalogStore.js';
-import { WebFileSystemProvider } from '../../../src/virtualFsProvider/webFileSystemProvider.js';
-import { WorkspaceServiceLayer } from '../../../src/vscode/workspaceService.js';
-import { installVscodeFs } from '../support/vscodeFs.js';
+import { mountOrgCatalogWorkspace, OrgCatalogFsTestLayer } from '../support/orgCatalogFs.js';
 
-const originalFs = coreFs.fs;
-const directories: string[] = [];
 const a = Schema.decodeUnknownSync(OrgId)('00D000000000001');
 const b = Schema.decodeUnknownSync(OrgId)('00D000000000002');
 const snapshot = (orgId = a, generation = 1): OrgMetadataCatalogSnapshot => ({
@@ -42,108 +32,85 @@ const snapshot = (orgId = a, generation = 1): OrgMetadataCatalogSnapshot => ({
   metadataTypes: [],
   metadataListings: []
 });
-const graph = OrgMetadataCatalogStoreLayer.pipe(
-  Layer.provideMerge(Layer.mergeAll(FsServiceLayer, WorkspaceServiceLayer)),
-  Layer.provide(Layer.succeed(WebFileSystemProvider, { get: () => undefined }))
-);
-const setup = async (backend: 'node' | 'memfs') => {
-  vi.stubEnv('FORCE_MEMFS', backend === 'memfs' ? 'true' : 'false');
-  vi.stubEnv('ESBUILD_PLATFORM', backend === 'memfs' ? 'web' : 'node');
-  coreFs.setFs(coreFs.getVirtualFs());
-  // SDK VirtualFs erases the common Node/memfs promise signatures; these actual operations support both.
-  installVscodeFs(coreFs.fs.promises as typeof FsPromises);
-  const directory =
-    backend === 'node'
-      ? await mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'sf-v4-catalog-'))
-      : '/v4-catalog-memory';
-  if (backend === 'node') directories.push(directory);
-  else await coreFs.fs.promises.mkdir(directory, { recursive: true });
-  const uri = backend === 'node' ? URI.file(directory) : URI.parse(`memfs:${directory}`);
-  Object.defineProperty(vscode.workspace, 'workspaceFolders', {
-    configurable: true,
-    value: [{ uri, name: 'catalog', index: 0 }]
-  });
-  return ManagedRuntime.make(graph);
-};
-afterEach(async () => {
-  vi.restoreAllMocks();
-  coreFs.setFs(originalFs);
-  vi.unstubAllEnvs();
-  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
-});
+const graph = OrgMetadataCatalogStoreLayer.pipe(Layer.provide(OrgCatalogFsTestLayer));
 
-it.each(['node', 'memfs'] as const)(
-  'round-trips actual %s snapshots and rejects another org in the requested partition',
-  async backend => {
-    const runtime = await setup(backend);
-    try {
-      const store = await runtime.runPromise(OrgMetadataCatalogStore);
-      expect(await runtime.runPromise(store.load(a))).toBeUndefined();
-      const uri = await runtime.runPromise(store.save(snapshot()));
-      expect(await runtime.runPromise(store.load(a))).toEqual(snapshot());
-      await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify(snapshot(b))));
-      expect(await runtime.runPromise(store.load(a).pipe(Effect.flip))).toMatchObject({
-        _tag: 'OrgMetadataCatalogSnapshotOrgMismatchError'
+it.layer(graph, { buildPerTest: true, excludeTestServices: true })(effectTest => {
+  effectTest.effect.each(['node', 'memfs'] as const)(
+    'round-trips actual %s snapshots and rejects another org in the requested partition',
+    (backend, { expect }) =>
+      Effect.gen(function* () {
+        yield* mountOrgCatalogWorkspace(backend);
+        const store = yield* OrgMetadataCatalogStore;
+        expect(yield* store.load(a)).toBeUndefined();
+        const uri = yield* store.save(snapshot());
+        expect(yield* store.load(a)).toEqual(snapshot());
+        yield* Effect.promise(() =>
+          vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify(snapshot(b))))
+        );
+        expect(yield* store.load(a).pipe(Effect.flip)).toMatchObject({
+          _tag: 'OrgMetadataCatalogSnapshotOrgMismatchError'
+        });
+      })
+  );
+
+  effectTest.effect(
+    'migrates version1 snapshots without fabricating metadata type/listing observations',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        yield* mountOrgCatalogWorkspace();
+        const store = yield* OrgMetadataCatalogStore;
+        const uri = yield* store.save(snapshot());
+        const { metadataTypes: _types, metadataListings: _listings, ...v1 } = snapshot();
+        yield* Effect.promise(() =>
+          vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify({ ...v1, version: 1 })))
+        );
+        expect(yield* store.load(a)).toEqual(snapshot());
+      })
+  );
+
+  effectTest.effect(
+    'leaves the previous snapshot intact when atomic replacement fails and removes staging output',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        yield* mountOrgCatalogWorkspace();
+        const store = yield* OrgMetadataCatalogStore;
+        const uri = yield* store.save(snapshot());
+        vi.mocked(vscode.workspace.fs.rename).mockRejectedValueOnce(new Error('rename blocked'));
+        expect(yield* store.save(snapshot(a, 2)).pipe(Effect.flip)).toMatchObject({ _tag: 'FsServiceError' });
+        expect((yield* store.load(a))?.generation).toBe(1);
+        yield* Effect.promise(() =>
+          expect(vscode.workspace.fs.stat(URI.parse(`${uri.toString()}.__staging__`))).rejects.toBeDefined()
+        );
+      })
+  );
+
+  effectTest.effect('settles an already-started native write/rename before cancellation releases it', ({ expect }) =>
+    Effect.gen(function* () {
+      const { fs } = yield* mountOrgCatalogWorkspace();
+      const store = yield* OrgMetadataCatalogStore;
+      yield* store.save(snapshot());
+      const context = yield* Effect.context();
+      yield* Effect.promise(async () => {
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        vi.mocked(vscode.workspace.fs.rename).mockImplementationOnce(async (source, target) => {
+          entered.resolve();
+          await release.promise;
+          await fs.rename(source.path, target.path);
+        });
+        const saving = store.save(snapshot(a, 2)).pipe(Effect.runForkWith(context));
+        await entered.promise;
+        const finished = vi.fn<() => void>();
+        const cancelled = saving.pipe(Fiber.interrupt, Effect.runPromiseWith(context)).then(finished);
+        try {
+          await Promise.resolve();
+          expect(finished).not.toHaveBeenCalled();
+        } finally {
+          release.resolve();
+          await cancelled;
+        }
       });
-    } finally {
-      await runtime.dispose();
-    }
-  }
-);
-
-it('migrates version1 snapshots without fabricating metadata type/listing observations', async () => {
-  const runtime = await setup('memfs');
-  try {
-    const store = await runtime.runPromise(OrgMetadataCatalogStore);
-    const uri = await runtime.runPromise(store.save(snapshot()));
-    const { metadataTypes: _types, metadataListings: _listings, ...v1 } = snapshot();
-    await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify({ ...v1, version: 1 })));
-    expect(await runtime.runPromise(store.load(a))).toEqual(snapshot());
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it('leaves the previous snapshot intact when atomic replacement fails and removes staging output', async () => {
-  const runtime = await setup('memfs');
-  try {
-    const store = await runtime.runPromise(OrgMetadataCatalogStore);
-    const uri = await runtime.runPromise(store.save(snapshot()));
-    vi.mocked(vscode.workspace.fs.rename).mockRejectedValueOnce(new Error('rename blocked'));
-    expect(await runtime.runPromise(store.save(snapshot(a, 2)).pipe(Effect.flip))).toMatchObject({
-      _tag: 'FsServiceError'
-    });
-    expect((await runtime.runPromise(store.load(a)))?.generation).toBe(1);
-    await expect(vscode.workspace.fs.stat(URI.parse(`${uri.toString()}.__staging__`))).rejects.toBeDefined();
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it('settles an already-started native write/rename before cancellation releases it', async () => {
-  const runtime = await setup('memfs');
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  try {
-    const store = await runtime.runPromise(OrgMetadataCatalogStore);
-    await runtime.runPromise(store.save(snapshot()));
-    const fs = coreFs.fs.promises as typeof FsPromises;
-    vi.mocked(vscode.workspace.fs.rename).mockImplementationOnce(async (source, target) => {
-      entered.resolve();
-      await release.promise;
-      await fs.rename(source.path, target.path);
-    });
-    const saving = Effect.runFork(store.save(snapshot(a, 2)));
-    await entered.promise;
-    const finished = vi.fn<() => void>();
-    const cancelled = Effect.runPromise(Fiber.interrupt(saving)).then(finished);
-    await Promise.resolve();
-    expect(finished).not.toHaveBeenCalled();
-    release.resolve();
-    await cancelled;
-    expect((await runtime.runPromise(store.load(a)))?.generation).toBe(2);
-  } finally {
-    release.resolve();
-    await runtime.dispose();
-  }
+      expect((yield* store.load(a))?.generation).toBe(2);
+    })
+  );
 });
