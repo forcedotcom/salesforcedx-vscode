@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@effect/opentelemetry": "^4.2.1",
-    "@effect/platform-node": "^4.2.1",
-    "effect": "^4.2.1"
+    "@effect/opentelemetry": "^4.2.2",
+    "@effect/platform-node": "^4.2.2",
+    "effect": "^4.2.2"
   }
 }

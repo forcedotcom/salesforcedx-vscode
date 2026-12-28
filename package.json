@@ -71,7 +71,7 @@
     "cz-conventional-changelog": "3.3.0",
     "dpdm": "^3.14.0",
     "dts-bundle-generator": "9.5.1",
-    "effect": "^4.2.1",
+    "effect": "^4.2.2",
     "esbuild": "^0.28.1",
     "esbuild-plugin-copy": "2.1.1",
     "esbuild-plugin-polyfill-node": "0.3.0",

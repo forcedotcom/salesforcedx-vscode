@@ -42,7 +42,7 @@ class InvalidSettingsJsonError extends Schema.TaggedError<InvalidSettingsJsonErr
 }) {}
 
 export const parseSettingsJson = (document: string): Record<string, unknown> =>
-  Jsonc.parse(document).pipe(
+  Jsonc.parse(document, { allowTrailingComma: true }).pipe(
     Result.flatMap(decodeSettings),
     Result.getOrThrowWith(
       cause => new InvalidSettingsJsonError({ message: `Invalid settings.json: ${cause.message}`, cause })
