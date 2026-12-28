@@ -727,7 +727,10 @@ export default [
       'vitest/unbound-method': 'error',
       'vitest/no-focused-tests': 'error',
       'vitest/prefer-to-have-length': 'error',
-      'vitest/no-standalone-expect': 'error',
+      'vitest/no-standalone-expect': [
+        'error',
+        { additionalTestBlockFunctions: ['it.effect', 'effectTest.effect', 'effectTest.effect.each'] }
+      ],
       'vitest/valid-describe-callback': 'error',
       'vitest/prefer-to-be': 'error',
       'vitest/prefer-to-contain': 'error',
@@ -738,28 +741,6 @@ export default [
       'no-restricted-imports': 'off',
       'no-param-reassign': 'off',
       'local/no-duplicate-playwright-locators': 'error'
-    }
-  },
-  {
-    files: [
-      'packages/salesforcedx-vscode-apex-testing/test/unit/watchers/{apexMetadataChangeWatcher,testDiscovery}.test.ts'
-    ],
-    rules: {
-      'vitest/no-standalone-expect': ['error', { additionalTestBlockFunctions: ['it.effect'] }]
-    }
-  },
-  {
-    files: [
-      'packages/salesforcedx-vscode-services/test/unit/core/{connectionService,defaultOrgRef,targetOrgGuard}.test.ts',
-      'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgCatalog{Inventory,State}.test.ts',
-      'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgMetadata{CatalogRecorder,CatalogStore,ShadowStore}.test.ts',
-      'packages/salesforcedx-vscode-services/test/unit/orgCatalog/orgSemanticArtifactStore.test.ts'
-    ],
-    rules: {
-      'vitest/no-standalone-expect': [
-        'error',
-        { additionalTestBlockFunctions: ['it.effect', 'effectTest.effect', 'effectTest.effect.each'] }
-      ]
     }
   },
   {
