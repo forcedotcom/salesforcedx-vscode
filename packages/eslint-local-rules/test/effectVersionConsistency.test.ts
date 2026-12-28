@@ -5,11 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Result from 'effect/Result';
+import * as SemVer from 'effect/SemVer';
+import * as SemVerRange from 'effect/SemVerRange';
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { createRequire } from 'node:module';
-
-import * as semver from 'semver';
+import * as path from 'node:path';
 
 // Enforce one first-party runtime except for explicitly reviewed Promise-only API boundaries.
 // Installed test fixtures are independent processes, not workspace runtime consumers. Check
@@ -55,7 +56,7 @@ describe('effect version consistency', () => {
     Object.entries(packageEffectVersions).forEach(([file, dependencies]) => {
       expect(workspaceFiles).toContain(file);
       Object.entries(dependencies).forEach(([dependency, version]) => {
-        expect(semver.valid(version)).not.toBeNull();
+        expect(Result.isSuccess(SemVer.parse(version))).toBe(true);
         const pkg = readJson(file);
         const spec = pkg.dependencies?.[dependency] ?? pkg.devDependencies?.[dependency];
         const expectedSpec =
@@ -111,9 +112,10 @@ describe('effect version consistency', () => {
           if (peer === undefined) return;
           const effectFile = createRequire(companionFile).resolve('effect/package.json');
           const version = (JSON.parse(fs.readFileSync(effectFile, 'utf8')) as { version: string }).version;
-          expect(semver.satisfies(version, peer), `${file}: ${name} requires effect ${peer}, resolved ${version}`).toBe(
-            true
-          );
+          expect(
+            SemVerRange.matches(SemVerRange.parseUnsafe(peer), SemVer.parseUnsafe(version)),
+            `${file}: ${name} requires effect ${peer}, resolved ${version}`
+          ).toBe(true);
           expect(effectFile, `${file}: ${name} must use its owner's effect copy`).toBe(resolvedEffect(file).file);
         });
     });

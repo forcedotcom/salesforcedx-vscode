@@ -6,21 +6,23 @@
  */
 
 import type { ProcessorInputOutput } from './documentProcessorPipeline/processorStep';
-import type { ApexOASInfo, ExternalServiceOperation } from './schemas';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import * as Xml from 'effect/encoding/Xml';
 import { isNotUndefined } from 'effect/Predicate';
-import { XMLBuilder, XMLParser } from 'fast-xml-parser';
+import * as Stream from 'effect/Stream';
 import { JSONPath } from 'jsonpath-plus';
 import * as path from 'node:path';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { stringify } from 'yaml';
+import { OasGenerationFailed } from '../errors';
 import { nls } from '../messages/nls';
 import { createProblemTabEntriesForOasDocument, getCurrentTimestamp } from '../oasUtils';
 import { OasUiService } from '../services/oasUiService';
+import { externalServiceRegistrationElementName, type ApexOASInfo, type ExternalServiceOperation } from './schemas';
 
 /** @ExportTaggedError */
 export class EsrPathResolutionFailed extends Data.TaggedError('EsrPathResolutionFailed')<{
@@ -199,26 +201,49 @@ export const getOperationsFromYaml = (oasSpec: OpenAPIV3.Document): ExternalServ
     })
     .filter(isNotUndefined);
 
-export const createESRObject = (
-  ctx: EsrContext,
-  description: string,
-  className: string,
-  safeOasSpec: string,
-  _operations: ExternalServiceOperation[]
-) => ({
-  '?xml': { '@_version': '1.0', '@_encoding': 'UTF-8' },
-  ExternalServiceRegistration: {
-    '@_xmlns': 'http://soap.sforce.com/2006/04/metadata',
-    description,
-    label: className,
-    ...(ctx.isESRDecomposed ? {} : { schema: safeOasSpec }),
-    schemaType: 'OpenApi3',
-    schemaUploadFileExtension: 'yaml',
-    schemaUploadFileName: `${className.toLowerCase()}_openapi`,
-    registrationProviderAsset: className,
-    registrationProviderType: ctx.providerType
-  }
+const textElement = (name: string, text: string): Xml.Element => ({ name, attributes: {}, children: [text] });
+
+const createRegistration = (ctx: EsrContext, description: string, className: string, yaml: string): Xml.Element => ({
+  name: externalServiceRegistrationElementName,
+  attributes: { xmlns: 'http://soap.sforce.com/2006/04/metadata' },
+  children: [
+    textElement('description', description),
+    textElement('label', className),
+    ...(ctx.isESRDecomposed ? [] : [textElement('schema', yaml)]),
+    textElement('schemaType', 'OpenApi3'),
+    textElement('schemaUploadFileExtension', 'yaml'),
+    textElement('schemaUploadFileName', `${className.toLowerCase()}_openapi`),
+    textElement('registrationProviderAsset', className),
+    textElement('registrationProviderType', ctx.providerType)
+  ]
 });
+
+const updateRegistration = (registration: Xml.Element, ctx: EsrContext, yaml: string): Xml.Element => {
+  const metadata = Xml.children(registration, '*');
+  const schema = metadata.find(child => child.name === 'schema');
+  const firstOperation = metadata.find(child => child.name === 'operations');
+  const operations = getOperationsFromYaml(ctx.oasSpec).map(
+    ({ name, active }): Xml.Element => ({
+      name: 'operations',
+      attributes: {},
+      children: ['\n    ', textElement('name', name), '\n    ', textElement('active', String(active)), '\n  ']
+    })
+  );
+  const updated = metadata.flatMap(child => {
+    if (child.name === 'operations') return child === firstOperation ? operations : [];
+    if (child.name === 'schema')
+      return child === schema && !ctx.isESRDecomposed ? [{ ...child, children: [yaml] }] : [];
+    return [child];
+  });
+  return {
+    ...registration,
+    children: [
+      ...updated,
+      ...(!ctx.isESRDecomposed && !schema ? [textElement('schema', yaml)] : []),
+      ...(firstOperation ? [] : operations)
+    ]
+  };
+};
 
 /**
  * Builds the ESR XML content.
@@ -233,8 +258,6 @@ export const buildESRXml = Effect.fn('ApexOas.Esr.buildESRXml')(function* (
     ? // The class name is the part before the second to last underscore
       baseName.split('_').slice(0, -2).join('_')
     : baseName;
-  const { description } = extractInfoProperties(ctx.oasSpec);
-  const operations = getOperationsFromYaml(ctx.oasSpec);
   // Clean the OpenAPI document before stringifying
   const cleanedOasSpec = cleanOasDocument(ctx.oasSpec);
   const safeOasSpec = stringify(cleanedOasSpec, null, {
@@ -242,32 +265,28 @@ export const buildESRXml = Effect.fn('ApexOas.Esr.buildESRXml')(function* (
     doubleQuotedAsJSON: false,
     lineWidth: 80 // Wrap at 80 characters
   });
-  const parser = new XMLParser({ ignoreAttributes: false });
-  const esrObject = createESRObject(ctx, description, className, safeOasSpec, operations);
-
-  const resolveExisting = Effect.gen(function* () {
-    const parsed = parser.parse(existingContent!);
-    if (ctx.isESRDecomposed) {
-      yield* buildESRYaml(ctx.newPath, safeOasSpec);
-      return { ...esrObject, ExternalServiceRegistration: { ...esrObject.ExternalServiceRegistration, operations } };
-    }
-    if (parsed.ExternalServiceRegistration?.schema) {
-      return {
-        ...parsed,
-        ExternalServiceRegistration: { ...parsed.ExternalServiceRegistration, schema: safeOasSpec, operations }
-      };
-    }
-    return { ...esrObject, ExternalServiceRegistration: { ...esrObject.ExternalServiceRegistration, operations } };
-  });
-
-  const resolveNew = Effect.gen(function* () {
-    if (ctx.isESRDecomposed) yield* buildESRYaml(ctx.newPath, safeOasSpec);
-    return esrObject;
-  });
-
-  const jsonObj = yield* existingContent ? resolveExisting : resolveNew;
-  const builder = new XMLBuilder({ ignoreAttributes: false, format: true, processEntities: false });
-  return builder.build(jsonObj);
+  const registration =
+    existingContent === undefined
+      ? createRegistration(ctx, extractInfoProperties(ctx.oasSpec).description, className, safeOasSpec)
+      : yield* Effect.fromResult(Xml.parse(existingContent)).pipe(
+          Effect.filterOrFail(
+            root => root.name === externalServiceRegistrationElementName,
+            () => new OasGenerationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') })
+          ),
+          Effect.map(root => updateRegistration(root, ctx, safeOasSpec))
+        );
+  const events: Xml.Event[] = [
+    { _tag: 'Declaration', version: '1.0', encoding: 'UTF-8' },
+    { _tag: 'Text', text: '\n' },
+    ...Xml.toEvents({
+      ...registration,
+      children: [...registration.children.flatMap(child => ['\n  ', child]), '\n']
+    }),
+    { _tag: 'Text', text: '\n' }
+  ];
+  const xml = yield* Stream.fromIterable(events).pipe(Stream.pipeThroughChannel(Xml.encodeString()), Stream.mkString);
+  if (ctx.isESRDecomposed) yield* buildESRYaml(ctx.newPath, safeOasSpec);
+  return xml;
 });
 
 /**
