@@ -7,8 +7,9 @@
 import type { FileStat } from '../types/fileSystemTypes';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import * as fs from 'node:fs';
-import { extname, join, resolve, dirname } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { LspFileSystemAccessor } from '../providers/lspFileSystemAccessor';
@@ -16,18 +17,6 @@ import { normalizePath } from '../utils';
 
 // Test workspace paths for common package (running from source)
 const COMMON_SFDX_WORKSPACE_ROOT = resolve(__dirname, '..', '..', '..', '..', 'test-workspaces', 'sfdx-workspace');
-const COMMON_CORE_ALL_ROOT = resolve(
-  __dirname,
-  '..',
-  '..',
-  '..',
-  '..',
-  'test-workspaces',
-  'core-like-workspace',
-  'app',
-  'main',
-  'core'
-);
 
 // Test workspace paths for other packages (running from compiled code)
 const PACKAGE_SFDX_WORKSPACE_ROOT = resolve(
@@ -65,19 +54,6 @@ const REPO_SFDX_WORKSPACE_ROOT_5 = resolve(
   'test-workspaces',
   'sfdx-workspace'
 );
-const PACKAGE_CORE_ALL_ROOT = resolve(
-  __dirname,
-  '..',
-  '..',
-  '..',
-  '..',
-  '..',
-  'test-workspaces',
-  'core-like-workspace',
-  'app',
-  'main',
-  'core'
-);
 
 // Export the appropriate paths based on whether we're running from source or compiled code
 // Check for 'out' directory in path (cross-platform: Windows uses '\', Unix uses '/')
@@ -92,33 +68,28 @@ export const SFDX_WORKSPACE_ROOT = normalizePath(
 export const FORCE_APP_ROOT = normalizePath(join(SFDX_WORKSPACE_ROOT, 'force-app', 'main', 'default'));
 export const UTILS_ROOT = normalizePath(join(SFDX_WORKSPACE_ROOT, 'utils', 'meta'));
 export const REGISTERED_EMPTY_FOLDER_ROOT = normalizePath(join(SFDX_WORKSPACE_ROOT, 'registered-empty-folder', 'meta'));
-export const CORE_ALL_ROOT = normalizePath(isCommonPackage ? COMMON_CORE_ALL_ROOT : PACKAGE_CORE_ALL_ROOT);
-export const CORE_PROJECT_ROOT = normalizePath(join(CORE_ALL_ROOT, 'ui-global-components'));
-export const CORE_MULTI_ROOT = [
-  normalizePath(join(CORE_ALL_ROOT, 'ui-force-components')),
-  normalizePath(join(CORE_ALL_ROOT, 'ui-global-components'))
-];
 
 // Helper function to read file content safely
-const readFileContent = (filePath: string): string => {
-  try {
+const readFileContent = (filePath: string): string | undefined =>
+  Result.try(() => {
     if (fs.existsSync(filePath)) {
       return fs.readFileSync(filePath, 'utf8');
     }
-  } catch (error) {
-    Console.warn(`Failed to read file ${filePath}:`, error).pipe(Effect.runSync);
-  }
-  return '';
-};
+  }).pipe(
+    Result.getOrElse(error => {
+      Console.warn(`Failed to read file ${filePath}:`, error).pipe(Effect.runSync);
+      return undefined;
+    })
+  );
 
 // Helper function to recursively find all files in a directory
 const findFilesRecursively = (dirPath: string, basePath: string, files: Record<string, string>): void => {
-  try {
+  Result.try(() => {
     if (!fs.existsSync(dirPath)) {
       return;
     }
     const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
+    entries.forEach(entry => {
       const fullPath = join(dirPath, entry.name);
       if (entry.isDirectory()) {
         findFilesRecursively(fullPath, basePath, files);
@@ -129,10 +100,8 @@ const findFilesRecursively = (dirPath: string, basePath: string, files: Record<s
           files[relativePath] = content;
         }
       }
-    }
-  } catch {
-    // Ignore errors when reading directories
-  }
+    });
+  }).pipe(Result.getOrElse(() => undefined));
 };
 
 // Helper function to get all files from test-workspaces
@@ -753,66 +722,7 @@ export const STANDARD_WORKSPACE_STRUCTURE = {
   'static/index.html': '<!DOCTYPE html><html><head><title>LWC Example</title></head><body></body></html>'
 };
 
-export const CORE_WORKSPACE_STRUCTURE = {
-  'workspace-user.xml': '<?xml version="1.0" encoding="UTF-8"?><workspace></workspace>',
-  'ui-global-components/modules/one/app-nav-bar/app-nav-bar.html': '<template><div>App Nav Bar</div></template>',
-  'ui-global-components/modules/one/app-nav-bar/app-nav-bar.js':
-    'export default class AppNavBar extends LightningElement {}',
-  'ui-global-components/modules/jsconfig.json': JSON.stringify({
-    compilerOptions: {
-      experimentalDecorators: true,
-      target: 'es2017'
-    },
-    include: ['**/*']
-  }),
-  'ui-force-components/modules/force/input-phone/input-phone.html': '<template><div>Input Phone</div></template>',
-  'ui-force-components/modules/force/input-phone/input-phone.js':
-    'export default class InputPhone extends LightningElement {}',
-  'ui-force-components/modules/jsconfig.json': JSON.stringify({
-    compilerOptions: {
-      experimentalDecorators: true,
-      target: 'es2017'
-    },
-    include: ['**/*']
-  }),
-  'ui-force-components/tsconfig.json': JSON.stringify({
-    compilerOptions: {
-      experimentalDecorators: true,
-      target: 'es2017'
-    }
-  }),
-  'ui-other-components/modules/other/example-component/example-component.html':
-    '<template><div>Example Component</div></template>',
-  'ui-other-components/modules/other/example-component/example-component.js':
-    'export default class ExampleComponent extends LightningElement {}',
-  'ui-other-components/modules/jsconfig.json': JSON.stringify({
-    compilerOptions: {
-      experimentalDecorators: true,
-      target: 'es2017'
-    },
-    include: ['**/*']
-  }),
-  '.vscode/typings/lwc/engine.d.ts': "declare module '@salesforce/engine' { /* Engine types */ }",
-  '.vscode/typings/lwc/lds.d.ts': "declare module '@salesforce/lds' { /* LDS types */ }"
-};
-
-export const CORE_PARTIAL_WORKSPACE_STRUCTURE = {
-  'modules/one/app-nav-bar/app-nav-bar.html': '<template><div>App Nav Bar</div></template>',
-  'modules/one/app-nav-bar/app-nav-bar.js': 'export default class AppNavBar extends LightningElement {}',
-  'modules/jsconfig.json': JSON.stringify({
-    compilerOptions: {
-      experimentalDecorators: true,
-      target: 'es2017'
-    }
-  })
-};
-
-// Pre-configured file system providers for different workspace types (InMemory so tests can populate/read without LSP)
 export const sfdxFileSystemAccessor = new LspFileSystemAccessor();
-export const standardFileSystemAccessor = new LspFileSystemAccessor();
-export const coreFileSystemAccessor = new LspFileSystemAccessor();
-export const coreProjectFileSystemAccessor = new LspFileSystemAccessor();
-export const coreMultiFileSystemAccessor = new LspFileSystemAccessor();
 
 // Populate SFDX accessor so performDelayedInitialization finds sfdx-project.json and component indexer can read files.
 // Use all possible workspace roots so tests pass whether run from common, other packages, or repo root.
@@ -822,33 +732,12 @@ const sfdxRootsToPopulate = [
   REPO_SFDX_WORKSPACE_ROOT_7,
   REPO_SFDX_WORKSPACE_ROOT_5
 ];
-for (const root of sfdxRootsToPopulate) {
-  for (const [relPath, content] of Object.entries(SFDX_WORKSPACE_STRUCTURE)) {
+sfdxRootsToPopulate.forEach(root => {
+  Object.entries(SFDX_WORKSPACE_STRUCTURE).forEach(([relPath, content]) => {
     const fullPath = normalizePath(join(root, relPath.replaceAll('\\', '/')));
     void sfdxFileSystemAccessor.updateFileContent(fullPath, content);
-  }
-}
-
-// Create parent workspace-user.xml for CORE_PARTIAL detection
-const coreMultiParentDir = dirname(CORE_MULTI_ROOT[0]);
-const coreMultiParentWorkspaceUserFile = join(coreMultiParentDir, 'workspace-user.xml');
-
-void coreMultiFileSystemAccessor.updateFileContent(
-  coreMultiParentWorkspaceUserFile,
-  '<?xml version="1.0" encoding="UTF-8"?><workspace></workspace>'
-);
-
-// Add typings files for Core Multi test
-const coreMultiTypingsPath = join(coreMultiParentDir, '.vscode', 'typings', 'lwc');
-const coreMultiEngineTypingsPath = join(coreMultiTypingsPath, 'engine.d.ts');
-const coreMultiLdsTypingsPath = join(coreMultiTypingsPath, 'lds.d.ts');
-
-const coreMultiEngineContent = "declare module '@salesforce/engine' { /* Engine types */ }";
-const coreMultiLdsContent = "declare module '@salesforce/lds' { /* LDS types */ }";
-
-void coreMultiFileSystemAccessor.updateFileContent(coreMultiEngineTypingsPath, coreMultiEngineContent);
-
-void coreMultiFileSystemAccessor.updateFileContent(coreMultiLdsTypingsPath, coreMultiLdsContent);
+  });
+});
 
 /** Mock file stat for getFileStat mocks. Use with DIR_STAT for directory paths. */
 export const FILE_STAT: FileStat = { type: 'file', exists: true, ctime: 0, mtime: 0, size: 0 };
@@ -860,12 +749,13 @@ export const DIR_STAT: FileStat = { type: 'directory', exists: true, ctime: 0, m
  * Use for mocking getFileContent/getFileStat in tests (e.g. tag, componentIndexer, lwcContext).
  */
 export const buildSfdxContentMap = (): Map<string, string> => {
-  const map = new Map<string, string>();
   const root = normalizePath(SFDX_WORKSPACE_ROOT);
-  for (const [rel, content] of Object.entries(SFDX_WORKSPACE_STRUCTURE as Record<string, string>)) {
-    map.set(normalizePath(join(root, rel.replaceAll('\\', '/'))), content);
-  }
-  return map;
+  return new Map(
+    Object.entries(SFDX_WORKSPACE_STRUCTURE).map(([rel, content]) => [
+      normalizePath(join(root, rel.replaceAll('\\', '/'))),
+      content
+    ])
+  );
 };
 
 /** Relative paths (forward slashes) for the SFDX test workspace. Use with createMockWorkspaceFindFilesConnection(..., { relativePaths: getSfdxWorkspaceRelativePaths() }) when disk read is unavailable in test env. */

@@ -11,7 +11,7 @@ import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
-import { URI } from 'vscode-uri';
+import { URI, Utils } from 'vscode-uri';
 import {
   OrgMetadataCatalogStore,
   OrgMetadataCatalogStoreLayer,
@@ -33,16 +33,25 @@ const snapshot = (orgId = a, generation = 1): OrgMetadataCatalogSnapshot => ({
   metadataListings: []
 });
 const graph = OrgMetadataCatalogStoreLayer.pipe(Layer.provide(OrgCatalogFsTestLayer));
+const mountSfdxWorkspace = (backend?: Parameters<typeof mountOrgCatalogWorkspace>[0]) =>
+  mountOrgCatalogWorkspace(backend).pipe(
+    Effect.tap(({ uri }) =>
+      Effect.promise(() =>
+        vscode.workspace.fs.writeFile(Utils.joinPath(uri, 'sfdx-project.json'), new TextEncoder().encode('{}'))
+      )
+    )
+  );
 
 it.layer(graph, { buildPerTest: true, excludeTestServices: true })(effectTest => {
   effectTest.effect.each(['node', 'memfs'] as const)(
     'round-trips actual %s snapshots and rejects another org in the requested partition',
     (backend, { expect }) =>
       Effect.gen(function* () {
-        yield* mountOrgCatalogWorkspace(backend);
+        yield* mountSfdxWorkspace(backend);
         const store = yield* OrgMetadataCatalogStore;
         expect(yield* store.load(a)).toBeUndefined();
-        const uri = yield* store.save(snapshot());
+        yield* store.save(snapshot());
+        const uri = yield* store.getSnapshotUri(a);
         expect(yield* store.load(a)).toEqual(snapshot());
         yield* Effect.promise(() =>
           vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify(snapshot(b))))
@@ -53,13 +62,42 @@ it.layer(graph, { buildPerTest: true, excludeTestServices: true })(effectTest =>
       })
   );
 
+  effectTest.effect.each(['node', 'memfs'] as const)(
+    'does not write catalog state in a non-SFDX %s workspace and starts persisting when its project is added',
+    (backend, { expect }) =>
+      Effect.gen(function* () {
+        const { uri: workspaceUri } = yield* mountOrgCatalogWorkspace(backend);
+        const store = yield* OrgMetadataCatalogStore;
+        const uri = yield* store.getSnapshotUri(a);
+        const manifest = Utils.joinPath(workspaceUri, 'sfdx-project.json');
+        yield* store.save(snapshot());
+        expect(vscode.workspace.fs.createDirectory).not.toHaveBeenCalled();
+        expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+        expect(vscode.workspace.fs.rename).not.toHaveBeenCalled();
+
+        yield* Effect.promise(() => vscode.workspace.fs.writeFile(manifest, new TextEncoder().encode('{}')));
+        yield* store.save(snapshot());
+        expect(yield* store.load(a)).toEqual(snapshot());
+        expect(
+          vi
+            .mocked(vscode.workspace.fs.rename)
+            .mock.calls.map(([from, to, options]) => [from.toString(), to.toString(), options])
+        ).toEqual([[`${uri.toString()}.__staging__`, uri.toString(), { overwrite: true }]]);
+
+        yield* Effect.promise(() => vscode.workspace.fs.delete(manifest));
+        yield* store.save(snapshot(a, 2));
+        expect((yield* store.load(a))?.generation).toBe(1);
+      })
+  );
+
   effectTest.effect(
     'migrates version1 snapshots without fabricating metadata type/listing observations',
     ({ expect }) =>
       Effect.gen(function* () {
-        yield* mountOrgCatalogWorkspace();
+        yield* mountSfdxWorkspace();
         const store = yield* OrgMetadataCatalogStore;
-        const uri = yield* store.save(snapshot());
+        yield* store.save(snapshot());
+        const uri = yield* store.getSnapshotUri(a);
         const { metadataTypes: _types, metadataListings: _listings, ...v1 } = snapshot();
         yield* Effect.promise(() =>
           vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify({ ...v1, version: 1 })))
@@ -72,9 +110,10 @@ it.layer(graph, { buildPerTest: true, excludeTestServices: true })(effectTest =>
     'leaves the previous snapshot intact when atomic replacement fails and removes staging output',
     ({ expect }) =>
       Effect.gen(function* () {
-        yield* mountOrgCatalogWorkspace();
+        yield* mountSfdxWorkspace();
         const store = yield* OrgMetadataCatalogStore;
-        const uri = yield* store.save(snapshot());
+        yield* store.save(snapshot());
+        const uri = yield* store.getSnapshotUri(a);
         vi.mocked(vscode.workspace.fs.rename).mockRejectedValueOnce(new Error('rename blocked'));
         expect(yield* store.save(snapshot(a, 2)).pipe(Effect.flip)).toMatchObject({ _tag: 'FsServiceError' });
         expect((yield* store.load(a))?.generation).toBe(1);
@@ -86,7 +125,7 @@ it.layer(graph, { buildPerTest: true, excludeTestServices: true })(effectTest =>
 
   effectTest.effect('settles an already-started native write/rename before cancellation releases it', ({ expect }) =>
     Effect.gen(function* () {
-      const { fs } = yield* mountOrgCatalogWorkspace();
+      const { fs } = yield* mountSfdxWorkspace();
       const store = yield* OrgMetadataCatalogStore;
       yield* store.save(snapshot());
       const context = yield* Effect.context();

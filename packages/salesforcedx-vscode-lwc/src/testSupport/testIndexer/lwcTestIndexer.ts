@@ -4,7 +4,6 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { type Indexer } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { type parse as parseJestTestType } from 'jest-editor-support';
@@ -31,7 +30,7 @@ import {
 
 const parse: typeof parseJestTestType = parseJestTest;
 
-class LwcTestIndexer implements Indexer, vscode.Disposable {
+class LwcTestIndexer implements vscode.Disposable {
   private disposables: vscode.Disposable[] = [];
   private hasIndexedTestFiles = false;
   private testFileInfoMap = new Map<string, TestFileInfo>();

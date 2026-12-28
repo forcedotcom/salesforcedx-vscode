@@ -277,7 +277,7 @@ export const waitForLwcLspReady = async (page: Page, timeout = 90_000): Promise<
 
 /**
  * Filenames and first-line markers copied into `.sfdx/typings/lwc/` by the LWC language server on SFDX workspace init.
- * Keep in sync with `writeTypings` in `@salesforce/salesforcedx-lightning-lsp-common` `baseContext.ts` and bundled
+ * Keep in sync with `LWCWorkspaceContext.writeTypings` in the LWC language server and bundled
  * sources under `packages/salesforcedx-vscode-lwc/resources/sfdx/typings/`.
  */
 const LWC_SFDX_GENERATED_TYPINGS_EXPECTATIONS = [

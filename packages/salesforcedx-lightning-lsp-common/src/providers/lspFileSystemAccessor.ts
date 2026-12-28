@@ -8,6 +8,7 @@
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import * as path from 'node:path';
 import {
   type Connection,
@@ -43,8 +44,13 @@ import { type NormalizedPath, normalizePath } from '../utils';
 
 // --- Standalone helpers (no instance state) ---
 
-/** Empty directory listing; no workspace/readDirectory and no local cache. */
-const getEmptyDirectoryListing = (_uri: NormalizedPath): DirectoryEntry[] => [];
+class WorkspaceEditError extends Schema.TaggedError<WorkspaceEditError>()('WorkspaceEditError', {
+  message: Schema.String
+}) {}
+
+class WorkspaceDeleteError extends Schema.TaggedError<WorkspaceDeleteError>()('WorkspaceDeleteError', {
+  message: Schema.String
+}) {}
 
 /**
  * True when `s` is already a document URI (`scheme:…`), including `memfs:/dx-project/…` (no `//` authority).
@@ -56,8 +62,8 @@ const isDocumentUriString = (s: string): boolean => /^[a-z][\w+.-]*:/i.test(s) &
  * Convert a URI to a normalized file path.
  * Web uses memfs (single scheme); desktop uses file://. Pass the workspace folder URI when in web to align path extraction.
  */
-const uriToNormalizedPath = (uri: DocumentUri, workspaceFolderUri?: string): NormalizedPath => {
-  try {
+const uriToNormalizedPath = (uri: DocumentUri, workspaceFolderUri?: string): NormalizedPath =>
+  Effect.try(() => {
     const parsedUri = URI.parse(uri);
     if (parsedUri.scheme === 'file') {
       return normalizePath(parsedUri.fsPath);
@@ -84,17 +90,17 @@ const uriToNormalizedPath = (uri: DocumentUri, workspaceFolderUri?: string): Nor
     }
     const filePath = parsedUri.path.startsWith('/') ? parsedUri.path.substring(1) : parsedUri.path;
     return normalizePath(filePath);
-  } catch {
-    return normalizePath(uri.replace(/^[^:]+:\/\//, ''));
-  }
-};
+  }).pipe(
+    Effect.catch(() => Effect.sync(() => normalizePath(uri.replace(/^[^:]+:\/\//, '')))),
+    Effect.runSync
+  );
 
 /**
  * Convert a normalized file path to a URI. Web uses memfs; desktop uses file://. Pass the workspace folder URI when in web.
  */
-const getFileUriForPath = (filePath: NormalizedPath, workspaceFolderUri?: string): string => {
-  if (workspaceFolderUri) {
-    try {
+const getFileUriForPath = (filePath: NormalizedPath, workspaceFolderUri?: string): string =>
+  Effect.try(() => {
+    if (workspaceFolderUri) {
       const workspaceUri = URI.parse(workspaceFolderUri);
       const workspacePath =
         workspaceUri.scheme === 'memfs'
@@ -111,17 +117,26 @@ const getFileUriForPath = (filePath: NormalizedPath, workspaceFolderUri?: string
         const fullPath = cleanRelativePath ? `${workspaceUri.path}/${cleanRelativePath}` : workspaceUri.path;
         return URI.from({ scheme: workspaceUri.scheme, path: fullPath }).toString();
       }
-    } catch (error) {
-      Logger.error(`[getFileUriForPath] Error: ${getMessageFromError(error)}`, error);
     }
-  }
-  try {
-    return URI.file(filePath).toString();
-  } catch (error) {
-    Logger.error(`[getFileUriForPath] Error for path ${filePath}: ${getMessageFromError(error)}`, error);
-    return `file://${filePath}`;
-  }
-};
+    return undefined;
+  }).pipe(
+    Effect.catch(({ cause }) =>
+      Effect.sync(() => Logger.error(`[getFileUriForPath] Error: ${getMessageFromError(cause)}`, cause))
+    ),
+    Effect.flatMap(workspaceUri =>
+      workspaceUri
+        ? Effect.succeed(workspaceUri)
+        : Effect.try(() => URI.file(filePath).toString()).pipe(
+            Effect.catch(({ cause }) =>
+              Effect.sync(() => {
+                Logger.error(`[getFileUriForPath] Error for path ${filePath}: ${getMessageFromError(cause)}`, cause);
+                return `file://${filePath}`;
+              })
+            )
+          )
+    ),
+    Effect.runSync
+  );
 
 /**
  * Accesses the file system via the LSP client (no local cache).
@@ -150,33 +165,37 @@ export class LspFileSystemAccessor {
   }
 
   public async getDirectoryListing(uri: NormalizedPath): Promise<DirectoryEntry[]> {
-    if (!this.connection) {
-      return getEmptyDirectoryListing(uri);
-    }
-    try {
+    const { connection } = this;
+    if (!connection) return [];
+    return Effect.tryPromise(() => {
       const fileUri = getFileUriForPath(uri, this.workspaceFolderUri);
       const params: WorkspaceReadDirectoryParams = { uri: URI.parse(fileUri) };
-      const result = await this.connection.sendRequest<WorkspaceReadDirectoryResult>(
-        WORKSPACE_READ_DIRECTORY_REQUEST,
-        params
-      );
-      if (result?.error) {
-        Logger.error(`[LspFileSystemAccessor] workspace/readDirectory failed for ${uri}: ${result.error}`);
-        return getEmptyDirectoryListing(uri);
-      }
-      return result?.entries ?? getEmptyDirectoryListing(uri);
-    } catch (error) {
-      Logger.error(
-        `[LspFileSystemAccessor] getDirectoryListing error for ${uri}: ${getMessageFromError(error)}`,
-        error
-      );
-      return getEmptyDirectoryListing(uri);
-    }
+      return connection.sendRequest<WorkspaceReadDirectoryResult>(WORKSPACE_READ_DIRECTORY_REQUEST, params);
+    }).pipe(
+      Effect.map(result => {
+        if (result?.error) {
+          Logger.error(`[LspFileSystemAccessor] workspace/readDirectory failed for ${uri}: ${result.error}`);
+          return [];
+        }
+        return result?.entries ?? [];
+      }),
+      Effect.catch(({ cause }) =>
+        Effect.sync(() => {
+          Logger.error(
+            `[LspFileSystemAccessor] getDirectoryListing error for ${uri}: ${getMessageFromError(cause)}`,
+            cause
+          );
+          return [];
+        })
+      ),
+      Effect.runPromise
+    );
   }
 
   public async updateFileContent(uri: string, content: string): Promise<void> {
     const normalizedUri = normalizePath(uri);
-    if (this.connection) {
+    const { connection } = this;
+    if (connection) {
       const fileUri = getFileUriForPath(normalizedUri, this.workspaceFolderUri);
       const edit: WorkspaceEdit = {
         documentChanges: [
@@ -184,21 +203,36 @@ export class LspFileSystemAccessor {
           TextDocumentEdit.create({ uri: fileUri, version: null }, [TextEdit.insert(Position.create(0, 0), content)])
         ]
       };
-      try {
-        const result = await this.connection.sendRequest(ApplyWorkspaceEditRequest.type, {
-          label: `Create ${path.basename(normalizedUri)}`,
-          edit
-        });
-        if (!result.applied) {
-          throw new Error(`Failed to create file ${normalizedUri}: ${result.failureReason ?? 'Unknown error'}`);
-        }
-      } catch (error) {
-        const errorMessage = getMessageFromError(error);
-        if (!errorMessage.includes('connection got disposed') && !errorMessage.includes('Pending response rejected')) {
-          Logger.error(`[LspFileSystemAccessor] Failed to create file via LSP: ${normalizedUri}`, error);
-          throw error;
-        }
-      }
+      return Effect.tryPromise({
+        try: () =>
+          connection.sendRequest(ApplyWorkspaceEditRequest.type, {
+            label: `Create ${path.basename(normalizedUri)}`,
+            edit
+          }),
+        catch: error => new WorkspaceEditError({ message: getMessageFromError(error) })
+      }).pipe(
+        Effect.catch(error => {
+          const message = getMessageFromError(error);
+          return message.includes('connection got disposed') || message.includes('Pending response rejected')
+            ? Effect.void
+            : Effect.fail(error);
+        }),
+        Effect.flatMap(result =>
+          !result || result.applied
+            ? Effect.void
+            : Effect.fail(
+                new WorkspaceEditError({
+                  message: `Failed to create file ${normalizedUri}: ${result.failureReason ?? 'Unknown error'}`
+                })
+              )
+        ),
+        Effect.tapError(error =>
+          Effect.sync(() =>
+            Logger.error(`[LspFileSystemAccessor] Failed to create file via LSP: ${normalizedUri}`, error)
+          )
+        ),
+        Effect.runPromise
+      );
     }
   }
 
@@ -240,40 +274,39 @@ export class LspFileSystemAccessor {
   }
 
   public async findFilesWithGlobAsync(pattern: string, basePath: NormalizedPath): Promise<NormalizedPath[]> {
-    if (!this.connection) return [];
-    try {
+    const { connection } = this;
+    if (!connection) return [];
+    return Effect.tryPromise(() => {
       const baseFolderUri = getFileUriForPath(basePath, this.workspaceFolderUri);
       const params: WorkspaceFindFilesParams = { baseFolderUri, pattern };
-      const findFilesRequestPromise = this.connection.sendRequest<WorkspaceFindFilesResult>(
-        WORKSPACE_FIND_FILES_REQUEST,
-        params
-      );
-      const result = await Effect.promise(() => findFilesRequestPromise).pipe(
-        Effect.timeout(Duration.seconds(8)),
-        Effect.runPromise
-      );
-      if (result?.error || !result?.uris) {
-        return [];
-      }
-      return result.uris.map(u => uriToNormalizedPath(u, this.workspaceFolderUri));
-    } catch {
-      return [];
-    }
+      return connection.sendRequest<WorkspaceFindFilesResult>(WORKSPACE_FIND_FILES_REQUEST, params);
+    }).pipe(
+      Effect.timeout(Duration.seconds(8)),
+      Effect.map(result =>
+        result?.error || !result?.uris ? [] : result.uris.map(uri => uriToNormalizedPath(uri, this.workspaceFolderUri))
+      ),
+      Effect.catchCause(() => Effect.succeed([])),
+      Effect.runPromise
+    );
   }
 
   public async deleteFile(pathOrUri: string): Promise<void> {
-    if (this.connection) {
+    const { connection } = this;
+    if (connection) {
       const key = normalizePath(pathOrUri);
       const fileUri = key.includes('://') ? key : getFileUriForPath(key, this.workspaceFolderUri);
       const deleteParams: WorkspaceDeleteFileParams = { uri: fileUri };
-      const result = await this.connection.sendRequest<WorkspaceDeleteFileResult>(
-        WORKSPACE_DELETE_FILE_REQUEST,
-        deleteParams
+      return Effect.tryPromise({
+        try: () => connection.sendRequest<WorkspaceDeleteFileResult>(WORKSPACE_DELETE_FILE_REQUEST, deleteParams),
+        catch: error => new WorkspaceDeleteError({ message: getMessageFromError(error) })
+      }).pipe(
+        Effect.flatMap(result => {
+          if (!result?.error) return Effect.void;
+          Logger.error(`[LspFileSystemAccessor] workspace/deleteFile failed for ${fileUri}: ${result.error}`);
+          return Effect.fail(new WorkspaceDeleteError({ message: result.error }));
+        }),
+        Effect.runPromise
       );
-      if (result?.error) {
-        Logger.error(`[LspFileSystemAccessor] workspace/deleteFile failed for ${fileUri}: ${result.error}`);
-        throw new Error(result.error);
-      }
     }
   }
 }

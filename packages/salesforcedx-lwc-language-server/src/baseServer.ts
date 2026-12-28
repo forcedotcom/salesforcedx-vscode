@@ -6,12 +6,10 @@
  */
 import {
   Logger,
-  isLWCRootDirectoryCreated,
   toResolvedPath,
   getBasename,
   type AttributeInfo,
   LspFileSystemAccessor,
-  type BaseWorkspaceContext,
   type NormalizedPath,
   type WorkspaceType,
   LWC_SERVER_READY_NOTIFICATION
@@ -102,13 +100,13 @@ export const findDynamicContent = (text: string, offset: number): string | null 
   return null;
 };
 
-const isLWCWatchedDirectory = async (context: BaseWorkspaceContext, uri: string): Promise<boolean> => {
+const isLWCWatchedDirectory = async (context: LWCWorkspaceContext, uri: string): Promise<boolean> => {
   const file = toResolvedPath(uri);
   return await context.isFileInsideModulesRoots(file);
 };
 
 const containsDeletedLwcWatchedDirectory = async (
-  context: BaseWorkspaceContext,
+  context: LWCWorkspaceContext,
   changes: FileEvent[]
 ): Promise<boolean> => {
   for (const event of changes) {
@@ -446,7 +444,9 @@ export abstract class BaseServer {
         this.context.updateNamespaceRootTypeCache();
       }
 
-      const lwcRootCreated = isLWCRootDirectoryCreated(this.context, changes);
+      const lwcRootCreated = changes.some(
+        event => event.type === FileChangeType.Created && toResolvedPath(event.uri).endsWith('lwc')
+      );
       const lwcDeleted = await containsDeletedLwcWatchedDirectory(this.context, changes);
 
       const newBundleJsPaths: string[] = [];

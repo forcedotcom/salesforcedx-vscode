@@ -6,10 +6,11 @@
  */
 
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
+import type * as Cause from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as path from 'node:path';
-import { isPackageJson } from './types/packageJson';
+import { parsePackageJson } from './utils';
 
 const SFDX_PROJECT = 'sfdx-project.json';
 
@@ -29,60 +30,58 @@ export type WorkspaceFileSystem = {
   readFileContent: (path: string) => Promise<string | undefined>;
 };
 
+type WorkspaceFileProbes = {
+  fileExists: (relativePath: string) => Effect.Effect<boolean, Cause.UnknownError>;
+  readFileContent: (relativePath: string) => Effect.Effect<string | undefined, Cause.UnknownError>;
+};
+
 export const isLWC = (type: WorkspaceType): boolean =>
   type === 'SFDX' || type === 'STANDARD_LWC' || type === 'CORE_ALL' || type === 'CORE_PARTIAL';
 
 export const getSfdxProjectFile = (root: string): string => path.join(root, SFDX_PROJECT);
 
-/**
- * @param root
- * @param fs
- * @returns WorkspaceType for a singular root
- */
-export const detectWorkspaceHelper = async (root: string, fs: WorkspaceFileSystem): Promise<WorkspaceType> => {
-  if (await fs.fileExists(getSfdxProjectFile(root))) {
+export const detectWorkspaceHelper = (root: string, fs: WorkspaceFileSystem): Promise<WorkspaceType> =>
+  detectWorkspaceFromFiles({
+    fileExists: file => Effect.tryPromise(() => fs.fileExists(path.join(root, file))),
+    readFileContent: file => Effect.tryPromise(() => fs.readFileContent(path.join(root, file)))
+  }).pipe(
+    Effect.catchTag('UnknownError', ({ cause }) => Effect.die(cause)),
+    Effect.runPromise
+  );
+
+/** Detects the type of one workspace by probing paths relative to its root. */
+export const detectWorkspaceFromFiles = Effect.fnUntraced(function* (fs: WorkspaceFileProbes) {
+  if (yield* fs.fileExists(SFDX_PROJECT)) {
     return 'SFDX';
   }
-  if (await fs.fileExists(path.join(root, 'workspace-user.xml'))) {
+  if (yield* fs.fileExists('workspace-user.xml')) {
     return 'CORE_ALL';
   }
-  if (await fs.fileExists(path.join(root, '..', 'workspace-user.xml'))) {
+  if (yield* fs.fileExists('../workspace-user.xml')) {
     return 'CORE_PARTIAL';
   }
-  if (await fs.fileExists(path.join(root, 'lwc.config.json'))) {
+  if (yield* fs.fileExists('lwc.config.json')) {
     return 'STANDARD_LWC';
   }
 
-  const packageJsonContent = await fs.readFileContent(path.join(root, 'package.json'));
-  if (packageJsonContent) {
-    try {
-      const parsed: unknown = JSON.parse(packageJsonContent);
-      const packageInfo = isPackageJson(parsed) ? parsed : undefined;
-      if (packageInfo) {
-        const allDeps = [
-          ...Object.keys(packageInfo.dependencies ?? {}),
-          ...Object.keys(packageInfo.devDependencies ?? {})
-        ];
-        if (allDeps.some(k => k.startsWith('@lwc/') || k === 'lwc')) {
-          return 'STANDARD_LWC';
-        }
-        if (packageInfo.lwc) {
-          return 'STANDARD_LWC';
-        }
-        if (packageInfo.workspaces) {
-          return 'MONOREPO';
-        }
-        if (await fs.fileExists(path.join(root, 'lerna.json'))) {
-          return 'MONOREPO';
-        }
-        return 'STANDARD';
-      }
-    } catch (e) {
-      Console.error(`Error encountered while trying to detect workspace type: ${getMessageFromError(e)}`).pipe(
-        Effect.runSync
-      );
-    }
+  const packageInfo = parsePackageJson(yield* fs.readFileContent('package.json'));
+  if (!packageInfo) {
+    return 'UNKNOWN';
   }
 
-  return 'UNKNOWN';
-};
+  const allDeps = [...Object.keys(packageInfo.dependencies ?? {}), ...Object.keys(packageInfo.devDependencies ?? {})];
+  if (packageInfo.lwc || allDeps.some(k => k.startsWith('@lwc/') || k === 'lwc')) {
+    return 'STANDARD_LWC';
+  }
+  if (packageInfo.workspaces) {
+    return 'MONOREPO';
+  }
+  return yield* fs.fileExists('lerna.json').pipe(
+    Effect.map(exists => (exists ? ('MONOREPO' as const) : ('STANDARD' as const))),
+    Effect.catchTag('UnknownError', ({ cause }) =>
+      Console.error(`Error encountered while trying to detect workspace type: ${getMessageFromError(cause)}`).pipe(
+        Effect.as('UNKNOWN' as const)
+      )
+    )
+  );
+});
