@@ -14,7 +14,7 @@ import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
-import { isUndefined } from 'effect/Predicate';
+import { hasProperty, isNull, isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as SchemaAST from 'effect/SchemaAST';
 import type * as SchemaIssue from 'effect/SchemaIssue';
@@ -53,6 +53,10 @@ const createQueries = <Id extends string>(query: string, ids: ReadonlySet<Id>): 
     query.replace('%s', () => chunk.map(id => `'${id.replaceAll("'", "\\'")}'`).join(','))
   );
 
+/** Coverage rows can outlive the class or trigger they cover. Salesforce then returns a null ApexClassOrTrigger. */
+const isOrphanedRow = (record: unknown): boolean =>
+  hasProperty(record, 'ApexClassOrTrigger') && isNull(record.ApexClassOrTrigger);
+
 const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>>(
   connection: Connection,
   query: string,
@@ -71,6 +75,8 @@ const queryCoverageRecords = <S extends Schema.ConstraintDecoder<unknown, never>
           ),
         catch: cause => new ApexOperationError({ operation, message: causeMessage(cause), cause: causeMessage(cause) })
       }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(QueryEnvelope(Schema.Unknown))),
+        Effect.map(page => ({ ...page, records: page.records.filter(record => !isOrphanedRow(record)) })),
         Effect.flatMap(Schema.decodeUnknownEffect(pageSchema)),
         Effect.map(page => [page.records, page.done ? Option.none() : Option.some(page.nextRecordsUrl)] as const),
         Effect.catchTag('SchemaError', cause =>
