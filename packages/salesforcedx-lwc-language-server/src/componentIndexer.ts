@@ -94,28 +94,29 @@ const findFilesWithGlob = async (
   basePath: string
 ): Promise<Entry[]> => {
   const normalizedBasePath = normalizePath(basePath);
-  const patterns = expandBraces(pattern);
-
-  const uris = await Promise.all(
-    patterns?.map(async p => await fileSystemAccessor.findFilesWithGlobAsync(p, normalizedBasePath))
-  );
-  const merged = new Set<NormalizedPath>(uris?.flat().filter((uri): uri is NormalizedPath => uri !== undefined));
-  const candidateUris = Array.from(merged);
-
   const basePathLower = normalizedBasePath.toLowerCase();
   const basePathWithSlash = `${basePathLower}/`;
-  const workspaceUris = candidateUris.filter(fileUri => {
-    const fileUriLower = fileUri.toLowerCase();
-    return fileUriLower.startsWith(basePathWithSlash) || fileUriLower === basePathLower;
-  });
-  return Effect.forEach(workspaceUris, fileUri =>
-    Effect.tryPromise(() => fileSystemAccessor.getFileStat(fileUri)).pipe(
-      Effect.map(fileStat => ({
-        path: fileUri,
-        stats: fileStat ? { mtime: DateTime.makeUnsafe(fileStat.mtime).pipe(DateTime.toDateUtc) } : undefined
-      }))
-    )
-  ).pipe(Effect.runPromise);
+  return Effect.tryPromise(() =>
+    Promise.all(expandBraces(pattern).map(p => fileSystemAccessor.findFilesWithGlobAsync(p, normalizedBasePath)))
+  ).pipe(
+    Effect.map(groups =>
+      [...new Set(groups.flat())].filter(fileUri => {
+        const fileUriLower = fileUri.toLowerCase();
+        return fileUriLower.startsWith(basePathWithSlash) || fileUriLower === basePathLower;
+      })
+    ),
+    Effect.flatMap(
+      Effect.forEach((fileUri: NormalizedPath) =>
+        Effect.tryPromise(() => fileSystemAccessor.getFileStat(fileUri)).pipe(
+          Effect.map(fileStat => ({
+            path: fileUri,
+            stats: fileStat ? { mtime: DateTime.makeUnsafe(fileStat.mtime).pipe(DateTime.toDateUtc) } : undefined
+          }))
+        )
+      )
+    ),
+    Effect.runPromise
+  );
 };
 
 const toTsConfigComponentPath = (dir: string, name: string): string => {

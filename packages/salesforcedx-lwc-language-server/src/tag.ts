@@ -341,14 +341,11 @@ export const createTagFromFile = async (
   }).pipe(
     Effect.catch(({ cause: e }) =>
       Effect.sync(() => {
-        const errorMessage = getErrorMessage(e);
-        const errorStack = isError(e) ? e.stack : 'No stack trace available';
         Logger.error(`[createTagFromFile] Error creating tag from file ${file}:`);
-        Logger.error(`[createTagFromFile] Error message: ${errorMessage}`);
-        Logger.error(`[createTagFromFile] Error stack: ${errorStack}`);
+        Logger.error(`[createTagFromFile] Error message: ${getErrorMessage(e)}`);
+        Logger.error(`[createTagFromFile] Error stack: ${isError(e) ? e.stack : 'No stack trace available'}`);
         if (isError(e) && e.cause) {
-          const causeMessage = getErrorMessage(e.cause);
-          Logger.error(`[createTagFromFile] Error cause: ${causeMessage}`);
+          Logger.error(`[createTagFromFile] Error cause: ${getErrorMessage(e.cause)}`);
         }
         return null;
       })

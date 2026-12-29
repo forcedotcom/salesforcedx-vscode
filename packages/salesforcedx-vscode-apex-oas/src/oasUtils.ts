@@ -69,8 +69,7 @@ export const stringifyEsrSchemaYaml = (doc: OpenAPIV3.Document): string => {
     '$.components.schemas[*].description'
   ];
   descriptionPaths.forEach(jsonPath => {
-    const items = JSONPath<{ description: string }[]>({ path: jsonPath, json: cleaned });
-    items.forEach(item => {
+    JSONPath<{ description: string }[]>({ path: jsonPath, json: cleaned }).forEach(item => {
       if (item && typeof item === 'object' && item.description) {
         item.description = item.description
           .replaceAll(/\r\n?/g, '\n')

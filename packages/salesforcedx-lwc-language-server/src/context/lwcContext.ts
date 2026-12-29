@@ -352,7 +352,7 @@ export class LWCWorkspaceContext {
         // Scoping the search per package prevents picking up unregistered folders that happen to
         // contain an lwc/ directory.
         const config = await this.initSfdxProjectConfigCache();
-        const packageNamespaces = await Effect.forEach(
+        return Effect.forEach(
           this.workspaceRoots.flatMap(root =>
             config.packageDirectories.map(pkg => normalizePath(path.join(root, pkg.path)))
           ),
@@ -367,8 +367,10 @@ export class LWCWorkspaceContext {
                 return { lwc: rootsFor('lwc'), aura: rootsFor('aura') };
               })
             )
-        ).pipe(Effect.runPromise);
-        return { lwc: packageNamespaces.flatMap(pkg => pkg.lwc), aura: packageNamespaces.flatMap(pkg => pkg.aura) };
+        ).pipe(
+          Effect.map(packages => ({ lwc: packages.flatMap(pkg => pkg.lwc), aura: packages.flatMap(pkg => pkg.aura) })),
+          Effect.runPromise
+        );
       }
       case 'CORE_ALL': {
         // optimization: discover LWC roots under project/modules/ via findFilesWithGlobAsync
@@ -450,16 +452,16 @@ export class LWCWorkspaceContext {
 
   public async configureProjectForTs(): Promise<void> {
     // TODO: This should be moved into configureProject after dev preview
-    const result = await Effect.suspend(() =>
+    await Effect.suspend(() =>
       this.connection
         ? this.writeTsconfigJson()
         : Effect.fail(new UnknownError(new Error('LSP connection not set. Cannot create files.')))
     ).pipe(
       Effect.tapError(error => Effect.sync(() => Logger.error('configureProjectForTs: Error occurred:', error.cause))),
       Effect.result,
-      Effect.runPromise
+      Effect.runPromise,
+      promise => promise.then(Result.getOrThrowWith(error => error.cause))
     );
-    Result.getOrThrowWith(result, error => error.cause);
   }
 
   private readonly writeTsconfigJson = Effect.fn('LWCWorkspaceContext.writeTsconfigJson')(function* (
@@ -496,9 +498,12 @@ export class LWCWorkspaceContext {
 
           // Check if tsconfig.json already exists to avoid overwriting user customizations
           if (!(await this.fileSystemAccessor.fileExists(tsConfigPath))) {
-            const relativeWorkspaceRoot = relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0]);
-            const tsConfigContent = ejs.render(tsConfigTemplate, { project_root: relativeWorkspaceRoot });
-            await this.fileSystemAccessor.updateFileContent(tsConfigPath, tsConfigContent);
+            await this.fileSystemAccessor.updateFileContent(
+              tsConfigPath,
+              ejs.render(tsConfigTemplate, {
+                project_root: relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0])
+              })
+            );
           }
           await updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor);
         }),
