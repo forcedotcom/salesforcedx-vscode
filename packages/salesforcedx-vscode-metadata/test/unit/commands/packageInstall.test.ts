@@ -107,9 +107,14 @@ describe('packageInstallCommand package ID validation', () => {
     );
 
     const validatePackageId = showInputBox.mock.calls[0][0]?.validateInput?.bind(undefined);
-    ['', '04t000000000000', '04t000000000000000'].map(value => expect(validatePackageId?.(value)).toBeUndefined());
-    ['05t000000000000', '04t00000000000', '04t00000000000000', '04t00000000000!'].map(value =>
-      expect(validatePackageId?.(value)).toBe(nls.localize('package_install_id_validation'))
-    );
+    ['', '04t6A000002zgKS', '04t6A000002zgKSQAY'].forEach(value => expect(validatePackageId?.(value)).toBeUndefined());
+    [
+      '05t000000000000',
+      '04T6A000002zgKS',
+      '04t00000000000',
+      '04t00000000000000',
+      '04t00000000000!',
+      '04t6A000002zgKSqay'
+    ].forEach(value => expect(validatePackageId?.(value)).toBe(nls.localize('package_install_id_validation')));
   });
 });
