@@ -20,7 +20,7 @@ import * as Effect from 'effect/Effect';
 import { identity } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
-import { isError } from 'effect/Predicate';
+import { isError, isNotUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import { basename, dirname, parse } from 'node:path';
 import {
@@ -104,27 +104,21 @@ const isLWCWatchedDirectory = async (context: LWCWorkspaceContext, uri: string):
   return await context.isFileInsideModulesRoots(file);
 };
 
-const containsDeletedLwcWatchedDirectory = async (
-  context: LWCWorkspaceContext,
-  changes: FileEvent[]
-): Promise<boolean> => {
-  // eslint-disable-next-line functional/no-loop-statements -- Check events in order and stop at the first matching deletion.
-  for (const event of changes) {
-    const insideLwcWatchedDirectory = await isLWCWatchedDirectory(context, event.uri);
-    if (event.type !== FileChangeType.Deleted || !insideLwcWatchedDirectory) continue;
-    const { dir, name, ext } = parse(event.uri);
-    const folder = basename(dir);
-    const parentFolder = basename(dirname(dir));
-    // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
-    if (
-      ((ext.endsWith('.ts') || ext.endsWith('.js')) && folder === name && parentFolder === 'lwc') ||
-      (!ext && (folder === 'lwc' || name === 'lwc'))
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
+const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, changes: FileEvent[]): Promise<boolean> =>
+  Effect.findFirst(changes, event =>
+    Effect.tryPromise(async () => {
+      const insideLwcWatchedDirectory = await isLWCWatchedDirectory(context, event.uri);
+      if (event.type !== FileChangeType.Deleted || !insideLwcWatchedDirectory) return false;
+      const { dir, name, ext } = parse(event.uri);
+      const folder = basename(dir);
+      const parentFolder = basename(dirname(dir));
+      // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
+      return (
+        ((ext.endsWith('.ts') || ext.endsWith('.js')) && folder === name && parentFolder === 'lwc') ||
+        (!ext && (folder === 'lwc' || name === 'lwc'))
+      );
+    })
+  ).pipe(Effect.map(Option.isSome), Effect.runPromise);
 
 const shouldCompleteJavascript = (params: CompletionParams): boolean => params.context?.triggerCharacter !== '{';
 
@@ -453,21 +447,25 @@ export class LwcServer {
       );
       const lwcDeleted = await containsDeletedLwcWatchedDirectory(this.context, changes);
 
-      const newBundleJsPaths: string[] = [];
-      if (!lwcRootCreated && !lwcDeleted) {
-        // eslint-disable-next-line functional/no-loop-statements -- Check watched directories sequentially so the first rejection stops the scan.
-        for (const event of changes) {
-          const insideLwcWatchedDirectory = await isLWCWatchedDirectory(this.context, event.uri);
-          if (event.type !== FileChangeType.Created || !insideLwcWatchedDirectory) continue;
-          const filePath = toResolvedPath(event.uri);
-          const { dir, name: fileName, ext } = parse(filePath);
-          const folderName = basename(dir);
-          const parentFolder = basename(dirname(dir));
-          if (/.*(.ts|.js)$/.test(ext) && folderName === fileName && parentFolder === 'lwc') {
-            newBundleJsPaths.push(filePath);
-          }
-        }
-      }
+      const newBundleJsPaths =
+        lwcRootCreated || lwcDeleted
+          ? []
+          : await Effect.forEach(changes, event =>
+              Effect.tryPromise(async () => {
+                const insideLwcWatchedDirectory = await isLWCWatchedDirectory(this.context, event.uri);
+                if (event.type !== FileChangeType.Created || !insideLwcWatchedDirectory) return undefined;
+                const filePath = toResolvedPath(event.uri);
+                const { dir, name: fileName, ext } = parse(filePath);
+                const folderName = basename(dir);
+                const parentFolder = basename(dirname(dir));
+                return /.*(.ts|.js)$/.test(ext) && folderName === fileName && parentFolder === 'lwc'
+                  ? filePath
+                  : undefined;
+              })
+            ).pipe(
+              Effect.map(paths => paths.filter(isNotUndefined)),
+              Effect.runPromise
+            );
 
       const shouldRefreshComponentIndex = lwcRootCreated || lwcDeleted || newBundleJsPaths.length > 0;
 

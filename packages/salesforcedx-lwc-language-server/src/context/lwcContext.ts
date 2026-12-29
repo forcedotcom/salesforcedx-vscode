@@ -352,20 +352,23 @@ export class LWCWorkspaceContext {
         // Scoping the search per package prevents picking up unregistered folders that happen to
         // contain an lwc/ directory.
         const config = await this.initSfdxProjectConfigCache();
-        // eslint-disable-next-line functional/no-loop-statements -- Search package directories sequentially.
-        for (const pkgRoot of this.workspaceRoots.flatMap(root =>
-          config.packageDirectories.map(pkg => normalizePath(path.join(root, pkg.path)))
-        )) {
-          const files = await this.fileSystemAccessor.findFilesWithGlobAsync('**/{lwc,aura}/**', pkgRoot);
-          // The glob is relative to pkgRoot; namespace names above it aren't matches.
-          (['lwc', 'aura'] as const).forEach(namespace => {
-            const matches = files.filter(file =>
-              file.slice(pkgRoot.length).split('/').slice(0, -1).includes(namespace)
-            );
-            roots[namespace].push(...namespaceDirs(namespace)(matches));
-          });
-        }
-        return roots;
+        const packageNamespaces = await Effect.forEach(
+          this.workspaceRoots.flatMap(root =>
+            config.packageDirectories.map(pkg => normalizePath(path.join(root, pkg.path)))
+          ),
+          pkgRoot =>
+            Effect.tryPromise(() => this.fileSystemAccessor.findFilesWithGlobAsync('**/{lwc,aura}/**', pkgRoot)).pipe(
+              Effect.map(files => {
+                // The glob is relative to pkgRoot; namespace names above it aren't matches.
+                const rootsFor = (namespace: 'lwc' | 'aura') =>
+                  namespaceDirs(namespace)(
+                    files.filter(file => file.slice(pkgRoot.length).split('/').slice(0, -1).includes(namespace))
+                  );
+                return { lwc: rootsFor('lwc'), aura: rootsFor('aura') };
+              })
+            )
+        ).pipe(Effect.runPromise);
+        return { lwc: packageNamespaces.flatMap(pkg => pkg.lwc), aura: packageNamespaces.flatMap(pkg => pkg.aura) };
       }
       case 'CORE_ALL': {
         // optimization: discover LWC roots under project/modules/ via findFilesWithGlobAsync
