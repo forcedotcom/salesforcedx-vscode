@@ -8,6 +8,7 @@ import type { Mock as VitestMock } from 'vitest';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Xml from 'effect/encoding/Xml';
+import * as Yaml from 'effect/encoding/Yaml';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -24,13 +25,12 @@ import {
   type SalesforceVSCodeServicesApiV2
 } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
-import { parse as parseYaml } from 'yaml';
 import { nls } from '../../../src/messages/nls';
 import type { ProcessorInputOutput } from '../../../src/oas/documentProcessorPipeline/processorStep';
 import { OasDiagnosticsService } from '../../../src/services/oasDiagnosticsService';
 import { OasUiService } from '../../../src/services/oasUiService';
 import {
-  buildESRXml,
+  buildEsrMetadata,
   buildESRYaml,
   type EsrContext,
   extractInfoProperties,
@@ -238,9 +238,12 @@ describe('externalServiceRegistrationManager', () => {
     });
   });
 
-  describe('buildESRXml', () => {
+  describe('buildEsrMetadata', () => {
     const runBuild = (ctx: EsrContext, existing: string | undefined) =>
-      Effect.runPromise(buildESRXml(ctx, existing) as Effect.Effect<string, Xml.XmlError, never>);
+      buildEsrMetadata(ctx, existing).pipe(
+        Effect.map(({ xml }) => xml),
+        Effect.runPromise
+      );
 
     it('writes the registration metadata and round-trips embedded YAML with XML characters', async () => {
       const oasSpec = {
@@ -262,7 +265,7 @@ describe('externalServiceRegistrationManager', () => {
       expect(readText(registration, 'schemaUploadFileName')).toBe('test_openapi');
       expect(readText(registration, 'registrationProviderAsset')).toBe('Test');
       expect(readText(registration, 'registrationProviderType')).toBe('AuraEnabled');
-      expect(parseYaml(readText(registration, 'schema')!)).toEqual(oasSpec);
+      expect(Result.getOrThrow(Yaml.parse(readText(registration, 'schema')!))).toEqual(oasSpec);
     });
 
     it('replaces embedded YAML and operations while preserving other XML fields and attributes', async () => {
@@ -281,7 +284,7 @@ describe('externalServiceRegistrationManager', () => {
       );
       const [schema] = Xml.children(after, 'schema');
       expect(schema.attributes).toEqual({ encoding: 'yaml' });
-      expect(parseYaml(Xml.text(schema))).toEqual(baseOasSpec);
+      expect(Result.getOrThrow(Yaml.parse(Xml.text(schema)))).toEqual(baseOasSpec);
       expect(
         Xml.children(after, 'operations').map(operation => [readText(operation, 'name'), readText(operation, 'active')])
       ).toEqual([['getPets', 'true']]);
@@ -330,7 +333,7 @@ describe('externalServiceRegistrationManager', () => {
 
       const written = new Map(writeFile.mock.calls);
       const after = Result.getOrThrow(Xml.parse(written.get(esrPath)!));
-      expect(parseYaml(written.get(yamlPath)!)).toEqual(baseOasSpec);
+      expect(Result.getOrThrow(Yaml.parse(written.get(yamlPath)!))).toEqual(baseOasSpec);
       expect(Xml.children(after, 'schema')).toEqual([]);
       if (exists) {
         const before = Result.getOrThrow(Xml.parse(existingRegistrationXml));

@@ -1111,6 +1111,9 @@ importers:
       '@stoplight/spectral-functions':
         specifier: 1.10.5
         version: 1.10.5(encoding@0.1.14)
+      '@stoplight/spectral-parsers':
+        specifier: 1.0.5
+        version: 1.0.5
       '@stoplight/spectral-rulesets':
         specifier: 1.22.6
         version: 1.22.6(encoding@0.1.14)
@@ -1123,12 +1126,12 @@ importers:
       vscode-languageserver-protocol:
         specifier: 3.17.5
         version: 3.17.5
+      vscode-languageserver-textdocument:
+        specifier: 1.0.12
+        version: 1.0.12
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
-      yaml:
-        specifier: ^2.9.0
-        version: 2.9.1
     devDependencies:
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*

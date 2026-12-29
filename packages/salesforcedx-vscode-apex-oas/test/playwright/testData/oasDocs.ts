@@ -12,13 +12,7 @@ const filesDir = path.join(__dirname, 'files');
 
 const readFile = (filename: string): string => fs.readFileSync(path.join(filesDir, filename), 'utf8');
 
-export const getIdealCaseManagerOASDoc = (): string => readFile('idealCaseManagerOASDoc.xml');
-
 export const getSfdxProjectJson = (): string => {
   const project = JSON.parse(readFile('sfdxProject.json'));
   return JSON.stringify(project, null, 2);
 };
-
-export const getIdealSimpleAccountResourceYaml = (): string => readFile('idealSimpleAccountResource.yaml');
-
-export const getIdealSimpleAccountResourceXml = (): string => readFile('idealSimpleAccountResource.xml');

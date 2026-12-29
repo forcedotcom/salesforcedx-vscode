@@ -11,9 +11,11 @@ import {
   closeWelcomeTabs,
   createMinimalOrg,
   ensureOutputPanelOpen,
+  ensureProblemsViewOpen,
   ensureSecondarySideBarHidden,
   executeCommandWithCommandPalette,
   NOTIFICATION_LIST_ITEM,
+  openFileByName,
   QUICK_INPUT_WIDGET,
   selectOutputChannel,
   upsertScratchOrgAuthFieldsToSettings,
@@ -24,6 +26,7 @@ import {
 } from '@salesforce/playwright-vscode-ext';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import packageNls from '../../../package.nls.json';
 
 const PUSH_COMMAND = 'SFDX: Push Source to Default Org and Ignore Conflicts';
 const PUSH_TIMEOUT_MS = 600_000;
@@ -58,6 +61,55 @@ export const pushSource = async (page: Page): Promise<void> => {
   await clearOutputChannel(page);
   await executeCommandWithCommandPalette(page, PUSH_COMMAND);
   await waitForOutputChannelText(page, { expectedText: 'Deployed Source', timeout: PUSH_TIMEOUT_MS });
+};
+
+export const writeAuraEnabledClass = async (workspaceDir: string, className: string): Promise<void> => {
+  const classPath = `force-app/main/default/classes/${className}.cls`;
+  await writeWorkspaceFile(
+    workspaceDir,
+    classPath,
+    `public with sharing class ${className} {
+  @AuraEnabled
+  public static String greeting(String name) {
+    return 'Hello ' + name;
+  }
+}
+`
+  );
+  await writeWorkspaceFile(
+    workspaceDir,
+    `${classPath}-meta.xml`,
+    '<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata"><apiVersion>66.0</apiVersion><status>Active</status></ApexClass>'
+  );
+};
+
+export const generateAuraEnabledEsr = async (page: Page, workspaceDir: string, className: string): Promise<void> => {
+  await pushSource(page);
+  await openFileByName(page, `${className}.cls`);
+  await executeCommandWithCommandPalette(page, packageNls.create_openapi_doc_class);
+  await confirmEsrFolderPrompt(page);
+  await waitForEsrFile(workspaceDir, className);
+};
+
+export const validateAndDeployEsr = async (page: Page, openApiFilename: string, xmlFilename: string): Promise<void> => {
+  await openFileByName(page, openApiFilename);
+  await executeCommandWithCommandPalette(page, packageNls.validate_oas_document);
+  await expect(
+    page
+      .locator(NOTIFICATION_LIST_ITEM)
+      .filter({ hasText: `Validated OpenAPI Document ${openApiFilename} successfully` })
+  ).toBeVisible({ timeout: 60_000 });
+  await ensureProblemsViewOpen(page);
+  await expect(
+    page.getByText('No problems have been detected in the workspace.', { exact: true }),
+    `Expected no validation diagnostics for ${openApiFilename}`
+  ).toBeVisible();
+
+  await pushSource(page);
+  await waitForOutputChannelText(page, {
+    expectedText: xmlFilename,
+    expectedPattern: /\b(?:Created|Changed|Unchanged) ExternalServiceRegistration\b/
+  });
 };
 
 /** Overwrite an existing on-disk file in the workspace. */

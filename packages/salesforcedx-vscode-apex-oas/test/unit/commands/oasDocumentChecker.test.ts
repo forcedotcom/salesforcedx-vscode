@@ -6,38 +6,47 @@
  */
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
-import { FsService, FsServiceError, MetadataRegistryService } from '@salesforce/vscode-services/v2';
+import { FsService, FsServiceError } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { validateOpenApiDocument } from '../../../src/commands/oasDocumentChecker';
 import { OasValidationFailed } from '../../../src/errors';
 import { nls } from '../../../src/messages/nls';
 import { OasDiagnosticsService } from '../../../src/services/oasDiagnosticsService';
 
+vi.mock('vscode', async importOriginal => ({
+  ...(await importOriginal<typeof vscode>()),
+  Diagnostic: class {
+    constructor(
+      public range: vscode.Range,
+      public message: string,
+      public severity: vscode.DiagnosticSeverity
+    ) {}
+  }
+}));
+
 const xmlUri = URI.file('/workspace/Test.externalServiceRegistration-meta.xml');
 const yamlUri = URI.file('/workspace/Test.yaml');
 
-const validateDocument = (uri: URI, readFile: FsService['Service']['readFile'], isDecomposed = false) =>
+const validateDocument = (
+  uri: URI,
+  readFile: FsService['Service']['readFile'],
+  replace: OasDiagnosticsService['Service']['replace'] = () => Effect.void
+) =>
   validateOpenApiDocument(uri).pipe(
     Effect.provideService(ExtensionProviderService, {
       getServicesApi: Effect.succeed({
         v2: {
           services: {
             FsService,
-            MetadataRegistryService,
             NotificationModeService: Effect.succeed({ showSuccessNotification: () => Effect.void })
           }
         }
       })
     } as unknown as ExtensionProviderService['Service']),
     Effect.provideService(FsService, { readFile } as FsService['Service']),
-    Effect.provideService(MetadataRegistryService, {
-      getRegistryAccess: () =>
-        Effect.succeed({
-          getTypeByName: () => ({ strategies: { decomposition: isDecomposed ? 'topLevel' : undefined } })
-        })
-    } as unknown as MetadataRegistryService['Service']),
-    Effect.provideService(OasDiagnosticsService, { replace: () => Effect.void })
+    Effect.provideService(OasDiagnosticsService, { replace })
   );
 
 const validateXml = (content: ReturnType<FsService['Service']['readFile']>) =>
@@ -64,9 +73,38 @@ paths: {}
       Effect.succeed(filePath === xmlUri.fsPath ? xml : yaml)
     );
 
-    await validateDocument(uri, readFile, isDecomposed).pipe(Effect.runPromise);
+    await validateDocument(uri, readFile).pipe(Effect.runPromise);
 
     expect(readFile.mock.calls).toEqual(isDecomposed ? [[xmlUri.fsPath], [yamlUri.fsPath]] : [[xmlUri.fsPath]]);
+  });
+
+  it.each([xmlUri, yamlUri])('lints Effect YAML values at their source locations in $path', async uri => {
+    const info = 'info: { title: "Pets & <friends>", version: !!str false, description: 42 }';
+    const yaml = ['openapi: 3.0.0', info, 'servers: [{ url: /services/apexrest }]', 'paths: {}'].join('\n');
+    const escapedInfo = info.replace('&', '&amp;').replace('<', '&lt;');
+    const isDecomposed = uri === yamlUri;
+    const xml = [
+      '<ExternalServiceRegistration>',
+      '  <registrationProviderType>AuraEnabled</registrationProviderType>',
+      ...(isDecomposed ? [] : [`  <schema>${yaml.replace(info, escapedInfo)}</schema>`]),
+      '</ExternalServiceRegistration>'
+    ].join('\r\n');
+    const replace = vi.fn<OasDiagnosticsService['Service']['replace']>(() => Effect.void);
+    await validateDocument(uri, filePath => Effect.succeed(filePath === xmlUri.fsPath ? xml : yaml), replace).pipe(
+      Effect.runPromise
+    );
+
+    const line = isDecomposed ? 1 : 3;
+    const column = (isDecomposed ? info : escapedInfo).indexOf('42');
+    const diagnostics = replace.mock.lastCall?.[1];
+    expect(replace.mock.lastCall?.[0].toString()).toEqual(uri.toString());
+    expect(diagnostics).toEqual([
+      new vscode.Diagnostic(
+        new vscode.Range(line, column, line, column + 2),
+        '"description" property must be string.',
+        vscode.DiagnosticSeverity.Error
+      )
+    ]);
   });
 
   it.each(['Custom', 'ApexRest', 'AuraEnabled'])(

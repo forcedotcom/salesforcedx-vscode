@@ -11,16 +11,9 @@ import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
-import { LineCounter } from 'yaml';
+import { TextDocument } from 'vscode-languageserver-textdocument';
 
 export type EmbeddedOasYaml = { xml: string; yaml: string };
-
-const countLines = (text: string): LineCounter => {
-  const lines = new LineCounter();
-  lines.addNewLine(0);
-  Iterable.forEach(text.matchAll(/\r\n?|\n/g), ({ 0: newline, index }) => lines.addNewLine(index + newline.length));
-  return lines;
-};
 
 const getSchemaTag = (xml: string) =>
   Stream.make(xml).pipe(
@@ -44,8 +37,8 @@ export const getEmbeddedYamlRangeMapper = Effect.fn('ApexOas.Diagnostics.getEmbe
   const schema = yield* getSchemaTag(xml);
   if (schema?.line === undefined || schema.column === undefined) return undefined;
 
-  const xmlLines = countLines(xml);
-  const tagStart = xmlLines.lineStarts[schema.line - 1] + schema.column - 1;
+  const xmlDocument = TextDocument.create('untitled:registration.xml', 'xml', 0, xml);
+  const tagStart = xmlDocument.offsetAt({ line: schema.line - 1, character: schema.column - 1 });
   // Locate the end of the opening tag, allowing quoted attribute values to contain '>'.
   const openingTag = xml.slice(tagStart).match(/^<schema(?:[^"'<>]|"[^"]*"|'[^']*')*>/)?.[0];
   if (openingTag === undefined) return undefined;
@@ -77,17 +70,15 @@ export const getEmbeddedYamlRangeMapper = Effect.fn('ApexOas.Diagnostics.getEmbe
     })
   );
 
-  const yamlLines = countLines(yaml);
-  const yamlOffset = ({ line, character }: vscode.Position) =>
-    Math.min((yamlLines.lineStarts[line] ?? yaml.length) + character, yaml.length);
+  const yamlDocument = TextDocument.create('untitled:schema.yaml', 'yaml', 0, yaml);
   const xmlPosition = (offset: number) => {
-    const { line, col } = xmlLines.linePos(offset);
-    return new vscode.Position(line - 1, col - 1);
+    const { line, character } = xmlDocument.positionAt(offset);
+    return new vscode.Position(line, character);
   };
 
   return ({ start, end }: vscode.Range): vscode.Range => {
-    const first = yamlOffset(start);
-    const last = yamlOffset(end);
+    const first = yamlDocument.offsetAt(start);
+    const last = yamlDocument.offsetAt(end);
     const xmlStart = spans[first]?.start ?? spans.at(-1)?.end ?? bodyStart;
     // At a CDATA or comment boundary, an exclusive end belongs to the preceding character.
     const xmlEnd = first === last ? xmlStart : (spans[last - 1]?.end ?? xmlStart);
