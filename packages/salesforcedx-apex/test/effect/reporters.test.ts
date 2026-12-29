@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
 import * as TestClock from 'effect/testing/TestClock';
@@ -32,7 +33,7 @@ import {
 const timestamp = new Date('2026-01-02T03:04:05Z');
 
 describe('Effect reporters', () => {
-  it.each([successResult, testResults, coverageFailResult, setupResult])(
+  test.each([successResult, testResults, coverageFailResult, setupResult])(
     'preserves human output and flags',
     async result => {
       for (const detailedCoverage of [false, true]) {
@@ -54,7 +55,7 @@ describe('Effect reporters', () => {
     }
   );
 
-  it('preserves category columns and caller-selected line endings', async () => {
+  test('preserves category columns and caller-selected line endings', async () => {
     await expect(
       Effect.runPromise(
         formatHumanReport(coverageResultWithCategory, {
@@ -69,19 +70,19 @@ describe('Effect reporters', () => {
     expect(windowsReport).toContain('\r\n\r\n');
   });
 
-  it('defaults to non-detailed, non-concise human output with host-native line endings', async () => {
+  test('defaults to non-detailed, non-concise human output with host-native line endings', async () => {
     await expect(Effect.runPromise(formatHumanReport(setupResult))).resolves.toBe(
       formatHuman({ testResult: setupResult, detailedCoverage: false })
     );
   });
 
-  it('preserves TAP diagnostics, numbering, epilog, and final newline', async () => {
+  test('preserves TAP diagnostics, numbering, epilog, and final newline', async () => {
     const epilog = ['One', 'Two'];
     await expect(Effect.runPromise(formatTapReport(testResults, epilog))).resolves.toBe(formatTap(testResults, epilog));
     await expect(Effect.runPromise(formatTapReport({ ...testResults, tests: [] }))).resolves.toBe('1..0\n');
   });
 
-  it.each(['\n', '\r\n'])('normalizes %j TAP stack traces for LF and CRLF output', async inputLineEnding => {
+  test.each(['\n', '\r\n'])('normalizes %j TAP stack traces for LF and CRLF output', async inputLineEnding => {
     const result = {
       ...testResults,
       tests: [
@@ -102,7 +103,7 @@ describe('Effect reporters', () => {
     }
   });
 
-  it('preserves JUnit output against the supported formatter', async () => {
+  test('preserves JUnit output against the supported formatter', async () => {
     const data = getTestData();
     await expect(Effect.runPromise(formatJUnitReport(data.testResults))).resolves.toBe(formatJUnit(data.testResults));
     await expect(Effect.runPromise(formatJUnitReport(data.setupResult))).resolves.toBe(formatJUnit(data.setupResult));
@@ -111,7 +112,7 @@ describe('Effect reporters', () => {
     );
   });
 
-  it('produces parseable JUnit XML with special characters in properties and failures', async () => {
+  test('produces parseable JUnit XML with special characters in properties and failures', async () => {
     const username = 'apex&ci@example.com';
     const message = 'CustomException: "Double quotes" in Class.Example.<init>';
     const stackTrace = 'Class.Example.<init>: line 158, column 1';
@@ -137,7 +138,7 @@ describe('Effect reporters', () => {
     );
   });
 
-  it.each([
+  test.each([
     { name: 'formatJUnit', format: formatJUnit },
     { name: 'formatJUnitReport', format: (result: typeof testResults) => Effect.runPromise(formatJUnitReport(result)) }
   ])('$name emits coverage properties only on the testcase with coverage', async ({ format }) => {
@@ -198,7 +199,7 @@ describe('Effect reporters', () => {
     });
   });
 
-  it.each(['legacy', 'Effect'])('%s emits suite coverage only when requested and available', async reporter => {
+  test.each(['legacy', 'Effect'])('%s emits suite coverage only when requested and available', async reporter => {
     const { codecoverage: _coverage, ...withoutCoverage } = testResults;
     const name = 'pkg.Example&"';
     const result = {
@@ -236,7 +237,7 @@ describe('Effect reporters', () => {
     expect(await format(withoutCoverage, true)).toBe(summaryOnly);
   });
 
-  it.each(['markdown', 'text'] as const)('preserves %s output, thresholds, coverage, and sorting', async format => {
+  test.each(['markdown', 'text'] as const)('preserves %s output, thresholds, coverage, and sorting', async format => {
     for (const sortOrder of ['runtime', 'coverage', 'severity'] as const) {
       const options: MarkdownTextReporterOptions = {
         format,
@@ -258,7 +259,7 @@ describe('Effect reporters', () => {
     }
   });
 
-  it('normalizes embedded error newlines to the requested line ending', async () => {
+  test('normalizes embedded error newlines to the requested line ending', async () => {
     const result = structuredClone(coverageFailResult);
     result.tests = result.tests.map(test =>
       test.outcome === 'Fail' ? { ...test, message: 'first\r\nsecond\rthird\n' } : test
@@ -272,27 +273,24 @@ describe('Effect reporters', () => {
     expect(report.replaceAll('\r\n', '')).not.toContain('\r');
   });
 
-  it('uses the Effect clock for the default Markdown timestamp and preserves defaults', async () => {
-    const actual = await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* TestClock.setTime(timestamp.getTime());
-        return yield* formatMarkdownTextReport(successResult);
-      }).pipe(Effect.provide(TestClock.layer()))
-    );
-    const explicit = await Effect.runPromise(
-      formatMarkdownTextReport(successResult, {
+  it.effect('uses the Effect clock for the default Markdown timestamp and preserves defaults', ({ expect }) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(timestamp.getTime());
+      const actual = yield* formatMarkdownTextReport(successResult);
+      // Use the live clock for the comparison so ignoring the explicit timestamp fails the assertion.
+      const explicit = yield* formatMarkdownTextReport(successResult, {
         timestamp,
         format: 'markdown',
         sortOrder: 'runtime',
         performanceThresholdMs: 5000,
         coverageThresholdPercent: 75,
         codeCoverage: false
-      })
-    );
-    expect(actual).toBe(explicit);
-  });
+      }).pipe(TestClock.withLive);
+      expect(actual).toBe(explicit);
+    })
+  );
 
-  it('reports formatter exceptions through the typed error channel, lazily', async () => {
+  test('reports formatter exceptions through the typed error channel, lazily', async () => {
     const result = structuredClone(successResult);
     Object.defineProperty(result.summary, 'outcome', {
       get: () => {
