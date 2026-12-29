@@ -12,7 +12,9 @@ import type { Connection } from '@salesforce/core';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
+import * as TestClock from 'effect/testing/TestClock';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -122,6 +124,16 @@ const makeService = async (
   return { service, update, query, request };
 };
 
+const runWithPollingClock = Effect.fnUntraced(
+  function* <A, E>(run: Effect.Effect<A, E, Scope.Scope>) {
+    const fiber = yield* Effect.forkChild(Effect.scoped(run));
+    yield* TestClock.adjust('2 seconds');
+    return yield* Fiber.join(fiber);
+  },
+  Effect.provide(TestClock.layer()),
+  effect => Effect.runPromise(effect)
+);
+
 describe('ApexTestService', () => {
   it.each([false, true])(
     'runs selected synchronous methods and writes results with coverage %s',
@@ -203,18 +215,16 @@ describe('ApexTestService', () => {
 
   it.each([null, ''])('normalizes namespace %j and setup time in streamed results', async namespacePrefix => {
     const { service, update } = await makeService(namespacePrefix);
-    const events = await Effect.runPromise(
-      Effect.scoped(
-        service
-          .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })
-          .pipe(Effect.flatMap(run => Stream.runCollect(run.stream)))
-      )
+    const events = await runWithPollingClock(
+      service
+        .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })
+        .pipe(Effect.flatMap(run => Stream.runCollect(run.stream)))
     );
     expect(events.map(event => event._tag)).toEqual(['Progress', 'Result']);
     expect(events.map(event => event.snapshot.tests[0].fullName)).toEqual(['ExampleTest.fails', 'ExampleTest.fails']);
     expect(events[0].snapshot.tests[0].diagnostic).toBeUndefined();
     expect(events[1].snapshot.tests[0].diagnostic?.exceptionMessage).toContain('final diagnostic');
-    expect(events[1].snapshot.summary.commandTimeInMs).toBeGreaterThanOrEqual(2000);
+    expect(events[1].snapshot.summary.commandTimeInMs).toBe(2000);
     expect(events.map(event => event.snapshot.summary.testSetupTimeInMs)).toEqual([undefined, undefined]);
     expect(events.every(event => !('namespacePrefix' in event.snapshot.tests[0].apexClass))).toBe(true);
     expect(update).not.toHaveBeenCalled();
@@ -222,12 +232,10 @@ describe('ApexTestService', () => {
 
   it.each(['Pass', 'Error'])('normalizes Flow outcome %j and empty namespace', async outcome => {
     const { service } = await makeService('', true, outcome);
-    const result = await Effect.runPromise(
-      Effect.scoped(
-        service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
-          Effect.flatMap(run => Stream.runLast(run.stream)),
-          Effect.map(Option.map(event => event.snapshot))
-        )
+    const result = await runWithPollingClock(
+      service.runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' }).pipe(
+        Effect.flatMap(run => Stream.runLast(run.stream)),
+        Effect.map(Option.map(event => event.snapshot))
       )
     );
     const tests = Option.getOrUndefined(result)?.tests;
@@ -254,12 +262,10 @@ describe('ApexTestService', () => {
 
   it('preserves unnamed Apex failures in progress and final results', async () => {
     const { service } = await makeService('example', false, 'Pass', null);
-    const events = await Effect.runPromise(
-      Effect.scoped(
-        service
-          .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })
-          .pipe(Effect.flatMap(run => Stream.runCollect(run.stream)))
-      )
+    const events = await runWithPollingClock(
+      service
+        .runTestAsynchronous({ testLevel: 'RunAllTestsInOrg' })
+        .pipe(Effect.flatMap(run => Stream.runCollect(run.stream)))
     );
     expect(events).toHaveLength(2);
     expect(events.map(event => event.snapshot.tests)).toEqual([
