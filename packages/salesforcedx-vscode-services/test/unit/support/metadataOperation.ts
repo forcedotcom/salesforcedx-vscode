@@ -14,6 +14,7 @@ import {
   OrgId,
   TargetOrgRef
 } from '@salesforce/vscode-services/v2';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -85,32 +86,26 @@ type FixtureOptions = {
   sourceMembers?: readonly Record<string, unknown>[];
 };
 
-/** Actual Node SDK graph and disk, with only VS Code hosting and Salesforce transport supplied by the test. */
-export const createMetadataOperationTest = async (options: FixtureOptions = {}) => {
+const prepareWorkspace = async (options: FixtureOptions) => {
   const checkOriginalHome = await snapshotSfHome(nativeHomedir(), [username]);
   const directory = await FsPromises.mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), 'v4-metadata-operation-'));
-  const runtime = ManagedRuntime.make(graph);
   const dispose = async () => {
     try {
-      await runtime.dispose();
+      await StateAggregator.clearInstanceAsync();
+      SfProject.clearInstances();
     } finally {
+      vi.restoreAllMocks();
+      coreFs.setFs(originalFs);
+      vi.unstubAllEnvs();
       try {
-        await StateAggregator.clearInstanceAsync();
-        SfProject.clearInstances();
+        await checkOriginalHome();
       } finally {
-        vi.restoreAllMocks();
-        coreFs.setFs(originalFs);
-        vi.unstubAllEnvs();
-        try {
-          await checkOriginalHome();
-        } finally {
-          await FsPromises.rm(directory, { recursive: true, force: true });
-        }
+        await FsPromises.rm(directory, { recursive: true, force: true });
       }
     }
   };
   try {
-    return { ...(await setup(directory, runtime, options)), dispose };
+    return { workspace: await setup(directory, options), dispose };
   } catch (error) {
     await dispose();
     throw error;
@@ -119,7 +114,6 @@ export const createMetadataOperationTest = async (options: FixtureOptions = {}) 
 
 const setup = async (
   directory: string,
-  runtime: ManagedRuntime.ManagedRuntime<Layer.Success<typeof graph>, Layer.Error<typeof graph>>,
   { tracksSource = false, withApexClass = true, sourceMembers = [] }: FixtureOptions
 ) => {
   vi.stubEnv('FORCE_MEMFS', 'false');
@@ -247,27 +241,9 @@ const setup = async (
       )
     )
   );
-  const connection = await runtime.runPromise(ConnectionService.use(service => service.getConnection()));
-  // Source tracking reads the asynchronously enriched capability, as it did before migration.
-  await runtime.runPromise(
-    TargetOrgRef.pipe(
-      Effect.flatMap(ref =>
-        SubscriptionRef.changes(ref).pipe(
-          Stream.filter(org => org.tracksSource === tracksSource),
-          Stream.runHead
-        )
-      )
-    )
-  );
-  const components: ComponentSet = await runtime.runPromise(
-    withApexClass
-      ? ComponentSetService.use(service => service.getComponentSetFromUris([source]))
-      : MetadataRetrieveService.use(service => service.buildComponentSet([{ type: 'ApexClass', fullName: 'Remote' }]))
-  );
   return {
-    runtime,
-    connection,
-    components,
+    tracksSource,
+    withApexClass,
     root,
     classes,
     source,
@@ -278,4 +254,58 @@ const setup = async (
     },
     listenerDisposals: () => listenerDisposals
   };
+};
+
+const initialize = Effect.fn('MetadataOperationTest.initialize')(function* ({
+  tracksSource,
+  withApexClass,
+  ...workspace
+}: Awaited<ReturnType<typeof setup>>) {
+  const connection = yield* ConnectionService.use(service => service.getConnection());
+  // Source tracking reads the asynchronously enriched capability, as it did before migration.
+  const targetOrg = yield* TargetOrgRef;
+  yield* SubscriptionRef.changes(targetOrg).pipe(
+    Stream.filter(org => org.tracksSource === tracksSource),
+    Stream.runHead
+  );
+  const components: ComponentSet = yield* withApexClass
+    ? ComponentSetService.use(service => service.getComponentSetFromUris([workspace.source]))
+    : MetadataRetrieveService.use(service => service.buildComponentSet([{ type: 'ApexClass', fullName: 'Remote' }]));
+  return { ...workspace, connection, components };
+});
+
+export class MetadataOperationFixture extends Context.Service<
+  MetadataOperationFixture,
+  Effect.Success<ReturnType<typeof initialize>>
+>()('MetadataOperationFixture') {}
+
+export const metadataOperationFixtureLayer = (options: FixtureOptions = {}) =>
+  Layer.unwrap(
+    Effect.acquireRelease(
+      Effect.promise(() => prepareWorkspace(options)),
+      fixture => Effect.promise(fixture.dispose)
+    ).pipe(
+      Effect.map(({ workspace }) =>
+        Layer.effect(MetadataOperationFixture, initialize(workspace)).pipe(Layer.provideMerge(graph))
+      )
+    )
+  );
+
+/** Actual Node SDK graph and disk, with only VS Code hosting and Salesforce transport supplied by the test. */
+export const createMetadataOperationTest = async (options: FixtureOptions = {}) => {
+  const { dispose: disposeWorkspace, workspace } = await prepareWorkspace(options);
+  const runtime = ManagedRuntime.make(graph);
+  const dispose = async () => {
+    try {
+      await runtime.dispose();
+    } finally {
+      await disposeWorkspace();
+    }
+  };
+  try {
+    return { ...(await runtime.runPromise(initialize(workspace))), runtime, dispose };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
 };
