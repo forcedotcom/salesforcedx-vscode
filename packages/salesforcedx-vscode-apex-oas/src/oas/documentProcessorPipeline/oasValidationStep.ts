@@ -29,24 +29,30 @@ const mapSeverity = (severity: number): vscode.DiagnosticSeverity => {
   }
 };
 
+const toVscodeRange = ({ start, end }: ISpectralDiagnostic['range']): vscode.Range =>
+  new vscode.Range(start.line, start.character, end.line, end.character);
+
 const resultToDiagnostic = (result: ISpectralDiagnostic): vscode.Diagnostic =>
-  new vscode.Diagnostic(
-    new vscode.Range(
-      result.range.start.line,
-      result.range.start.character,
-      result.range.end.line,
-      result.range.end.character
-    ),
-    result.message,
-    mapSeverity(result.severity)
+  new vscode.Diagnostic(toVscodeRange(result.range), result.message, mapSeverity(result.severity));
+
+const yamlErrorRange = (yaml: string, message: string): vscode.Range => {
+  // Effect reports some error locations as one-based line numbers in the message.
+  const lineNumber = / at line (\d+)$/.exec(message)?.[1];
+  const line = lineNumber === undefined ? undefined : Number(lineNumber) - 1;
+  const parsed = Result.try(() => SpectralYaml.parse(yaml)).pipe(Result.getOrUndefined);
+  const diagnostic = parsed?.diagnostics.find(({ range, severity }) =>
+    line === undefined ? mapSeverity(severity) === vscode.DiagnosticSeverity.Error : range.start.line === line
   );
+  if (diagnostic) return toVscodeRange(diagnostic.range);
+  if (line === undefined) return new vscode.Range(0, 0, 0, 0);
+  return new vscode.Range(line, 0, line, yaml.split(/\r\n?|\n/)[line]?.length ?? 0);
+};
 
 export const validateOasYaml = Effect.fn('ApexOas.Process.oasValidation')(function* (yaml: string) {
   const parsed = Yaml.parse(yaml);
   if (Result.isFailure(parsed)) {
-    return [
-      new vscode.Diagnostic(new vscode.Range(0, 0, 0, 0), parsed.failure.message, vscode.DiagnosticSeverity.Error)
-    ];
+    const { message } = parsed.failure;
+    return [new vscode.Diagnostic(yamlErrorRange(yaml, message), message, vscode.DiagnosticSeverity.Error)];
   }
 
   const spectral = new Spectral();
