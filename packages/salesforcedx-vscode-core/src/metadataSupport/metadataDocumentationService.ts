@@ -4,16 +4,14 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
-import * as Arr from 'effect/Array';
+import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Cause from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as Xml from 'effect/encoding/Xml';
 import * as Exit from 'effect/Exit';
-import { isString } from 'effect/Predicate';
+import * as Option from 'effect/Option';
 import { toEntries } from 'effect/Record';
-import * as Schema from 'effect/Schema';
-import { XMLParser } from 'fast-xml-parser';
 import * as path from 'node:path';
 import { getRuntime } from '../services/runtime';
 
@@ -33,22 +31,51 @@ type MetadataTypeDocumentation = {
   developerGuideUrls?: string[];
 };
 
-class XsdParseError extends Schema.TaggedError<XsdParseError>()('XsdParseError', {
-  message: Schema.String
-}) {}
-
 const logXsdLoadFailure = (error: { readonly message: string }) =>
   Effect.logError('Error loading XSD documentation - no metadata documentation will be available', { error });
+
+const annotationText = (annotation: Option.Option<Xml.Element>, name: 'xsd:documentation' | 'xsd:appinfo') =>
+  annotation.pipe(Option.flatMap(Xml.child(name)), Option.map(Xml.text), Option.getOrUndefined)?.trim();
+
+const extractFieldsFromComplexType = (complexType: Xml.Element): MetadataFieldInfo[] => {
+  const extension = Xml.child(complexType, 'xsd:complexContent').pipe(Option.flatMap(Xml.child('xsd:extension')));
+  const elementsIn = (name: 'xsd:sequence' | 'xsd:choice') =>
+    extension.pipe(
+      Option.flatMap(Xml.child(name)),
+      Option.orElse(() => Xml.child(complexType, name)),
+      Option.map(Xml.children('xsd:element')),
+      Option.getOrElse(() => [])
+    );
+  const sequence = elementsIn('xsd:sequence');
+  const elements = sequence.length > 0 ? sequence : elementsIn('xsd:choice');
+
+  return elements.flatMap(element => {
+    const name = element.attributes.name?.trim();
+    if (!name) return [];
+
+    const annotation = Xml.child(element, 'xsd:annotation');
+    const appinfoType = annotationText(annotation, 'xsd:appinfo')
+      ?.match(/Type:\s*(.+)/)?.[1]
+      .trim();
+    const fieldType = appinfoType ?? element.attributes.type?.trim() ?? 'string';
+
+    return [
+      {
+        name,
+        type: fieldType.replace('xsd:', '').replace('tns:', ''),
+        description: annotationText(annotation, 'xsd:documentation') ?? '',
+        required: element.attributes.minOccurs?.trim() !== '0'
+      }
+    ];
+  });
+};
 
 /**
  * Load metadata documentation from the Salesforce metadata XSD file
  * This reads descriptions directly from the official XSD schema
  */
 const loadMetadataDocumentation = Effect.fn('MetadataDocumentationService.loadMetadataDocumentation')(
-  function* (
-    documentationMap: Map<string, MetadataTypeDocumentation>,
-    extractFields: (complexType: any) => MetadataFieldInfo[]
-  ) {
+  function* (documentationMap: Map<string, MetadataTypeDocumentation>) {
     const api = yield* (yield* ExtensionProviderService).getServicesApi;
     // Path resolution: works for both development (out/) and production (dist/) builds
     // Find the extension root by looking for package.json
@@ -70,69 +97,36 @@ const loadMetadataDocumentation = Effect.fn('MetadataDocumentationService.loadMe
     }
 
     const schema = yield* api.v2.services.FsService.use(service => service.readFile(xsdPath)).pipe(
-      Effect.flatMap(xsdContent =>
-        Effect.try({
-          try: () =>
-            new XMLParser({
-              ignoreAttributes: false,
-              attributeNamePrefix: '@_',
-              textNodeName: '#text',
-              parseAttributeValue: false,
-              parseTagValue: false,
-              trimValues: true
-            }).parse(xsdContent),
-          catch: cause => new XsdParseError({ message: getMessageFromError(cause) })
-        })
-      ),
-      Effect.map(parsed => parsed['xsd:schema'])
+      Effect.map(Xml.parse),
+      Effect.flatMap(Effect.fromResult)
     );
 
-    if (!schema?.['xsd:complexType']) {
+    const complexTypes = Xml.children(schema, 'xsd:complexType');
+    if (schema.name !== 'xsd:schema' || complexTypes.length === 0) {
       yield* Effect.logWarning('Invalid XSD structure - no metadata documentation will be available');
       return;
     }
 
-    const complexTypes = Arr.ensure(schema['xsd:complexType']);
-
     for (const complexType of complexTypes) {
-      if (!complexType['@_name']) continue;
+      const typeName = complexType.attributes.name?.trim();
+      if (!typeName) continue;
 
-      const typeName = complexType['@_name'];
-      const annotation = complexType['xsd:annotation'];
-
-      let description = '';
-      let developerGuideUrl = '';
-
-      if (annotation) {
-        const documentation = annotation['xsd:documentation'];
-        const appinfo = annotation['xsd:appinfo'];
-
-        if (documentation) {
-          description = isString(documentation) ? documentation : (documentation['#text'] ?? '');
-        }
-
-        if (appinfo) {
-          const appinfoText = isString(appinfo) ? appinfo : (appinfo['#text'] ?? '');
-          const urlMatch = appinfoText.match(/Documentation:\s*(https?:\/\/[^\s]+)/);
-          if (urlMatch) {
-            developerGuideUrl = urlMatch[1];
-          }
-        }
-      }
-
-      const fields = extractFields(complexType);
+      const annotation = Xml.child(complexType, 'xsd:annotation');
+      const developerGuideUrl = annotationText(annotation, 'xsd:appinfo')?.match(
+        /Documentation:\s*(https?:\/\/[^\s]+)/
+      )?.[1];
 
       documentationMap.set(typeName, {
         name: typeName,
-        description: description.trim(),
-        fields,
+        description: annotationText(annotation, 'xsd:documentation') ?? '',
+        fields: extractFieldsFromComplexType(complexType),
         developerGuideUrls: developerGuideUrl ? [developerGuideUrl] : []
       });
     }
   },
   Effect.catchTags({
     FsServiceError: logXsdLoadFailure,
-    XsdParseError: logXsdLoadFailure
+    XmlError: logXsdLoadFailure
   })
 );
 
@@ -151,9 +145,7 @@ export class MetadataDocumentationService {
       return;
     }
 
-    const exit = await getRuntime().runPromise(
-      Effect.exit(loadMetadataDocumentation(this.documentationMap, this.extractFieldsFromComplexType))
-    );
+    const exit = await getRuntime().runPromise(Effect.exit(loadMetadataDocumentation(this.documentationMap)));
     if (Exit.isSuccess(exit)) {
       this.initialized = true;
     } else if (!Cause.hasInterruptsOnly(exit.cause)) {
@@ -234,76 +226,6 @@ export class MetadataDocumentationService {
 
     // If no definition found, try to extract from XSD patterns
     return this.extractFieldFromXSDPatterns(currentType, fieldName);
-  }
-
-  /**
-   * Extract field information from XSD complex type definition
-   */
-  private extractFieldsFromComplexType(complexType: any): MetadataFieldInfo[] {
-    const fields: MetadataFieldInfo[] = [];
-
-    try {
-      // Navigate through the XSD structure to find elements
-      const extension = complexType['xsd:complexContent']?.['xsd:extension'];
-
-      // Look for elements in both sequence and choice structures
-      const sequence = extension?.['xsd:sequence'] ?? complexType['xsd:sequence'];
-      const choice = extension?.['xsd:choice'] ?? complexType['xsd:choice'];
-
-      // Get elements from either sequence or choice
-      let elementsContainer = null;
-      if (sequence?.['xsd:element']) {
-        elementsContainer = sequence;
-      } else if (choice?.['xsd:element']) {
-        elementsContainer = choice;
-      }
-
-      if (!elementsContainer?.['xsd:element']) {
-        return fields;
-      }
-
-      const elements = Arr.ensure(elementsContainer['xsd:element']);
-
-      for (const element of elements) {
-        if (!element['@_name']) continue;
-
-        const fieldName = element['@_name'];
-        let fieldType = element['@_type'] ?? 'string';
-        const minOccurs = element['@_minOccurs'];
-        const required = minOccurs !== '0';
-
-        let description = '';
-        const annotation = element['xsd:annotation'];
-        if (annotation) {
-          // Extract documentation
-          if (annotation['xsd:documentation']) {
-            const doc = annotation['xsd:documentation'];
-            description = isString(doc) ? doc : (doc['#text'] ?? '');
-          }
-
-          // Extract type from appinfo if available
-          if (annotation['xsd:appinfo']) {
-            const appinfo = annotation['xsd:appinfo'];
-            const appinfoText = isString(appinfo) ? appinfo : (appinfo['#text'] ?? '');
-            const typeMatch = appinfoText.match(/Type:\s*(.+)/);
-            if (typeMatch) {
-              fieldType = typeMatch[1].trim();
-            }
-          }
-        }
-
-        fields.push({
-          name: fieldName,
-          type: fieldType.replace('xsd:', '').replace('tns:', ''),
-          description: description.trim(),
-          required
-        });
-      }
-    } catch (error) {
-      Console.warn('Error extracting fields from complex type:', error).pipe(Effect.runSync);
-    }
-
-    return fields;
   }
 
   /**
