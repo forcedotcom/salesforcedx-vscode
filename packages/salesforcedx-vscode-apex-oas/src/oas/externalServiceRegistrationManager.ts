@@ -22,6 +22,7 @@ import { OasGenerationFailed } from '../errors';
 import { nls } from '../messages/nls';
 import { createProblemTabEntriesForOasDocument, getCurrentTimestamp } from '../oasUtils';
 import { OasUiService } from '../services/oasUiService';
+import { validateOasYaml } from './documentProcessorPipeline/oasValidationStep';
 import { externalServiceRegistrationElementName, type ApexOASInfo, type ExternalServiceOperation } from './schemas';
 
 /** @ExportTaggedError */
@@ -245,35 +246,33 @@ const updateRegistration = (registration: Xml.Element, ctx: EsrContext, yaml: st
   };
 };
 
-/**
- * Builds the ESR XML content.
- * @param existingContent - The existing XML content, if any.
- */
+const formatOasYaml = (oasSpec: OpenAPIV3.Document): string =>
+  stringify(cleanOasDocument(oasSpec), null, {
+    singleQuote: false,
+    doubleQuotedAsJSON: false,
+    lineWidth: 80
+  });
+
+/** Builds the ESR XML content from the YAML written to disk. */
 export const buildESRXml = Effect.fn('ApexOas.Esr.buildESRXml')(function* (
   ctx: EsrContext,
-  existingContent: string | undefined
+  existingContent: string | undefined,
+  yaml = formatOasYaml(ctx.oasSpec)
 ) {
   const baseName = path.basename(ctx.newPath).split('.')[0];
   const className = ctx.newPath.includes('esr_files_for_merge')
     ? // The class name is the part before the second to last underscore
       baseName.split('_').slice(0, -2).join('_')
     : baseName;
-  // Clean the OpenAPI document before stringifying
-  const cleanedOasSpec = cleanOasDocument(ctx.oasSpec);
-  const safeOasSpec = stringify(cleanedOasSpec, null, {
-    singleQuote: false, // Disable single quotes entirely
-    doubleQuotedAsJSON: false,
-    lineWidth: 80 // Wrap at 80 characters
-  });
   const registration =
     existingContent === undefined
-      ? createRegistration(ctx, extractInfoProperties(ctx.oasSpec).description, className, safeOasSpec)
+      ? createRegistration(ctx, extractInfoProperties(ctx.oasSpec).description, className, yaml)
       : yield* Effect.fromResult(Xml.parse(existingContent)).pipe(
           Effect.filterOrFail(
             root => root.name === externalServiceRegistrationElementName,
             () => new OasGenerationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') })
           ),
-          Effect.map(root => updateRegistration(root, ctx, safeOasSpec))
+          Effect.map(root => updateRegistration(root, ctx, yaml))
         );
   const events: Xml.Event[] = [
     { _tag: 'Declaration', version: '1.0', encoding: 'UTF-8' },
@@ -285,7 +284,7 @@ export const buildESRXml = Effect.fn('ApexOas.Esr.buildESRXml')(function* (
     { _tag: 'Text', text: '\n' }
   ];
   const xml = yield* Stream.fromIterable(events).pipe(Stream.pipeThroughChannel(Xml.encodeString()), Stream.mkString);
-  if (ctx.isESRDecomposed) yield* buildESRYaml(ctx.newPath, safeOasSpec);
+  if (ctx.isESRDecomposed) yield* buildESRYaml(ctx.newPath, yaml);
   return xml;
 });
 
@@ -345,8 +344,10 @@ export const generateEsrMD = Effect.fn('ApexOas.Esr.generateEsrMD')(function* (
   const fsService = yield* api.v2.services.FsService;
   const exists = yield* fsService.fileOrFolderExists(ctx.newPath);
   const existingContent = exists ? yield* fsService.readFile(ctx.newPath) : undefined;
+  const yaml = formatOasYaml(ctx.oasSpec);
+  const diagnostics = [...processedOasResult.errors, ...(yield* validateOasYaml(yaml))];
   //Step 1: Build the content of the ESR Xml file
-  const updatedContent = yield* buildESRXml(ctx, existingContent);
+  const updatedContent = yield* buildESRXml(ctx, existingContent, yaml);
   //Step 2: Write OpenAPI Document to File
   yield* writeAndOpenEsrFile(ctx, updatedContent);
   // Step 3: If the user chose to merge, open a diff between the original and new ESR files
@@ -355,9 +356,10 @@ export const generateEsrMD = Effect.fn('ApexOas.Esr.generateEsrMD')(function* (
   // Step: 4 Create entries in problems tab for generated file
   yield* createProblemTabEntriesForOasDocument(
     ctx.isESRDecomposed ? replaceXmlToYaml(ctx.newPath) : ctx.newPath,
-    processedOasResult,
-    ctx.isESRDecomposed ? undefined : updatedContent
+    diagnostics,
+    ctx.isESRDecomposed ? undefined : { xml: updatedContent, yaml }
   );
+  return diagnostics;
 });
 
 export const replaceXmlToYaml = (filePath: string): string =>

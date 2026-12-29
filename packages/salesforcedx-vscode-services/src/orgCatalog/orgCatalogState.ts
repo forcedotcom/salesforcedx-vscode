@@ -80,39 +80,24 @@ const toPersistedInventory = (xmlName: string, value: TypeInventory): PersistedT
     pipe(
       value.components,
       HashMap.get(identity),
-      Option.match({
-        onNone: () => [],
-        onSome: component =>
-          component.inOrg
-            ? [
-                {
-                  fullName: Schema.is(OrgMetadataComponentReference)(component.reference)
-                    ? component.reference.fullName
-                    : component.name,
-                  ...(component.provenance === 'data-api' || component.provenance === 'tooling-api'
-                    ? { provenance: component.provenance }
-                    : {}),
-                  namespacePrefix: component.namespacePrefix,
-                  manageableState: component.manageableState,
-                  fileName: component.fileName,
-                  lastModifiedByName: component.lastModifiedByName,
-                  lastModifiedDate: component.lastModifiedDate
-                }
-              ]
-            : []
-      })
+      Option.filter(component => component.inOrg),
+      Option.map(component => ({
+        fullName: Schema.is(OrgMetadataComponentReference)(component.reference)
+          ? component.reference.fullName
+          : component.name,
+        ...(component.provenance === 'data-api' || component.provenance === 'tooling-api'
+          ? { provenance: component.provenance }
+          : {}),
+        namespacePrefix: component.namespacePrefix,
+        manageableState: component.manageableState,
+        fileName: component.fileName,
+        lastModifiedByName: component.lastModifiedByName,
+        lastModifiedDate: component.lastModifiedDate
+      })),
+      Option.toArray
     )
   ),
-  folders: value.folderFullNameOrder.flatMap(fullName =>
-    pipe(
-      value.folders,
-      HashMap.get(fullName),
-      Option.match({
-        onNone: () => [],
-        onSome: folder => [folder]
-      })
-    )
-  )
+  folders: value.folderFullNameOrder.flatMap(fullName => pipe(value.folders, HashMap.get(fullName), Option.toArray))
 });
 
 const makeOrgCatalogState = Effect.gen(function* () {

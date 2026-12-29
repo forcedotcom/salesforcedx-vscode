@@ -201,6 +201,7 @@ export default [
       'local/no-schema-is-wrapper': 'error',
       'local/prefer-effect-array-ensure': 'error',
       'local/prefer-effect-string-trim': 'error',
+      'local/prefer-effect-pipe-steps': 'error',
       'local/effect-fn-catch-middleware-last': 'error',
       'local/no-standalone-pipeable-value': 'error',
       'local/no-duplicate-i18n-values': 'error',

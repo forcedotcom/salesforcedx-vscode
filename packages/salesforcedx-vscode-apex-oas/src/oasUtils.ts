@@ -9,58 +9,26 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import * as Xml from 'effect/encoding/Xml';
-import * as Option from 'effect/Option';
-import * as Stream from 'effect/Stream';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
-import { parse as yamlParse } from 'yaml';
-import { type ProcessorInputOutput } from './oas/documentProcessorPipeline/processorStep';
+import { type EmbeddedOasYaml, getEmbeddedYamlRangeMapper } from './oas/embeddedYamlRanges';
 import { OasDiagnosticsService } from './services/oasDiagnosticsService';
 
-const embeddedYamlLineOffset = (xml: string) =>
-  Stream.make(xml).pipe(
-    Stream.pipeThroughChannel(Xml.decodeString({ positions: true })),
-    Stream.mapAccum(
-      () => 0,
-      (depth, event) => {
-        if (event._tag === 'StartElement') {
-          const line = depth === 1 && event.name === 'schema' ? event.line : undefined;
-          return [depth + 1, line === undefined ? [] : [line - 1]];
-        }
-        return [event._tag === 'EndElement' ? depth - 1 : depth, []];
-      }
-    ),
-    Stream.runHead,
-    Effect.map(Option.getOrElse(() => 0))
-  );
-
-/** Creates Problems entries for standalone YAML or YAML embedded in the supplied ESR XML. */
+/** Creates Problems entries for standalone YAML or YAML embedded in an ESR. */
 export const createProblemTabEntriesForOasDocument = Effect.fn('ApexOas.Diagnostics.createProblemTabEntries')(
-  function* (fullPath: string, processedOasResult: ProcessorInputOutput, embeddedXml: string | undefined) {
+  function* (fullPath: string, diagnostics: vscode.Diagnostic[], embedded?: EmbeddedOasYaml) {
     const uri = URI.file(fullPath);
-    const lineAdjustment =
-      embeddedXml === undefined || processedOasResult.errors.length === 0
-        ? 0
-        : yield* embeddedYamlLineOffset(embeddedXml);
-    const startCharacterAdjustment = embeddedXml === undefined ? 0 : 11;
-
-    const adjustErrors = processedOasResult.errors.map(result => {
-      const range = new vscode.Range(
-        result.range.start.line + lineAdjustment,
-        result.range.start.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0),
-        result.range.end.line + lineAdjustment,
-        result.range.end.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0)
-      );
-      return new vscode.Diagnostic(range, result.message, result.severity);
-    });
-
     const mulesoftExtension = vscode.extensions.getExtension('salesforce.mule-dx-agentforce-api-component');
     yield* OasDiagnosticsService.use(service => service.replace(uri, []));
-    if (!mulesoftExtension?.isActive) {
-      yield* OasDiagnosticsService.use(service => service.replace(uri, adjustErrors));
-    }
+    if (mulesoftExtension?.isActive || diagnostics.length === 0) return;
+
+    const mapRange = embedded === undefined ? undefined : yield* getEmbeddedYamlRangeMapper(embedded);
+    const fileDiagnostics =
+      mapRange === undefined
+        ? diagnostics
+        : diagnostics.map(({ range, message, severity }) => new vscode.Diagnostic(mapRange(range), message, severity));
+    yield* OasDiagnosticsService.use(service => service.replace(uri, fileDiagnostics));
   }
 );
 
@@ -85,13 +53,6 @@ export const checkIfESRIsDecomposed = Effect.fn('ApexOas.checkIfESRIsDecomposed'
  * @returns {OpenAPIV3.Document} - The parsed OAS document.
  */
 export const parseOASDocFromJson = (doc: string): OpenAPIV3.Document => JSON.parse(doc) as OpenAPIV3.Document;
-
-/**
- * Parses an OAS document from a YAML string.
- * @param {string} doc - The YAML string representing the OAS document.
- * @returns {OpenAPIV3.Document} - The parsed OAS document.
- */
-export const parseOASDocFromYaml = (doc: string): OpenAPIV3.Document => yamlParse(doc) as OpenAPIV3.Document;
 
 /**
  * Summarizes diagnostics by severity.
