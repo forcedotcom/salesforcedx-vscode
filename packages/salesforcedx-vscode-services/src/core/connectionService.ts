@@ -241,7 +241,9 @@ export const ConnectionServiceLayer = Layer.effectContext(
       lookup: Effect.fn('getDevHubId')((username: string | undefined) =>
         username
           ? createAuthInfo(username).pipe(
-              Effect.map(auth => Option.getOrUndefined(orgIdFrom(auth.getFields()))),
+              Effect.map(auth => auth.getFields()),
+              Effect.map(orgIdFrom),
+              Effect.map(Option.getOrUndefined),
               Effect.catchTag('FailedToCreateAuthInfoError', () => Effect.void)
             )
           : Effect.void

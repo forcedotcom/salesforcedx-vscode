@@ -39,6 +39,9 @@
     "globalDateInEffect",
     "globalDate",
     "processEnv",
-    "globalConsole"
+    "globalConsole",
+    "emptySchemaStructInTool",
+    "optionMatchToCombinator",
+    "optionMatchBooleanToPredicate"
   ]
 }
