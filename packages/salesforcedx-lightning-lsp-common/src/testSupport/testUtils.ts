@@ -758,8 +758,6 @@ export const buildSfdxContentMap = (): Map<string, string> => {
   );
 };
 
-/** Relative paths (forward slashes) for the SFDX test workspace. Use with createMockWorkspaceFindFilesConnection(..., { relativePaths: getSfdxWorkspaceRelativePaths() }) when disk read is unavailable in test env. */
+/** Relative paths (forward slashes) for the SFDX test workspace. */
 export const getSfdxWorkspaceRelativePaths = (): string[] =>
   Object.keys(SFDX_WORKSPACE_STRUCTURE).map(p => p.replaceAll('\\', '/'));
-
-export { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';

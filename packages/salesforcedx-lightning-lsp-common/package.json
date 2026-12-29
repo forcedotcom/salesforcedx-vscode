@@ -124,8 +124,6 @@
     "@salesforce/effect-ext-utils": "workspace:*",
     "effect": "^4.2.2",
     "ejs": "^3.1.10",
-    "minimatch": "^11.0.10",
-    "tiny-jsonc": "^1.0.2",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-protocol": "^3.17.5",
     "vscode-languageserver-textdocument": "^1.0.12",
