@@ -828,12 +828,6 @@ importers:
       ejs:
         specifier: ^3.1.10
         version: 3.1.10
-      minimatch:
-        specifier: ^11.0.10
-        version: 11.0.10
-      tiny-jsonc:
-        specifier: ^1.0.2
-        version: 1.0.2
       vscode-languageserver:
         specifier: ^9.0.1
         version: 9.0.1
@@ -913,9 +907,6 @@ importers:
       ejs:
         specifier: ^3.1.10
         version: 3.1.10
-      minimatch:
-        specifier: ^11.0.10
-        version: 11.0.10
       vscode-html-languageservice:
         specifier: ^5.5.1
         version: 5.6.2
@@ -941,6 +932,9 @@ importers:
       js-base64:
         specifier: 3.7.8
         version: 3.7.8
+      minimatch:
+        specifier: ^11.0.10
+        version: 11.0.10
       num2fraction:
         specifier: 1.2.2
         version: 1.2.2
@@ -11214,9 +11208,6 @@ packages:
   timers-browserify@2.0.12:
     resolution: {integrity: sha512-9phl76Cqm6FhSX9Xe1ZUAMLtm1BLkKj2Qd5ApyWkXzsMRaA7dgr81kf4wJmQf/hAvg8EEyJxDo3du/0KlhPiKQ==}
     engines: {node: '>=0.6.0'}
-
-  tiny-jsonc@1.0.2:
-    resolution: {integrity: sha512-f5QDAfLq6zIVSyCZQZhhyl0QS6MvAyTxgz4X4x3+EoCktNWEYJ6PeoEA97fyb98njpBNNi88ybpD7m+BDFXaCw==}
 
   tinybench@6.1.4:
     resolution: {integrity: sha512-9APumHG7r4yOk4X4WlkmE71aZcv1gvin1czO3OQ1U9iJcFA5Ja/ygyb0vPOVHTthFozUYs8CLoLUlM8grb2lTQ==}
@@ -23134,8 +23125,6 @@ snapshots:
   timers-browserify@2.0.12:
     dependencies:
       setimmediate: 1.0.5
-
-  tiny-jsonc@1.0.2: {}
 
   tinybench@6.1.4: {}
 

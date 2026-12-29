@@ -7,6 +7,7 @@
 
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import { Jsonc } from 'effect/encoding';
 import * as Option from 'effect/Option';
 import { isNotUndefined, isObject } from 'effect/Predicate';
 import * as Result from 'effect/Result';
@@ -89,13 +90,8 @@ export const memoize = <T>(fn: () => T): (() => T) => {
   };
 };
 
-/** Parse JSONC (JSON with comments) synchronously without ESM dynamic import. Used so Jest on Windows (Node 24) does not hit ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG. */
 const parseJsoncSync = (text: string): Record<string, unknown> => {
-  const cleaned = text
-    .replaceAll(/\/\/.*$/gm, '')
-    .replaceAll(/\/\*[\s\S]*?\*\//g, '')
-    .replaceAll(/,(\s*[}\]])/g, '$1');
-  const parsed = Result.try((): unknown => JSON.parse(cleaned)).pipe(Result.getOrUndefined);
+  const parsed = Jsonc.parse(text, { allowTrailingComma: true }).pipe(Result.getOrUndefined);
   return isObject(parsed) ? parsed : {};
 };
 

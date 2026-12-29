@@ -56,22 +56,32 @@ describe('utils', () => {
       expect(settings?.compilerOptions?.paths?.foo).toEqual(['bar']);
     });
 
-    it('should read json files with comments', async () => {
-      const testFile = join(os.tmpdir(), `test-${Date.now()}-${randomUUID()}.json`);
-      const jsonWithComments = {
-        compilerOptions: {
-          paths: {
-            // this is a comment
-            foo: ['bar']
-          }
+    it('reads jsconfig.json with comments and trailing commas', async () => {
+      const testFile = join(os.tmpdir(), 'jsconfig.json');
+      setContent(
+        testFile,
+        `{
+          // Project path aliases
+          "compilerOptions": {
+            "paths": {
+              /* Keep comment markers inside strings. */
+              "foo/*": ["./bar/*",],
+            },
+          },
         }
-      };
-      setContent(testFile, JSON.stringify(jsonWithComments));
+        `
+      );
 
       const settings = await utils.readJsonSync(testFile, fileSystemAccessor);
 
-      expect(settings).toHaveProperty('compilerOptions.paths.foo');
-      expect(settings?.compilerOptions?.paths?.foo).toEqual(['bar']);
+      expect(settings).toEqual({ compilerOptions: { paths: { 'foo/*': ['./bar/*'] } } });
+    });
+
+    it('returns an empty object for malformed jsconfig.json', async () => {
+      const testFile = join(os.tmpdir(), 'jsconfig.json');
+      setContent(testFile, '{ "compilerOptions": }');
+
+      expect(await utils.readJsonSync(testFile, fileSystemAccessor)).toEqual({});
     });
 
     it('should return empty object for non-existing files', async () => {

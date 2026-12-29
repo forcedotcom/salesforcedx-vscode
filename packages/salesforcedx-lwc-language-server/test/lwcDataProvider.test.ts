@@ -23,7 +23,6 @@ vi.mock('../src/resources/transformed-lwc-standard.json', () => {
 
 import { normalizePath } from '@salesforce/salesforcedx-lightning-lsp-common';
 import {
-  createMockWorkspaceFindFilesConnection,
   getSfdxWorkspaceRelativePaths,
   SFDX_WORKSPACE_ROOT,
   SFDX_WORKSPACE_STRUCTURE,
@@ -36,13 +35,12 @@ import { URI } from 'vscode-uri';
 import ComponentIndexer from '../src/componentIndexer';
 import { type DataProviderAttributes, LWCDataProvider } from '../src/lwcDataProvider';
 import { type TagAttrs, createTag, getTagName } from '../src/tag';
+import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
 
 // Discovery via workspace/findFiles (no server-side cache)
 sfdxFileSystemAccessor.setWorkspaceFolderUris([URI.file(SFDX_WORKSPACE_ROOT).toString()]);
 sfdxFileSystemAccessor.setConnection(
-  createMockWorkspaceFindFilesConnection(SFDX_WORKSPACE_ROOT, {
-    relativePaths: getSfdxWorkspaceRelativePaths()
-  }) as Connection
+  createMockWorkspaceFindFilesConnection(SFDX_WORKSPACE_ROOT, getSfdxWorkspaceRelativePaths()) as Connection
 );
 
 // LspFileSystemAccessor has no LSP read/stat in tests, so init() would exit early (fileExists(sfdx-project.json))
