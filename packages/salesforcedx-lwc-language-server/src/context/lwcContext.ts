@@ -352,16 +352,18 @@ export class LWCWorkspaceContext {
         // Scoping the search per package prevents picking up unregistered folders that happen to
         // contain an lwc/ directory.
         const config = await this.initSfdxProjectConfigCache();
-        const packageRoots = this.workspaceRoots.flatMap(root =>
+        // eslint-disable-next-line functional/no-loop-statements -- Search package directories sequentially.
+        for (const pkgRoot of this.workspaceRoots.flatMap(root =>
           config.packageDirectories.map(pkg => normalizePath(path.join(root, pkg.path)))
-        );
-        // eslint-disable-next-line functional/no-loop-statements -- Finish both searches in one package before starting the next.
-        for (const pkgRoot of packageRoots) {
-          const lwcFiles = await this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot);
-          roots.lwc.push(...namespaceDirs('lwc')(lwcFiles));
-
-          const auraFiles = await this.fileSystemAccessor.findFilesWithGlobAsync('**/aura/**', pkgRoot);
-          roots.aura.push(...namespaceDirs('aura')(auraFiles));
+        )) {
+          const files = await this.fileSystemAccessor.findFilesWithGlobAsync('**/{lwc,aura}/**', pkgRoot);
+          // The glob is relative to pkgRoot; namespace names above it aren't matches.
+          (['lwc', 'aura'] as const).forEach(namespace => {
+            const matches = files.filter(file =>
+              file.slice(pkgRoot.length).split('/').slice(0, -1).includes(namespace)
+            );
+            roots[namespace].push(...namespaceDirs(namespace)(matches));
+          });
         }
         return roots;
       }
