@@ -17,7 +17,7 @@ import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import { identity } from 'effect/Function';
+import { identity, pipe } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
 import { isError, isNotUndefined } from 'effect/Predicate';
@@ -93,11 +93,14 @@ type CursorInfo = {
   range?: Range;
 };
 
-export const findDynamicContent = (text: string, offset: number): string | null => {
-  const matches = Iterable.takeWhile(text.matchAll(/\{(?<property>\w+)(?:[.:]\w+)?\}/g), entry => entry.index < offset);
-  const match = Option.getOrUndefined(Iterable.findFirst(matches, entry => entry.index + entry[0].length > offset));
-  return match?.groups?.property ?? null;
-};
+export const findDynamicContent = (text: string, offset: number): string | null =>
+  pipe(
+    text.matchAll(/\{(?<property>\w+)(?:[.:]\w+)?\}/g),
+    Iterable.takeWhile(entry => entry.index < offset),
+    Iterable.findFirst(entry => entry.index + entry[0].length > offset),
+    Option.getOrUndefined,
+    match => match?.groups?.property ?? null
+  );
 
 const isLWCWatchedDirectory = async (context: LWCWorkspaceContext, uri: string): Promise<boolean> => {
   const file = toResolvedPath(uri);
