@@ -6,8 +6,9 @@
  */
 
 const mockRunPromise = vi.fn();
+const mockRunFork = vi.fn();
 vi.mock('../../../src/services/extensionProvider', () => ({
-  getSoqlRuntime: () => ({ runFork: vi.fn(), runPromise: mockRunPromise })
+  getSoqlRuntime: () => ({ runFork: mockRunFork, runPromise: mockRunPromise })
 }));
 vi.mock('../../../src/services/org', () => ({ isDefaultOrgSet: () => Promise.resolve(true) }));
 
@@ -15,14 +16,18 @@ import type { Mock as VitestMock } from 'vitest';
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import {
   ChannelService,
+  type DefaultOrgInfo,
   NotificationModeService,
   PromptService,
   QueryService,
-  SettingsService
+  SettingsService,
+  TargetOrgRef
 } from '@salesforce/vscode-services/v2';
 import * as vscode from 'vscode';
+import { URI } from 'vscode-uri';
 import * as queryPlan from '../../../src/commands/queryPlan';
 import { SOQLEditorInstance } from '../../../src/editor/soqlEditorInstance';
 
@@ -112,5 +117,110 @@ describe('SOQL Builder Run Query', () => {
     );
 
     expect(executeQueryPlan).toHaveBeenCalledWith('SELECT Id FROM Account');
+  });
+});
+
+describe('SOQL editor document changes', () => {
+  const getText = vi.fn<vscode.TextDocument['getText']>();
+  const uri = URI.file('/query.soql');
+  const document: vscode.TextDocument = {
+    uri,
+    fileName: uri.fsPath,
+    encoding: 'utf8',
+    isUntitled: false,
+    languageId: 'soql',
+    version: 1,
+    isDirty: false,
+    isClosed: false,
+    eol: 1, // EndOfLine.LF is not exported by the shared VS Code mock.
+    lineCount: 1,
+    getText,
+    save: vi.fn<vscode.TextDocument['save']>(),
+    lineAt: vi.fn<() => vscode.TextLine>(),
+    offsetAt: vi.fn<vscode.TextDocument['offsetAt']>(),
+    positionAt: vi.fn<vscode.TextDocument['positionAt']>(),
+    getWordRangeAtPosition: vi.fn<vscode.TextDocument['getWordRangeAtPosition']>(),
+    validateRange: range => range,
+    validatePosition: position => position
+  };
+  const documentChange: vscode.TextDocumentChangeEvent = { document, contentChanges: [], reason: undefined };
+  const postMessage = vi.fn<vscode.Webview['postMessage']>();
+  let documentChanges: vscode.EventEmitter<vscode.TextDocumentChangeEvent>;
+  let panelDisposal: vscode.EventEmitter<void>;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    postMessage.mockResolvedValue(true);
+    documentChanges = new vscode.EventEmitter();
+    panelDisposal = new vscode.EventEmitter();
+    (vscode.workspace.onDidChangeTextDocument as VitestMock) = vi.fn(documentChanges.event);
+    const targetOrgRef = Effect.runSync(SubscriptionRef.make<DefaultOrgInfo>({}));
+    const servicesApi = { v2: { services: { TargetOrgRef } } };
+    mockRunFork.mockImplementation(
+      (effect: Effect.Effect<unknown, unknown, ExtensionProviderService | TargetOrgRef>, options: Effect.RunOptions) =>
+        Effect.runFork(
+          effect.pipe(
+            Effect.provideService(ExtensionProviderService, { getServicesApi: Effect.succeed(servicesApi as never) }),
+            Effect.provideService(TargetOrgRef, targetOrgRef)
+          ),
+          options
+        )
+    );
+    const webviewPanel: vscode.WebviewPanel = {
+      viewType: 'soql',
+      title: 'SOQL Builder',
+      options: {},
+      viewColumn: vscode.ViewColumn.One,
+      active: true,
+      visible: true,
+      webview: {
+        options: {},
+        html: '<html></html>',
+        cspSource: 'vscode-csp',
+        onDidReceiveMessage: vi.fn<vscode.Webview['onDidReceiveMessage']>(),
+        asWebviewUri: resource => resource,
+        postMessage
+      },
+      onDidChangeViewState: vi.fn<vscode.WebviewPanel['onDidChangeViewState']>(),
+      onDidDispose: panelDisposal.event,
+      reveal: vi.fn<vscode.WebviewPanel['reveal']>(),
+      dispose: () => panelDisposal.fire()
+    };
+    new SOQLEditorInstance(document, webviewPanel, new vscode.CancellationTokenSource().token);
+    await vi.advanceTimersByTimeAsync(0);
+    postMessage.mockClear();
+  });
+
+  afterEach(() => {
+    panelDisposal.fire();
+    panelDisposal.dispose();
+    documentChanges.dispose();
+    mockRunFork.mockReset();
+    vi.useRealTimers();
+  });
+
+  it('posts the latest query after 1000 ms without changes', async () => {
+    getText.mockReturnValue('SELECT Id FROM Account');
+    documentChanges.fire(documentChange);
+    await vi.advanceTimersByTimeAsync(600);
+
+    const latestQuery = 'SELECT Id, Name FROM Account';
+    getText.mockReturnValue(latestQuery);
+    documentChanges.fire(documentChange);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(postMessage).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'text_soql_changed', payload: latestQuery });
+  });
+
+  it('cancels a pending update when the editor is disposed', async () => {
+    getText.mockReturnValue('SELECT Id FROM Account');
+    documentChanges.fire(documentChange);
+    await vi.advanceTimersByTimeAsync(500);
+
+    panelDisposal.fire();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(postMessage).not.toHaveBeenCalled();
   });
 });

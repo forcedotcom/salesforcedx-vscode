@@ -10,10 +10,9 @@ import type { MessageType } from '../soql-builder-ui/modules/querybuilder/servic
 import type { QueryResult } from '../types';
 import { ExtensionProviderService, getServicesApi, getMessageFromError } from '@salesforce/effect-ext-utils';
 import type { SObject } from '@salesforce/vscode-services/v2';
-import debounce from 'debounce';
 import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
@@ -138,16 +137,27 @@ export class SOQLEditorInstance {
     protected _token: vscode.CancellationToken,
     incomingMessages: Queue.Queue<SoqlEditorEvent> = Effect.runSync(Queue.unbounded<SoqlEditorEvent>())
   ) {
-    vscode.workspace.onDidChangeTextDocument(
-      debounce((event: vscode.TextDocumentChangeEvent) => {
-        this.onDocumentChangeHandler(event);
-      }, 1000),
-      this,
-      this.subscriptions
+    const lifetime = new AbortController();
+    const documentChanges = Stream.callback<vscode.TextDocumentChangeEvent>(queue =>
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          vscode.workspace.onDidChangeTextDocument(event => {
+            Queue.offerUnsafe(queue, event);
+          })
+        ),
+        listener =>
+          Effect.sync(() => {
+            listener.dispose();
+          })
+      )
+    ).pipe(
+      Stream.debounce(Duration.seconds(1)),
+      Stream.filter(event => event.document.uri.toString() === document.uri.toString()),
+      Stream.runForEach(() => this.updateWebview(document))
     );
 
     const editorInstance = this;
-    const instanceFiber = getSoqlRuntime().runFork(
+    getSoqlRuntime().runFork(
       Effect.gen(function* () {
         yield* Effect.addFinalizer(() => Queue.shutdown(incomingMessages));
         const messages = Stream.fromQueue(incomingMessages).pipe(
@@ -173,12 +183,14 @@ export class SOQLEditorInstance {
         });
 
         const metadataRequestContext = yield* Layer.build(MetadataRequestGenerationGateLive);
-        yield* Effect.all([messages, connectionChanges], { concurrency: 'unbounded', discard: true }).pipe(
-          Effect.provide(metadataRequestContext)
-        );
-      }).pipe(Effect.scoped)
+        yield* Effect.all([messages, connectionChanges, documentChanges], {
+          concurrency: 'unbounded',
+          discard: true
+        }).pipe(Effect.provide(metadataRequestContext));
+      }).pipe(Effect.scoped),
+      { signal: lifetime.signal }
     );
-    this.subscriptions.push({ dispose: () => Fiber.interrupt(instanceFiber).pipe(Effect.runFork) });
+    this.subscriptions.push({ dispose: () => lifetime.abort() });
 
     webviewPanel.onDidDispose(
       () => {
@@ -216,12 +228,6 @@ export class SOQLEditorInstance {
 
   protected updateSObjectMetadata(sobject: SObject) {
     return this.sendMessageToUi('sobject_metadata_response', sobject);
-  }
-
-  protected onDocumentChangeHandler(e: vscode.TextDocumentChangeEvent): void {
-    if (e.document.uri.toString() === this.document.uri.toString()) {
-      getSoqlRuntime().runFork(this.updateWebview(this.document));
-    }
   }
 
   private handleMessageEffect = (event: SoqlEditorEvent) => {
