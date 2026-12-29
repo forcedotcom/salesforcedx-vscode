@@ -15,7 +15,7 @@ import { messages } from '../messages/i18n';
 import { nls } from '../messages/nls';
 import { processOasDocument } from '../oas/documentProcessorPipeline/oasProcessor';
 import { externalServiceRegistrationElementName, RegistrationProviderType } from '../oas/schemas';
-import { checkIfESRIsDecomposed, createProblemTabEntriesForOasDocument, parseOASDocFromYaml } from '../oasUtils';
+import { createProblemTabEntriesForOasDocument, parseOASDocFromYaml } from '../oasUtils';
 import { type SuccessOnlyCommandKey } from '../utils/notificationMode';
 
 const COMMAND: SuccessOnlyCommandKey = messages.validate_oas_document;
@@ -40,8 +40,8 @@ const readOpenApiDocument = Effect.fn('ApexOas.OasChecker.readOpenApiDocument')(
       );
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fsService = yield* api.v2.services.FsService;
-  const registration = yield* fsService.readFile(xmlFilePath).pipe(
-    Effect.flatMap(content => Effect.fromResult(Xml.parse(content))),
+  const xml = yield* fsService.readFile(xmlFilePath).pipe(Effect.mapError(invalidRegistration));
+  const registration = yield* Effect.fromResult(Xml.parse(xml)).pipe(
     Effect.mapError(invalidRegistration),
     Effect.filterOrFail(
       root =>
@@ -50,10 +50,10 @@ const readOpenApiDocument = Effect.fn('ApexOas.OasChecker.readOpenApiDocument')(
       invalidRegistration
     )
   );
-  if (!isEmbedded) return yield* fsService.readFile(fullPath);
+  if (!isEmbedded) return { yaml: yield* fsService.readFile(fullPath), embeddedXml: undefined };
 
   const schema = readTextField(registration, 'schema');
-  return schema?.trim() ? schema : undefined;
+  return { yaml: schema?.trim() ? schema : undefined, embeddedXml: xml };
 });
 
 /**
@@ -74,20 +74,19 @@ export const validateOpenApiDocument = Effect.fn('ApexOas.Command.validateOpenAp
         Effect.catchTag('NoActiveEditorError', () => Effect.succeed(''))
       );
 
-  const openApiDocument = yield* readOpenApiDocument(fullPath);
+  const { yaml, embeddedXml } = yield* readOpenApiDocument(fullPath);
 
-  if (!openApiDocument) {
+  if (!yaml) {
     return yield* new OasValidationFailed({ message: nls.localize('no_oas_doc_in_file') });
   }
 
   // Step 3: Process the OAS document
-  const isESRDecomposed = yield* checkIfESRIsDecomposed();
-  const processedOasResult = yield* processOasDocument(parseOASDocFromYaml(openApiDocument), {
+  const processedOasResult = yield* processOasDocument(parseOASDocFromYaml(yaml), {
     isRevalidation: true
   });
 
   // Step 4: Report/Refresh problems found
-  yield* createProblemTabEntriesForOasDocument(fullPath, processedOasResult, isESRDecomposed);
+  yield* createProblemTabEntriesForOasDocument(fullPath, processedOasResult, embeddedXml);
 
   // Step 5: Notify Success
   yield* notificationMode.showSuccessNotification(

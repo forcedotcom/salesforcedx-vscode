@@ -9,6 +9,9 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Xml from 'effect/encoding/Xml';
+import * as Option from 'effect/Option';
+import * as Stream from 'effect/Stream';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
@@ -16,20 +19,34 @@ import { parse as yamlParse } from 'yaml';
 import { type ProcessorInputOutput } from './oas/documentProcessorPipeline/processorStep';
 import { OasDiagnosticsService } from './services/oasDiagnosticsService';
 
-/**
- * Creates problem tab entries for an OAS document.
- * @param {string} fullPath - The full path to the OAS document.
- * @param {ProcessorInputOutput} processedOasResult - The processed OAS result.
- * @param {boolean} isESRDecomposed - Whether the ESR is decomposed.
- */
+const embeddedYamlLineOffset = (xml: string) =>
+  Stream.make(xml).pipe(
+    Stream.pipeThroughChannel(Xml.decodeString({ positions: true })),
+    Stream.mapAccum(
+      () => 0,
+      (depth, event) => {
+        if (event._tag === 'StartElement') {
+          const line = depth === 1 && event.name === 'schema' ? event.line : undefined;
+          return [depth + 1, line === undefined ? [] : [line - 1]];
+        }
+        return [event._tag === 'EndElement' ? depth - 1 : depth, []];
+      }
+    ),
+    Stream.runHead,
+    Effect.map(Option.getOrElse(() => 0))
+  );
+
+/** Creates Problems entries for standalone YAML or YAML embedded in the supplied ESR XML. */
 export const createProblemTabEntriesForOasDocument = Effect.fn('ApexOas.Diagnostics.createProblemTabEntries')(
-  function* (fullPath: string, processedOasResult: ProcessorInputOutput, isESRDecomposed: boolean) {
+  function* (fullPath: string, processedOasResult: ProcessorInputOutput, embeddedXml: string | undefined) {
     const uri = URI.file(fullPath);
+    const lineAdjustment =
+      embeddedXml === undefined || processedOasResult.errors.length === 0
+        ? 0
+        : yield* embeddedYamlLineOffset(embeddedXml);
+    const startCharacterAdjustment = embeddedXml === undefined ? 0 : 11;
 
     const adjustErrors = processedOasResult.errors.map(result => {
-      // Embedded YAML starts at the schema element in the generated ESR XML.
-      const lineAdjustment = isESRDecomposed ? 0 : 4;
-      const startCharacterAdjustment = isESRDecomposed ? 0 : 11;
       const range = new vscode.Range(
         result.range.start.line + lineAdjustment,
         result.range.start.character + (result.range.start.line <= 1 ? startCharacterAdjustment : 0),

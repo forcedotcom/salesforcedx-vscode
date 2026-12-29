@@ -102,6 +102,7 @@
         "test/fixtures/no-raw-duration/tsconfig.json",
         "test/fixtures/no-standalone-pipeable-value/tsconfig.json",
         "test/fixtures/no-option-tag/tsconfig.json",
+        "test/fixtures/contributes-conflict-globs/package.json",
         "test/fixtures/no-pass-through-exports/package.json",
         "test/fixtures/no-pass-through-exports/tsconfig.json",
         "test/fixtures/no-pass-through-exports/no-exports/package.json"
@@ -151,13 +152,12 @@
     "@humanwhocodes/momoa": "^3.3.10",
     "@typescript-eslint/parser": "^8.75.0",
     "@typescript-eslint/utils": "^8.75.0",
-    "minimatch": "^11.0.10",
+    "effect": "^4.2.2",
     "typescript": "6.0.3"
   },
   "devDependencies": {
     "@types/eslint": "^9.0.0",
     "@types/estree": "^1.0.0",
-    "@typescript-eslint/rule-tester": "^8.75.0",
-    "effect": "^4.2.2"
+    "@typescript-eslint/rule-tester": "^8.75.0"
   }
 }

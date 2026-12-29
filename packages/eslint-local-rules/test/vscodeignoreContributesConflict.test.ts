@@ -58,6 +58,22 @@ describe('vscodeignore-contributes-conflict', () => {
       expect(errors[0].messageId).toBe('conflictsWithContributes');
     });
 
+    it.each([
+      ['**/*.map', '.generated/.schema.map'],
+      ['out/**', 'out/adapter.js'],
+      ['out/{missing,adapter}.js', 'out/adapter.js'],
+      // A trailing globstar also matches the bare path in Effect Glob.
+      ['out/adapter.js/**', 'out/adapter.js']
+    ])('should report the contribute path excluded by %s', (pattern, contributePath) => {
+      const errors = filterByRule(
+        lint(`${pattern}\n`, fixturePath('contributes-conflict-globs/.vscodeignore')),
+        RULE_NAME
+      );
+      expect(errors).toMatchObject([
+        { messageId: 'conflictsWithContributes', message: expect.stringContaining(contributePath) }
+      ]);
+    });
+
     it('should error when a pattern matches a contribute path directly', () => {
       // exact match for the grammar path
       const content = 'node_modules\ngrammars/myLang.tmLanguage\n';
