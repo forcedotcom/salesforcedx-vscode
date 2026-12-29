@@ -128,7 +128,7 @@ const containsDeletedLwcWatchedDirectory = async (
 
 const shouldCompleteJavascript = (params: CompletionParams): boolean => params.context?.triggerCharacter !== '{';
 
-export abstract class BaseServer {
+export class LwcServer {
   public readonly connection: Connection;
   public readonly documents: TextDocuments<TextDocument> = new TextDocuments(TextDocument);
   protected context!: LWCWorkspaceContext;
@@ -145,8 +145,15 @@ export abstract class BaseServer {
   private typingIndexerData: TypingIndexerData | undefined;
   protected workspaceType: WorkspaceType;
 
-  constructor() {
-    this.connection = this.createConnection();
+  constructor(
+    connection: Connection,
+    private readonly onDocumentOpened?: (
+      server: LwcServer,
+      document: TextDocument,
+      workspaceType: WorkspaceType
+    ) => void
+  ) {
+    this.connection = connection;
     this.fileSystemAccessor = new LspFileSystemAccessor();
 
     this.connection.onInitialize(params => this.onInitialize(params));
@@ -159,8 +166,6 @@ export abstract class BaseServer {
     this.workspaceType = 'UNKNOWN';
     this.documents.listen(this.connection);
   }
-
-  protected abstract createConnection(): Connection;
 
   public onInitialize(params: InitializeParams): InitializeResult {
     this.workspaceFolders = params.workspaceFolders ?? [];
@@ -395,7 +400,6 @@ export abstract class BaseServer {
   /**
    * Syncs LspFileSystemAccessor from TextDocuments when a document is opened.
    * This avoids duplicate reads - TextDocuments is the source of truth for open files.
-   * Returns path info so subclasses can add logic without re-syncing.
    */
   protected onDidOpen(changeEvent: { document: TextDocument }): void {
     const { document } = changeEvent;
@@ -410,6 +414,7 @@ export abstract class BaseServer {
     ) {
       this.context.clearNamespaceCache();
     }
+    this.onDocumentOpened?.(this, document, this.workspaceType);
   }
 
   public async onDidChangeContent(changeEvent: TextDocumentChangeEvent<TextDocument>): Promise<void> {

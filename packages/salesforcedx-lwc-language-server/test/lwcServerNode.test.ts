@@ -122,8 +122,8 @@ import {
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { findDynamicContent, type BaseServer } from '../src/baseServer';
-import Server from '../src/lwcServerNode';
+import { findDynamicContent, type LwcServer } from '../src/lwcServer';
+import { createNodeServer } from '../src/lwcServerNode';
 
 // File paths and URIs
 const filename = path.join(SFDX_WORKSPACE_ROOT, 'force-app', 'main', 'default', 'lwc', 'todo', 'todo.html');
@@ -180,7 +180,7 @@ const mockFindFilesConnection = createMockWorkspaceFindFilesConnection(SFDX_WORK
   relativePaths: getSfdxWorkspaceRelativePaths()
 });
 
-const server: BaseServer = new Server();
+const server: LwcServer = createNodeServer();
 server.fileSystemAccessor = sfdxFileSystemAccessor;
 
 const directoryExists = async (fileUri: string): Promise<boolean> => {
@@ -191,7 +191,7 @@ const directoryExists = async (fileUri: string): Promise<boolean> => {
 // Helper function to set up server for tests that need delayed initialization
 const setupServerForTest = async (
   documentsToOpen: TextDocument[] = [],
-  testServer: BaseServer = server
+  testServer: LwcServer = server
 ): Promise<void> => {
   // `onInitialize` schedules a delayed init via setTimeout(0). Tests drive delayed init
   // explicitly, so drain that scheduled callback with a temporary no-op to avoid races.
@@ -335,9 +335,9 @@ const deleteFromProvider = async (provider: LspFileSystemAccessor, filePath: str
 let mockTypeScriptSupportConfig = false;
 
 // Helper function to create a fresh server instance with TypeScript support enabled
-const createServerWithTsSupport = async (initializeParams: InitializeParams): Promise<Server> => {
+const createServerWithTsSupport = async (initializeParams: InitializeParams): Promise<LwcServer> => {
   mockTypeScriptSupportConfig = true;
-  const testServer = new Server();
+  const testServer = createNodeServer();
   testServer.onInitialize(initializeParams);
   // Populate fileSystemAccessor and trigger delayed initialization
   // This ensures context is initialized before onInitialized() is called
@@ -817,7 +817,7 @@ describe('lwcServerNode', () => {
 
       it('initializes tsconfig when salesforcedx-vscode-lwc.preview.typeScriptSupport = true', async () => {
         // Create a new server instance to avoid state issues
-        const testServer = new Server();
+        const testServer = createNodeServer();
         // Set shared accessor before onInitialize so context uses it; setupServerForTest will attach the mock
         testServer.fileSystemAccessor = sfdxFileSystemAccessor;
         mockTypeScriptSupportConfig = true;
@@ -895,7 +895,7 @@ describe('lwcServerNode', () => {
       const baseTsconfigPath = path.join(SFDX_WORKSPACE_ROOT, '.sfdx', 'tsconfig.sfdx.json');
       const watchedFileDir = path.join(SFDX_WORKSPACE_ROOT, 'force-app', 'main', 'default', 'lwc', 'newlyAddedFile');
 
-      const getPathMappingKeys = async (serverInstance?: BaseServer): Promise<string[]> => {
+      const getPathMappingKeys = async (serverInstance?: LwcServer): Promise<string[]> => {
         try {
           // After delayed initialization, tsconfig is written to fileSystemAccessor
           const provider = serverInstance ? serverInstance.fileSystemAccessor : server.fileSystemAccessor;
@@ -1178,7 +1178,7 @@ describe('lwcServerNode', () => {
     };
 
     it('refreshes the component index when an LWC root directory is created', async () => {
-      const testServer = new Server();
+      const testServer = createNodeServer();
       testServer.fileSystemAccessor = sfdxFileSystemAccessor;
       await testServer.onInitialize(initializeParams);
       await setupServerForTest([], testServer);
@@ -1192,7 +1192,7 @@ describe('lwcServerNode', () => {
     });
 
     it('indexes a created JS bundle after namespace discovery cached no LWC roots', async () => {
-      const testServer = new Server();
+      const testServer = createNodeServer();
       testServer.fileSystemAccessor = sfdxFileSystemAccessor;
       await testServer.onInitialize(initializeParams);
       await setupServerForTest([], testServer);
@@ -1211,7 +1211,7 @@ describe('lwcServerNode', () => {
     });
 
     it.each(['.html', '.js', '.ts'])('opening %s clears cached LWC namespace discovery', async extension => {
-      const testServer = new Server();
+      const testServer = createNodeServer();
       testServer.fileSystemAccessor = sfdxFileSystemAccessor;
       await testServer.onInitialize(initializeParams);
       const clearCache = vi.spyOn(testServer.context, 'clearNamespaceCache');

@@ -79,9 +79,8 @@ const expandBraces = (pattern: string): string[] => {
   }
 
   const [fullMatch, alternatives] = braceMatch;
-  const options = alternatives.split(',').map((opt: string) => opt.trim());
   // Recursively expand any remaining braces
-  return options.flatMap(option => expandBraces(pattern.replace(fullMatch, option)));
+  return alternatives.split(',').flatMap(option => expandBraces(pattern.replace(fullMatch, option.trim())));
 };
 
 /**

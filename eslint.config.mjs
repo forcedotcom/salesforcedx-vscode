@@ -35,7 +35,7 @@ const localPlugin = { processors: localProcessors, rules: localRules };
 const currentYear = new Date().getFullYear();
 const apexNodeEffectFiles = 'packages/salesforcedx-apex/src/effect/**/*.ts';
 const lwcLanguageServerEffectFiles =
-  'packages/salesforcedx-lwc-language-server/src/{baseServer,componentIndexer,context/lwcContext,javascript/typeMapping,tag,typing}.ts';
+  'packages/salesforcedx-lwc-language-server/src/{lwcServer,componentIndexer,context/lwcContext,javascript/typeMapping,tag,typing}.ts';
 
 const noHrtime = {
   selector: "MemberExpression[object.name='process'][property.name='hrtime']",

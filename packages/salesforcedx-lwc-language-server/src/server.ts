@@ -4,10 +4,10 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import ServerBrowser from './lwcServerBrowser';
-import ServerNode from './lwcServerNode';
+import { createBrowserServer } from './lwcServerBrowser';
+import { createNodeServer } from './lwcServerNode';
 
 // Esbuild replaces this constant to remove the other platform's server.
 // @effect-diagnostics-next-line processEnv:off
-const server = process.env.ESBUILD_PLATFORM === 'web' ? new ServerBrowser() : new ServerNode();
+const server = process.env.ESBUILD_PLATFORM === 'web' ? createBrowserServer() : createNodeServer();
 server.listen();
