@@ -6,14 +6,7 @@
  */
 
 import { configure, xhr, type XHROptions, type XHRResponse } from 'request-light';
-import {
-  CLIENT_ID,
-  DEFAULT_CONNECTION_TIMEOUT_MS,
-  ENV_HTTPS_PROXY,
-  ENV_HTTP_PROXY,
-  ENV_SF_TARGET_ORG,
-  ENV_SF_ORG_INSTANCE_URL
-} from '../constants';
+import { CLIENT_ID, DEFAULT_CONNECTION_TIMEOUT_MS } from '../constants';
 import { type BaseCommand } from './baseCommand';
 
 // Right now have GET and POST (out of Query, GET, POST, PATCH, DELETE),
@@ -32,24 +25,6 @@ export class RequestService {
   private _proxyStrictSSL = false;
   private _proxyAuthorization!: string;
   private _connectionTimeoutMs: number = DEFAULT_CONNECTION_TIMEOUT_MS;
-
-  public getEnvVars(): NodeJS.ProcessEnv {
-    const envVars = { ...process.env };
-    const proxyUrl = this.proxyUrl;
-    if (proxyUrl) {
-      envVars[ENV_HTTP_PROXY] = proxyUrl;
-      envVars[ENV_HTTPS_PROXY] = proxyUrl;
-    }
-    const instanceUrl = this.instanceUrl;
-    if (instanceUrl) {
-      envVars[ENV_SF_ORG_INSTANCE_URL] = instanceUrl;
-    }
-    const sid = this.accessToken;
-    if (sid) {
-      envVars[ENV_SF_TARGET_ORG] = sid;
-    }
-    return envVars;
-  }
 
   public get instanceUrl(): string {
     return this._instanceUrl;

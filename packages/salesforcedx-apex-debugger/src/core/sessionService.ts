@@ -5,23 +5,23 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { CommandOutput } from '../cli/commandOutput';
-import { SfCommandBuilder } from '../cli/sfCommandBuilder';
-import { type RequestService } from '../requestService/requestService';
-import { CliCommandExecutor } from './cliCommandExecutor';
+import { type SalesforceId } from '@salesforce/effect-schemas/branded';
+import { create, type Session, update } from '@salesforce/sf-core';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+
+const SessionIdPrefix = Schema.String.check(Schema.isStartingWith('07a'));
+
+class UnexpectedApexDebuggerSessionIdError extends Schema.TaggedError<UnexpectedApexDebuggerSessionIdError>()(
+  'UnexpectedApexDebuggerSessionIdError',
+  { message: Schema.String }
+) {}
 
 export class SessionService {
-  private userFilter?: string;
-  private requestFilter?: string;
-  private entryFilter?: string;
-  private project?: string;
-  private sessionId!: string;
-  private connected = false;
-  private readonly requestService: RequestService;
-
-  constructor(requestService: RequestService) {
-    this.requestService = requestService;
-  }
+  private userFilter = '';
+  private requestFilter = '';
+  private entryFilter = '';
+  private sessionId?: SalesforceId;
 
   public withUserFilter(filter?: string): SessionService {
     this.userFilter = filter ?? '';
@@ -38,94 +38,51 @@ export class SessionService {
     return this;
   }
 
-  public forProject(project?: string): SessionService {
-    this.project = project ?? '';
-    return this;
-  }
-
   public isConnected(): boolean {
-    return this.connected;
+    return this.sessionId !== undefined;
   }
 
-  public getSessionId(): string {
+  public getSessionId(): SalesforceId | undefined {
     return this.sessionId;
   }
 
-  public isApexDebuggerSessionId(id: string): boolean {
-    return id?.startsWith('07a');
+  public async start(session: Session): Promise<SalesforceId> {
+    const sessionId = await create(session, {
+      sObject: 'ApexDebuggerSession',
+      tooling: true,
+      fields: {
+        UserIdFilter: this.userFilter,
+        EntryPointFilter: this.entryFilter,
+        RequestTypeFilter: this.requestFilter
+      }
+    }).pipe(
+      Effect.map(({ id }) => id),
+      Effect.filterOrFail(
+        id => Schema.is(SessionIdPrefix)(id),
+        id => new UnexpectedApexDebuggerSessionIdError({ message: `Unexpected ApexDebuggerSession ID: ${id}` })
+      ),
+      Effect.tapErrorTag('UnexpectedApexDebuggerSessionIdError', () => Effect.sync(() => this.forceStop())),
+      Effect.runPromise
+    );
+    this.sessionId = sessionId;
+    return sessionId;
   }
 
-  public async start(): Promise<string> {
-    const execution = new CliCommandExecutor(
-      new SfCommandBuilder()
-        .withArg('data:create:record')
-        .withFlag('--sobject', 'ApexDebuggerSession')
-        .withFlag(
-          '--values',
-          `UserIdFilter='${this.userFilter}' EntryPointFilter='${this.entryFilter}' RequestTypeFilter='${this.requestFilter}'`
-        )
-        .withArg('--use-tooling-api')
-        .withJson()
-        .build(),
-      {
-        cwd: this.project,
-        env: this.requestService.getEnvVars()
-      }
-    ).execute();
-
-    const cmdOutput = new CommandOutput();
-    const result = await cmdOutput.getCmdResult(execution);
-    try {
-      // won't fix since this pkg is going away
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      const sessionId = JSON.parse(result).result.id as string;
-      if (this.isApexDebuggerSessionId(sessionId)) {
-        this.sessionId = sessionId;
-        this.connected = true;
-        return this.sessionId;
-      } else {
-        this.sessionId = '';
-        this.connected = false;
-        throw result;
-      }
-    } catch {
-      throw result;
+  public async stop(session: Session): Promise<SalesforceId | undefined> {
+    if (!this.sessionId) {
+      return;
     }
-  }
-
-  public async stop(): Promise<string> {
-    const execution = new CliCommandExecutor(
-      new SfCommandBuilder()
-        .withArg('data:update:record')
-        .withFlag('--sobject', 'ApexDebuggerSession')
-        .withFlag('--record-id', this.sessionId)
-        .withFlag('--values', "Status='Detach'")
-        .withArg('--use-tooling-api')
-        .withJson()
-        .build(),
-      { cwd: this.project, env: this.requestService.getEnvVars() }
-    ).execute();
-    const cmdOutput = new CommandOutput();
-    const result = await cmdOutput.getCmdResult(execution);
-    try {
-      // won't fix since this pkg is going away
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      const sessionId = JSON.parse(result).result.id as string;
-      if (this.isApexDebuggerSessionId(sessionId)) {
-        this.sessionId = '';
-        this.connected = false;
-        return sessionId;
-      } else {
-        this.connected = true;
-        throw result;
-      }
-    } catch {
-      throw result;
-    }
+    const { id } = await update(session, {
+      sObject: 'ApexDebuggerSession',
+      tooling: true,
+      recordId: this.sessionId,
+      fields: { Status: 'Detach' }
+    }).pipe(Effect.runPromise);
+    this.forceStop();
+    return id;
   }
 
   public forceStop(): void {
-    this.sessionId = '';
-    this.connected = false;
+    this.sessionId = undefined;
   }
 }

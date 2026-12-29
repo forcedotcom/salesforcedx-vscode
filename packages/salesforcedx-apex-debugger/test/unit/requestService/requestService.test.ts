@@ -7,13 +7,7 @@
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import * as requestLight from 'request-light';
 import { type XHROptions, type XHRResponse } from 'request-light';
-import {
-  DEFAULT_CONNECTION_TIMEOUT_MS,
-  ENV_HTTPS_PROXY,
-  ENV_HTTP_PROXY,
-  ENV_SF_TARGET_ORG,
-  ENV_SF_ORG_INSTANCE_URL
-} from '../../../src/constants';
+import { DEFAULT_CONNECTION_TIMEOUT_MS } from '../../../src/constants';
 import { BaseCommand } from '../../../src/requestService/baseCommand';
 import { RequestService, RestHttpMethodEnum } from '../../../src/requestService/requestService';
 
@@ -54,32 +48,6 @@ describe('RequestService unit tests.', () => {
   it('Should have default timeout.', () => {
     const requestService = new RequestService();
     expect(requestService.connectionTimeoutMs).toEqual(DEFAULT_CONNECTION_TIMEOUT_MS);
-  });
-
-  describe('getEnvVars()', () => {
-    it('should not include request specific properties if not set.', () => {
-      const requestService = new RequestService();
-      // No properties set
-      const envVars = requestService.getEnvVars();
-      expect(envVars[ENV_HTTP_PROXY]).toBeUndefined();
-      expect(envVars[ENV_HTTPS_PROXY]).toBeUndefined();
-      expect(envVars[ENV_SF_ORG_INSTANCE_URL]).toBeUndefined();
-      expect(envVars[ENV_SF_TARGET_ORG]).toBeUndefined();
-    });
-
-    it('Should include request specific properties if defined.', () => {
-      const requestService = new RequestService();
-      requestService.proxyUrl = testProxyUrl;
-      requestService.instanceUrl = testInstanceUrl;
-      requestService.accessToken = testAccessToken;
-
-      const envVars = requestService.getEnvVars();
-
-      expect(envVars[ENV_HTTP_PROXY]).toEqual(testProxyUrl);
-      expect(envVars[ENV_HTTPS_PROXY]).toEqual(testProxyUrl);
-      expect(envVars[ENV_SF_ORG_INSTANCE_URL]).toEqual(testInstanceUrl);
-      expect(envVars[ENV_SF_TARGET_ORG]).toEqual(testAccessToken);
-    });
   });
 
   describe('execute()', () => {
