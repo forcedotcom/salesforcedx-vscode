@@ -5,8 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { DEFAULT_LOCALE } from '../../../src/constants';
-import { LocalizationService, LocalizationConfig, MessageBundleManager } from '../../../src/i18n/advancedLocalization';
+import { LocalizationService, MessageBundleManager } from '../../../src/i18n/advancedLocalization';
 import { type AdvancedMessageBundle } from '../../../src/types/localization/advancedTypes';
 
 describe('Advanced Localization Unit Tests', () => {
@@ -14,36 +13,6 @@ describe('Advanced Localization Unit Tests', () => {
     // Clear all singletons before each test
     (LocalizationService as any).instances.clear();
     (MessageBundleManager as any).instances.clear();
-    (LocalizationConfig as any).instance = undefined;
-  });
-
-  describe('LocalizationConfig', () => {
-    it('should create a singleton instance', () => {
-      const config1 = LocalizationConfig.getInstance();
-      const config2 = LocalizationConfig.getInstance();
-      expect(config1).toBe(config2);
-    });
-
-    it('should recognize supported locales', () => {
-      const config = LocalizationConfig.getInstance();
-      expect(config.isLocaleSupported('en')).toBe(true);
-      expect(config.isLocaleSupported('ja')).toBe(true);
-      expect(config.isLocaleSupported('fr')).toBe(false);
-      expect(config.isLocaleSupported('es')).toBe(false);
-    });
-
-    it('should handle non-string locale values', () => {
-      const config = LocalizationConfig.getInstance();
-      expect(config.isLocaleSupported(null)).toBe(false);
-      expect(config.isLocaleSupported(undefined)).toBe(false);
-      expect(config.isLocaleSupported(123)).toBe(false);
-      expect(config.isLocaleSupported({})).toBe(false);
-    });
-
-    it('should return the default locale', () => {
-      const config = LocalizationConfig.getInstance();
-      expect(config.getDefaultLocale()).toBe(DEFAULT_LOCALE);
-    });
   });
 
   describe('MessageBundleManager', () => {

@@ -7,7 +7,8 @@
 
 import { LOCALE_JA } from './constants';
 import { parseNlsLocale } from './envLocale';
-import { LocalizationConfig, LocalizationService } from './i18n/advancedLocalization';
+import { LocalizationService } from './i18n/advancedLocalization';
+import { parseLocale } from './locale';
 import { type MessageArgs } from './types/localization/messageArgs';
 import { type MessageBundle } from './types/localization/messageBundle';
 
@@ -34,8 +35,7 @@ export const createNls = <const T extends MessageBundle>({
   // esbuild folds out this VS Code host locale lookup in web builds.
   // @effect-diagnostics-next-line processEnv:off
   const fromEnv = process.env.ESBUILD_PLATFORM !== 'web' ? parseNlsLocale(process.env.VSCODE_NLS_CONFIG) : undefined;
-  const config = LocalizationConfig.getInstance();
-  const validatedLocale = config.isLocaleSupported(locale) ? locale : undefined;
+  const validatedLocale = parseLocale(locale);
   const resolved = validatedLocale ?? fromEnv;
   const service = LocalizationService.getInstance(instanceName, resolved);
 
