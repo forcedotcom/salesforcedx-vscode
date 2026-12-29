@@ -9,11 +9,13 @@ import * as Effect from 'effect/Effect';
 import type { OpenAPIV3 } from 'openapi-types';
 import { methodValidationStep } from './methodValidationStep';
 import { oasReorderStep } from './oasReorderStep';
+import { oasValidationStep } from './oasValidationStep';
 import { propertyCorrectionStep } from './propertyCorrectionStep';
 import { reconcileDuplicateSemanticPathsStep } from './reconcileDuplicateSemanticPathsStep';
 
 type ProcessOasDocumentOptions = {
   eligibleMethodNames?: readonly string[];
+  isRevalidation?: boolean;
 };
 
 export const processOasDocument = Effect.fn('ApexOas.Process.run')(function* (
@@ -26,9 +28,10 @@ export const processOasDocument = Effect.fn('ApexOas.Process.run')(function* (
     eligibleMethodNames: options?.eligibleMethodNames
   }).pipe(
     Effect.tap(() => Effect.logDebug({ event: 'pipelineInput', document })),
-    Effect.flatMap(propertyCorrectionStep),
+    Effect.flatMap(io => (options?.isRevalidation === true ? Effect.succeed(io) : propertyCorrectionStep(io))),
     Effect.flatMap(reconcileDuplicateSemanticPathsStep),
     Effect.flatMap(methodValidationStep),
+    Effect.flatMap(oasValidationStep),
     Effect.flatMap(oasReorderStep),
     Effect.tap(output => Effect.logDebug({ event: 'pipelineOutput', output }))
   );

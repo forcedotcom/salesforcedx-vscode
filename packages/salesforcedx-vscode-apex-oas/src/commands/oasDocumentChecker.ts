@@ -13,9 +13,9 @@ import type { URI } from 'vscode-uri';
 import { OasValidationFailed } from '../errors';
 import { messages } from '../messages/i18n';
 import { nls } from '../messages/nls';
-import { validateOasYaml } from '../oas/documentProcessorPipeline/oasValidationStep';
+import { processOasDocument } from '../oas/documentProcessorPipeline/oasProcessor';
 import { externalServiceRegistrationElementName, RegistrationProviderType } from '../oas/schemas';
-import { createProblemTabEntriesForOasDocument } from '../oasUtils';
+import { checkIfESRIsDecomposed, createProblemTabEntriesForOasDocument, parseOASDocFromYaml } from '../oasUtils';
 import { type SuccessOnlyCommandKey } from '../utils/notificationMode';
 
 const COMMAND: SuccessOnlyCommandKey = messages.validate_oas_document;
@@ -40,8 +40,8 @@ const readOpenApiDocument = Effect.fn('ApexOas.OasChecker.readOpenApiDocument')(
       );
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fsService = yield* api.v2.services.FsService;
-  const registrationXml = yield* fsService.readFile(xmlFilePath).pipe(Effect.mapError(invalidRegistration));
-  const registration = yield* Effect.fromResult(Xml.parse(registrationXml)).pipe(
+  const registration = yield* fsService.readFile(xmlFilePath).pipe(
+    Effect.flatMap(content => Effect.fromResult(Xml.parse(content))),
     Effect.mapError(invalidRegistration),
     Effect.filterOrFail(
       root =>
@@ -50,10 +50,10 @@ const readOpenApiDocument = Effect.fn('ApexOas.OasChecker.readOpenApiDocument')(
       invalidRegistration
     )
   );
-  if (!isEmbedded) return { yaml: yield* fsService.readFile(fullPath), registrationXml: undefined };
+  if (!isEmbedded) return yield* fsService.readFile(fullPath);
 
   const schema = readTextField(registration, 'schema');
-  return { yaml: schema?.trim() ? schema : undefined, registrationXml };
+  return schema?.trim() ? schema : undefined;
 });
 
 /**
@@ -74,17 +74,20 @@ export const validateOpenApiDocument = Effect.fn('ApexOas.Command.validateOpenAp
         Effect.catchTag('NoActiveEditorError', () => Effect.succeed(''))
       );
 
-  const { yaml, registrationXml } = yield* readOpenApiDocument(fullPath);
+  const openApiDocument = yield* readOpenApiDocument(fullPath);
 
-  if (!yaml) {
+  if (!openApiDocument) {
     return yield* new OasValidationFailed({ message: nls.localize('no_oas_doc_in_file') });
   }
 
-  // Step 3: Validate the YAML as stored so diagnostic ranges retain its formatting.
-  const diagnostics = yield* validateOasYaml(yaml);
+  // Step 3: Process the OAS document
+  const isESRDecomposed = yield* checkIfESRIsDecomposed();
+  const processedOasResult = yield* processOasDocument(parseOASDocFromYaml(openApiDocument), {
+    isRevalidation: true
+  });
 
   // Step 4: Report/Refresh problems found
-  yield* createProblemTabEntriesForOasDocument(fullPath, diagnostics, registrationXml);
+  yield* createProblemTabEntriesForOasDocument(fullPath, processedOasResult, isESRDecomposed);
 
   // Step 5: Notify Success
   yield* notificationMode.showSuccessNotification(

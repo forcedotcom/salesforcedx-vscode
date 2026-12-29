@@ -22,7 +22,6 @@ import { OasGenerationFailed } from '../errors';
 import { nls } from '../messages/nls';
 import { createProblemTabEntriesForOasDocument, getCurrentTimestamp } from '../oasUtils';
 import { OasUiService } from '../services/oasUiService';
-import { validateOasYaml } from './documentProcessorPipeline/oasValidationStep';
 import { externalServiceRegistrationElementName, type ApexOASInfo, type ExternalServiceOperation } from './schemas';
 
 /** @ExportTaggedError */
@@ -96,13 +95,6 @@ const cleanOasDocument = (doc: OpenAPIV3.Document): OpenAPIV3.Document => {
   });
   return cleaned;
 };
-
-const serializeOasSpec = (oasSpec: OpenAPIV3.Document): string =>
-  stringify(cleanOasDocument(oasSpec), null, {
-    singleQuote: false, // Disable single quotes entirely
-    doubleQuotedAsJSON: false,
-    lineWidth: 80 // Wrap at 80 characters
-  });
 
 /**
  * Handles the scenario where an ESR file already exists.
@@ -259,15 +251,20 @@ const updateRegistration = (registration: Xml.Element, ctx: EsrContext, yaml: st
  */
 export const buildESRXml = Effect.fn('ApexOas.Esr.buildESRXml')(function* (
   ctx: EsrContext,
-  existingContent: string | undefined,
-  yaml?: string
+  existingContent: string | undefined
 ) {
   const baseName = path.basename(ctx.newPath).split('.')[0];
   const className = ctx.newPath.includes('esr_files_for_merge')
     ? // The class name is the part before the second to last underscore
       baseName.split('_').slice(0, -2).join('_')
     : baseName;
-  const safeOasSpec = yaml ?? serializeOasSpec(ctx.oasSpec);
+  // Clean the OpenAPI document before stringifying
+  const cleanedOasSpec = cleanOasDocument(ctx.oasSpec);
+  const safeOasSpec = stringify(cleanedOasSpec, null, {
+    singleQuote: false, // Disable single quotes entirely
+    doubleQuotedAsJSON: false,
+    lineWidth: 80 // Wrap at 80 characters
+  });
   const registration =
     existingContent === undefined
       ? createRegistration(ctx, extractInfoProperties(ctx.oasSpec).description, className, safeOasSpec)
@@ -348,10 +345,8 @@ export const generateEsrMD = Effect.fn('ApexOas.Esr.generateEsrMD')(function* (
   const fsService = yield* api.v2.services.FsService;
   const exists = yield* fsService.fileOrFolderExists(ctx.newPath);
   const existingContent = exists ? yield* fsService.readFile(ctx.newPath) : undefined;
-  const yaml = serializeOasSpec(ctx.oasSpec);
-  const diagnostics = [...processedOasResult.errors, ...(yield* validateOasYaml(yaml))];
   //Step 1: Build the content of the ESR Xml file
-  const updatedContent = yield* buildESRXml(ctx, existingContent, yaml);
+  const updatedContent = yield* buildESRXml(ctx, existingContent);
   //Step 2: Write OpenAPI Document to File
   yield* writeAndOpenEsrFile(ctx, updatedContent);
   // Step 3: If the user chose to merge, open a diff between the original and new ESR files
@@ -360,10 +355,9 @@ export const generateEsrMD = Effect.fn('ApexOas.Esr.generateEsrMD')(function* (
   // Step: 4 Create entries in problems tab for generated file
   yield* createProblemTabEntriesForOasDocument(
     ctx.isESRDecomposed ? replaceXmlToYaml(ctx.newPath) : ctx.newPath,
-    diagnostics,
-    ctx.isESRDecomposed ? undefined : updatedContent
+    processedOasResult,
+    ctx.isESRDecomposed
   );
-  return diagnostics;
 });
 
 export const replaceXmlToYaml = (filePath: string): string =>
