@@ -111,7 +111,8 @@
         "tsconfig.json",
         "../../tsconfig.common.json",
         "package.json"
-      ]
+      ],
+      "output": []
     },
     "compile": {
       "command": "tsc --pretty && tsc -p scripts/tsconfig.json && node scripts/bundleCommonJs.mjs",
