@@ -5,8 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import * as Glob from 'effect/Glob';
 import type { Rule } from 'eslint';
-import { minimatch } from 'minimatch';
 import * as pathModule from 'node:path';
 import { isRecord, readJsonRecord } from './packageJsonUtils';
 
@@ -74,12 +74,12 @@ const getPatternLines = (sourceLines: string[]): ParsedLine[] =>
 
 /** Returns the first contribute path that the given vscodeignore pattern would exclude. */
 const findConflictingPath = (pattern: string, contributePaths: string[]): string | undefined => {
-  const opts = { dot: true };
+  const glob = Glob.make(pattern, { dot: true });
   return contributePaths.find(contributePath => {
-    if (minimatch(contributePath, pattern, opts)) return true;
+    if (Glob.match(glob, contributePath)) return true;
     // check if pattern matches any ancestor directory of the contribute path
     const parts = contributePath.split('/');
-    return parts.slice(1).some((_, i) => minimatch(parts.slice(0, i + 1).join('/'), pattern, opts));
+    return parts.slice(1).some((_, i) => Glob.match(glob, parts.slice(0, i + 1).join('/')));
   });
 };
 

@@ -5,7 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { getMessageFromError, ExtensionProviderService, SalesforceIdSchema } from '@salesforce/effect-ext-utils';
+import { getMessageFromError, ExtensionProviderService } from '@salesforce/effect-ext-utils';
+import { PackageVersionId } from '@salesforce/effect-schemas/ids';
 import type { PackageInstallRequest as ToolingPackageInstallRequest } from '@salesforce/types/tooling';
 import * as Arr from 'effect/Array';
 import * as Duration from 'effect/Duration';
@@ -23,8 +24,6 @@ import { messages } from '../messages/i18n';
 import { type ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 
 const COMMAND: ProgressAndSuccessCommandKey = messages.package_install_text;
-
-const PackageIdSchema = SalesforceIdSchema.check(Schema.isPattern(/^04t/));
 
 // Live tooling API returns Status as uppercase (e.g. 'SUCCESS'); @salesforce/types' enum casing is wrong.
 // Verified against live record 0HfE2000005KJObKAO; matches @salesforce/packaging which polls on ['SUCCESS','ERROR'].
@@ -58,7 +57,7 @@ const gatherPackageId = Effect.fn('packageInstall.gatherPackageId')(function* ()
       placeHolder: nls.localize('package_install_id_placeholder'),
       ignoreFocusOut: true,
       validateInput: value =>
-        value === '' || Schema.is(PackageIdSchema)(value) ? undefined : nls.localize('package_install_id_validation')
+        value === '' || Schema.is(PackageVersionId)(value) ? undefined : nls.localize('package_install_id_validation')
     })
   );
   return yield* promptService.considerUndefinedAsCancellation(result);
