@@ -5,48 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { DEFAULT_LOCALE, LOCALE_JA } from '../constants';
+import { DEFAULT_LOCALE } from '../constants';
+import { parseLocale } from '../locale';
 import { type AdvancedMessageBundle } from '../types/localization/advancedTypes';
 import { type Config, type Locale } from '../types/localization/config';
 import { Localization } from './localization';
 import { Message } from './message';
-
-/* eslint-disable @typescript-eslint/consistent-type-assertions */
-
-const SUPPORTED_LOCALES: readonly Locale[] = [DEFAULT_LOCALE, LOCALE_JA] as const;
-
-/**
- * Type guard function to check if a value is a valid Locale
- * @param value - The value to check
- * @returns true if the value is a valid Locale, false otherwise
- */
-const isLocale = (value: unknown): value is Locale => {
-  if (typeof value !== 'string') {
-    return false;
-  }
-  return SUPPORTED_LOCALES.includes(value as Locale);
-};
-
-export class LocalizationConfig {
-  private static instance: LocalizationConfig | undefined;
-
-  private constructor() {}
-
-  public static getInstance(): LocalizationConfig {
-    LocalizationConfig.instance ??= new LocalizationConfig();
-    return LocalizationConfig.instance;
-  }
-
-  // eslint-disable-next-line class-methods-use-this -- public @salesforce/vscode-i18n API: LocalizationConfig.isLocaleSupported
-  public isLocaleSupported(locale: unknown): locale is Locale {
-    return isLocale(locale);
-  }
-
-  // eslint-disable-next-line class-methods-use-this -- public @salesforce/vscode-i18n API: LocalizationConfig.getDefaultLocale
-  public getDefaultLocale(): Locale {
-    return DEFAULT_LOCALE;
-  }
-}
 
 /** exported only for test */
 export class MessageBundleManager {
@@ -92,9 +56,10 @@ export class MessageBundleManager {
       this.baseMessages = new Message(baseBundle.messages);
       localeBundles.forEach(localeBundle => {
         const messageLocale = localeBundle.messages['_locale'];
-        const locale = localeBundle.locale ?? (isLocale(messageLocale) ? messageLocale : DEFAULT_LOCALE);
-        if (isLocale(locale)) {
-          this.localeMessages.set(locale, new Message(localeBundle.messages, this.baseMessages!));
+        const locale = localeBundle.locale ?? parseLocale(messageLocale) ?? DEFAULT_LOCALE;
+        const supportedLocale = parseLocale(locale);
+        if (supportedLocale) {
+          this.localeMessages.set(supportedLocale, new Message(localeBundle.messages, this.baseMessages!));
         }
       });
     }
@@ -105,17 +70,15 @@ export class MessageBundleManager {
       throw new Error('No base messages registered');
     }
 
-    // Widened to `string` deliberately: `isLocaleSupported` is a `locale is Locale` guard, so a `Locale`-typed
-    // value would narrow to `never` in the failure branch below. External/untrusted callers can still pass an
-    // unsupported string at runtime, so keep the runtime re-validation meaningful by not letting the type collapse.
+    // Widened to `string` deliberately: external/untrusted callers can still pass an unsupported string at runtime,
+    // so keep runtime re-validation meaningful by not letting the type collapse.
     const localeConfig: string = config?.locale ?? DEFAULT_LOCALE;
-    const configManager = LocalizationConfig.getInstance();
-
-    if (!configManager.isLocaleSupported(localeConfig)) {
+    const locale = parseLocale(localeConfig);
+    if (!locale) {
       return this.baseMessages;
     }
 
-    return this.localeMessages.get(localeConfig) ?? this.baseMessages;
+    return this.localeMessages.get(locale) ?? this.baseMessages;
   }
 }
 
