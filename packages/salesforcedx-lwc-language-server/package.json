@@ -116,7 +116,6 @@
     "comment-parser": "^0.7.6",
     "effect": "^4.2.2",
     "ejs": "^3.1.10",
-    "minimatch": "^11.0.10",
     "vscode-html-languageservice": "^5.5.1",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-textdocument": "^1.0.12",
@@ -127,6 +126,7 @@
     "@types/ejs": "^3.1.5",
     "colormin": "1.1.2",
     "js-base64": "3.7.8",
+    "minimatch": "^11.0.10",
     "num2fraction": "1.2.2"
   }
 }

@@ -5,65 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-// Mock readJsonSync from the common package to avoid dynamic import issues with tiny-jsonc
-// vi.mock() doesn't intercept dynamic imports, so we need to mock readJsonSync directly
-
-type SyncUtils = { normalizePath?: (path: string) => string };
-type SyncFileSystemProvider = { getFileContent?: (path: string) => string | undefined };
 const languageServerMockState = vi.hoisted(() => ({ connection: undefined as unknown }));
-
-// Create the mock implementation function
-function stripComments(src: string): string {
-  return src
-    .replaceAll(/\/\/.*$/gm, '')
-    .replaceAll(/\/\*[\s\S]*?\*\//g, '')
-    .replaceAll(/,(\s*[}\]])/g, '$1');
-}
-
-function parseJson(src: string): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(src);
-  return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
-}
-
-function createReadJsonSyncMockImplementation(actualUtils: SyncUtils) {
-  return (file: string, fileSystemProvider: SyncFileSystemProvider): Record<string, unknown> => {
-    try {
-      const normalizedFile = actualUtils.normalizePath?.(file) ?? file;
-      const content = fileSystemProvider?.getFileContent?.(normalizedFile);
-      if (!content) {
-        const fallbackContent = fileSystemProvider?.getFileContent?.(file);
-        if (!fallbackContent) {
-          throw new Error('File not found', { cause: file });
-        }
-        try {
-          return parseJson(stripComments(fallbackContent));
-        } catch {
-          return {};
-        }
-      }
-      try {
-        return parseJson(stripComments(content));
-      } catch {
-        return {};
-      }
-    } catch {
-      return {};
-    }
-  };
-}
-
-// This is used by componentIndexer.ts which imports readJsonSync from the package
-vi.mock('@salesforce/salesforcedx-lightning-lsp-common', async () => {
-  const actual = (await vi.importActual<typeof lightningLsp>(
-    '@salesforce/salesforcedx-lightning-lsp-common'
-  )) as Record<string, unknown>;
-  const mocked = {
-    ...actual,
-    readJsonSync: vi.fn(createReadJsonSyncMockImplementation(actual))
-  };
-
-  return mocked;
-});
 
 // Mock JSON imports using fs.readFileSync since Jest cannot directly import JSON files
 vi.mock('../src/resources/transformed-lwc-standard.json', () => {
@@ -84,7 +26,6 @@ vi.mock('../src/resources/transformed-lwc-standard.json', () => {
 
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
-import type * as lightningLsp from '@salesforce/salesforcedx-lightning-lsp-common';
 import {
   type LspFileSystemAccessor,
   normalizePath,
@@ -94,7 +35,6 @@ import {
   WORKSPACE_STAT_REQUEST
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import {
-  createMockWorkspaceFindFilesConnection,
   getSfdxWorkspaceRelativePaths,
   SFDX_WORKSPACE_ROOT,
   SFDX_WORKSPACE_STRUCTURE,
@@ -124,6 +64,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { findDynamicContent, type BaseServer } from '../src/baseServer';
 import Server from '../src/lwcServerNode';
+import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
 
 // File paths and URIs
 const filename = path.join(SFDX_WORKSPACE_ROOT, 'force-app', 'main', 'default', 'lwc', 'todo', 'todo.html');
@@ -176,9 +117,10 @@ const setupDocuments = async (): Promise<void> => {
 };
 
 // Simulate client: server discovers files via workspace/findFiles (no server-side cache)
-const mockFindFilesConnection = createMockWorkspaceFindFilesConnection(SFDX_WORKSPACE_ROOT, {
-  relativePaths: getSfdxWorkspaceRelativePaths()
-});
+const mockFindFilesConnection = createMockWorkspaceFindFilesConnection(
+  SFDX_WORKSPACE_ROOT,
+  getSfdxWorkspaceRelativePaths()
+);
 
 const server: BaseServer = new Server();
 server.fileSystemAccessor = sfdxFileSystemAccessor;
