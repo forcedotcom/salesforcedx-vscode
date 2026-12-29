@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { it } from '@effect/vitest';
 import { AuthInfo, Connection, Global, SfProject, StateAggregator } from '@salesforce/core';
 import coreFs from '@salesforce/core/fs';
 import { ComponentSet, MetadataApiRetrieve } from '@salesforce/source-deploy-retrieve';
@@ -19,7 +20,6 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
-import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Schema from 'effect/Schema';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import assert from 'node:assert/strict';
@@ -75,7 +75,7 @@ const readRemoteFromOutput = async (output: URI): Promise<string> => {
   assert.ok(source, 'native extraction must produce a source file beneath the requested output');
   return String(await coreFs.fs.promises.readFile(join(output.fsPath, source)));
 };
-const start = async () => {
+const prepareWorkspace = async () => {
   const directory = await mkdtemp(`${process.env.RUNNER_TEMP ?? tmpdir()}/v4-retrieve-`);
   directories.push(directory);
   const root = URI.file(directory);
@@ -131,18 +131,6 @@ const start = async () => {
   auth.update({ refreshToken: 'fixture-refresh-secret', tracksSource: false });
   assertHome();
   await auth.save();
-  const runtime = ManagedRuntime.make(graph);
-  const connection = await runtime.runPromise(ConnectionService.use(connections => connections.getConnection()));
-  const service = await runtime.runPromise(MetadataRetrieveService);
-  const components = await runtime.runPromise(
-    service
-      .buildComponentSet([{ type: 'ApexClass', fullName: 'Remote' }])
-      .pipe(
-        Effect.flatMap(value =>
-          ComponentSetService.use(componentService => componentService.ensureNonEmptyComponentSet(value))
-        )
-      )
-  );
   const output = Utils.joinPath(
     root,
     '.sf',
@@ -151,6 +139,17 @@ const start = async () => {
     'remoteMetadata',
     'catalog-staging',
     'retrieve.__staging__'
+  );
+  return { root, output, source };
+};
+let workspace: Awaited<ReturnType<typeof prepareWorkspace>>;
+
+const start = Effect.gen(function* () {
+  const connection = yield* ConnectionService.use(connections => connections.getConnection());
+  const service = yield* MetadataRetrieveService;
+  const componentSet = yield* service.buildComponentSet([{ type: 'ApexClass', fullName: 'Remote' }]);
+  const components = yield* ComponentSetService.use(componentService =>
+    componentService.ensureNonEmptyComponentSet(componentSet)
   );
   const response = {
     id: '09S000000000001',
@@ -169,8 +168,8 @@ const start = async () => {
   } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>;
   vi.spyOn(connection.metadata, 'retrieve').mockResolvedValue({ id: response.id, done: false, state: 'InProgress' });
   vi.spyOn(connection.metadata, 'checkRetrieveStatus').mockResolvedValue(response);
-  return { runtime, connection, service, components, output, source, response, root };
-};
+  return { ...workspace, connection, service, components, response };
+});
 beforeEach(async ({ onTestFinished }) => {
   onTestFinished(await snapshotSfHome(nativeHomedir(), ['retrieve@example.com']));
   vi.stubEnv('FORCE_MEMFS', 'false');
@@ -242,6 +241,7 @@ beforeEach(async ({ onTestFinished }) => {
       )
     )
   );
+  workspace = await prepareWorkspace();
 });
 afterEach(async () => {
   await StateAggregator.clearInstanceAsync();
@@ -252,233 +252,259 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
 });
 
-it('runs native SDK nonmerge retrieve/extraction, records evidence, preserves workspace source, and disposes the progress listener', async () => {
-  const { runtime, service, components, output, source } = await start();
-  try {
-    const result = await runtime.runPromise(
-      service.retrieveComponentSetToDirectory(components, output, { expectedOrgId: orgId })
-    );
-    expect(result.components).toBeInstanceOf(ComponentSet);
-    expect(await readRemoteFromOutput(output)).toBe('public class Remote {}');
-    expect(String(await coreFs.fs.promises.readFile(source.fsPath))).toBe('public class Remote { /* local */ }');
-    expect(result.getFileResponses().map(response => response.fullName)).toContain('Remote');
-    const state = await runtime.runPromise(OrgCatalogState);
-    expect((await runtime.runPromise(state.getInventory(orgId, 'ApexClass')))?.componentIdentityOrder).toHaveLength(1);
-    expect(await runtime.runPromise(ActiveMetadataOperationRef.pipe(Effect.flatMap(SubscriptionRef.get)))).toBe(0);
-    expect(listenerDisposals).toBe(1);
-    expect(cancelListener).toBeUndefined();
-  } finally {
-    await runtime.dispose();
-  }
-});
+it.layer(graph, { buildPerTest: true, excludeTestServices: true })(effectTest => {
+  effectTest.effect(
+    'runs native SDK nonmerge retrieve/extraction, records evidence, preserves workspace source, and disposes the progress listener',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, components, output, source } = yield* start;
+        const result = yield* service.retrieveComponentSetToDirectory(components, output, { expectedOrgId: orgId });
+        expect(result.components).toBeInstanceOf(ComponentSet);
+        expect(yield* Effect.promise(() => readRemoteFromOutput(output))).toBe('public class Remote {}');
+        expect(String(yield* Effect.promise(() => coreFs.fs.promises.readFile(source.fsPath)))).toBe(
+          'public class Remote { /* local */ }'
+        );
+        expect(result.getFileResponses().map(response => response.fullName)).toContain('Remote');
+        const state = yield* OrgCatalogState;
+        expect((yield* state.getInventory(orgId, 'ApexClass'))?.componentIdentityOrder).toHaveLength(1);
+        expect(yield* ActiveMetadataOperationRef.pipe(Effect.flatMap(SubscriptionRef.get))).toBe(0);
+        expect(listenerDisposals).toBe(1);
+        expect(cancelListener).toBeUndefined();
+      })
+  );
 
-it('materializes native binary metadata into an org/revision shadow without text decoding or leftover staging', async () => {
-  const { runtime, connection, source, root } = await start();
-  try {
-    vi.mocked(connection.metadata.checkRetrieveStatus).mockResolvedValue({
-      id: '09S000000000001',
-      done: true,
-      success: true,
-      status: 'Succeeded',
-      zipFile: binaryMetadataZip,
-      fileProperties: [
-        {
-          fullName: 'Blob',
-          type: 'StaticResource',
-          fileName: 'unpackaged/staticresources/Blob.resource',
-          lastModifiedDate: '2026-10-30T00:00:00.000Z'
-        }
-      ]
-    } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>);
-    const remote = await runtime.runPromise(OrgCatalogRemoteRetrieve);
-    const artifacts = await runtime.runPromise(
-      remote.materializeRetrievedComponents(orgId, [{ reference: { xmlName: 'StaticResource', fullName: 'Blob' } }])
-    );
-    expect(artifacts).toHaveLength(1);
-    const artifact = artifacts[0]!.artifact;
-    expect(artifact.primaryUri.path).toContain('/metadata-shadow/StaticResource/Blob/revisions/');
-    expect(Buffer.from(await coreFs.fs.promises.readFile(artifact.primaryUri.fsPath))).toEqual(
-      Buffer.from([0, 255, 128, 0, 1, 2])
-    );
-    expect(artifact.remoteLastModifiedDate).toBe('2026-10-30T00:00:00.000Z');
-    expect(artifact.fileUris.some(uri => uri.path.endsWith('Blob.resource-meta.xml'))).toBe(true);
-    expect(String(await coreFs.fs.promises.readFile(source.fsPath))).toBe('public class Remote { /* local */ }');
-    const stagingRoot = Utils.joinPath(root, '.sf', 'orgs', orgId, 'remoteMetadata', 'catalog-staging');
-    expect(
-      (await coreFs.fs.promises.readdir(stagingRoot.fsPath, { recursive: true })).some(name =>
-        name.endsWith('.__staging__')
-      )
-    ).toBe(false);
-  } finally {
-    await runtime.dispose();
-  }
-});
+  effectTest.effect(
+    'materializes native binary metadata into an org/revision shadow without text decoding or leftover staging',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const { connection, source, root } = yield* start;
+        vi.mocked(connection.metadata.checkRetrieveStatus).mockResolvedValue({
+          id: '09S000000000001',
+          done: true,
+          success: true,
+          status: 'Succeeded',
+          zipFile: binaryMetadataZip,
+          fileProperties: [
+            {
+              fullName: 'Blob',
+              type: 'StaticResource',
+              fileName: 'unpackaged/staticresources/Blob.resource',
+              lastModifiedDate: '2026-10-30T00:00:00.000Z'
+            }
+          ]
+        } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>);
+        const remote = yield* OrgCatalogRemoteRetrieve;
+        const artifacts = yield* remote.materializeRetrievedComponents(orgId, [
+          { reference: { xmlName: 'StaticResource', fullName: 'Blob' } }
+        ]);
+        expect(artifacts).toHaveLength(1);
+        const artifact = artifacts[0]!.artifact;
+        expect(artifact.primaryUri.path).toContain('/metadata-shadow/StaticResource/Blob/revisions/');
+        expect(
+          Buffer.from(yield* Effect.promise(() => coreFs.fs.promises.readFile(artifact.primaryUri.fsPath)))
+        ).toEqual(Buffer.from([0, 255, 128, 0, 1, 2]));
+        expect(artifact.remoteLastModifiedDate).toBe('2026-10-30T00:00:00.000Z');
+        expect(artifact.fileUris.some(uri => uri.path.endsWith('Blob.resource-meta.xml'))).toBe(true);
+        expect(String(yield* Effect.promise(() => coreFs.fs.promises.readFile(source.fsPath)))).toBe(
+          'public class Remote { /* local */ }'
+        );
+        const stagingRoot = Utils.joinPath(root, '.sf', 'orgs', orgId, 'remoteMetadata', 'catalog-staging');
+        const staged = yield* Effect.promise(() => coreFs.fs.promises.readdir(stagingRoot.fsPath, { recursive: true }));
+        expect(staged.some(name => name.endsWith('.__staging__'))).toBe(false);
+      })
+  );
 
-it('excludes an SDR-reported parent directory from a staged artifact', async () => {
-  const { runtime, connection } = await start();
-  let injectedDirectory: string | undefined;
-  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the ComponentSet receiver.
-  const original = ComponentSet.prototype.getComponentFilenamesByNameAndType;
-  vi.spyOn(ComponentSet.prototype, 'getComponentFilenamesByNameAndType').mockImplementation(function (
-    this: ComponentSet,
-    member
-  ) {
-    const paths = original.call(this, member);
-    expect(paths).not.toHaveLength(0);
-    injectedDirectory = dirname(paths[0]!);
-    return [...paths, injectedDirectory];
-  });
-  try {
-    vi.mocked(connection.metadata.checkRetrieveStatus).mockResolvedValue({
-      id: '09S000000000001',
-      done: true,
-      success: true,
-      status: 'Succeeded',
-      zipFile: binaryMetadataZip,
-      fileProperties: [
-        {
-          fullName: 'Blob',
-          type: 'StaticResource',
-          fileName: 'unpackaged/staticresources/Blob.resource',
-          lastModifiedDate: '2026-10-30T00:00:00.000Z'
-        }
-      ]
-    } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>);
-    const remote = await runtime.runPromise(OrgCatalogRemoteRetrieve);
-
-    const artifacts = await runtime.runPromise(
-      remote.materializeRetrievedComponents(orgId, [{ reference: { xmlName: 'StaticResource', fullName: 'Blob' } }])
-    );
-    expect(artifacts).toHaveLength(1);
-    expect(injectedDirectory).toBeDefined();
-    expect(artifacts[0]!.artifact.fileUris).toHaveLength(2);
-    expect(artifacts[0]!.artifact.fileUris.map(uri => uri.path)).toEqual(
-      expect.arrayContaining([expect.stringMatching(/Blob\.bin$/), expect.stringMatching(/Blob\.resource-meta\.xml$/)])
-    );
-    const staged = await Promise.all(artifacts[0]!.artifact.fileUris.map(uri => coreFs.fs.promises.stat(uri.fsPath)));
-    expect(staged.every(stat => stat.isFile())).toBe(true);
-  } finally {
-    await runtime.dispose();
-  }
-});
-
-it('interrupts retrieval and calls cancel immediately when UI cancellation arrives during native start', async () => {
-  const { runtime, service, components, output } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const polled = Promise.withResolvers<void>();
-  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving each native SDK operation's receiver.
-  const nativeStart = MetadataApiRetrieve.prototype.start;
-  vi.spyOn(MetadataApiRetrieve.prototype, 'start').mockImplementationOnce(async function (this: MetadataApiRetrieve) {
-    entered.resolve();
-    await release.promise;
-    return nativeStart.call(this);
-  });
-  const cancel = vi.spyOn(MetadataApiRetrieve.prototype, 'cancel');
-  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .apply(this), preserving the native operation's receiver.
-  const nativePoll = MetadataApiRetrieve.prototype.pollStatus;
-  vi.spyOn(MetadataApiRetrieve.prototype, 'pollStatus').mockImplementationOnce(function (
-    this: MetadataApiRetrieve,
-    ...args
-  ) {
-    return nativePoll.apply(this, args).finally(polled.resolve);
-  });
-  try {
-    const reading = runtime.runPromise(service.retrieveComponentSetToDirectory(components, output).pipe(Effect.flip));
-    await Promise.race([
-      entered.promise,
-      reading.then(() => assert.fail('Retrieve ended before the pending native start'))
-    ]);
-    cancelListener?.();
-    expect(await reading).toMatchObject({ _tag: 'UserCancellationError' });
-    expect(cancel).toHaveBeenCalledTimes(1);
-    expect(listenerDisposals).toBe(1);
-    expect(cancelListener).toBeUndefined();
-  } finally {
-    release.resolve();
-    // Base retrieve does not await its non-abortable start/poll promise. Settle it before deleting the fixture.
-    await polled.promise;
-    await runtime.dispose();
-  }
-});
-
-it.each(['ui', 'cancel'] as const)('%s awaits retrieve cancel() but does not await native polling', async action => {
-  const { runtime, connection, service, components, output, response } = await start();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<typeof response>();
-  vi.mocked(connection.metadata.checkRetrieveStatus).mockImplementationOnce(() => {
-    entered.resolve();
-    return release.promise;
-  });
-  const polled = Promise.withResolvers<void>();
-  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .apply(this), preserving the native operation's receiver.
-  const nativePoll = MetadataApiRetrieve.prototype.pollStatus;
-  vi.spyOn(MetadataApiRetrieve.prototype, 'pollStatus').mockImplementationOnce(function (
-    this: MetadataApiRetrieve,
-    ...args
-  ) {
-    return nativePoll.apply(this, args).finally(polled.resolve);
-  });
-  const cancelEntered = Promise.withResolvers<void>();
-  const cancelRelease = Promise.withResolvers<void>();
-  // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the native operation's receiver.
-  const nativeCancel = MetadataApiRetrieve.prototype.cancel;
-  vi.spyOn(MetadataApiRetrieve.prototype, 'cancel').mockImplementationOnce(async function (this: MetadataApiRetrieve) {
-    cancelEntered.resolve();
-    await cancelRelease.promise;
-    return nativeCancel.call(this);
-  });
-  try {
-    const active = await runtime.runPromise(ActiveMetadataOperationRef);
-    const reading = Effect.runFork(service.retrieveComponentSetToDirectory(components, output));
-    await Promise.race([
-      entered.promise,
-      Effect.runPromise(Fiber.await(reading)).then(() =>
-        assert.fail('Retrieve ended before the pending status response')
-      )
-    ]);
-    const stopped = vi.fn<() => void>();
-    const stopping = (
-      action === 'cancel'
-        ? Effect.runPromise(Fiber.interrupt(reading))
-        : Promise.resolve(cancelListener?.()).then(() => Effect.runPromise(Fiber.await(reading)))
-    ).then(stopped);
-    await cancelEntered.promise;
-    expect(stopped).not.toHaveBeenCalled();
-    cancelRelease.resolve();
-    await stopping;
-    const exit = await Effect.runPromise(Fiber.await(reading));
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (action === 'ui')
-      expect(Exit.isFailure(exit) ? exit.cause.reasons : []).toMatchObject([
-        { _tag: 'Fail', error: { _tag: 'UserCancellationError' } }
+  effectTest.effect('excludes an SDR-reported parent directory from a staged artifact', ({ expect }) =>
+    Effect.gen(function* () {
+      const { connection } = yield* start;
+      let injectedDirectory: string | undefined;
+      // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the ComponentSet receiver.
+      const original = ComponentSet.prototype.getComponentFilenamesByNameAndType;
+      vi.spyOn(ComponentSet.prototype, 'getComponentFilenamesByNameAndType').mockImplementation(function (
+        this: ComponentSet,
+        member
+      ) {
+        const paths = original.call(this, member);
+        expect(paths).not.toHaveLength(0);
+        injectedDirectory = dirname(paths[0]!);
+        return [...paths, injectedDirectory];
+      });
+      vi.mocked(connection.metadata.checkRetrieveStatus).mockResolvedValue({
+        id: '09S000000000001',
+        done: true,
+        success: true,
+        status: 'Succeeded',
+        zipFile: binaryMetadataZip,
+        fileProperties: [
+          {
+            fullName: 'Blob',
+            type: 'StaticResource',
+            fileName: 'unpackaged/staticresources/Blob.resource',
+            lastModifiedDate: '2026-10-30T00:00:00.000Z'
+          }
+        ]
+      } as Awaited<ReturnType<typeof connection.metadata.checkRetrieveStatus>>);
+      const remote = yield* OrgCatalogRemoteRetrieve;
+      const artifacts = yield* remote.materializeRetrievedComponents(orgId, [
+        { reference: { xmlName: 'StaticResource', fullName: 'Blob' } }
       ]);
-    expect(await Effect.runPromise(SubscriptionRef.get(active))).toBe(0);
-    expect(listenerDisposals).toBe(1);
-    expect(cancelListener).toBeUndefined();
-  } finally {
-    release.resolve(response);
-    cancelRelease.resolve();
-    await polled.promise;
-    await runtime.dispose();
-  }
-});
+      expect(artifacts).toHaveLength(1);
+      expect(injectedDirectory).toBeDefined();
+      expect(artifacts[0]!.artifact.fileUris).toHaveLength(2);
+      expect(artifacts[0]!.artifact.fileUris.map(uri => uri.path)).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/Blob\.bin$/),
+          expect.stringMatching(/Blob\.resource-meta\.xml$/)
+        ])
+      );
+      const staged = yield* Effect.forEach(
+        artifacts[0]!.artifact.fileUris,
+        uri => Effect.promise(() => coreFs.fs.promises.stat(uri.fsPath)),
+        { concurrency: 'unbounded' }
+      );
+      expect(staged.every(stat => stat.isFile())).toBe(true);
+    })
+  );
 
-it.each(['retrieve', 'checkRetrieveStatus'] as const)('preserves the native SDK %s failure', async method => {
-  const { runtime, connection, service, components, output } = await start();
-  try {
-    const failure = new Error('native retrieve failed');
-    vi.mocked(connection.metadata[method]).mockRejectedValue(failure);
-    const error = await runtime.runPromise(
-      service.retrieveComponentSetToDirectory(components, output).pipe(Effect.flip)
-    );
-    expect(error).toBeInstanceOf(MetadataRetrieveError);
-    expect('cause' in error ? error.cause : undefined).toMatchObject(
-      method === 'retrieve' ? failure : { name: 'MetadataTransferError' }
-    );
-    expect(listenerDisposals).toBe(1);
-    expect(cancelListener).toBeUndefined();
-  } finally {
-    await runtime.dispose();
-  }
+  effectTest.effect(
+    'interrupts retrieval and calls cancel immediately when UI cancellation arrives during native start',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const { service, components, output } = yield* start;
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const polled = Promise.withResolvers<void>();
+        // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving each native SDK operation's receiver.
+        const nativeStart = MetadataApiRetrieve.prototype.start;
+        vi.spyOn(MetadataApiRetrieve.prototype, 'start').mockImplementationOnce(async function (
+          this: MetadataApiRetrieve
+        ) {
+          entered.resolve();
+          await release.promise;
+          return nativeStart.call(this);
+        });
+        const cancel = vi.spyOn(MetadataApiRetrieve.prototype, 'cancel');
+        // eslint-disable-next-line vitest/unbound-method -- Invoked below with .apply(this), preserving the native operation's receiver.
+        const nativePoll = MetadataApiRetrieve.prototype.pollStatus;
+        vi.spyOn(MetadataApiRetrieve.prototype, 'pollStatus').mockImplementationOnce(function (
+          this: MetadataApiRetrieve,
+          ...args
+        ) {
+          return nativePoll.apply(this, args).finally(polled.resolve);
+        });
+        const reading = yield* service
+          .retrieveComponentSetToDirectory(components, output)
+          .pipe(Effect.flip, Effect.forkScoped);
+        yield* Effect.addFinalizer(() => Effect.sync(release.resolve));
+        yield* Effect.promise(() => entered.promise).pipe(
+          Effect.raceFirst(
+            Fiber.join(reading).pipe(
+              Effect.andThen(
+                Effect.die(new assert.AssertionError({ message: 'Retrieve ended before the pending native start' }))
+              )
+            )
+          )
+        );
+        // Retrieve does not await its non-abortable start/poll promise. Settle it before deleting the fixture.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(release.resolve).pipe(Effect.andThen(Effect.promise(() => polled.promise)))
+        );
+        cancelListener?.();
+        expect(yield* Fiber.join(reading)).toMatchObject({ _tag: 'UserCancellationError' });
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(listenerDisposals).toBe(1);
+        expect(cancelListener).toBeUndefined();
+      })
+  );
+
+  effectTest.effect.each(['ui', 'cancel'] as const)(
+    '%s awaits retrieve cancel() but does not await native polling',
+    (action, { expect }) =>
+      Effect.gen(function* () {
+        const { connection, service, components, output, response } = yield* start;
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<typeof response>();
+        vi.mocked(connection.metadata.checkRetrieveStatus).mockImplementationOnce(() => {
+          entered.resolve();
+          return release.promise;
+        });
+        const polled = Promise.withResolvers<void>();
+        // eslint-disable-next-line vitest/unbound-method -- Invoked below with .apply(this), preserving the native operation's receiver.
+        const nativePoll = MetadataApiRetrieve.prototype.pollStatus;
+        vi.spyOn(MetadataApiRetrieve.prototype, 'pollStatus').mockImplementationOnce(function (
+          this: MetadataApiRetrieve,
+          ...args
+        ) {
+          return nativePoll.apply(this, args).finally(polled.resolve);
+        });
+        const cancelEntered = Promise.withResolvers<void>();
+        const cancelRelease = Promise.withResolvers<void>();
+        // eslint-disable-next-line vitest/unbound-method -- Invoked below with .call(this), preserving the native operation's receiver.
+        const nativeCancel = MetadataApiRetrieve.prototype.cancel;
+        vi.spyOn(MetadataApiRetrieve.prototype, 'cancel').mockImplementationOnce(async function (
+          this: MetadataApiRetrieve
+        ) {
+          cancelEntered.resolve();
+          await cancelRelease.promise;
+          return nativeCancel.call(this);
+        });
+        const active = yield* ActiveMetadataOperationRef;
+        const reading = yield* service.retrieveComponentSetToDirectory(components, output).pipe(Effect.forkScoped);
+        yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve(response)));
+        yield* Effect.promise(() => entered.promise).pipe(
+          Effect.raceFirst(
+            Fiber.await(reading).pipe(
+              Effect.andThen(
+                Effect.die(new assert.AssertionError({ message: 'Retrieve ended before the pending status response' }))
+              )
+            )
+          )
+        );
+        const stop =
+          action === 'cancel'
+            ? Fiber.interrupt(reading)
+            : Effect.sync(() => cancelListener?.()).pipe(Effect.andThen(Fiber.await(reading)), Effect.asVoid);
+        const stopped = vi.fn<() => void>();
+        const stopping = yield* stop.pipe(
+          Effect.tap(() => Effect.sync(stopped)),
+          Effect.forkScoped
+        );
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            release.resolve(response);
+            cancelRelease.resolve();
+          }).pipe(Effect.andThen(Effect.promise(() => polled.promise)))
+        );
+        yield* Effect.promise(() => cancelEntered.promise);
+        expect(stopped).not.toHaveBeenCalled();
+        cancelRelease.resolve();
+        yield* Fiber.join(stopping);
+        const exit = yield* Fiber.await(reading);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (action === 'ui')
+          expect(Exit.isFailure(exit) ? exit.cause.reasons : []).toMatchObject([
+            { _tag: 'Fail', error: { _tag: 'UserCancellationError' } }
+          ]);
+        expect(yield* SubscriptionRef.get(active)).toBe(0);
+        expect(listenerDisposals).toBe(1);
+        expect(cancelListener).toBeUndefined();
+      })
+  );
+
+  effectTest.effect.each(['retrieve', 'checkRetrieveStatus'] as const)(
+    'preserves the native SDK %s failure',
+    (method, { expect }) =>
+      Effect.gen(function* () {
+        const { connection, service, components, output } = yield* start;
+        const failure = new Error('native retrieve failed');
+        vi.mocked(connection.metadata[method]).mockRejectedValue(failure);
+        const error = yield* service.retrieveComponentSetToDirectory(components, output).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(MetadataRetrieveError);
+        expect('cause' in error ? error.cause : undefined).toMatchObject(
+          method === 'retrieve' ? failure : { name: 'MetadataTransferError' }
+        );
+        expect(listenerDisposals).toBe(1);
+        expect(cancelListener).toBeUndefined();
+      })
+  );
 });
