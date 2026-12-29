@@ -108,16 +108,14 @@ const findFilesWithGlob = async (
     const fileUriLower = fileUri.toLowerCase();
     return fileUriLower.startsWith(basePathWithSlash) || fileUriLower === basePathLower;
   });
-  const results: Entry[] = [];
-  // eslint-disable-next-line functional/no-loop-statements -- Read file stats in order and stop on the first rejection.
-  for (const fileUri of workspaceUris) {
-    const fileStat = await fileSystemAccessor.getFileStat(fileUri);
-    results.push({
-      path: fileUri,
-      stats: fileStat ? { mtime: DateTime.makeUnsafe(fileStat.mtime).pipe(DateTime.toDateUtc) } : undefined
-    });
-  }
-  return results;
+  return Effect.forEach(workspaceUris, fileUri =>
+    Effect.tryPromise(() => fileSystemAccessor.getFileStat(fileUri)).pipe(
+      Effect.map(fileStat => ({
+        path: fileUri,
+        stats: fileStat ? { mtime: DateTime.makeUnsafe(fileStat.mtime).pipe(DateTime.toDateUtc) } : undefined
+      }))
+    )
+  ).pipe(Effect.runPromise);
 };
 
 const toTsConfigComponentPath = (dir: string, name: string): string => {
