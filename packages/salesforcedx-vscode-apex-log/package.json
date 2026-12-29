@@ -32,7 +32,6 @@
   "dependencies": {
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/effect-schemas": "^1.1.0",
-    "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
     "effect": "^4.2.2",
     "vscode-uri": "^3.1.0",

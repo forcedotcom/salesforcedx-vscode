@@ -9,11 +9,9 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import { JSONPath } from 'jsonpath-plus';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
-import { stringify } from 'yaml';
 import { type EmbeddedOasYaml, getEmbeddedYamlRangeMapper } from './oas/embeddedYamlRanges';
 import { OasDiagnosticsService } from './services/oasDiagnosticsService';
 
@@ -55,32 +53,6 @@ export const checkIfESRIsDecomposed = Effect.fn('ApexOas.checkIfESRIsDecomposed'
  * @returns {OpenAPIV3.Document} - The parsed OAS document.
  */
 export const parseOASDocFromJson = (doc: string): OpenAPIV3.Document => JSON.parse(doc) as OpenAPIV3.Document;
-
-/** Cleans descriptions and serializes the YAML written to an External Service Registration. */
-export const stringifyEsrSchemaYaml = (doc: OpenAPIV3.Document): string => {
-  const cleaned = structuredClone(doc);
-  const descriptionPaths = [
-    '$.info.description',
-    '$.paths[*][*].description',
-    '$.paths[*].description',
-    '$.paths[*][*].responses[*].description',
-    '$.paths[*][*].parameters[*].description',
-    '$.paths[*][*].requestBody.description',
-    '$.components.schemas[*].description'
-  ];
-  descriptionPaths.forEach(jsonPath => {
-    JSONPath<{ description: string }[]>({ path: jsonPath, json: cleaned }).forEach(item => {
-      if (item && typeof item === 'object' && item.description) {
-        item.description = item.description
-          .replaceAll(/\r\n?/g, '\n')
-          .replaceAll(/\n\s*\n/g, '\n')
-          .replaceAll(/[ \t]+/g, ' ')
-          .trim();
-      }
-    });
-  });
-  return stringify(cleaned, null, { singleQuote: false, doubleQuotedAsJSON: false, lineWidth: 80 });
-};
 
 /**
  * Summarizes diagnostics by severity.

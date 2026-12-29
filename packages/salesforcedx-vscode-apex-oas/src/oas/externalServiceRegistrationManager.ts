@@ -10,15 +10,17 @@ import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Xml from 'effect/encoding/Xml';
+import * as Yaml from 'effect/encoding/Yaml';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
+import { JSONPath } from 'jsonpath-plus';
 import * as path from 'node:path';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { OasGenerationFailed } from '../errors';
 import { nls } from '../messages/nls';
-import { createProblemTabEntriesForOasDocument, getCurrentTimestamp, stringifyEsrSchemaYaml } from '../oasUtils';
+import { createProblemTabEntriesForOasDocument, getCurrentTimestamp } from '../oasUtils';
 import { OasUiService } from '../services/oasUiService';
 import { validateOasYaml } from './documentProcessorPipeline/oasValidationStep';
 import { externalServiceRegistrationElementName, type ApexOASInfo, type ExternalServiceOperation } from './schemas';
@@ -51,6 +53,49 @@ export const buildESRYaml = Effect.fn('ApexOas.Esr.buildESRYaml')(function* (esr
   const esrYamlPath = replaceXmlToYaml(esrXmlPath);
   yield* api.v2.services.FsService.use(service => service.writeFile(esrYamlPath, safeOasSpec));
 });
+
+/**
+ * Cleans a description string by normalizing newlines and whitespace.
+ * @param description The description to clean
+ * @returns A cleaned description string
+ */
+const cleanDescription = (description: string): string =>
+  // First normalize newlines to \n and clean up excessive whitespace
+  description
+    .replaceAll('\r\n', '\n') // Normalize Windows line endings
+    .replaceAll('\r', '\n') // Normalize Mac line endings
+    .replaceAll(/\n\s*\n/g, '\n') // Replace multiple newlines with single newline
+    .replaceAll(/[ \t]+/g, ' ') // Replace multiple spaces/tabs with single space
+    .trim();
+
+/**
+ * Cleans the OpenAPI document by processing description fields and other string values.
+ * @param doc The OpenAPI document to clean
+ * @returns A cleaned copy of the document
+ */
+const cleanOasDocument = (doc: OpenAPIV3.Document): OpenAPIV3.Document => {
+  const cleaned: OpenAPIV3.Document = structuredClone(doc); // Deep clone the document
+
+  // Clean all description fields in the document
+  const descriptionPaths = [
+    '$.info.description',
+    '$.paths[*][*].description',
+    '$.paths[*].description',
+    '$.paths[*][*].responses[*].description',
+    '$.paths[*][*].parameters[*].description',
+    '$.paths[*][*].requestBody.description',
+    '$.components.schemas[*].description'
+  ];
+  descriptionPaths.forEach(jsonPath => {
+    const items = JSONPath<{ description: string }[]>({ path: jsonPath, json: cleaned });
+    items.forEach(item => {
+      if (item && typeof item === 'object' && item.description) {
+        item.description = cleanDescription(item.description);
+      }
+    });
+  });
+  return cleaned;
+};
 
 /**
  * Handles the scenario where an ESR file already exists.
@@ -201,12 +246,14 @@ const updateRegistration = (registration: Xml.Element, ctx: EsrContext, yaml: st
   };
 };
 
-/** Builds the ESR XML content from the YAML written to disk. */
-export const buildESRXml = Effect.fn('ApexOas.Esr.buildESRXml')(function* (
+/** Builds the ESR XML and its OpenAPI YAML. */
+export const buildEsrMetadata = Effect.fn('ApexOas.Esr.buildEsrMetadata')(function* (
   ctx: EsrContext,
-  existingContent: string | undefined,
-  yaml = stringifyEsrSchemaYaml(ctx.oasSpec)
+  existingContent: string | undefined
 ) {
+  const yaml = yield* Effect.fromResult(Yaml.stringify(cleanOasDocument(ctx.oasSpec))).pipe(
+    Effect.mapError(({ message }) => new OasGenerationFailed({ message }))
+  );
   const baseName = path.basename(ctx.newPath).split('.')[0];
   const className = ctx.newPath.includes('esr_files_for_merge')
     ? // The class name is the part before the second to last underscore
@@ -232,8 +279,7 @@ export const buildESRXml = Effect.fn('ApexOas.Esr.buildESRXml')(function* (
     { _tag: 'Text', text: '\n' }
   ];
   const xml = yield* Stream.fromIterable(events).pipe(Stream.pipeThroughChannel(Xml.encodeString()), Stream.mkString);
-  if (ctx.isESRDecomposed) yield* buildESRYaml(ctx.newPath, yaml);
-  return xml;
+  return { xml, yaml };
 });
 
 /**
@@ -292,20 +338,16 @@ export const generateEsrMD = Effect.fn('ApexOas.Esr.generateEsrMD')(function* (
   const fsService = yield* api.v2.services.FsService;
   const exists = yield* fsService.fileOrFolderExists(ctx.newPath);
   const existingContent = exists ? yield* fsService.readFile(ctx.newPath) : undefined;
-  const yaml = stringifyEsrSchemaYaml(ctx.oasSpec);
+  const { xml, yaml } = yield* buildEsrMetadata(ctx, existingContent);
   const diagnostics = [...processedOasResult.errors, ...(yield* validateOasYaml(yaml))];
-  //Step 1: Build the content of the ESR Xml file
-  const updatedContent = yield* buildESRXml(ctx, existingContent, yaml);
-  //Step 2: Write OpenAPI Document to File
-  yield* writeAndOpenEsrFile(ctx, updatedContent);
-  // Step 3: If the user chose to merge, open a diff between the original and new ESR files
+  if (ctx.isESRDecomposed) yield* buildESRYaml(ctx.newPath, yaml);
+  yield* writeAndOpenEsrFile(ctx, xml);
   yield* displayFileDifferences(ctx);
 
-  // Step: 4 Create entries in problems tab for generated file
   yield* createProblemTabEntriesForOasDocument(
     ctx.isESRDecomposed ? replaceXmlToYaml(ctx.newPath) : ctx.newPath,
     diagnostics,
-    ctx.isESRDecomposed ? undefined : { xml: updatedContent, yaml }
+    ctx.isESRDecomposed ? undefined : { xml, yaml }
   );
   return diagnostics;
 });
