@@ -22,20 +22,6 @@ export const caseManagerClassText = [
   '}'
 ].join('\n');
 
-export const simpleAccountResourceClassText = [
-  "@RestResource(urlMapping='/apex-rest-examples/v1/*')",
-  'global with sharing class SimpleAccountResource {',
-  '  @HttpGet',
-  '  global static Account getAccount() {',
-  '    RestRequest req = RestContext.request;',
-  '    RestResponse res = RestContext.response;',
-  "    String accountId = req.requestURI.substring(req.requestURI.lastIndexOf('/')+1);",
-  '    Account result = [SELECT Id, Name, Phone, Website FROM Account WHERE Id = :accountId];',
-  '    return result;',
-  '  }',
-  '}'
-].join('\n');
-
 export const ineligibleApexClassText = [
   'public with sharing class IneligibleApexClass {',
   '  public IneligibleApexClass() {}',

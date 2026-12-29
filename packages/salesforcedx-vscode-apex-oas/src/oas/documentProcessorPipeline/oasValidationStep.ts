@@ -5,8 +5,11 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { type ISpectralDiagnostic, Spectral } from '@stoplight/spectral-core';
+import { Document, type ISpectralDiagnostic, Spectral } from '@stoplight/spectral-core';
+import { Yaml as SpectralYaml } from '@stoplight/spectral-parsers';
 import * as Effect from 'effect/Effect';
+import * as Yaml from 'effect/encoding/Yaml';
+import * as Result from 'effect/Result';
 import * as vscode from 'vscode';
 import { SpectralRunFailed } from '../../errors';
 import ruleset from './ruleset.spectral';
@@ -39,10 +42,24 @@ const resultToDiagnostic = (result: ISpectralDiagnostic): vscode.Diagnostic =>
   );
 
 export const validateOasYaml = Effect.fn('ApexOas.Process.oasValidation')(function* (yaml: string) {
+  const parsed = Yaml.parse(yaml);
+  if (Result.isFailure(parsed)) {
+    return [
+      new vscode.Diagnostic(new vscode.Range(0, 0, 0, 0), parsed.failure.message, vscode.DiagnosticSeverity.Error)
+    ];
+  }
+
   const spectral = new Spectral();
   spectral.setRuleset(ruleset);
   return yield* Effect.tryPromise({
-    try: () => spectral.run(yaml),
+    try: () =>
+      spectral.run(
+        new Document(yaml, {
+          ...SpectralYaml,
+          // Retain the original source ranges; Effect supplies the values and syntax errors.
+          parse: input => ({ ...SpectralYaml.parse(input), data: parsed.success, diagnostics: [] })
+        })
+      ),
     catch: cause => new SpectralRunFailed({ cause })
   }).pipe(Effect.map(results => results.map(resultToDiagnostic)));
 });
