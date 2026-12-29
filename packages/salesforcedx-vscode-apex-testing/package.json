@@ -31,7 +31,6 @@
   "dependencies": {
     "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-ext-utils": "workspace:*",
-    "@salesforce/types": "^1.8.0",
     "@salesforce/vscode-i18n": "workspace:*",
     "@vscode-elements/elements": "^2.5.1",
     "effect": "^4.2.2",

@@ -16,7 +16,7 @@ export { DefaultReportOptions, DefaultWatermarks } from './reporters/coverageOpt
 export { CancellationTokenSource } from './tests/cancellation';
 export { TestService } from './tests/testService';
 
-export type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
+export type { TestLevel } from '@salesforce/effect-schemas/api/metadataApi' with { 'resolution-mode': 'import' };
 export { LOG_CATEGORIES, LOG_CATEGORY_LEVELS, LOG_TYPES } from './execute/types';
 export type {
   ExecuteAnonymousResponse,
@@ -38,6 +38,7 @@ export type {
   ApexTestQueueItem,
   ApexTestQueueItemRecord,
   ApexTestQueueItemStatus,
+  ApexTestOutcome,
   ApexTestProgressReporter,
   ApexTestProgressValue,
   ApexTestResultData,

@@ -14,7 +14,6 @@ import type {
   ApexDiagnostic,
   ApexExecuteOptions,
   ApexLogGetOptions,
-  ApexTestOutcome,
   ApexTestProgressValue,
   ApexTestQueueItem,
   ApexTestQueueItemRecord,
@@ -41,7 +40,6 @@ import type {
   SyncTestConfiguration,
   TestCategory,
   TestItem,
-  TestLevel,
   TestResult,
   TestResultRaw,
   TestRunIdResult
@@ -368,7 +366,6 @@ type PublicContractChecks = {
   ApexDiagnostic: Matches<ApexDiagnostic, typeof ApexDiagnosticSchema>;
   ApexExecuteOptions: Matches<ApexExecuteOptions, typeof ApexExecuteOptionsSchema>;
   ApexLogGetOptions: Matches<ApexLogGetOptions, typeof ApexLogGetOptionsSchema>;
-  ApexTestOutcome: Matches<ApexTestOutcome, typeof ApexTestOutcomeSchema>;
   ApexTestProgressValue: Matches<ApexTestProgressValue, typeof ApexTestProgressValueSchema>;
   ApexTestQueueItem: Matches<ApexTestQueueItem, typeof ApexTestQueueItemSchema>;
   ApexTestQueueItemRecord: Matches<ApexTestQueueItemRecord, typeof ApexTestQueueItemRecordSchema>;
@@ -396,7 +393,6 @@ type PublicContractChecks = {
   SyncTestConfiguration: Matches<SyncTestConfiguration, typeof SyncTestConfigurationSchema>;
   TestCategory: Matches<TestCategory, typeof TestCategorySchema>;
   TestItem: Matches<TestItem, typeof TestItemSchema>;
-  TestLevel: Matches<TestLevel, typeof TestLevelSchema>;
   TestResult: Matches<TestResult, typeof TestResultSchema>;
   TestResultRaw: Matches<TestResultRaw, typeof TestResultRawSchema>;
   TestRunIdResult: Matches<TestRunIdResult, typeof TestRunIdResultSchema>;
