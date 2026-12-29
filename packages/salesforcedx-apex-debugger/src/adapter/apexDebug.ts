@@ -797,9 +797,7 @@ export class ApexDebug extends LoggingDebugSession {
       this.sendResponse(response);
     } finally {
       this.clearIdleTimers();
-      if (response.success) {
-        await this.disposeToolingRuntime();
-      }
+      await this.disposeToolingRuntime();
     }
   }
 
