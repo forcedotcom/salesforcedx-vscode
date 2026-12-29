@@ -63,7 +63,7 @@ import {
   type CommandRunner,
   type ContainerHandle
 } from '@salesforce/playwright-vscode-ext';
-import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, execFileSync, type ExecFileSyncOptions, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -78,6 +78,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { gitLocalEnv } from './shared/gitLocalEnv.mts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 // Read from env so the orchestrator and the CI workflow's cleanup step (`docker rm -f
@@ -253,8 +254,8 @@ const PULL_TIMEOUT_MS = 15 * 60_000;
 const SPECS_TIMEOUT_MS = 35 * 60_000;
 
 /* execFileSync wrappers: `capture` returns stdout; both bound by a timeout so nothing hangs forever. */
-const capture = (file: string, args: string[], cwd?: string): string =>
-  execFileSync(file, args, { cwd, encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS }).trim();
+const capture = (file: string, args: string[], options?: Pick<ExecFileSyncOptions, 'cwd' | 'env'>): string =>
+  execFileSync(file, args, { ...options, encoding: 'utf-8', timeout: CAPTURE_TIMEOUT_MS }).trim();
 const tryCapture = (file: string, args: string[]): string | null => {
   try {
     return capture(file, args);
@@ -941,6 +942,7 @@ const resetDxFixture = (image: string, fixtureHostDir: string): void => {
   // macOS user); if Linux host ownership still blocks deletion, use a throwaway root container.
   // Stale org state poisons the next group, so deletion failures must propagate.
   clearDxOrgStateBeforeBoot(image, fixtureHostDir);
+  const gitOptions = { cwd: fixtureHostDir, env: { ...process.env, ...gitLocalEnv } };
 
   // Specs that scaffold a throwaway artifact (unique Date.now()-suffixed classes/components, so a
   // single run never collides with itself) rely on each PACKAGE's own cleanup to remove it — but
@@ -952,7 +954,7 @@ const resetDxFixture = (image: string, fixtureHostDir: string): void => {
   // reuse that distinction instead of hardcoding every spec's naming convention: `git clean -X` only
   // removes IGNORED files, never a tracked seed file, so this can't delete something intentional even
   // if the ignore list is wrong. `manifest/` isn't ignored (it's just untracked), so remove it plainly.
-  capture('git', ['clean', '-fdX', 'force-app', 'scripts'], fixtureHostDir);
+  capture('git', ['clean', '-fdX', 'force-app', 'scripts'], gitOptions);
   rmSync(join(fixtureHostDir, 'manifest'), { recursive: true, force: true });
 
   // A different flavor of the same problem: a run can mutate a TRACKED fixture file in place (e.g.
@@ -961,7 +963,7 @@ const resetDxFixture = (image: string, fixtureHostDir: string): void => {
   // diverges from the boot org's copy surfaces as a real deploy conflict. `git clean` only touches
   // ignored/untracked paths, so it can't fix a tracked file; restore every tracked file in the
   // fixture from the index too.
-  capture('git', ['checkout', '--', '.'], fixtureHostDir);
+  capture('git', ['checkout', '--', '.'], gitOptions);
 };
 
 const phases = [
