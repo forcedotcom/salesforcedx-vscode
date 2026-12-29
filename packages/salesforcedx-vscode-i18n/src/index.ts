@@ -14,7 +14,7 @@ export type { LocalizationProvider } from './types/localization/localizationProv
 export type { Config } from './types/localization/config';
 
 // i18n
-export { LocalizationService, LocalizationConfig, MessageBundleManager } from './i18n/advancedLocalization';
+export { LocalizationService } from './i18n/advancedLocalization';
 export { Localization } from './i18n/localization';
 export { Message } from './i18n/message';
 

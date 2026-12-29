@@ -1,3 +1,17 @@
+# [68.0.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/vscode-i18n-v66.8.0...vscode-i18n-v68.0.0) (2026-12-29)
+
+
+### Features
+
+* **i18n:** remove test-only exports - W-25460180 ([1bb4845](https://github.com/forcedotcom/salesforcedx-vscode/commit/1bb4845e3d89e98247062516910cd0e19da11904))
+
+
+### BREAKING CHANGES
+
+* **i18n:** remove LocalizationConfig and MessageBundleManager from the package root exports.
+
+
+
 # [66.8.0](https://github.com/forcedotcom/salesforcedx-vscode/compare/vscode-i18n-v66.7.1...vscode-i18n-v66.8.0) (2026-07-20)
 
 

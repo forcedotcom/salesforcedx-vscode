@@ -17,15 +17,6 @@
 
 import { createElement } from 'lwc';
 import WhereModifierGroup from 'querybuilder/whereModifierGroup';
-import debounce from 'debounce';
-
-vi.mock('debounce');
-// @ts-ignore
-debounce.mockImplementation(callback => {
-  // @ts-ignore
-  // eslint-disable-next-line no-undef
-  return callback;
-});
 
 describe('WhereModifierGroup should', () => {
   let modifierGroup;
@@ -70,6 +61,7 @@ describe('WhereModifierGroup should', () => {
   };
 
   beforeEach(() => {
+    vi.useFakeTimers();
     modifierGroup = createElement('querybuilder-where-modifier-group', {
       is: WhereModifierGroup
     });
@@ -89,9 +81,10 @@ describe('WhereModifierGroup should', () => {
     while (document.body.firstChild) {
       document.body.removeChild(document.body.firstChild);
     }
+    vi.useRealTimers();
   });
 
-  it('know when all modifers have a value', () => {
+  it('know when all modifers have a value', async () => {
     document.body.appendChild(modifierGroup);
 
     expect(modifierGroup.allModifiersHaveValue).toBeFalsy();
@@ -100,12 +93,11 @@ describe('WhereModifierGroup should', () => {
     const { criteriaInputEl } = getModifierElements();
     criteriaInputEl.dispatchEvent(new Event('input'));
 
-    return Promise.resolve().then(() => {
-      expect(modifierGroup.allModifiersHaveValue).toBeTruthy();
-    });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(modifierGroup.allModifiersHaveValue).toBeTruthy();
   });
 
-  it('emit event when all modfiers have value', () => {
+  it('emits the latest selection after 500 ms without input', async () => {
     document.body.appendChild(modifierGroup);
     const handler = vi.fn();
     modifierGroup.addEventListener('modifiergroupselection', handler);
@@ -113,11 +105,48 @@ describe('WhereModifierGroup should', () => {
     setModifiersToHaveAValue('all');
     const { criteriaInputEl } = getModifierElements();
     criteriaInputEl.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(300);
 
-    expect(handler).toHaveBeenCalled();
+    criteriaInputEl.value = 'latest';
+    criteriaInputEl.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(499);
+    expect(handler).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        detail: expect.objectContaining({
+          condition: {
+            field: { fieldName: 'foo' },
+            operator: '=',
+            compareValue: { type: 'STRING', value: "'latest'" }
+          }
+        })
+      })
+    );
   });
 
-  it.skip('not emit event when criteria is multi and input ends with comma and optional space', () => {
+  it('drops a pending selection on disconnect and handles new selections on reconnect', async () => {
+    document.body.appendChild(modifierGroup);
+    const handler = vi.fn();
+    modifierGroup.addEventListener('modifiergroupselection', handler);
+
+    setModifiersToHaveAValue('all');
+    getModifierElements().criteriaInputEl.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(250);
+
+    modifierGroup.remove();
+    document.body.appendChild(modifierGroup);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(handler).not.toHaveBeenCalled();
+
+    setModifiersToHaveAValue('all');
+    getModifierElements().criteriaInputEl.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it.skip('not emit event when criteria is multi and input ends with comma and optional space', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: 'IN',
@@ -134,14 +163,16 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = "'peach', 'banana', ";
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(handler).not.toHaveBeenCalled();
 
     criteriaInputEl.value = "'peach', 'banana', 'mango'";
     criteriaInputEl.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
     expect(handler).toHaveBeenCalled();
   });
 
-  it('not emit event when SOME modfiers have no value', () => {
+  it('not emit event when SOME modfiers have no value', async () => {
     document.body.appendChild(modifierGroup);
     const handler = vi.fn();
     modifierGroup.addEventListener('modifiergroupselection', handler);
@@ -150,10 +181,11 @@ describe('WhereModifierGroup should', () => {
     const { criteriaInputEl } = getModifierElements();
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('not emit event when ALL modfiers have no value', () => {
+  it('not emit event when ALL modfiers have no value', async () => {
     document.body.appendChild(modifierGroup);
     const handler = vi.fn();
     modifierGroup.addEventListener('modifiergroupselection', handler);
@@ -162,6 +194,7 @@ describe('WhereModifierGroup should', () => {
     const { criteriaInputEl } = getModifierElements();
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -199,7 +232,7 @@ describe('WhereModifierGroup should', () => {
     });
   });
 
-  it('clears any errors when X is clicked', () => {
+  it('clears any errors when X is clicked', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: '=',
@@ -213,6 +246,7 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = 'Hello'; // not a valid boolean criteria
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     return Promise.resolve()
       .then(() => {
         const operatorContainerEl = modifierGroup.shadowRoot.querySelector('[data-el-where-criteria]');
@@ -290,7 +324,7 @@ describe('WhereModifierGroup should', () => {
     expect(criteriaInputEl.value).toEqual('TRUE');
   });
 
-  it('normalize criteria input for strings', () => {
+  it('normalize criteria input for strings', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: '=',
@@ -311,10 +345,11 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = 'WORLD';
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(resultingCriteria).toEqual({ type: 'STRING', value: "'WORLD'" });
   });
 
-  it('normalize criteria input for strings, null value', () => {
+  it('normalize criteria input for strings, null value', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: '=',
@@ -335,10 +370,11 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = 'null';
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(resultingCriteria).toEqual({ type: 'NULL', value: 'null' });
   });
 
-  it('normalize criteria input for non-strings', () => {
+  it('normalize criteria input for non-strings', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: '=',
@@ -358,10 +394,11 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = 'FALSE';
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(resultingCriteria).toEqual({ type: 'BOOLEAN', value: 'FALSE' });
   });
 
-  it('normalize criteria input for multi-value operators', () => {
+  it('normalize criteria input for multi-value operators', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: 'IN',
@@ -381,13 +418,14 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = 'TRUE, FALSE';
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(resultingCriteria).toEqual([
       { type: 'BOOLEAN', value: 'TRUE' },
       { type: 'BOOLEAN', value: 'FALSE' }
     ]);
   });
 
-  it('handle picklists', () => {
+  it('handle picklists', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: '=',
@@ -416,10 +454,11 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = 'Testing2';
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(resultingCriteria).toEqual({ type: 'STRING', value: "'Testing2'" });
   });
 
-  it('handle null in picklists when field is nillable', () => {
+  it('handle null in picklists when field is nillable', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: '=',
@@ -450,10 +489,11 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = 'null';
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(resultingCriteria).toEqual({ type: 'NULL', value: 'null' });
   });
 
-  it('handle null in picklists when field is NOT nillable', () => {
+  it('handle null in picklists when field is NOT nillable', async () => {
     modifierGroup.condition = {
       field: { fieldName: 'foo' },
       operator: '=',
@@ -482,6 +522,7 @@ describe('WhereModifierGroup should', () => {
     criteriaInputEl.value = 'null';
     criteriaInputEl.dispatchEvent(new Event('input'));
 
+    await vi.advanceTimersByTimeAsync(500);
     expect(handler).not.toHaveBeenCalled();
     return Promise.resolve().then(() => {
       const operatorContainerEl = modifierGroup.shadowRoot.querySelector('[data-el-where-criteria]');
@@ -504,6 +545,7 @@ describe('WhereModifierGroup should', () => {
     const { criteriaInputEl } = getModifierElements();
     criteriaInputEl.value = 'true';
     criteriaInputEl.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
     expect(handler).not.toHaveBeenCalled();
     return Promise.resolve().then(() => {
       const operatorContainerEl = modifierGroup.shadowRoot.querySelector('[data-el-where-operator]');
@@ -526,6 +568,7 @@ describe('WhereModifierGroup should', () => {
     const { criteriaInputEl } = getModifierElements();
     criteriaInputEl.value = 'Hello'; // not a valid boolean criteria
     criteriaInputEl.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
     expect(handler).not.toHaveBeenCalled();
     return Promise.resolve()
       .then(() => {
@@ -556,6 +599,7 @@ describe('WhereModifierGroup should', () => {
     const { criteriaInputEl } = getModifierElements();
     criteriaInputEl.value = 'null';
     criteriaInputEl.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
     expect(handler).toHaveBeenCalled();
     return Promise.resolve().then(() => {
       const operatorContainerEl = modifierGroup.shadowRoot.querySelector('[data-el-where-criteria]');

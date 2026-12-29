@@ -12,7 +12,10 @@
  *
  */
 import { api, LightningElement, track } from 'lwc';
-import debounce from 'debounce';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Queue from 'effect/Queue';
+import * as Stream from 'effect/Stream';
 import { messages } from 'querybuilder/messages';
 import {
   ConditionOperator,
@@ -57,7 +60,7 @@ export default class WhereModifierGroup extends LightningElement {
   public _sobjectMetadata: any;
   public _condition: JsonObject;
   public _currentOperatorValue: UiOperatorValue | undefined;
-  public handleSelectionEvent: () => void;
+  private selectionEvents: { queue: Queue.Queue<Event>; lifetime: AbortController } | undefined;
 
   @api
   public get sobjectMetadata(): any {
@@ -125,11 +128,26 @@ export default class WhereModifierGroup extends LightningElement {
     return classes;
   }
   /* --------------------------------- */
-  public constructor() {
-    super();
-    this.handleSelectionEvent = debounce(selectionEventHandler.bind(this), 500);
-  }
   /* ======= LIFECYCLE HOOKS ======= */
+  public connectedCallback(): void {
+    const queue = Effect.runSync(Queue.unbounded<Event>());
+    const lifetime = new AbortController();
+    this.selectionEvents = { queue, lifetime };
+    Effect.runFork(
+      Stream.fromQueue(queue).pipe(
+        Stream.debounce(Duration.millis(500)),
+        Stream.runForEach(event => Effect.sync(() => this.applySelection(event))),
+        Effect.ensuring(Queue.shutdown(queue))
+      ),
+      { signal: lifetime.signal }
+    );
+  }
+
+  public disconnectedCallback(): void {
+    this.selectionEvents?.lifetime.abort();
+    this.selectionEvents = undefined;
+  }
+
   public renderedCallback(): void {
     this.fieldEl = this.template.querySelector('querybuilder-custom-select');
     this.operatorEl = this.template.querySelector('[data-el-where-operator-input]');
@@ -361,6 +379,24 @@ export default class WhereModifierGroup extends LightningElement {
     return true;
   }
   /* ======= EVENT HANDLERS ======= */
+  public handleSelectionEvent(event: Event): void {
+    if (this.selectionEvents) {
+      Queue.offerUnsafe(this.selectionEvents.queue, event);
+    }
+  }
+
+  private applySelection(event: Event): void {
+    event.preventDefault();
+    // validateInput updates this.condition.
+    if (this.checkAllModifiersHaveValues() && this.validateInput()) {
+      this.dispatchEvent(
+        new CustomEvent('modifiergroupselection', {
+          detail: { condition: this.condition, index: this.index }
+        })
+      );
+    }
+  }
+
   public handleConditionRemoved(e): void {
     // reset inputs to defaults
     this._currentFieldSelection = DEFAULT_FIELD_INPUT_VALUE;
@@ -380,17 +416,3 @@ export default class WhereModifierGroup extends LightningElement {
     this.dispatchEvent(conditionRemovedEvent);
   }
 }
-
-const selectionEventHandler = function (e): void {
-  e.preventDefault();
-  // note: this.validateInput() will change state by setting this.condition
-  if (this.checkAllModifiersHaveValues() && this.validateInput()) {
-    const modGroupSelectionEvent = new CustomEvent('modifiergroupselection', {
-      detail: {
-        condition: this.condition,
-        index: this.index
-      }
-    });
-    this.dispatchEvent(modGroupSelectionEvent);
-  }
-};

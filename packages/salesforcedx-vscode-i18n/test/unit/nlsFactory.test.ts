@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { LocalizationConfig, LocalizationService, MessageBundleManager } from '../../src/i18n/advancedLocalization';
+import { LocalizationService, MessageBundleManager } from '../../src/i18n/advancedLocalization';
 import { createNls } from '../../src/nlsFactory';
 
 const enMessages = { welcome: 'Welcome' };
@@ -17,7 +17,6 @@ describe('createNls locale resolution', () => {
   beforeEach(() => {
     (LocalizationService as any).instances.clear();
     (MessageBundleManager as any).instances.clear();
-    (LocalizationConfig as any).instance = undefined;
     delete process.env.VSCODE_NLS_CONFIG;
   });
 

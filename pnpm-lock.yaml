@@ -828,12 +828,6 @@ importers:
       ejs:
         specifier: ^3.1.10
         version: 3.1.10
-      minimatch:
-        specifier: ^11.0.10
-        version: 11.0.10
-      tiny-jsonc:
-        specifier: ^1.0.2
-        version: 1.0.2
       vscode-languageserver:
         specifier: ^9.0.1
         version: 9.0.1
@@ -913,9 +907,6 @@ importers:
       ejs:
         specifier: ^3.1.10
         version: 3.1.10
-      minimatch:
-        specifier: ^11.0.10
-        version: 11.0.10
       vscode-html-languageservice:
         specifier: ^5.5.1
         version: 5.6.2
@@ -941,6 +932,9 @@ importers:
       js-base64:
         specifier: 3.7.8
         version: 3.7.8
+      minimatch:
+        specifier: ^11.0.10
+        version: 11.0.10
       num2fraction:
         specifier: 1.2.2
         version: 1.2.2
@@ -1270,9 +1264,6 @@ importers:
       effect:
         specifier: ^4.2.2
         version: 4.2.2
-      fast-xml-parser:
-        specifier: ^5.12.1
-        version: 5.12.1
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -1733,9 +1724,6 @@ importers:
       antlr4ts:
         specifier: ^0.5.0-alpha.3
         version: 0.5.0-alpha.4
-      debounce:
-        specifier: ^2.2.0
-        version: 2.2.0
       effect:
         specifier: ^4.2.2
         version: 4.2.2
@@ -1797,9 +1785,6 @@ importers:
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
         version: link:../playwright-vscode-ext
-      '@types/debounce':
-        specifier: ^1.2.0
-        version: 1.2.4
       rollup:
         specifier: ^4.0.0
         version: 4.68.8
@@ -5163,9 +5148,6 @@ packages:
   '@types/css-tree@2.3.11':
     resolution: {integrity: sha512-aEokibJOI77uIlqoBOkVbaQGC9zII0A+JH1kcTNKW2CwyYWD8KM6qdo+4c77wD3wZOQfJuNWAr9M4hdk+YhDIg==}
 
-  '@types/debounce@1.2.4':
-    resolution: {integrity: sha512-jBqiORIzKDOToaF63Fm//haOCHuwQuLa2202RK4MozpA6lh93eCBc+/8+wZn5OzjJt3ySdc+74SXWXB55Ewtyw==}
-
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
 
@@ -6869,10 +6851,6 @@ packages:
 
   dateformat@4.6.3:
     resolution: {integrity: sha512-2P0p0pFGzHS5EMnhdxQi7aJN+iMheud0UhG4dlE1DLAlvL8JHjJJTX/CSm4JXwV0Ka5nGk3zC5mcb5bUQUxxMA==}
-
-  debounce@2.2.0:
-    resolution: {integrity: sha512-Xks6RUDLZFdz8LIdR6q0MTH44k7FikOmnh5xkSjMig6ch45afc8sjTjRQf3P6ax8dMgcQrYO/AR2RGWURrruqw==}
-    engines: {node: '>=18'}
 
   debug@2.6.9:
     resolution: {integrity: sha512-bC7ElrdJaJnPbAP+1EotYvqZsb3ecl5wi6Bfi6BJTUcNowp6cvspg0jXznRTKDjm/E7AdgFBVeAPVMNcKGsHMA==}
@@ -11230,9 +11208,6 @@ packages:
   timers-browserify@2.0.12:
     resolution: {integrity: sha512-9phl76Cqm6FhSX9Xe1ZUAMLtm1BLkKj2Qd5ApyWkXzsMRaA7dgr81kf4wJmQf/hAvg8EEyJxDo3du/0KlhPiKQ==}
     engines: {node: '>=0.6.0'}
-
-  tiny-jsonc@1.0.2:
-    resolution: {integrity: sha512-f5QDAfLq6zIVSyCZQZhhyl0QS6MvAyTxgz4X4x3+EoCktNWEYJ6PeoEA97fyb98njpBNNi88ybpD7m+BDFXaCw==}
 
   tinybench@6.1.4:
     resolution: {integrity: sha512-9APumHG7r4yOk4X4WlkmE71aZcv1gvin1czO3OQ1U9iJcFA5Ja/ygyb0vPOVHTthFozUYs8CLoLUlM8grb2lTQ==}
@@ -15835,8 +15810,6 @@ snapshots:
 
   '@types/css-tree@2.3.11': {}
 
-  '@types/debounce@1.2.4': {}
-
   '@types/deep-eql@4.0.2': {}
 
   '@types/ejs@3.1.5': {}
@@ -17764,8 +17737,6 @@ snapshots:
       is-data-view: 1.0.2
 
   dateformat@4.6.3: {}
-
-  debounce@2.2.0: {}
 
   debug@2.6.9(supports-color@8.1.1):
     dependencies:
@@ -23154,8 +23125,6 @@ snapshots:
   timers-browserify@2.0.12:
     dependencies:
       setimmediate: 1.0.5
-
-  tiny-jsonc@1.0.2: {}
 
   tinybench@6.1.4: {}
 
