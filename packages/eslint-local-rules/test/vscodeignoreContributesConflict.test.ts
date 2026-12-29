@@ -60,10 +60,10 @@ describe('vscodeignore-contributes-conflict', () => {
 
     it.each([
       ['**/*.map', '.generated/.schema.map'],
+      ['out/', 'out/adapter.js'],
       ['out/**', 'out/adapter.js'],
       ['out/{missing,adapter}.js', 'out/adapter.js'],
-      // A trailing globstar also matches the bare path in Effect Glob.
-      ['out/adapter.js/**', 'out/adapter.js']
+      ['out/@(adapter|other).js', 'out/adapter.js']
     ])('should report the contribute path excluded by %s', (pattern, contributePath) => {
       const errors = filterByRule(
         lint(`${pattern}\n`, fixturePath('contributes-conflict-globs/.vscodeignore')),
@@ -72,6 +72,14 @@ describe('vscodeignore-contributes-conflict', () => {
       expect(errors).toMatchObject([
         { messageId: 'conflictsWithContributes', message: expect.stringContaining(contributePath) }
       ]);
+    });
+
+    it.each(['out/adapter.js/**', 'ou*'])('should pass when %s does not exclude a contributed file', pattern => {
+      const errors = filterByRule(
+        lint(`${pattern}\n`, fixturePath('contributes-conflict-globs/.vscodeignore')),
+        RULE_NAME
+      );
+      expect(errors).toHaveLength(0);
     });
 
     it('should error when a pattern matches a contribute path directly', () => {

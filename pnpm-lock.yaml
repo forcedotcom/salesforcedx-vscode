@@ -592,12 +592,12 @@ importers:
       '@typescript-eslint/utils':
         specifier: ^8.75.0
         version: 8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)(typescript@7.1.1-rc)
-      effect:
-        specifier: ^4.2.2
-        version: 4.2.2
       eslint:
         specifier: '>=9.0.0'
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
+      minimatch:
+        specifier: 3.1.5
+        version: 3.1.5
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -608,9 +608,15 @@ importers:
       '@types/estree':
         specifier: ^1.0.0
         version: 1.0.10
+      '@types/minimatch':
+        specifier: 3.0.5
+        version: 3.0.5
       '@typescript-eslint/rule-tester':
         specifier: ^8.75.0
         version: 8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)(typescript@7.1.1-rc)
+      effect:
+        specifier: ^4.2.2
+        version: 4.2.2
 
   packages/opencode-decisions:
     dependencies:
@@ -5213,6 +5219,9 @@ packages:
 
   '@types/keyv@3.1.4':
     resolution: {integrity: sha512-BQ5aZNSCpj7D6K2ksrRCTmKRLEpnPvWDiLPfoGyhZ++8YtiK9d/3DBKPJgry359X/P1PfruyYwvnvwFjuEiEIg==}
+
+  '@types/minimatch@3.0.5':
+    resolution: {integrity: sha512-Klz949h02Gz2uZCMGwDUSDS1YBlTdDDgbWHi+81l29tQALUtvz4rAYi5uoVhE5Lagoq6DeqAUlbrHvW/mXDgdQ==}
 
   '@types/node@22.20.5':
     resolution: {integrity: sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA==}
@@ -15890,6 +15899,8 @@ snapshots:
   '@types/keyv@3.1.4':
     dependencies:
       '@types/node': 24.19.2
+
+  '@types/minimatch@3.0.5': {}
 
   '@types/node@22.20.5':
     dependencies:
