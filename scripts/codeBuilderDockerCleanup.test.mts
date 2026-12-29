@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCodeBuilderPhases } from './codeBuilderLocalE2E.mts';
+import { gitLocalEnv } from './shared/gitLocalEnv.mts';
 
 const IMAGE = 'alpine:3.22';
 const CORE = 'salesforcedx-vscode-core';
@@ -68,8 +69,9 @@ describe('Code Builder Docker cleanup', () => {
         mkdirSync(join(fixtureHostDir, 'force-app'), { recursive: true });
         mkdirSync(join(fixtureHostDir, 'scripts'), { recursive: true });
         writeFileSync(join(fixtureHostDir, 'fixture.txt'), 'keep');
-        execFileSync('git', ['init', '--quiet', fixtureHostDir]);
-        execFileSync('git', ['-C', fixtureHostDir, 'add', 'fixture.txt']);
+        const gitOptions = { env: { ...process.env, ...gitLocalEnv } };
+        execFileSync('git', ['init', '--quiet', fixtureHostDir], gitOptions);
+        execFileSync('git', ['-C', fixtureHostDir, 'add', 'fixture.txt'], gitOptions);
         execFileSync('docker', [
           'run',
           '--rm',
