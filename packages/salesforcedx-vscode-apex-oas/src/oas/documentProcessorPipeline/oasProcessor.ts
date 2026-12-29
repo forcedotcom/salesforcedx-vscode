@@ -9,30 +9,23 @@ import * as Effect from 'effect/Effect';
 import type { OpenAPIV3 } from 'openapi-types';
 import { methodValidationStep } from './methodValidationStep';
 import { oasReorderStep } from './oasReorderStep';
-import { oasValidationStep } from './oasValidationStep';
 import { propertyCorrectionStep } from './propertyCorrectionStep';
 import { reconcileDuplicateSemanticPathsStep } from './reconcileDuplicateSemanticPathsStep';
 
-type ProcessOasDocumentOptions = {
-  eligibleMethodNames?: readonly string[];
-  sourceYaml?: string;
-};
-
 export const processOasDocument = Effect.fn('ApexOas.Process.run')(function* (
   document: OpenAPIV3.Document,
-  options?: ProcessOasDocumentOptions
+  eligibleMethodNames: readonly string[]
 ) {
   return yield* Effect.succeed({
     openAPIDoc: document,
     errors: [],
-    eligibleMethodNames: options?.eligibleMethodNames
+    eligibleMethodNames
   }).pipe(
     Effect.tap(() => Effect.logDebug({ event: 'pipelineInput', document })),
-    Effect.flatMap(io => (options?.sourceYaml === undefined ? propertyCorrectionStep(io) : Effect.succeed(io))),
+    Effect.flatMap(propertyCorrectionStep),
     Effect.flatMap(reconcileDuplicateSemanticPathsStep),
     Effect.flatMap(methodValidationStep),
     Effect.flatMap(oasReorderStep),
-    Effect.flatMap(io => oasValidationStep(io, options?.sourceYaml)),
     Effect.tap(output => Effect.logDebug({ event: 'pipelineOutput', output }))
   );
 });

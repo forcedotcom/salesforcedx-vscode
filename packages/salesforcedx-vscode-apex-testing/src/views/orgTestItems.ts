@@ -89,8 +89,8 @@ export const buildNamespacePackageStructure = (
 
   apexClasses.forEach(cls => {
     const fullClassName = getFullClassName(cls);
-    const namespaceKey = Option.match(cls.namespacePrefix, { onNone: () => LOCAL_NAMESPACE_KEY, onSome: ns => ns });
-    const pkgInfo = Option.match(cls.id, { onNone: () => undefined, onSome: id => classIdToPackage.get(id) });
+    const namespaceKey = Option.getOrElse(cls.namespacePrefix, () => LOCAL_NAMESPACE_KEY);
+    const pkgInfo = resolvePackageInfoForClassId(cls.id, classIdToPackage);
     const pkgKey = pkgInfo?.package2Id ?? (Option.isSome(cls.namespacePrefix) ? '1gp' : UNPACKAGED_PACKAGE_KEY);
     addToPackage(namespaceKey, pkgKey, fullClassName, Array.make(cls));
   });
@@ -179,12 +179,13 @@ export const getPackageLabelAndId = (
   const firstClass = classEntriesList[0].entries[0];
   const info = resolvePackageInfoForClassId(firstClass.id, classIdToPackage);
   const baseName = info?.packageName ?? pkgKey;
-  const containerOptions = info ? info.containerOptions : Option.none();
-  const packageLabel = Option.match(containerOptions, {
-    onNone: () => baseName,
-    onSome: option =>
+  const packageLabel = pipe(
+    info?.containerOptions ?? Option.none(),
+    Option.map(option =>
       option === 'Unlocked' ? `${baseName} (Unlocked)` : nls.localize('test_explorer_managed_package_label', baseName)
-  });
+    ),
+    Option.getOrElse(() => baseName)
+  );
   return { packageLabel, packageId: createPackageId(nsKey, pkgKey) };
 };
 
@@ -304,7 +305,7 @@ export const createResultLookup = (
 export const makeTestExplorerProjection = Effect.gen(function* () {
   const classItems = yield* Ref.make(new Map<string, vscode.TestItem>());
   const withTestItems = <A>(use: (items: TestExplorerItems) => A) =>
-    Ref.get(classItems).pipe(Effect.map(items => use(readTestItems(items))));
+    Ref.get(classItems).pipe(Effect.map(readTestItems), Effect.map(use));
 
   const addClass = (
     ctx: ClassItemContext,

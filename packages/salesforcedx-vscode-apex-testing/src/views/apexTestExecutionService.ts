@@ -355,11 +355,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
       return;
     }
     const last = yield* Ref.get(lastProcessedResultFile);
-    const alreadyProcessed = Option.match(last, {
-      onNone: () => false,
-      onSome: uri => uri.toString() === testResultUri.toString()
-    });
-    if (alreadyProcessed) {
+    if (Option.exists(last, uri => uri.toString() === testResultUri.toString())) {
       return;
     }
     yield* Ref.set(lastProcessedResultFile, Option.some(testResultUri));

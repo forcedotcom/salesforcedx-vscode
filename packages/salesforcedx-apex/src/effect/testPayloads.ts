@@ -33,7 +33,7 @@ const classItem = (className: string): TestItem =>
   );
 
 const classPayload = (classNames: string, skipCodeCoverage: boolean, flow: boolean): AsyncTestArrayConfiguration => ({
-  tests: classNames.split(',').map(name => (flow ? { className: name.trim() } : classItem(name))),
+  tests: Array.map(classNames.split(','), name => (flow ? { className: name.trim() } : classItem(name))),
   testLevel: 'RunSpecifiedTests',
   skipCodeCoverage
 });
@@ -60,7 +60,7 @@ const buildTestPayload = Effect.fn('Apex.buildTestPayload')(function* (
           tests: Array.map(
             Object.values(
               Array.groupBy(
-                items.map((item, index) => ({ item, index })),
+                Array.map(items, (item, index) => ({ item, index })),
                 ({ item, index }) => (isNotUndefined(item.testMethods) ? `class:${item.className}` : `item:${index}`)
               )
             ),
@@ -96,7 +96,7 @@ export const buildSyncPayload = Effect.fn('Apex.buildSyncPayload')(
         ? classPayload(classNames, skipCodeCoverage, true)
         : classNames
           ? {
-              tests: classNames.split(',').map(classItem),
+              tests: Array.map(classNames.split(','), classItem),
               testLevel,
               skipCodeCoverage
             }

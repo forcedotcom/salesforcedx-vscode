@@ -53,6 +53,7 @@ import { packageJsonSalesforceDepVersions } from './packageJsonSalesforceDepVers
 import { packageJsonViewRefs } from './packageJsonViewRefs';
 import { packageJsonWireitNoRedundantLockfile } from './packageJsonWireitNoRedundantLockfile';
 import { preferEffectArrayEnsure } from './preferEffectArrayEnsure';
+import { preferEffectPipeSteps } from './preferEffectPipeSteps';
 import { preferEffectStringTrim } from './preferEffectStringTrim';
 import { queryBuilderHtmlI18nKeys } from './queryBuilderHtmlI18nKeys';
 import { requireEffectFnSpanName } from './requireEffectFnSpanName';
@@ -95,6 +96,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'no-standalone-pipeable-value': noStandalonePipeableValue,
     'no-unused-i18n-messages': noUnusedI18nMessages,
     'prefer-effect-array-ensure': preferEffectArrayEnsure,
+    'prefer-effect-pipe-steps': preferEffectPipeSteps,
     'prefer-effect-string-trim': preferEffectStringTrim,
     'query-builder-html-i18n-keys': queryBuilderHtmlI18nKeys,
     'no-vscode-message-literals': noVscodeMessageLiterals,

@@ -67,7 +67,7 @@ export const createApexAction = Effect.fn('ApexOas.Command.createApexAction')(fu
     service.getProgressLocation(COMMAND)
   );
   const oasUi = yield* OasUiService;
-  const processedOasResult = yield* oasUi.withSteppedProgress(
+  const diagnostics = yield* oasUi.withSteppedProgress(
     nls.localize('generating_oas_progress_title', name),
     progressLocation
   )(report =>
@@ -78,22 +78,22 @@ export const createApexAction = Effect.fn('ApexOas.Command.createApexAction')(fu
 
       // Step 8: Process the OAS document
       yield* report(nls.localize('generating_oas_progress_processing'));
-      const result = yield* processOasDocument(parseOASDocFromJson(openApiDocument), {
-        eligibleMethodNames: qualification.methods.map(method => method.name)
-      });
+      const result = yield* processOasDocument(
+        parseOASDocFromJson(openApiDocument),
+        qualification.methods.map(method => method.name)
+      );
 
       // Step 9: Write OpenAPI Document to File
       yield* report(nls.localize('generating_oas_progress_writing'));
-      yield* checkIfESRIsDecomposed().pipe(
+      return yield* checkIfESRIsDecomposed().pipe(
         Effect.flatMap(isDecomposed => generateEsrMD(isDecomposed, result, fullPath))
       );
-      return result;
     })
   );
 
   // Step 11: Gather metrics
   const overwrite = fullPath[0] === fullPath[1];
-  const [errors, warnings, infos, hints, total] = summarizeDiagnostics(processedOasResult.errors);
+  const [errors, warnings, infos, hints, total] = summarizeDiagnostics(diagnostics);
 
   yield* annotateRootSpan({
     overwrite,

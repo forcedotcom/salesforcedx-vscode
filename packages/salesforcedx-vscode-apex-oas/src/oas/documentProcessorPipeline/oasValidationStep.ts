@@ -5,12 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { ProcessorInputOutput } from './processorStep';
 import { type ISpectralDiagnostic, Spectral } from '@stoplight/spectral-core';
 import * as Effect from 'effect/Effect';
 import * as vscode from 'vscode';
 import { SpectralRunFailed } from '../../errors';
-import { stringifyEsrSchemaYaml } from '../../oasUtils';
 import ruleset from './ruleset.spectral';
 
 const mapSeverity = (severity: number): vscode.DiagnosticSeverity => {
@@ -40,15 +38,11 @@ const resultToDiagnostic = (result: ISpectralDiagnostic): vscode.Diagnostic =>
     mapSeverity(result.severity)
   );
 
-export const oasValidationStep = Effect.fn('ApexOas.Process.oasValidation')(function* (
-  input: ProcessorInputOutput,
-  sourceYaml?: string
-) {
+export const validateOasYaml = Effect.fn('ApexOas.Process.oasValidation')(function* (yaml: string) {
   const spectral = new Spectral();
   spectral.setRuleset(ruleset);
-  const diagnostics = (yield* Effect.tryPromise({
-    try: () => spectral.run(sourceYaml ?? stringifyEsrSchemaYaml(input.openAPIDoc)),
+  return yield* Effect.tryPromise({
+    try: () => spectral.run(yaml),
     catch: cause => new SpectralRunFailed({ cause })
-  })).map(resultToDiagnostic);
-  return { ...input, errors: [...input.errors, ...diagnostics] };
+  }).pipe(Effect.map(results => results.map(resultToDiagnostic)));
 });
