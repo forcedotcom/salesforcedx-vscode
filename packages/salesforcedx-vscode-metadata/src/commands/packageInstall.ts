@@ -7,7 +7,6 @@
 
 import { getMessageFromError, ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import { PackageVersionId } from '@salesforce/effect-schemas/ids';
-import type { PackageInstallRequest as ToolingPackageInstallRequest } from '@salesforce/types/tooling';
 import * as Arr from 'effect/Array';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -25,14 +24,6 @@ import { type ProgressAndSuccessCommandKey } from '../utils/notificationMode';
 
 const COMMAND: ProgressAndSuccessCommandKey = messages.package_install_text;
 
-// Live tooling API returns Status as uppercase (e.g. 'SUCCESS'); @salesforce/types' enum casing is wrong.
-// Verified against live record 0HfE2000005KJObKAO; matches @salesforce/packaging which polls on ['SUCCESS','ERROR'].
-type RuntimeInstallStatus = 'IN_PROGRESS' | 'SUCCESS' | 'ERROR' | 'CANCELED' | 'UNKNOWN';
-type PackageInstallRequest = Pick<ToolingPackageInstallRequest, 'Id'> & {
-  Status?: RuntimeInstallStatus;
-  Errors?: { readonly errors?: readonly { readonly message?: string | undefined }[] | undefined } | null | undefined;
-};
-
 const PackageInstallErrorMessages = Schema.Struct({ message: Schema.optional(Schema.String) }).pipe(
   Schema.Array,
   Schema.optional
@@ -40,9 +31,11 @@ const PackageInstallErrorMessages = Schema.Struct({ message: Schema.optional(Sch
 
 export const PackageInstallRequestRow = Schema.Struct({
   Id: Schema.String,
+  // Tooling API returns uppercase status values, matching @salesforce/packaging's polling.
   Status: Schema.optional(Schema.Literals(['IN_PROGRESS', 'SUCCESS', 'ERROR', 'CANCELED', 'UNKNOWN'])),
   Errors: Schema.Struct({ errors: PackageInstallErrorMessages }).pipe(Schema.NullOr, Schema.optional)
 });
+type PackageInstallRequest = Schema.Schema.Type<typeof PackageInstallRequestRow>;
 
 class PackageInstallFailedError extends Schema.TaggedError<PackageInstallFailedError>()('PackageInstallFailedError', {
   message: Schema.String

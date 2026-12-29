@@ -14,8 +14,8 @@ import type {
   TestRunIdResult
 } from './apiTypes';
 import { type Connection } from '@salesforce/core';
+import type { TestLevel } from '@salesforce/effect-schemas/api/metadataApi' with { 'resolution-mode': 'import' };
 import { type Duration } from '@salesforce/kit';
-import type { TestLevel } from '@salesforce/types/tooling';
 import * as Effect from 'effect/Effect';
 import { isNotUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';

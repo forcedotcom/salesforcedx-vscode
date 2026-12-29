@@ -663,9 +663,6 @@ importers:
       '@salesforce/kit':
         specifier: ^4.0.0
         version: 4.0.10
-      '@salesforce/types':
-        specifier: ^1.9.0
-        version: 1.9.0
       '@salesforce/vscode-i18n':
         specifier: workspace:^
         version: link:../salesforcedx-vscode-i18n
@@ -1068,9 +1065,6 @@ importers:
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
         version: 1.1.0(effect@4.2.2)
-      '@salesforce/types':
-        specifier: ^1.8.0
-        version: 1.9.0
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1206,9 +1200,6 @@ importers:
       '@salesforce/effect-ext-utils':
         specifier: workspace:*
         version: link:../effect-ext-utils
-      '@salesforce/types':
-        specifier: ^1.8.0
-        version: 1.9.0
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1417,9 +1408,6 @@ importers:
       '@salesforce/source-tracking':
         specifier: ^8.1.16
         version: 8.1.16(bare-buffer@3.7.3)(supports-color@8.1.1)
-      '@salesforce/types':
-        specifier: ^1.8.0
-        version: 1.9.0
       salesforcedx-vscode-services:
         specifier: workspace:*
         version: link:../salesforcedx-vscode-services

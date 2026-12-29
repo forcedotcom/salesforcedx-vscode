@@ -11,6 +11,7 @@ import {
   ApexTestRunResultStatus,
   FlowTestResultResult
 } from '@salesforce/effect-schemas/api/apexRest';
+import { TestLevel } from '@salesforce/effect-schemas/api/metadataApi';
 import {
   ApexClassId,
   ApexLogId,
@@ -28,13 +29,7 @@ import { PerTestFlowCoverageSchema } from './schema/flowCoverage.js';
 import { optionalToolingField } from './schema/toolingFields.js';
 
 /** Specifies which Apex tests run. */
-export const TestLevelSchema = Schema.Literals([
-  'NoTestRun',
-  'RunSpecifiedTests',
-  'RunLocalTests',
-  'RunAllTestsInOrg',
-  'RunRelevantTests'
-]).annotate({ identifier: 'TestLevel' });
+export const TestLevelSchema = TestLevel.annotate({ identifier: 'TestLevel' });
 
 /** Test implementation category. */
 export const TestCategorySchema = Schema.Literals(['Apex', 'Flow']);

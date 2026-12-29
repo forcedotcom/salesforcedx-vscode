@@ -12,9 +12,11 @@ import type { SyncTestConfigurationSchema } from '../effect/schema/testPayloads.
 import type { ApexCodeCoverageAggregateSchema, ApexCodeCoverageSchema } from '../effect/schema/wire/coverage.js' with {
   'resolution-mode': 'import'
 };
-import type { ApexTestRunResultStatusSchema } from '../effect/testTypes.js' with { 'resolution-mode': 'import' };
+import type { ApexTestOutcomeSchema, ApexTestRunResultStatusSchema } from '../effect/testTypes.js' with {
+  'resolution-mode': 'import'
+};
 import type { ApexDiagnostic } from '../utils/types';
-import type { ApexTestOutcome, TestLevel } from '@salesforce/types/tooling';
+import type { TestLevel } from '@salesforce/effect-schemas/api/metadataApi' with { 'resolution-mode': 'import' };
 
 /** Test implementation category. */
 export type TestCategory = 'Apex' | 'Flow';
@@ -170,6 +172,8 @@ export type SyncTestResult = {
   successes: SyncTestSuccess[];
   totalTime: number;
 };
+
+export type ApexTestOutcome = typeof ApexTestOutcomeSchema.Type;
 
 export type ApexTestResultRecord = {
   Id: string;
