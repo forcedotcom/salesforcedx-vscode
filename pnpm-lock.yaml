@@ -712,6 +712,9 @@ importers:
 
   packages/salesforcedx-apex-debugger:
     dependencies:
+      '@effect/platform-node':
+        specifier: ^4.2.1
+        version: 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/core':
         specifier: 9.6.0
         version: 9.6.0
@@ -739,9 +742,6 @@ importers:
       faye:
         specifier: 1.4.1
         version: 1.4.1
-      request-light:
-        specifier: ^0.8.0
-        version: 0.8.0
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
@@ -10507,9 +10507,6 @@ packages:
   repeat-string@1.6.1:
     resolution: {integrity: sha512-PV0dzCYDNfRi1jCDbJzpW7jNNDRuCOG/jI5ctQcGKt/clZD+YcPS3yIlWuTJMmESC8aevCFmWJy5wjAFgNqN6w==}
     engines: {node: '>=0.10'}
-
-  request-light@0.8.0:
-    resolution: {integrity: sha512-bH6E4PMmsEXYrLX6Kr1vu+xI3HproB1vECAwaPSJeroLE1kpWE3HR27uB4icx+6YORu1ajqBJXxuedv8ZQg5Lw==}
 
   require-directory@2.1.1:
     resolution: {integrity: sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q==}
@@ -22253,8 +22250,6 @@ snapshots:
       es6-error: 4.1.1
 
   repeat-string@1.6.1: {}
-
-  request-light@0.8.0: {}
 
   require-directory@2.1.1: {}
 
