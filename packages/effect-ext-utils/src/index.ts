@@ -30,4 +30,3 @@ export {
 
 export { annotateRootSpan } from './annotateRootSpan';
 export { LetterStartNamePattern, LetterStartNameSchema } from './letterStartName';
-export { SalesforceIdSchema } from './salesforceId';
