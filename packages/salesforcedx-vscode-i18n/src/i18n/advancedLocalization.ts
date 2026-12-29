@@ -27,7 +27,6 @@ const isLocale = (value: unknown): value is Locale => {
   return SUPPORTED_LOCALES.includes(value as Locale);
 };
 
-/** export only for test */
 export class LocalizationConfig {
   private static instance: LocalizationConfig | undefined;
 
@@ -38,10 +37,12 @@ export class LocalizationConfig {
     return LocalizationConfig.instance;
   }
 
+  // eslint-disable-next-line class-methods-use-this -- public @salesforce/vscode-i18n API: LocalizationConfig.isLocaleSupported
   public isLocaleSupported(locale: unknown): locale is Locale {
     return isLocale(locale);
   }
 
+  // eslint-disable-next-line class-methods-use-this -- public @salesforce/vscode-i18n API: LocalizationConfig.getDefaultLocale
   public getDefaultLocale(): Locale {
     return DEFAULT_LOCALE;
   }
@@ -91,19 +92,12 @@ export class MessageBundleManager {
       this.baseMessages = new Message(baseBundle.messages);
       localeBundles.forEach(localeBundle => {
         const messageLocale = localeBundle.messages['_locale'];
-        const locale = localeBundle.locale ?? (this.isValidLocale(messageLocale) ? messageLocale : DEFAULT_LOCALE);
-        if (this.isValidLocale(locale)) {
+        const locale = localeBundle.locale ?? (isLocale(messageLocale) ? messageLocale : DEFAULT_LOCALE);
+        if (isLocale(locale)) {
           this.localeMessages.set(locale, new Message(localeBundle.messages, this.baseMessages!));
         }
       });
     }
-  }
-
-  private isValidLocale(locale: string): locale is Locale {
-    if (typeof locale !== 'string') {
-      return false;
-    }
-    return SUPPORTED_LOCALES.includes(locale as Locale);
   }
 
   public loadMessageBundle(config?: Config): Message {
