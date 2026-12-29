@@ -30,8 +30,7 @@
         "src/index.ts",
         "src/workspaceReadFileHandler.ts",
         "src/providers/lspFileSystemAccessor.ts",
-        "src/testSupport/testUtils.ts",
-        "src/testSupport/mockWorkspaceFindFiles.ts"
+        "src/testSupport/testUtils.ts"
       ]
     }
   }

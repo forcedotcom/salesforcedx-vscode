@@ -7,7 +7,6 @@
 import { normalizePath } from '@salesforce/salesforcedx-lightning-lsp-common';
 import {
   buildSfdxContentMap,
-  createMockWorkspaceFindFilesConnection,
   DIR_STAT,
   FILE_STAT,
   getSfdxWorkspaceRelativePaths,
@@ -38,15 +37,14 @@ import {
   findClassMember,
   getClassMemberLocation
 } from '../src/tag';
+import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
 
 const contentMap = buildSfdxContentMap();
 
 beforeAll(() => {
   sfdxFileSystemAccessor.setWorkspaceFolderUris([URI.file(SFDX_WORKSPACE_ROOT).toString()]);
   sfdxFileSystemAccessor.setConnection(
-    createMockWorkspaceFindFilesConnection(SFDX_WORKSPACE_ROOT, {
-      relativePaths: getSfdxWorkspaceRelativePaths()
-    }) as Connection
+    createMockWorkspaceFindFilesConnection(SFDX_WORKSPACE_ROOT, getSfdxWorkspaceRelativePaths()) as Connection
   );
 
   vi.spyOn(sfdxFileSystemAccessor, 'getFileStat').mockImplementation((uri: string) => {
