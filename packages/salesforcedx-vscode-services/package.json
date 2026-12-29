@@ -78,8 +78,9 @@
     "compile": "wireit",
     "generate-types": "wireit",
     "lint": "wireit",
-    "clean": "shx rm -rf node_modules out dist coverage .nyc_output .wireit .eslintcache *.vsix .circular-deps.json resources",
+    "clean": "shx rm -rf node_modules out dist coverage test/integration/coverage .nyc_output .wireit .eslintcache *.vsix .circular-deps.json resources",
     "test": "wireit",
+    "test:integration": "wireit",
     "run:web": "wireit",
     "test:container": "wireit",
     "test:web": "wireit",
@@ -192,7 +193,7 @@
         "test:compile"
       ],
       "files": [
-        "test/**/*.{ts,mts}",
+        "test/unit/**/*.{ts,mts}",
         "vitest.config.mts",
         "../../config/vitest.base.config.mts",
         "../../config/__mocks__/o11y_schema_sf_pdp.js",
@@ -201,6 +202,25 @@
       ],
       "output": [
         "coverage"
+      ]
+    },
+    "test:integration": {
+      "command": "vitest run --config vitest.integration.config.mts",
+      "dependencies": [
+        "test:compile"
+      ],
+      "files": [
+        "test/integration/**/*.{ts,mts}",
+        "test/unit/support/**/*.{ts,mts}",
+        "vitest.integration.config.mts",
+        "vitest.config.mts",
+        "../../config/vitest.base.config.mts",
+        "../../config/__mocks__/o11y_schema_sf_pdp.js",
+        "../../scripts/setupVitest.ts",
+        "../../scripts/vscodeMock.ts"
+      ],
+      "output": [
+        "test/integration/coverage"
       ]
     },
     "check:circular-deps": {

@@ -326,6 +326,7 @@
         "./packages/salesforcedx-vscode-soql:test",
         "./packages/salesforcedx-vscode-visualforce:test",
         "./packages/salesforcedx-vscode-services:test",
+        "./packages/salesforcedx-vscode-services:test:integration",
         "./packages/salesforcedx-vscode-org:test",
         "./packages/salesforcedx-vscode-org-browser:test",
         "./packages/drivable-vscode:test",
