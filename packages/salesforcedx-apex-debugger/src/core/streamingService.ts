@@ -5,90 +5,131 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { Dispatcher, layerUndiciNoDispatcher } from '@effect/platform-node/NodeHttpClient';
+import { ApiVersion } from '@salesforce/effect-schemas/branded';
+import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import { CometdClient, NewEventsOnly, type Session, Sessions } from '@salesforce/sf-core';
+import { SdkUserAgentLayer, ServicesLayer, SfCipherLayer } from '@salesforce/sf-core/node';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Layer from 'effect/Layer';
+import * as Stream from 'effect/Stream';
+import { EnvHttpProxyAgent } from 'undici';
 import { type RequestService } from '../requestService/requestService';
-import { type ApexDebuggerEventType, StreamingClient, type StreamingClientInfo } from './streamingClient';
+import { decodeDebuggerEnvelope, type DebuggerMessage } from './debuggerEvent';
+
+const channels = ['/systemTopic/ApexDebuggerSystemEvent', '/systemTopic/ApexDebuggerEvent'] as const;
+type DebuggerChannel = (typeof channels)[number];
+
+type StreamingHandlers = {
+  connected: (channel: DebuggerChannel) => void;
+  disconnected: (channel: DebuggerChannel) => void;
+  error: (reason: string) => void;
+  acceptsMessage: (message: DebuggerMessage) => boolean;
+  message: (message: DebuggerMessage) => void;
+};
+
+const sessionLayer = ({ proxyUrl, proxyAuthorization, proxyStrictSSL }: RequestService) => {
+  const dispatcher = Effect.acquireRelease(
+    Effect.try(
+      () =>
+        new EnvHttpProxyAgent(
+          proxyUrl
+            ? {
+                httpProxy: proxyUrl,
+                httpsProxy: proxyUrl,
+                noProxy: '',
+                token: proxyAuthorization,
+                proxyTls: { rejectUnauthorized: proxyStrictSSL }
+              }
+            : undefined
+        )
+    ),
+    agent => Effect.promise(() => agent.destroy())
+  );
+  return Sessions.layer.pipe(
+    Layer.provide([
+      layerUndiciNoDispatcher.pipe(Layer.provide(Layer.effect(Dispatcher, dispatcher))),
+      SdkUserAgentLayer,
+      ServicesLayer,
+      SfCipherLayer
+    ])
+  );
+};
+
+const streamDebuggerEvents = Effect.fn('streamDebuggerEvents')(function* (
+  session: Session,
+  handlers: StreamingHandlers,
+  ready: Deferred.Deferred<boolean>
+) {
+  const cometd = yield* CometdClient;
+  // The debugger's system topics use 41.0 independently of the Tooling API version.
+  const connection = yield* cometd.connectionFromSession({ ...session, apiVersion: ApiVersion.make('41.0') });
+  const streams = yield* Effect.forEach(channels, channel =>
+    connection.subscribe({ channel, replay: NewEventsOnly }).pipe(
+      Effect.tap(() => Effect.addFinalizer(() => Effect.sync(() => handlers.disconnected(channel)))),
+      Effect.tap(() => Effect.sync(() => handlers.connected(channel)))
+    )
+  );
+  yield* Deferred.succeed(ready, true);
+
+  // sf-core preserves the buffered streams and resumes each channel from its last received ID.
+  // Track processed IDs independently: a replayed message must not reach the adapter twice.
+  const processed = new Map<string, number>();
+  yield* Stream.mergeAll(streams, { concurrency: 'unbounded' }).pipe(
+    Stream.filterMap(decodeDebuggerEnvelope),
+    Stream.runForEachWhile(({ channel, data }) =>
+      Effect.sync(() => {
+        const { replayId } = data.event;
+        if (replayId <= (processed.get(channel) ?? -1) || !handlers.acceptsMessage(data)) {
+          return true;
+        }
+        handlers.message(data);
+        processed.set(channel, replayId);
+        return data.sobject.Type !== 'SessionTerminated';
+      })
+    )
+  );
+});
 
 export class StreamingService {
-  public static SYSTEM_EVENT_CHANNEL = '/systemTopic/ApexDebuggerSystemEvent';
-  public static USER_EVENT_CHANNEL = '/systemTopic/ApexDebuggerEvent';
-  public static DEFAULT_TIMEOUT = 14_400;
-  private static instance: StreamingService;
-  private readonly apiVersion = '41.0';
-  private systemEventClient!: StreamingClient;
-  private userEventClient!: StreamingClient;
+  private connection?: Fiber.Fiber<void, never>;
+  private closed = false;
 
-  public static getInstance() {
-    if (!StreamingService.instance) {
-      StreamingService.instance = new StreamingService();
+  public async subscribe(requestService: RequestService, handlers: StreamingHandlers): Promise<boolean> {
+    if (this.closed) {
+      return false;
     }
-    return StreamingService.instance;
+    const ready = Deferred.makeUnsafe<boolean>();
+    const connection = Effect.gen(function* () {
+      const instanceUrl = yield* Effect.try({ try: () => new URL(requestService.instanceUrl), catch: getErrorMessage });
+      const context = yield* Layer.build(CometdClient.layer.pipe(Layer.provideMerge(sessionLayer(requestService))));
+      yield* Sessions.use(sessions =>
+        sessions.sessionFromAccessToken({
+          instanceUrl,
+          accessToken: requestService.accessToken
+        })
+      ).pipe(
+        Effect.flatMap(session => streamDebuggerEvents(session, handlers, ready)),
+        Effect.provideContext(context)
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.catch(error => Effect.sync(() => handlers.error(getErrorMessage(error)))),
+      Effect.ensuring(Deferred.succeed(ready, false)),
+      Effect.runFork
+    );
+    this.connection = connection;
+    const subscribed = await Deferred.await(ready).pipe(Effect.runPromise);
+    return subscribed && !this.closed;
   }
 
-  public getClient(type: ApexDebuggerEventType): StreamingClient | undefined {
-    switch (type) {
-      case 'ApexException':
-      case 'Debug':
-      case 'LogLine': {
-        return this.userEventClient;
-      }
-      case 'OrgChange':
-      case 'Ready':
-      case 'RequestFinished':
-      case 'RequestStarted':
-      case 'Resumed':
-      case 'SessionTerminated':
-      case 'Stopped':
-      case 'SystemGack':
-      case 'SystemInfo':
-      case 'SystemWarning': {
-        return this.systemEventClient;
-      }
+  public async disconnect(): Promise<void> {
+    this.closed = true;
+    const connection = this.connection;
+    if (connection) {
+      await connection.pipe(Fiber.interrupt, Effect.runPromise);
     }
-  }
-
-  public hasProcessedEvent(type: ApexDebuggerEventType, replayId: number): boolean {
-    const client = this.getClient(type);
-    return !(client && replayId > client.getReplayId());
-  }
-
-  public markEventProcessed(type: ApexDebuggerEventType, replayId: number): void {
-    const client = this.getClient(type);
-    if (client) {
-      client.setReplayId(replayId);
-    }
-  }
-
-  public async subscribe(
-    projectPath: string,
-    requestService: RequestService,
-    systemEventClientInfo: StreamingClientInfo,
-    userEventClientInfo: StreamingClientInfo
-  ): Promise<boolean> {
-    const urlElements = [this.removeTrailingSlashURL(requestService.instanceUrl), 'cometd', this.apiVersion];
-    const streamUrl = urlElements.join('/');
-
-    this.systemEventClient = new StreamingClient(streamUrl, requestService, systemEventClientInfo);
-    this.userEventClient = new StreamingClient(streamUrl, requestService, userEventClientInfo);
-
-    await this.systemEventClient.subscribe();
-    await this.userEventClient.subscribe();
-    return this.isReady();
-  }
-
-  private removeTrailingSlashURL(instanceUrl?: string) {
-    return instanceUrl ? instanceUrl.replace(/\/+$/, '') : '';
-  }
-
-  public disconnect(): void {
-    if (this.systemEventClient) {
-      this.systemEventClient.disconnect();
-    }
-    if (this.userEventClient) {
-      this.userEventClient.disconnect();
-    }
-  }
-
-  public isReady(): boolean {
-    return Boolean(this.systemEventClient?.isConnected() && this.userEventClient?.isConnected());
   }
 }

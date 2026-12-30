@@ -712,12 +712,21 @@ importers:
 
   packages/salesforcedx-apex-debugger:
     dependencies:
+      '@effect/platform-node':
+        specifier: ^4.2.1
+        version: 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/core':
         specifier: 9.6.0
         version: 9.6.0
+      '@salesforce/effect-schemas':
+        specifier: ^1.2.0
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/salesforcedx-utils':
         specifier: workspace:*
         version: link:../salesforcedx-utils
+      '@salesforce/sf-core':
+        specifier: ^0.6.1
+        version: 0.6.2(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -736,9 +745,6 @@ importers:
       effect:
         specifier: ^4.2.2
         version: 4.2.2
-      faye:
-        specifier: 1.4.1
-        version: 1.4.1
       request-light:
         specifier: ^0.8.0
         version: 0.8.0
@@ -748,6 +754,9 @@ importers:
       tree-kill:
         specifier: ^1.1.0
         version: 1.2.2
+      undici:
+        specifier: ^8.14.1
+        version: 8.14.1
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -4759,6 +4768,11 @@ packages:
     peerDependencies:
       effect: ^4.2.1
 
+  '@salesforce/effect-schemas@1.2.0':
+    resolution: {integrity: sha512-HuBxW/eVZ+BrkbZIzMfauWDFmpillQhDG2DHYvXxnWEglXoc9txwu5WANB3POcJ2Vs0hbAAHpz2vfVqKirciFw==}
+    peerDependencies:
+      effect: ^4.2.1
+
   '@salesforce/eslint-config-lwc@4.1.2':
     resolution: {integrity: sha512-GMoXOiqdSLYYuup8i6HWJYIScTGyOdgJCXXNzWb76Xa0RehqViigVAroTYB5OKvp4F5T7OLnGq06dARduphauQ==}
     engines: {node: '>=10.0.0'}
@@ -4788,6 +4802,13 @@ packages:
 
   '@salesforce/schema@0.0.21':
     resolution: {integrity: sha512-4Ol0ZsF+vKcnc1j+Ld0RIKGAJrRcuYdaRNjyre/ae8IBqMG3ZykOgfAyJdtGFirJO1y4v4eAAqnTVSinrAZ44Q==}
+
+  '@salesforce/sf-core@0.6.2':
+    resolution: {integrity: sha512-/dJsR3L6b95+WTYTI9CvF14ndb3MY5LoMNVAdETF5GEu9xZ+27+T/Vyss/P5rdeFsmYVsNtTw1WKSXRwexgaqA==}
+    peerDependencies:
+      effect: ^4.2.2
+    bundledDependencies:
+      - '@salesforce/metadata-registry'
 
   '@salesforce/source-deploy-retrieve@13.14.1':
     resolution: {integrity: sha512-eSeN2QaPUy9Ph0xOmVA24jus0cbospOhzeWM6ud+SKY45E4MeGW8E0pYl8AQJH9ufnKyuLZO4NfiE+dIY8gNuQ==}
@@ -15159,6 +15180,10 @@ snapshots:
     dependencies:
       effect: 4.2.2
 
+  '@salesforce/effect-schemas@1.2.0(effect@4.2.2)':
+    dependencies:
+      effect: 4.2.2
+
   '@salesforce/eslint-config-lwc@4.1.2(59b702cef30d27dec3c638c495126e89)':
     dependencies:
       '@babel/core': 7.26.10(supports-color@8.1.1)
@@ -15191,6 +15216,16 @@ snapshots:
       o11y_schema: 264.163.0
 
   '@salesforce/schema@0.0.21': {}
+
+  '@salesforce/sf-core@0.6.2(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))':
+    dependencies:
+      '@effect/platform-node': 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
+      '@salesforce/effect-schemas': 1.2.0(effect@4.2.2)
+      effect: 4.2.2
+    transitivePeerDependencies:
+      - bufferutil
+      - redis
+      - utf-8-validate
 
   '@salesforce/source-deploy-retrieve@13.14.1(bare-buffer@3.7.3)(supports-color@8.1.1)':
     dependencies:

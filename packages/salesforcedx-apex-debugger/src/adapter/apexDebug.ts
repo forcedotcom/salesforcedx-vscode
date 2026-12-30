@@ -63,8 +63,8 @@ import {
   TRIGGER_EXCEPTION_PREFIX
 } from '../constants';
 import { BreakpointService } from '../core/breakpointService';
+import { type DebuggerMessage } from '../core/debuggerEvent';
 import { SessionService } from '../core/sessionService';
-import { type DebuggerMessage, type StreamingClientInfo, StreamingClientInfoBuilder } from '../core/streamingClient';
 import { StreamingService } from '../core/streamingService';
 import { extractJsonObject } from '../extractJsonObject';
 import { nls } from '../messages';
@@ -456,7 +456,7 @@ export class ApexDebug extends LoggingDebugSession {
   protected myRequestService = new RequestService();
   protected mySessionService!: SessionService;
   protected myBreakpointService!: BreakpointService;
-  protected myStreamingService = StreamingService.getInstance();
+  protected myStreamingService = new StreamingService();
   protected salesforceProject!: string;
   protected requestThreads: Map<number, string>;
   protected threadId: number;
@@ -614,7 +614,7 @@ export class ApexDebug extends LoggingDebugSession {
         }
       }
 
-      const isStreamingConnected = await this.connectStreaming(args.salesforceProject);
+      const isStreamingConnected = await this.connectStreaming();
       if (!isStreamingConnected) {
         return this.sendResponse(response);
       }
@@ -679,6 +679,10 @@ export class ApexDebug extends LoggingDebugSession {
             type: 'startApexDebuggerGeneralError'
           })
         );
+      }
+    } finally {
+      if (!response.success) {
+        await this.myStreamingService.disconnect();
       }
     }
     this.sendResponse(response);
@@ -768,8 +772,8 @@ export class ApexDebug extends LoggingDebugSession {
   ): Promise<void> {
     try {
       response.success = false;
-      this.myStreamingService.disconnect();
-      if (this.mySessionService.isConnected()) {
+      await this.myStreamingService.disconnect();
+      if (this.mySessionService?.isConnected()) {
         try {
           const terminatedSessionId = await this.mySessionService.stop();
           if (!this.mySessionService.isConnected()) {
@@ -787,6 +791,15 @@ export class ApexDebug extends LoggingDebugSession {
       this.sendResponse(response);
     } finally {
       this.clearIdleTimers();
+    }
+  }
+
+  public override async shutdown(): Promise<void> {
+    try {
+      await this.myStreamingService.disconnect();
+    } finally {
+      this.clearIdleTimers();
+      super.shutdown();
     }
   }
 
@@ -1284,50 +1297,32 @@ export class ApexDebug extends LoggingDebugSession {
     }
   }
 
-  public async connectStreaming(projectPath: string): Promise<boolean> {
-    const clientInfos: StreamingClientInfo[] = [];
-    for (const channel of [StreamingService.SYSTEM_EVENT_CHANNEL, StreamingService.USER_EVENT_CHANNEL]) {
-      const clientInfo = new StreamingClientInfoBuilder()
-        .forChannel(channel)
-        .withConnectedHandler(() => {
-          this.printToDebugConsole(nls.localize('streaming_connected_text', channel));
-        })
-        .withDisconnectedHandler(() => {
-          this.printToDebugConsole(nls.localize('streaming_disconnected_text', channel));
-        })
-        .withErrorHandler((reason: string) => {
-          this.errorToDebugConsole(reason);
-        })
-        .withMsgHandler((message: DebuggerMessage) => {
-          const data = message;
-          if (data?.sobject && data.event) {
-            this.handleEvent(data);
-          }
-        })
-        .build();
-      clientInfos.push(clientInfo);
-    }
-    const systemChannelInfo = clientInfos[0];
-    const userChannelInfo = clientInfos[1];
-
-    return await this.myStreamingService.subscribe(
-      projectPath,
-      this.myRequestService,
-      systemChannelInfo,
-      userChannelInfo
-    );
+  private async connectStreaming(): Promise<boolean> {
+    return this.myStreamingService.subscribe(this.myRequestService, {
+      connected: channel => this.printToDebugConsole(nls.localize('streaming_connected_text', channel)),
+      disconnected: channel => this.printToDebugConsole(nls.localize('streaming_disconnected_text', channel)),
+      error: reason => this.errorToDebugConsole(`${nls.localize('streaming_error_text')}: ${reason}`),
+      acceptsMessage: message => this.acceptsEvent(message),
+      message: message => this.dispatchEvent(message)
+    });
   }
 
   public handleEvent(message: DebuggerMessage): void {
-    this.log(TRACE_CATEGORY_STREAMINGAPI, `handleEvent: received ${JSON.stringify(message)}`);
-    if (
-      !this.mySessionService.isConnected() ||
-      this.mySessionService.getSessionId() !== message.sobject.SessionId ||
-      this.myStreamingService.hasProcessedEvent(message.sobject.Type, message.event.replayId)
-    ) {
-      this.log(TRACE_CATEGORY_STREAMINGAPI, 'handleEvent: event ignored');
-      return;
+    if (this.acceptsEvent(message)) {
+      this.dispatchEvent(message);
     }
+  }
+
+  private acceptsEvent(message: DebuggerMessage): boolean {
+    this.log(TRACE_CATEGORY_STREAMINGAPI, `handleEvent: received ${JSON.stringify(message)}`);
+    if (!this.mySessionService.isConnected() || this.mySessionService.getSessionId() !== message.sobject.SessionId) {
+      this.log(TRACE_CATEGORY_STREAMINGAPI, 'handleEvent: event ignored');
+      return false;
+    }
+    return true;
+  }
+
+  private dispatchEvent(message: DebuggerMessage): void {
     switch (message.sobject.Type) {
       case 'ApexException': {
         this.handleApexException(message);
@@ -1373,7 +1368,6 @@ export class ApexDebug extends LoggingDebugSession {
         break;
       }
     }
-    this.myStreamingService.markEventProcessed(message.sobject.Type, message.event.replayId);
   }
 
   public logEvent(message: DebuggerMessage): void {
@@ -1412,7 +1406,7 @@ export class ApexDebug extends LoggingDebugSession {
     this.printToDebugConsole(logMessage, eventDescriptionSourceFile, eventDescriptionSourceLine);
   }
 
-  private getThreadIdFromRequestId(requestId: string | undefined): number | undefined {
+  private getThreadIdFromRequestId(requestId: DebuggerMessage['sobject']['RequestId']): number | undefined {
     for (const threadId of this.requestThreads.keys()) {
       if (this.requestThreads.get(threadId) === requestId) {
         return threadId;
