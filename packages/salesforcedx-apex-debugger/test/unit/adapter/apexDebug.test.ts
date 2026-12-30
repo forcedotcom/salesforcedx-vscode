@@ -26,7 +26,8 @@ import {
   ApexVariable,
   ApexVariableKind,
   type LaunchRequestArguments,
-  type SetExceptionBreakpointsArguments
+  type SetExceptionBreakpointsArguments,
+  toCommaSeparatedString
 } from '../../../src/adapter/apexDebug';
 import { type LineBreakpointsInTyperef } from '../../../src/breakpoints/lineBreakpoint';
 import { RunCommand } from '../../../src/commands/runCommand';
@@ -56,6 +57,7 @@ import {
 import { BreakpointService } from '../../../src/core/breakpointService';
 import { SessionService } from '../../../src/core/sessionService';
 import { StreamingService } from '../../../src/core/streamingService';
+import * as toolingBreakpoints from '../../../src/core/toolingBreakpoints';
 import { type VscodeDebuggerMessage, VscodeDebuggerMessageType } from '../../../src/vscodeDebuggerMessage';
 import { type WorkspaceSettings } from '../../../src/workspaceSettings';
 import { nls } from '../../../src/messages';
@@ -495,11 +497,11 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should return empty string with null launch array', () => {
-      expect(adapter.toCommaSeparatedString()).toBe('');
+      expect(toCommaSeparatedString()).toBe('');
     });
 
     it('Should return empty string with empty launch array', () => {
-      expect(adapter.toCommaSeparatedString([])).toBe('');
+      expect(toCommaSeparatedString([])).toBe('');
     });
   });
 
@@ -796,7 +798,7 @@ describe('Interactive debugger adapter - unit', () => {
     beforeEach(() => {
       breakpointGetSpy = vi.spyOn(BreakpointService.prototype, 'getBreakpointsFor');
       breakpointGetTyperefSpy = vi.spyOn(BreakpointService.prototype, 'getTyperefFor');
-      breakpointCreateSpy = vi.spyOn(BreakpointService.prototype, 'createLineBreakpoint');
+      breakpointCreateSpy = vi.spyOn(toolingBreakpoints, 'createLineBreakpoint');
       breakpointCacheSpy = vi.spyOn(BreakpointService.prototype, 'cacheLineBreakpoint');
       vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
       lockSpy = vi.spyOn(AsyncLock.prototype, 'acquire');

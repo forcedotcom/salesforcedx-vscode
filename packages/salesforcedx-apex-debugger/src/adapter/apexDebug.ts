@@ -104,6 +104,32 @@ export type SetExceptionBreakpointsArguments = {
   exceptionInfo: ExceptionBreakpointInfo;
 };
 
+export const toCommaSeparatedString = (values?: string[]): string => Arr.dedupe(values ?? []).join(',');
+
+const getTargetOrgConnection = async (projectPath: string) => {
+  const configAggregator = await ConfigAggregator.create({ projectPath });
+  const targetOrg = configAggregator.getPropertyValue<string>('target-org');
+  if (!targetOrg) {
+    throw new Error(nls.localize('no_target_org_found'));
+  }
+  try {
+    const org = await Org.create({ aliasOrUsername: targetOrg });
+    if (!org) {
+      throw new Error(nls.localize('could_not_create_org_using_target_org'));
+    }
+    const conn = org.getConnection();
+    if (!conn) {
+      throw new Error(nls.localize('could_not_get_connection_using_org'));
+    }
+    if (!conn.instanceUrl || !conn.accessToken) {
+      throw new Error(nls.localize('could_not_get_instance_url_or_access_token_using_org'));
+    }
+    return { instanceUrl: conn.instanceUrl, accessToken: conn.accessToken };
+  } catch (error) {
+    throw new Error(`${nls.localize('could_not_create_org_using_target_org')}: ${String(error)}`);
+  }
+};
+
 export class ApexDebugStackFrameInfo {
   public readonly requestId: string;
   public readonly frameNumber: number;
@@ -601,7 +627,7 @@ export class ApexDebug extends LoggingDebugSession {
         this.myRequestService.accessToken = isvDebuggerSid;
       } else {
         try {
-          const conn = await this.getTargetOrgConnection(args.salesforceProject);
+          const conn = await getTargetOrgConnection(args.salesforceProject);
           this.myRequestService.instanceUrl = conn.instanceUrl;
           this.myRequestService.accessToken = conn.accessToken;
         } catch (error) {
@@ -621,9 +647,9 @@ export class ApexDebug extends LoggingDebugSession {
         sessions.sessionFromAccessToken({ instanceUrl: new URL(instanceUrl), accessToken })
       ).pipe(Effect.scoped, this.toolingRuntime.runPromise);
       const sessionId = await this.mySessionService
-        .withUserFilter(this.toCommaSeparatedString(args.userIdFilter))
+        .withUserFilter(toCommaSeparatedString(args.userIdFilter))
         .withEntryFilter(args.entryPointFilter)
-        .withRequestFilter(this.toCommaSeparatedString(args.requestTypeFilter))
+        .withRequestFilter(toCommaSeparatedString(args.requestTypeFilter))
         .start(this.toolingSession);
       if (this.mySessionService.isConnected()) {
         response.success = true;
@@ -686,30 +712,6 @@ export class ApexDebug extends LoggingDebugSession {
       }
     }
     this.sendResponse(response);
-  }
-
-  private async getTargetOrgConnection(projectPath: string): Promise<{ instanceUrl: string; accessToken: string }> {
-    const configAggregator = await ConfigAggregator.create({ projectPath });
-    const targetOrg = configAggregator.getPropertyValue<string>('target-org');
-    if (!targetOrg) {
-      throw new Error(nls.localize('no_target_org_found'));
-    }
-    try {
-      const org = await Org.create({ aliasOrUsername: targetOrg });
-      if (!org) {
-        throw new Error(nls.localize('could_not_create_org_using_target_org'));
-      }
-      const conn = org.getConnection();
-      if (!conn) {
-        throw new Error(nls.localize('could_not_get_connection_using_org'));
-      }
-      if (!conn.instanceUrl || !conn.accessToken) {
-        throw new Error(nls.localize('could_not_get_instance_url_or_access_token_using_org'));
-      }
-      return { instanceUrl: conn.instanceUrl, accessToken: conn.accessToken };
-    } catch (error) {
-      throw new Error(`${nls.localize('could_not_create_org_using_target_org')}: ${String(error)}`);
-    }
   }
 
   private async disposeToolingRuntime(): Promise<void> {
@@ -1547,13 +1549,6 @@ export class ApexDebug extends LoggingDebugSession {
         } satisfies VscodeDebuggerMessage)
       );
     }
-  }
-
-  public toCommaSeparatedString(arg?: string[]): string {
-    if (arg && arg.length > 0) {
-      return Arr.dedupe(arg).join(',');
-    }
-    return '';
   }
 }
 

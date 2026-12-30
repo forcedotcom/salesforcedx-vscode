@@ -6,25 +6,10 @@
  */
 
 import { type SalesforceId } from '@salesforce/effect-schemas/branded';
-import { create, destroy, type Session } from '@salesforce/sf-core';
-import * as Effect from 'effect/Effect';
-import * as Schema from 'effect/Schema';
+import { type Session } from '@salesforce/sf-core';
 import { type ExceptionBreakpointInfo } from '../breakpoints/exceptionBreakpoint';
 import { type ApexBreakpointLocation, type LineBreakpointsInTyperef } from '../breakpoints/lineBreakpoint';
-
-export const DEBUGGER_BREAKPOINT_ID_PREFIX = '07b';
-
-const BreakpointIdPrefix = Schema.String.check(Schema.isStartingWith(DEBUGGER_BREAKPOINT_ID_PREFIX));
-
-class UnexpectedApexDebuggerBreakpointIdError extends Schema.TaggedError<UnexpectedApexDebuggerBreakpointIdError>()(
-  'UnexpectedApexDebuggerBreakpointIdError',
-  { message: Schema.String }
-) {}
-
-const requireBreakpointId = Effect.filterOrFail<SalesforceId, UnexpectedApexDebuggerBreakpointIdError>(
-  Schema.is(BreakpointIdPrefix),
-  id => new UnexpectedApexDebuggerBreakpointIdError({ message: `Unexpected ApexDebuggerBreakpoint ID: ${id}` })
-);
+import { createExceptionBreakpoint, createLineBreakpoint, deleteBreakpoint } from './toolingBreakpoints';
 
 export class BreakpointService {
   private lineNumberMapping: Map<string, LineBreakpointsInTyperef[]> = new Map();
@@ -42,10 +27,6 @@ export class BreakpointService {
 
   public hasLineNumberMapping(): boolean {
     return this.lineNumberMapping && this.lineNumberMapping.size > 0;
-  }
-
-  public isApexDebuggerBreakpointId(id: string): boolean {
-    return id?.startsWith(DEBUGGER_BREAKPOINT_ID_PREFIX);
   }
 
   public getTyperefFor(uri: string, line: number): string | undefined {
@@ -100,35 +81,6 @@ export class BreakpointService {
     return lines;
   }
 
-  public createLineBreakpoint(
-    session: Session,
-    sessionId: SalesforceId,
-    typeref: string,
-    line: number
-  ): Promise<SalesforceId> {
-    return create(session, {
-      sObject: 'ApexDebuggerBreakpoint',
-      tooling: true,
-      fields: { SessionId: sessionId, FileName: typeref, Line: line, IsEnabled: true, Type: 'Line' }
-    }).pipe(
-      Effect.map(({ id }) => id),
-      requireBreakpointId,
-      Effect.runPromise
-    );
-  }
-
-  public deleteBreakpoint(session: Session, breakpointId: SalesforceId): Promise<SalesforceId> {
-    return destroy(session, {
-      sObject: 'ApexDebuggerBreakpoint',
-      tooling: true,
-      recordId: breakpointId
-    }).pipe(
-      Effect.map(({ id }) => id),
-      requireBreakpointId,
-      Effect.runPromise
-    );
-  }
-
   public async reconcileLineBreakpoints(
     session: Session,
     uri: string,
@@ -141,7 +93,7 @@ export class BreakpointService {
         const knownBp = knownBreakpoints[knownBpIdx];
         if (!clientLines.includes(knownBp.line)) {
           try {
-            await this.deleteBreakpoint(session, knownBp.breakpointId);
+            await deleteBreakpoint(session, knownBp.breakpointId);
             knownBreakpoints.splice(knownBpIdx, 1);
           } catch {}
         }
@@ -152,25 +104,13 @@ export class BreakpointService {
         const typeref = this.getTyperefFor(uri, clientLine);
         if (typeref) {
           try {
-            const breakpointId = await this.createLineBreakpoint(session, sessionId, typeref, clientLine);
+            const breakpointId = await createLineBreakpoint(session, sessionId, typeref, clientLine);
             this.cacheLineBreakpoint(uri, clientLine, breakpointId);
           } catch {}
         }
       }
     }
     return this.getBreakpointsFor(uri);
-  }
-
-  public createExceptionBreakpoint(session: Session, sessionId: SalesforceId, typeref: string): Promise<SalesforceId> {
-    return create(session, {
-      sObject: 'ApexDebuggerBreakpoint',
-      tooling: true,
-      fields: { SessionId: sessionId, FileName: typeref, IsEnabled: true, Type: 'Exception' }
-    }).pipe(
-      Effect.map(({ id }) => id),
-      requireBreakpointId,
-      Effect.runPromise
-    );
   }
 
   public async reconcileExceptionBreakpoints(
@@ -180,10 +120,10 @@ export class BreakpointService {
   ): Promise<void> {
     const knownBreakpointId = this.exceptionBreakpointCache.get(info.typeref);
     if (knownBreakpointId && info.breakMode === 'never') {
-      await this.deleteBreakpoint(session, knownBreakpointId);
+      await deleteBreakpoint(session, knownBreakpointId);
       this.exceptionBreakpointCache.delete(info.typeref);
     } else if (!knownBreakpointId && info.breakMode === 'always') {
-      const createdBreakpointId = await this.createExceptionBreakpoint(session, sessionId, info.typeref);
+      const createdBreakpointId = await createExceptionBreakpoint(session, sessionId, info.typeref);
       this.exceptionBreakpointCache.set(info.typeref, createdBreakpointId);
     }
   }

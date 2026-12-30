@@ -7,11 +7,13 @@
 
 import { SalesforceId } from '@salesforce/effect-schemas/branded';
 import { type Session } from '@salesforce/sf-core';
-import { BreakpointService, DEBUGGER_BREAKPOINT_ID_PREFIX } from '../../../src/core/breakpointService';
+import * as Schema from 'effect/Schema';
+import { BreakpointService } from '../../../src/core/breakpointService';
+import * as toolingBreakpoints from '../../../src/core/toolingBreakpoints';
 
 describe('breakpointService Unit Tests.', () => {
-  const bpId = SalesforceId.make(`${DEBUGGER_BREAKPOINT_ID_PREFIX}000000000001`);
-  const existingBpId = SalesforceId.make(`${DEBUGGER_BREAKPOINT_ID_PREFIX}000000000002`);
+  const bpId = SalesforceId.make(`${toolingBreakpoints.DEBUGGER_BREAKPOINT_ID_PREFIX}000000000001`);
+  const existingBpId = SalesforceId.make(`${toolingBreakpoints.DEBUGGER_BREAKPOINT_ID_PREFIX}000000000002`);
   const sessionId = SalesforceId.make('07a000000000001');
   const session = {} as Session;
 
@@ -38,18 +40,18 @@ describe('breakpointService Unit Tests.', () => {
     expect(breakpointService.hasLineNumberMapping()).toBeFalsy();
   });
 
-  describe('isApexDebuggerBreakpointId()', () => {
+  describe('BreakpointIdPrefix', () => {
     it('Should return false if isApexDebuggerBreakpointId is empty.', () => {
-      expect(breakpointService.isApexDebuggerBreakpointId('')).toBeFalsy();
+      expect(Schema.is(toolingBreakpoints.BreakpointIdPrefix)('')).toBeFalsy();
     });
 
     it('Should return false if isApexDebuggerBreakpointId is not the debugger id.', () => {
-      expect(breakpointService.isApexDebuggerBreakpointId('NOT_THE_DEBUGGER_ID')).toBeFalsy();
+      expect(Schema.is(toolingBreakpoints.BreakpointIdPrefix)('NOT_THE_DEBUGGER_ID')).toBeFalsy();
     });
 
     it('Should return true if isApexDebuggerBreakpointId is not value.', () => {
-      const idWithBP = `${DEBUGGER_BREAKPOINT_ID_PREFIX}dfadfw32f`;
-      const hasBP = breakpointService.isApexDebuggerBreakpointId(idWithBP);
+      const idWithBP = `${toolingBreakpoints.DEBUGGER_BREAKPOINT_ID_PREFIX}dfadfw32f`;
+      const hasBP = Schema.is(toolingBreakpoints.BreakpointIdPrefix)(idWithBP);
       expect(hasBP).toBeTruthy();
     });
   });
@@ -193,8 +195,8 @@ describe('breakpointService Unit Tests.', () => {
   describe('reconcileLineBreakpoints()', () => {
     const fakeUri = 'fake/project/path';
     beforeEach(() => {
-      vi.spyOn(breakpointService, 'deleteBreakpoint').mockResolvedValue(bpId);
-      vi.spyOn(breakpointService, 'createLineBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'createLineBreakpoint').mockResolvedValue(bpId);
       vi.spyOn(breakpointService, 'getTyperefFor').mockReturnValue('typeref');
     });
 
@@ -202,22 +204,22 @@ describe('breakpointService Unit Tests.', () => {
       breakpointService.cacheLineBreakpoint(fakeUri, 1, existingBpId);
 
       await breakpointService.reconcileLineBreakpoints(session, fakeUri, sessionId, [2, 3]);
-      expect(breakpointService.deleteBreakpoint).toHaveBeenCalledWith(session, existingBpId);
+      expect(toolingBreakpoints.deleteBreakpoint).toHaveBeenCalledWith(session, existingBpId);
     });
 
     it('Should create a breakpoint if typeref is found .', async () => {
       breakpointService.cacheLineBreakpoint(fakeUri, 1, existingBpId);
 
       await breakpointService.reconcileLineBreakpoints(session, fakeUri, sessionId, [2, 3]);
-      expect(breakpointService.createLineBreakpoint).toHaveBeenCalledWith(session, sessionId, 'typeref', 2);
-      expect(breakpointService.createLineBreakpoint).toHaveBeenCalledWith(session, sessionId, 'typeref', 3);
+      expect(toolingBreakpoints.createLineBreakpoint).toHaveBeenCalledWith(session, sessionId, 'typeref', 2);
+      expect(toolingBreakpoints.createLineBreakpoint).toHaveBeenCalledWith(session, sessionId, 'typeref', 3);
     });
   });
 
   describe('reconcileExceptionBreakpoints()', () => {
     beforeEach(() => {
-      vi.spyOn(breakpointService, 'deleteBreakpoint').mockResolvedValue(bpId);
-      vi.spyOn(breakpointService, 'createExceptionBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'createExceptionBreakpoint').mockResolvedValue(bpId);
       (breakpointService as any).exceptionBreakpointCache = {
         get: vi.fn().mockReturnValue(existingBpId),
         set: vi.fn(),
@@ -230,7 +232,7 @@ describe('breakpointService Unit Tests.', () => {
         typeref: 'test',
         breakMode: 'never'
       });
-      expect(breakpointService.deleteBreakpoint).toHaveBeenCalledWith(session, existingBpId);
+      expect(toolingBreakpoints.deleteBreakpoint).toHaveBeenCalledWith(session, existingBpId);
       expect((breakpointService as any).exceptionBreakpointCache.delete).toHaveBeenCalledWith('test');
       expect((breakpointService as any).exceptionBreakpointCache.set).not.toHaveBeenCalled();
     });
@@ -242,8 +244,8 @@ describe('breakpointService Unit Tests.', () => {
         typeref: 'test',
         breakMode: 'always'
       });
-      expect(breakpointService.deleteBreakpoint).not.toHaveBeenCalled();
-      expect(breakpointService.createExceptionBreakpoint).toHaveBeenCalledWith(session, sessionId, 'test');
+      expect(toolingBreakpoints.deleteBreakpoint).not.toHaveBeenCalled();
+      expect(toolingBreakpoints.createExceptionBreakpoint).toHaveBeenCalledWith(session, sessionId, 'test');
       expect((breakpointService as any).exceptionBreakpointCache.delete).not.toHaveBeenCalled();
       expect((breakpointService as any).exceptionBreakpointCache.set).toHaveBeenCalledWith('test', bpId);
     });
