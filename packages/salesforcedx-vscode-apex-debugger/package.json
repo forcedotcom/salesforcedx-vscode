@@ -29,10 +29,10 @@
     "Debuggers"
   ],
   "dependencies": {
-    "@salesforce/core": "^9.4.1",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/effect-schemas": "^1.1.0",
     "@salesforce/salesforcedx-apex-debugger": "workspace:*",
+    "@salesforce/sf-core": "^0.6.2",
     "@salesforce/vscode-i18n": "workspace:*",
     "effect": "^4.2.2",
     "sanitize-filename": "^1.6.1",
