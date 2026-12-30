@@ -11,9 +11,8 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Xml from 'effect/encoding/Xml';
 import * as Yaml from 'effect/encoding/Yaml';
-import { isNotUndefined } from 'effect/Predicate';
+import { isNotUndefined, isObject } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
-import { JSONPath } from 'jsonpath-plus';
 import * as path from 'node:path';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
@@ -23,6 +22,7 @@ import { nls } from '../messages/nls';
 import { createProblemTabEntriesForOasDocument, getCurrentTimestamp } from '../oasUtils';
 import { OasUiService } from '../services/oasUiService';
 import { validateOasYaml } from './documentProcessorPipeline/oasValidationStep';
+import { childObjects } from './documentTraversal';
 import { externalServiceRegistrationElementName, type ApexOASInfo, type ExternalServiceOperation } from './schemas';
 
 /** @ExportTaggedError */
@@ -68,31 +68,30 @@ const cleanDescription = (description: string): string =>
     .replaceAll(/[ \t]+/g, ' ') // Replace multiple spaces/tabs with single space
     .trim();
 
-/**
- * Cleans the OpenAPI document by processing description fields and other string values.
- * @param doc The OpenAPI document to clean
- * @returns A cleaned copy of the document
- */
 const cleanOasDocument = (doc: OpenAPIV3.Document): OpenAPIV3.Document => {
-  const cleaned: OpenAPIV3.Document = structuredClone(doc); // Deep clone the document
-
-  // Clean all description fields in the document
-  const descriptionPaths = [
-    '$.info.description',
-    '$.paths[*][*].description',
-    '$.paths[*].description',
-    '$.paths[*][*].responses[*].description',
-    '$.paths[*][*].parameters[*].description',
-    '$.paths[*][*].requestBody.description',
-    '$.components.schemas[*].description'
+  const cleaned = structuredClone(doc);
+  const pathValues = childObjects(cleaned.paths);
+  const descriptionParents = [
+    cleaned.info,
+    ...pathValues,
+    ...pathValues.flatMap(pathValue =>
+      childObjects(pathValue)
+        .filter(isObject)
+        .flatMap(pathEntry => [
+          pathEntry,
+          ...childObjects(pathEntry.responses),
+          ...childObjects(pathEntry.parameters),
+          pathEntry.requestBody
+        ])
+    ),
+    ...childObjects(cleaned.components?.schemas)
   ];
-  descriptionPaths.forEach(jsonPath => {
-    const items = JSONPath<{ description: string }[]>({ path: jsonPath, json: cleaned });
-    items.forEach(item => {
-      if (item && typeof item === 'object' && item.description) {
-        item.description = cleanDescription(item.description);
-      }
-    });
+  descriptionParents.forEach(parent => {
+    // The cleanup applies only to object-valued descriptions. Plain strings are serialized as supplied.
+    const description = isObject(parent) ? parent.description : undefined;
+    if (isObject(description) && typeof description.description === 'string' && description.description) {
+      description.description = cleanDescription(description.description);
+    }
   });
   return cleaned;
 };
