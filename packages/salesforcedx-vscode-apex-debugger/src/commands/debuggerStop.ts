@@ -4,12 +4,11 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { AuthInfo, Connection } from '@salesforce/core';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
-import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
+import { SalesforceId } from '@salesforce/effect-schemas/branded';
 import { SF_CONFIG_ISV_DEBUGGER_SID, SF_CONFIG_ISV_DEBUGGER_URL } from '@salesforce/salesforcedx-apex-debugger';
+import { layer as sfCoreLayer, query, Sessions, update } from '@salesforce/sf-core/node';
 
-import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -48,9 +47,38 @@ export class DebuggerSessionUpdateError extends Schema.TaggedError<DebuggerSessi
 const COMMAND: ProgressAndSuccessCommandKey = 'SFDX: Stop Apex Debugger Session';
 
 const SessionRow = Schema.Struct({ Id: Schema.String });
+const IsvSessionRow = Schema.Struct({ Id: SalesforceId });
 const SESSION_SOQL = "SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active' LIMIT 1";
 
 const queryError = (e: unknown) => new DebuggerSessionQueryError({ message: getMessageFromError(e) });
+const updateError = (e: unknown) => new DebuggerSessionUpdateError({ message: getMessageFromError(e) });
+
+const stopIsvDebuggerSession = Effect.fn('stopIsvDebuggerSession')(
+  function* (accessToken: string, isvUrl: string) {
+    const instanceUrl = yield* Effect.try({ try: () => new URL(isvUrl), catch: queryError });
+    const session = yield* Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl, accessToken })).pipe(
+      Effect.mapError(queryError)
+    );
+    const activeSession = yield* query(session, { soql: SESSION_SOQL, tooling: true, schema: IsvSessionRow }).pipe(
+      Effect.flatMap(({ records }) => Stream.runHead(records)),
+      Effect.mapError(queryError)
+    );
+    return yield* Option.match(activeSession, {
+      onNone: () => Effect.succeed(false),
+      onSome: ({ Id }) =>
+        update(session, {
+          sObject: 'ApexDebuggerSession',
+          recordId: Id,
+          tooling: true,
+          fields: { Status: 'Detach' }
+        }).pipe(Effect.mapError(updateError), Effect.as(true))
+    });
+  },
+  Effect.scoped,
+  // The ISV command branch owns the SDK layer and token session for one invocation.
+  // @effect-diagnostics-next-line strictEffectProvide:off
+  Effect.provide(sfCoreLayer)
+);
 
 export const debuggerStop = Effect.fn('debuggerStop')(function* () {
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
@@ -66,59 +94,33 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
   const isvSid = configAggregator.getPropertyValue<string>(SF_CONFIG_ISV_DEBUGGER_SID);
   const isvUrl = configAggregator.getPropertyValue<string>(SF_CONFIG_ISV_DEBUGGER_URL);
 
-  const conn = yield* isvSid && isvUrl
-    ? Effect.tryPromise({
-        try: () =>
-          AuthInfo.create({ accessTokenOptions: { accessToken: isvSid, loginUrl: isvUrl, instanceUrl: isvUrl } }).then(
-            authInfo => Connection.create({ authInfo })
-          ),
-        catch: queryError
-      })
-    : api.v2.services.ConnectionService.use(service => service.getConnection());
-
-  // Keep the ISV sid/url exception here: QueryService resolves configured orgs, not caller-supplied connections.
-  // All other debugger sessions still query through QueryService.
-  const sessionRecords =
+  const stopSession =
     isvSid && isvUrl
-      ? Effect.tryPromise({
-          // eslint-disable-next-line local/no-jsforce-query -- ISV sid/url connection QueryService cannot resolve
-          try: () => Promise.resolve(conn.tooling.query(SESSION_SOQL)),
-          catch: queryError
-        }).pipe(
-          Effect.flatMap(page =>
-            Schema.decodeUnknownEffect(QueryEnvelope(SessionRow))(page).pipe(
-              Effect.map(decoded => decoded.records),
-              Effect.mapError(queryError)
-            )
-          )
-        )
-      : Effect.flatMap(api.v2.services.QueryService, queryService =>
-          queryService.query({ soql: SESSION_SOQL, tooling: true }, SessionRow).pipe(
-            Effect.flatMap(({ records }) => Stream.runCollect(records)),
+      ? stopIsvDebuggerSession(isvSid, isvUrl)
+      : Effect.gen(function* () {
+          const conn = yield* api.v2.services.ConnectionService.use(service => service.getConnection());
+          const activeSession = yield* api.v2.services.QueryService.use(service =>
+            service.query({ soql: SESSION_SOQL, tooling: true }, SessionRow)
+          ).pipe(
+            Effect.flatMap(({ records }) => Stream.runHead(records)),
             Effect.mapError(queryError)
-          )
-        );
+          );
+          return yield* Option.match(activeSession, {
+            onNone: () => Effect.succeed(false),
+            onSome: ({ Id }) =>
+              Effect.tryPromise({
+                try: () => conn.tooling.sobject('ApexDebuggerSession').update({ Id, Status: 'Detach' }),
+                catch: updateError
+              }).pipe(Effect.as(true))
+          });
+        });
 
   yield* Effect.all({
     progressLocation: notificationMode.getProgressLocation(COMMAND),
     promptService: api.v2.services.PromptService
   }).pipe(
     Effect.flatMap(({ progressLocation, promptService }) =>
-      sessionRecords.pipe(
-        // LIMIT 1 → Array.head is None (nothing to stop) or Some(the session to detach).
-        Effect.flatMap((records: readonly (typeof SessionRow.Type)[]) =>
-          Option.match(Array.head(records), {
-            onNone: () => Effect.succeed(false as const),
-            onSome: ({ Id }) =>
-              Effect.as(
-                Effect.tryPromise({
-                  try: () => conn.tooling.sobject('ApexDebuggerSession').update({ Id, Status: 'Detach' }),
-                  catch: e => new DebuggerSessionUpdateError({ message: getMessageFromError(e) })
-                }),
-                true as const
-              )
-          })
-        ),
+      stopSession.pipe(
         Effect.tap(stopped =>
           notificationMode.showSuccessNotification(
             COMMAND,

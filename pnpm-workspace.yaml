@@ -20,6 +20,7 @@ overrides:
   jest: 30.4.2
   vscode-languageserver-textdocument: 1.0.12
   wireit>brace-expansion: 5.0.9
+  ws: ^8.23.4
 
 peerDependencyRules:
   allowedVersions:
