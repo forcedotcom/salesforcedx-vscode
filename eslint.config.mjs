@@ -952,6 +952,7 @@ export default [
       'packages/salesforcedx-vscode-apex-debugger/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-log/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-oas/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-replay-debugger/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-testing/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-i18n/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-lightning/**/*.{js,cjs,mjs,ts,cts,mts}',

@@ -94,6 +94,7 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     };
   }
 
+  // eslint-disable-next-line class-methods-use-this -- vscode.DebugConfigurationProvider.provideDebugConfigurations callback
   public provideDebugConfigurations(
     _folder: vscode.WorkspaceFolder | undefined,
     _token?: vscode.CancellationToken
@@ -109,7 +110,9 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     return getRuntime()
       .runPromise(
         selectLogFile(config, this.extensionContext).pipe(
-          Effect.flatMap(selectedLogFile => Effect.promise(() => this.asyncDebugConfig(config, selectedLogFile))),
+          Effect.flatMap(selectedLogFile =>
+            Effect.promise(() => resolveReplayDebugConfiguration(config, selectedLogFile))
+          ),
           Effect.map(Option.fromNullishOr),
           Effect.catchTag('UserCancellationError', () => Effect.succeed(Option.none<vscode.DebugConfiguration>())),
           Effect.map(Option.getOrUndefined)
@@ -117,78 +120,78 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
       )
       .catch(async err => vscode.window.showErrorMessage(errorToString(err), { modal: true }).then(() => undefined));
   }
+}
 
-  private async asyncDebugConfig(
-    config: ReplayDebugConfiguration,
-    selectedLogFile: SelectedLogFile | undefined
-  ): Promise<vscode.DebugConfiguration | undefined> {
-    config.name = config.name || nls.localize('config_name_text');
-    config.type = config.type || DEBUGGER_TYPE;
-    config.request = config.request || DEBUGGER_LAUNCH_TYPE;
-    const logFile = isString(config.logFile) ? config.logFile : LOG_FILE_PROMPT;
-    config.logFile = logFile;
-    if (isUndefined(config.stopOnEntry)) {
-      config.stopOnEntry = true;
-    }
-    if (isUndefined(config.trace)) {
-      config.trace = true;
-    }
+const resolveReplayDebugConfiguration = async (
+  config: ReplayDebugConfiguration,
+  selectedLogFile: SelectedLogFile | undefined
+): Promise<vscode.DebugConfiguration | undefined> => {
+  config.name = config.name || nls.localize('config_name_text');
+  config.type = config.type || DEBUGGER_TYPE;
+  config.request = config.request || DEBUGGER_LAUNCH_TYPE;
+  const logFile = isString(config.logFile) ? config.logFile : LOG_FILE_PROMPT;
+  config.logFile = logFile;
+  if (isUndefined(config.stopOnEntry)) {
+    config.stopOnEntry = true;
+  }
+  if (isUndefined(config.trace)) {
+    config.trace = true;
+  }
 
-    try {
-      config.lineBreakpointInfo = await getRuntime().runPromise(
-        LineBreakpointMetadataService.use(service => service.ensure(apexBreakpointUris()))
-      );
-    } catch (error) {
-      config.lineBreakpointInfo = [];
-      Console.warn(`Failed to resolve Apex breakpoint metadata: ${errorToString(error)}`).pipe(Effect.runSync);
-    }
+  try {
+    config.lineBreakpointInfo = await getRuntime().runPromise(
+      LineBreakpointMetadataService.use(service => service.ensure(apexBreakpointUris()))
+    );
+  } catch (error) {
+    config.lineBreakpointInfo = [];
+    Console.warn(`Failed to resolve Apex breakpoint metadata: ${errorToString(error)}`).pipe(Effect.runSync);
+  }
 
-    // Handle log file reading for web compatibility
-    const logFileContents = await (async (): Promise<string | undefined> => {
-      if (logFile && logFile !== LOG_FILE_PROMPT) {
-        // Direct file path provided
-        try {
-          const contents = await getRuntime().runPromise(readLogFile(logFile));
-          config.logFileContents = contents;
-          config.logFilePath = logFile;
-          config.logFileName = getBasename(logFile);
-          // Remove logFile since we're now using logFileContents
-          delete config.logFile;
-          return contents;
-        } catch (error) {
-          Console.error('Failed to read log file:', error).pipe(Effect.runSync);
-          // errorToString keeps the single-line message; interpolating the runPromise rejection would
-          // paste Effect's multi-line pretty-printed cause (with stack) into the modal dialog.
-          throw new Error(`Failed to read log file: ${errorToString(error)}`);
-        }
-      }
-      if (selectedLogFile) {
-        config.logFileContents = selectedLogFile.contents;
-        config.logFilePath = selectedLogFile.path;
-        config.logFileName = selectedLogFile.name;
+  // Handle log file reading for web compatibility
+  const logFileContents = await (async (): Promise<string | undefined> => {
+    if (logFile && logFile !== LOG_FILE_PROMPT) {
+      // Direct file path provided
+      try {
+        const contents = await getRuntime().runPromise(readLogFile(logFile));
+        config.logFileContents = contents;
+        config.logFilePath = logFile;
+        config.logFileName = getBasename(logFile);
         // Remove logFile since we're now using logFileContents
         delete config.logFile;
-        return selectedLogFile.contents;
+        return contents;
+      } catch (error) {
+        Console.error('Failed to read log file:', error).pipe(Effect.runSync);
+        // errorToString keeps the single-line message; interpolating the runPromise rejection would
+        // paste Effect's multi-line pretty-printed cause (with stack) into the modal dialog.
+        throw new Error(`Failed to read log file: ${errorToString(error)}`);
       }
-      return isString(config.logFileContents) ? config.logFileContents : undefined;
-    })();
+    }
+    if (selectedLogFile) {
+      config.logFileContents = selectedLogFile.contents;
+      config.logFilePath = selectedLogFile.path;
+      config.logFileName = selectedLogFile.name;
+      // Remove logFile since we're now using logFileContents
+      delete config.logFile;
+      return selectedLogFile.contents;
+    }
+    return isString(config.logFileContents) ? config.logFileContents : undefined;
+  })();
 
-    if (logFileContents === undefined) {
-      return config;
-    }
-    config.sourceUriMapping = await getRuntime().runPromise(
-      resolveReplaySourceUris(logFileContents, config.lineBreakpointInfo ?? [])
-    );
-    if (logFileContents.includes('|HEAP_DUMP|')) {
-      config.heapDumpResults = await resolveHeapDumpResults(logFileContents);
-    }
-    if (!isString(config.anonApexFilePath)) {
-      await resolveAnonApexFilePath(config, logFileContents);
-    }
-
+  if (logFileContents === undefined) {
     return config;
   }
-}
+  config.sourceUriMapping = await getRuntime().runPromise(
+    resolveReplaySourceUris(logFileContents, config.lineBreakpointInfo ?? [])
+  );
+  if (logFileContents.includes('|HEAP_DUMP|')) {
+    config.heapDumpResults = await resolveHeapDumpResults(logFileContents);
+  }
+  if (!isString(config.anonApexFilePath)) {
+    await resolveAnonApexFilePath(config, logFileContents);
+  }
+
+  return config;
+};
 
 /**
  * Reads a log file through FsService so desktop and web (virtual fs) both work.
