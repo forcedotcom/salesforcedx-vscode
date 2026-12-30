@@ -7,27 +7,24 @@
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { Xml } from 'effect/encoding';
+import * as Match from 'effect/Match';
 import { isString } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import * as path from 'node:path';
 
 const metaRegex = new RegExp(/(?<name>[\w.-]+)\.(?<type>\w.+)-meta$/);
 
-const getModulePath = (type: string, name: string): string => {
-  switch (type) {
-    case 'asset':
-      return `@salesforce/contentAssetUrl/${name}`;
-    case 'resource':
-      return `@salesforce/resourceUrl/${name}`;
-    case 'messageChannel':
-      return `@salesforce/messageChannel/${name}__c`;
-    case 'customLabel':
-      return `@salesforce/label/c.${name}`;
-    default:
+const getModulePath = (type: string, name: string): string =>
+  Match.value(type).pipe(
+    Match.when('asset', () => `@salesforce/contentAssetUrl/${name}`),
+    Match.when('resource', () => `@salesforce/resourceUrl/${name}`),
+    Match.when('messageChannel', () => `@salesforce/messageChannel/${name}__c`),
+    Match.when('customLabel', () => `@salesforce/label/c.${name}`),
+    Match.orElse(() => {
       // eslint-disable-next-line functional/no-throw-statements -- getDeclaration accepts a Typing from callers and rejects unsupported types synchronously.
       throw new Error(`${type} not supported`);
-  }
-};
+    })
+  );
 
 const declaration = (type: string, name: string): string => `declare module "${getModulePath(type, name)}" {
     var ${name}: string;
