@@ -36,9 +36,8 @@ export type Tag = {
   file: string;
   metadata: Metadata;
   updatedAt: Date;
-  _allAttributes?: { publicAttributes: AttributeInfo[]; privateAttributes: AttributeInfo[] } | null;
-  _properties?: ClassMember[] | null;
-  _methods?: ClassMember[] | null;
+  cachedAttributes?: { publicAttributes: AttributeInfo[]; privateAttributes: AttributeInfo[] } | undefined;
+  cachedMethods?: ClassMember[] | undefined;
 };
 
 const attributeDoc = (attribute: AttributeInfo): string => {
@@ -98,10 +97,7 @@ export const createTag = Effect.fn('createTag')(function* (
   return {
     file,
     metadata,
-    updatedAt,
-    _allAttributes: null,
-    _properties: null,
-    _methods: null
+    updatedAt
   };
 });
 
@@ -144,11 +140,11 @@ export const getTagUri = (tag: Tag, fileSystemAccessor?: LspFileSystemAccessor):
 
 // Utility function to get all attributes
 const getAllAttributes = (tag: Tag): { publicAttributes: AttributeInfo[]; privateAttributes: AttributeInfo[] } => {
-  if (tag._allAttributes) {
-    return tag._allAttributes;
+  if (tag.cachedAttributes) {
+    return tag.cachedAttributes;
   }
   const allAttributes = extractAttributes(tag.metadata, getTagUri(tag));
-  tag._allAttributes = allAttributes;
+  tag.cachedAttributes = allAttributes;
   return allAttributes;
 };
 
@@ -157,11 +153,11 @@ export const getPublicAttributes = (tag: Tag): AttributeInfo[] => getAllAttribut
 
 // Utility function to get methods
 const getTagMethods = (tag: Tag): ClassMember[] => {
-  if (tag._methods) {
-    return tag._methods;
+  if (tag.cachedMethods) {
+    return tag.cachedMethods;
   }
   const methods = getMethods(tag.metadata);
-  tag._methods = methods;
+  tag.cachedMethods = methods;
   return methods;
 };
 
@@ -291,9 +287,8 @@ export const updateTagMetadata = async (
   fileSystemAccessor?: LspFileSystemAccessor
 ): Promise<void> => {
   tag.metadata = meta;
-  tag._allAttributes = null;
-  tag._methods = null;
-  tag._properties = null;
+  tag.cachedAttributes = undefined;
+  tag.cachedMethods = undefined;
   tag.updatedAt = await Effect.runPromise(
     fileSystemAccessor ? getFileUpdatedAt(tag.file, fileSystemAccessor) : currentDate
   );
