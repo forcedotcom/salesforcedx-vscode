@@ -7,7 +7,6 @@
 import {
   type WorkspaceType,
   readJsonSync,
-  writeJson,
   type SfdxTsConfig,
   type TsConfigPaths,
   type LspFileSystemAccessor,
@@ -85,10 +84,10 @@ const expandBraces = (pattern: string): string[] => {
 
 /**
  * Traverses directories using LspFileSystemAccessor and matches files against a glob pattern.
- * Uses workspace/findFiles via findFilesWithGlobAsync when the provider has a connection;
+ * Uses workspace/findFiles via findFilesWithGlob when the provider has a connection;
  * no server-side file cache – discovery is done via the client.
  */
-const findFilesWithGlob = async (
+const findFilesWithGlob = (
   pattern: string,
   fileSystemAccessor: LspFileSystemAccessor,
   basePath: string
@@ -96,9 +95,9 @@ const findFilesWithGlob = async (
   const normalizedBasePath = normalizePath(basePath);
   const basePathLower = normalizedBasePath.toLowerCase();
   const basePathWithSlash = `${basePathLower}/`;
-  return Effect.tryPromise(() =>
-    Promise.all(expandBraces(pattern).map(p => fileSystemAccessor.findFilesWithGlobAsync(p, normalizedBasePath)))
-  ).pipe(
+  return Effect.forEach(expandBraces(pattern), glob => fileSystemAccessor.findFilesWithGlob(glob, normalizedBasePath), {
+    concurrency: 'unbounded'
+  }).pipe(
     Effect.map(groups =>
       [...new Set(groups.flat())].filter(fileUri => {
         const fileUriLower = fileUri.toLowerCase();
@@ -249,8 +248,10 @@ export default class ComponentIndexer {
     const fileExists = await this.fileSystemAccessor.fileExists(sfdxTsConfigPath);
 
     if (fileExists) {
-      await Effect.tryPromise(async () => {
-        const sfdxTsConfig: SfdxTsConfig = await readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor);
+      await Effect.gen({ self: this }, function* () {
+        const sfdxTsConfig: SfdxTsConfig = yield* Effect.tryPromise(() =>
+          readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor)
+        );
         const compilerOptions = (sfdxTsConfig.compilerOptions ??= { paths: {} });
         const configPaths = (compilerOptions.paths ??= {});
         // Update TypeScript path mappings to resolve LWC component imports (e.g., `c/myComponent`).
@@ -262,9 +263,14 @@ export default class ComponentIndexer {
             paths.push(componentFilePath);
           }
         });
-        await writeJson(sfdxTsConfigPath, sfdxTsConfig, this.fileSystemAccessor);
+        yield* this.fileSystemAccessor.updateFileContentEffect(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 4));
       }).pipe(
-        Effect.catch(error => Effect.sync(() => Logger.error(error.cause))),
+        Effect.catchCause(cause =>
+          Effect.sync(() => {
+            const error = Cause.squash(cause);
+            Logger.error(Cause.isUnknownError(error) ? error.cause : error);
+          })
+        ),
         Effect.runPromise
       );
     }
@@ -280,20 +286,28 @@ export default class ComponentIndexer {
     const fileExists = await this.fileSystemAccessor.fileExists(sfdxTsConfigPath);
 
     if (fileExists) {
-      await Effect.tryPromise(async () => {
-        const content = await this.fileSystemAccessor.getFileContent(sfdxTsConfigPath);
+      await Effect.gen({ self: this }, function* () {
+        const content = yield* Effect.tryPromise(() => this.fileSystemAccessor.getFileContent(sfdxTsConfigPath));
         if (content) {
           const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
           // The assumption here is that sfdxTsConfig will not be modified by the user as
           // it is located in the .sfdx directory.
           sfdxTsConfig.compilerOptions = sfdxTsConfig.compilerOptions ?? { paths: {} };
-          sfdxTsConfig.compilerOptions.paths = await this.getTsConfigPathMapping();
+          sfdxTsConfig.compilerOptions.paths = yield* Effect.tryPromise(() => this.getTsConfigPathMapping());
 
           // Update the actual tsconfig file
-          await this.fileSystemAccessor.updateFileContent(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 2));
+          yield* this.fileSystemAccessor.updateFileContentEffect(
+            sfdxTsConfigPath,
+            JSON.stringify(sfdxTsConfig, null, 2)
+          );
         }
       }).pipe(
-        Effect.catch(error => Effect.sync(() => Logger.error(error.cause))),
+        Effect.catchCause(cause =>
+          Effect.sync(() => {
+            const error = Cause.squash(cause);
+            Logger.error(Cause.isUnknownError(error) ? error.cause : error);
+          })
+        ),
         Effect.runPromise
       );
     }

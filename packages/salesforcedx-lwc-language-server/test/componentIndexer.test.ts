@@ -41,10 +41,11 @@ beforeAll(() => {
   vi.spyOn(sfdxFileSystemAccessor, 'getFileContent').mockImplementation((uri: string) =>
     Promise.resolve(contentMap.get(normalizePath(uri)))
   );
-  vi.spyOn(sfdxFileSystemAccessor, 'updateFileContent').mockImplementation((uri: string, content: string) => {
-    contentMap.set(normalizePath(uri), content);
-    return Promise.resolve();
-  });
+  vi.spyOn(sfdxFileSystemAccessor, 'updateFileContentEffect').mockImplementation((uri, content) =>
+    Effect.sync(() => {
+      contentMap.set(normalizePath(uri), content);
+    })
+  );
   vi.spyOn(sfdxFileSystemAccessor, 'deleteFile').mockImplementation((pathOrUri: string) => {
     contentMap.delete(normalizePath(pathOrUri));
     return Promise.resolve();

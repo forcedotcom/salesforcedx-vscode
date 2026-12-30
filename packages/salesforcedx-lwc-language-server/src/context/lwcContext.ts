@@ -159,15 +159,14 @@ const getCoreSettings = (workspaceRoots: string[]): Record<string, unknown> =>
     'perforce.port': 'ssl:host:port'
   });
 
-const updateForceIgnoreFile = async (
+const updateForceIgnoreFile = Effect.fnUntraced(function* (
   forceignorePath: string,
   addTsConfig: boolean,
   fileSystemAccessor: WorkspaceContextFileSystem
-): Promise<void> => {
-  const originalContent = await Effect.tryPromise(() => fileSystemAccessor.getFileContent(forceignorePath)).pipe(
+) {
+  const originalContent = yield* Effect.tryPromise(() => fileSystemAccessor.getFileContent(forceignorePath)).pipe(
     Effect.map(data => (data ? Buffer.from(data).toString('utf8') : '')),
-    Effect.catchCause(() => Effect.succeed('')),
-    Effect.runPromise
+    Effect.catchCause(() => Effect.succeed(''))
   );
   const patterns = ['**/jsconfig.json', '**/.eslintrc.json', ...(addTsConfig ? ['**/tsconfig.json', '**/*.ts'] : [])];
   // Append missing patterns without reformatting existing content, including blank lines.
@@ -181,8 +180,8 @@ const updateForceIgnoreFile = async (
     return;
   }
 
-  await fileSystemAccessor.updateFileContent(forceignorePath, forceignoreContent);
-};
+  yield* fileSystemAccessor.updateFileContentEffect(forceignorePath, forceignoreContent);
+});
 
 const getModulesDirs = async (
   workspaceType: WorkspaceType,
@@ -510,7 +509,9 @@ export class LWCWorkspaceContext {
               .updateFileContentEffect(tsConfigPath, content)
               .pipe(Effect.mapError(error => new UnknownError(error)));
           }
-          yield* Effect.tryPromise(() => updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor));
+          yield* updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor).pipe(
+            Effect.mapError(error => new UnknownError(error))
+          );
         }),
       { discard: true }
     );
@@ -669,7 +670,7 @@ export class LWCWorkspaceContext {
 
     // Update forceignore
     const forceignorePath = path.join(this.workspaceRoots[0], '.forceignore');
-    await updateForceIgnoreFile(forceignorePath, false, this.fileSystemAccessor);
+    await Effect.runPromise(updateForceIgnoreFile(forceignorePath, false, this.fileSystemAccessor));
   }
 
   private async writeCoreJsconfig(): Promise<void> {
@@ -693,30 +694,31 @@ export class LWCWorkspaceContext {
         }).pipe(
           Effect.flatMap(fileStat => {
             if (fileStat?.type === 'file' && fileStat.exists) return Effect.void;
-            return Effect.tryPromise({
-              try: async () => {
-                const coreDir =
-                  this.type === 'CORE_ALL' ? this.workspaceRoots[0] : path.dirname(this.workspaceRoots[0]);
-                const relativeCoreRoot = relativePath(modulesDir, coreDir);
-                const typingsInclude = `${relativeCoreRoot}/.vscode/typings/lwc/**/*.d.ts`;
-                const config = {
-                  ...jsconfigCore,
-                  include: [...jsconfigCore.include, typingsInclude]
-                };
+            return Effect.gen({ self: this }, function* () {
+              const coreDir = this.type === 'CORE_ALL' ? this.workspaceRoots[0] : path.dirname(this.workspaceRoots[0]);
+              const relativeCoreRoot = relativePath(modulesDir, coreDir);
+              const typingsInclude = `${relativeCoreRoot}/.vscode/typings/lwc/**/*.d.ts`;
+              const config = {
+                ...jsconfigCore,
+                include: [...jsconfigCore.include, typingsInclude]
+              };
 
-                const existingConfigContent = await this.fileSystemAccessor.getFileContent(jsconfigPath);
-                if (existingConfigContent) {
-                  const existingConfig = Result.try((): unknown => JSON.parse(existingConfigContent));
-                  if (Result.isSuccess(existingConfig) && areJsonValuesEqual(config, existingConfig.success)) {
-                    return;
-                  }
+              const existingConfigContent = yield* Effect.tryPromise(() =>
+                this.fileSystemAccessor.getFileContent(jsconfigPath)
+              );
+              if (existingConfigContent) {
+                const existingConfig = Result.try((): unknown => JSON.parse(existingConfigContent));
+                if (Result.isSuccess(existingConfig) && areJsonValuesEqual(config, existingConfig.success)) {
+                  return;
                 }
+              }
 
-                const jsconfigContent = JSON.stringify(config, null, JSON_INDENT);
-                await this.fileSystemAccessor.updateFileContent(jsconfigPath, jsconfigContent);
-              },
-              catch: error => new ProjectConfigError({ message: getMessageFromError(error) })
+              yield* this.fileSystemAccessor.updateFileContentEffect(
+                jsconfigPath,
+                JSON.stringify(config, null, JSON_INDENT)
+              );
             }).pipe(
+              Effect.mapError(error => new ProjectConfigError({ message: getMessageFromError(error) })),
               Effect.tapError(error => Console.error('writeCoreJsconfig: Error reading/writing jsconfig:', error))
             );
           })
@@ -735,12 +737,12 @@ export class LWCWorkspaceContext {
     return Effect.forEach(
       ['lds.d.ts', 'messageservice.d.ts', 'apex.d.ts', 'engine.d.ts', 'schema.d.ts'],
       name =>
-        Effect.tryPromise(async () => {
+        Effect.gen({ self: this }, function* () {
           const sourceUri = `${base}/${name}`;
           const destPath = path.join(typingsDir, name);
-          const content = await this.fileSystemAccessor.getFileContent(sourceUri);
+          const content = yield* Effect.tryPromise(() => this.fileSystemAccessor.getFileContent(sourceUri));
           if (content) {
-            await this.fileSystemAccessor.updateFileContent(destPath, content);
+            yield* this.fileSystemAccessor.updateFileContentEffect(destPath, content);
           }
         }).pipe(Effect.orElseSucceed(() => undefined)),
       { discard: true }
