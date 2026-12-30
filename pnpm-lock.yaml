@@ -162,6 +162,15 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@playwright/test':
+      specifier: ^1.64.1
+      version: 1.65.1
+    prettier:
+      specifier: 3.8.3
+      version: 3.8.3
+
 overrides:
   '@salesforce/core': 9.6.0
   '@azure/monitor-opentelemetry-exporter': 1.0.0-beta.48
@@ -238,15 +247,6 @@ importers:
       '@html-eslint/parser':
         specifier: 0.59.0
         version: 0.59.0
-      '@lwc/engine-dom':
-        specifier: 8.26.2
-        version: 8.26.2
-      '@lwc/synthetic-shadow':
-        specifier: 9.1.2
-        version: 9.1.2
-      '@lwc/wire-service':
-        specifier: 2.50.0
-        version: 2.50.0
       '@octokit/core':
         specifier: ^7
         version: 7.0.8
@@ -254,7 +254,7 @@ importers:
         specifier: 7.6.1
         version: 7.6.1
       '@playwright/test':
-        specifier: ^1.64.1
+        specifier: 'catalog:'
         version: 1.65.1
       '@salesforce/apex-tmlanguage':
         specifier: ^2.0.3
@@ -455,7 +455,7 @@ importers:
         specifier: ^1.64.1
         version: 1.65.1
       prettier:
-        specifier: 3.8.3
+        specifier: 'catalog:'
         version: 3.8.3
       pretty-quick:
         specifier: 4.2.2
@@ -705,7 +705,7 @@ importers:
         specifier: ^17.0.3
         version: 17.0.4
       prettier:
-        specifier: 3.8.3
+        specifier: 'catalog:'
         version: 3.8.3
       sinon:
         specifier: ^17.0.1
@@ -839,9 +839,6 @@ importers:
         specifier: ^3.1.0
         version: 3.2.0
     devDependencies:
-      '@lwc/engine-dom':
-        specifier: ^8.26.2
-        version: 8.26.2
       '@types/ejs':
         specifier: ^3.1.5
         version: 3.1.5
@@ -1169,7 +1166,7 @@ importers:
         version: 3.2.0
     devDependencies:
       '@playwright/test':
-        specifier: ^1.64.1
+        specifier: 'catalog:'
         version: 1.65.1
       '@salesforce/apex-node':
         specifier: workspace:*
@@ -1557,7 +1554,7 @@ importers:
         specifier: 30.4.1
         version: 30.4.1(supports-color@8.1.1)
       '@salesforce/playwright-vscode-ext':
-        specifier: '*'
+        specifier: workspace:*
         version: link:../playwright-vscode-ext
       jest-mock:
         specifier: 30.4.1
@@ -1635,9 +1632,6 @@ importers:
       '@salesforce/vscode-services-v3-compat':
         specifier: '*'
         version: link:../salesforcedx-vscode-services-v3-compat
-      shx:
-        specifier: ^0.4.0
-        version: 0.4.0
 
   packages/salesforcedx-vscode-services-v3-compat:
     dependencies:
@@ -1862,10 +1856,6 @@ importers:
       vscode-languageserver-textdocument:
         specifier: 1.0.12
         version: 1.0.12
-    devDependencies:
-      '@types/vscode':
-        specifier: ^1.90.0
-        version: 1.146.0
 
   packages/soql-model:
     dependencies:
@@ -3483,9 +3473,6 @@ packages:
   '@lwc/engine-dom@2.50.0':
     resolution: {integrity: sha512-BKiNJ/E9eC/vIQ3+CYL1TCrDvXWxfjrzqs4G/zOJOxEL4/BfHBxW2H0fndUmN0kHrFwBNklTqlji5Cos1ZezNQ==}
 
-  '@lwc/engine-dom@8.26.2':
-    resolution: {integrity: sha512-1Lb4iucOxk9mLZbe+bN2sds8+uzQouujvQsP5fsXRiGCD3quNm2INU9sRSBrdt/Q2/EhXvODpTCMh/iZ41pdTg==}
-
   '@lwc/engine-dom@9.6.1':
     resolution: {integrity: sha512-3MPlal3cybZ8bC4InN2GMqgCvKMruutWKd0u8PziF++S3X1Y2NnrOk8un0X7x7xZAPSNFlSftBtW9k5/vXvGdA==}
     engines: {node: '>=16.6.0'}
@@ -4754,11 +4741,6 @@ packages:
 
   '@salesforce/dev-config@4.3.3':
     resolution: {integrity: sha512-dr2IuZNP759p9iSW72lFmOki9/sqHfMHgEzCt+okVuBsRG5/fPuBNhGVse6abCqCvaqBxzD73IwFyZ979MNd7w==}
-
-  '@salesforce/effect-schemas@1.2.0':
-    resolution: {integrity: sha512-HuBxW/eVZ+BrkbZIzMfauWDFmpillQhDG2DHYvXxnWEglXoc9txwu5WANB3POcJ2Vs0hbAAHpz2vfVqKirciFw==}
-    peerDependencies:
-      effect: ^4.2.1
 
   '@salesforce/effect-schemas@1.2.0':
     resolution: {integrity: sha512-HuBxW/eVZ+BrkbZIzMfauWDFmpillQhDG2DHYvXxnWEglXoc9txwu5WANB3POcJ2Vs0hbAAHpz2vfVqKirciFw==}
@@ -11864,18 +11846,6 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.4:
-    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   wsl-utils@1.0.1:
     resolution: {integrity: sha512-c16PKLIRxBYpR3jSWsdS7SFp0COm5SOQdiFjY818dYFHJbMGuLBszpF07LBWmOS1uzrHa9VGdynsEgoeKy0oOQ==}
     engines: {node: '>=20'}
@@ -14117,8 +14087,6 @@ snapshots:
 
   '@lwc/engine-dom@2.50.0': {}
 
-  '@lwc/engine-dom@8.26.2': {}
-
   '@lwc/engine-dom@9.6.1': {}
 
   '@lwc/engine-server@2.50.0': {}
@@ -15167,10 +15135,6 @@ snapshots:
       zod: 4.6.7
 
   '@salesforce/dev-config@4.3.3': {}
-
-  '@salesforce/effect-schemas@1.2.0(effect@4.2.2)':
-    dependencies:
-      effect: 4.2.2
 
   '@salesforce/effect-schemas@1.2.0(effect@4.2.2)':
     dependencies:
@@ -23792,8 +23756,6 @@ snapshots:
     dependencies:
       imurmurhash: 0.1.4
       signal-exit: 4.1.0
-
-  ws@8.23.4: {}
 
   ws@8.23.4: {}
 

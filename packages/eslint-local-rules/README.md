@@ -498,6 +498,8 @@ Requires caret ranges for external `@salesforce/*` entries in `dependencies` and
 
 Requires caret ranges for all `@lwc/*` entries in those sections in `packages/*/package.json`.
 
+For pnpm catalog references, pass a map from catalog name (`default` for `catalog:`) to dependency ranges as the rule's first option. The rule checks the resolved range.
+
 `@salesforce/apex`, `@salesforce/label`, and `@salesforce/schema` retain their pin exceptions. This repository's `pnpm lint` checks the root manifest as well as workspace manifests.
 
 ### vscodeignore-required-patterns

@@ -64,7 +64,7 @@
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",
-    "@salesforce/playwright-vscode-ext": "*",
+    "@salesforce/playwright-vscode-ext": "workspace:*",
     "jest-mock": "30.4.1",
     "memfs": "^4.38.1",
     "svgtofont": "^6.5.2"

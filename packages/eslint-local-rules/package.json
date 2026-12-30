@@ -64,6 +64,7 @@
         "src/**/*.ts",
         "tsconfig.json",
         "../../tsconfig.common.json",
+        "../../pnpm-workspace.yaml",
         "package.json"
       ],
       "output": [

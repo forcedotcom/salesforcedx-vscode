@@ -11,16 +11,27 @@ import type { Rule } from 'eslint';
 import { findNodeAtPath } from './jsonAstUtils';
 
 const pinnedSalesforceExceptions = new Set(['@salesforce/apex', '@salesforce/label', '@salesforce/schema']);
+const catalogProtocol = 'catalog:';
 
-export const packageJsonSalesforceDepVersions: Rule.RuleModule = {
+type Catalogs = Record<string, Record<string, string | undefined> | undefined>;
+
+export const packageJsonSalesforceDepVersions: Rule.RuleModule & { meta: { defaultOptions: [Catalogs] } } = {
   meta: {
     type: 'problem',
     docs: {
       description:
         'Require caret ranges (^) for external @salesforce/* dependencies in root and workspace manifests and @lwc/* dependencies in workspace manifests'
     },
-    schema: [],
+    schema: [
+      {
+        type: 'object',
+        description: 'Dependency ranges by pnpm catalog name, using "default" for the default catalog.',
+        additionalProperties: { type: 'object', additionalProperties: { type: 'string' } }
+      }
+    ],
+    defaultOptions: [{}],
     messages: {
+      missingCatalogEntry: 'No catalog entry for "{{dep}}" version "{{version}}"',
       pinnedVersion: '"{{dep}}" version "{{version}}" must use a caret range (^)'
     }
   },
@@ -31,6 +42,7 @@ export const packageJsonSalesforceDepVersions: Rule.RuleModule = {
     if (!isRootPackageJson && !/(?:^|\/)packages\/[^/]+\/package\.json$/.test(filename)) {
       return {};
     }
+    const [catalogs] = context.options as [Catalogs?];
 
     return {
       'Document:exit': (node: any) => {
@@ -50,19 +62,22 @@ export const packageJsonSalesforceDepVersions: Rule.RuleModule = {
           for (const member of obj.members) {
             const dep = member.name.type === 'String' ? member.name.value : undefined;
             const version = member.value.type === 'String' ? member.value.value : undefined;
-            if (dep === undefined || version === undefined || version.startsWith('^')) {
+            if (dep === undefined || version === undefined) {
               continue;
             }
+            const range = version.startsWith(catalogProtocol)
+              ? catalogs?.[version.slice(catalogProtocol.length) || 'default']?.[dep]
+              : version;
             const requiresCaret =
               (!isRootPackageJson && dep.startsWith('@lwc/')) ||
               (dep.startsWith('@salesforce/') &&
                 !pinnedSalesforceExceptions.has(dep) &&
                 !['*', 'workspace:*', 'workspace:^', 'workspace:~'].includes(version));
-            if (requiresCaret) {
+            if (requiresCaret && !range?.startsWith('^')) {
               context.report({
                 node: member.value as unknown as Rule.Node,
-                messageId: 'pinnedVersion',
-                data: { dep, version }
+                messageId: range === undefined ? 'missingCatalogEntry' : 'pinnedVersion',
+                data: { dep, version: range ?? version }
               });
             }
           }
