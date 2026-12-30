@@ -28,6 +28,7 @@ import {
   SFDX_WORKSPACE_STRUCTURE,
   sfdxFileSystemAccessor
 } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
+import * as Effect from 'effect/Effect';
 import type * as nodeFs from 'node:fs';
 import * as path from 'node:path';
 import type { Connection } from 'vscode-languageserver';
@@ -106,7 +107,7 @@ describe('provideValues()', () => {
       },
       updatedAt: undefined
     };
-    const tag = await createTag(tagAttrs);
+    const tag = await Effect.runPromise(createTag(tagAttrs));
     tag.file = 'path/to/some-file';
 
     const componentIndexr = new ComponentIndexer({

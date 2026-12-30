@@ -24,6 +24,7 @@ vi.mock('../src/resources/transformed-lwc-standard.json', () => {
   return { default: content, ...content };
 });
 
+import * as Effect from 'effect/Effect';
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import {
@@ -137,12 +138,12 @@ const setupServerForTest = async (
 ): Promise<void> => {
   // `onInitialize` schedules a delayed init via setTimeout(0). Tests drive delayed init
   // explicitly, so drain that scheduled callback with a temporary no-op to avoid races.
-  type PerformDelayedInit = () => Promise<void>;
+  type PerformDelayedInit = () => Effect.Effect<void>;
   const delayedInitMutable = testServer as unknown as { performDelayedInitialization: PerformDelayedInit };
   const originalPerformDelayedInitialization: PerformDelayedInit = delayedInitMutable.performDelayedInitialization.bind(
     testServer
   ) as PerformDelayedInit;
-  delayedInitMutable.performDelayedInitialization = async (): Promise<void> => {};
+  delayedInitMutable.performDelayedInitialization = () => Effect.void;
   await new Promise(resolve => setTimeout(resolve, 0));
   delayedInitMutable.performDelayedInitialization = originalPerformDelayedInitialization;
 
@@ -253,7 +254,7 @@ const setupServerForTest = async (
   }
 
   // Trigger delayed initialization immediately (bypass scheduleReinitialization delay)
-  await originalPerformDelayedInitialization();
+  await Effect.runPromise(originalPerformDelayedInitialization());
 
   // Verify delayed initialization completed
   expect((testServer as any).isDelayedInitializationComplete).toBe(true);

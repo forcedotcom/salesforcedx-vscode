@@ -102,25 +102,24 @@ export const findDynamicContent = (text: string, offset: number): string | null 
     match => match?.groups?.property ?? null
   );
 
-const isLWCWatchedDirectory = async (context: LWCWorkspaceContext, uri: string): Promise<boolean> => {
-  const file = toResolvedPath(uri);
-  return await context.isFileInsideModulesRoots(file);
-};
+const isLWCWatchedDirectory = (context: LWCWorkspaceContext, uri: string) =>
+  Effect.tryPromise(() => context.isFileInsideModulesRoots(toResolvedPath(uri)));
 
 const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, changes: FileEvent[]): Promise<boolean> =>
   Effect.findFirst(changes, event =>
-    Effect.tryPromise(async () => {
-      const insideLwcWatchedDirectory = await isLWCWatchedDirectory(context, event.uri);
-      if (event.type !== FileChangeType.Deleted || !insideLwcWatchedDirectory) return false;
-      const { dir, name, ext } = parse(event.uri);
-      const folder = basename(dir);
-      const parentFolder = basename(dirname(dir));
-      // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
-      return (
-        ((ext.endsWith('.ts') || ext.endsWith('.js')) && folder === name && parentFolder === 'lwc') ||
-        (!ext && (folder === 'lwc' || name === 'lwc'))
-      );
-    })
+    isLWCWatchedDirectory(context, event.uri).pipe(
+      Effect.map(insideLwcWatchedDirectory => {
+        if (event.type !== FileChangeType.Deleted || !insideLwcWatchedDirectory) return false;
+        const { dir, name, ext } = parse(event.uri);
+        const folder = basename(dir);
+        const parentFolder = basename(dirname(dir));
+        // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
+        return (
+          ((ext.endsWith('.ts') || ext.endsWith('.js')) && folder === name && parentFolder === 'lwc') ||
+          (!ext && (folder === 'lwc' || name === 'lwc'))
+        );
+      })
+    )
   ).pipe(Effect.map(Option.isSome), Effect.runPromise);
 
 const shouldCompleteJavascript = (params: CompletionParams): boolean => params.context?.triggerCharacter !== '{';
@@ -192,15 +191,7 @@ export class LwcServer {
     // Return capabilities immediately so the client sends the Initialize response and attaches
     // workspace/readFile and workspace/stat handlers. Defer performDelayedInitialization to the next tick
     // so the client has time to attach handlers before we send any workspace/readFile or workspace/stat.
-    Effect.tryPromise({ try: () => this.performDelayedInitialization(), catch: err => ({ err }) }).pipe(
-      Effect.catch(({ err }) =>
-        Effect.sync(() => {
-          Logger.error(`Delayed initialization failed: ${getErrorMessage(err)}`, isError(err) ? err : undefined);
-        })
-      ),
-      Effect.delay(Duration.zero),
-      Effect.runFork
-    );
+    Effect.suspend(() => this.performDelayedInitialization()).pipe(Effect.delay(Duration.zero), Effect.runFork);
 
     return this.capabilities;
   }
@@ -454,17 +445,18 @@ export class LwcServer {
         lwcRootCreated || lwcDeleted
           ? []
           : await Effect.forEach(changes, event =>
-              Effect.tryPromise(async () => {
-                const insideLwcWatchedDirectory = await isLWCWatchedDirectory(this.context, event.uri);
-                if (event.type !== FileChangeType.Created || !insideLwcWatchedDirectory) return undefined;
-                const filePath = toResolvedPath(event.uri);
-                const { dir, name: fileName, ext } = parse(filePath);
-                const folderName = basename(dir);
-                const parentFolder = basename(dirname(dir));
-                return /.*(.ts|.js)$/.test(ext) && folderName === fileName && parentFolder === 'lwc'
-                  ? filePath
-                  : undefined;
-              })
+              isLWCWatchedDirectory(this.context, event.uri).pipe(
+                Effect.map(insideLwcWatchedDirectory => {
+                  if (event.type !== FileChangeType.Created || !insideLwcWatchedDirectory) return undefined;
+                  const filePath = toResolvedPath(event.uri);
+                  const { dir, name: fileName, ext } = parse(filePath);
+                  const folderName = basename(dir);
+                  const parentFolder = basename(dirname(dir));
+                  return /.*(.ts|.js)$/.test(ext) && folderName === fileName && parentFolder === 'lwc'
+                    ? filePath
+                    : undefined;
+                })
+              )
             ).pipe(
               Effect.map(paths => paths.filter(isNotUndefined)),
               Effect.runPromise
@@ -563,7 +555,7 @@ export class LwcServer {
   }
 
   public async onDefinition(params: TextDocumentPositionParams): Promise<Location[]> {
-    return Effect.tryPromise(async () => {
+    return Effect.gen({ self: this }, function* () {
       const cursorInfo = this.cursorInfo(params);
       if (!cursorInfo) return [];
 
@@ -574,13 +566,19 @@ export class LwcServer {
             Logger.warn(`[onDefinition] Tag not found for name: ${cursorInfo.tag}`);
             return [];
           }
-          return getAllLocations(tag, this.fileSystemAccessor).catch((error: unknown) => {
-            Logger.error(
-              `[onDefinition] Error getting all locations for tag ${cursorInfo.tag}: ${getErrorMessage(error)}`,
-              error
-            );
-            return [];
-          });
+          return yield* getAllLocations(tag, this.fileSystemAccessor).pipe(
+            Effect.catchCause(cause =>
+              Effect.sync(() => {
+                const failure = Cause.squash(cause);
+                const error = Cause.isUnknownError(failure) ? failure.cause : failure;
+                Logger.error(
+                  `[onDefinition] Error getting all locations for tag ${cursorInfo.tag}: ${getErrorMessage(error)}`,
+                  error
+                );
+                return [];
+              })
+            )
+          );
 
         case 'attributeKey': {
           const attr = tag ? getAttribute(tag, cursorInfo.name) : null;
@@ -621,10 +619,13 @@ export class LwcServer {
           return [];
       }
     }).pipe(
-      Effect.orElseSucceed(({ cause: error }) => {
-        Logger.error(`[onDefinition] Unexpected error: ${getErrorMessage(error)}`, error);
-        return [];
-      }),
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          Logger.error(`[onDefinition] Unexpected error: ${getErrorMessage(error)}`, error);
+          return [];
+        })
+      ),
       Effect.runPromise
     );
   }
@@ -750,16 +751,17 @@ export class LwcServer {
    * Performs delayed initialization of context and component indexer
    * Files are loaded into fileSystemAccessor via onDidOpen events
    */
-  protected async performDelayedInitialization(): Promise<void> {
-    // eslint-disable-next-line functional/no-try-statements -- Keep the Promise-based initialization hook's error recovery for direct callers as well as the delayed Effect runner.
-    try {
+  protected performDelayedInitialization() {
+    return Effect.gen({ self: this }, function* () {
       this.context.initialize(this.workspaceType);
       const basePath = this.workspaceRoots[0];
-      const [html, js, ts] = await Promise.all([
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.html', basePath),
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.js', basePath),
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.ts', basePath)
-      ]);
+      const [html, js, ts] = yield* Effect.tryPromise(() =>
+        Promise.all([
+          this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.html', basePath),
+          this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.js', basePath),
+          this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.ts', basePath)
+        ])
+      );
       const hasLwcFiles = html.length > 0 || js.length > 0 || ts.length > 0;
       Logger.info(
         `[LWC] performDelayedInitialization: findFiles result html=${html.length} js=${js.length} ts=${ts.length} hasLwcFiles=${hasLwcFiles}`
@@ -773,7 +775,9 @@ export class LwcServer {
       if (this.workspaceType === 'SFDX') {
         const folder0 = this.workspaceFolders[0];
         const sfdxProjectUri = folder0 ? Utils.joinPath(URI.parse(folder0.uri), 'sfdx-project.json').toString() : '';
-        const sfdxExists = sfdxProjectUri ? await this.fileSystemAccessor.fileExists(sfdxProjectUri) : false;
+        const sfdxExists = sfdxProjectUri
+          ? yield* Effect.tryPromise(() => this.fileSystemAccessor.fileExists(sfdxProjectUri))
+          : false;
         if (!sfdxExists) {
           Logger.info(
             `[LWC] performDelayedInitialization: SFDX workspace but sfdx-project.json not found at ${sfdxProjectUri}, exiting early`
@@ -789,28 +793,36 @@ export class LwcServer {
         workspaceFolderUri: this.workspaceFolders[0]?.uri
       });
 
-      await this.componentIndexer.init();
+      yield* Effect.tryPromise(() => this.componentIndexer.init());
 
       // Update data providers to use the new indexer
       this.lwcDataProvider = new LWCDataProvider({ indexer: this.componentIndexer });
       this.auraDataProvider = new AuraDataProvider({ indexer: this.componentIndexer });
-      this.typingIndexerData = await initializeTypings(this.workspaceRoots[0], this.fileSystemAccessor);
+      this.typingIndexerData = yield* Effect.tryPromise(() =>
+        initializeTypings(this.workspaceRoots[0], this.fileSystemAccessor)
+      );
       this.languageService = getLanguageService({
         customDataProviders: [this.lwcDataProvider, this.auraDataProvider],
         useDefaultDataProvider: false
       });
 
-      await this.context.configureProject();
-      await this.configureTypeScriptSupport();
+      yield* Effect.tryPromise(() => this.context.configureProject());
+      yield* Effect.tryPromise(() => this.configureTypeScriptSupport());
 
       // send notification that delayed initialization is complete (only if we have components)
       void this.connection.sendNotification(LWC_SERVER_READY_NOTIFICATION);
       this.isDelayedInitializationComplete = true;
-    } catch (error: unknown) {
-      Logger.error(
-        `Error during delayed initialization: ${getErrorMessage(error)}`,
-        isError(error) ? error : undefined
-      );
-    }
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const failure = Cause.squash(cause);
+          const error = Cause.isUnknownError(failure) ? failure.cause : failure;
+          Logger.error(
+            `Error during delayed initialization: ${getErrorMessage(error)}`,
+            isError(error) ? error : undefined
+          );
+        })
+      )
+    );
   }
 }

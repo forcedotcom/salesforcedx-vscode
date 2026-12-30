@@ -71,16 +71,21 @@ const methodDoc = (method: ClassMember): string => {
   return '';
 };
 
-const currentDate = () => DateTime.nowUnsafe().pipe(DateTime.toDateUtc);
+const currentDate = DateTime.now.pipe(Effect.map(DateTime.toDateUtc));
 
 const getFileUpdatedAt = (file: string, fileSystemAccessor: LspFileSystemAccessor) =>
-  Effect.tryPromise(async () => {
-    const stat = await fileSystemAccessor.getFileStat(`file://${file}`);
-    return stat ? DateTime.makeUnsafe(stat.mtime).pipe(DateTime.toDateUtc) : currentDate();
-  }).pipe(Effect.orElseSucceed(currentDate), Effect.runPromise);
+  Effect.tryPromise(() => fileSystemAccessor.getFileStat(`file://${file}`)).pipe(
+    Effect.flatMap(stat =>
+      stat ? Effect.try(() => DateTime.toDateUtc(DateTime.makeUnsafe(stat.mtime))) : currentDate
+    ),
+    Effect.catch(() => currentDate)
+  );
 
 // Utility function to create Tag
-export const createTag = async (attributes: TagAttrs, fileSystemAccessor?: LspFileSystemAccessor): Promise<Tag> => {
+export const createTag = Effect.fn('createTag')(function* (
+  attributes: TagAttrs,
+  fileSystemAccessor?: LspFileSystemAccessor
+): Effect.fn.Return<Tag> {
   const file = attributes.file!;
   const metadata = attributes.metadata ?? { decorators: [], exports: [] };
   const suppliedUpdatedAt = attributes.updatedAt;
@@ -88,9 +93,7 @@ export const createTag = async (attributes: TagAttrs, fileSystemAccessor?: LspFi
     ? DateTime.make(suppliedUpdatedAt).pipe(
         Option.match({ onNone: () => suppliedUpdatedAt, onSome: DateTime.toDateUtc })
       )
-    : file && fileSystemAccessor
-      ? await getFileUpdatedAt(file, fileSystemAccessor)
-      : currentDate();
+    : yield* file && fileSystemAccessor ? getFileUpdatedAt(file, fileSystemAccessor) : currentDate;
 
   return {
     file,
@@ -100,7 +103,7 @@ export const createTag = async (attributes: TagAttrs, fileSystemAccessor?: LspFi
     _properties: null,
     _methods: null
   };
-};
+});
 
 // Utility function to get tag name
 export const getTagName = (tag: Tag): string => path.parse(tag.file).name;
@@ -178,56 +181,47 @@ export const getTagLocation = (tag: Tag, fileSystemAccessor: LspFileSystemAccess
 /** Escape glob special characters in a string so it matches literally */
 const escapeGlob = (s: string): string => s.replaceAll(/[*?[\]\\{}]/g, '\\$&');
 
-/**
- * Finds files matching baseName.html or baseName.css in a directory using findFilesWithGlobAsync (workspace/findFiles).
- */
-const findFilesInDirectory = async (
-  dirPath: string,
-  baseName: string,
-  fileSystemAccessor: LspFileSystemAccessor
-): Promise<string[]> => {
-  const normalizedDirPath = normalizePath(dirPath);
-
-  const globPattern = `${escapeGlob(baseName)}.{html,css}`;
-  return await fileSystemAccessor.findFilesWithGlobAsync(globPattern, normalizedDirPath);
-};
-
 // Utility function to get all locations
-export const getAllLocations = async (tag: Tag, fileSystemAccessor: LspFileSystemAccessor): Promise<Location[]> => {
+export const getAllLocations = Effect.fn('getAllLocations')(function* (
+  tag: Tag,
+  fileSystemAccessor: LspFileSystemAccessor
+) {
   // tag.file is already normalized (comes from entry.path which is normalized by LspFileSystemAccessor)
   const { dir, name } = path.parse(tag.file);
   // Normalize dir because path.parse() returns backslashes on Windows
   const normalizedDir = normalizePath(dir);
 
-  const convertFileToLocation = (file: string): Location =>
-    Result.try({
-      try: () => {
-        // Use fileSystemAccessor to get the correct URI scheme (memfs:// or file://)
-        const uri = fileSystemAccessor.getFileUriForPath(normalizePath(file));
-        const position = Position.create(0, 0);
-        return Location.create(uri, Range.create(position, position));
-      },
-      catch: identity
-    }).pipe(
-      Result.getOrThrowWith(error => {
-        Logger.error(`[getAllLocations] Error converting file to location: ${file} - ${getErrorMessage(error)}`, error);
-        return error;
-      })
-    );
-
   // Match files like name.html or name.css
-  const filteredFiles = await findFilesInDirectory(normalizedDir, name, fileSystemAccessor);
+  const locations = yield* Effect.tryPromise(() =>
+    fileSystemAccessor.findFilesWithGlobAsync(`${escapeGlob(name)}.{html,css}`, normalizedDir)
+  ).pipe(
+    Effect.flatMap(
+      Effect.forEach(file =>
+        Effect.try(() => {
+          const uri = fileSystemAccessor.getFileUriForPath(normalizePath(file));
+          const position = Position.create(0, 0);
+          return Location.create(uri, Range.create(position, position));
+        }).pipe(
+          Effect.tapError(({ cause }) =>
+            Effect.sync(() =>
+              Logger.error(
+                `[getAllLocations] Error converting file to location: ${file} - ${getErrorMessage(cause)}`,
+                cause
+              )
+            )
+          )
+        )
+      )
+    )
+  );
 
-  const locations = filteredFiles.map(convertFileToLocation);
-
-  const tagLocation = Result.try({ try: () => getTagLocation(tag, fileSystemAccessor), catch: identity }).pipe(
-    Result.getOrThrowWith(error => {
-      Logger.error(`[getAllLocations] Error getting tag location: ${getErrorMessage(error)}`, error);
-      return error;
-    })
+  const tagLocation = yield* Effect.try(() => getTagLocation(tag, fileSystemAccessor)).pipe(
+    Effect.tapError(({ cause }) =>
+      Effect.sync(() => Logger.error(`[getAllLocations] Error getting tag location: ${getErrorMessage(cause)}`, cause))
+    )
   );
   return [tagLocation, ...locations];
-};
+});
 
 // Utility function to find attribute by name
 const findAttribute = (tag: Tag, name: string): AttributeInfo | null =>
@@ -302,7 +296,9 @@ export const updateTagMetadata = async (
   tag._allAttributes = null;
   tag._methods = null;
   tag._properties = null;
-  tag.updatedAt = fileSystemAccessor ? await getFileUpdatedAt(tag.file, fileSystemAccessor) : currentDate();
+  tag.updatedAt = await Effect.runPromise(
+    fileSystemAccessor ? getFileUpdatedAt(tag.file, fileSystemAccessor) : currentDate
+  );
 };
 
 // Standalone function to create tag from file (replaces static fromFile method)
@@ -337,8 +333,9 @@ export const createTagFromFile = async (
       return null;
     }
 
-    return createTag({ file, metadata, updatedAt });
+    return metadata;
   }).pipe(
+    Effect.flatMap(metadata => (metadata ? createTag({ file, metadata, updatedAt }) : Effect.succeed(null))),
     Effect.catch(({ cause: e }) =>
       Effect.sync(() => {
         Logger.error(`[createTagFromFile] Error creating tag from file ${file}:`);

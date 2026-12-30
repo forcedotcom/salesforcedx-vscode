@@ -215,11 +215,7 @@ export default class ComponentIndexer {
       const index: TagAttrs[] = yield* Effect.try(() => JSON.parse(content));
       yield* Effect.forEach(
         index,
-        data =>
-          Effect.tryPromise(async () => {
-            const tag = await createTag(data);
-            tags.set(getTagName(tag), tag);
-          }),
+        data => createTag(data).pipe(Effect.tap(tag => Effect.sync(() => tags.set(getTagName(tag), tag)))),
         { discard: true }
       );
     }).pipe(
