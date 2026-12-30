@@ -1732,12 +1732,6 @@ importers:
       '@lwc/rollup-plugin':
         specifier: ^9.3.4
         version: 9.6.1(rollup@4.68.8)(supports-color@8.1.1)
-      '@lwc/synthetic-shadow':
-        specifier: ^9.1.1
-        version: 9.1.2
-      '@lwc/wire-service':
-        specifier: ^2.50.0
-        version: 2.50.0
       '@rollup/plugin-alias':
         specifier: ^6.0.0
         version: 6.0.1(rollup@4.68.8)
@@ -3559,10 +3553,6 @@ packages:
 
   '@lwc/synthetic-shadow@2.50.0':
     resolution: {integrity: sha512-8/Z8lSUlS5Q2Ss8CesJfXBCVRcg/BZ2zxEhItlKVjmDYDyZ9RqU7NZxn+bSRTDOt1ucN3EHY48wDWoN4V28MUw==}
-
-  '@lwc/synthetic-shadow@9.1.2':
-    resolution: {integrity: sha512-0Qt78COVDAiidxSq+WRdxPnI8TCnhXQ2zN+IQSw4RSbBRAq+53jd+Hf0b71TF3sxoob6WtpDzGPEs9bhNikqAQ==}
-    engines: {node: '>=16.6.0'}
 
   '@lwc/template-compiler@2.50.0':
     resolution: {integrity: sha512-R3t2UeV+aiiH16rxbO4cWK+Jon4LVs7D2tcm22uePVuTKnDTXr69aN+rYET8WAOwtVPw/as6vHqxG9ZtyVEASQ==}
@@ -14194,8 +14184,6 @@ snapshots:
       postcss-value-parser: 4.2.0
 
   '@lwc/synthetic-shadow@2.50.0': {}
-
-  '@lwc/synthetic-shadow@9.1.2': {}
 
   '@lwc/template-compiler@2.50.0':
     dependencies:

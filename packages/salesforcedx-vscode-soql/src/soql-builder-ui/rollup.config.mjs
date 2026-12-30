@@ -96,6 +96,7 @@ export default {
     alias({
       entries: [
         { find: 'os', replacement: 'os-browserify/browser' },
+        { find: 'lwc', replacement: fileURLToPath(import.meta.resolve('@lwc/engine-dom')) },
         // Resolve browser-safe sources as ESM so Rollup can tree-shake Effect instead of retaining
         // the complete Schema module through the packages' CommonJS output.
         {
@@ -140,6 +141,9 @@ export default {
     }),
     lwc({
       modules: [{ dir: 'modules' }],
+      // The alias above resolves LWC from this package. The default npm records would
+      // also try to resolve LWC packages from sibling workspace importers.
+      defaultModules: [],
       // Restrict LWC compiler to component files only; without this it also
       // tries to apply its own Babel transform to non-component .ts dependencies.
       include: ['modules/**']
