@@ -5,11 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { OrgAuthResult, OrgDisplayResult, OrgDisplayUserResult } from './types';
-import { AuthInfo } from '@salesforce/core';
+import { authFilePath } from '@salesforce/sf-core';
+import { ServicesLayer, SfdxHomeLayer } from '@salesforce/sf-core/node';
 import * as Console from 'effect/Console';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
 import * as Schema from 'effect/Schema';
 import { exec } from 'node:child_process';
 import * as fs from 'node:fs/promises';
@@ -17,6 +18,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { getEnvironmentVariable } from '../utils/environment';
+import { type OrgAuthResult, type OrgDisplayResult, type OrgDisplayUserResult, SavedOrgMetadata } from './types';
 
 export const execAsync = promisify(exec);
 export const env = { ...process.env, NO_COLOR: '1' };
@@ -64,7 +66,16 @@ export const getOrgAuthFields = async (orgAlias: string): Promise<OrgAuthResult>
   const userResponse = JSON.parse(
     (await execAsync(`sf org display user -o ${orgAlias} --json`, { env })).stdout
   ) as OrgDisplayUserResult;
-  const authFields = (await AuthInfo.create({ username: displayResponse.result.username })).getFields();
+  const authFields = await Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    return yield* authFilePath(displayResponse.result.username).pipe(
+      Effect.flatMap(authPath => fileSystem.readFileString(authPath))
+    );
+  }).pipe(
+    Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(SavedOrgMetadata))),
+    Effect.provide([ServicesLayer, SfdxHomeLayer]),
+    Effect.runPromise
+  );
   const { username, orgId, instanceName, orgEdition, namespacePrefix, isDevHub, isScratch, isSandbox } = authFields;
 
   return {
@@ -77,7 +88,7 @@ export const getOrgAuthFields = async (orgAlias: string): Promise<OrgAuthResult>
       userId: userResponse.result.id,
       instanceName,
       orgEdition,
-      // Core persists a confirmed no-namespace result as null; the Web Console setting uses strings.
+      // The CLI persists a confirmed no-namespace result as null; the Web Console setting uses strings.
       namespacePrefix: namespacePrefix === null ? '' : namespacePrefix,
       isDevHub,
       isScratch,

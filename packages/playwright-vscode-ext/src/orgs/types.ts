@@ -5,21 +5,36 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { AuthFields, Org } from '@salesforce/core';
+import { OrgInfo } from '@salesforce/sf-core';
+import * as Schema from 'effect/Schema';
 
-export type OrgAuthResult = Required<Pick<AuthFields, 'instanceUrl' | 'accessToken' | 'instanceApiVersion'>> & {
+const { username, orgId, instanceName, orgEdition, isScratch, isSandbox } = OrgInfo.fields;
+
+/** Read only metadata so legacy auth files don't need to pass credential validation. */
+export const SavedOrgMetadata = Schema.Struct({
+  username: Schema.optional(username),
+  orgId: orgId.pipe(Schema.NullOr, Schema.optional),
+  instanceApiVersion: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  instanceName,
+  orgEdition,
+  namespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  isDevHub: Schema.optional(Schema.Boolean),
+  isScratch,
+  isSandbox
+});
+
+export type OrgAuthResult = {
+  instanceUrl: OrgDisplayFields['instanceUrl'];
+  accessToken: string;
+  instanceApiVersion: string;
   sessionContext: Pick<
-    AuthFields,
-    | 'username'
-    | 'orgId'
-    | 'userId'
-    | Org.Fields.INSTANCE_NAME
-    | Org.Fields.ORG_EDITION
-    | Org.Fields.NAMESPACE_PREFIX
-    | 'isDevHub'
-    | Org.Fields.IS_SCRATCH
-    | Org.Fields.IS_SANDBOX
-  >;
+    typeof SavedOrgMetadata.Type,
+    'username' | 'instanceName' | 'orgEdition' | 'isDevHub' | 'isScratch' | 'isSandbox'
+  > & {
+    orgId?: OrgDisplayUserResult['result']['orgId'];
+    userId?: OrgDisplayUserResult['result']['id'];
+    namespacePrefix?: string;
+  };
 };
 
 type OrgDisplayFields = {

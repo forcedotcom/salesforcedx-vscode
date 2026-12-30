@@ -5,14 +5,25 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { AuthInfo } from '@salesforce/core';
-import type * as SalesforceCore from '@salesforce/core';
 import type * as ChildProcess from 'node:child_process';
+import { SfdxHome } from '@salesforce/sf-core';
+import type * as SfCoreNode from '@salesforce/sf-core/node';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execAsync, getOrgAuthFields } from '../../../src/orgs/shared';
+import type { OrgDisplayResult, SavedOrgMetadata } from '../../../src/orgs/types';
 
-vi.mock('@salesforce/core', async () => ({
-  ...(await vi.importActual<typeof SalesforceCore>('@salesforce/core')),
-  AuthInfo: { create: vi.fn() }
+let authDirectory: string;
+
+vi.mock('@salesforce/sf-core/node', async importOriginal => ({
+  ...(await importOriginal<typeof SfCoreNode>()),
+  SfdxHomeLayer: Layer.effect(
+    SfdxHome,
+    Effect.sync(() => authDirectory)
+  )
 }));
 
 vi.mock('node:child_process', async () => {
@@ -23,26 +34,32 @@ vi.mock('node:child_process', async () => {
   };
 });
 
-beforeEach(() => {
+const display = { username: 'test@example.com', instanceUrl: 'https://example.my.salesforce.com' };
+const user = { id: '005000000000001', orgId: '00D000000000001' };
+
+const mockOrgCli = (
+  orgDisplay: OrgDisplayResult['result'] = { ...display, apiVersion: '68.0' },
+  tokenResult: { accessToken: string } | null = { accessToken: 'test-token' }
+): void => {
+  const results: Record<string, unknown> = {
+    'sf org display -o testOrg --json': orgDisplay,
+    'sf org auth show-access-token -o testOrg --json': tokenResult,
+    'sf org display user -o testOrg --json': user
+  };
   vi.mocked(execAsync).mockImplementation(command =>
-    Promise.resolve({
-      stdout: JSON.stringify(
-        command.includes('show-access-token')
-          ? { result: { accessToken: 'test-token' } }
-          : command.includes('display user')
-            ? { result: { id: '005000000000001', orgId: '00D000000000001' } }
-            : {
-                result: {
-                  username: 'test@example.com',
-                  instanceUrl: 'https://example.my.salesforce.com',
-                  apiVersion: '68.0'
-                }
-              }
-      ),
-      stderr: ''
-    })
+    Promise.resolve({ stdout: JSON.stringify({ result: results[command] }), stderr: '' })
   );
+};
+
+const saveOrgMetadata = (metadata: typeof SavedOrgMetadata.Encoded & Record<string, unknown>) =>
+  writeFile(join(authDirectory, `${display.username}.json`), JSON.stringify(metadata));
+
+beforeEach(async () => {
+  authDirectory = await mkdtemp(join(tmpdir(), 'playwright-org-auth-'));
+  mockOrgCli();
 });
+
+afterEach(() => rm(authDirectory, { recursive: true, force: true }));
 
 it.each([
   { namespacePrefix: null, expectedNamespacePrefix: '' },
@@ -51,106 +68,69 @@ it.each([
 ])(
   'preserves session metadata for namespace $namespacePrefix',
   async ({ namespacePrefix, expectedNamespacePrefix }) => {
-    const authInfoCreate = vi.mocked(AuthInfo.create);
-    authInfoCreate.mockResolvedValue({
-      getFields: () => ({
-        username: 'test@example.com',
-        orgId: '00D000000000001',
-        userId: '005000000000001',
+    await saveOrgMetadata({
+      username: display.username,
+      orgId: '00D000000000002',
+      userId: '005000000000002',
+      instanceApiVersion: '67.0',
+      instanceName: 'USA9S',
+      orgEdition: 'Developer',
+      namespacePrefix,
+      isDevHub: false,
+      isScratch: true,
+      isSandbox: false,
+      accessToken: 'must-not-leak',
+      refreshToken: 'must-not-leak'
+    });
+
+    expect(await getOrgAuthFields('testOrg')).toStrictEqual({
+      instanceUrl: display.instanceUrl,
+      accessToken: 'test-token',
+      instanceApiVersion: '68.0',
+      sessionContext: {
+        username: display.username,
+        orgId: '00D000000000002',
+        userId: user.id,
         instanceName: 'USA9S',
         orgEdition: 'Developer',
-        namespacePrefix,
+        namespacePrefix: expectedNamespacePrefix,
         isDevHub: false,
         isScratch: true,
-        isSandbox: false,
-        accessToken: 'must-not-leak',
-        refreshToken: 'must-not-leak'
-      })
-    } as Awaited<ReturnType<typeof AuthInfo.create>>);
-
-    const result = await getOrgAuthFields('testOrg');
-
-    expect(result.sessionContext.namespacePrefix).toBe(expectedNamespacePrefix);
-    expect(result.sessionContext).toMatchObject({
-      username: 'test@example.com',
-      orgId: '00D000000000001',
-      isScratch: true
+        isSandbox: false
+      }
     });
-    expect(JSON.stringify(result.sessionContext)).not.toContain('must-not-leak');
-    expect(result.accessToken).toBe('test-token');
   }
 );
 
 it('reports a missing access token when the CLI returns a null result', async () => {
-  vi.mocked(execAsync).mockImplementation(command =>
-    Promise.resolve({
-      stdout: JSON.stringify(
-        command.includes('show-access-token')
-          ? { result: null }
-          : command.includes('display user')
-            ? { result: { id: '005000000000001', orgId: '00D000000000001' } }
-            : {
-                result: {
-                  username: 'test@example.com',
-                  instanceUrl: 'https://example.my.salesforce.com',
-                  apiVersion: '68.0'
-                }
-              }
-      ),
-      stderr: ''
-    })
-  );
+  mockOrgCli(display, null);
 
   await expect(getOrgAuthFields('testOrg')).rejects.toThrow(
     'Org testOrg did not return an instance URL and access token.'
   );
 });
 
-it('uses the fixture project API version when CLI display omits apiVersion', async () => {
-  vi.mocked(execAsync).mockImplementation(command =>
-    Promise.resolve({
-      stdout: JSON.stringify(
-        command.includes('show-access-token')
-          ? { result: { accessToken: 'test-token' } }
-          : command.includes('display user')
-            ? { result: { id: '005000000000001', orgId: '00D000000000001' } }
-            : { result: { username: 'test@example.com', instanceUrl: 'https://example.my.salesforce.com' } }
-      ),
-      stderr: ''
-    })
-  );
-  vi.mocked(AuthInfo.create).mockResolvedValue({
-    getFields: () => ({ username: 'test@example.com', orgId: '00D000000000001', instanceApiVersion: undefined })
-  } as Awaited<ReturnType<typeof AuthInfo.create>>);
+it.each([
+  { instanceApiVersion: '67.0', expected: '67.0' },
+  { instanceApiVersion: undefined, expected: '64.0' }
+])('uses API version $expected when CLI display omits apiVersion', async ({ instanceApiVersion, expected }) => {
+  mockOrgCli(display);
+  await saveOrgMetadata({ username: display.username, instanceApiVersion });
 
-  const result = await getOrgAuthFields('testOrg');
-
-  expect(result.instanceApiVersion).toBe('64.0');
+  expect((await getOrgAuthFields('testOrg')).instanceApiVersion).toBe(expected);
 });
 
-it('reports the CLI user id in session context when AuthInfo has no user id', async () => {
-  vi.mocked(AuthInfo.create).mockResolvedValue({
-    getFields: () => ({ username: 'test@example.com', orgId: '00D000000000001', userId: undefined })
-  } as Awaited<ReturnType<typeof AuthInfo.create>>);
+it('uses the CLI user and org IDs when saved metadata omits the IDs', async () => {
+  await saveOrgMetadata({ username: display.username });
 
   const result = await getOrgAuthFields('testOrg');
 
-  expect(result.sessionContext.userId).toBe('005000000000001');
-  expect(result.sessionContext.orgId).toBe('00D000000000001');
+  expect(result.sessionContext.userId).toBe(user.id);
+  expect(result.sessionContext.orgId).toBe(user.orgId);
 });
 
 it('rejects a deleted existing org before reading its access token', async () => {
-  vi.mocked(execAsync).mockResolvedValue({
-    stdout: JSON.stringify({
-      result: {
-        username: 'test@example.com',
-        instanceUrl: 'https://example.my.salesforce.com',
-        apiVersion: '68.0',
-        status: 'Deleted'
-      }
-    }),
-    stderr: ''
-  } as Awaited<ReturnType<typeof execAsync>>);
+  mockOrgCli({ ...display, status: 'Deleted' });
 
   await expect(getOrgAuthFields('testOrg')).rejects.toThrow('Org testOrg is deleted.');
   expect(execAsync).toHaveBeenCalledOnce();
