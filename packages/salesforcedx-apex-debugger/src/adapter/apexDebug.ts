@@ -777,17 +777,12 @@ export class ApexDebug extends LoggingDebugSession {
     try {
       response.success = false;
       this.myStreamingService.disconnect();
-      if (this.mySessionService.isConnected()) {
+      const sessionId = this.mySessionService.getSessionId();
+      if (sessionId) {
         try {
-          const terminatedSessionId = await this.mySessionService.stop(this.toolingSession);
-          if (!this.mySessionService.isConnected()) {
-            response.success = true;
-            if (terminatedSessionId) {
-              this.printToDebugConsole(nls.localize('session_terminated_text', terminatedSessionId));
-            }
-          } else {
-            this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${terminatedSessionId}`);
-          }
+          const terminatedSessionId = await this.mySessionService.stop(this.toolingSession, sessionId);
+          response.success = true;
+          this.printToDebugConsole(nls.localize('session_terminated_text', terminatedSessionId));
         } catch (error) {
           this.reportSessionError(response, error);
         }

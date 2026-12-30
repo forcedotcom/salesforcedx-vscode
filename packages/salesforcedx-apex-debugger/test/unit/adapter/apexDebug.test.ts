@@ -743,7 +743,7 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should not use session service if not connected', async () => {
-      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(false);
+      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(undefined);
 
       await adapter.disconnectReq(response, args);
 
@@ -754,7 +754,7 @@ describe('Interactive debugger adapter - unit', () => {
 
     it('Should try to disconnect and stop', async () => {
       sessionStopSpy = vi.spyOn(SessionService.prototype, 'stop').mockResolvedValue(sessionId);
-      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValueOnce(true).mockReturnValueOnce(false);
+      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
 
       await adapter.disconnectReq(response, args);
 
@@ -771,7 +771,7 @@ describe('Interactive debugger adapter - unit', () => {
       sessionStopSpy = vi
         .spyOn(SessionService.prototype, 'stop')
         .mockRejectedValue(Object.assign(new Error('There was an error'), { actions: ['Try again'] }));
-      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValueOnce(true).mockReturnValueOnce(true);
+      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
 
       await adapter.disconnectReq(response, args);
 

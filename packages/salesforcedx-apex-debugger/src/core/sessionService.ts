@@ -68,14 +68,11 @@ export class SessionService {
     return sessionId;
   }
 
-  public async stop(session: Session): Promise<SalesforceId | undefined> {
-    if (!this.sessionId) {
-      return;
-    }
+  public async stop(session: Session, sessionId: SalesforceId): Promise<SalesforceId> {
     const { id } = await update(session, {
       sObject: 'ApexDebuggerSession',
       tooling: true,
-      recordId: this.sessionId,
+      recordId: sessionId,
       fields: { Status: 'Detach' }
     }).pipe(Effect.runPromise);
     this.forceStop();
