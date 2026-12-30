@@ -676,6 +676,7 @@ export default [
     files: [
       'packages/salesforcedx**/test/unit/**/*',
       'packages/salesforcedx-apex-replay-debugger/test/integration/**/*',
+      'packages/salesforcedx-vscode-services/test/integration/**/*',
       'packages/salesforcedx**/src/**/__tests__/**/*',
       'packages/salesforcedx**/src/**/*.spec.ts',
       'packages/salesforcedx**/src/**/*.test.ts',

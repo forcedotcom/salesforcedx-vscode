@@ -4,7 +4,6 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { Org } from '@salesforce/core';
 import {
   ComponentSet,
   ComponentStatus,
@@ -15,13 +14,8 @@ import {
 import type { SourceTracking, ChangeResult } from '@salesforce/source-tracking';
 import {
   ChannelService,
-  ConfigService,
   ConnectionService,
-  MetadataRegistryService,
-  ProjectService,
   SourceTrackingConflictError,
-  SourceTrackingError,
-  SourceTrackingNotEnabledError,
   SourceTrackingService,
   TargetOrgRef,
   orgIdFromConnection,
@@ -34,19 +28,18 @@ import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
-import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
-import * as Semaphore from 'effect/Semaphore';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
-// Match the SDK's project-path cache key.
-import { normalize } from 'node:path';
 import { OrgMetadataCatalogRecorder } from '../orgCatalog/orgMetadataCatalogRecorder.js';
 import { MetadataDescribeInvalidation } from './metadataDescribeService.js';
 import { MetadataOperationOrgLayer, type MetadataOperationOrgSnapshot } from './metadataOperationOrg.js';
-import { unknownToErrorCause } from './shared.js';
-import { releaseSourceTrackingShadowRepo } from './sourceTrackingShadowRepoLifecycle.js';
+import {
+  SourceTrackingFactoryLayer,
+  SourceTrackingSession,
+  SourceTrackingSessionLayer,
+  runSourceTracking as native
+} from './sourceTrackingSession.js';
 
-const toTrackingError = (error: unknown) => new SourceTrackingError(unknownToErrorCause(error));
 const ResolvedChangeResultSchema = Schema.Struct({
   name: Schema.String,
   type: Schema.String,
@@ -64,6 +57,14 @@ const resolvedChanges = (changes: readonly ChangeResult[]) =>
   changes.filter((change): change is ChangeResult & Schema.Schema.Type<typeof ResolvedChangeResultSchema> =>
     Schema.is(ResolvedChangeResultSchema)(change)
   );
+const rereadLocal = (tracking: SourceTracking) =>
+  native('STL.ReReadLocalTrackingCache', () => tracking.reReadLocalTrackingCache());
+const rereadRemote = (tracking: SourceTracking) =>
+  native('STL.ReReadRemoteTracking', () => tracking.reReadRemoteTracking());
+const rereadBoth = (tracking: SourceTracking) =>
+  Effect.all([rereadLocal(tracking), rereadRemote(tracking)], { concurrency: 'unbounded' });
+const readConflicts = (tracking: SourceTracking) =>
+  rereadBoth(tracking).pipe(Effect.andThen(native('STL.GetConflicts', () => tracking.getConflicts())));
 
 /** Compatibility with metadata operation callers that already captured their org. */
 export class SourceTrackingResultUpdates extends Context.Service<
@@ -83,80 +84,11 @@ export class SourceTrackingResultUpdates extends Context.Service<
 export const SourceTrackingServiceLayer = Layer.effectContext(
   Effect.gen(function* () {
     const connections = yield* ConnectionService;
-    const projects = yield* ProjectService;
-    const config = yield* ConfigService;
-    const registry = yield* MetadataRegistryService;
     const descriptions = yield* MetadataDescribeInvalidation;
     const recorder = yield* OrgMetadataCatalogRecorder;
     const channel = yield* ChannelService;
     const orgRef = yield* TargetOrgRef;
-    const creation = yield* Semaphore.make(1);
-    const local = yield* Semaphore.make(1);
-    const remote = yield* Semaphore.make(1);
-    const current = yield* Ref.make(Option.none<{ orgId: OrgId; tracking: SourceTracking }>());
-    const native = <A>(name: string, run: () => Promise<A>) =>
-      Effect.tryPromise({ try: run, catch: toTrackingError }).pipe(Effect.withSpan(name));
-
-    /** Cache by org ID, as before the Effect migration. SDK caches retain their native lifecycle. */
-    const getOrCreateTracking = Effect.fn('SourceTrackingService.getOrCreateTracking')(
-      function* (expectedOrgId?: OrgId) {
-        const orgId = expectedOrgId ?? (yield* SubscriptionRef.get(orgRef)).orgId;
-        const cached = yield* Ref.get(current);
-        if (Option.isSome(cached) && cached.value.orgId === orgId) return cached.value.tracking;
-
-        // ShadowRepo is keyed only by project, despite its org-specific storage.
-        // Release even a foreign cached instance before creating tracking for this org.
-        const project = yield* projects.getSfProject();
-        yield* Effect.sync(() => releaseSourceTrackingShadowRepo(normalize(project.getPath())));
-        const [connection, access, aggregator] = yield* Effect.all(
-          [
-            expectedOrgId ? connections.getConnectionForOrg(expectedOrgId) : connections.getConnection(),
-            registry.getRegistryAccess(),
-            config.getConfigAggregator()
-          ],
-          { concurrency: 'unbounded' }
-        );
-        if ((yield* SubscriptionRef.get(orgRef)).tracksSource !== true)
-          return yield* new SourceTrackingNotEnabledError({ message: 'Source tracking is not enabled' });
-        const [org, { SourceTracking }] = yield* Effect.all(
-          [
-            native('Org.create', () => Org.create({ connection, aggregator })),
-            Effect.promise(() => import('@salesforce/source-tracking')).pipe(
-              Effect.withSpan('import @salesforce/source-tracking')
-            )
-          ],
-          { concurrency: 'unbounded' }
-        );
-        const tracking = yield* native('STL create', () =>
-          SourceTracking.create({
-            org,
-            project,
-            registry: access,
-            subscribeSDREvents: false,
-            ignoreConflicts: false
-          })
-        );
-        if (orgId) yield* Ref.set(current, Option.some({ orgId, tracking }));
-        return tracking;
-      },
-      (program, _expectedOrgId?: OrgId) => creation.withPermit(program)
-    );
-    const withTracking = <A, E>(
-      options: { local?: boolean; remote?: boolean },
-      use: (tracking: SourceTracking) => Effect.Effect<A, E>,
-      expectedOrgId?: OrgId
-    ) => {
-      const program = getOrCreateTracking(expectedOrgId).pipe(Effect.flatMap(use));
-      return options.local
-        ? local.withPermit(options.remote ? remote.withPermit(program) : program)
-        : remote.withPermit(program);
-    };
-    const rereadLocal = (tracking: SourceTracking) =>
-      native('STL.ReReadLocalTrackingCache', () => tracking.reReadLocalTrackingCache());
-    const rereadRemote = (tracking: SourceTracking) =>
-      native('STL.ReReadRemoteTracking', () => tracking.reReadRemoteTracking());
-    const rereadBoth = (tracking: SourceTracking) =>
-      Effect.all([rereadLocal(tracking), rereadRemote(tracking)], { concurrency: 'unbounded' });
+    const { withTracking } = yield* SourceTrackingSession;
     const hasTracking = Effect.fn('SourceTrackingService.hasTracking')(function* (expectedOrgId?: OrgId) {
       if (expectedOrgId) yield* connections.getConnectionForOrg(expectedOrgId);
       return (yield* SubscriptionRef.get(orgRef)).tracksSource === true;
@@ -288,8 +220,6 @@ export const SourceTrackingServiceLayer = Layer.effectContext(
         })
       )
     );
-    const readConflicts = (tracking: SourceTracking) =>
-      rereadBoth(tracking).pipe(Effect.andThen(native('STL.GetConflicts', () => tracking.getConflicts())));
     const getConflicts = Effect.fn('SourceTrackingService.getConflicts')((expectedOrgId?: OrgId) =>
       withTracking({ local: true, remote: true }, readConflicts, expectedOrgId)
     );
@@ -372,4 +302,7 @@ export const SourceTrackingServiceLayer = Layer.effectContext(
       })
     );
   })
-).pipe(Layer.provideMerge(MetadataOperationOrgLayer));
+).pipe(
+  Layer.provide(SourceTrackingSessionLayer.pipe(Layer.provide(SourceTrackingFactoryLayer))),
+  Layer.provideMerge(MetadataOperationOrgLayer)
+);

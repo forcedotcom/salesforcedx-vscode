@@ -24,7 +24,6 @@
     "async-lock": "1.4.1",
     "cross-spawn": "7.1.2",
     "effect": "^4.2.2",
-    "request-light": "^0.8.0",
     "rxjs": "^7.8.2",
     "tree-kill": "^1.1.0",
     "undici": "^8.14.1",
