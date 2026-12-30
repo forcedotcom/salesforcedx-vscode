@@ -1510,6 +1510,9 @@ importers:
       '@salesforce/core':
         specifier: 9.6.0
         version: 9.6.0
+      '@salesforce/effect-schemas':
+        specifier: ^1.2.0
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/o11y-reporter':
         specifier: ^1.8.5
         version: 1.12.0
@@ -4754,11 +4757,6 @@ packages:
 
   '@salesforce/dev-config@4.3.3':
     resolution: {integrity: sha512-dr2IuZNP759p9iSW72lFmOki9/sqHfMHgEzCt+okVuBsRG5/fPuBNhGVse6abCqCvaqBxzD73IwFyZ979MNd7w==}
-
-  '@salesforce/effect-schemas@1.2.0':
-    resolution: {integrity: sha512-HuBxW/eVZ+BrkbZIzMfauWDFmpillQhDG2DHYvXxnWEglXoc9txwu5WANB3POcJ2Vs0hbAAHpz2vfVqKirciFw==}
-    peerDependencies:
-      effect: ^4.2.1
 
   '@salesforce/effect-schemas@1.2.0':
     resolution: {integrity: sha512-HuBxW/eVZ+BrkbZIzMfauWDFmpillQhDG2DHYvXxnWEglXoc9txwu5WANB3POcJ2Vs0hbAAHpz2vfVqKirciFw==}
@@ -11864,18 +11862,6 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.4:
-    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   wsl-utils@1.0.1:
     resolution: {integrity: sha512-c16PKLIRxBYpR3jSWsdS7SFp0COm5SOQdiFjY818dYFHJbMGuLBszpF07LBWmOS1uzrHa9VGdynsEgoeKy0oOQ==}
     engines: {node: '>=20'}
@@ -15167,10 +15153,6 @@ snapshots:
       zod: 4.6.7
 
   '@salesforce/dev-config@4.3.3': {}
-
-  '@salesforce/effect-schemas@1.2.0(effect@4.2.2)':
-    dependencies:
-      effect: 4.2.2
 
   '@salesforce/effect-schemas@1.2.0(effect@4.2.2)':
     dependencies:
@@ -23792,8 +23774,6 @@ snapshots:
     dependencies:
       imurmurhash: 0.1.4
       signal-exit: 4.1.0
-
-  ws@8.23.4: {}
 
   ws@8.23.4: {}
 
