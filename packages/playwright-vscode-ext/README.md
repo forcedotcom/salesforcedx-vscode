@@ -15,8 +15,6 @@ This package provides reusable building blocks for authoring Playwright tests ag
 npm install --save-dev @salesforce/playwright-vscode-ext @playwright/test
 ```
 
-If you use the desktop fixtures or settings APIs (which work with Salesforce scratch orgs), you will need `@salesforce/core` types to resolve. Consumers using only web/headless fixtures or type-only exports do not need it; others should ensure `@salesforce/core` is installed in their project (as a dependency or dev dependency).
-
 ## Usage
 
 The package exports factories and helpers that compose with `@playwright/test`. For example, build a desktop test suite by combining the `createDesktopTest` factory with helpers and locators:

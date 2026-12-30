@@ -626,12 +626,12 @@ importers:
       '@playwright/test':
         specifier: ^1.64.1
         version: 1.65.1
-      '@salesforce/core':
-        specifier: 9.6.0
-        version: 9.6.0
       '@salesforce/salesforcedx-utils':
         specifier: '*'
         version: link:../salesforcedx-utils
+      '@salesforce/sf-core':
+        specifier: ^0.6.2
+        version: 0.6.2(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@vscode/test-electron':
         specifier: 3.1.0
         version: 3.1.0(supports-color@8.1.1)
@@ -659,7 +659,7 @@ importers:
         version: 9.6.0
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.2)
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/kit':
         specifier: ^4.0.0
         version: 4.0.10
@@ -1030,7 +1030,7 @@ importers:
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.2)
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/salesforcedx-apex-debugger':
         specifier: workspace:*
         version: link:../salesforcedx-apex-debugger
@@ -1070,7 +1070,7 @@ importers:
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.2)
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -1184,7 +1184,7 @@ importers:
         version: 9.6.0
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.2)
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
         version: link:../playwright-vscode-ext
@@ -1388,7 +1388,7 @@ importers:
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.2)
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/templates':
         specifier: ^67.0.0
         version: 67.0.0(redis@6.4.0(@opentelemetry/api@1.10.0))
@@ -1611,7 +1611,7 @@ importers:
         version: 9.6.0
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.2)
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/source-deploy-retrieve':
         specifier: ^13.14.1
         version: 13.14.1(bare-buffer@3.7.3)(supports-color@8.1.1)
@@ -1696,7 +1696,7 @@ importers:
         version: link:../effect-ext-utils
       '@salesforce/effect-schemas':
         specifier: ^1.1.0
-        version: 1.1.0(effect@4.2.2)
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/soql-builder-ui':
         specifier: workspace:*
         version: link:../soql-builder-ui
@@ -4760,8 +4760,8 @@ packages:
   '@salesforce/dev-config@4.3.3':
     resolution: {integrity: sha512-dr2IuZNP759p9iSW72lFmOki9/sqHfMHgEzCt+okVuBsRG5/fPuBNhGVse6abCqCvaqBxzD73IwFyZ979MNd7w==}
 
-  '@salesforce/effect-schemas@1.1.0':
-    resolution: {integrity: sha512-Yh6BfaTddKEJDKJ0qZPmLhafkzrOV1bS9cjx+/qGZyWDuiU2OOy6l4uvQ7BXTLJyaj5k2lVgJcbFVNg3FByLsQ==}
+  '@salesforce/effect-schemas@1.2.0':
+    resolution: {integrity: sha512-HuBxW/eVZ+BrkbZIzMfauWDFmpillQhDG2DHYvXxnWEglXoc9txwu5WANB3POcJ2Vs0hbAAHpz2vfVqKirciFw==}
     peerDependencies:
       effect: ^4.2.1
 
@@ -11881,6 +11881,18 @@ packages:
       utf-8-validate:
         optional: true
 
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   wsl-utils@1.0.1:
     resolution: {integrity: sha512-c16PKLIRxBYpR3jSWsdS7SFp0COm5SOQdiFjY818dYFHJbMGuLBszpF07LBWmOS1uzrHa9VGdynsEgoeKy0oOQ==}
     engines: {node: '>=20'}
@@ -13016,7 +13028,7 @@ snapshots:
     dependencies:
       '@types/ws': 8.18.2
       effect: 4.2.2
-      ws: 8.23.2
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -15173,7 +15185,7 @@ snapshots:
 
   '@salesforce/dev-config@4.3.3': {}
 
-  '@salesforce/effect-schemas@1.1.0(effect@4.2.2)':
+  '@salesforce/effect-schemas@1.2.0(effect@4.2.2)':
     dependencies:
       effect: 4.2.2
 
@@ -23801,6 +23813,8 @@ snapshots:
   ws@8.23.0: {}
 
   ws@8.23.2: {}
+
+  ws@8.23.4: {}
 
   wsl-utils@1.0.1:
     dependencies:

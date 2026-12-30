@@ -120,6 +120,7 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     };
   }
 
+  // eslint-disable-next-line class-methods-use-this -- vscode.DebugConfigurationProvider.provideDebugConfigurations callback
   public provideDebugConfigurations(
     folder: vscode.WorkspaceFolder | undefined,
     _token?: vscode.CancellationToken
@@ -127,6 +128,7 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     return [DebugConfigurationProvider.getConfig(folder)];
   }
 
+  // eslint-disable-next-line class-methods-use-this -- vscode.DebugConfigurationProvider.resolveDebugConfiguration callback
   public resolveDebugConfiguration(
     folder: vscode.WorkspaceFolder | undefined,
     config: vscode.DebugConfiguration,
