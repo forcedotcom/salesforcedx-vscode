@@ -124,9 +124,6 @@
   "devDependencies": {
     "@types/babel-types": "^7.0.8",
     "@types/ejs": "^3.1.5",
-    "colormin": "1.1.2",
-    "js-base64": "3.7.8",
-    "minimatch": "^11.0.25",
-    "num2fraction": "1.2.2"
+    "minimatch": "^11.0.25"
   }
 }
