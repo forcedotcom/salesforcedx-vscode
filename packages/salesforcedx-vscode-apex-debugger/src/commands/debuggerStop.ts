@@ -4,12 +4,18 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient';
+import * as Undici from '@effect/platform-node/Undici';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import { SalesforceId } from '@salesforce/effect-schemas/branded';
 import { SF_CONFIG_ISV_DEBUGGER_SID, SF_CONFIG_ISV_DEBUGGER_URL } from '@salesforce/salesforcedx-apex-debugger';
-import { layer as sfCoreLayer, query, Sessions, update } from '@salesforce/sf-core/node';
+import { layer as sfCoreLayer, query, Sessions, update, withTransportRetry } from '@salesforce/sf-core/node';
 
+import * as Config from 'effect/Config';
+import * as ConfigProvider from 'effect/ConfigProvider';
 import * as Effect from 'effect/Effect';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -53,6 +59,47 @@ const SESSION_SOQL = "SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active'
 const queryError = (e: unknown) => new DebuggerSessionQueryError({ message: getMessageFromError(e) });
 const updateError = (e: unknown) => new DebuggerSessionUpdateError({ message: getMessageFromError(e) });
 
+const proxyHttpClientLayer = (proxyUrl: string) =>
+  Layer.effect(
+    HttpClient.HttpClient,
+    Effect.acquireRelease(Effect.try({ try: () => new Undici.ProxyAgent(proxyUrl), catch: queryError }), agent =>
+      Effect.promise(() => agent.destroy())
+    ).pipe(
+      Effect.flatMap(agent =>
+        NodeHttpClient.makeUndici.pipe(
+          Effect.provideService(
+            NodeHttpClient.Dispatcher,
+            agent.compose(
+              Undici.interceptors.redirect({ maxRedirections: 20, throwOnMaxRedirect: true }),
+              Undici.interceptors.decompress({ skipErrorResponses: false })
+            )
+          )
+        )
+      ),
+      Effect.map(withTransportRetry)
+    )
+  );
+
+// Match jsforce's proxy precedence, including HTTP_PROXY for HTTPS orgs.
+const proxyConfig = Config.all(
+  ['https_proxy', 'http_proxy', 'HTTPS_PROXY', 'HTTP_PROXY'].map(key => Config.option(Config.String(key)))
+);
+const isvSdkLayer = Layer.unwrap(
+  Effect.suspend(() => proxyConfig.parse(ConfigProvider.fromEnv({ preserveEmptyStrings: true }))).pipe(
+    Effect.map(values => {
+      const proxyUrl = values.find(Option.isSome)?.value;
+      // The default SDK layer has already built Sessions with its fetch transport.
+      return proxyUrl
+        ? Layer.fresh(Sessions.layer).pipe(
+            Layer.provide(proxyHttpClientLayer(proxyUrl)),
+            Layer.provideMerge(sfCoreLayer)
+          )
+        : sfCoreLayer;
+    }),
+    Effect.mapError(queryError)
+  )
+);
+
 const stopIsvDebuggerSession = Effect.fn('stopIsvDebuggerSession')(
   function* (accessToken: string, isvUrl: string) {
     const instanceUrl = yield* Effect.try({ try: () => new URL(isvUrl), catch: queryError });
@@ -77,7 +124,7 @@ const stopIsvDebuggerSession = Effect.fn('stopIsvDebuggerSession')(
   Effect.scoped,
   // The ISV command branch owns the SDK layer and token session for one invocation.
   // @effect-diagnostics-next-line strictEffectProvide:off
-  Effect.provide(sfCoreLayer)
+  Effect.provide(isvSdkLayer)
 );
 
 export const debuggerStop = Effect.fn('debuggerStop')(function* () {
