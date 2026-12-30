@@ -81,7 +81,7 @@ const getFileUpdatedAt = (file: string, fileSystemAccessor: LspFileSystemAccesso
   );
 
 // Utility function to create Tag
-export const createTag = Effect.fn('createTag')(function* (
+export const createTag = Effect.fnUntraced(function* (
   attributes: TagAttrs,
   fileSystemAccessor?: LspFileSystemAccessor
 ): Effect.fn.Return<Tag> {
@@ -178,7 +178,7 @@ export const getTagLocation = (tag: Tag, fileSystemAccessor: LspFileSystemAccess
 const escapeGlob = (s: string): string => s.replaceAll(/[*?[\]\\{}]/g, '\\$&');
 
 // Utility function to get all locations
-export const getAllLocations = Effect.fn('getAllLocations')(function* (
+export const getAllLocations = Effect.fn('getAllLocations', { attributes: { telemetryIgnore: true } })(function* (
   tag: Tag,
   fileSystemAccessor: LspFileSystemAccessor
 ) {
