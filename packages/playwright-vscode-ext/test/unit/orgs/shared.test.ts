@@ -6,7 +6,7 @@
  */
 
 import type * as ChildProcess from 'node:child_process';
-import { SfdxHome } from '@salesforce/sf-core';
+import { type AuthFields, SfCipher, SfdxHome } from '@salesforce/sf-core';
 import type * as SfCoreNode from '@salesforce/sf-core/node';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -14,12 +14,16 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execAsync, getOrgAuthFields } from '../../../src/orgs/shared';
-import type { OrgDisplayResult, SavedOrgMetadata } from '../../../src/orgs/types';
+import type { OrgDisplayResult } from '../../../src/orgs/types';
 
 let authDirectory: string;
 
 vi.mock('@salesforce/sf-core/node', async importOriginal => ({
   ...(await importOriginal<typeof SfCoreNode>()),
+  SfCipherLayer: Layer.succeed(SfCipher, {
+    decrypt: ({ ciphertext }) => Effect.succeed(ciphertext),
+    encrypt: ({ plaintext }) => Effect.succeed(plaintext)
+  }),
   SfdxHomeLayer: Layer.effect(
     SfdxHome,
     Effect.sync(() => authDirectory)
@@ -51,8 +55,11 @@ const mockOrgCli = (
   );
 };
 
-const saveOrgMetadata = (metadata: typeof SavedOrgMetadata.Encoded & Record<string, unknown>) =>
-  writeFile(join(authDirectory, `${display.username}.json`), JSON.stringify(metadata));
+const saveOrgAuth = (fields: Partial<typeof AuthFields.Encoded> = {}) =>
+  writeFile(
+    join(authDirectory, `${display.username}.json`),
+    JSON.stringify({ ...display, orgId: '00D000000000002', accessToken: 'saved-token', ...fields })
+  );
 
 beforeEach(async () => {
   authDirectory = await mkdtemp(join(tmpdir(), 'playwright-org-auth-'));
@@ -68,9 +75,7 @@ it.each([
 ])(
   'preserves session metadata for namespace $namespacePrefix',
   async ({ namespacePrefix, expectedNamespacePrefix }) => {
-    await saveOrgMetadata({
-      username: display.username,
-      orgId: '00D000000000002',
+    await saveOrgAuth({
       userId: '005000000000002',
       instanceApiVersion: '67.0',
       instanceName: 'USA9S',
@@ -79,8 +84,7 @@ it.each([
       isDevHub: false,
       isScratch: true,
       isSandbox: false,
-      accessToken: 'must-not-leak',
-      refreshToken: 'must-not-leak'
+      refreshToken: 'saved-refresh-token'
     });
 
     expect(await getOrgAuthFields('testOrg')).toStrictEqual({
@@ -115,18 +119,17 @@ it.each([
   { instanceApiVersion: undefined, expected: '64.0' }
 ])('uses API version $expected when CLI display omits apiVersion', async ({ instanceApiVersion, expected }) => {
   mockOrgCli(display);
-  await saveOrgMetadata({ username: display.username, instanceApiVersion });
+  await saveOrgAuth({ instanceApiVersion });
 
   expect((await getOrgAuthFields('testOrg')).instanceApiVersion).toBe(expected);
 });
 
-it('uses the CLI user and org IDs when saved metadata omits the IDs', async () => {
-  await saveOrgMetadata({ username: display.username });
+it('uses the CLI user ID when the auth file omits it', async () => {
+  await saveOrgAuth();
 
   const result = await getOrgAuthFields('testOrg');
 
   expect(result.sessionContext.userId).toBe(user.id);
-  expect(result.sessionContext.orgId).toBe(user.orgId);
 });
 
 it('rejects a deleted existing org before reading its access token', async () => {

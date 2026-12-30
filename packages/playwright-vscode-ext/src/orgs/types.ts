@@ -5,33 +5,16 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { OrgInfo } from '@salesforce/sf-core';
-import * as Schema from 'effect/Schema';
-
-const { username, orgId, instanceName, orgEdition, isScratch, isSandbox } = OrgInfo.fields;
-
-/** Read only metadata so legacy auth files don't need to pass credential validation. */
-export const SavedOrgMetadata = Schema.Struct({
-  username: Schema.optional(username),
-  orgId: orgId.pipe(Schema.NullOr, Schema.optional),
-  instanceApiVersion: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  instanceName,
-  orgEdition,
-  namespacePrefix: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  isDevHub: Schema.optional(Schema.Boolean),
-  isScratch,
-  isSandbox
-});
+import type { AuthFields } from '@salesforce/sf-core';
 
 export type OrgAuthResult = {
   instanceUrl: OrgDisplayFields['instanceUrl'];
   accessToken: string;
   instanceApiVersion: string;
   sessionContext: Pick<
-    typeof SavedOrgMetadata.Type,
-    'username' | 'instanceName' | 'orgEdition' | 'isDevHub' | 'isScratch' | 'isSandbox'
+    typeof AuthFields.Type,
+    'username' | 'orgId' | 'instanceName' | 'orgEdition' | 'isDevHub' | 'isScratch' | 'isSandbox'
   > & {
-    orgId?: OrgDisplayUserResult['result']['orgId'];
     userId?: OrgDisplayUserResult['result']['id'];
     namespacePrefix?: string;
   };
