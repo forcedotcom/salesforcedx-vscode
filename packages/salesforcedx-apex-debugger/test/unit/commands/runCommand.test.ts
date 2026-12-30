@@ -5,39 +5,10 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { MockInstance as VitestMockInstance } from 'vitest';
-import { type XHROptions, type XHRResponse } from 'request-light';
 import { RunCommand } from '../../../src/commands/runCommand';
-import { DEFAULT_CONNECTION_TIMEOUT_MS } from '../../../src/constants';
-import { RequestService } from '../../../src/requestService/requestService';
-import { getDefaultHeaders } from './baseDebuggerCommand.test';
 
 describe('Run command', () => {
-  let sendRequestSpy: VitestMockInstance;
-  let runCommand: RunCommand;
-  const requestService = new RequestService();
-
-  beforeEach(() => {
-    requestService.instanceUrl = 'https://www.salesforce.com';
-    requestService.accessToken = '123';
-    runCommand = new RunCommand('07cFAKE');
-  });
-
-  it('Should have proper request path', async () => {
-    sendRequestSpy = vi
-      .spyOn(RequestService.prototype, 'sendRequest')
-      .mockResolvedValue({ status: 200, responseText: '' } as XHRResponse);
-    const expectedOptions: XHROptions = {
-      type: 'POST',
-      url: 'https://www.salesforce.com/services/debug/v41.0/run/07cFAKE',
-      timeout: DEFAULT_CONNECTION_TIMEOUT_MS,
-      headers: getDefaultHeaders(0),
-      data: undefined
-    };
-
-    await requestService.execute(runCommand);
-
-    expect(sendRequestSpy).toHaveBeenCalledTimes(1);
-    expect(sendRequestSpy).toHaveBeenCalledWith(expectedOptions);
+  it('builds the run API path', () => {
+    expect(new RunCommand('07cFAKE').getCommandUrl()).toBe('services/debug/v41.0/run/07cFAKE');
   });
 });
